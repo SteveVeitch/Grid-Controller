@@ -6,7 +6,7 @@ One deliverable, one test bed, one project format. The Fold7 sets the ceiling; W
 
 | | Windows 11 (test bed) | Samsung Galaxy Z Fold7 (target) |
 |---|---|---|
-| OS | Windows 11 (x64 required) | Android 16, One UI 8 |
+| OS | Windows 11 (x64 required) | Android 17, One UI 9.0 (shipping baseline was Android 16 / One UI 8; the device has been updated) |
 | CPU | Any x64 with SSE4.2 | Snapdragon 8 Elite for Galaxy, 8-core |
 | RAM | 8 GB minimum | 12 GB |
 | Storage | Any; user-chosen project location | 512 GB, app-scoped, no card slot |
@@ -69,6 +69,7 @@ The Fold7 numbers assume the device is not charging and not thermally saturated.
 
 ## Lifecycle obligations (Android)
 
+- Targeting API 37 (Android 17): the large-screen resizability opt-out is removed, so both fold states must be handled natively (CAP-14).
 - Audio focus loss pauses playback and preserves position; regain does not auto-resume without user action.
 - Incoming call, alarm, or notification follows the same path as focus loss.
 - Screen-off with the app foregrounded continues playback if the user enabled it; otherwise it pauses and saves.
