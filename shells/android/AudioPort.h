@@ -21,7 +21,7 @@ namespace gc::shell::android
 // position; visible modeReason).
 //
 //  - Exclusive-first (AD-13/AD-12): the low-latency attempt opens with
-//    AAUDIO_SHARING_EXCLUSIVE + AAUDIO_PERFORMANCE_MODE_LOW_LATENCY. What the
+//    AAUDIO_SHARING_MODE_EXCLUSIVE + AAUDIO_PERFORMANCE_MODE_LOW_LATENCY. What the
 //    device actually granted (sharing mode, rate, burst, capacity) is verified
 //    after the open — AAudio may silently downgrade a request, and a silent
 //    degradation is never accepted. Every rejection is captured as a reason.
@@ -82,7 +82,7 @@ private:
     AAudioStream* stream_ = nullptr;
     juce::AudioBuffer<float> scratch_;   // planar staging, allocated at open, touched only on the RT thread
     std::atomic<int> callbackChannels_ { 0 };  // written at open, read on the RT thread
-    bool clientAttached_ = false;        // false during probe bring-ups: the callback renders digital silence
+    std::atomic<bool> clientAttached_ { false }; // written on the message thread, read on the RT callback thread
 
     std::atomic<bool> streaming_ { false };
     std::atomic<bool> errorFlagged_ { false };          // set by the error callback, consumed by pollDeviceChange()

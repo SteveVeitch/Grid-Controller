@@ -285,10 +285,12 @@ public:
         {
             services.log (LogSeverity::error, "could not open any audio stream: " + opened.status.reason);
         }
-        else
-        {
-            pollLoop.reset (new SpikePollLoop (services, audioPort));
-        }
+
+        // The poll loop runs regardless of the open outcome: it is the shell's
+        // device-change detection (AD-12) and it keeps the spike diagnostics
+        // (display/inset snapshots) alive even while no stream is open
+        // (pollDeviceChange() is safe with no stream: "nothing to poll").
+        pollLoop.reset (new SpikePollLoop (services, audioPort));
     }
 
     void shutdown() override

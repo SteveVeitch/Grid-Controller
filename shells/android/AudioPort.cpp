@@ -124,13 +124,9 @@ bool AaudioAudioPort::buildAndStartStream (bool exclusiveAttempt, juce::String& 
         return false;
     }
 
-    const aaudio_result_t startResult = AAudioStream_requestStart (stream_);
-    if (startResult != AAUDIO_OK)
-    {
-        failure << "could not start the stream (" << resultToReason (startResult) << ")";
-        return false;
-    }
-
+    // Publish everything the RT callback reads BEFORE the stream starts: an early
+    // data callback sees channels == 0 and would otherwise return without
+    // zeroing the device buffer (one buffer of uninitialized garbage).
     info_.exclusiveMode = exclusiveAttempt;
     info_.sampleRate = (double) AAudioStream_getSampleRate (stream_);
     const int effectiveBufferFrames = (int) AAudioStream_getBufferSizeInFrames (stream_);
@@ -138,7 +134,6 @@ bool AaudioAudioPort::buildAndStartStream (bool exclusiveAttempt, juce::String& 
                                                    : (int) AAudioStream_getBufferCapacityInFrames (stream_);
     info_.outputChannels = actualChannels;
     callbackChannels_.store (actualChannels, std::memory_order_release);
-    streaming_.store (true, std::memory_order_release);
 
     // The RT callback renders digital silence until the client is attached, so
     // the scratch must exist before attachClient() flips that flag. numFrames in
@@ -147,6 +142,20 @@ bool AaudioAudioPort::buildAndStartStream (bool exclusiveAttempt, juce::String& 
     const int capacity = (int) AAudioStream_getBufferCapacityInFrames (stream_);
     scratch_.setSize (actualChannels, capacity > 0 ? capacity : 1024);
     scratch_.clear();
+
+    // Baseline the new stream's own xrun counter so a mid-session reopen never
+    // undercounts lifetime xruns with the old stream's final value (the
+    // exclusive probe refines this after its own window).
+    xrunBaseline_ = juce::jmax ((std::int32_t) 0, AAudioStream_getXRunCount (stream_));
+
+    const aaudio_result_t startResult = AAudioStream_requestStart (stream_);
+    if (startResult != AAUDIO_OK)
+    {
+        failure << "could not start the stream (" << resultToReason (startResult) << ")";
+        return false;
+    }
+
+    streaming_.store (true, std::memory_order_release);
 
     if (exclusiveAttempt && ! probeTracksRealtime (failure))
         return false; // probe failures keep the visible reason in `failure`
@@ -211,7 +220,7 @@ bool AaudioAudioPort::probeTracksRealtime (juce::String& failure)
 // errors) keep counting.
 void AaudioAudioPort::attachClient (bool exclusiveAttempt)
 {
-    clientAttached_ = true;
+    clientAttached_.store (true, std::memory_order_release);
     sessionCallbackPasses_.store (0, std::memory_order_relaxed);
     info_.exclusiveMode = exclusiveAttempt;
 }
@@ -224,6 +233,26 @@ StreamOpenResult AaudioAudioPort::open (const AudioStreamConfig& config, AudioCl
     teardownStream();
 
     client_ = &client;
+
+    // Requests outside the budget/contract are clamped for the device, and the
+    // clamp is a visible reason like every other narrowing (never silent).
+    if (config.requestedBufferFrames > 0
+        && (config.requestedBufferFrames < gc::core::kMinBufferFrames
+            || config.requestedBufferFrames > gc::core::kMaxBufferFrames))
+    {
+        services_.log (LogSeverity::warning,
+                       juce::String::formatted ("requested %d-frame buffer clamped into the %d-%d AD-13 budget",
+                                                config.requestedBufferFrames,
+                                                gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames));
+    }
+
+    if (config.outputChannels < 1 || config.outputChannels > 8)
+    {
+        services_.log (LogSeverity::warning,
+                       juce::String::formatted ("requested %d output channels clamped to %d (supported range 1-8)",
+                                                config.outputChannels, juce::jlimit (1, 8, config.outputChannels)));
+    }
+
     config_.sampleRate = config.sampleRate > 0.0 ? config.sampleRate : gc::core::kDefaultSampleRateHz;
     config_.requestedBufferFrames = config.requestedBufferFrames > 0
         ? juce::jlimit (gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames, config.requestedBufferFrames)
@@ -327,6 +356,8 @@ void AaudioAudioPort::close()
                            + " data-callback passes in the last session, "
                        + juce::String ((std::int64_t) lifetimeSilentPasses_.load (std::memory_order_relaxed))
                            + " silent passes, "
+                       + juce::String ((std::int64_t) lifetimeClampedPasses_.load (std::memory_order_relaxed))
+                           + " oversized-frame guards, "
                        + juce::String ((std::int64_t) lifetimeDeviceErrorCount_.load (std::memory_order_relaxed))
                            + " device errors, "
                        + juce::String ((std::int64_t) lifetimeXruns_.load (std::memory_order_relaxed))
@@ -389,7 +420,7 @@ PortStatus AaudioAudioPort::pollDeviceChange()
     if (client_ == nullptr)
         return PortStatus { true, "no stream open: nothing to poll for device changes yet" }; // the shell owns the first open
 
-    bool flagged = errorFlagged_.load (std::memory_order_relaxed);
+    bool flagged = errorFlagged_.load (std::memory_order_acquire);
     juce::String flagReason;
 
     if (flagged)
@@ -428,6 +459,13 @@ PortStatus AaudioAudioPort::pollDeviceChange()
     }
 
     // ok=true with a non-empty reason: the visible "log line on reopen" contract.
+    // A healthy reopened stream must stop re-triggering the reopen loop: the
+    // flag was consumed by this reopen, so clear it and the error payload with
+    // it (the error callback and the failed-reopen path are the only writers
+    // that set it true).
+    errorFlagged_.store (false, std::memory_order_release);
+    flaggedError_.store (AAUDIO_OK, std::memory_order_relaxed);
+
     PortStatus reopenedStatus { true, juce::String ("reopened stream after device change: ") + reopened.info.modeReason };
     return reopenedStatus;
 }
@@ -449,7 +487,7 @@ void AaudioAudioPort::dataCallback (float* audioData, int numFrames)
 
     const std::int64_t position = continuousSamplePosition_.load (std::memory_order_relaxed);
 
-    if (! clientAttached_ || client_ == nullptr)
+    if (! clientAttached_.load (std::memory_order_acquire) || client_ == nullptr)
     {
         // Open-time probes (client not attached yet): render digital silence
         // instead of leaking a chopped tone burst through the client.

@@ -3,7 +3,10 @@
 # It consumes the same core/ sources through the same core target definition
 # (core/CMakeLists.txt) — no forked core build logic — and links juce_gui_basics
 # for the throwaway spike UI only.
-cmake_minimum_required (VERSION 3.22)
+#
+# 3.26 floor: the third-party suppression needs the target-level SYSTEM property
+# (CMake ≥ 3.25) and set_source_files_properties ... TARGET_DIRECTORY (≥ 3.26).
+cmake_minimum_required (VERSION 3.26)
 
 project (GridControllerAndroid LANGUAGES C CXX)
 
