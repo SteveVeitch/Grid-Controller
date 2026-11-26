@@ -11,7 +11,20 @@ Read this first when starting a new session on this project. It exists so a fres
 - **Repo:** https://github.com/SteveVeitch/Grid-Controller (private)
 - **Working copy:** `C:\Users\steve\Documents\Grid Controller`
 - **Branch:** `main` · **Shell:** pwsh · **BMAD installed**
-- Spec complete as of commit `a3677e0` (CAP-15); check `git log -1` for the current head.
+- Spec complete as of commit `a3677e0` (CAP-15); architecture spine complete 2026-11-26; check `git log -1` for the current head.
+- **Device fact:** the acceptance Fold7 runs Android 17 (API 37) / One UI 9.0 — the spec's "Android 16, One UI 8" was the shipping baseline; corrected 2026-11-26.
+
+## Architecture — read after the spec
+
+`_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/`
+
+| File | Contents |
+|---|---|
+| `ARCHITECTURE-SPINE.md` | Hexagonal RT/non-RT core paradigm, AD-1..AD-27 invariants, stack, capability map |
+| `.memlog.md` | Decision log for the run, incl. corrected pins (JUCE 9.0.6, NDK r30, API 37) |
+| `reviews/` | Reviewer-gate outputs (rubric, versions, adversarial, reconciliation) |
+
+Binding headline: one platform-neutral C++20 core (JUCE 9, AGPLv3) behind ports; Windows and Android shells implement audio I/O, file access, lifecycle, and UI-shell entry only; RT thread is allocation-free and snapshot-exchanged; every mutable state item has one owner (AD-24). Assumption tags that need the owner's confirmation are marked `[ASSUMPTION]` in the spine.
 
 ## Spec — read these first
 
@@ -57,7 +70,6 @@ Spec changes follow this order:
 
 `.gitignore` excludes `.agents/` (generated skill renders), `.opencode/node_modules`, `.bmad-loop/runs`, `_bmad/config.user.*`, and audio files.
 
-## Next step — ask which
+## Next step
 
-- **(a) Architecture pass (recommended).** Shared real-time audio core (JUCE C++ versus alternatives), platform shell split, project container format, and the Windows-test-bed-to-APK workflow. This determines whether CAP-15 output switching, CAP-1 project portability and CAP-14 fold lifecycle are easy or painful.
-- **(b) `stories.yaml`.** Break the 15 capabilities into independently shippable slices.
+- **`stories.yaml`.** Break the 15 capabilities into independently shippable slices under the architecture spine's invariants. (The architecture pass is complete — do not reopen the spine's ADs here; new constraints go through the spine's memlog first.)
