@@ -72,4 +72,4 @@ Spec changes follow this order:
 
 ## Next step
 
-- **`stories.yaml`.** Break the 15 capabilities into independently shippable slices under the architecture spine's invariants. (The architecture pass is complete — do not reopen the spine's ADs here; new constraints go through the spine's memlog first.)
+- **Begin implementation with story 1** (core/shell skeleton and first sound). `stories.yaml` is written; the dispatching caller reads it top to bottom. Stories 1, 2, 3 and 16 pause for your spec review before implementation (spec_checkpoint), and the pipeline pauses after stories 2, 16 and 19 (done_checkpoint). Dispatch a story through the `bmad-build` skill.

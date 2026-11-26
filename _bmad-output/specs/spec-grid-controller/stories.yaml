@@ -1,0 +1,215 @@
+# Story breakdown for spec-grid-controller — derived from .memlog.md on 2026-11-26.
+# Stories run top to bottom. spec_checkpoint / done_checkpoint set by the owner.
+- id: "1"
+  title: Core/shell skeleton and first sound
+  description: >-
+    Establish the CMake core target, the port interfaces (audio I/O, file access,
+    platform services) and the fixed thread inventory, plus the Windows shell exe
+    playing a test tone through WASAPI exclusive mode. No user features; this
+    proves the build topology and the exclusive-mode audio path.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Build topology is AD-14: one CMake core, no
+    forked core build logic; thread inventory per AD-3.
+- id: "2"
+  title: Android bring-up and on-device spike
+  description: >-
+    Build the Gradle+CMake Android shell, sideload the APK on the Fold7, and play
+    the same test tone through AAudio. Includes the on-device JUCE UI spike
+    (high-refresh responsiveness, fold-reflow, edge-to-edge insets) whose outcome
+    gates all fold-state layout work.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Engine must live outside the Activity
+    lifecycle (AD-2); record spike measurements against the deferred gate before
+    any fold-state layout work starts.
+- id: "3"
+  title: Project container, undo and autosave
+  description: >-
+    Implement CAP-1: the versioned project file, the undoable command stack,
+    atomic saves at command-quiescent points, and cross-platform reopen with
+    asset relink by content hash.
+  spec_checkpoint: true
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Serialization waits for command quiescence
+    (AD-17); the doc is the single source of truth, undo stores inverse diffs
+    (AD-10); container rules are AD-9.
+- id: "4"
+  title: Sample library and import
+  description: >-
+    Implement CAP-2: WAV/AIFF/MP3 import through the file port with defensive
+    decoding, the canonical content-hash pipeline through one importer, and the
+    core-owned app-scoped library index with tags and audition.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Hash canonicalisation and single importer
+    per AD-9; library index per AD-26; decode off-RT and reject malformed files
+    with a visible reason.
+- id: "5"
+  title: Engine core - voices, mixer graph, transport
+  description: >-
+    Build the fixed-capacity mixer graph, voice pool and transport on the
+    RT/non-RT boundary: capacity reservation with visible refusal, immutable
+    shared sample data, metronome outside the user budget, and sample position
+    as the only time authority.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Capacity reservation not eager commit
+    (AD-5); sample data immutable and shared (AD-6); no allocation in the
+    playback path.
+- id: "6"
+  title: Pad grid and performance ingress
+  description: >-
+    Implement CAP-4: the 4x4 pad grid across 8 banks with 16-point multitouch on
+    both shells, entering through the single note-ingress port, with each pad
+    state rendered from its one owner.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. One note-ingress port, never the
+    edit-command queue (AD-23); input timestamps convert to sample time via the
+    one documented model (AD-4); state ownership per AD-24.
+- id: "7"
+  title: Drum program
+  description: >-
+    Implement CAP-6: up to four layers per pad with per-layer level, pan,
+    tuning, filter and envelope, velocity switching, and choke and mute groups
+    enforced at trigger time on the RT side within one buffer.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Voice-lifetime decisions are RT-only
+    (AD-18); non-RT requests terminate at the next buffer boundary at most.
+- id: "8"
+  title: Velocity authoring
+  description: >-
+    Implement CAP-5: the three capture tiers (Soft 50, Medium 90, Hard 120,
+    Medium default) and the per-step/per-note velocity lane, each gesture one
+    undoable command. Lane values survive save, reload and export.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Lane drags are one command per gesture
+    (AD-10); tier constants are locked in the conventions.
+- id: "9"
+  title: Step sequencer
+  description: >-
+    Implement CAP-8: 16-step grid with per-step velocity, probability, ratchet
+    and length, swing, and variable pattern length. Probability, ratchet and
+    swing resolve in the core scheduler against seeded streams.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Step semantics have one authority with
+    render-scoped seeds (AD-15); the RT path consumes resolved events and never
+    re-evaluates.
+- id: "10"
+  title: Real-time record and quantise
+  description: >-
+    Implement CAP-9: count-in, metronome, note repeat and adjustable quantise
+    applied after the take, with exact undo. Capture start and count-in
+    completion are scheduled by the engine from sample position.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. The UI renders time but never acts on
+    telemetry deadlines (AD-4); quantise undo restores original timing exactly
+    (AD-10).
+- id: "11"
+  title: Microphone sampling
+  description: >-
+    Implement CAP-3: record from the built-in microphone, trim, normalise and
+    assign to a pad or audio track in one flow. An in-progress take is
+    finalised visibly if the output mode changes.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. The output gate is engine-owned and
+    evaluated per buffer (AD-21); trim/normalise mint new pool entries with new
+    hashes (AD-19).
+- id: "12"
+  title: Melodic instrument
+  description: >-
+    Implement CAP-7: multisampled key and velocity zones with per-zone tuning
+    and loop points and a shared filter and amp envelope, played polyphonically
+    from the pad grid's note mode.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Zone playback draws on the immutable
+    shared pool (AD-6); polyphony refusal is visible (AD-5).
+- id: "13"
+  title: Mixer and built-in effects
+  description: >-
+    Implement CAP-12: per-track level, pan and sends, master bus, and the
+    built-in filter, EQ, compressor, delay, reverb and saturation inserts
+    within the 4+2 insert capacity.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Effect instances are preallocated per type
+    and never created or destroyed by undo (AD-5); strict IEEE build per AD-7.
+- id: "14"
+  title: Clips and arrangement capture
+  description: >-
+    Implement CAP-10: per-track clip launch and stop as target-state commands
+    with sequence watermarks, follow actions, and live capture into the linear
+    arrangement.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Commands carry target end-states and
+    sequence numbers (AD-22); launch quantisation is engine-scheduled (AD-4).
+- id: "15"
+  title: Audio tracks
+  description: >-
+    Implement CAP-11: 8 stereo tracks with streaming regions that are trimmed,
+    faded, moved and looped against the grid, with in-flight reads versioned to
+    their requesting snapshot.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Streaming reads version to their snapshot
+    with a defined seam (AD-20); regions stream through fixed ring buffers
+    (AD-6).
+- id: "16"
+  title: Export and null-test harness
+  description: >-
+    Implement CAP-13: export the arrangement or stems as 16/24-bit WAV at
+    44.1/48 kHz through the live render path, and land the cross-platform and
+    export-vs-live null tests.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. One render path, export is live minus the
+    sink (AD-16); null test includes export-vs-live to within 1 LSB, not only
+    platform-vs-platform.
+- id: "17"
+  title: Fold lifecycle
+  description: >-
+    Implement CAP-14: full workflow on the 6.5-inch cover screen, denser
+    pad/sequencer/mixer layout unfolded, and uninterrupted playback and UI
+    state across the transition.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Blocked until story 2's on-device spike
+    outcome (Deferred gate); layout reflow preserves selection, scroll and
+    in-progress edits (AD-2); state ownership per AD-24.
+- id: "18"
+  title: Bluetooth playback review
+  description: >-
+    Implement CAP-15: Bluetooth as sole output for playback review with a
+    persistent timing warning, performance and microphone input disabled by the
+    engine gate, and restore without restarting playback.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. One output device, transport position
+    survives reopen (AD-12); the gate is engine-owned and continuous (AD-21);
+    shells never duplicate the gate.
+- id: "19"
+  title: Success-signal acceptance run
+  description: >-
+    Run the spec's success signal end to end on the Fold7: empty project to an
+    8-track two-minute arrangement with drums, bass, chords and a recorded
+    vocal chop, exported as 24-bit WAV that nulls against the test bed, with no
+    dropout across the session.
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Measure against the acceptance thresholds
+    in SPEC.md and the spine's conventions; record results in the run log.
