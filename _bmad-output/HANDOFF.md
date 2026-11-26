@@ -72,4 +72,5 @@ Spec changes follow this order:
 
 ## Next step
 
-- **Begin implementation with story 1** (core/shell skeleton and first sound). `stories.yaml` is written; the dispatching caller reads it top to bottom. Stories 1, 2, 3 and 16 pause for your spec review before implementation (spec_checkpoint), and the pipeline pauses after stories 2, 16 and 19 (done_checkpoint). Dispatch a story through the `bmad-build` skill.
+- **Story 1 is done and pushed** (2026-11-26, commit `6e98517`): CMake core + port interfaces + Windows WASAPI-exclusive test tone; review triaged and patched; `gc_core_tests` green. Owner checks that remain physical: audible tone / device-change reopen, and the AC2 buffer decision (deferred-work ledger: the test bed's exclusive quantum grants 3840 frames, over the 128–256 budget — accept the documented overage or use a finer-quantum device).
+- **Dispatch story 2** (Android bring-up and on-device spike) through the `bmad-build` skill. Stories 2, 3 and 16 still pause for your spec review before implementation (spec_checkpoint); the pipeline pauses after stories 2, 16 and 19 (done_checkpoint). Story 17 is blocked on story 2's spike outcome.
