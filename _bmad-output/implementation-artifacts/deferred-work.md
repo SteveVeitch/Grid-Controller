@@ -60,3 +60,15 @@
 - source_spec: `_bmad-output/specs/spec-grid-controller/stories/3-project-container-undo-and-autosave.md`
   summary: No real shell wires a timer to `ProjectController::tick()` — the 30 s autosave interval exists only through injected clocks in tests and the smokes.
   evidence: Story-3 review (blind-hunter); the story's Implementation Notes admit the real-time interval was never awaited on device. Settle at the first UI-shell story: a shell-owned timer calls `tick()` (the gate and interval contract are already core-tested).
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/4-sample-library-and-import.md`
+  summary: Android share-sheet receive (CAP-2's third import source) is deferred — story 4 covers local storage and connected drives through the SAF picker only.
+  evidence: Owner decision at story-4 planning (2026-11-26): the SAF picker path already exercises the single importer end to end; share-sheet receive is shell-only glue (manifest intent-filter + spool-to-temp) with no core rework, so it lands with the first Android UI-shell story.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/3-project-container-undo-and-autosave.md`
+  summary: SETTLED (story 4, 2026-11-26). `ProjectController::doc()` is now const (`const ProjectDoc&`), the asset add/remove command pair exists in `gc::core::undo` (`AddAssetCommand`/`RemoveAssetCommand` with inverse diffs, persisted-record round trip, factory branches), and every fixture bypass is gone: `shells/windows/main.cpp`, `shells/android/SpikeUi.cpp`, and `tests/ProjectTests.cpp` mutate assets only through `undo().push(...)`.
+  evidence: Verified by build and tests — `gc_core_tests` 49 cases / 824 assertions green (asset-command duplicate-add/remove-missing refusals, persisted-history rebuild, save/reopen with restored asset ops); Windows smoke exit 0; on-device smoke green. A repo-wide grep finds no remaining mutable `doc()` use.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/3-project-container-undo-and-autosave.md`
+  summary: SETTLED (story 4, 2026-11-26). The Android `AppFsAdapter` gained on-device automated legs: `appfs_adapter_tests` (a minimal NDK executable in the Android shell's CMake, gc_core-only, no JNI) proves the write/read round trip across instances, rename atomic replace, the exclusive-create lock protocol with stale takeover, remove, and flush's refusal paths — run over adb, exit 0.
+  evidence: Verified on the physical Fold7 (`RFCY71NTX8Y`, 2026-11-26): `adb shell /data/local/tmp/appfs_adapter_tests` → 5 legs, 0 failed. Caveat recorded in the story's Review Triage Log: juce's ANDROID-only `FileOutputStream::flushInternal()` refreshes MediaStore via JNI (`SingleMediaScanner`), so a JVM-less executable cannot run write-handle flush (nor close, which always flushes writers) — that status path is exercised inside the app by the story-4 consume smoke's saves (green in logcat); the standalone legs avoid it by ending write handles through scoped-adapter destruction (pure-POSIX destructor path).

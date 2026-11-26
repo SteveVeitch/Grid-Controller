@@ -1,0 +1,981 @@
+// Story 4 core tests: the single import path (AD-9) — SHA-256 over raw source
+// bytes as the lowercase canonical hash, byte-identical content-addressed blob
+// store with atomic writes, bounded defensive decode, idempotent re-import — the
+// v2 library index with tags, search, migration and version gate (AD-26), the
+// asset add/remove commands with their persisted inverse diffs (AD-10), and the
+// one-shot audition source (AD-3: preallocated PCM, atomic completion, off-RT
+// decode + rate conversion). The audio fixtures are tiny synthesized byte arrays
+// embedded here (no audio files are committed — the repo excludes them).
+//
+// Runs through the real PlainFsAdapter TU and the shared failure-injecting
+// harness (TestSupport.h) — no audio device, no platform code inside the core.
+
+#include <doctest/doctest.h>
+
+#include <juce_core/juce_core.h>
+#include <juce_cryptography/juce_cryptography.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+#include "Constants.h"
+#include "PlainFsAdapter.h"
+#include "TestSupport.h"
+#include "io/AuditionSource.h"
+#include "io/IFileAccessPort.h"
+#include "io/PortStatus.h"
+#include "project/AtomicFile.h"
+#include "project/Container.h"
+#include "project/Importer.h"
+#include "project/LibraryIndex.h"
+#include "project/ProjectController.h"
+#include "project/ProjectDoc.h"
+#include "undo/DocCommands.h"
+#include "undo/UndoStack.h"
+
+namespace
+{
+using gc::core::io::PortStatus;
+using gc::core::project::ProjectDoc;
+using gc::core::project::Track;
+
+constexpr const char* kScratchPrefix = "gc-story4-";
+
+juce::File scratchDir (const char* name)
+{
+    return gc::testsupport::scratchDirUnder (kScratchPrefix, name);
+}
+
+Track makeTrack (std::int64_t id, const char* name)
+{
+    return gc::testsupport::makeTrack (id, name);
+}
+
+//==============================================================================
+// Fixture synthesis: tiny but well-formed WAV/AIFF byte arrays (16-bit PCM) and
+// one minimal MPEG-1 Layer III frame pair. No audio files are committed.
+//==============================================================================
+
+void pushU32 (std::vector<char>& out, std::uint32_t value)   // little-endian
+{
+    for (int shift : { 0, 8, 16, 24 })
+        out.push_back ((char) ((value >> shift) & 0xFFu));
+}
+
+void pushU16 (std::vector<char>& out, std::uint16_t value)   // little-endian
+{
+    out.push_back ((char) (value & 0xFFu));
+    out.push_back ((char) ((value >> 8) & 0xFFu));
+}
+
+void pushU32Be (std::vector<char>& out, std::uint32_t value) // big-endian
+{
+    for (int shift : { 24, 16, 8, 0 })
+        out.push_back ((char) ((value >> shift) & 0xFFu));
+}
+
+void pushU16Be (std::vector<char>& out, std::uint16_t value) // big-endian
+{
+    out.push_back ((char) ((value >> 8) & 0xFFu));
+    out.push_back ((char) (value & 0xFFu));
+}
+
+// Interleaved 16-bit samples: a quiet ramp so every frame is non-silent.
+void pushSine16 (std::vector<char>& out, int channels, int numSamples, bool bigEndian)
+{
+    for (int i = 0; i < numSamples; ++i)
+    {
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            const auto value = (std::int16_t) ((i % 1000) * 32 - 16000 + ch); // -16000..15999+, never silence
+            if (bigEndian)
+                pushU16Be (out, (std::uint16_t) value);
+            else
+                pushU16 (out, (std::uint16_t) value);
+        }
+    }
+}
+
+// RIFF/WAVE PCM: canonical little-endian header + interleaved 16-bit samples.
+std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
+{
+    std::vector<char> bytes;
+    const std::uint32_t dataBytes = (std::uint32_t) numSamples * (std::uint32_t) channels * 2u;
+
+    bytes.insert (bytes.end(), { 'R', 'I', 'F', 'F' });
+    pushU32 (bytes, 36u + dataBytes);
+    bytes.insert (bytes.end(), { 'W', 'A', 'V', 'E' });
+
+    bytes.insert (bytes.end(), { 'f', 'm', 't', ' ' });
+    pushU32 (bytes, 16u);                                          // fmt chunk payload
+    pushU16 (bytes, 1u);                                           // PCM
+    pushU16 (bytes, (std::uint16_t) channels);
+    pushU32 (bytes, (std::uint32_t) sampleRate);
+    pushU32 (bytes, (std::uint32_t) sampleRate * (std::uint32_t) channels * 2u); // byte rate
+    pushU16 (bytes, (std::uint16_t) (channels * 2));               // block align
+    pushU16 (bytes, 16u);                                          // bits
+
+    bytes.insert (bytes.end(), { 'd', 'a', 't', 'a' });
+    pushU32 (bytes, dataBytes);
+    pushSine16 (bytes, channels, numSamples, false);
+    return bytes;
+}
+
+// IEEE 754 80-bit extended float, the AIFF sample-rate encoding. The 80-bit
+// format's 64-bit mantissa field is explicit-integer-bit included, so the
+// normalized mantissa in [1, 2) is stored whole (bit 63 set).
+void pushExtended80 (std::vector<char>& out, double value)
+{
+    if (value <= 0.0)
+    {
+        for (int i = 0; i < 10; ++i)
+            out.push_back ('\0');
+        return;
+    }
+    int exponent = 0;
+    double mantissa = value;
+    while (mantissa >= 2.0) { mantissa *= 0.5; ++exponent; }
+    while (mantissa < 1.0)  { mantissa *= 2.0; --exponent; }
+
+    const std::uint16_t biased = (std::uint16_t) (16383 + exponent);
+    const std::uint64_t fraction = (std::uint64_t) (mantissa * 9223372036854775808.0); // mantissa * 2^63, integer bit included
+    pushU16Be (out, biased);
+    for (int shift : { 56, 48, 40, 32, 24, 16, 8, 0 })
+        out.push_back ((char) ((fraction >> shift) & 0xFFu));
+}
+
+// FORM/AIFF: big-endian COMM + SSND chunks.
+std::vector<char> makeAiffBytes (int channels, int sampleRate, int numSamples)
+{
+    std::vector<char> bytes;
+    const std::uint32_t dataBytes = (std::uint32_t) numSamples * (std::uint32_t) channels * 2u;
+
+    bytes.insert (bytes.end(), { 'F', 'O', 'R', 'M' });
+    pushU32Be (bytes, 4u + (8u + 18u) + (8u + 8u + dataBytes));
+    bytes.insert (bytes.end(), { 'A', 'I', 'F', 'F' });
+
+    bytes.insert (bytes.end(), { 'C', 'O', 'M', 'M' });
+    pushU32Be (bytes, 18u);
+    pushU16Be (bytes, (std::uint16_t) channels);
+    pushU32Be (bytes, (std::uint32_t) numSamples);   // frames
+    pushU16Be (bytes, 16u);                          // bits
+    pushExtended80 (bytes, (double) sampleRate);
+
+    bytes.insert (bytes.end(), { 'S', 'S', 'N', 'D' });
+    pushU32Be (bytes, 8u + dataBytes);
+    pushU32Be (bytes, 0u);                           // offset
+    pushU32Be (bytes, 0u);                           // block size
+    pushSine16 (bytes, channels, numSamples, true);
+    return bytes;
+}
+
+// One minimal MPEG-1 Layer III frame, mono, 44.1 kHz, 128 kbps: 0xFF 0xFB sync,
+// bitrate index 9 (128 kbps), sampling index 0 (44.1 kHz), no padding, mono mode
+// (0xC0). Frame length = floor (144 * 128000 / 44100) = 417 bytes; the main data
+// is all zero (part2_3_length 0 → silence granules, still a valid decode).
+std::vector<char> makeMp3Bytes (int frames)
+{
+    std::vector<char> bytes;
+    for (int f = 0; f < frames; ++f)
+    {
+        bytes.push_back ('\xFF');
+        bytes.push_back ('\xFB');
+        bytes.push_back ('\x90');
+        bytes.push_back ('\xC0');
+        for (int i = 4; i < 417; ++i)
+            bytes.push_back ('\0');
+    }
+    return bytes;
+}
+
+} // namespace
+
+//==============================================================================
+// AD-9: the single import path — hash, blob, metadata, registration.
+//==============================================================================
+
+TEST_CASE ("import: a well-formed WAV lands as a byte-identical blob and a lowercase metadata entry")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-wav");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    const auto bytes = makeWavBytes (1, 48000, 4800);
+    const auto source = dir.getChildFile ("source.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, source.getFullPathName(), bytes.data(), bytes.size()));
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+    gc::core::project::Importer::Result result;
+    REQUIRE (importer.import (source.getFullPathName(), "kick one-shot", index, result).ok);
+
+    // The hash is the lowercase SHA-256 over the raw source bytes, computed
+    // independently here against the importer's result.
+    const juce::String expectedHash = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
+    CHECK (result.hashHex == expectedHash);
+    CHECK (result.hashHex == result.hashHex.toLowerCase());
+    CHECK (result.hashHex.length() == 64);
+    CHECK_FALSE (result.alreadyInStore);
+    CHECK_FALSE (result.alreadyInIndex);
+
+    // The blob is byte-identical to the source.
+    const auto blobBytes = gc::testsupport::readFileBytes (fs, importer.blobPathFor (result.hashHex));
+    REQUIRE (blobBytes.size() == bytes.size());
+    CHECK (std::memcmp (blobBytes.data(), bytes.data(), bytes.size()) == 0);
+
+    // One entry, hash-keyed, with the decoded metadata.
+    CHECK (index.size() == 1);
+    CHECK (index.lookup (result.hashHex));
+    CHECK (index.nameFor (result.hashHex) == "kick one-shot");
+    const auto entries = index.entries();
+    REQUIRE (entries.size() == 1);
+    CHECK (entries[0].hasMeta);
+    CHECK (entries[0].meta.format == "wav");
+    CHECK (entries[0].meta.sampleRate == 48000);
+    CHECK (entries[0].meta.channels == 1);
+    CHECK (entries[0].meta.bits == 16);
+    CHECK (entries[0].meta.lengthSamples == 4800);
+
+    // The v2 shape (tags + meta) survives a save/load round trip through the port.
+    const auto indexFile = dir.getChildFile ("library-index.json");
+    REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
+    gc::core::project::LibraryIndex reloaded;
+    REQUIRE (reloaded.load (fs, indexFile.getFullPathName()).ok);
+    REQUIRE (reloaded.size() == 1);
+    const auto reloadedEntries = reloaded.entries();
+    CHECK (reloadedEntries[0] == entries[0]);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("import: AIFF and MP3 sources land with their own metadata")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-formats");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+
+    // AIFF: 44.1 kHz mono.
+    const auto aiffBytes = makeAiffBytes (1, 44100, 2205);
+    const auto aiffSource = dir.getChildFile ("source.aif");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, aiffSource.getFullPathName(), aiffBytes.data(), aiffBytes.size()));
+    gc::core::project::Importer::Result aiffResult;
+    REQUIRE (importer.import (aiffSource.getFullPathName(), "aiff one-shot", index, aiffResult).ok);
+    CHECK (aiffResult.meta.format == "aiff");
+    CHECK (aiffResult.meta.sampleRate == 44100);
+    CHECK (aiffResult.meta.channels == 1);
+    CHECK (aiffResult.meta.bits == 16);
+    CHECK (aiffResult.meta.lengthSamples == 2205);
+
+    // MP3: the embedded minimal frame pair. Pinned to the success branch — the
+    // fixture decodes through JUCE's MP3 reader (verified at build time), so the
+    // "import well-formed MP3" contract is asserted, not an either-branch.
+    const auto mp3Bytes = makeMp3Bytes (2);
+    const auto mp3Source = dir.getChildFile ("source.mp3");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, mp3Source.getFullPathName(), mp3Bytes.data(), mp3Bytes.size()));
+    gc::core::project::Importer::Result mp3Result;
+    REQUIRE (importer.import (mp3Source.getFullPathName(), "mp3 one-shot", index, mp3Result).ok);
+    CHECK (mp3Result.meta.format == "mp3");
+    CHECK (mp3Result.meta.sampleRate == 44100);   // from the frame header
+    CHECK (mp3Result.meta.channels == 1);         // mono mode bit
+    CHECK (mp3Result.meta.lengthSamples > 0);     // decoded frames, not a header claim
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("re-import through a different logical path is idempotent: one blob, one entry, name updated, tags preserved")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-idempotent");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    const auto bytes = makeWavBytes (1, 48000, 960);
+    const auto sourceA = dir.getChildFile ("source-a.wav");
+    const auto sourceB = dir.getChildFile ("renamed-and-moved.wav"); // any path, same bytes
+    REQUIRE (gc::testsupport::writeFileBytes (fs, sourceA.getFullPathName(), bytes.data(), bytes.size()));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, sourceB.getFullPathName(), bytes.data(), bytes.size()));
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+    gc::core::project::Importer::Result first;
+    REQUIRE (importer.import (sourceA.getFullPathName(), "kick one-shot", index, first).ok);
+    REQUIRE (index.setTags (first.hashHex, juce::StringArray { "drums", "one-shot" }).ok);
+
+    gc::core::project::Importer::Result second;
+    REQUIRE (importer.import (sourceB.getFullPathName(), "kick renamed", index, second).ok);
+    CHECK (second.hashHex == first.hashHex);
+    CHECK (second.alreadyInStore);
+    CHECK (second.alreadyInIndex);
+
+    // One blob, one entry; the display name updated; the tags preserved.
+    std::vector<juce::String> storeNames;
+    REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
+    CHECK (storeNames.size() == 1);
+    CHECK (index.size() == 1);
+    CHECK (index.nameFor (first.hashHex) == "kick renamed");
+    const auto entries = index.entries();
+    REQUIRE (entries.size() == 1);
+    CHECK (entries[0].tags.size() == 2);
+    CHECK (entries[0].tags[0] == "drums");
+    CHECK (entries[0].tags[1] == "one-shot");
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a malformed or corrupt source is refused visibly and leaves nothing behind")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-malformed");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+
+    // Not audio at all: the decode stage refuses naming the path.
+    const auto garbage = dir.getChildFile ("garbage.wav");
+    const juce::String garbageText = "this is definitely not audio";
+    REQUIRE (gc::testsupport::writeFileBytes (fs, garbage.getFullPathName(), garbageText.toRawUTF8(), (std::size_t) garbageText.length()));
+    gc::core::project::Importer::Result garbageResult;
+    auto refused = importer.import (garbage.getFullPathName(), "garbage", index, garbageResult);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("garbage.wav"));
+    CHECK (refused.reason.contains ("decode"));
+    CHECK (index.size() == 0);
+    CHECK (gc::testsupport::readFileBytes (fs, garbage.getFullPathName()).size() == (std::size_t) garbageText.length()); // source untouched
+
+    // A corrupt WAV: the container parses but the data chunk carries no samples.
+    const auto empty = makeWavBytes (1, 48000, 0);
+    REQUIRE (empty.size() == 44);
+    const auto emptyFile = dir.getChildFile ("empty.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, emptyFile.getFullPathName(), empty.data(), empty.size()));
+    gc::core::project::Importer::Result emptyResult;
+    refused = importer.import (emptyFile.getFullPathName(), "empty", index, emptyResult);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("empty.wav"));
+    CHECK (refused.reason.contains ("decode"));
+    CHECK (index.size() == 0);
+
+    // A truncated WAV: the header claims 4800 samples but the bytes stop partway
+    // through the payload. Measured behaviour: JUCE's reader clamps the claimed
+    // length to what the stream can hold (here zero) and the decode stage
+    // refuses visibly — the matrix row's contract (visible refusal naming the
+    // path and stage, nothing left behind). The truncation guard in the importer
+    // is the backstop for containers JUCE does not clamp (see the AIFF case).
+    const auto full = makeWavBytes (1, 48000, 4800);
+    const auto truncated = std::vector<char> (full.begin(), full.begin() + (std::ptrdiff_t) (full.size() / 2));
+    REQUIRE (truncated.size() > 44); // the header survives; the payload is cut
+    const auto truncatedFile = dir.getChildFile ("truncated.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, truncatedFile.getFullPathName(), truncated.data(), truncated.size()));
+    gc::core::project::Importer::Result truncatedResult;
+    refused = importer.import (truncatedFile.getFullPathName(), "truncated", index, truncatedResult);
+    INFO (refused.reason);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("truncated.wav"));
+    CHECK (refused.reason.contains ("decode"));
+    CHECK (index.size() == 0);
+
+    // No blob at all in the store after any of the refusals.
+    std::vector<juce::String> storeNames;
+    REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
+    CHECK (storeNames.empty());
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("oversize sources are refused with the numbers, no partial write")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-oversize");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+
+    // Byte budget: a tiny injected cap (the real one is the Constants budget).
+    // The chunked reader walks the source through the port with no size method,
+    // so the refusal names the budget and the bytes it walked before refusing.
+    const std::vector<char> smallBytes = makeWavBytes (1, 48000, 4800);
+    const auto source = dir.getChildFile ("source.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, source.getFullPathName(), smallBytes.data(), smallBytes.size()));
+
+    gc::core::project::Importer byteCapped (fs, fs, store.getFullPathName(), 16, gc::core::kMaxDecodedSamples);
+    gc::core::project::Importer::Result result;
+    auto refused = byteCapped.import (source.getFullPathName(), "too big", index, result);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("source.wav"));
+    CHECK (refused.reason.contains ("16-byte import budget"));
+    CHECK (index.size() == 0);
+    CHECK_FALSE (gc::testsupport::fileExists (fs, byteCapped.blobPathFor ("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")));
+
+    // Decode budget: the file imports fine as bytes but decodes to more
+    // samples than the injected cap allows.
+    gc::core::project::Importer decodeCapped (fs, fs, store.getFullPathName(), gc::core::kMaxImportBytes, 10);
+    refused = decodeCapped.import (source.getFullPathName(), "too long", index, result);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains (juce::String (4800)));
+    CHECK (refused.reason.contains (juce::String (10)));
+    CHECK (index.size() == 0);
+
+    std::vector<juce::String> storeNames;
+    REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
+    CHECK (storeNames.empty()); // no partial blob anywhere
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("an injected source-read or store-write failure leaves no partial blob and the index unchanged")
+{
+    gc::shell::windows::PlainFsAdapter realFs;
+    const auto dir = scratchDir ("import-failure");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    const auto bytes = makeWavBytes (1, 48000, 960);
+    const auto source = dir.getChildFile ("source.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (realFs, source.getFullPathName(), bytes.data(), bytes.size()));
+
+    gc::core::project::LibraryIndex index;
+    gc::testsupport::InjectingFs fs (realFs);
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+    gc::core::project::Importer::Result result;
+
+    // Source read failure: the refusal names the path and the read; no blob.
+    fs.failRead = true;
+    auto refused = importer.import (source.getFullPathName(), "kick", index, result);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("source.wav"));
+    CHECK (refused.reason.contains ("read"));
+    CHECK (index.size() == 0);
+    fs.failRead = false;
+
+    // Store write failure: the refusal names the operation; the temp is cleaned,
+    // the blob is absent and the index is unchanged.
+    fs.failWrite = true;
+    refused = importer.import (source.getFullPathName(), "kick", index, result);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("source.wav"));
+    CHECK (refused.reason.contains ("write"));
+    CHECK (index.size() == 0);
+    std::vector<juce::String> storeNames;
+    REQUIRE (realFs.enumerate (store.getFullPathName(), storeNames).ok);
+    CHECK (storeNames.empty()); // no partial blob, no surviving temp
+    fs.failWrite = false;
+
+    // Without injection the same import lands cleanly.
+    REQUIRE (importer.import (source.getFullPathName(), "kick", index, result).ok);
+    CHECK (index.size() == 1);
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// AD-26: the v2 index — migration, version gate, tags, search.
+//==============================================================================
+
+TEST_CASE ("a truncated AIFF is refused visibly: the truncation guard fires where the reader does not clamp")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-truncated-aiff");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+
+    // COMM claims 2205 frames but the SSND payload is cut in half.
+    const auto fullAiff = makeAiffBytes (1, 44100, 2205);
+    const auto truncatedAiff = std::vector<char> (fullAiff.begin(), fullAiff.begin() + (std::ptrdiff_t) (fullAiff.size() / 2));
+    REQUIRE (truncatedAiff.size() > 54); // the FORM/COMM/SSND headers survive; the payload is cut
+    const auto source = dir.getChildFile ("truncated.aif");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, source.getFullPathName(), truncatedAiff.data(), truncatedAiff.size()));
+
+    gc::core::project::Importer::Result result;
+    auto refused = importer.import (source.getFullPathName(), "truncated aiff", index, result);
+    INFO (refused.reason);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("truncated.aif"));
+    CHECK (refused.reason.contains ("truncated"));
+    CHECK (refused.reason.contains ("4410 payload bytes"));
+    CHECK (index.size() == 0);
+    std::vector<juce::String> storeNames;
+    REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
+    CHECK (storeNames.empty()); // no blob, no surviving temp
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v1 index migrates to v2 in place; an unknown newer version refuses visibly")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("index-migration");
+    const auto indexFile = dir.getChildFile ("library-index.json");
+
+    // A story-3 v1 file: entries carry hash+name only.
+    const auto v1 = R"({ "format_version": 1, "entries": [ { "hash": ")"
+                  + juce::String::repeatedString ("a", 64) + R"(", "name": "kick one-shot" } ] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), v1).ok);
+
+    gc::core::project::LibraryIndex index;
+    REQUIRE (index.load (fs, indexFile.getFullPathName()).ok);
+    CHECK (index.size() == 1);
+    CHECK (index.lookup (juce::String::repeatedString ("a", 64)));
+    CHECK (index.nameFor (juce::String::repeatedString ("a", 64)) == "kick one-shot");
+
+    // Migration: entries kept, tags empty, metadata defaulted.
+    const auto entries = index.entries();
+    REQUIRE (entries.size() == 1);
+    CHECK (entries[0].tags.isEmpty());
+    CHECK_FALSE (entries[0].hasMeta);
+    CHECK (entries[0].meta.format.isEmpty());
+    CHECK (entries[0].meta.sampleRate == 0);
+    CHECK (entries[0].meta.lengthSamples == 0);
+
+    // The migrated index saves as v2 (tags present, no meta key — the omitted
+    // key is what keeps the migration marker alive) and reloads.
+    REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
+    const auto savedBytes = gc::testsupport::readFileBytes (fs, indexFile.getFullPathName());
+    const auto text = juce::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
+    const auto parsed = juce::JSON::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 2);
+    CHECK (text.contains ("\"tags\""));
+    CHECK_FALSE (text.contains ("\"meta\""));
+    gc::core::project::LibraryIndex reloaded;
+    REQUIRE (reloaded.load (fs, indexFile.getFullPathName()).ok);
+    CHECK (reloaded.size() == 1);
+    const auto reloadedEntries = reloaded.entries();
+    REQUIRE (reloadedEntries.size() == 1);
+    CHECK_FALSE (reloadedEntries[0].hasMeta);   // the migration marker survives the round trip
+    CHECK (reloadedEntries[0].tags.isEmpty());
+    CHECK (reloadedEntries[0].meta.sampleRate == 0);
+
+    // An unknown newer version refuses visibly, naming found vs supported.
+    const auto newer = R"({ "format_version": 3, "entries": [] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), newer).ok);
+    gc::core::project::LibraryIndex refused;
+    auto status = refused.load (fs, indexFile.getFullPathName());
+    CHECK_FALSE (status.ok);
+    CHECK (status.reason.contains ("3"));
+    CHECK (status.reason.contains ("supported"));
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("tags and search: set, remove, case-insensitive queries, visible refusals")
+{
+    gc::core::project::LibraryIndex index;
+    const auto hashA = juce::String::repeatedString ("a", 64);
+    const auto hashB = juce::String::repeatedString ("b", 64);
+    REQUIRE (index.registerHash (hashA, "kick one-shot").ok);
+    REQUIRE (index.registerHash (hashB, "snare one-shot").ok);
+
+    // Tag identity is case-insensitive and trimmed; the first spelling wins.
+    REQUIRE (index.setTags (hashA, juce::StringArray { "Drums", " drums ", "Mono", "" }).ok);
+    const auto tagged = index.entries();
+    REQUIRE (tagged.size() == 2);
+    CHECK (tagged[0].tags.size() == 2);
+    CHECK (tagged[0].tags[0] == "Drums");
+    CHECK (tagged[0].tags[1] == "Mono");
+
+    // Search by name substring (case-insensitive) and by tag.
+    CHECK (index.search ("kick", "").size() == 1);
+    CHECK (index.search ("KICK", "").size() == 1);
+    CHECK (index.search ("one-shot", "").size() == 2);
+    CHECK (index.search ("", "mono").size() == 1);
+    CHECK (index.search ("", "MONO").size() == 1);
+    CHECK (index.search ("", "drums").size() == 1);
+    CHECK (index.search ("snare", "drums").size() == 0);   // name + tag must both hold
+    CHECK (index.search ("kick", "drums").size() == 1);
+    CHECK (index.search ("nope", "").empty());
+
+    // Un-tagging is case-insensitive; an unknown hash refuses visibly.
+    REQUIRE (index.removeTag (hashA, "DRUMS").ok);
+    CHECK (index.search ("", "drums").empty());
+    CHECK (index.nameFor (hashA) == "kick one-shot"); // untagging keeps the entry
+
+    auto refused = index.setTags (juce::String::repeatedString ("c", 64), { "x" });
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("no entry with that hash"));
+    refused = index.removeTag (juce::String::repeatedString ("d", 64), "x");
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("no entry with that hash"));
+}
+
+//==============================================================================
+// AD-3: the one-shot audition source — preallocated PCM, atomic completion,
+// one-time off-RT rate conversion.
+//==============================================================================
+
+TEST_CASE ("audition: a missing blob refuses visibly and nothing plays")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("audition-missing");
+
+    gc::core::io::AuditionSource source;
+    auto refused = source.load (fs, dir.getChildFile ("no-such-blob").getFullPathName(), 48000.0);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("no-such-blob"));
+    CHECK_FALSE (source.isPlaying());
+    CHECK_FALSE (source.isFinished());
+
+    // Nothing plays: the callback outputs silence.
+    juce::AudioBuffer<float> buffer (2, 256);
+    source.processAudio (buffer, 0);
+    CHECK (buffer.getMagnitude (0, 0, 256) == 0.0f);
+    CHECK (buffer.getMagnitude (1, 0, 256) == 0.0f);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("audition: plays preallocated PCM to completion, mono into both channels, stops cleanly")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("audition-play");
+
+    const auto bytes = makeWavBytes (1, 48000, 4800);
+    const auto blob = dir.getChildFile ("blob");
+    REQUIRE (gc::core::project::writeAtomically (fs, blob.getFullPathName(), bytes.data(), bytes.size()).ok);
+
+    gc::core::io::AuditionSource source;
+    REQUIRE (source.load (fs, blob.getFullPathName(), 48000.0).ok);
+    CHECK (source.isPlaying());
+    CHECK_FALSE (source.isFinished());
+
+    // The first frames are non-silent and the mono blob plays into both channels.
+    juce::AudioBuffer<float> buffer (2, 256);
+    source.processAudio (buffer, 0);
+    const float left = buffer.getMagnitude (0, 0, 256);
+    const float right = buffer.getMagnitude (1, 0, 256);
+    CHECK (left > 0.0f);
+    CHECK (left == right);
+
+    // Exactly 4800 frames to completion (the pre-loop probe already consumed
+    // one 256-frame buffer); the source stops via the atomic flag.
+    int frames = 256;
+    bool finished = false;
+    while (frames < 4800 * 4)
+    {
+        source.processAudio (buffer, frames);
+        frames += buffer.getNumSamples();
+        if (source.isFinished())
+        {
+            finished = true;
+            break;
+        }
+    }
+    CHECK (finished);
+    CHECK_FALSE (source.isPlaying());
+    CHECK (frames >= 4800);                     // played through the whole blob
+    CHECK (frames < 4800 + buffer.getNumSamples()); // and not a frame more than one buffer past it
+
+    // After completion the callback is silent.
+    buffer.clear();
+    source.processAudio (buffer, frames);
+    CHECK (buffer.getMagnitude (0, 0, buffer.getNumSamples()) == 0.0f);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("audition: one-time linear rate conversion when the decoded rate differs")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("audition-rate");
+
+    // A 24 kHz blob auditioned through a 48 kHz stream: the linear conversion
+    // doubles the frame count, once, off-RT.
+    const auto bytes = makeWavBytes (1, 24000, 2400);
+    const auto blob = dir.getChildFile ("blob-24k");
+    REQUIRE (gc::core::project::writeAtomically (fs, blob.getFullPathName(), bytes.data(), bytes.size()).ok);
+
+    gc::core::io::AuditionSource source;
+    REQUIRE (source.load (fs, blob.getFullPathName(), 48000.0).ok);
+
+    int frames = 0;
+    bool finished = false;
+    juce::AudioBuffer<float> buffer (1, 256);
+    while (frames < 2400 * 8)
+    {
+        source.processAudio (buffer, frames);
+        frames += buffer.getNumSamples();
+        if (source.isFinished())
+        {
+            finished = true;
+            break;
+        }
+    }
+    CHECK (finished);
+    CHECK (frames >= 4800); // 2400 source frames doubled by the 24k -> 48k conversion
+    CHECK (frames < 4800 + 256);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("audition: one voice — a second load while playing refuses, stop then load restarts")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("audition-restart");
+
+    const auto bytesA = makeWavBytes (1, 48000, 96000); // long enough to outlive the test loop
+    const auto blobA = dir.getChildFile ("blob-a");
+    REQUIRE (gc::core::project::writeAtomically (fs, blobA.getFullPathName(), bytesA.data(), bytesA.size()).ok);
+    const auto bytesB = makeWavBytes (2, 48000, 480);
+    const auto blobB = dir.getChildFile ("blob-b");
+    REQUIRE (gc::core::project::writeAtomically (fs, blobB.getFullPathName(), bytesB.data(), bytesB.size()).ok);
+
+    gc::core::io::AuditionSource source;
+    REQUIRE (source.load (fs, blobA.getFullPathName(), 48000.0).ok);
+    CHECK (source.isPlaying());
+
+    // The new request must not race the playing one: refuse visibly.
+    auto refused = source.load (fs, blobB.getFullPathName(), 48000.0);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("still playing"));
+    CHECK (source.isPlaying());
+
+    // The shell stops (closes its stream) then loads: previous stops, new starts.
+    source.stop();
+    CHECK_FALSE (source.isPlaying());
+    REQUIRE (source.load (fs, blobB.getFullPathName(), 48000.0).ok);
+    CHECK (source.isPlaying());
+    CHECK_FALSE (source.isFinished());
+
+    // The new audition completes at ITS length (the restart is deterministic).
+    int frames = 0;
+    while (frames < 96000 * 2 && ! source.isFinished())
+    {
+        juce::AudioBuffer<float> buffer (2, 256);
+        source.processAudio (buffer, frames);
+        frames += 256;
+    }
+    CHECK (source.isFinished());
+    CHECK (frames >= 480);
+    CHECK (frames < 480 + 256);
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// AD-10: the asset add/remove command pair and the persisted-history factory.
+//==============================================================================
+
+TEST_CASE ("asset commands: inverse diffs, duplicate-add and remove-missing refused visibly")
+{
+    const auto hash = juce::String::repeatedString ("e", 64);
+
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hash })).ok);
+    CHECK (doc.assets.size() == 1);
+    CHECK (doc.assets[0].hashHex == hash);
+
+    // Duplicate add: refused visibly, doc untouched.
+    auto refused = stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hash }));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("already exists"));
+    CHECK (doc.assets.size() == 1);
+
+    // An uppercase case variant is the same asset (AD-9: lowercase canonical):
+    // the command boundary canonicalizes, so the duplicate-add refusal holds.
+    refused = stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
+                 gc::core::project::AssetRef { juce::String::repeatedString ("E", 64) }));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("already exists"));
+    CHECK (doc.assets.size() == 1);
+    CHECK (doc.assets[0].hashHex == hash); // the stored form stays lowercase
+
+    // Remove of a missing hash: refused visibly.
+    refused = stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { juce::String::repeatedString ("f", 64) }));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("no asset with hash"));
+    CHECK (doc.assets.size() == 1);
+
+    // The pair is the exact inverse: undo removes, redo restores.
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.assets.empty());
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.assets.size() == 1);
+    CHECK (doc.assets[0].hashHex == hash);
+}
+
+TEST_CASE ("asset command records round trip through the persisted-history factory")
+{
+    const auto hash = juce::String::repeatedString ("9", 64);
+
+    // addAsset: forward adds, inverse removes.
+    gc::core::undo::CommandPair addPair;
+    juce::String reason;
+    gc::core::project::AssetRef asset { hash };
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("addAsset", gc::core::project::assetToVar (asset), addPair, reason));
+    ProjectDoc doc;
+    CHECK (addPair.forward->apply (doc, reason) != nullptr);
+    CHECK (doc.assets.size() == 1);
+    CHECK (addPair.inverse->apply (doc, reason) != nullptr);
+    CHECK (doc.assets.empty());
+
+    // removeAsset: the swapped pair.
+    gc::core::undo::CommandPair removePair;
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", gc::core::project::assetToVar (asset), removePair, reason));
+    doc.assets.push_back (asset);
+    CHECK (removePair.forward->apply (doc, reason) != nullptr);
+    CHECK (doc.assets.empty());
+
+    // A malformed (non-hex) record refuses visibly.
+    gc::core::undo::CommandPair badPair;
+    auto* badObject = new juce::DynamicObject();
+    badObject->setProperty ("hash", "not-a-hash");
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("addAsset", juce::var (badObject), badPair, reason));
+    CHECK (reason.contains ("non-hex"));
+
+    // A restored history rebuilds the asset ops and they stay live. The doc
+    // handed to the restored stack must be the post-command state (exactly what
+    // the container loads: doc + history are one consistent state).
+    ProjectDoc doc2;
+    gc::core::undo::UndoStack stack (doc2);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (asset)).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
+
+    ProjectDoc loadedDoc = doc2;
+    gc::core::undo::UndoStack restored (loadedDoc);
+    REQUIRE (restored.restoreHistory (stack.historyToVar(), reason).ok);
+    CHECK (restored.depth() == 2);
+    REQUIRE (restored.undo().ok);   // the tempo undoes...
+    CHECK (loadedDoc.tempoMilliBpm == 120000);
+    REQUIRE (restored.undo().ok);   // ...then the asset op (rebuilt by the factory)
+    CHECK (loadedDoc.assets.empty());
+    REQUIRE (restored.redo().ok);
+    CHECK (loadedDoc.assets.size() == 1);
+    CHECK (loadedDoc.assets[0].hashHex == hash);
+}
+
+TEST_CASE ("hostile containers: channel counts and truncation are refused with the numbers, both decode paths")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-hostile");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+
+    // The app is mono/stereo end to end: 3 channels is refused naming the count.
+    const auto threeChannels = makeWavBytes (3, 48000, 480);
+    const auto hostile = dir.getChildFile ("three-channel.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, hostile.getFullPathName(), threeChannels.data(), threeChannels.size()));
+    gc::core::project::Importer::Result result;
+    auto refused = importer.import (hostile.getFullPathName(), "too many channels", index, result);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("three-channel.wav"));
+    CHECK (refused.reason.contains (juce::String (3)));
+    CHECK (refused.reason.contains (juce::String (gc::core::kMaxImportChannels)));
+    CHECK (index.size() == 0);
+
+    // Stereo is still inside the budget.
+    const auto stereo = makeWavBytes (2, 48000, 480);
+    const auto stereoFile = dir.getChildFile ("stereo.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, stereoFile.getFullPathName(), stereo.data(), stereo.size()));
+    REQUIRE (importer.import (stereoFile.getFullPathName(), "stereo", index, result).ok);
+    CHECK (result.meta.channels == 2);
+
+    // A truncated AIFF container: COMM claims 4800 frames (the AIFF reader
+    // derives its length from COMM, not the file tail), but the SSND payload
+    // actually present carries 100 samples — the truncation guard compares the
+    // claimed payload against the real bytes. (A WAV with an overrunning data
+    // chunk is refused even earlier: its reader reports length 0.)
+    auto truncated = makeAiffBytes (1, 48000, 4800);
+    truncated.resize (54 + 100 * 2);
+    const auto truncatedFile = dir.getChildFile ("cut-short.aif");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, truncatedFile.getFullPathName(), truncated.data(), truncated.size()));
+    refused = importer.import (truncatedFile.getFullPathName(), "cut short", index, result);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("cut-short.aif"));
+    CHECK_MESSAGE (refused.reason.contains ("claims"), refused.reason);
+    CHECK (index.size() == 1); // only the stereo entry landed
+
+    // The same guard guards the audition path.
+    gc::core::io::AuditionSource source;
+    auto auditionRefused = source.load (fs, truncatedFile.getFullPathName(), 48000.0);
+    CHECK_FALSE (auditionRefused.ok);
+    CHECK_MESSAGE (auditionRefused.reason.contains ("claims"), auditionRefused.reason);
+    CHECK_FALSE (source.isPlaying());
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// End to end: import -> asset command -> save/reopen with restored history.
+//==============================================================================
+TEST_CASE ("import then asset command through the controller: the asset set and history survive save/reopen")
+{
+    const auto dir = scratchDir ("import-controller");
+    gc::testsupport::LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+    REQUIRE (juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+
+    // Import through the controller's own library wiring (AD-26 paths).
+    const auto bytes = makeWavBytes (1, 48000, 960);
+    const auto source = dir.getChildFile ("kick.wav");
+    REQUIRE (gc::testsupport::writeFileBytes (fs, source.getFullPathName(), bytes.data(), bytes.size()));
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+    gc::core::project::Importer::Result result;
+    REQUIRE (importer.import (source.getFullPathName(), "kick one-shot", index, result).ok);
+    REQUIRE (index.setTags (result.hashHex, juce::StringArray { "smoke" }).ok);
+    REQUIRE (index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok);
+
+    const gc::core::project::ProjectDoc expectedDoc = [&]
+    {
+        ProjectDoc d;
+        d.tracks.push_back (makeTrack (1, "Kick"));
+        d.assets.push_back ({ result.hashHex });
+        return d;
+    }();
+
+    const auto project = dir.getChildFile ("proj.gcp");
+    {
+        gc::core::project::ProjectController controller (fs, services);
+        REQUIRE (controller.create (project.getFullPathName()).ok);
+        REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+        REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { result.hashHex })).ok);
+
+        // Added, undone, redone: the doc is identical at the boundary.
+        REQUIRE (controller.undo().undo().ok);
+        CHECK (controller.doc().assets.empty());
+        REQUIRE (controller.undo().redo().ok);
+        CHECK (controller.doc() == expectedDoc);
+
+        REQUIRE (controller.save().ok);
+        CHECK (controller.close().ok);
+    }
+
+    {
+        gc::shell::windows::PlainFsAdapter freshFs;
+        gc::core::project::ProjectController reopened (freshFs, services);
+        REQUIRE (reopened.open (project.getFullPathName()).ok);
+
+        // The asset set is identical and the history restore rebuilt the asset op.
+        CHECK (reopened.doc() == expectedDoc);
+        CHECK (reopened.undo().depth() == 2);
+        REQUIRE (reopened.undo().undo().ok);
+        CHECK (reopened.doc().assets.empty());
+        REQUIRE (reopened.undo().redo().ok);
+        CHECK (reopened.doc() == expectedDoc);
+
+        // The asset relinks by hash through the saved index.
+        CHECK (reopened.relinkReport().missingHashes.empty());
+        CHECK (reopened.relinkReport().resolvedHashes.size() == 1);
+    }
+
+    dir.deleteRecursively();
+}

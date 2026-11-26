@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace gc::core
 {
@@ -27,4 +28,14 @@ inline constexpr float  kTestToneAmplitude   = 0.2f;
 inline constexpr int         kMaxUndoDepth           = 100;  // AD-10: bounded multi-level stack of inverse diffs
 inline constexpr int         kAutosaveIntervalSeconds = 30;  // AD-17 autosave policy interval (owner-renegotiable)
 inline constexpr std::size_t kMaxContainerBytes      = std::size_t { 64 } * 1024u * 1024u; // load guard: refuse absurd files with a visible reason
+
+// Story 4: sample import budgets (AD-8 — defined once, identical for both
+// targets). The importer reads the source fully into memory (the file port has
+// no streaming read until the audio-track stories), so kMaxImportBytes also
+// bounds the importer's peak RAM; kMaxDecodedSamples bounds how long a file the
+// bounded defensive decode will walk (validation) and the audition will hold as
+// PCM. Both refusals surface the numbers, never a silent truncation.
+inline constexpr std::size_t  kMaxImportBytes     = std::size_t { 256 } * 1024u * 1024u; // 256 MiB of source bytes
+inline constexpr std::int64_t kMaxDecodedSamples  = std::int64_t { 48000 } * 60 * 30;    // 30 minutes at the project rate, per channel
+inline constexpr int          kMaxImportChannels  = 2;                                   // the app is mono/stereo end to end — refuse more
 } // namespace gc::core

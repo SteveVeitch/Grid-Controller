@@ -8,12 +8,125 @@
 
 namespace gc::core::project
 {
+namespace
+{
+// Keeps the first spelling of every tag, deduplicated case-insensitively,
+// dropping empties — the canonical stored form of a user's tag set.
+juce::StringArray canonicalTags (const juce::StringArray& tags)
+{
+    juce::StringArray canonical;
+    for (const auto& rawTag : tags)
+    {
+        const juce::String tag = rawTag.trim();
+        if (tag.isEmpty())
+            continue;
+        bool duplicate = false;
+        for (const auto& kept : canonical)
+            if (kept.equalsIgnoreCase (tag))
+            {
+                duplicate = true;
+                break;
+            }
+        if (! duplicate)
+            canonical.add (tag);
+    }
+    return canonical;
+}
+
+// Parses the optional per-entry tag array; an absent/empty array (the v1
+// migration shape) yields no tags.
+juce::StringArray tagsFromVar (const juce::var& tagsVar)
+{
+    juce::StringArray tags;
+    if (tagsVar.isArray())
+        for (const auto& tagVar : *tagsVar.getArray())
+            tags.add (tagVar.toString());
+    return tags;
+}
+
+LibraryIndex::FormatMeta metaFromVar (const juce::var& metaVar, bool& outHasMeta)
+{
+    outHasMeta = false;
+    LibraryIndex::FormatMeta meta;
+    auto* metaObject = metaVar.getDynamicObject();
+    if (metaObject == nullptr)
+        return meta; // defaulted (v1 migration, or a defensively tolerated gap)
+
+    LibraryIndex::FormatMeta parsed;
+    const bool anyField = metaObject->hasProperty ("format") || metaObject->hasProperty ("sample_rate")
+                       || metaObject->hasProperty ("channels") || metaObject->hasProperty ("bits")
+                       || metaObject->hasProperty ("length_samples");
+    if (! anyField)
+        return meta;
+
+    parsed.format = metaObject->getProperty ("format").toString();
+    std::int64_t length = 0;
+    int rate = 0, channels = 0, bits = 0;
+    if (detail::varToInt (metaObject->getProperty ("sample_rate"), rate)
+        && detail::varToInt (metaObject->getProperty ("channels"), channels)
+        && detail::varToInt (metaObject->getProperty ("bits"), bits)
+        && detail::varToInt (metaObject->getProperty ("length_samples"), length))
+    {
+        parsed.sampleRate = rate;
+        parsed.channels = channels;
+        parsed.bits = bits;
+        parsed.lengthSamples = length;
+    }
+    else
+    {
+        // A malformed meta object must never fail the whole index load (the
+        // entry and its tags are the data; the metadata is descriptive) — but
+        // it must not arrive as bogus numbers either.
+        return LibraryIndex::FormatMeta {};
+    }
+
+    outHasMeta = true;
+    return parsed;
+}
+
+juce::var metaToVar (const LibraryIndex::FormatMeta& meta)
+{
+    auto* metaObject = new juce::DynamicObject();
+    metaObject->setProperty ("format", meta.format);
+    metaObject->setProperty ("sample_rate", meta.sampleRate);
+    metaObject->setProperty ("channels", meta.channels);
+    metaObject->setProperty ("bits", meta.bits);
+    metaObject->setProperty ("length_samples", (juce::int64) meta.lengthSamples);
+    return juce::var (metaObject);
+}
+} // namespace
+
 io::PortStatus LibraryIndex::registerHash (const juce::String& hashHex, const juce::String& name)
 {
     const juce::String canonical = canonicalHash (hashHex);
     if (! detail::isHexString (canonical))
         return io::PortStatus::failure ("library index: refused non-hex or empty hash (assets are hex content hashes)");
-    entries_[canonical] = Entry { canonical, name };
+
+    const auto it = entries_.find (canonical);
+    if (it != entries_.end())
+        it->second.name = name; // rename only: tags and metadata are preserved
+    else
+        entries_[canonical] = Entry { canonical, name, {}, {}, false };
+    return io::PortStatus::success();
+}
+
+io::PortStatus LibraryIndex::registerImported (const juce::String& hashHex, const juce::String& name, const FormatMeta& meta)
+{
+    const juce::String canonical = canonicalHash (hashHex);
+    if (! detail::isHexString (canonical))
+        return io::PortStatus::failure ("library index: refused non-hex or empty hash (assets are hex content hashes)");
+
+    const auto it = entries_.find (canonical);
+    if (it != entries_.end())
+    {
+        it->second.name = name; // tags preserved (the user's data)
+        it->second.meta = meta;
+        it->second.hasMeta = true;
+    }
+    else
+    {
+        entries_[canonical] = Entry { canonical, name, {}, meta, true };
+    }
     return io::PortStatus::success();
 }
 
@@ -28,6 +141,69 @@ juce::String LibraryIndex::nameFor (const juce::String& hashHex) const
     return it != entries_.end() ? it->second.name : juce::String();
 }
 
+io::PortStatus LibraryIndex::setTags (const juce::String& hashHex, const juce::StringArray& tags)
+{
+    const auto it = entries_.find (canonicalHash (hashHex));
+    if (it == entries_.end())
+        return io::PortStatus::failure ("library index: cannot tag '" + hashHex + "': no entry with that hash");
+    it->second.tags = canonicalTags (tags);
+    return io::PortStatus::success();
+}
+
+io::PortStatus LibraryIndex::removeTag (const juce::String& hashHex, const juce::String& tag)
+{
+    const auto it = entries_.find (canonicalHash (hashHex));
+    if (it == entries_.end())
+        return io::PortStatus::failure ("library index: cannot untag '" + hashHex + "': no entry with that hash");
+
+    juce::StringArray kept;
+    for (const auto& candidate : it->second.tags)
+        if (! candidate.equalsIgnoreCase (tag.trim()))
+            kept.add (candidate);
+    it->second.tags = std::move (kept);
+    return io::PortStatus::success();
+}
+
+std::vector<LibraryIndex::Entry> LibraryIndex::search (const juce::String& nameQuery, const juce::String& tag) const
+{
+    const juce::String query = nameQuery.trim();
+    const juce::String wantedTag = canonicalTag (tag);
+
+    std::vector<Entry> matches;
+    for (const auto& [hash, entry] : entries_)
+    {
+        juce::ignoreUnused (hash);
+        if (query.isNotEmpty() && ! entry.name.containsIgnoreCase (query))
+            continue;
+        if (wantedTag.isNotEmpty())
+        {
+            bool hasTag = false;
+            for (const auto& candidate : entry.tags)
+                if (candidate.equalsIgnoreCase (wantedTag))
+                {
+                    hasTag = true;
+                    break;
+                }
+            if (! hasTag)
+                continue;
+        }
+        matches.push_back (entry);
+    }
+    return matches;
+}
+
+std::vector<LibraryIndex::Entry> LibraryIndex::entries() const
+{
+    std::vector<Entry> all;
+    all.reserve (entries_.size());
+    for (const auto& [hash, entry] : entries_)
+    {
+        juce::ignoreUnused (hash);
+        all.push_back (entry);
+    }
+    return all;
+}
+
 io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const juce::String& logicalPath) const
 {
     auto* object = new juce::DynamicObject();
@@ -40,6 +216,17 @@ io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const juce::String& 
         auto* entryObject = new juce::DynamicObject();
         entryObject->setProperty ("hash", entry.hashHex);
         entryObject->setProperty ("name", entry.name);
+
+        juce::Array<juce::var> tags;
+        for (const auto& tag : entry.tags)
+            tags.add (tag);
+        entryObject->setProperty ("tags", tags);
+
+        // A v1-migrated entry carries no metadata: the key is omitted, so the
+        // migration marker (hasMeta=false) survives a save/load round trip
+        // (metaFromVar reads an absent meta as defaulted).
+        if (entry.hasMeta)
+            entryObject->setProperty ("meta", metaToVar (entry.meta));
         entries.add (juce::var (entryObject));
     }
     object->setProperty ("entries", entries);
@@ -70,7 +257,7 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
     int version = 0;
     if (! detail::varToInt (object->getProperty ("format_version"), version))
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': the file has no integer format_version");
-    if (version != kIndexFormatVersion)
+    if (version > kIndexFormatVersion || version < 1)
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': unsupported format_version (found "
                                             + juce::String (version) + ", supported " + juce::String (kIndexFormatVersion) + ")");
 
@@ -87,6 +274,12 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
         entry.name = entryObject != nullptr ? entryObject->getProperty ("name").toString() : juce::String();
         if (! detail::isHexString (entry.hashHex))
             return io::PortStatus::failure ("library index load from '" + logicalPath + "': an entry has an empty or non-hex hash");
+
+        // v1 entries carry no tags/meta: the migration keeps the entry, with
+        // empty tags and defaulted metadata. v2 entries parse both arrays.
+        entry.tags = canonicalTags (tagsFromVar (entryObject != nullptr ? entryObject->getProperty ("tags") : juce::var()));
+        entry.meta = metaFromVar (entryObject != nullptr ? entryObject->getProperty ("meta") : juce::var(), entry.hasMeta);
+
         loaded[entry.hashHex] = std::move (entry);
     }
 

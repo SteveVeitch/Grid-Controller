@@ -44,7 +44,7 @@ public:
     // equivalent: a dying process's file handles close with it).
     ~ProjectController();
 
-    [[nodiscard]] ProjectDoc& doc() { return doc_; }
+    [[nodiscard]] const ProjectDoc& doc() const { return doc_; }   // AD-10: mutations go through commands, never this ref
     [[nodiscard]] undo::UndoStack& undo() { return undo_; }
     [[nodiscard]] bool isOpen() const { return isOpen_; }
     [[nodiscard]] bool isReadOnly() const { return readOnly_; }
@@ -91,6 +91,15 @@ public:
     // a slot).
     [[nodiscard]] static juce::String autosavePathFor (io::IPlatformServicesPort& services, const juce::String& projectLogicalPath);
     [[nodiscard]] juce::String autosavePathFor (const juce::String& projectLogicalPath) const;
+
+    // AD-26: the app-scoped library index path and the blob store directory —
+    // the two homes story 4's importer and the shells place their data (the
+    // shell owns creating the directories; the file port has no mkdir). Static
+    // forms mirror autosavePathFor: usable before any controller exists.
+    [[nodiscard]] static juce::String libraryIndexPathFor (io::IPlatformServicesPort& services);
+    [[nodiscard]] juce::String libraryIndexPath() const;
+    [[nodiscard]] static juce::String libraryStoreDirectoryFor (io::IPlatformServicesPort& services);
+    [[nodiscard]] juce::String libraryStoreDirectory() const;
 
     // Releases the lock (close the handle, then remove the lock file).
     [[nodiscard]] io::PortStatus close();

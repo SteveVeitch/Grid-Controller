@@ -280,6 +280,30 @@ inline bool isHexString (const juce::String& s)
     return true;
 }
 
+// Asset codec, shared with the undo commands (their inverse diffs carry asset
+// refs). Assets are hex content hashes, never paths (AD-9).
+[[nodiscard]] inline juce::var assetToVar (const AssetRef& asset)
+{
+    auto* assetObject = new juce::DynamicObject();
+    assetObject->setProperty ("hash", asset.hashHex);
+    return juce::var (assetObject);
+}
+
+[[nodiscard]] inline bool assetFromVar (const juce::var& v, AssetRef& outAsset, juce::String& outReason)
+{
+    auto* object = v.getDynamicObject();
+    outAsset.hashHex = object != nullptr ? object->getProperty ("hash").toString() : juce::String();
+    if (! detail::isHexString (outAsset.hashHex))
+    {
+        outReason = "asset record has an empty or non-hex hash (assets are hex content hashes, never paths)";
+        return false;
+    }
+    // AD-9: the canonical form is lowercase — case variants must never diverge
+    // or dodge the duplicate-add refusal.
+    outAsset.hashHex = outAsset.hashHex.toLowerCase();
+    return true;
+}
+
 [[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
 {
     auto* object = new juce::DynamicObject();

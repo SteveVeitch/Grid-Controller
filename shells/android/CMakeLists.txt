@@ -65,7 +65,23 @@ target_sources (grid_controller_android PRIVATE
     AppFsAdapter.cpp
     AudioPort.cpp
     PlatformServices.cpp
+    SafReadAdapter.cpp
     SpikeUi.cpp)
+
+# Story-3 ledger settle (b): the AppFsAdapter's rename atomicity, exclusive-
+# create lock + stale takeover, flush status and remove — proven on the device,
+# not just by log lines. A minimal NDK executable linking only gc_core (no JNI,
+# no Activity); the owner drives it over adb:
+#   adb push <gradle cxx output>/appfs_adapter_tests /data/local/tmp/
+#   adb shell /data/local/tmp/appfs_adapter_tests   (exit 0 = all legs pass)
+add_executable (appfs_adapter_tests
+    AppFsAdapterTests.cpp
+    AppFsAdapter.cpp
+    AppFsAdapter.h)
+
+target_link_libraries (appfs_adapter_tests PRIVATE
+    gc_core
+    juce::juce_core)
 
 # JUCE module sources are compiled INTO every consuming target (INTERFACE
 # sources), so the first-party -Wall -Wextra -Werror above also hits them —
@@ -82,7 +98,7 @@ foreach (module_target IN LISTS juce_module_targets)
     get_target_property (module_sources ${module_target} INTERFACE_JUCE_MODULE_SOURCES)
     if (module_sources)
         set_source_files_properties (${module_sources}
-            TARGET_DIRECTORY gc_core grid_controller_android
+            TARGET_DIRECTORY gc_core grid_controller_android appfs_adapter_tests
             PROPERTIES COMPILE_OPTIONS "-w")
     endif()
 endforeach()

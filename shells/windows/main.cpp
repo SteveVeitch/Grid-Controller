@@ -20,10 +20,13 @@
 #include <thread>
 
 #include "Constants.h"
+#include "io/AuditionSource.h"
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
 #include "io/TestToneSource.h"
 #include "PlainFsAdapter.h"
+#include "project/AtomicFile.h"
+#include "project/Importer.h"
 #include "project/LibraryIndex.h"
 #include "project/ProjectController.h"
 #include "undo/DocCommands.h"
@@ -60,20 +63,59 @@ gc::core::project::Track makeTrack (std::int64_t id, const char* name)
     return track;
 }
 
+// Story 4: a tiny well-formed WAV (48 kHz mono 16-bit, a quiet ramp) — no audio
+// files are committed to the repo, so the smoke synthesizes its own source.
+std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
+{
+    std::vector<char> bytes;
+    const auto pushU32 = [&] (std::uint32_t v)
+    {
+        for (int shift : { 0, 8, 16, 24 })
+            bytes.push_back ((char) ((v >> shift) & 0xFFu));
+    };
+    const auto pushU16 = [&] (std::uint16_t v)
+    {
+        bytes.push_back ((char) (v & 0xFFu));
+        bytes.push_back ((char) ((v >> 8) & 0xFFu));
+    };
+
+    const std::uint32_t dataBytes = (std::uint32_t) numSamples * (std::uint32_t) channels * 2u;
+    bytes.insert (bytes.end(), { 'R', 'I', 'F', 'F' });
+    pushU32 (36u + dataBytes);
+    bytes.insert (bytes.end(), { 'W', 'A', 'V', 'E' });
+    bytes.insert (bytes.end(), { 'f', 'm', 't', ' ' });
+    pushU32 (16u);
+    pushU16 (1u);                                                  // PCM
+    pushU16 ((std::uint16_t) channels);
+    pushU32 ((std::uint32_t) sampleRate);
+    pushU32 ((std::uint32_t) ((double) sampleRate * (double) channels * 2.0));
+    pushU16 ((std::uint16_t) (channels * 2));
+    pushU16 (16u);
+    bytes.insert (bytes.end(), { 'd', 'a', 't', 'a' });
+    pushU32 (dataBytes);
+    for (int i = 0; i < numSamples * channels; ++i)
+        pushU16 ((std::uint16_t) ((i % 1000) * 6 - 3000));         // quiet, never silent
+
+    return bytes;
+}
+
 // Story 3: the project substrate end to end on the test bed —
 // create -> edit via commands -> undo/redo -> save -> reopen (fresh port and
 // controller instances) -> autosave restore after a simulated process death.
+// Story 4 grows the front of it: a real import -> index search -> asset command
+// undo/redo -> save/reopen relink -> audition through the audio adapter.
 // Returns false when any step fails; every refusal logs a visible reason.
 bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
 {
     gc::shell::windows::PlainFsAdapter fs;
 
-    // The smoke lives in the temp dir; index and autosave live in the app-scoped
-    // directory exactly as the controller places them in real use. Directory
-    // setup is shell-owned (the file port has no mkdir — AD-11 keeps it minimal).
-    if (! juce::File (services.appDataDirectory()).createDirectory().wasOk())
+    // The smoke lives in the temp dir; index and blob store live in the
+    // app-scoped directory exactly as the controller places them in real use.
+    // Directory setup is shell-owned (the file port has no mkdir — AD-11).
+    if (! juce::File (services.appDataDirectory()).createDirectory().wasOk()
+        || ! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
     {
-        services.log (LogSeverity::error, "smoke: could not create the app-scoped data directory");
+        services.log (LogSeverity::error, "smoke: could not create the app-scoped data directories");
         return false;
     }
 
@@ -87,18 +129,53 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     }
     const juce::String projectPath = smokeDir.getChildFile ("grid-controller-smoke.gcp").getFullPathName();
 
-    // A fixture index entry (hashes are opaque hex until story 4's import pipeline).
-    const juce::String fixtureHash = juce::String::toHexString (0xC0FFEE).paddedLeft ('0', 8)
-                                   + juce::String::repeatedString ("a", 32);
+    //==========================================================================
+    // Story 4: import -> search -> asset command -> save/reopen -> audition.
+    //==========================================================================
+
+    // Two different logical paths carrying the same bytes: the second import
+    // must land on the same blob and the same entry (idempotent, AD-9).
+    const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
+    const auto sampleA = smokeDir.getChildFile ("sample-a.wav");
+    const auto sampleB = smokeDir.getChildFile ("renamed-copy.wav");
+    if (! gc::core::project::writeAtomically (fs, sampleA.getFullPathName(), wavBytes.data(), wavBytes.size()).ok
+        || ! gc::core::project::writeAtomically (fs, sampleB.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
     {
-        gc::core::project::LibraryIndex index;
-        if (! index.registerHash (fixtureHash, "smoke fixture one-shot").ok
-            || ! index.save (fs, juce::File (services.appDataDirectory()).getChildFile ("library-index.json").getFullPathName()).ok)
-        {
-            services.log (LogSeverity::error, "smoke: could not register the fixture library index entry");
-            return false;
-        }
+        services.log (LogSeverity::error, "smoke: could not write the synthesized sample sources");
+        return false;
     }
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+    gc::core::project::Importer::Result imported;
+    if (! importer.import (sampleA.getFullPathName(), "smoke kick one-shot", index, imported).ok)
+    {
+        services.log (LogSeverity::error, "smoke: the import was refused");
+        return false;
+    }
+    services.log (LogSeverity::info, "smoke: imported '" + sampleA.getFileName() + "' as " + imported.hashHex
+                                         + " (" + imported.meta.format + ", " + juce::String (imported.meta.sampleRate)
+                                         + " Hz, " + juce::String (imported.meta.channels) + " ch, "
+                                         + juce::String (imported.meta.lengthSamples) + " samples)");
+
+    gc::core::project::Importer::Result reImported;
+    if (! importer.import (sampleB.getFullPathName(), "smoke kick renamed", index, reImported).ok
+        || reImported.hashHex != imported.hashHex || ! reImported.alreadyInStore || ! reImported.alreadyInIndex)
+    {
+        services.log (LogSeverity::error, "smoke: the re-import through another path was not idempotent");
+        return false;
+    }
+    services.log (LogSeverity::info, "smoke: re-import through another logical path reused the blob and entry (idempotent)");
+
+    if (! index.setTags (imported.hashHex, juce::StringArray { "smoke", "one-shot" }).ok
+        || index.search ("kick", "").size() != 1
+        || index.search ("", "smoke").size() != 1
+        || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+    {
+        services.log (LogSeverity::error, "smoke: index tags/search/save failed");
+        return false;
+    }
+    services.log (LogSeverity::info, "smoke: index search resolves by name substring and tag; index saved");
 
     // 1. create + edit via commands (every mutation through the core stack).
     gc::core::project::Track kick = makeTrack (1, "Kick");
@@ -107,6 +184,7 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     if (! controller.create (projectPath).ok)
         return false;
     if (! controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
+        || ! controller.undo().push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { imported.hashHex })).ok
         || ! controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok
         || ! controller.undo().push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 85, -20)).ok)
     {
@@ -114,18 +192,18 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
         return false;
     }
 
-    // 2. undo/redo over the stack.
+    // 2. undo/redo over the stack — including the asset command's inverse diff.
     if (! controller.undo().undo().ok || ! controller.undo().redo().ok || ! controller.undo().undo().ok)
     {
         services.log (LogSeverity::error, "smoke: undo/redo was refused");
         return false;
     }
-    if (! controller.undo().redo().ok) // back to the 3-command state
+    if (! controller.undo().redo().ok) // back to the 4-command state
     {
         services.log (LogSeverity::error, "smoke: redo was refused");
         return false;
     }
-    services.log (LogSeverity::info, "smoke: edited via commands, undo/redo restored the boundary");
+    services.log (LogSeverity::info, "smoke: edited via commands (asset add included), undo/redo restored the boundary");
 
     // 3. explicit save (post-command state).
     if (! controller.save().ok)
@@ -136,7 +214,8 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
         return false;
 
     // 4. reopen through a FRESH port instance and a fresh controller: content
-    //    identical, undo history restored to the same boundary, assets relinked.
+    //    identical, undo history restored to the same boundary (the asset op
+    //    rebuilt), assets relinked by hash through the saved index.
     {
         gc::shell::windows::PlainFsAdapter freshFs;
         gc::core::project::ProjectController reopened (freshFs, services);
@@ -152,15 +231,62 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
             services.log (LogSeverity::error, "smoke: the reopened undo boundary differs");
             return false;
         }
-        if (reopened.relinkReport().missingHashes.size() != 0)
+        // The restored asset op is live: undo removes the asset, redo restores it.
+        if (! reopened.undo().undo().ok || reopened.doc().assets.size() != 1 || ! reopened.undo().redo().ok)
         {
-            services.log (LogSeverity::error, "smoke: the fixture asset did not relink");
+            services.log (LogSeverity::error, "smoke: the restored asset command does not undo/redo");
             return false;
         }
-        services.log (LogSeverity::info, "smoke: reopened through a fresh port - identical content, same undo boundary, relink report clean");
+        if (reopened.relinkReport().missingHashes.size() != 0)
+        {
+            services.log (LogSeverity::error, "smoke: the imported asset did not relink");
+            return false;
+        }
+        services.log (LogSeverity::info, "smoke: reopened through a fresh port - identical content, same undo boundary (asset op rebuilt), relink report clean");
     }
 
-    // 5. process-death restore: edit, autosave, then "die" before any explicit
+    // 5. audition through the shell's audio adapter: preallocated PCM, plays to
+    //    completion, stops cleanly (the one-shot completes via the atomic flag).
+    {
+        gc::shell::windows::WasapiAudioPort auditionPort (services);
+        gc::core::io::AuditionSource audition;
+        const auto blobPath = importer.blobPathFor (imported.hashHex);
+        auto loaded = audition.load (fs, blobPath, gc::core::kDefaultSampleRateHz);
+        if (! loaded.ok)
+        {
+            services.log (LogSeverity::error, "smoke: audition load refused: " + loaded.reason);
+            return false;
+        }
+
+        gc::core::io::AudioStreamConfig auditionConfig;
+        auditionConfig.sampleRate = gc::core::kDefaultSampleRateHz;
+        auditionConfig.requestedBufferFrames = gc::core::kMaxBufferFrames;
+        auditionConfig.outputChannels = 2;
+        const auto opened = auditionPort.open (auditionConfig, audition);
+        if (! opened.status.ok)
+        {
+            services.log (LogSeverity::error, "smoke: could not open the audition stream: " + opened.status.reason);
+            return false;
+        }
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds { 10 };
+        while (! audition.isFinished() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for (std::chrono::milliseconds { 20 });
+        auditionPort.close();
+
+        if (! audition.isFinished())
+        {
+            services.log (LogSeverity::error, "smoke: the audition did not complete in time");
+            return false;
+        }
+        services.log (LogSeverity::info, "smoke: auditioned the imported sample through the audio adapter (audible by ear)");
+    }
+
+    //==========================================================================
+    // Story 3: process-death restore (unchanged).
+    //==========================================================================
+
+    // 6. process-death restore: edit, autosave, then "die" before any explicit
     //    save; the relaunched controller restores the last autosave.
     const juce::String restorePath = smokeDir.getChildFile ("grid-controller-smoke-restore.gcp").getFullPathName();
     {
@@ -209,7 +335,7 @@ int main()
     {
         ConsolePlatformServices services;
         services.log (gc::core::io::LogSeverity::info,
-                      "grid-controller windows test bed - story 3 (project container, undo and autosave)");
+                      "grid-controller windows test bed - story 4 (sample library, import and audition)");
 
         // Story 3 substrate smoke first: create -> edit -> undo/redo -> save ->
         // reopen -> autosave restore. Any refusal prints a visible reason and

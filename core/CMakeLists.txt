@@ -12,10 +12,14 @@ add_library (gc_core STATIC
     io/ThreadRoles.h
     io/TestToneSource.h
     io/TestToneSource.cpp
+    io/AuditionSource.h
+    io/AuditionSource.cpp
     project/ProjectDoc.h
     project/AtomicFile.h
     project/LibraryIndex.h
     project/LibraryIndex.cpp
+    project/Importer.h
+    project/Importer.cpp
     project/Container.h
     project/Container.cpp
     project/ProjectController.h
@@ -29,8 +33,14 @@ add_library (gc_core STATIC
 target_include_directories (gc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # juce_core + juce_audio_basics are the only JUCE modules the core may use.
+# Story 4 adds juce_audio_formats (the bounded defensive import/audition decode —
+# headless, juce_core/juce_audio_basics-only deps) and juce_cryptography (the
+# AD-9 SHA-256 content hash); still no juce_audio_devices, no GUI, and no
+# platform path APIs inside core/ — platform code lives only in the shells.
 target_link_libraries (gc_core
     PUBLIC
         juce::juce_core
         juce::juce_audio_basics
+        juce::juce_audio_formats
+        juce::juce_cryptography
         juce::juce_recommended_config_flags)

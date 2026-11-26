@@ -12,6 +12,7 @@
 add_executable (gc_core_tests
     CoreTests.cpp
     ProjectTests.cpp
+    LibraryTests.cpp
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
 

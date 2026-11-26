@@ -37,6 +37,26 @@ juce::String ProjectController::autosavePathFor (const juce::String& projectLogi
     return autosavePathFor (services_, projectLogicalPath);
 }
 
+juce::String ProjectController::libraryIndexPathFor (io::IPlatformServicesPort& services)
+{
+    return juce::File (services.appDataDirectory()).getChildFile ("library-index.json").getFullPathName();
+}
+
+juce::String ProjectController::libraryIndexPath() const
+{
+    return libraryIndexPathFor (services_);
+}
+
+juce::String ProjectController::libraryStoreDirectoryFor (io::IPlatformServicesPort& services)
+{
+    return juce::File (services.appDataDirectory()).getChildFile ("library").getFullPathName();
+}
+
+juce::String ProjectController::libraryStoreDirectory() const
+{
+    return libraryStoreDirectoryFor (services_);
+}
+
 io::PortStatus ProjectController::acquireLockFor (const juce::String& projectLogicalPath)
 {
     lockPath_ = projectLogicalPath + ".lock";
@@ -115,9 +135,7 @@ void ProjectController::resolveAssetsAndLog()
 {
     // AD-26: assets relink by hash through the app-scoped index. A missing index
     // is visible but not fatal — open still succeeds, the report lists the gaps.
-    const juce::String indexPath = juce::File (services_.appDataDirectory())
-                                       .getChildFile ("library-index.json")
-                                       .getFullPathName();
+    const juce::String indexPath = libraryIndexPath();
     LibraryIndex index;
     if (auto s = index.load (fs_, indexPath); ! s.ok)
     {

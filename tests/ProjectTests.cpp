@@ -15,10 +15,8 @@
 #include <vector>
 
 #include "Constants.h"
-#include "io/IFileAccessPort.h"
-#include "io/IPlatformServicesPort.h"
-#include "io/PortStatus.h"
 #include "PlainFsAdapter.h"
+#include "TestSupport.h"
 #include "project/AtomicFile.h"
 #include "project/Container.h"
 #include "project/LibraryIndex.h"
@@ -36,121 +34,19 @@ using gc::core::io::PortStatus;
 using gc::core::project::ProjectDoc;
 using gc::core::project::Track;
 
+// The shared harness (TestSupport.h) — reused verbatim by LibraryTests.cpp.
+using gc::testsupport::InjectingFs;
+using gc::testsupport::LogRecorder;
+using gc::testsupport::fileExists;
+using gc::testsupport::makeTrack;
+using gc::testsupport::readFileBytes;
+using gc::testsupport::writeFileBytes;
+
 // A unique scratch directory per test.
 juce::File scratchDir (const char* name)
 {
-    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getChildFile (juce::String ("gc-story3-") + name);
-    dir.deleteRecursively();
-    dir.createDirectory();
-    return dir;
+    return gc::testsupport::scratchDirUnder ("gc-story3-", name);
 }
-
-Track makeTrack (std::int64_t id, const char* name)
-{
-    Track track;
-    track.id = id;
-    track.name = name;
-    return track;
-}
-
-// A read-all helper for byte-for-byte file comparisons in the tests.
-std::vector<char> readFileBytes (gc::core::io::IFileAccessPort& fs, const juce::String& path)
-{
-    FileHandle handle = kInvalidFileHandle;
-    if (! fs.open (path, FileAccessMode::read, handle).ok)
-        return {};
-
-    std::vector<char> bytes;
-    char chunk[4096];
-    for (;;)
-    {
-        std::size_t got = 0;
-        if (! fs.read (handle, chunk, sizeof (chunk), got).ok || got == 0)
-            break;
-        bytes.insert (bytes.end(), chunk, chunk + got);
-    }
-    juce::ignoreUnused (fs.close (handle));
-    return bytes;
-}
-
-bool fileExists (gc::core::io::IFileAccessPort& fs, const juce::String& path)
-{
-    bool exists = false;
-    return fs.exists (path, exists).ok && exists;
-}
-
-// Forwards everything to a real adapter; single failure points make the
-// flush/rename matrix rows injectable.
-class InjectingFs final : public gc::core::io::IFileAccessPort
-{
-public:
-    explicit InjectingFs (gc::core::io::IFileAccessPort& innerIn)
-        : inner (innerIn) {}
-
-    bool failFlush = false;
-    bool failRename = false;
-    bool failClose = false;
-
-    [[nodiscard]] PortStatus open (const juce::String& p, FileAccessMode m, FileHandle& h) override { return inner.open (p, m, h); }
-    [[nodiscard]] PortStatus read (FileHandle h, void* d, std::size_t n, std::size_t& r) override { return inner.read (h, d, n, r); }
-    [[nodiscard]] PortStatus write (FileHandle h, const void* s, std::size_t n) override { return inner.write (h, s, n); }
-
-    [[nodiscard]] PortStatus close (FileHandle h) override
-    {
-        // The real close still runs (a real failing close releases its handle);
-        // only the reported status fails, like a flush-failed close would.
-        const PortStatus innerStatus = inner.close (h);
-        if (failClose)
-            return PortStatus::failure ("injected close failure");
-        return innerStatus;
-    }
-    [[nodiscard]] PortStatus enumerate (const juce::String& p, std::vector<juce::String>& o) override { return inner.enumerate (p, o); }
-    [[nodiscard]] PortStatus exists (const juce::String& p, bool& e) override { return inner.exists (p, e); }
-    [[nodiscard]] PortStatus entryType (const juce::String& p, gc::core::io::EntryType& t) override { return inner.entryType (p, t); }
-    [[nodiscard]] PortStatus remove (const juce::String& p) override { return inner.remove (p); }
-    [[nodiscard]] PortStatus openExclusiveCreate (const juce::String& p, FileHandle& h) override { return inner.openExclusiveCreate (p, h); }
-
-    [[nodiscard]] PortStatus flush (FileHandle h) override
-    {
-        if (failFlush)
-            return PortStatus::failure ("injected flush failure");
-        return inner.flush (h);
-    }
-
-    [[nodiscard]] PortStatus rename (const juce::String& from, const juce::String& to) override
-    {
-        if (failRename)
-            return PortStatus::failure ("injected rename failure");
-        return inner.rename (from, to);
-    }
-
-private:
-    gc::core::io::IFileAccessPort& inner;
-};
-
-// Captures every log line so the tests can assert the visible-reason behaviour.
-class LogRecorder final : public gc::core::io::IPlatformServicesPort
-{
-public:
-    void log (gc::core::io::LogSeverity severity, const juce::String& message) override
-    {
-        entries.emplace_back (severity, message);
-    }
-
-    [[nodiscard]] juce::String appDataDirectory() const override { return appData; }
-
-    [[nodiscard]] bool hasLine (const juce::String& fragment) const
-    {
-        for (const auto& [severity, message] : entries)
-            if (message.contains (fragment))
-                return true;
-        return false;
-    }
-
-    juce::String appData;
-    std::vector<std::pair<gc::core::io::LogSeverity, juce::String>> entries;
-};
 } // namespace
 
 //==============================================================================
@@ -334,7 +230,12 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     kick.inserts.push_back ({ 0, "placeholder" });
     doc.tracks.push_back (kick);
     doc.tracks.push_back (makeTrack (2, "Snare"));
-    doc.assets.push_back ({ juce::String::repeatedString ("a", 64) }); // opaque fixture hex (no import pipeline before story 4)
+
+    // The fixture asset reference goes through a command now that story 4 owns
+    // one (AD-10) — no direct doc mutation, even in a test fixture.
+    gc::core::undo::UndoStack fixtureStack (doc);
+    REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
+                 gc::core::project::AssetRef { juce::String::repeatedString ("a", 64) })).ok);
     doc.clips = juce::var();                          // placeholder sections survive the round trip
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
@@ -735,10 +636,10 @@ TEST_CASE ("open relinks by hash through the app-scoped index and reports missin
         gc::core::project::ProjectController controller (fs, services);
         REQUIRE (controller.create (project.getFullPathName()).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
-        // No asset command exists until the library stories own one; the fixture
-        // references are registered directly so the relink report has entries.
-        controller.doc().assets.push_back ({ hashPresent });
-        controller.doc().assets.push_back ({ hashMissing });
+        // The asset references go through asset commands (AD-10) — the story-3
+        // direct-doc fixture bypass is settled.
+        REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashPresent })).ok);
+        REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashMissing })).ok);
         REQUIRE (controller.save().ok);
         CHECK (controller.close().ok);
     }

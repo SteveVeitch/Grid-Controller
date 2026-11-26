@@ -23,17 +23,23 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 #include "AudioPort.h"
 #include "AppFsAdapter.h"
 #include "PlatformServices.h"
+#include "SafReadAdapter.h"
 
 #include "Constants.h"
+#include "io/AuditionSource.h"
 #include "io/IAudioIoPort.h"
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
 #include "io/TestToneSource.h"
+#include "project/AtomicFile.h"
 #include "project/Container.h"
+#include "project/Importer.h"
 #include "project/LibraryIndex.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
@@ -49,10 +55,13 @@ using gc::core::io::PortStatus;
 namespace
 {
 //==============================================================================
-// Story 3 consume smoke: a fixed-path open/autosave round trip through the
-// app-scoped FS adapter — cross-platform reopen proven on the device (SAF stays
-// story 4). Everything logs under the GridController tag; a failure logs a
-// visible reason but never crashes the spike UI.
+// Story 4 consume smoke: the import path end to end on the device — a
+// synthesized source read through the read-only SAF adapter (the picker lands
+// with the first UI-shell story; a fromFile document exercises the identical
+// contract), the core importer (blob + index), the asset add command, and a
+// one-shot audition through the AAudio adapter. Everything logs under the
+// GridController tag; a failure logs a visible reason but never crashes the
+// spike UI.
 //==============================================================================
 gc::core::project::Track makeTrack (std::int64_t id, const char* name)
 {
@@ -62,15 +71,58 @@ gc::core::project::Track makeTrack (std::int64_t id, const char* name)
     return track;
 }
 
+// A tiny well-formed WAV (48 kHz mono 16-bit ramp) — no audio files are
+// committed to the repo, so the smoke synthesizes its own import source.
+std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
+{
+    std::vector<char> bytes;
+    const auto pushU32 = [&] (std::uint32_t v)
+    {
+        for (int shift : { 0, 8, 16, 24 })
+            bytes.push_back ((char) ((v >> shift) & 0xFFu));
+    };
+    const auto pushU16 = [&] (std::uint16_t v)
+    {
+        bytes.push_back ((char) (v & 0xFFu));
+        bytes.push_back ((char) ((v >> 8) & 0xFFu));
+    };
+
+    const std::uint32_t dataBytes = (std::uint32_t) numSamples * (std::uint32_t) channels * 2u;
+    bytes.insert (bytes.end(), { 'R', 'I', 'F', 'F' });
+    pushU32 (36u + dataBytes);
+    bytes.insert (bytes.end(), { 'W', 'A', 'V', 'E' });
+    bytes.insert (bytes.end(), { 'f', 'm', 't', ' ' });
+    pushU32 (16u);
+    pushU16 (1u);                                                  // PCM
+    pushU16 ((std::uint16_t) channels);
+    pushU32 ((std::uint32_t) sampleRate);
+    pushU32 ((std::uint32_t) ((double) sampleRate * (double) channels * 2.0));
+    pushU16 ((std::uint16_t) (channels * 2));
+    pushU16 (16u);
+    bytes.insert (bytes.end(), { 'd', 'a', 't', 'a' });
+    pushU32 (dataBytes);
+    for (int i = 0; i < numSamples * channels; ++i)
+        pushU16 ((std::uint16_t) ((i % 1000) * 6 - 3000));         // quiet, never silent
+
+    return bytes;
+}
+
 void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
 {
     gc::shell::android::AppFsAdapter fs;
 
     const juce::String appData = services.appDataDirectory();
     const juce::String projectPath = juce::File (appData).getChildFile ("story3-smoke.gcp").getFullPathName();
-    const juce::String indexPath = juce::File (appData).getChildFile ("library-index.json").getFullPathName();
+    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
 
-    services.log (LogSeverity::info, "story3 smoke: app-scoped container smoke at " + projectPath);
+    services.log (LogSeverity::info, "story4 smoke: import and audition smoke at " + projectPath);
+
+    // The blob store is shell-owned directory setup (the file port has no mkdir).
+    if (! juce::File (storeDirectory).createDirectory().wasOk())
+    {
+        services.log (LogSeverity::error, "story4 smoke: could not create the library store directory");
+        return;
+    }
 
     // Rerunnable by design: the fixed path persists across installs, so the smoke
     // clears its own artifacts through the port first (visible refusals — never a
@@ -87,31 +139,51 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
             // Removing a non-existent artifact is fine; anything else is visible.
             if (fs.exists (artifact, exists).ok && exists)
             {
-                services.log (LogSeverity::error, "story3 smoke: could not clear " + artifact + ": " + s.reason);
+                services.log (LogSeverity::error, "story4 smoke: could not clear " + artifact + ": " + s.reason);
                 return;
             }
         }
     }
 
-    // A fixture index entry (hashes are opaque hex until story 4's import pipeline).
-    const juce::String fixtureHash = juce::String::repeatedString ("c", 64);
+    // Synthesize the import source, then import it through the read-only SAF
+    // adapter (the store side stays app-scoped through AppFsAdapter) — the same
+    // importer both shells use, AD-9.
+    const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
+    const auto sampleFile = juce::File (appData).getChildFile ("smoke-sample.wav");
+    if (! gc::core::project::writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
     {
-        gc::core::project::LibraryIndex index;
-        if (! index.registerHash (fixtureHash, "smoke fixture one-shot").ok
-            || ! index.save (fs, indexPath).ok)
-        {
-            services.log (LogSeverity::error, "story3 smoke: could not register the fixture library index entry");
-            return;
-        }
+        services.log (LogSeverity::error, "story4 smoke: could not write the synthesized sample source");
+        return;
     }
 
-    // Create + edit + save, then reopen through a FRESH port instance and compare.
+    gc::shell::android::SafReadAdapter safSource (juce::AndroidDocument::fromFile (sampleFile));
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (safSource, fs, storeDirectory);
+    gc::core::project::Importer::Result imported;
+    if (auto s = importer.import (sampleFile.getFullPathName(), "smoke kick one-shot", index, imported); ! s.ok)
+    {
+        services.log (LogSeverity::error, "story4 smoke: the SAF import was refused: " + s.reason);
+        return;
+    }
+    if (! index.setTags (imported.hashHex, juce::StringArray { "smoke" }).ok
+        || index.search ("kick", "smoke").empty()
+        || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+    {
+        services.log (LogSeverity::error, "story4 smoke: index tag/search/save failed");
+        return;
+    }
+    services.log (LogSeverity::info, "story4 smoke: imported through the SAF adapter as " + imported.hashHex
+                                         + " (" + imported.meta.format + ", " + juce::String (imported.meta.sampleRate)
+                                         + " Hz, " + juce::String (imported.meta.lengthSamples) + " samples); index saved");
+
+    // Create + edit + save via commands, then reopen through a FRESH port
+    // instance and compare.
     const gc::core::project::ProjectDoc expectedDoc = [&]
     {
         gc::core::project::ProjectDoc d;
         d.tempoMilliBpm = 132000;
         d.tracks.push_back (makeTrack (1, "Kick")); // the command adds a default track (level 100, pan 0)
-        d.assets.push_back ({ fixtureHash });
+        d.assets.push_back ({ imported.hashHex });
         return d;
     }();
 
@@ -123,21 +195,19 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
             || ! controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick duplicate id"))).ok)
         {
             // The second push must be refused (duplicate id) — the refusal is the proof.
-            services.log (LogSeverity::info, "story3 smoke: duplicate-id command refused as expected (visible reason)");
+            services.log (LogSeverity::info, "story4 smoke: duplicate-id command refused as expected (visible reason)");
         }
         else
         {
-            services.log (LogSeverity::error, "story3 smoke: a duplicate track id was accepted");
+            services.log (LogSeverity::error, "story4 smoke: a duplicate track id was accepted");
             return;
         }
-        if (! controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok)
+        if (! controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok
+            || ! controller.undo().push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { imported.hashHex })).ok)
             return;
-        // No asset command exists until the library stories own one; the fixture
-        // reference is registered directly so the relink report has an entry.
-        controller.doc().assets.push_back ({ fixtureHash });
         if (! controller.save().ok)
             return;
-        services.log (LogSeverity::info, "story3 smoke: created and saved");
+        services.log (LogSeverity::info, "story4 smoke: created and saved (asset added through its command)");
     }
 
     {
@@ -147,15 +217,55 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
             return;
         if (! (reopened.doc() == expectedDoc))
         {
-            services.log (LogSeverity::error, "story3 smoke: the reopened container differs from the saved doc");
+            services.log (LogSeverity::error, "story4 smoke: the reopened container differs from the saved doc");
             return;
         }
-        if (reopened.undo().depth() != 2 || ! reopened.undo().undo().ok || ! reopened.undo().redo().ok)
+        if (reopened.undo().depth() != 3 || ! reopened.undo().undo().ok || ! reopened.undo().redo().ok)
         {
-            services.log (LogSeverity::error, "story3 smoke: the restored undo boundary does not work");
+            services.log (LogSeverity::error, "story4 smoke: the restored undo boundary does not work");
             return;
         }
-        services.log (LogSeverity::info, "story3 smoke: reopened through a fresh port - identical content, same undo boundary, assets relinked by hash");
+        if (reopened.relinkReport().missingHashes.size() != 0)
+        {
+            services.log (LogSeverity::error, "story4 smoke: the imported asset did not relink");
+            return;
+        }
+        services.log (LogSeverity::info, "story4 smoke: reopened through a fresh port - identical content, same undo boundary (asset op rebuilt), assets relinked by hash");
+    }
+
+    // Audition: the one-shot decoded off-RT into preallocated PCM, played to
+    // completion through the shell's audio adapter, stopped via the atomic flag.
+    {
+        gc::shell::android::AaudioAudioPort auditionPort (services);
+        gc::core::io::AuditionSource audition;
+        if (auto s = audition.load (fs, importer.blobPathFor (imported.hashHex), gc::core::kDefaultSampleRateHz); ! s.ok)
+        {
+            services.log (LogSeverity::error, "story4 smoke: audition load refused: " + s.reason);
+            return;
+        }
+
+        AudioStreamConfig auditionConfig;
+        auditionConfig.sampleRate = gc::core::kDefaultSampleRateHz;
+        auditionConfig.requestedBufferFrames = gc::core::kMaxBufferFrames;
+        auditionConfig.outputChannels = 2;
+        const auto opened = auditionPort.open (auditionConfig, audition);
+        if (! opened.status.ok)
+        {
+            services.log (LogSeverity::error, "story4 smoke: could not open the audition stream: " + opened.status.reason);
+            return;
+        }
+
+        const auto deadline = juce::Time::currentTimeMillis() + 10000;
+        while (! audition.isFinished() && juce::Time::currentTimeMillis() < deadline)
+            juce::Thread::sleep (20);
+        auditionPort.close();
+
+        if (! audition.isFinished())
+        {
+            services.log (LogSeverity::error, "story4 smoke: the audition did not complete in time");
+            return;
+        }
+        services.log (LogSeverity::info, "story4 smoke: auditioned the imported sample through the AAudio adapter (audible by ear)");
     }
 
     // Autosave restore: the project file must be absent (crash before the first
@@ -163,7 +273,7 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
     // without any explicit save, and restore on a fresh controller.
     if (auto s = fs.remove (projectPath); ! s.ok)
     {
-        services.log (LogSeverity::error, "story3 smoke: could not remove the saved project for the autosave leg: " + s.reason);
+        services.log (LogSeverity::error, "story4 smoke: could not remove the saved project for the autosave leg: " + s.reason);
         return;
     }
     {
@@ -183,10 +293,10 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         return;
     if (relaunched.doc().tempoMilliBpm != 140000 || relaunched.undo().depth() != 1)
     {
-        services.log (LogSeverity::error, "story3 smoke: the autosave restore is not the last undo-consistent state");
+        services.log (LogSeverity::error, "story4 smoke: the autosave restore is not the last undo-consistent state");
         return;
     }
-    services.log (LogSeverity::info, "story3 smoke: autosave restored as a complete, undo-consistent state");
+    services.log (LogSeverity::info, "story4 smoke: autosave restored as a complete, undo-consistent state");
 }
 
 //==============================================================================

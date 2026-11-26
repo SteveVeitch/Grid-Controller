@@ -22,9 +22,10 @@ constexpr int kMaxPan = 100;
 } // namespace
 
 // Story 3 commands over the project doc: tempo, mixer move, track add/remove.
-// Each carries the pre/post slice it mutates — an inverse diff, not a replay
-// log — and serialises that slice for the persisted history (the container
-// carries the bounded stack so a crash-restore keeps undo working).
+// Story 4 adds the asset add/remove pair. Each carries the pre/post slice it
+// mutates — an inverse diff, not a replay log — and serialises that slice for
+// the persisted history (the container carries the bounded stack so a
+// crash-restore keeps undo working).
 //
 // Every apply() verifies that the doc still matches the recorded pre-state and
 // refuses visibly otherwise: the doc is the single source of truth and a diff
@@ -195,6 +196,81 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
 }
 
 //==============================================================================
+// Story 4 asset commands (AD-10): every doc asset mutation goes through the
+// stack. The pair follows the track pair exactly — each is the other's inverse
+// diff, the pre-state is verified on apply, and duplicates / missing targets are
+// refused visibly (the doc is the single source of truth, never guessed).
+//==============================================================================
+
+class AddAssetCommand final : public UndoCommand
+{
+public:
+    explicit AddAssetCommand (project::AssetRef assetIn)
+        : asset (std::move (assetIn))
+    {
+        asset.hashHex = asset.hashHex.toLowerCase(); // AD-9 canonical form at the mutation boundary
+    }
+
+    [[nodiscard]] juce::String label() const override { return "add asset '" + asset.hashHex + "'"; }
+    [[nodiscard]] juce::String op() const override { return "addAsset"; }
+
+    [[nodiscard]] juce::var record() const override { return project::assetToVar (asset); }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override;
+
+private:
+    project::AssetRef asset;
+};
+
+class RemoveAssetCommand final : public UndoCommand
+{
+public:
+    explicit RemoveAssetCommand (project::AssetRef assetIn)
+        : asset (std::move (assetIn))
+    {
+        asset.hashHex = asset.hashHex.toLowerCase(); // AD-9 canonical form at the mutation boundary
+    }
+
+    [[nodiscard]] juce::String label() const override { return "remove asset '" + asset.hashHex + "'"; }
+    [[nodiscard]] juce::String op() const override { return "removeAsset"; }
+
+    [[nodiscard]] juce::var record() const override { return project::assetToVar (asset); }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        for (auto it = doc.assets.begin(); it != doc.assets.end(); ++it)
+        {
+            if (it->hashHex != asset.hashHex)
+                continue;
+            if (! (*it == asset))
+            {
+                outReason = "asset '" + asset.hashHex + "' no longer matches the recorded pre-state";
+                return nullptr;
+            }
+            doc.assets.erase (it);
+            return std::make_unique<AddAssetCommand> (asset);
+        }
+        outReason = "no asset with hash '" + asset.hashHex + "'";
+        return nullptr;
+    }
+
+private:
+    project::AssetRef asset;
+};
+
+inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
+{
+    for (const auto& existing : doc.assets)
+        if (existing.hashHex == asset.hashHex)
+        {
+            outReason = "asset '" + asset.hashHex + "' already exists (duplicate add refused)";
+            return nullptr;
+        }
+    doc.assets.push_back (asset);
+    return std::make_unique<RemoveAssetCommand> (asset);
+}
+
+//==============================================================================
 // The persisted-history factory: rebuilds the forward/inverse command pair from
 // an (op, record) pair — construction only, never touching the doc. UndoStack's
 // history restore routes through this; an unknown op is a visible refusal.
@@ -261,6 +337,21 @@ struct CommandPair
         outPair.forward = std::make_unique<AddTrackCommand> (track);
         outPair.inverse = std::make_unique<RemoveTrackCommand> (track);
         if (op == "removeTrack")
+            std::swap (outPair.forward, outPair.inverse);
+        return true;
+    }
+
+    if (op == "addAsset" || op == "removeAsset")
+    {
+        project::AssetRef asset;
+        if (! project::assetFromVar (record, asset, outReason))
+        {
+            outReason = "bad asset record: " + outReason;
+            return false;
+        }
+        outPair.forward = std::make_unique<AddAssetCommand> (asset);
+        outPair.inverse = std::make_unique<RemoveAssetCommand> (asset);
+        if (op == "removeAsset")
             std::swap (outPair.forward, outPair.inverse);
         return true;
     }
