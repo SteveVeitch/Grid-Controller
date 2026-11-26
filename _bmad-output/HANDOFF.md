@@ -21,7 +21,7 @@ Read this first when starting a new session on this project. It exists so a fres
 | File | Contents |
 |---|---|
 | `ARCHITECTURE-SPINE.md` | Hexagonal RT/non-RT core paradigm, AD-1..AD-27 invariants, stack, capability map |
-| `.memlog.md` | Decision log for the run, incl. corrected pins (JUCE 9.0.6, NDK r30, API 37) |
+| `.memlog.md` | Decision log for the run, incl. corrected pins (JUCE 9.0.6, NDK r30, API 37, Gradle 9.5.1) |
 | `reviews/` | Reviewer-gate outputs (rubric, versions, adversarial, reconciliation) |
 
 Binding headline: one platform-neutral C++20 core (JUCE 9, AGPLv3) behind ports; Windows and Android shells implement audio I/O, file access, lifecycle, and UI-shell entry only; RT thread is allocation-free and snapshot-exchanged; every mutable state item has one owner (AD-24). Assumption tags that need the owner's confirmation are marked `[ASSUMPTION]` in the spine.
@@ -41,6 +41,14 @@ Binding headline: one platform-neutral C++20 core (JUCE 9, AGPLv3) behind ports;
 ## Critical rule
 
 `SPEC.md` is **derived** from `.memlog.md`. Never hand-edit `SPEC.md`. Append to the memlog, then re-derive with the `bmad-spec` skill.
+
+## Implementation — stories 1–2 done, story 3 next
+
+- Story artifacts live in `_bmad-output/specs/spec-grid-controller/stories/` (one file per story; status in frontmatter; frozen intent block is owner-locked) and `_bmad-output/implementation-artifacts/deferred-work.md` (append-only ledger — append at the end, never splice mid-file).
+- Story 1 (core/shell skeleton + WASAPI-exclusive tone) and story 2 (Android bring-up + on-device JUCE spike) are done, reviewed, and pushed. Story 2's spike outcome unblocked story 17 (fold lifecycle), which must now also solve two recorded findings: JUCE's window does not follow the fold to the cover display (needs shell display-move work), and locked-screen playback needs the AD-25 foreground service.
+- **Android build facts:** Gradle wrapper 9.5.1 / AGP 8.13.2 (Gradle 8.13 cannot run on the only JDK — the Studio JBR, OpenJDK 25); builds must run from a VS dev shell (`vcvars64.bat`) with `JAVA_HOME` = `C:\Program Files\Android\Android Studio\jbr` — the wrapped command is in story 2's Verification section. NDK r30.0.16248370 and CMake 3.31.6 installed via sdkmanager. First-party `-Werror` survives via `-isystem`/SYSTEM + `-w` on JUCE module sources (root and Android CMake both carry it — keep them in sync).
+- **Locked identity (never change):** app id `uk.steveveitch.gridcontroller`; signing keystore `shells/android/keystore/grid-controller.jks`, committed, password `grid-controller`, alias `grid-controller`. Changing either forces uninstall+reinstall and app-scoped data loss.
+- **Remaining checkpoints:** story 3 spec_checkpoint · story 16 spec+done_checkpoint · story 19 done_checkpoint.
 
 ## Locked decisions — do not reopen
 
@@ -72,6 +80,6 @@ Spec changes follow this order:
 
 ## Next step
 
-- **Story 2 is done and reviewed** (2026-11-26, commits `ad40f08` + `58c155a` + `140156f`): Gradle+CMake Android shell consuming the same core, AAudio exclusive-first adapter, APK on the Fold7 (exclusive MMAP granted, 1536-frame buffer), on-device JUCE spike recorded (software renderer, ~80 Hz release pacing, insets delivered by JUCE, reflow without recreation). Review: 34 findings triaged — 16 patch groups applied, 2 new defers, 10 rejected; no loopback.
-- **Owner residuals from story 2**: ~~physical hinge fold~~ **done 2026-11-26** — no crash, no recreation, but two findings recorded for story 17: JUCE's window does not follow the fold to the cover display (no GUI while folded; display-move handling is required shell work, beyond layout reflow) and audio stops while locked because the cached process freezes (AD-25 foreground service, story 17 scope). ~~Output-route-change reopen~~ **deferred by the owner 2026-11-26** to the story-18 CAP-15 device test (already the ledger's alternate settle path). Remaining owner checks: audible tone by ear, and the budget-vs-device decision (Windows 3840-frame grant, Fold7 1536-frame grant, both outside the 128–256 AD-13 window).
-- **Next: story 3** (project container, undo and autosave) — a spec_checkpoint story: dispatch it through `bmad-build` and pause for the owner's spec review before implementation. Stories 16 and 19 are the remaining spec/done checkpoints.
+- **Start here: dispatch story 3** (project container, undo and autosave) through the `bmad-build` skill — it is a spec_checkpoint story, so pause for the owner's spec review before implementation. `stories.yaml` is the top-to-bottom story list.
+- Story 2 is done and reviewed (2026-11-26, commits `ad40f08` + `58c155a` + `140156f`): Gradle+CMake Android shell consuming the same core, AAudio exclusive-first adapter, APK on the Fold7 (exclusive MMAP granted, 1536-frame buffer), on-device JUCE spike recorded (software renderer, ~80 Hz release pacing, insets delivered by JUCE, reflow without recreation). Review: 34 findings triaged — 16 patch groups applied, 2 new defers, 10 rejected; no loopback.
+- Owner residuals from story 2: ~~physical hinge fold~~ **done 2026-11-26** — no crash, no recreation, but two findings recorded for story 17: JUCE's window does not follow the fold to the cover display (no GUI while folded; display-move handling is required shell work, beyond layout reflow) and audio stops while locked because the cached process freezes (AD-25 foreground service, story 17 scope). ~~Output-route-change reopen~~ **deferred by the owner 2026-11-26** to the story-18 CAP-15 device test (already the ledger's alternate settle path). Remaining owner checks: audible tone by ear, and the budget-vs-device decision (Windows 3840-frame grant, Fold7 1536-frame grant, both outside the 128–256 AD-13 window).
