@@ -13,7 +13,7 @@ One deliverable, one test bed, one project format. The Fold7 sets the ceiling; W
 | Main display | Any | 8.0" 2184×1968, 120 Hz |
 | Secondary display | None | 6.5" 2520×1080, 120 Hz cover |
 | Audio output | Any WASAPI/ASIO device | USB-C, device speakers, no 3.5 mm jack |
-| Audio input | Any capture device | Built-in mics, USB-C audio |
+| Audio input | System default capture device (test only) | Built-in microphones |
 | Stylus / pressure | N/A | **No S Pen support** |
 | Thermal headroom | Sustained | Throttles under sustained load |
 

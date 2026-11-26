@@ -26,7 +26,7 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
   - **intent:** The owner can import WAV, AIFF, or MP3 audio from local storage, the OS share sheet, or a connected drive, audition it, tag it, and keep it in a searchable on-device library without altering the source file.
   - **success:** A 500-file library imports with metadata preserved; auditioning any sample starts within 200 ms of tap; imported files are byte-identical to source and fully usable offline.
 - **CAP-3**
-  - **intent:** The owner can record audio from the device microphone or a connected USB audio input, trim it, normalise it, and assign the result to a pad or an audio track in one flow.
+  - **intent:** The owner can record audio from the device's built-in microphone, trim it, normalise it, and assign the result to a pad or an audio track in one flow.
   - **success:** A 30-second take from the Fold7 microphone records without dropouts, trims to a loop, assigns to a pad, and plays back sample-accurately against the metronome.
 - **CAP-4**
   - **intent:** The owner can play a 4×4 pad grid across 8 banks with independent multi-touch, always seeing whether each pad is assigned, playing, muted, or selected.
@@ -83,7 +83,7 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 ## Non-goals
 
 - CV/gate, analogue audio I/O, DIN MIDI, drive bays, internal battery management, and built-in studio monitors.
-- USB audio-interface mode or any class-compliant multi-channel I/O role.
+- USB audio-interface mode, external audio interfaces, or USB audio input; sampling uses the built-in microphone and file import only.
 - VST3, AU, or third-party plugin hosting and scanning.
 - Stem separation and AI source separation.
 - DAW project interchange in any proprietary session format.

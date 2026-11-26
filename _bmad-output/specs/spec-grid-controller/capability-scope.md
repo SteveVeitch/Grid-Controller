@@ -22,7 +22,7 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Audio tracks | 8 stereo, trim, fade, loop, grid-aligned | In, limited |
 | Mixer | Level, pan, 4 sends, 4 inserts per track, 2 master inserts | In |
 | Built-in effects | Filter, EQ, compressor, delay, reverb, saturation | In |
-| Sampling | Device mic, USB audio input, file import, trim, normalise | In |
+| Sampling | Built-in microphone, file import, trim, normalise | In |
 | Export | 16/24-bit WAV at 44.1 / 48 kHz, mix and stems | In |
 | Dual-screen layout | Full workflow on 6.5" cover, denser layout on 8.0" inner, uninterrupted across fold | In |
 | Undo / redo | Multi-level, across edit and mixer operations | In |
