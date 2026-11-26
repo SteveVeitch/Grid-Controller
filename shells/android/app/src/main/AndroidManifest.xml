@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 2 — Android shell manifest.
+
+     AD-2: the fold/resize configuration changes are declared so the activity is
+     NOT recreated on fold/unfold (the spike verifies and records what JUCE 9.0.6
+     actually delivers on top of this). AD-13/AD-12: the AAudio adapter inside
+     libjuce_jni.so opens the output stream itself; no juce_audio_devices.
+
+     Application name is com.rmsl.juce.JuceApp (JUCE 9's Application class — it
+     captures the app context the JNI side needs). The launcher activity is our
+     own MainActivity (the spike glue; JUCE discovers it through the MAIN intent
+     filter). hardwareAccelerated mirrors JUCE's own Android export. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.audio.output" android:required="true"/>
+
+    <application
+        android:name="com.rmsl.juce.JuceApp"
+        android:label="Grid Controller"
+        android:allowBackup="true"
+        android:hardwareAccelerated="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:hardwareAccelerated="true"
+            android:resizeableActivity="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -61,6 +61,9 @@ captures/
 *.aab
 *.class
 
+# --- Android shell (story 2): Gradle/CMake native build dir ---
+.cxx/
+
 # --- Visual Studio ---
 .vs/
 Debug/

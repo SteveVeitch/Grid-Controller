@@ -1,0 +1,93 @@
+# Story 2 — the ANDROID ENTRY POINT (AD-14). The root CMakeLists.txt is not the
+# Android entry point; Gradle drives this file through app/build.gradle.kts.
+# It consumes the same core/ sources through the same core target definition
+# (core/CMakeLists.txt) — no forked core build logic — and links juce_gui_basics
+# for the throwaway spike UI only.
+cmake_minimum_required (VERSION 3.22)
+
+project (GridControllerAndroid LANGUAGES C CXX)
+
+set (CMAKE_CXX_STANDARD 20)
+set (CMAKE_CXX_STANDARD_REQUIRED ON)
+set (CMAKE_CXX_EXTENSIONS OFF)
+
+# AD-7: strict IEEE — no fast-math, -ffp-contract=off. This mirrors the root
+# CMakeLists' non-MSVC block (MSVC is impossible on this entry point).
+add_compile_options (-Wall -Wextra -Werror -ffp-contract=off)
+
+include (FetchContent)
+
+set (JUCE_BUILD_EXTRAS   OFF CACHE BOOL "" FORCE)
+set (JUCE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare (JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        9.0.6        # pinned — architecture spine stack table
+    GIT_SHALLOW    TRUE)
+
+FetchContent_MakeAvailable (JUCE)
+
+# Third-party suppression, mirroring the root CMakeLists: the fetched JUCE tree
+# is compiled with system-header treatment so first-party -Werror survives the
+# NDK build. A bare -isystem duplicate loses the search-order race against the
+# plain -I the module targets emit, so the SYSTEM target property (CMake ≥ 3.25)
+# is what actually demotes their INTERFACE include dirs (app/build.gradle.kts
+# pins cmake;3.31.6 for this).
+add_compile_options ("-isystem${juce_SOURCE_DIR}/modules")
+
+# The core: the single platform-neutral target, consumed as-is (AD-1/AD-14).
+add_subdirectory ("${CMAKE_CURRENT_LIST_DIR}/../../core" gc_core)
+
+# The Android shell: a shared library the Java bootstrap loads (com.rmsl.juce.Java
+# does System.loadLibrary ("juce_jni")). juce_add_gui_app produces a SHARED library
+# on Android; its output-name helper deliberately skips Android, so the lib name is
+# pinned here.
+juce_add_gui_app (grid_controller_android
+    PRODUCT_NAME "Grid Controller"
+    BUNDLE_ID "uk.steveveitch.gridcontroller"
+    COMPANY_NAME "Steve Veitch"
+    VERSION 0.2.0
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+
+set_target_properties (grid_controller_android PROPERTIES OUTPUT_NAME "juce_jni")
+
+target_compile_definitions (grid_controller_android PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:grid_controller_android,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:grid_controller_android,JUCE_VERSION>")
+
+target_sources (grid_controller_android PRIVATE
+    AudioPort.cpp
+    PlatformServices.cpp
+    SpikeUi.cpp)
+
+# JUCE module sources are compiled INTO every consuming target (INTERFACE
+# sources), so the first-party -Wall -Wextra -Werror above also hits them —
+# third-party warnings must be suppressed at source level too (verified loudly
+# at the first build: juce_gui_basics.cpp tripped -Wunused-function under
+# -Werror). A consumer compiles such a source with the source properties set in
+# the CONSUMER's own directory, so the "-w" lands per consumer after the
+# consumers exist (TARGET_DIRECTORY accepts a target name and resolves to its
+# directory).
+get_property (juce_module_targets GLOBAL PROPERTY _juce_module_names)
+foreach (module_target IN LISTS juce_module_targets)
+    set_target_properties (${module_target} PROPERTIES SYSTEM ON)
+
+    get_target_property (module_sources ${module_target} INTERFACE_JUCE_MODULE_SOURCES)
+    if (module_sources)
+        set_source_files_properties (${module_sources}
+            TARGET_DIRECTORY gc_core grid_controller_android
+            PROPERTIES COMPILE_OPTIONS "-w")
+    endif()
+endforeach()
+
+target_link_libraries (grid_controller_android PRIVATE
+    gc_core
+    juce::juce_gui_basics   # the spike UI only — the shared ui/ tree starts later
+    aaudio)                 # the hand-written audio adapter (no juce_audio_devices)
+
+# 16 KB page-size compatibility (spine stack: NDK r30 defaults to it; stated
+# explicitly so a toolchain change can never silently assume 4 KB pages).
+target_link_options (grid_controller_android PRIVATE "-Wl,-z,max-page-size=16384")
