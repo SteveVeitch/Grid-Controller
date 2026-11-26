@@ -133,6 +133,10 @@ All measurements on the Fold7 (`SM-F966B`, Android 17 / API 37, inner display 19
 - **Signing:** `shells/android/keystore/grid-controller.jks` generated with the JBR keytool (RSA 2048, 30-year validity, committed per the owner decision). Store/key password `grid-controller`, alias `grid-controller`; SHA-256 cert fingerprint `0C:85:F4:D7:87:56:A4:08:2A:DB:90:35:D3:35:D2:89:37:61:BA:89:2E:0E:EE:6D:AF:41:FC:89:A8:43:03:C6`. Both debug and release build types sign with it (update continuity).
 - **Device fact (spike-relevant):** the Fold7 reports `PAGE_SIZE 4096` (`getconf PAGE_SIZE`) — the 16 KB page-size compatibility rule remains a build-time guarantee (NDK r30 default alignment + explicit `-Wl,-z,max-page-size=16384`), not a device runtime fact yet.
 
+### Physical hinge fold — owner's manual-check outcome (2026-11-26, post-done)
+
+Both scenarios the owner ran (fold → lock screen; fold → lock → unlock on the cover screen → unfold) ended with **no crash, no process death, and no activity recreation** — one PID and activity record throughout (empty crash buffer; `input_focus leaving … reason=NO_WINDOW` explains "app disappeared"). Two findings go to story 17 via the deferred-work ledger: the window does not follow the fold to the cover display (JUCE's Display info updates to the outer geometry, but the window stays on the inner display — cover-screen rendering needs shell display-move work, beyond layout reflow), and audio stops while locked because the cached process is frozen (the AD-25 foreground-service gap this story explicitly excludes). Unlock unfreezes the process and the tone resumes with no reopen. Full evidence in the ledger's physical-fold entry.
+
 ## Spec Change Log
 
 ## Review Triage Log
