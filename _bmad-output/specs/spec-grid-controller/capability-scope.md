@@ -1,0 +1,50 @@
+# Capability Scope
+
+The Fold7 sets the ceiling. Every limit below is what the phone can hold with headroom, and the Windows 11 test bed is held to the same limits so that what passes there predicts what runs on the device.
+
+**Status key:** **In** — built to the stated target. **In, limited** — built, but bounded by Fold7 compute or by the absence of pressure-sensitive input. **Substituted** — achieved through a different interaction model. **Deferred** — intended, not in v1. **Out** — not achievable or not wanted on these platforms.
+
+| Area | v1 target | Status |
+|---|---|---|
+| Audio engine | 32-bit float DSP, 44.1 / 48 kHz, 128–256 frame buffers | In |
+| Polyphony | 64 stereo voices at 48 kHz, 32 per program | In, limited |
+| Drum program | 4 layers per pad, 8 banks × 16 pads, choke and mute groups | In |
+| Melodic instrument | Multisample key and velocity zones, loop points, shared filter and amp envelope | In |
+| Pad surface | 4×4 touch grid, 8 banks, 16-point multitouch | Substituted |
+| Velocity | Three performance tiers at capture, plus a per-step and per-note lane editor | Substituted |
+| Contact-area velocity heuristic | Unproven sensor behaviour; measure on device before designing | Deferred |
+| Accelerometer tap-impulse velocity | Experimental; false-trigger and latency risk | Deferred |
+| Repeated-tap velocity cycling | Experimental capture shortcut | Deferred |
+| Step sequencer | 16 steps with velocity, probability, ratchet, swing, variable pattern length | In |
+| Real-time record | Count-in, metronome, note repeat, quantise with adjustable strength, undo | In |
+| Clip launching | Per-track clip launch, follow actions, live capture to arrangement | In |
+| Arrangement | Linear song view built from captured and placed clips | In |
+| Audio tracks | 8 stereo, trim, fade, loop, grid-aligned | In, limited |
+| Mixer | Level, pan, 4 sends, 4 inserts per track, 2 master inserts | In |
+| Built-in effects | Filter, EQ, compressor, delay, reverb, saturation | In |
+| Sampling | Device mic, USB audio input, file import, trim, normalise | In |
+| Export | 16/24-bit WAV at 44.1 / 48 kHz, mix and stems | In |
+| Dual-screen layout | Full workflow on 6.5" cover, denser layout on 8.0" inner, uninterrupted across fold | In |
+| Undo / redo | Multi-level, across edit and mixer operations | In |
+| Project recovery | Autosave plus crash recovery | In |
+| FFT time-stretch | Repitch only | Deferred |
+| Stem separation | None | Deferred |
+| Plugin hosting | None — built-in instruments and effects only | Deferred |
+| DAW project interchange | WAV and stem export only | Deferred |
+| External controllers, MIDI I/O, sync | None; internal clock only, permanently | Out |
+| Multi-channel audio interface role | None | Out |
+| CV/gate, DIN MIDI, analogue I/O | None | Out |
+| 96 kHz, surround, video sync | None | Out |
+| Cloud, accounts, marketplace | None — offline only | Out |
+| Bluetooth monitoring | None | Out |
+| Distribution to other users | None | Out |
+
+## What the ceiling costs
+
+Three limits shape the whole design and are not negotiable without changing devices.
+
+**Polyphony.** 64 stereo voices with two inserts per track is the realistic sustained figure on the Fold7 once thermal headroom is reserved. Windows could carry more; it is held to the same limit so that test results predict device behaviour.
+
+**Velocity.** The Fold7 has no S Pen support, and capacitive pressure readings are unreliable. Velocity therefore moves from *captured* to *authored* — the largest single departure from a hardware instrument, and the reason CAP-5 exists as its own capability. Resolved as a three-tier selector at capture plus a lane editor afterwards; see `velocity-model.md`.
+
+**Tactile response.** Glass has no travel and no strike position. The grid reproduces the layout and the bank model, not the feel. Touch latency and multi-touch count are the properties that survive, which is why CAP-4 is graded on dropped triggers and timing error rather than feel.

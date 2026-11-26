@@ -1,0 +1,110 @@
+---
+id: SPEC-grid-controller
+companions:
+  - capability-scope.md
+  - platform-targets.md
+  - velocity-model.md
+sources: []
+---
+
+> **Canonical contract.** This SPEC and the files in `companions:` are the complete, preservation-validated contract for what to build, test, and validate. Source documents listed in frontmatter are for traceability — consult them only if you need narrative rationale or prose color this contract intentionally omits.
+
+# Grid Controller — Touch-Only Beatmaking Workstation
+
+## Why
+
+Producing music away from a studio currently means carrying a dedicated hardware instrument or a laptop. Neither is necessary: the phone in a pocket already carries enough compute to sample, sequence, arrange, mix, and export. This is a **vision to realize** for a single owner — a personal instrument that behaves like a standalone production workstation, bounded deliberately by what the Fold7 can do. It is built and validated on a Windows 11 desktop, then installed on the phone as an APK.
+
+It is a personal tool: not a product, not distributed, no accounts, no store. It is an independent implementation built from first principles. It deliberately avoids reproducing any commercial device's name, visual identity, control-surface design, or patented expressive-input techniques, and it bundles no third-party sample content.
+
+## Capabilities
+
+- **CAP-1**
+  - **intent:** The owner can create, open, save, and autosave a project containing tracks, tempo, patterns, clips, arrangement, mixer state, and audio-asset references, and resume exactly where they left off after the app is killed.
+  - **success:** Killing the app mid-edit and relaunching restores the last autosave with no corrupt state; the same project opens on the other platform with identical track, clip, and mixer content, and audio assets relink without manual path editing.
+- **CAP-2**
+  - **intent:** The owner can import WAV, AIFF, or MP3 audio from local storage, the OS share sheet, or a connected drive, audition it, tag it, and keep it in a searchable on-device library without altering the source file.
+  - **success:** A 500-file library imports with metadata preserved; auditioning any sample starts within 200 ms of tap; imported files are byte-identical to source and fully usable offline.
+- **CAP-3**
+  - **intent:** The owner can record audio from the device microphone or a connected USB audio input, trim it, normalise it, and assign the result to a pad or an audio track in one flow.
+  - **success:** A 30-second take from the Fold7 microphone records without dropouts, trims to a loop, assigns to a pad, and plays back sample-accurately against the metronome.
+- **CAP-4**
+  - **intent:** The owner can play a 4×4 pad grid across 8 banks with independent multi-touch, always seeing whether each pad is assigned, playing, muted, or selected.
+  - **success:** 16 simultaneous touches register as 16 distinct notes with no dropped or doubled triggers; continuous 16th notes at 180 BPM for 60 s produce no timing error beyond ±5 ms.
+- **CAP-5**
+  - **intent:** The owner can give a pattern deliberate dynamics without pressure-sensitive hardware, by choosing a soft, medium, or hard performance tier for incoming hits and then editing any step or note's velocity in a lane.
+  - **success:** Three takes at soft, medium, and hard produce three measurably different captured velocities; a step edited to 127 in the lane is still 127 after save, reload, and export; changing the tier mid-pattern never alters notes already recorded.
+- **CAP-6**
+  - **intent:** The owner can build a drum kit where each pad holds up to four layered samples with per-layer level, pan, tuning, filter, envelope, velocity switching, choke groups, and mute groups.
+  - **success:** A pad configured with velocity-switched layers plays the correct layer in each velocity band; a choke group cuts the previous voice within one audio buffer; every layer parameter round-trips through save and reload.
+- **CAP-7**
+  - **intent:** The owner can build a multisampled melodic instrument with key and velocity zones, per-zone tuning and loop points, and a shared filter and amp envelope, played polyphonically from the pad grid's note mode.
+  - **success:** A three-zone instrument plays the correct sample across its mapped range with no audible seam at zone boundaries, sustains at the declared polyphony, and reloads with mappings intact.
+- **CAP-8**
+  - **intent:** The owner can program patterns on a 16-step grid per track with per-step velocity, probability, ratchet, and length, plus swing and pattern length.
+  - **success:** Swing at 54% shifts odd 16ths by the expected amount measured against the click; a step at 50% probability triggers between 45% and 55% of the time across 1000 triggers; patterns shorter or longer than 16 steps loop correctly.
+- **CAP-9**
+  - **intent:** The owner can record pad performance in real time with count-in, metronome, note repeat, and adjustable quantise strength applied after the take.
+  - **success:** A take recorded at 90 BPM and quantised at 50% moves each note halfway to the nearest grid line, and undo restores the original timing exactly.
+- **CAP-10**
+  - **intent:** The owner can launch and stop clips per track in a session grid, set follow actions, and capture a live performance into a linear arrangement.
+  - **success:** Launching clips across 8 tracks stays in sync within one audio buffer; a 3-minute live capture reproduces every launch and stop at the correct bar position on playback.
+- **CAP-11**
+  - **intent:** The owner can record or import audio onto stereo tracks on a timeline, then trim, fade, move, and loop regions against the grid.
+  - **success:** 8 stereo audio tracks of 2-minute regions play back with no dropouts on Fold7; a region moved by one bar remains sample-aligned to the grid after save and reload.
+- **CAP-12**
+  - **intent:** The owner can set level, pan, and sends per track, route to a master bus, and insert built-in effects on tracks and master.
+  - **success:** Four inserts per track plus two master inserts run within the voice and latency budget; a send-to-return reverb tail survives muting its source track; mixer state round-trips exactly.
+- **CAP-13**
+  - **intent:** The owner can export the arrangement or individual stems as 16- or 24-bit WAV at 44.1 or 48 kHz to a chosen location.
+  - **success:** An exported mix is sample-accurate to in-app playback, nulls against the other platform's export of the same project to within ±1 LSB at 24-bit, and opens in a third-party editor at the declared format.
+- **CAP-14**
+  - **intent:** The owner can use the full workflow on the Fold7 cover screen and gain a denser pad, sequencer, and mixer layout when unfolding, with playback uninterrupted across the transition.
+  - **success:** Unfolding mid-playback causes no audio dropout and no lost transport state; every v1 capability is reachable on the 6.5" cover screen without horizontal scrolling.
+
+## Constraints
+
+- The Fold7 sets the capability ceiling. Windows 11 is a development and test bed held to the same ceiling — no higher voice count, sample rate, or feature tier.
+- Standalone and touch-only by design: the app never connects to, enumerates, or depends on external controllers, MIDI hardware, or sync sources. Internal clock only — a permanent exclusion, not a v1 deferral.
+- The Fold7 has no S Pen support, so velocity and expression must be authored or inferred from touch geometry — never assumed from pen pressure.
+- The real-time audio thread must not allocate, lock, or block; all cross-thread communication is lock-free.
+- Audio I/O uses 128–256 frame buffers, with round-trip latency ≤ 20 ms on Fold7 and ≤ 10 ms expected on Windows.
+- Internal DSP is 32-bit float. Project sample rates are 44.1 and 48 kHz only; 96 kHz is out of scope.
+- Voice budget is 64 stereo voices at 48 kHz on both test bed and device, measured with a default kit and two inserts per track.
+- Fold7 must sustain 30 minutes of continuous playback at 50% of its voice budget with no dropout, so long-running background analysis cannot be assumed.
+- One shared DSP and sequencer core serves both the test bed and the device; platform-specific code is limited to audio I/O, file access, lifecycle, and UI shell.
+- The project container is structurally identical between test bed and device, with no platform-proprietary fields and no absolute paths.
+- Core beatmaking works fully offline: no account, network call, or cloud service is required to create, save, and export.
+- Fold7 storage is app-scoped with SAF for import; there is no card slot and no 3.5 mm jack.
+- Android must survive audio focus loss, phone calls, notifications, screen-off, and fold/unfold without losing transport state.
+- Independent implementation only: no third-party product names, trademarks, trade dress, control-surface designs, or bundled sample content, and no use of patented expressive-pad input techniques.
+- Touch targets are ≥ 44 dp, and the pad grid stays playable with 16 simultaneous touches on an 8" screen; a dense hardware-style button array is not a design target.
+
+## Non-goals
+
+- CV/gate, analogue audio I/O, DIN MIDI, drive bays, internal battery management, and built-in studio monitors.
+- USB audio-interface mode or any class-compliant multi-channel I/O role.
+- VST3, AU, or third-party plugin hosting and scanning.
+- Stem separation and AI source separation.
+- DAW project interchange in any proprietary session format.
+- Any MIDI I/O, external controller connection, MIDI clock sync, network sync protocols, and MPE — permanently, not only in v1.
+- 96 kHz sessions, surround, video sync, and 32-bit float export.
+- Cloud sync, collaboration, accounts, and a content marketplace.
+- Bluetooth audio as a monitoring path.
+- macOS, iOS, Linux, and Android devices other than the Fold7 as supported targets.
+- A distributable Windows build; Windows 11 serves as the test bed only.
+- Distribution to other users in any form.
+
+## Success signal
+
+- The owner builds the app on Windows 11, installs the APK on the Fold7, and on the phone alone takes a project from empty to an 8-track, two-minute arrangement — drums, bass, chords, and a recorded vocal chop — then exports a 24-bit WAV that nulls to within ±1 LSB against the same project exported on the test bed, with no audio dropout across the session.
+
+## Assumptions
+
+- "Grid Controller" is a provisional name taken from the workspace directory; no branding decision has been made.
+- Single owner, personal use. No distribution, accounts, store, or sharing features.
+- Windows 11 x64 is a development and test environment only; the deliverable is an Android APK for the Fold7. ARM64 native is not required.
+- The target device is the 12 GB / 512 GB Fold7; 16 GB-only features are not assumed.
+- The Fold7 is the only Android device that must pass acceptance; other Android hardware is best-effort.
+- 48 kHz is the default project rate, with 44.1 kHz supported for imported content.
+- "Beatmaking core" means exactly the capabilities listed above; anything absent is deferred.

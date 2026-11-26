@@ -1,0 +1,79 @@
+# --- OS ---
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Editors ---
+.vscode/
+.idea/
+*.swp
+
+# --- Node / package managers ---
+node_modules/
+
+# --- OpenCode local runtime ---
+.opencode/node_modules/
+.opencode/cache/
+.opencode/logs/
+
+# --- BMAD: generated skill renders ---
+# .agents/skills is rendered from _bmad modules by the installer.
+# Regenerate with the BMAD setup rather than committing the output.
+.agents/
+
+# --- BMAD: installer-managed user config (regenerated on every install) ---
+_bmad/config.user.*
+_bmad/custom/*.user.toml
+
+# --- BMAD loop: run artifacts, logs and PIDs ---
+.bmad-loop/runs/
+
+# --- Backups / temp ---
+*.bak
+*.tmp
+*.orig
+~$*
+
+# --- Build output ---
+build/
+dist/
+out/
+bin/
+obj/
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+.gradle/
+local.properties
+captures/
+
+# --- Native build artifacts ---
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.apk
+*.aab
+*.class
+
+# --- Visual Studio ---
+.vs/
+Debug/
+Release/
+x64/
+*.suo
+*.user
+
+# --- Media ---
+# Audio is not versioned by default; use git add -f for small test fixtures.
+*.wav
+*.aiff
+*.aif
+*.mp3
+*.flac
+*.m4a

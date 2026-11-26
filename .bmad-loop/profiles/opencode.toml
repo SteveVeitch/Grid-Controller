@@ -1,0 +1,13 @@
+# Project-local override of the packaged opencode-http profile (same name = overlay).
+# Pins the binary to the working install: the npm-shimmed `opencode` on PATH
+# (Roaming\npm\node_modules\opencode-ai\bin\opencode.exe) is architecturally
+# incompatible with this Windows build and exits rc=1 on any invocation.
+name = "opencode-http"
+binary = 'C:\Users\steve\AppData\Local\Programs\opencode\opencode.exe'
+prompt_template = "Use the {skill} skill now: {args}"
+usage_parser = "none"
+skill_tree = ".claude/skills"
+first_run_note = "run `opencode auth login` once on this machine; headless servers reuse the stored credentials"
+
+[hooks]
+dialect = "none"
