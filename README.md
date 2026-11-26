@@ -6,6 +6,8 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 Specification complete. No application code yet.
 
+New session? Start with [`_bmad-output/HANDOFF.md`](_bmad-output/HANDOFF.md).
+
 ## The contract
 
 - [`_bmad-output/specs/spec-grid-controller/SPEC.md`](_bmad-output/specs/spec-grid-controller/SPEC.md) — 14 capabilities, constraints, non-goals, success signal
