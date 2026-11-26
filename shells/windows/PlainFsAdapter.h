@@ -28,11 +28,20 @@ public:
     [[nodiscard]] gc::core::io::PortStatus close (gc::core::io::FileHandle handle) override;
     [[nodiscard]] gc::core::io::PortStatus enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames) override;
 
+    // Story 3 additions (atomicity + lock protocol) — see IFileAccessPort.h.
+    [[nodiscard]] gc::core::io::PortStatus flush (gc::core::io::FileHandle handle) override;
+    [[nodiscard]] gc::core::io::PortStatus exists (const juce::String& logicalPath, bool& outExists) override;
+    [[nodiscard]] gc::core::io::PortStatus entryType (const juce::String& logicalPath, gc::core::io::EntryType& outType) override;
+    [[nodiscard]] gc::core::io::PortStatus rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus remove (const juce::String& logicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus openExclusiveCreate (const juce::String& logicalPath, gc::core::io::FileHandle& outHandle) override;
+
 private:
     struct OpenFile
     {
         std::unique_ptr<juce::FileInputStream> reader;
         std::unique_ptr<juce::FileOutputStream> writer;
+        void* exclusiveOsHandle = nullptr;   // Win32 HANDLE for openExclusiveCreate handles; juce cannot express exclusive-create
     };
 
     std::map<gc::core::io::FileHandle, OpenFile> files_;

@@ -1,12 +1,17 @@
 # Core tests (doctest): tone bit-determinism, FS-port round trip, visible failure
-# reasons — proving the core is testable without platform dependencies.
+# reasons (story 1), plus the story-3 substrate: port atomicity extensions, the
+# AD-11 lock protocol, the versioned container, the bounded inverse-diff undo
+# stack, the quiescence gate, and the process-death restore — proving the core is
+# testable without platform dependencies.
 #
-# The FS round trip exercises the real PlainFsAdapter. That TU is juce_core-only
-# (no WASAPI, no juce_audio_devices), so the test may compile the same adapter
-# source the shell uses — the port contract is tested against a true implementation.
+# The FS round trip and the story-3 save tests exercise the real PlainFsAdapter.
+# That TU is juce_core-only (no WASAPI, no juce_audio_devices), so the test may
+# compile the same adapter source the shell uses — the port contract is tested
+# against a true implementation.
 
 add_executable (gc_core_tests
     CoreTests.cpp
+    ProjectTests.cpp
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
 

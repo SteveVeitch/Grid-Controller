@@ -25,12 +25,20 @@
 #include <cmath>
 
 #include "AudioPort.h"
+#include "AppFsAdapter.h"
 #include "PlatformServices.h"
 
 #include "Constants.h"
 #include "io/IAudioIoPort.h"
+#include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
 #include "io/TestToneSource.h"
+#include "project/Container.h"
+#include "project/LibraryIndex.h"
+#include "project/ProjectController.h"
+#include "project/ProjectDoc.h"
+#include "undo/DocCommands.h"
+#include "undo/UndoStack.h"
 
 namespace gc::shell::android
 {
@@ -40,6 +48,147 @@ using gc::core::io::PortStatus;
 
 namespace
 {
+//==============================================================================
+// Story 3 consume smoke: a fixed-path open/autosave round trip through the
+// app-scoped FS adapter — cross-platform reopen proven on the device (SAF stays
+// story 4). Everything logs under the GridController tag; a failure logs a
+// visible reason but never crashes the spike UI.
+//==============================================================================
+gc::core::project::Track makeTrack (std::int64_t id, const char* name)
+{
+    gc::core::project::Track track;
+    track.id = id;
+    track.name = name;
+    return track;
+}
+
+void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
+{
+    gc::shell::android::AppFsAdapter fs;
+
+    const juce::String appData = services.appDataDirectory();
+    const juce::String projectPath = juce::File (appData).getChildFile ("story3-smoke.gcp").getFullPathName();
+    const juce::String indexPath = juce::File (appData).getChildFile ("library-index.json").getFullPathName();
+
+    services.log (LogSeverity::info, "story3 smoke: app-scoped container smoke at " + projectPath);
+
+    // Rerunnable by design: the fixed path persists across installs, so the smoke
+    // clears its own artifacts through the port first (visible refusals — never a
+    // silent juce deletion path), then the create below starts from a clean slate.
+    // The autosave name must match the controller's derivation exactly, so it is
+    // asked of the controller (source-path hash mixed in).
+    const juce::String autosavePath = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
+    const juce::StringArray artifacts { projectPath, projectPath + ".lock", autosavePath, autosavePath + ".tmp", projectPath + ".tmp" };
+    for (const auto& artifact : artifacts)
+    {
+        if (auto s = fs.remove (artifact); ! s.ok)
+        {
+            bool exists = false;
+            // Removing a non-existent artifact is fine; anything else is visible.
+            if (fs.exists (artifact, exists).ok && exists)
+            {
+                services.log (LogSeverity::error, "story3 smoke: could not clear " + artifact + ": " + s.reason);
+                return;
+            }
+        }
+    }
+
+    // A fixture index entry (hashes are opaque hex until story 4's import pipeline).
+    const juce::String fixtureHash = juce::String::repeatedString ("c", 64);
+    {
+        gc::core::project::LibraryIndex index;
+        if (! index.registerHash (fixtureHash, "smoke fixture one-shot").ok
+            || ! index.save (fs, indexPath).ok)
+        {
+            services.log (LogSeverity::error, "story3 smoke: could not register the fixture library index entry");
+            return;
+        }
+    }
+
+    // Create + edit + save, then reopen through a FRESH port instance and compare.
+    const gc::core::project::ProjectDoc expectedDoc = [&]
+    {
+        gc::core::project::ProjectDoc d;
+        d.tempoMilliBpm = 132000;
+        d.tracks.push_back (makeTrack (1, "Kick")); // the command adds a default track (level 100, pan 0)
+        d.assets.push_back ({ fixtureHash });
+        return d;
+    }();
+
+    {
+        gc::core::project::ProjectController controller (fs, services);
+        if (! controller.create (projectPath).ok)
+            return;
+        if (! controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok
+            || ! controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick duplicate id"))).ok)
+        {
+            // The second push must be refused (duplicate id) — the refusal is the proof.
+            services.log (LogSeverity::info, "story3 smoke: duplicate-id command refused as expected (visible reason)");
+        }
+        else
+        {
+            services.log (LogSeverity::error, "story3 smoke: a duplicate track id was accepted");
+            return;
+        }
+        if (! controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok)
+            return;
+        // No asset command exists until the library stories own one; the fixture
+        // reference is registered directly so the relink report has an entry.
+        controller.doc().assets.push_back ({ fixtureHash });
+        if (! controller.save().ok)
+            return;
+        services.log (LogSeverity::info, "story3 smoke: created and saved");
+    }
+
+    {
+        gc::shell::android::AppFsAdapter freshFs;
+        gc::core::project::ProjectController reopened (freshFs, services);
+        if (! reopened.open (projectPath).ok)
+            return;
+        if (! (reopened.doc() == expectedDoc))
+        {
+            services.log (LogSeverity::error, "story3 smoke: the reopened container differs from the saved doc");
+            return;
+        }
+        if (reopened.undo().depth() != 2 || ! reopened.undo().undo().ok || ! reopened.undo().redo().ok)
+        {
+            services.log (LogSeverity::error, "story3 smoke: the restored undo boundary does not work");
+            return;
+        }
+        services.log (LogSeverity::info, "story3 smoke: reopened through a fresh port - identical content, same undo boundary, assets relinked by hash");
+    }
+
+    // Autosave restore: the project file must be absent (crash before the first
+    // explicit save), so it goes first; then edit, autosave, drop the controller
+    // without any explicit save, and restore on a fresh controller.
+    if (auto s = fs.remove (projectPath); ! s.ok)
+    {
+        services.log (LogSeverity::error, "story3 smoke: could not remove the saved project for the autosave leg: " + s.reason);
+        return;
+    }
+    {
+        gc::core::project::ProjectController dying (fs, services);
+        if (! dying.create (projectPath).ok)
+            return;
+        if (! dying.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 140000)).ok)
+            return;
+        dying.requestAutosave();
+        if (! dying.tick (1000).ok)
+            return;
+    }
+
+    gc::shell::android::AppFsAdapter freshFs2;
+    gc::core::project::ProjectController relaunched (freshFs2, services);
+    if (! relaunched.openOrRestore (projectPath).ok)
+        return;
+    if (relaunched.doc().tempoMilliBpm != 140000 || relaunched.undo().depth() != 1)
+    {
+        services.log (LogSeverity::error, "story3 smoke: the autosave restore is not the last undo-consistent state");
+        return;
+    }
+    services.log (LogSeverity::info, "story3 smoke: autosave restored as a complete, undo-consistent state");
+}
+
 //==============================================================================
 // The throwaway spike component. setOpaque + a 240 Hz repaint request: the
 // compositor paces the actual paints, so the measured deltas ARE the display
@@ -267,6 +416,10 @@ public:
                       "grid-controller android shell - story 2 (bring-up and on-device JUCE UI spike)");
         services.log (LogSeverity::info,
                       juce::String ("app data directory: ") + services.appDataDirectory());
+
+        // Story 3 consume smoke: the fixed-path open/autosave round trip through
+        // the app-scoped FS adapter (cross-platform reopen on the device).
+        runProjectConsumeSmoke (services);
 
         // The engine outlives the UI (AD-2): the port is owned here, not by the
         // Activity/Window, so configuration changes re-attach without touching

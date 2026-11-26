@@ -11,7 +11,19 @@ add_library (gc_core STATIC
     io/IPlatformServicesPort.h
     io/ThreadRoles.h
     io/TestToneSource.h
-    io/TestToneSource.cpp)
+    io/TestToneSource.cpp
+    project/ProjectDoc.h
+    project/AtomicFile.h
+    project/LibraryIndex.h
+    project/LibraryIndex.cpp
+    project/Container.h
+    project/Container.cpp
+    project/ProjectController.h
+    project/ProjectController.cpp
+    undo/UndoCommand.h
+    undo/QuiescenceGate.h
+    undo/DocCommands.h
+    undo/UndoStack.h)
 
 # Consumers include core headers as "io/IAudioIoPort.h" / "Constants.h".
 target_include_directories (gc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

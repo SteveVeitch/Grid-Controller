@@ -1,0 +1,56 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+#include <cstddef>
+#include <map>
+#include <memory>
+#include <vector>
+
+#include "io/IFileAccessPort.h"
+#include "io/PortStatus.h"
+
+namespace gc::shell::android
+{
+// Story 3: the app-scoped FS adapter — the Android consume smoke's implementation
+// of the core's file-access port over plain app-scoped paths (AD-11; SAF stays
+// story 4). Logical paths are absolute app-scoped filesystem paths obtained from
+// AndroidPlatformServices::appDataDirectory(); the core never derives a platform
+// path from a handle.
+//
+// Same contract as the Windows PlainFsAdapter: methods never throw across the
+// port — failures come back as PortStatus with a visible reason naming the path
+// and operation — and it is not internally synchronised (the core routes storage
+// work through the non-RT side, AD-3).
+class AppFsAdapter final : public gc::core::io::IFileAccessPort
+{
+public:
+    AppFsAdapter() = default;
+    ~AppFsAdapter() override;
+
+    [[nodiscard]] gc::core::io::PortStatus open (const juce::String& logicalPath, gc::core::io::FileAccessMode mode, gc::core::io::FileHandle& outHandle) override;
+    [[nodiscard]] gc::core::io::PortStatus read (gc::core::io::FileHandle handle, void* destinationBytes, std::size_t maxBytes, std::size_t& outBytesRead) override;
+    [[nodiscard]] gc::core::io::PortStatus write (gc::core::io::FileHandle handle, const void* sourceBytes, std::size_t numBytes) override;
+    [[nodiscard]] gc::core::io::PortStatus close (gc::core::io::FileHandle handle) override;
+    [[nodiscard]] gc::core::io::PortStatus enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames) override;
+
+    // Story 3 additions (atomicity + lock protocol) — see IFileAccessPort.h.
+    [[nodiscard]] gc::core::io::PortStatus flush (gc::core::io::FileHandle handle) override;
+    [[nodiscard]] gc::core::io::PortStatus exists (const juce::String& logicalPath, bool& outExists) override;
+    [[nodiscard]] gc::core::io::PortStatus entryType (const juce::String& logicalPath, gc::core::io::EntryType& outType) override;
+    [[nodiscard]] gc::core::io::PortStatus rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus remove (const juce::String& logicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus openExclusiveCreate (const juce::String& logicalPath, gc::core::io::FileHandle& outHandle) override;
+
+private:
+    struct OpenFile
+    {
+        std::unique_ptr<juce::FileInputStream> reader;
+        std::unique_ptr<juce::FileOutputStream> writer;
+        int lockFd = -1;   // flock-held descriptor for openExclusiveCreate handles
+    };
+
+    std::map<gc::core::io::FileHandle, OpenFile> files_;
+    gc::core::io::FileHandle nextHandle_ = 1;
+};
+} // namespace gc::shell::android

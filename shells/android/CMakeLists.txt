@@ -62,6 +62,7 @@ target_compile_definitions (grid_controller_android PRIVATE
     JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:grid_controller_android,JUCE_VERSION>")
 
 target_sources (grid_controller_android PRIVATE
+    AppFsAdapter.cpp
     AudioPort.cpp
     PlatformServices.cpp
     SpikeUi.cpp)

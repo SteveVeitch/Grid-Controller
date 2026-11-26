@@ -1,0 +1,120 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+#include <cstdint>
+
+#include "io/IFileAccessPort.h"
+#include "io/IPlatformServicesPort.h"
+#include "io/PortStatus.h"
+#include "project/Container.h"
+#include "project/LibraryIndex.h"
+#include "project/ProjectDoc.h"
+#include "undo/UndoStack.h"
+
+namespace gc::core::project
+{
+// Story 3 orchestration — AD-17 (save/autosave begin only at command-quiescent
+// points; the doc + undo boundary are captured atomically) and AD-11 (the
+// exclusive-lock protocol; every file touch goes through IFileAccessPort).
+//
+// Autosave policy (planning decision, owner-renegotiable): the interval constant
+// lives in Constants.h (30 s default); the shell's timer drives tick(); a request
+// arriving mid-command is deferred at the gate and applied at the next quiescent
+// point. Autosave writes the same atomic container format under the app-scoped
+// directory (services.appDataDirectory()), and every autosave, open and refusal
+// logs through IPlatformServicesPort::log.
+//
+// Restore policy (CAP-1, process death): the autosave exists only while it is
+// newer than the last explicit save (an explicit save clears it), so openOrRestore
+// prefers the autosave whenever it is present — the last autosave is a complete,
+// undo-consistent state (AD-17), and a crash before the first explicit save still
+// restores. A corrupt/unloadable autosave falls back to the project file with a
+// visible log; a refusal never degrades silently. Known tiny crash-window: an
+// explicit save writes the project file and removes the superseded autosave in
+// two steps, so a death in between leaves the (older) autosave present and the
+// next restore takes it — one autosave-interval's edits can be lost, never a
+// corrupt file.
+class ProjectController
+{
+public:
+    ProjectController (io::IFileAccessPort& fs, io::IPlatformServicesPort& services);
+
+    // Releases the lock when the controller goes away (the process-death
+    // equivalent: a dying process's file handles close with it).
+    ~ProjectController();
+
+    [[nodiscard]] ProjectDoc& doc() { return doc_; }
+    [[nodiscard]] undo::UndoStack& undo() { return undo_; }
+    [[nodiscard]] bool isOpen() const { return isOpen_; }
+    [[nodiscard]] bool isReadOnly() const { return readOnly_; }
+
+    // A fresh doc at a logical path. The lock is acquired immediately; nothing is
+    // written until the first save (serialization writes post-command state).
+    // Refused visibly when the project file already exists or the lock is held.
+    [[nodiscard]] io::PortStatus create (const juce::String& logicalPath);
+
+    // Lock protocol + version-gated load + relink. Refusal carries a visible
+    // reason (a second instance gets one naming the held lock — its read-only
+    // fallback is openReadonly).
+    [[nodiscard]] io::PortStatus open (const juce::String& logicalPath);
+
+    // Read-only fallback (AD-11): no lock, no autosave, no save — and visible.
+    [[nodiscard]] io::PortStatus openReadonly (const juce::String& logicalPath);
+
+    // CAP-1 process-death restore: prefers the last autosave whenever one exists
+    // (it is only present while newer than the last explicit save), loading the
+    // project file when the autosave is absent and falling back to it with a
+    // visible log when the autosave is corrupt; refused when neither exists.
+    [[nodiscard]] io::PortStatus openOrRestore (const juce::String& logicalPath);
+
+    // Explicit save: the project's own logical path, quiescence-gated. A request
+    // mid-command is deferred at the gate (logged with a reason) and applied at
+    // the next quiescent point (tick). Also clears the autosave (see policy above).
+    [[nodiscard]] io::PortStatus save();
+
+    // Autosave: interval-gated at tick(); this requests one at the next quiescent
+    // point regardless of the interval.
+    void requestAutosave();
+
+    // The shell's timer drives this: applies deferred serialization requests and
+    // evaluates the autosave interval against the quiescence gate.
+    [[nodiscard]] io::PortStatus tick (std::int64_t nowSeconds);
+
+    [[nodiscard]] const Container::RelinkReport& relinkReport() const { return relinkReport_; }
+    // Revision-based dirty tracking (see UndoStack::revision): undo/redo count.
+    [[nodiscard]] bool hasUnsavedChanges() const { return isOpen_ && undo_.revision() != revisionAtLastWrite_; }
+
+    // The autosave's logical path: the project file's name plus the source path's
+    // hash inside the app-scoped directory (no absolute paths ever enter the doc
+    // or the container; same-named projects in different directories never share
+    // a slot).
+    [[nodiscard]] static juce::String autosavePathFor (io::IPlatformServicesPort& services, const juce::String& projectLogicalPath);
+    [[nodiscard]] juce::String autosavePathFor (const juce::String& projectLogicalPath) const;
+
+    // Releases the lock (close the handle, then remove the lock file).
+    [[nodiscard]] io::PortStatus close();
+
+private:
+    [[nodiscard]] io::PortStatus loadFrom (const juce::String& logicalPath, bool acquireLock);
+    [[nodiscard]] io::PortStatus saveTo (const juce::String& logicalPath, const juce::String& what);
+    [[nodiscard]] io::PortStatus acquireLockFor (const juce::String& projectLogicalPath);
+    void releaseLock();
+    void resolveAssetsAndLog();
+    void log (io::LogSeverity severity, const juce::String& message) const;
+
+    io::IFileAccessPort& fs_;
+    io::IPlatformServicesPort& services_;
+    ProjectDoc doc_;
+    undo::UndoStack undo_ { doc_ };   // declared after doc_: the stack operates on it
+    Container::RelinkReport relinkReport_;
+    juce::String projectPath_;
+    juce::String lockPath_;
+    io::FileHandle lockHandle_ = io::kInvalidFileHandle;
+    bool isOpen_ = false;
+    bool readOnly_ = false;
+    std::int64_t lastAutosaveSeconds_ = 0;
+    bool autosavePending_ = false;
+    std::int64_t revisionAtLastWrite_ = 0;
+};
+} // namespace gc::core::project

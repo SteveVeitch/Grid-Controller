@@ -22,4 +22,9 @@ inline constexpr std::size_t kSamplePoolBytes     = std::size_t { 512 } * 1024u 
 // Story 1: the deterministic test tone (the first sound).
 inline constexpr double kTestToneFrequencyHz = 440.0;
 inline constexpr float  kTestToneAmplitude   = 0.2f;
+
+// Story 3: project container, undo and autosave.
+inline constexpr int         kMaxUndoDepth           = 100;  // AD-10: bounded multi-level stack of inverse diffs
+inline constexpr int         kAutosaveIntervalSeconds = 30;  // AD-17 autosave policy interval (owner-renegotiable)
+inline constexpr std::size_t kMaxContainerBytes      = std::size_t { 64 } * 1024u * 1024u; // load guard: refuse absurd files with a visible reason
 } // namespace gc::core
