@@ -1,0 +1,41 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+#include <map>
+#include <memory>
+#include <vector>
+
+#include "io/IFileAccessPort.h"
+#include "io/PortStatus.h"
+
+namespace gc::shell::windows
+{
+// AD-11 Windows adapter: logical paths are plain filesystem paths. File I/O never
+// runs on the RT thread (AD-3); methods never throw across the port — failures
+// come back as PortStatus with a visible reason. Not internally synchronised: the
+// core routes all storage work through the non-RT side (the file port gains its
+// concurrency contract with the engine story, not story 1).
+class PlainFsAdapter final : public gc::core::io::IFileAccessPort
+{
+public:
+    PlainFsAdapter() = default;
+    ~PlainFsAdapter() override;
+
+    [[nodiscard]] gc::core::io::PortStatus open (const juce::String& logicalPath, gc::core::io::FileAccessMode mode, gc::core::io::FileHandle& outHandle) override;
+    [[nodiscard]] gc::core::io::PortStatus read (gc::core::io::FileHandle handle, void* destinationBytes, std::size_t maxBytes, std::size_t& outBytesRead) override;
+    [[nodiscard]] gc::core::io::PortStatus write (gc::core::io::FileHandle handle, const void* sourceBytes, std::size_t numBytes) override;
+    [[nodiscard]] gc::core::io::PortStatus close (gc::core::io::FileHandle handle) override;
+    [[nodiscard]] gc::core::io::PortStatus enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames) override;
+
+private:
+    struct OpenFile
+    {
+        std::unique_ptr<juce::FileInputStream> reader;
+        std::unique_ptr<juce::FileOutputStream> writer;
+    };
+
+    std::map<gc::core::io::FileHandle, OpenFile> files_;
+    gc::core::io::FileHandle nextHandle_ = 1;
+};
+} // namespace gc::shell::windows
