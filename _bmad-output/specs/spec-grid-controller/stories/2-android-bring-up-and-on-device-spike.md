@@ -2,7 +2,7 @@
 title: 'Story 2 — Android bring-up and on-device spike'
 type: 'feature'
 created: '2026-11-26'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 4d205c9bda40bef0740fde9a111c8fd2bc80950d
 review_loop_iteration: 0
