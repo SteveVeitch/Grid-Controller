@@ -200,7 +200,7 @@ companions:
 | C++ | C++20 |
 | JUCE | 9.0.6 (AGPLv3 — personal, non-distributed project) |
 | Windows toolchain | MSVC (VS 2022); WASAPI exclusive via JUCE |
-| Android toolchain | NDK r30 (LTS), AGP 8.13.2 / Gradle 8.13; 16 KB-aligned (default from r28+, never assume 4 KB `PAGE_SIZE`) |
+| Android toolchain | NDK r30 (LTS), AGP 8.13.2 / Gradle 9.5.1 (corrected from 8.13 — see memlog); 16 KB-aligned (default from r28+, never assume 4 KB `PAGE_SIZE`) |
 | Android API | compile/target 37, minSdk 36 [ASSUMPTION — device baseline corrected to Android 17 / One UI 9.0 by owner] |
 | Build | CMake ≥ 3.22 (JUCE floor), 3.28+ pinned for Windows long-path Ninja; Gradle + CMake (Android shell) |
 

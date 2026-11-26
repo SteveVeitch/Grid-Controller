@@ -140,7 +140,7 @@ All measurements on the Fold7 (`SM-F966B`, Android 17 / API 37, inner display 19
 ## Verification
 
 **Commands:**
-- `$env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'; .\shells\android\gradlew.bat assembleDebug` (from `shells/android/`) -- expected: debug APK under `app/build/outputs/apk/debug/`, zero first-party warnings under `-Werror`
+- `cmd /c "call ""C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"" >nul 2>&1 && set JAVA_HOME=C:\Program Files\Android\Android Studio\jbr&& gradlew.bat assembleDebug --no-daemon 2>&1"` (from `shells/android/`) -- expected: debug APK under `app/build/outputs/apk/debug/`, zero first-party warnings under `-Werror` (the VS dev shell is required: juceaide's host bootstrap needs a PATH compiler)
 - `ctest --test-dir build --output-on-failure` (Windows build tree) -- expected: `gc_core_tests` still green
 - `adb install -r <apk>` then `adb shell am start -n uk.steveveitch.gridcontroller/.MainActivity` -- expected: install success, activity launches
 - `adb logcat -s GridController` -- expected: mode/rate/buffer lines, then spike measurement lines
