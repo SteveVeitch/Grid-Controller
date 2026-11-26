@@ -61,6 +61,9 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 - **CAP-14**
   - **intent:** The owner can use the full workflow on the Fold7 cover screen and gain a denser pad, sequencer, and mixer layout when unfolding, with playback uninterrupted across the transition.
   - **success:** Unfolding mid-playback causes no audio dropout and no lost transport state; every v1 capability is reachable on the 6.5" cover screen without horizontal scrolling.
+- **CAP-15**
+  - **intent:** The owner can play a project or exported mix over a connected Bluetooth device when private listening matters more than timing, with the app making clear that performance and recording are unavailable in that mode.
+  - **success:** A 10-minute mix plays over Bluetooth with no dropout; a persistent unreliable-timing indicator is visible for the whole session; pad recording and microphone recording are disabled while Bluetooth is the active output; switching to speakers or USB-C restores both without restarting playback.
 
 ## Constraints
 
@@ -69,6 +72,7 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 - The Fold7 has no S Pen support, so velocity and expression must be authored or inferred from touch geometry — never assumed from pen pressure.
 - The real-time audio thread must not allocate, lock, or block; all cross-thread communication is lock-free.
 - Audio I/O uses 128–256 frame buffers, with round-trip latency ≤ 20 ms on Fold7 and ≤ 10 ms expected on Windows.
+- Bluetooth output is playback-only and excluded from the latency budget; while it is the active output, live performance input and microphone recording are disabled with a visible reason.
 - Internal DSP is 32-bit float. Project sample rates are 44.1 and 48 kHz only; 96 kHz is out of scope.
 - Voice budget is 64 stereo voices at 48 kHz on both test bed and device, measured with a default kit and two inserts per track.
 - Fold7 must sustain 30 minutes of continuous playback at 50% of its voice budget with no dropout, so long-running background analysis cannot be assumed.
@@ -90,7 +94,7 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 - Any MIDI I/O, external controller connection, MIDI clock sync, network sync protocols, and MPE — permanently, not only in v1.
 - 96 kHz sessions, surround, video sync, and 32-bit float export.
 - Cloud sync, collaboration, accounts, and a content marketplace.
-- Bluetooth audio as a monitoring path.
+- Simultaneous split output (speakers plus a Bluetooth cue), Bluetooth for live performance or recording monitoring, and Bluetooth LE Audio or Auracast.
 - macOS, iOS, Linux, and Android devices other than the Fold7 as supported targets.
 - A distributable Windows build; Windows 11 serves as the test bed only.
 - Distribution to other users in any form.

@@ -16,7 +16,7 @@ Specification complete. No application code yet.
 
 ## In one line
 
-Touch-only, offline, permanently standalone, 64 stereo voices at 48 kHz, no external controllers, no MIDI I/O.
+Touch-only, offline, permanently standalone, 64 stereo voices at 48 kHz, no external controllers, no MIDI I/O. Bluetooth is playback-review only.
 
 ## Tooling
 

@@ -36,7 +36,8 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | CV/gate, DIN MIDI, analogue I/O | None | Out |
 | 96 kHz, surround, video sync | None | Out |
 | Cloud, accounts, marketplace | None — offline only | Out |
-| Bluetooth monitoring | None | Out |
+| Bluetooth output | Playback review only: sole output, timing warning, performance and mic recording disabled | In, limited |
+| Split output (speakers plus Bluetooth cue) | None | Out |
 | Distribution to other users | None | Out |
 
 ## What the ceiling costs

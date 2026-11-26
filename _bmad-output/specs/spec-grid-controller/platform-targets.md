@@ -12,7 +12,7 @@ One deliverable, one test bed, one project format. The Fold7 sets the ceiling; W
 | Storage | Any; user-chosen project location | 512 GB, app-scoped, no card slot |
 | Main display | Any | 8.0" 2184×1968, 120 Hz |
 | Secondary display | None | 6.5" 2520×1080, 120 Hz cover |
-| Audio output | Any WASAPI/ASIO device | USB-C, device speakers, no 3.5 mm jack |
+| Audio output | Any WASAPI/ASIO device | USB-C, device speakers, Bluetooth (playback only), no 3.5 mm jack |
 | Audio input | System default capture device (test only) | Built-in microphones |
 | Stylus / pressure | N/A | **No S Pen support** |
 | Thermal headroom | Sustained | Throttles under sustained load |
@@ -28,6 +28,20 @@ One deliverable, one test bed, one project format. The Fold7 sets the ceiling; W
 | Fallback | WASAPI shared (flagged, not silent) | AAudio legacy path (flagged, not silent) |
 
 Latency is measured round-trip at 48 kHz with the default kit and two inserts per track. A configuration that misses the worst case is reported to the owner rather than degraded silently — timing must never be quietly unreliable.
+
+### Bluetooth (excluded from the budget)
+
+Bluetooth output is permitted for playback review only, never for performance or recording monitoring.
+
+| Path | Typical latency |
+|---|---|
+| SBC / AAC (A2DP default) | 150–250 ms |
+| aptX Low Latency | ~40 ms, but not offered on Galaxy devices |
+| LE Audio / LC3 | 20–30 ms claim, 50–100 ms realistic end-to-end |
+
+Every case is 2–10× the round-trip budget, which is why CAP-15 disables performance input and microphone recording while Bluetooth is the active output. Delaying the speakers to match Bluetooth latency is not an acceptable workaround — it would put pad response roughly 200 ms behind the touch.
+
+Simultaneous split output (speakers plus a Bluetooth cue) is not achievable from an ordinary Android app: multi-device routing is a system-API feature (`setPreferredDeviceForStrategy`), and Samsung's Separate App Sound is a user setting that routes whole apps, not streams from one app.
 
 ## Compute budgets
 
