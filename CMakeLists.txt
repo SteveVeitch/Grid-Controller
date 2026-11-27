@@ -77,7 +77,6 @@ endif()
 enable_testing()
 
 add_subdirectory (core)
-add_subdirectory (ui)
 add_subdirectory (shells/windows)
 add_subdirectory (tests)
 
@@ -94,7 +93,7 @@ if (NOT MSVC)
         get_target_property (module_sources ${module_target} INTERFACE_JUCE_MODULE_SOURCES)
         if (module_sources)
             set_source_files_properties (${module_sources}
-                TARGET_DIRECTORY gc_core gc_ui gc_ui_tests grid-controller-windows gc_core_tests
+                TARGET_DIRECTORY gc_core grid-controller-windows gc_core_tests
                 PROPERTIES COMPILE_OPTIONS "-w")
         endif()
     endforeach()

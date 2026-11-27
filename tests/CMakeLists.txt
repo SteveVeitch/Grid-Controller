@@ -25,17 +25,3 @@ target_link_libraries (gc_core_tests
         doctest::doctest)
 
 add_test (NAME gc_core_tests COMMAND gc_core_tests)
-
-# The shared PadGrid's touch semantics (story 6): headless, no message loop —
-# the component IS the surface of the I/O-matrix rows the core tests cannot
-# reach (unassigned silence, the bank remap, the mute mode's target-state
-# derivation). Links gc_ui for the component + juce_gui_basics.
-add_executable (gc_ui_tests
-    PadGridTests.cpp)
-
-target_link_libraries (gc_ui_tests
-    PRIVATE
-        gc_ui
-        doctest::doctest)
-
-add_test (NAME gc_ui_tests COMMAND gc_ui_tests)

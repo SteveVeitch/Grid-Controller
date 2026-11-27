@@ -88,12 +88,6 @@ public:
     // revision lands the committed command. Ranges as persisted: 0..1000 / -100..100.
     [[nodiscard]] io::PortStatus setMixerPreview (std::int64_t trackId, int level, int pan);
     [[nodiscard]] io::PortStatus clearMixerPreview (std::int64_t trackId);
-    // Story 6 (AD-22/AD-24): pad mute carries an explicit target end-state.
-    // Applied on the engine thread like every command, published into the
-    // snapshot mask, enforced on the RT path (blocks new triggers AND cuts the
-    // pad's active voices at the next buffer), and rendered by the UI from the
-    // engine telemetry frame. `padId` = bank * kPadsPerBank + pad.
-    [[nodiscard]] io::PortStatus setPadMute (int padId, bool enable);
     // A project mutation applied through the undo stack ON the engine thread.
     [[nodiscard]] io::PortStatus executeDocCommand (std::unique_ptr<undo::UndoCommand> command);
 
@@ -103,16 +97,7 @@ public:
     // consumed at the next buffer boundary; a hit naming a not-yet-hydrated hash
     // waits for hydration (the RT asks the engine thread via the hydrate-request
     // channel) and starts at the boundary after the next publish.
-    //
-    // Story 6 extends the event with the pad identity (padId = bank *
-    // kPadsPerBank + pad, or -1 for a hit without pad identity — the smoke
-    // legs' hash-level triggers) and the CAPTURE STREAM POSITION the shell
-    // converted with the one input-latency model (io/InputLatency.h, AD-4):
-    // the RT clamps a stamp ahead of the consuming boundary (start immediately)
-    // and publishes the measured delta (boundary − capture) in telemetry —
-    // touch-to-RT latency is measured, never assumed.
-    [[nodiscard]] io::PortStatus triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity,
-                                                int padId, std::int64_t captureStreamPosition);
+    [[nodiscard]] io::PortStatus triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity);
 
     //==========================================================================
     // Lock-free telemetry reads (AD-3/AD-22). The UI renders time ONLY from here.
@@ -143,15 +128,11 @@ private:
 
     // AD-23 ingress event: the full hex hash (hydration failures name it), the
     // routing track and the velocity. Fixed layout — no strings on the RT side.
-    // Story 6: the pad identity and the capture stamp (the consuming-boundary
-    // clamp happens on the RT side; the ring carries the raw stamp).
     struct NoteEvent
     {
         char hashHex[65] {};
         std::int64_t trackId = 0;
         int velocity = kMaxVelocity;
-        int padId = -1;
-        std::int64_t captureStreamPosition = 0;
     };
 
     // RT-only retry slot: a hit whose hash the pool has not hydrated yet waits
@@ -163,8 +144,6 @@ private:
         char hashHex[65] {};
         std::int64_t trackId = 0;
         int velocity = 0;
-        int padId = -1;
-        std::int64_t captureStreamPosition = 0;
     };
 
     struct HydrateRequest
@@ -187,7 +166,6 @@ private:
         int tempoMilliBpm = 120000;
         int streamRateHz = (int) kDefaultSampleRateHz;
         bool metronomeEnabled = false;
-        PadMask padMuteMask;                    // story 6: engine state (AD-24)
         std::uint64_t opPlaySeq = 0;
         std::uint64_t opStopSeq = 0;
         std::uint64_t opLocateSeq = 0;
@@ -204,11 +182,10 @@ private:
     void hydrateHash (const char* hashHex);
     void publishSnapshot();
     void publishEngineTelemetry();
-    void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
-    void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
+    void drainIngress (const EngineSnapshot& snapshot);
+    void resolvePendingHits (const EngineSnapshot& snapshot);
     void pendHit (const NoteEvent& event);
-    void triggerHit (const char* hashHex, std::int64_t trackId, int velocity, int padId,
-                     std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary);
+    void triggerHit (const char* hashHex, std::int64_t trackId, int velocity, const EngineSnapshot& snapshot);
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
     void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
@@ -260,10 +237,5 @@ private:
     std::int32_t droppedHydrateRequests_ = 0;
     PendingHit pendingHits_[kMaxPendingHits] {};
     int pendingHitCount_ = 0;
-    // Story 6 RT state: the last successfully triggered hit's pad + measured
-    // delta (published in the frame every buffer), and the playing mask built
-    // at the end of each buffer.
-    std::int32_t lastTriggerPadId_ = -1;
-    std::int64_t lastTriggerDeltaSamples_ = 0;
 };
 } // namespace gc::core::engine

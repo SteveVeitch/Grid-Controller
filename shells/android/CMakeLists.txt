@@ -41,9 +41,6 @@ add_compile_options ("-isystem${juce_SOURCE_DIR}/modules")
 # The core: the single platform-neutral target, consumed as-is (AD-1/AD-14).
 add_subdirectory ("${CMAKE_CURRENT_LIST_DIR}/../../core" gc_core)
 
-# Story 6: the shared ui/ component tree (AD-1) — the pad grid both shells host.
-add_subdirectory ("${CMAKE_CURRENT_LIST_DIR}/../../ui" gc_ui)
-
 # The Android shell: a shared library the Java bootstrap loads (com.rmsl.juce.Java
 # does System.loadLibrary ("juce_jni")). juce_add_gui_app produces a SHARED library
 # on Android; its output-name helper deliberately skips Android, so the lib name is
@@ -116,15 +113,14 @@ foreach (module_target IN LISTS juce_module_targets)
     get_target_property (module_sources ${module_target} INTERFACE_JUCE_MODULE_SOURCES)
     if (module_sources)
         set_source_files_properties (${module_sources}
-            TARGET_DIRECTORY gc_core gc_ui grid_controller_android appfs_adapter_tests engine_tests
+            TARGET_DIRECTORY gc_core grid_controller_android appfs_adapter_tests engine_tests
             PROPERTIES COMPILE_OPTIONS "-w")
     endif()
 endforeach()
 
 target_link_libraries (grid_controller_android PRIVATE
     gc_core
-    gc_ui                   # the shared pad grid (story 6) — replaces the spike content
-    juce::juce_gui_basics   # the UI tree's module
+    juce::juce_gui_basics   # the spike UI only — the shared ui/ tree starts later
     aaudio)                 # the hand-written audio adapter (no juce_audio_devices)
 
 # 16 KB page-size compatibility (spine stack: NDK r30 defaults to it; stated

@@ -123,21 +123,6 @@ io::PortStatus Engine::clearMixerPreview (std::int64_t trackId)
     return pushCommand (std::move (command));
 }
 
-io::PortStatus Engine::setPadMute (int padId, bool enable)
-{
-    // The same constant the loader and the UI read (AD-8): a pad outside the
-    // 128-pad id space is refused visibly, nothing changes.
-    if (padId < 0 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("pad mute refused: pad id ")
-                                            + juce::String (padId) + " is outside 0.."
-                                            + juce::String (kPadCount - 1));
-    EngineCommand command;
-    command.kind = CommandKind::padMuteSet;
-    command.padId = padId;
-    command.enable = enable;   // explicit target end-state, never a toggle (AD-22)
-    return pushCommand (std::move (command));
-}
-
 io::PortStatus Engine::executeDocCommand (std::unique_ptr<undo::UndoCommand> command)
 {
     if (command == nullptr)
@@ -148,8 +133,7 @@ io::PortStatus Engine::executeDocCommand (std::unique_ptr<undo::UndoCommand> com
     return pushCommand (std::move (engineCommand));
 }
 
-io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity,
-                                      int padId, std::int64_t captureStreamPosition)
+io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity)
 {
     const juce::String canonical = hashHex.toLowerCase();
     if (canonical.length() != 64)
@@ -161,20 +145,11 @@ io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t 
     if (velocity < 1 || velocity > kMaxVelocity)
         return io::PortStatus::failure ("note ingress refused: velocity " + juce::String (velocity)
                                             + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
-    // Story 6: the pad identity is -1 (a hash-level hit, e.g. the smoke legs) or
-    // a pad id in the 0..kPadCount-1 space — the same constants the loader and
-    // the UI read (AD-8). Anything else is refused visibly.
-    if (padId < -1 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("note ingress refused: pad id ")
-                                            + juce::String (padId) + " is outside -1.."
-                                            + juce::String (kPadCount - 1));
 
     NoteEvent event;
     copyHashHex (event.hashHex, canonical.toRawUTF8());
     event.trackId = trackId;
     event.velocity = velocity;
-    event.padId = padId;
-    event.captureStreamPosition = captureStreamPosition;
 
     if (! ingress_.push (event))
         return io::PortStatus::failure (juce::String ("note ingress ring full (")
@@ -270,24 +245,6 @@ void Engine::applyCommand (EngineCommand& command)
 
         case CommandKind::metronomeSet:
             desired_.metronomeEnabled = command.enable;   // explicit target state, never a toggle
-            break;
-
-        case CommandKind::padMuteSet:
-            // Story 6 (AD-22/AD-24): the explicit target end-state. Out-of-range
-            // pad ids are refused visibly at the port too, but the engine side
-            // re-checks against the same constants (defence in depth, AD-5).
-            if (command.padId < 0 || command.padId >= kPadCount)
-            {
-                noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("engine: refused pad mute for pad id ")
-                                       + juce::String (command.padId) + ": outside 0.."
-                                       + juce::String (kPadCount - 1));
-                break;
-            }
-            if (command.enable)
-                desired_.padMuteMask.set (command.padId);
-            else
-                desired_.padMuteMask.clear (command.padId);
             break;
 
         case CommandKind::mixerPreviewSet:
@@ -481,7 +438,6 @@ void Engine::publishSnapshot()
     snapshot.stripCount = desired_.stripCount;
     for (int i = 0; i < desired_.stripCount; ++i)
         snapshot.strips[i] = desired_.strips[i];
-    snapshot.padMuteMask = desired_.padMuteMask;   // story 6: the RT enforces against this mask
 
     // Live gesture previews sit on top of the doc's values until the committed
     // command lands (the revision clears them — AD-10).
@@ -516,7 +472,6 @@ void Engine::publishEngineTelemetry()
     frame.poolBytesUsed = pool_.bytesUsed();
     frame.poolEntriesHydrated = pool_.hydratedCount();
     frame.refusal = lastRefusal_;
-    frame.padMuteMask = desired_.padMuteMask;   // story 6: the mute flag's UI home (AD-24)
     engineTelemetry_.publish (frame);
 }
 
@@ -540,21 +495,14 @@ const SamplePool::Entry* Engine::findPoolEntry (const EngineSnapshot& snapshot, 
     return nullptr;
 }
 
-void Engine::triggerHit (const char* hashHex, std::int64_t trackId, int velocity, int padId,
-                         std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary)
+void Engine::triggerHit (const char* hashHex, std::int64_t trackId, int velocity, const EngineSnapshot& snapshot)
 {
     const auto hashKey = fnv1a64 (hashHex);
     const auto* entry = findPoolEntry (snapshot, hashKey);
     if (entry == nullptr)
         return;   // callers ensure this is only reached with a hydrated entry
 
-    // Story 6 (AD-22/AD-24): a muted pad's hit is dropped BY DESIGN — the mute
-    // flag is the visible reason; no refusal stamp. New triggers on a muted pad
-    // never start a voice.
-    if (padId >= 0 && snapshot.padMuteMask.test (padId))
-        return;
-
-    if (! voices_.trigger (entry, velocity, findStripIndex (snapshot, trackId), padId))
+    if (! voices_.trigger (entry, velocity, findStripIndex (snapshot, trackId)))
     {
         // AD-5: over budget is refused with a visible reason — never a silent
         // drop or a steal; all active voices are unaffected.
@@ -563,17 +511,7 @@ void Engine::triggerHit (const char* hashHex, std::int64_t trackId, int velocity
         rtRefusal_.numberA = voices_.activeCount();
         rtRefusal_.numberB = 0;
         rtRefusal_.setDetail ("");
-        return;
     }
-
-    // Story 6 (AD-4): the measured number. The consuming boundary is THIS
-    // buffer's start; a capture stamped ahead of it is clamped to it (start
-    // immediately — the documented clamp, no refusal), so the published delta
-    // is never negative and a stale stamp shows up as a larger delta, bounded
-    // by the ring depth.
-    const std::int64_t clampedCapture = std::min (captureStreamPosition, boundary);
-    lastTriggerPadId_ = padId;
-    lastTriggerDeltaSamples_ = boundary - clampedCapture;
 }
 
 void Engine::pendHit (const NoteEvent& event)
@@ -592,11 +530,9 @@ void Engine::pendHit (const NoteEvent& event)
     copyHashHex (pending.hashHex, event.hashHex);
     pending.trackId = event.trackId;
     pending.velocity = event.velocity;
-    pending.padId = event.padId;
-    pending.captureStreamPosition = event.captureStreamPosition;
 }
 
-void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary)
+void Engine::resolvePendingHits (const EngineSnapshot& snapshot)
 {
     // A hydration failure names its hash: the pending hit for it is dropped (the
     // matrix's failure row — a visible reason, no voice).
@@ -628,11 +564,11 @@ void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t bo
 
         const PendingHit hit = pendingHits_[i];
         pendingHits_[i] = pendingHits_[--pendingHitCount_];
-        triggerHit (hit.hashHex, hit.trackId, hit.velocity, hit.padId, hit.captureStreamPosition, snapshot, boundary);
+        triggerHit (hit.hashHex, hit.trackId, hit.velocity, snapshot);
     }
 }
 
-void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary)
+void Engine::drainIngress (const EngineSnapshot& snapshot)
 {
     NoteEvent event;
     while (ingress_.pop (event))
@@ -657,8 +593,7 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
             continue;
         }
 
-        triggerHit (event.hashHex, event.trackId, event.velocity, event.padId,
-                    event.captureStreamPosition, snapshot, boundary);
+        triggerHit (event.hashHex, event.trackId, event.velocity, snapshot);
     }
 }
 
@@ -713,16 +648,10 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
         }
     }
 
-    // Story 6 (AD-22/AD-24): the mute cut is an RT-side decision reading the
-    // snapshot mask — the pad's active voices cut at the next buffer boundary
-    // (AD-18: voice lifetime is decided only on the RT side). Unmute never
-    // resurrects a cut voice.
-    voices_.cutPads (snapshot.padMuteMask);
-
     // AD-23: the ingress ring drains FIRST (the design note's RT order), with
     // hits that waited for hydration resolved against the fresh snapshot.
-    resolvePendingHits (snapshot, samplePosition);
-    drainIngress (snapshot, samplePosition);
+    resolvePendingHits (snapshot);
+    drainIngress (snapshot);
 
     // Fixed sub-blocks: bit-identical output whatever the device's buffer grant
     // (AD-7 — Windows 3840 and Fold7 1536 render the same samples).
@@ -756,12 +685,6 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
         rtRefusal_ = snapshot.refusal;
     }
     frame.refusal = rtRefusal_;
-    // Story 6: pad PLAYING is RT telemetry (AD-24) — the mask of pads with an
-    // active voice at the end of this buffer — plus the last hit's measured
-    // delta (AD-4: touch-to-RT latency is measured, never assumed).
-    voices_.buildActivePadMask (frame.padActiveMask);
-    frame.lastTriggerPadId = lastTriggerPadId_;
-    frame.lastTriggerDeltaSamples = lastTriggerDeltaSamples_;
     rtTelemetry_.publish (frame);
 }
 } // namespace gc::core::engine

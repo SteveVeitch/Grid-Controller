@@ -48,21 +48,4 @@ inline constexpr int          kMetronomeBeatsPerBar      = 4;     // the click's
 inline constexpr float        kMetronomeClickAccentGain  = 0.50f; // downbeat click peak
 inline constexpr float        kMetronomeClickBeatGain    = 0.35f; // off-beat click peak
 inline constexpr float        kSendReturnGain            = 1.0f;  // send-bus returns sum to master at unity (return level is a later story's refinement)
-
-// Story 6: the pad grid (CAP-4) — AD-8: defined once, identical for both
-// targets; the loader, the commands, the engine masks and both shells' UIs all
-// read these, so a bad bank/pad is refused with the very same constants
-// everywhere.
-inline constexpr int kPadBanks        = 8;                          // the 8 bank buttons
-inline constexpr int kPadsPerBank     = 16;                         // the 4x4 grid per bank
-inline constexpr int kPadCount        = kPadBanks * kPadsPerBank;   // 128 pads total
-inline constexpr int kDefaultVelocity = 90;                         // the Medium tier (spine consistency table); story 6 carries no velocity-tier UI
-// The no-track sentinel: a pad hit's routing track until story 7 owns pad→track
-// routing — findStripIndex misses it and the voice renders to the master strip.
-// Negative on purpose: a doc track id is never negative, so the miss is total.
-inline constexpr std::int64_t kNoTrackId = -1;
-
-// Mask width: pad masks are two uint64 words (one bit per pad,
-// padId = bank * kPadsPerBank + pad). Every pad-index consumer depends on this.
-static_assert (kPadCount <= 128, "pad masks are 2 x uint64 (128 bits): kPadCount must stay within the mask width");
 } // namespace gc::core

@@ -62,12 +62,6 @@ struct EngineSnapshot
 
     bool metronomeEnabled = false;              // explicit target state (AD-22)
 
-    // Story 6 (AD-24): pad mute is ENGINE state — sequenced target-state
-    // commands land here; the RT enforces against this mask (blocks new
-    // triggers on muted pads, cuts their active voices at the next buffer) and
-    // the engine telemetry frame publishes the same state to the UI.
-    PadMask padMuteMask;
-
     SnapshotStrip strips[kMaxTracks] {};
     int stripCount = 0;                         // doc tracks with a strip (extras are refused visibly)
 

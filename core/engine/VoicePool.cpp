@@ -6,7 +6,7 @@
 
 namespace gc::core::engine
 {
-bool VoicePool::trigger (const SamplePool::Entry* entry, int velocity, int stripIndex, int padId) noexcept
+bool VoicePool::trigger (const SamplePool::Entry* entry, int velocity, int stripIndex) noexcept
 {
     if (entry == nullptr || entry->lengthSamples <= 0)
         return false;
@@ -24,7 +24,6 @@ bool VoicePool::trigger (const SamplePool::Entry* entry, int velocity, int strip
         voice.remaining = entry->lengthSamples;
         voice.gain = (float) clamped / (float) kMaxVelocity;   // the documented linear mapping
         voice.stripIndex = stripIndex;
-        voice.padId = padId;
         voice.active = true;
 
         juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
@@ -35,36 +34,6 @@ bool VoicePool::trigger (const SamplePool::Entry* entry, int velocity, int strip
     }
 
     return false;   // budget exhausted — never steal, never drop an active voice
-}
-
-void VoicePool::cutPads (const PadMask& muteMask) noexcept
-{
-    for (auto& voice : voices_)
-    {
-        if (! voice.active || voice.padId < 0)
-            continue;
-        if (muteMask.test (voice.padId))
-            releaseVoice (voice);
-    }
-}
-
-void VoicePool::buildActivePadMask (PadMask& out) const noexcept
-{
-    out.clearAll();
-    for (const auto& voice : voices_)
-        if (voice.active && voice.padId >= 0)
-            out.set (voice.padId);
-}
-
-void VoicePool::releaseVoice (Voice& voice) noexcept
-{
-    voice.active = false;
-    --activeCount_;
-    SamplePool::release (voice.entry);   // AD-19: the RT release, after the last render
-    voice.entry = nullptr;
-    voice.channelData[0] = nullptr;
-    voice.channelData[1] = nullptr;
-    voice.padId = -1;
 }
 
 void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int frames) noexcept
@@ -101,7 +70,14 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
 
         voice.remaining -= framesToPlay;
         if (voice.remaining <= 0)
-            releaseVoice (voice);
+        {
+            voice.active = false;
+            --activeCount_;
+            SamplePool::release (voice.entry);   // AD-19: the RT release, after the last render
+            voice.entry = nullptr;
+            voice.channelData[0] = nullptr;
+            voice.channelData[1] = nullptr;
+        }
     }
 }
 } // namespace gc::core::engine

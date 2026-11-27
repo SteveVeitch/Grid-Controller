@@ -1,6 +1,5 @@
 # Windows test-bed exe (story 1). The only place WASAPI and platform audio code
-# may live (AD-1). Consumes the same gc_core and (from story 6) the shared
-# gc_ui component tree — no forked core or UI logic.
+# may live (AD-1). Consumes the same gc_core sources — no forked core logic.
 
 add_executable (grid-controller-windows
     main.cpp
@@ -12,7 +11,6 @@ add_executable (grid-controller-windows
 target_link_libraries (grid-controller-windows
     PRIVATE
         gc_core
-        gc_ui    # the shared pad grid + assignment pane (story 6, --ui mode)
         ole32    # COM: CoInitializeEx, CoCreateInstance, PropVariantClear
         winmm)   # timeBeginPeriod for stable RT-pump wait granularity
 

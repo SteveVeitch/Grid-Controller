@@ -236,9 +236,6 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     gc::core::undo::UndoStack fixtureStack (doc);
     REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
                  gc::core::project::AssetRef { juce::String::repeatedString ("a", 64) })).ok);
-    // Story 6: the pad assignment rides the same round trip (project state).
-    REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
-                 2, 3, juce::String(), juce::String::repeatedString ("a", 64))).ok);
     doc.clips = juce::var();                          // placeholder sections survive the round trip
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
@@ -252,28 +249,21 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     dir.deleteRecursively();
 }
 
-TEST_CASE ("container version gate: 1..current load, a newer version is refused naming found vs supported")
+TEST_CASE ("container version gate: an unknown format_version is refused naming found vs supported")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 6: the current format is 2, and the gate accepts 1..2 (AD-9, the
-    // LibraryIndex pattern); v3 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 3, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    const juce::String newer = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("3"));
-    CHECK (reason.contains ("supported"));
     CHECK (reason.contains ("2"));
-
-    // A v2 file loads through the same gate.
-    const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v2).ok);
-    CHECK (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (reason.contains ("supported"));
+    CHECK (reason.contains ("1"));
 
     // No format_version at all, and a non-JSON file, are refusals too.
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (R"({ "sample_rate": 48000 })")).ok);
@@ -283,43 +273,6 @@ TEST_CASE ("container version gate: 1..current load, a newer version is refused 
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String ("this is not json")).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.isNotEmpty());
-
-    dir.deleteRecursively();
-}
-
-TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stamps version 2")
-{
-    gc::shell::windows::PlainFsAdapter fs;
-    const auto dir = scratchDir ("v1-migration");
-    const auto file = dir.getChildFile ("proj.gcp");
-
-    // A story-3 v1 file: no pads key at all.
-    const auto v1 = R"({ "format_version": 1, "sample_rate": 48000, "tempo": 132000,
-                         "tracks": [ { "id": 1, "name": "Kick", "level": 100, "pan": 0, "sends": [], "inserts": [] } ],
-                         "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v1).ok);
-
-    ProjectDoc doc;
-    juce::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (doc.formatVersion == 1);
-    CHECK (doc.tracks.size() == 1);
-    CHECK (doc.pads.empty());                        // absent pad entries read as unassigned
-
-    // The next save stamps the build's current version (the writer never
-    // trusts the doc's field), and the reloaded doc round-trips. The doc's
-    // format_version field is a load/comparison field — post-migration state
-    // is the build's current version.
-    doc.formatVersion = gc::core::project::kCurrentFormatVersion;
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
-    const auto bytes = readFileBytes (fs, file.getFullPathName());
-    const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (text);
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 2);
-
-    ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
-    CHECK (reloaded == doc);
 
     dir.deleteRecursively();
 }
@@ -453,221 +406,6 @@ TEST_CASE ("a diff that no longer applies is refused visibly, never guessed")
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("no longer matches"));
     CHECK (doc.tempoMilliBpm == 999999); // untouched
-}
-
-//==============================================================================
-// Story 6: the pad assignments — project state through commands (AD-10/AD-24).
-//==============================================================================
-
-TEST_CASE ("pad codec: sparse assignments round-trip; absent reads unassigned; malformed refuses visibly")
-{
-    using gc::core::project::PadAssignment;
-    using gc::core::project::padFromVar;
-    using gc::core::project::padToVar;
-
-    juce::String reason;
-    PadAssignment pad { 3, 7, juce::String::repeatedString ("a", 64) };
-    REQUIRE (padFromVar (padToVar (pad), pad, reason));
-    CHECK (pad.bank == 3);
-    CHECK (pad.pad == 7);
-    CHECK (pad.hashHex == juce::String::repeatedString ("a", 64));
-
-    // Uppercase hashes canonicalise at the codec (AD-9's canonical form).
-    pad.hashHex = juce::String::repeatedString ("A", 64);
-    REQUIRE (padFromVar (padToVar (pad), pad, reason));
-    CHECK (pad.hashHex == juce::String::repeatedString ("a", 64));
-
-    // Ranges and the hash discipline refuse visibly, with the loader's own
-    // constants (the same ones the commands mirror).
-    PadAssignment bad;
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { gc::core::kPadBanks, 0, juce::String::repeatedString ("a", 64) }), bad, reason));
-    CHECK (reason.contains ("outside"));
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { 0, gc::core::kPadsPerBank, juce::String::repeatedString ("a", 64) }), bad, reason));
-    CHECK (reason.contains ("outside"));
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { 0, 0, "zz" }), bad, reason));
-    CHECK (reason.contains ("hex"));
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { 0, 0, juce::String::repeatedString ("a", 63) }), bad, reason));
-    CHECK (reason.contains ("hex"));
-}
-
-TEST_CASE ("pad assignment commands: replace over an occupied pad, undo restores the prior hash exactly")
-{
-    ProjectDoc doc;
-    gc::core::undo::UndoStack stack (doc);
-    const auto hashA = juce::String::repeatedString ("a", 64);
-    const auto hashB = juce::String::repeatedString ("b", 64);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashB })).ok);
-
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), hashA)).ok);
-    REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].bank == 0);
-    CHECK (doc.pads[0].pad == 0);
-    CHECK (doc.pads[0].hashHex == hashA);
-
-    // Assign over the occupied pad: one command replaces the hash.
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, hashA, hashB)).ok);
-    REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashB);
-
-    REQUIRE (stack.undo().ok);   // undo restores the prior hash exactly
-    CHECK (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashA);
-    REQUIRE (stack.redo().ok);
-    CHECK (doc.pads[0].hashHex == hashB);
-
-    // Unassigning erases the sparse entry; undo restores it.
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, hashB, juce::String())).ok);
-    CHECK (doc.pads.empty());
-    REQUIRE (stack.undo().ok);
-    REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashB);
-}
-
-TEST_CASE ("pad commands refuse out-of-range bank/pad, malformed hashes and drifted pre-states")
-{
-    ProjectDoc doc;
-    gc::core::undo::UndoStack stack (doc);
-    const auto hashA = juce::String::repeatedString ("a", 64);
-
-    auto refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (gc::core::kPadBanks, 0, juce::String(), hashA));
-    CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("outside"));
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, gc::core::kPadsPerBank, juce::String(), hashA));
-    CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("outside"));
-
-    // Malformed / short / non-hex hash refused visibly (the same rule the
-    // loader enforces).
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), "not-a-hash"));
-    CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("64-digit"));
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), juce::String::repeatedString ("g", 64)));
-    CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("64-digit"));
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), juce::String::repeatedString ("a", 63)));
-    CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("64-digit"));
-    CHECK (doc.pads.empty());   // every refusal left the stack untouched
-
-    // Uppercase is canonicalised lowercase at the mutation boundary (AD-9).
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), juce::String::repeatedString ("A", 64))).ok);
-    CHECK (doc.pads[0].hashHex == hashA);
-
-    // Pre-state drift: the doc mutated outside a command, the undo refuses.
-    doc.pads[0].hashHex = juce::String::repeatedString ("b", 64);
-    auto drifted = stack.undo();
-    CHECK_FALSE (drifted.ok);
-    CHECK (drifted.reason.contains ("no longer matches"));
-}
-
-TEST_CASE ("RemoveAssetCommand cascades: the pad entry clears in the same command and one undo restores both")
-{
-    ProjectDoc doc;
-    gc::core::undo::UndoStack stack (doc);
-    const auto hashA = juce::String::repeatedString ("a", 64);
-    const auto hashB = juce::String::repeatedString ("b", 64);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashB })).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (1, 2, juce::String(), hashA)).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (2, 3, juce::String(), hashB)).ok);
-    REQUIRE (doc.pads.size() == 2);
-
-    // The removal clears the referencing pad entry in the SAME command; the
-    // other pad's assignment (hashB) is untouched. No orphaned refs remain.
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
-    CHECK (doc.assets.size() == 1);
-    REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashB);
-
-    // One undo restores asset + assignment together.
-    REQUIRE (stack.undo().ok);
-    REQUIRE (doc.assets.size() == 2);
-    REQUIRE (doc.pads.size() == 2);
-    CHECK (doc.pads[0].hashHex == hashA);
-    CHECK (doc.pads[0].bank == 1);
-    CHECK (doc.pads[0].pad == 2);
-
-    // Redo removes both again.
-    REQUIRE (stack.redo().ok);
-    CHECK (doc.assets.size() == 1);
-    CHECK (doc.pads.size() == 1);
-}
-
-TEST_CASE ("the persisted history rebuilds pad commands and the cascade record shapes")
-{
-    gc::shell::windows::PlainFsAdapter fs;
-    const auto dir = scratchDir ("pad-history");
-    const auto file = dir.getChildFile ("proj.gcp");
-    const auto hashA = juce::String::repeatedString ("a", 64);
-
-    ProjectDoc doc;
-    gc::core::undo::UndoStack stack (doc);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 5, juce::String(), hashA)).ok);
-    REQUIRE (stack.undo().ok);   // boundary: 1 undo entry (the asset add), 1 redo entry (the undone assignment)
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
-
-    ProjectDoc loadedDoc;
-    juce::var history;
-    juce::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
-
-    gc::core::undo::UndoStack restored (loadedDoc);
-    REQUIRE (restored.restoreHistory (history, reason).ok);
-    CHECK (restored.depth() == 1);
-    CHECK (restored.redoDepth() == 1);
-    CHECK (loadedDoc.pads.empty());   // the undone assignment persisted as a redo entry
-
-    // The rebuilt pad command replays exactly.
-    REQUIRE (restored.redo().ok);
-    REQUIRE (loadedDoc.pads.size() == 1);
-    CHECK (loadedDoc.pads[0].bank == 0);
-    CHECK (loadedDoc.pads[0].pad == 5);
-    CHECK (loadedDoc.pads[0].hashHex == hashA);
-    REQUIRE (restored.undo().ok);
-    CHECK (loadedDoc.pads.empty());
-
-    dir.deleteRecursively();
-}
-
-TEST_CASE ("the factory branch rebuilds both asset-record shapes and refuses malformed pad records")
-{
-    gc::core::undo::CommandPair pair;
-    juce::String reason;
-
-    // Story-4 legacy shape: a bare asset record (no cascade entries).
-    const auto legacyRecord = gc::core::project::assetToVar ({ juce::String::repeatedString ("a", 64) });
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", legacyRecord, pair, reason));
-    CHECK (pair.forward->op() == "removeAsset");
-    CHECK (pair.inverse->op() == "addAsset");
-
-    // Story-6 cascade shape: the record carries the pad entries too.
-    auto* cascade = new juce::DynamicObject();
-    cascade->setProperty ("asset", gc::core::project::assetToVar ({ juce::String::repeatedString ("b", 64) }));
-    juce::Array<juce::var> pads;
-    pads.add (gc::core::project::padToVar ({ 1, 2, juce::String::repeatedString ("b", 64) }));
-    cascade->setProperty ("pads", pads);
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (cascade), pair, reason));
-    CHECK (pair.forward->op() == "removeAsset");
-    {
-        ProjectDoc doc;
-        CHECK (pair.forward->apply (doc, reason) == nullptr);   // the removal's pre-state: no such asset yet
-        REQUIRE (pair.inverse->apply (doc, reason) != nullptr); // the add restores asset + pad entries
-        REQUIRE (doc.assets.size() == 1);
-        REQUIRE (doc.pads.size() == 1);
-        CHECK (doc.pads[0].bank == 1);
-        CHECK (doc.pads[0].pad == 2);
-    }
-
-    // A setPadAssignment record with an out-of-range bank refuses visibly.
-    auto* padRecord = new juce::DynamicObject();
-    padRecord->setProperty ("bank", gc::core::kPadBanks);
-    padRecord->setProperty ("pad", 0);
-    padRecord->setProperty ("before", juce::String());
-    padRecord->setProperty ("after", juce::String::repeatedString ("a", 64));
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (padRecord), pair, reason));
-    CHECK (reason.contains ("outside"));
 }
 
 //==============================================================================
