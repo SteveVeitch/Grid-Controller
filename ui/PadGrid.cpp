@@ -20,18 +20,27 @@ void PadGrid::resized()
 
     const int rowHeight = juce::jmin (32, bounds.getHeight() / 8);
 
+    // Each row is ONE strip taken from bounds; the cells advance within it
+    // (removeFromLeft per cell, the gap skipped between them). Taking a fresh
+    // strip per cell would cascade the buttons diagonally instead of a row.
+    auto modeRow = bounds.removeFromTop (rowHeight);
     const int modeCellWidth = juce::jmin (120, (bounds.getWidth() - 16) / 3);
     for (int m = 0; m < 3; ++m)
-        modeCells[(std::size_t) m] = bounds.removeFromTop (rowHeight)
-                                         .removeFromLeft (modeCellWidth)
-                                         .translated (m * (modeCellWidth + 8), 0);
+    {
+        if (m != 0)
+            modeRow.removeFromLeft (8);   // the gap between mode cells
+        modeCells[(std::size_t) m] = modeRow.removeFromLeft (modeCellWidth);
+    }
 
     bounds.removeFromTop (4);
     const int bankCellWidth = juce::jmin (72, (bounds.getWidth() - 8 * 6) / gc::core::kPadBanks);
+    auto bankRow = bounds.removeFromTop (rowHeight);
     for (int b = 0; b < gc::core::kPadBanks; ++b)
-        bankCells[(std::size_t) b] = bounds.removeFromTop (rowHeight)
-                                         .removeFromLeft (bankCellWidth)
-                                         .translated (b * (bankCellWidth + 6), 0);
+    {
+        if (b != 0)
+            bankRow.removeFromLeft (6);   // the gap between bank cells
+        bankCells[(std::size_t) b] = bankRow.removeFromLeft (bankCellWidth);
+    }
 
     bounds.removeFromTop (6);
 

@@ -132,7 +132,12 @@ public:
         switch (mode)
         {
             case Mode::play:
-                listener.padGridPlayHit (bankIn, padIn, eventWallMs);
+                // Matrix row: an unassigned pad is silent by design — no
+                // ingress event, no sound. The component owns the rule (its
+                // assignment copy is the one the rule reads); the shells keep
+                // their own hash guard as defence in depth.
+                if (assignedHash[(std::size_t) padId].isNotEmpty())
+                    listener.padGridPlayHit (bankIn, padIn, eventWallMs);
                 break;
 
             case Mode::mute:
