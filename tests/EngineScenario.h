@@ -291,6 +291,11 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
 
     constexpr int frames = 256;
     int bufferIndex = 0;
+    // Story 6 (AD-4/AD-7): every trigger's capture stamp is the CONSUMING
+    // boundary — the stream position of the next pull — so the measured delta
+    // is 0 and the rendered output is unchanged (the pinned golden holds
+    // without a re-pin).
+    const auto nextBoundary = [&] { return (std::int64_t) bufferIndex * frames; };
     auto pull = [&] (int count)
     {
         for (int i = 0; i < count; ++i)
@@ -311,7 +316,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     engine.runEngineLoopOnce();
     pull (1);                     // the ops land at this boundary
 
-    juce::ignoreUnused (engine.triggerSample (hashHex, 1, 90));
+    juce::ignoreUnused (engine.triggerSample (hashHex, 1, 90, -1, nextBoundary()));
     pull (10);                    // the one-shot rings; the metronome clicks under 132000
 
     // Committed mixer move mid-play: lands exactly at the next buffer boundary.
@@ -336,7 +341,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
         return engine.readRtTelemetry (frame) ? frame.refusal.stamp : (std::uint64_t) 0;
     }();
     for (int i = 0; i < 70; ++i)
-        juce::ignoreUnused (engine.triggerSample (hashHex, 1, 100));
+        juce::ignoreUnused (engine.triggerSample (hashHex, 1, 100, -1, nextBoundary()));
     pull (1);
     pull (5);
     if (! engine.readRtTelemetry (result.rtAfterBudget))

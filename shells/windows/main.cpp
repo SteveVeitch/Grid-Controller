@@ -9,6 +9,11 @@
 // polls for device changes, and exits 0. No GUI in this story — this is the
 // console proof of the build topology (AD-14). All platform code lives here and
 // in the adapters, never inside core/ (AD-1).
+//
+// Story 6 adds the `--ui` mode: the same exe hosts the shared PadGrid
+// (ui/, AD-1), wires touch → ingress through the one input-latency model
+// (AD-4), and drives the engine + ProjectController::tick() from a timer. The
+// default (no args) path keeps the console smokes and the exit-0 contract.
 
 #include <juce_core/juce_core.h>
 
@@ -18,18 +23,21 @@
 #include <chrono>
 #include <iostream>
 #include <thread>
+#include <vector>
 
 #include "Constants.h"
 #include "engine/Engine.h"
 #include "io/AuditionSource.h"
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
+#include "io/InputLatency.h"
 #include "io/TestToneSource.h"
 #include "PlainFsAdapter.h"
 #include "project/AtomicFile.h"
 #include "project/Importer.h"
 #include "project/LibraryIndex.h"
 #include "project/ProjectController.h"
+#include "ui/PadGrid.h"
 #include "undo/DocCommands.h"
 #include "WasapiAudioPort.h"
 
@@ -427,7 +435,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     };
 
     if (! engine.setMetronome (true).ok || ! engine.transportPlay().ok
-        || ! engine.triggerSample (imported.hashHex, 1, 90).ok)
+        || ! engine.triggerSample (imported.hashHex, 1, 90, -1, 0).ok)
     {
         services.log (LogSeverity::error, "engine smoke: a transport/metronome/trigger command was refused");
         audioPort.close();
@@ -439,9 +447,11 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
 
     // The over-budget row: the first one-shot still rings (0.5 s), so 63 more
     // triggers fill the budget and the rest are refused with a visible reason.
+    // (-1 / 0: the story-5 hash-level legs carry no pad identity and no
+    // measured capture — only the story-6 pad leg measures deltas.)
     for (int i = 0; i < 70; ++i)
     {
-        if (! engine.triggerSample (imported.hashHex, 1, 100).ok)
+        if (! engine.triggerSample (imported.hashHex, 1, 100, -1, 0).ok)
         {
             services.log (LogSeverity::error, "engine smoke: a trigger was refused by the ingress port");
             audioPort.close();
@@ -516,25 +526,613 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         return false;
     }
 
+    //==========================================================================
+    // Story 6: the pad-ingress leg (additive — the default path keeps every
+    // story-5 leg). The pad is assigned through the engine's doc-command
+    // channel (AD-10), hit through the one note-ingress port (AD-23) with a
+    // capture stamp converted by the ONE input-latency model (AD-4), and the
+    // playing/muted flags are read from their one homes (AD-24). Pad hits pass
+    // the no-track sentinel and render to the master strip (story 7 owns
+    // routing).
+    //==========================================================================
+    {
+        // 1. Assign bank 0 / pad 0 to the imported sample through the doc
+        //    channel. The engine thread is the single doc mutator while it runs.
+        if (! engine.executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
+                0, 0, juce::String(), imported.hashHex)).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the pad assignment command was refused");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        sleepMs (300);   // the engine loop notices the revision and publishes
+
+        // 2. The shell's anchor pair (stream position, monotonic ms counter),
+        //    read back-to-back, then the model — the capture stamp.
+        gc::core::io::InputLatencyAnchor anchor;
+        anchor.streamPosition = audioPort.renderedSamplePosition();
+        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        const auto streamInfo = audioPort.currentInfo();
+        const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+        const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
+
+        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, capture).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the pad hit was refused by the ingress port");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        sleepMs (300);
+        gc::core::engine::RtTelemetryFrame padRt;
+        if (! engine.readRtTelemetry (padRt))
+        {
+            services.log (LogSeverity::error, "engine smoke: no RT telemetry for the pad leg");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        if (padRt.padActiveMask.test (0))
+        {
+            const double deltaMs = (double) padRt.lastTriggerDeltaSamples * 1000.0 / (double) rateHz;
+            services.log (LogSeverity::info, juce::String::formatted (
+                             "engine smoke: pad 0 plays (RT mask); measured capture-to-RT delta %.2f ms at the %d-frame grant",
+                             deltaMs, streamInfo.bufferFrames));
+        }
+        else
+        {
+            services.log (LogSeverity::error, "engine smoke: the pad hit did not reach a voice (playing mask clear)");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+
+        // 3. Mute carries an explicit target end-state (AD-22): new triggers
+        //    are blocked AND the pad's active voice cuts at the next boundary.
+        if (! engine.setPadMute (0, true).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the pad mute command was refused");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        sleepMs (300);
+        if (! engine.readRtTelemetry (padRt) || padRt.padActiveMask.test (0) || padRt.activeVoices != 0)
+        {
+            services.log (LogSeverity::error, "engine smoke: the muted pad's voice did not cut at the next buffer");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: mute cut the pad's active voice at the next buffer (RT decision)");
+
+        // 4. A hit on the muted pad is dropped BY DESIGN — no voice, no refusal
+        //    stamp; the mute flag itself is the visible reason.
+        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, capture).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the muted-pad hit was refused by the ingress port");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        sleepMs (300);
+        if (! engine.readRtTelemetry (padRt) || padRt.activeVoices != 0)
+        {
+            services.log (LogSeverity::error, "engine smoke: a hit on a muted pad started a voice");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the muted pad's hit dropped by design (no refusal stamp; the mute flag is the visible reason)");
+
+        // 5. Unmute restores triggering.
+        if (! engine.setPadMute (0, false).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the pad unmute command was refused");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        sleepMs (300);
+        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, capture).ok
+            || (sleepMs (300), ! engine.readRtTelemetry (padRt)) || ! padRt.padActiveMask.test (0))
+        {
+            services.log (LogSeverity::error, "engine smoke: the unmuted pad did not trigger again");
+            audioPort.close();
+            engine.stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: pad ingress, model-captured capture stamp, mute cut/drop and unmute all exercised");
+    }
+
     audioPort.close();
     engine.stop();
     smokeDir.deleteRecursively();
-    services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play all exercised");
+    services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress all exercised");
     return true;
 }
+
+//==============================================================================
+// Story 6: the --ui mode (additive — no args keeps the console smokes and the
+// exit-0 contract). One console-subsystem exe: --ui runs a JUCE message loop +
+// DocumentWindow hosting the shared PadGrid (AD-1), a Timer driving the UI
+// reads, ProjectController::tick() (the story-3 ledger settle) and the device
+// poll, plus the automated latency leg (auto-hits through the component's real
+// touch entry point: 16th notes at 180 BPM, per-hit deltas printed — measured,
+// never assumed, AD-4).
+//==============================================================================
+class UiSession final : public gc::ui::PadGrid::Listener
+{
+public:
+    explicit UiSession (ConsolePlatformServices& servicesIn)
+        : services (servicesIn) {}
+
+    ~UiSession() override
+    {
+        // Teardown order matters: the timers stop first (their callbacks touch
+        // everything below), then the window, then the stream, then the engine
+        // thread, then the controller.
+        tickTimer.stopTimer();
+        latencyLegTimer.stopTimer();
+        window.reset();
+        if (audioPort != nullptr)
+            audioPort->close();
+        audioPort.reset();
+        engine.reset();
+        if (controller != nullptr)
+            juce::ignoreUnused (controller->close());
+        controller.reset();
+    }
+
+    //==========================================================================
+    bool setup()
+    {
+        // Directory setup is shell-owned (the file port has no mkdir — AD-11).
+        if (! juce::File (services.appDataDirectory()).createDirectory().wasOk()
+            || ! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+        {
+            services.log (LogSeverity::error, "ui: could not create the app-scoped data directories");
+            return false;
+        }
+
+        // The library index (AD-26): load what is there; when it is empty,
+        // synthesize and import the same quiet one-shot the smokes use so the
+        // grid always has something to assign and the latency leg is runnable.
+        if (! index.load (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+            services.log (LogSeverity::info, "ui: no library index yet - a fresh one is created");
+        if (index.size() == 0)
+        {
+            const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                      .getChildFile ("GridControllerStory6Ui");
+            smokeDir.createDirectory();
+            const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
+            const auto sampleFile = smokeDir.getChildFile ("ui-default.wav");
+            if (! gc::core::project::writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+            {
+                services.log (LogSeverity::error, "ui: could not write the default sample source");
+                return false;
+            }
+            gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+            gc::core::project::Importer::Result imported;
+            if (! importer.import (sampleFile.getFullPathName(), "ui default one-shot", index, imported).ok
+                || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+            {
+                services.log (LogSeverity::error, "ui: the default import was refused");
+                return false;
+            }
+            services.log (LogSeverity::info, "ui: imported 'ui default one-shot' as " + imported.hashHex);
+            smokeDir.deleteRecursively();
+        }
+
+        // The project: open-or-restore, or create when neither file exists.
+        projectPath = juce::File (services.appDataDirectory()).getChildFile ("ui-grid.gcp").getFullPathName();
+        bool projectExists = false;
+        if (auto s = fs.exists (projectPath, projectExists); ! s.ok)
+        {
+            services.log (LogSeverity::error, "ui: could not check the project path: " + s.reason);
+            return false;
+        }
+        controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
+        const auto opened = projectExists ? controller->openOrRestore (projectPath) : controller->create (projectPath);
+        if (! opened.ok)
+        {
+            services.log (LogSeverity::error, "ui: could not open the project: " + opened.reason);
+            return false;
+        }
+
+        // Seed the rendered assignments from the doc BEFORE the engine starts:
+        // once the engine thread runs it is the single doc mutator (AD-3), so
+        // this is the one safe full-doc read for the UI.
+        seedAssignmentsFromDoc();
+
+        bool assetInDoc = false;
+        for (const auto& asset : controller->doc().assets)
+            if (asset.hashHex.equalsIgnoreCase (index.entries().front().hashHex))
+                assetInDoc = true;
+
+        engine = std::make_unique<gc::core::engine::Engine> (*controller, fs, services);
+        if (! engine->start().ok)
+        {
+            services.log (LogSeverity::error, "ui: the engine thread refused to start");
+            return false;
+        }
+
+        audioPort = std::make_unique<gc::shell::windows::WasapiAudioPort> (services);
+        gc::core::io::AudioStreamConfig config;
+        config.sampleRate = gc::core::kDefaultSampleRateHz;
+        config.requestedBufferFrames = gc::core::kMaxBufferFrames;
+        config.outputChannels = 2;
+        const auto openedStream = audioPort->open (config, *engine);
+        if (! openedStream.status.ok)
+        {
+            services.log (LogSeverity::error, "ui: could not open the stream with the engine as client: " + openedStream.status.reason);
+            return false;
+        }
+        services.log (LogSeverity::info, "ui: stream open with the engine as client (" + openedStream.info.modeReason + ")");
+
+        // Mirror the smoke's wiring: the doc carries the default sample as an
+        // asset, and pad 0 of bank 0 carries the assignment (both through the
+        // engine's doc-command channel — every mutation is a command, AD-10).
+        const juce::String firstHash = index.entries().front().hashHex;
+        if (! assetInDoc
+            && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+                    gc::core::project::AssetRef { firstHash })).ok)
+        {
+            services.log (LogSeverity::error, "ui: the asset add command was refused");
+            return false;
+        }
+        if (assignedHashes[0].isEmpty()
+            && ! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
+                    0, 0, juce::String(), firstHash)).ok)
+        {
+            services.log (LogSeverity::error, "ui: the pad 0 assignment command was refused");
+            return false;
+        }
+        // The commands landed: the shell's rendered copy updates from what it
+        // just commanded (the doc itself is engine-thread-owned while running).
+        assignedHashes[0] = firstHash;
+        pushAssignmentsToGrid();
+
+        // The window hosts the shared grid; the shell implements the listener.
+        window = std::make_unique<MainWindow> (*this);
+        if (padGrid == nullptr)
+        {
+            services.log (LogSeverity::error, "ui: the pad grid content was not created");
+            return false;
+        }
+        padGrid->setAssignments (assignmentVector());
+        padGrid->setLibraryEntries (libraryEntries());
+
+        // The shell's UI finally runs the timer that drives
+        // ProjectController::tick() (the story-3 deferred-work ledger settle)
+        // alongside the telemetry reads and the device poll (AD-12).
+        tickTimer.startTimerHz (10);
+        latencyLegTimer.start();
+        services.log (LogSeverity::info, "ui: pad grid up - tap pads in Play mode, assign in Assign mode, mute in Mute mode; "
+                                          "the automated latency leg taps 16th notes at 180 BPM for 60 s and prints every measured delta");
+        return true;
+    }
+
+    void runMessageLoop()
+    {
+        juce::MessageManager::getInstance()->runDispatchLoop();
+    }
+
+private:
+    //==========================================================================
+    // gc::ui::PadGrid::Listener — the touch-to-RT path (AD-23): every pad hit
+    // enters through the one ingress port, stamped by the ONE input-latency
+    // model (AD-4). The UI never synthesises musical time.
+    //==========================================================================
+    void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
+    {
+        const int padId = bank * gc::core::kPadsPerBank + pad;
+        const juce::String hash = assignedHashes[(std::size_t) padId];
+        if (hash.isEmpty() || engine == nullptr)
+            return;   // matrix row: an unassigned pad is silent by design — no ingress event
+
+        const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
+        gc::core::io::InputLatencyAnchor anchor;
+        anchor.streamPosition = audioPort != nullptr ? audioPort->renderedSamplePosition() : 0;
+        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        const auto streamInfo = audioPort != nullptr ? audioPort->currentInfo() : gc::core::io::AudioStreamInfo {};
+        const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+        const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
+
+        if (auto status = engine->triggerSample (hash, gc::core::kNoTrackId, gc::core::kDefaultVelocity, padId, capture); ! status.ok)
+            services.log (LogSeverity::warning, "pad hit refused: " + status.reason);
+    }
+
+    void padGridMuteSet (int padId, bool enable) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setPadMute (padId, enable); ! status.ok)
+            services.log (LogSeverity::warning, "pad mute refused: " + status.reason);
+        else
+            services.log (LogSeverity::info, juce::String ("pad ") + juce::String (padId) + (enable ? " muted" : " unmuted")
+                                                 + " (explicit target end-state command, AD-22)");
+    }
+
+    void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) override
+    {
+        if (engine == nullptr)
+            return;
+        const int padId = bank * gc::core::kPadsPerBank + pad;
+        const juce::String before = assignedHashes[(std::size_t) padId];
+        auto command = std::make_unique<gc::core::undo::SetPadAssignmentCommand> (bank, pad, before, hashHex);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "assignment refused: " + status.reason);
+            return;
+        }
+        assignedHashes[(std::size_t) padId] = hashHex;
+        pushAssignmentsToGrid();
+        services.log (LogSeverity::info, juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
+                                             + " assigned (SetPadAssignmentCommand applied on the engine thread; undoable, AD-10)");
+    }
+
+    //==========================================================================
+    // The rendered assignment copy: rebuilt from the doc (before the engine
+    // starts) and from the commands the shell itself issues afterwards.
+    //==========================================================================
+    void seedAssignmentsFromDoc()
+    {
+        assignedHashes.fill ({});
+        for (const auto& pad : controller->doc().pads)
+        {
+            if (pad.bank < 0 || pad.bank >= gc::core::kPadBanks || pad.pad < 0 || pad.pad >= gc::core::kPadsPerBank)
+                continue;
+            assignedHashes[(std::size_t) (pad.bank * gc::core::kPadsPerBank + pad.pad)] = pad.hashHex;
+        }
+    }
+
+    void pushAssignmentsToGrid()
+    {
+        if (padGrid != nullptr)
+            padGrid->setAssignments (assignmentVector());
+    }
+
+    [[nodiscard]] std::vector<gc::ui::PadGrid::Assignment> assignmentVector() const
+    {
+        std::vector<gc::ui::PadGrid::Assignment> out;
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+        {
+            const auto& hash = assignedHashes[(std::size_t) padId];
+            if (hash.isEmpty())
+                continue;
+            gc::ui::PadGrid::Assignment assignment;
+            assignment.bank = padId / gc::core::kPadsPerBank;
+            assignment.pad = padId % gc::core::kPadsPerBank;
+            assignment.hashHex = hash;
+            assignment.name = index.nameFor (hash);
+            out.push_back (assignment);
+        }
+        return out;
+    }
+
+    [[nodiscard]] std::vector<gc::ui::AssignPane::Entry> libraryEntries() const
+    {
+        std::vector<gc::ui::AssignPane::Entry> out;
+        for (const auto& entry : index.entries())
+            out.push_back ({ entry.name, entry.hashHex });
+        return out;
+    }
+
+    class MainWindow final : public juce::DocumentWindow
+    {
+    public:
+        explicit MainWindow (UiSession& session)
+            : DocumentWindow ("Grid Controller",
+                              juce::Desktop::getInstance().getDefaultLookAndFeel()
+                                                          .findColour (backgroundColourId),
+                              allButtons)
+        {
+            setUsingNativeTitleBar (true);
+            auto* grid = new gc::ui::PadGrid (session);
+            session.padGrid = grid;
+            setContentOwned (grid, true);   // the window owns the grid (destroyed with it)
+            setResizable (true, true);
+            centreWithSize (1000, 900);
+            setVisible (true);
+        }
+
+        void closeButtonPressed() override
+        {
+            juce::MessageManager::getInstance()->stopDispatchLoop();
+        }
+
+    private:
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
+    };
+
+    class TickTimer final : private juce::Timer
+    {
+    public:
+        explicit TickTimer (UiSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::startTimerHz;
+        using juce::Timer::stopTimer;
+
+    private:
+        void timerCallback() override
+        {
+            // Telemetry first: the flags render from their one homes (AD-24).
+            gc::core::engine::RtTelemetryFrame rt;
+            if (session.engine != nullptr && session.engine->readRtTelemetry (rt) && session.padGrid != nullptr)
+                session.padGrid->setPlayingMask (rt.padActiveMask);
+
+            gc::core::engine::EngineTelemetryFrame engineFrame;
+            if (session.engine != nullptr && session.engine->readEngineTelemetry (engineFrame) && session.padGrid != nullptr)
+                session.padGrid->setMutedMask (engineFrame.padMuteMask);
+
+            // The autosave interval finally runs in real time (story-3 ledger
+            // settle); the gate defers serialization mid-command (AD-17).
+            if (session.controller != nullptr)
+                juce::ignoreUnused (session.controller->tick (juce::Time::currentTimeMillis() / 1000));
+
+            // Shell-owned device-change detection (AD-12).
+            if (session.audioPort != nullptr)
+            {
+                const auto poll = session.audioPort->pollDeviceChange();
+                if (! poll.ok)
+                    session.services.log (LogSeverity::error, "device poll: " + poll.reason);
+                else if (poll.reason.isNotEmpty() && poll.reason != lastPollReason)
+                {
+                    session.services.log (LogSeverity::info, poll.reason);
+                    lastPollReason = poll.reason;
+                }
+            }
+        }
+
+        UiSession& session;
+        juce::String lastPollReason;
+    };
+
+    // The automated latency leg (AD-4): 16th notes at 180 BPM for 60 s through
+    // the component's REAL touch entry point; every observed delta (RT boundary
+    // − capture stamp) is printed and summarised — measured, never assumed.
+    class LatencyLegTimer final : private juce::Timer
+    {
+    public:
+        explicit LatencyLegTimer (UiSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::stopTimer;
+
+        void start()
+        {
+            // 5 s of settle (the owner sees the grid come up), then the 12 Hz
+            // hit cadence = 16th notes at 180 BPM.
+            startTimer (5000);
+        }
+
+    private:
+        void timerCallback() override
+        {
+            if (! running)
+            {
+                running = true;
+                startTimerHz (12);
+                return;
+            }
+
+            const auto nowMs = juce::Time::currentTimeMillis();
+
+            // Observe the previous hit's delta before issuing the next one.
+            gc::core::engine::RtTelemetryFrame rt;
+            if (pendingDeltas > 0 && session.engine != nullptr && session.engine->readRtTelemetry (rt)
+                && rt.lastTriggerPadId == legPadId)
+            {
+                const double deltaMs = (double) rt.lastTriggerDeltaSamples * 1000.0 / (double) rateHz;
+                if (deltaMs < minDeltaMs) minDeltaMs = deltaMs;
+                if (deltaMs > maxDeltaMs) maxDeltaMs = deltaMs;
+                deltaSumMs += deltaMs;
+                ++deltasObserved;
+                --pendingDeltas;
+                session.services.log (LogSeverity::info, juce::String::formatted (
+                                         "latency leg: hit %d delta = %+.2f ms (RT boundary - capture stamp, measured)",
+                                         hitsIssued - pendingDeltas, deltaMs));
+            }
+
+            if (startMs != 0 && nowMs - startMs >= legDurationMs)
+            {
+                const double mean = deltasObserved > 0 ? deltaSumMs / (double) deltasObserved : 0.0;
+                session.services.log (LogSeverity::info, juce::String::formatted (
+                                         "latency leg complete: %d hits issued, %d deltas observed, "
+                                         "min %.2f ms / mean %.2f ms / max %.2f ms at the %d-frame grant "
+                                         "(the measured numbers for the owner's buffer-grant decision)",
+                                         hitsIssued, deltasObserved, minDeltaMs, mean, maxDeltaMs, rateBufferFrames));
+                stopTimer();
+                return;
+            }
+
+            if (startMs == 0)
+            {
+                startMs = nowMs;
+                // The measured delta's scale: the granted rate and buffer.
+                if (session.audioPort != nullptr)
+                {
+                    const auto info = session.audioPort->currentInfo();
+                    if (info.sampleRate > 0.0)
+                        rateHz = (int) info.sampleRate;
+                    rateBufferFrames = info.bufferFrames;
+                }
+            }
+
+            if (session.padGrid != nullptr)
+            {
+                // The component's real touch entry point — never a bypass.
+                session.padGrid->touchDown (legPadId / gc::core::kPadsPerBank, legPadId % gc::core::kPadsPerBank, nowMs);
+                ++hitsIssued;
+                ++pendingDeltas;
+            }
+        }
+
+        UiSession& session;
+        static constexpr int legPadId = 0;                 // bank 0 / pad 0, auto-assigned at setup
+        static constexpr int legDurationMs = 60000;        // the acceptance's 60 s
+        int rateHz = (int) gc::core::kDefaultSampleRateHz;
+        int rateBufferFrames = 0;
+        bool running = false;
+        juce::int64 startMs = 0;
+        int hitsIssued = 0;
+        int pendingDeltas = 0;
+        int deltasObserved = 0;
+        double minDeltaMs = 1.0e9;
+        double maxDeltaMs = 0.0;
+        double deltaSumMs = 0.0;
+    };
+
+    ConsolePlatformServices& services;
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::core::project::LibraryIndex index;
+    std::unique_ptr<gc::core::project::ProjectController> controller;
+    std::unique_ptr<gc::core::engine::Engine> engine;
+    std::unique_ptr<gc::shell::windows::WasapiAudioPort> audioPort;
+    juce::String projectPath;
+    std::array<juce::String, gc::core::kPadCount> assignedHashes {};
+
+    gc::ui::PadGrid* padGrid = nullptr;   // owned by the window's content
+    std::unique_ptr<MainWindow> window;
+    TickTimer tickTimer { *this };
+    LatencyLegTimer latencyLegTimer { *this };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (UiSession)
+};
 } // namespace
 
-int main()
+int main (int argc, char* argv[])
 {
     CoInitializeEx (nullptr, COINIT_MULTITHREADED);
     timeBeginPeriod (1); // stabilise the RT pump's wait granularity (winmm)
 
     int exitCode = 0;
+    bool uiMode = false;
+    for (int i = 1; i < argc; ++i)
+        if (juce::String::fromUTF8 (argv[i]) == "--ui")
+            uiMode = true;
 
+    if (uiMode)
+    {
+        // Story 6: --ui is additive. The message loop runs inside a scoped GUI
+        // initialiser; the window's close button stops the loop and the
+        // session tears down in order (timers → window → stream → engine).
+        juce::ScopedJuceInitialiser_GUI guiInitialiser;
+        ConsolePlatformServices services;
+        services.log (gc::core::io::LogSeverity::info,
+                      "grid-controller windows test bed - story 6 (--ui: pad grid and performance ingress)");
+
+        UiSession session (services);
+        if (session.setup())
+            session.runMessageLoop();
+        else
+            exitCode = 1;
+        // session's destructor stops the timer/window/stream/engine in order.
+    }
+    else
     {
         ConsolePlatformServices services;
         services.log (gc::core::io::LogSeverity::info,
-                      "grid-controller windows test bed - story 5 (engine core: voices, mixer graph, transport)");
+                      "grid-controller windows test bed - story 6 (engine core, pad ingress; pass --ui for the pad grid window)");
 
         // Story 3 substrate smoke first: create -> edit -> undo/redo -> save ->
         // reopen -> autosave restore. Any refusal prints a visible reason and
@@ -545,8 +1143,8 @@ int main()
             exitCode = 1;
         }
 
-        // Story 5 engine smoke: the engine as the audio client (voices, mixer,
-        // transport, note ingress).
+        // Story 5 engine smoke (+ the story-6 pad-ingress leg): the engine as
+        // the audio client (voices, mixer, transport, note ingress, pads).
         if (! runEngineSmoke (services))
         {
             services.log (gc::core::io::LogSeverity::error, "engine smoke failed");

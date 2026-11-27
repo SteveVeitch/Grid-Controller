@@ -476,7 +476,7 @@ TEST_CASE ("engine strips carry the documented level/pan/send gains from the doc
             std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
         harness.runEngine();                           // hydrates the asset, publishes
 
-        juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127));
+        juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
         const auto out = harness.pull (0);
         const float stripOut = pcm0 * centre;          // level 1000 = unity, centre pan
         CHECK (out[0] == stripOut + stripOut * sendHalf * gc::core::kSendReturnGain);
@@ -492,7 +492,7 @@ TEST_CASE ("engine strips carry the documented level/pan/send gains from the doc
             std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
         harness.runEngine();
 
-        juce::ignoreUnused (harness.engine->triggerSample (hashHex, 2, 127));
+        juce::ignoreUnused (harness.engine->triggerSample (hashHex, 2, 127, -1, 0));
         const auto out = harness.pull (0);
         CHECK (out[0] == pcm0 * 0.5f);
         CHECK (out[1] == 0.0f);
@@ -517,8 +517,8 @@ TEST_CASE ("voice pool triggers at the budget, refuses past it, releases at voic
     gc::core::engine::MixerGraph mixer;
 
     for (int i = 0; i < gc::core::kMaxVoices; ++i)
-        CHECK (voices.trigger (&entry, 100, -1));
-    CHECK_FALSE (voices.trigger (&entry, 100, -1));   // budget exhausted
+        CHECK (voices.trigger (&entry, 100, -1, -1));
+    CHECK_FALSE (voices.trigger (&entry, 100, -1, -1));   // budget exhausted
     CHECK (voices.activeCount() == gc::core::kMaxVoices);
     CHECK (voices.maxVoicesSeen() == gc::core::kMaxVoices);
     CHECK (entry.rtRefs.load() == gc::core::kMaxVoices);   // AD-19: the RT refcount
@@ -540,7 +540,51 @@ TEST_CASE ("voice pool triggers at the budget, refuses past it, releases at voic
     }
     CHECK (voices.activeCount() == 0);
     CHECK (entry.rtRefs.load() == 0);
-    CHECK (voices.trigger (&entry, 100, -1));         // the budget refusal left all voices intact
+    CHECK (voices.trigger (&entry, 100, -1, -1));         // the budget refusal left all voices intact
+}
+
+//==============================================================================
+// Story 6: the voice pool's pad ops — the mute cut and the per-buffer
+// active-mask walk (AD-18/AD-24: voice lifetime is decided only on the RT side).
+//==============================================================================
+
+TEST_CASE ("voice pool: the mute cut releases the pad's voices and the active mask walks the pads")
+{
+    gc::core::engine::SamplePool::Entry entry;
+    entry.storage = std::make_unique<float[]> (64);
+    entry.channelData[0] = entry.storage.get();
+    entry.channelData[1] = entry.storage.get();
+    entry.lengthSamples = 64;
+    entry.channels = 1;
+    entry.hydrated = true;
+
+    gc::core::engine::VoicePool voices;
+    CHECK (voices.trigger (&entry, 100, -1, 3));
+    CHECK (voices.trigger (&entry, 100, -1, 4));
+    CHECK (voices.trigger (&entry, 100, -1, -1));   // not a pad hit: no mask bit, no mute cut
+
+    gc::core::engine::PadMask mask;
+    voices.buildActivePadMask (mask);
+    CHECK (mask.popcount() == 2);
+    CHECK (mask.test (3));
+    CHECK (mask.test (4));
+    CHECK_FALSE (mask.test (5));
+
+    // The cut is a per-pad decision reading the snapshot mask; the non-pad
+    // voice and the other pad's voice are unaffected. Unmute never resurrects
+    // a cut voice — the slot is simply free again.
+    gc::core::engine::PadMask mute;
+    mute.set (3);
+    voices.cutPads (mute);
+    CHECK (voices.activeCount() == 2);
+    CHECK (entry.rtRefs.load() == 2);
+    voices.buildActivePadMask (mask);
+    CHECK_FALSE (mask.test (3));
+    CHECK (mask.test (4));
+
+    voices.cutPads (mute);                          // cutting again is a no-op
+    CHECK (voices.activeCount() == 2);
+    CHECK (entry.rtRefs.load() == 2);
 }
 
 //==============================================================================
@@ -639,7 +683,7 @@ TEST_CASE ("a trigger naming an unhydrated hash waits for hydration, then starts
 
     // The hit names a hash the RT cannot see yet: no voice this buffer, the
     // hydrate request goes to the engine thread.
-    REQUIRE (harness.engine->triggerSample (hashHex, 1, 90).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, 1, 90, -1, 0).ok);
     juce::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
@@ -665,7 +709,7 @@ TEST_CASE ("a hydration failure is refused visibly, naming the hash, with no voi
 
     // Sixty-four lowercase a's: a well-formed-looking hash whose blob is missing.
     const juce::String missingHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    REQUIRE (harness.engine->triggerSample (missingHash, 1, 90).ok);
+    REQUIRE (harness.engine->triggerSample (missingHash, 1, 90, -1, 0).ok);
     juce::ignoreUnused (harness.pull (0));                                 // no voice, hydrate request queued
     harness.runEngine();                              // hydration fails: visible refusal
     juce::ignoreUnused (harness.pull (kPullFrames));
@@ -718,7 +762,7 @@ TEST_CASE ("a mixer command mid-play lands exactly at the next buffer boundary")
         return (float) (std::int16_t) ((sourceIndex % 1000) * 6 - 3000) / 32768.0f;
     };
 
-    REQUIRE (harness.engine->triggerSample (hashHex, 1, 127).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, 1, 127, -1, 0).ok);
     const auto before = harness.pull (0);
     CHECK (before[0] == pcm0 * centre);
 
@@ -805,29 +849,200 @@ TEST_CASE ("the note-ingress port refuses malformed hits visibly and canonicaliz
     harness.runEngine();
 
     // Wrong length (63 digits).
-    auto status = harness.engine->triggerSample (juce::String ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), 1, 90);
+    auto status = harness.engine->triggerSample (juce::String ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), 1, 90, -1, 0);
     CHECK_FALSE (status.ok);
     CHECK (status.reason.contains ("64-digit hex"));
 
     // Right length, but not hex ('g').
     const auto notHex = juce::String ("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg");
-    status = harness.engine->triggerSample (notHex, 1, 90);
+    status = harness.engine->triggerSample (notHex, 1, 90, -1, 0);
     CHECK_FALSE (status.ok);
     CHECK (status.reason.contains ("hex"));
 
     // Velocity outside the 1..127 convention.
     const auto validHash = juce::String ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-    status = harness.engine->triggerSample (validHash, 1, 0);
+    status = harness.engine->triggerSample (validHash, 1, 0, -1, 0);
     CHECK_FALSE (status.ok);
     CHECK (status.reason.contains ("velocity"));
-    status = harness.engine->triggerSample (validHash, 1, 128);
+    status = harness.engine->triggerSample (validHash, 1, 128, -1, 0);
     CHECK_FALSE (status.ok);
     CHECK (status.reason.contains ("velocity"));
+
+    // Pad id outside -1..kPadCount-1 (story 6: the pad identity is validated
+    // with the same constants the loader and the UI read).
+    status = harness.engine->triggerSample (validHash, 1, 90, gc::core::kPadCount, 0);
+    CHECK_FALSE (status.ok);
+    CHECK (status.reason.contains ("pad id"));
+    status = harness.engine->setPadMute (gc::core::kPadCount, true);
+    CHECK_FALSE (status.ok);
+    CHECK (status.reason.contains ("pad id"));
 
     // Hash discipline: uppercase is canonicalized (lowercased) at the port, not
     // refused — matching the doc layer and the pool's hydration.
     const auto upperHash = juce::String ("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
-    CHECK (harness.engine->triggerSample (upperHash, 1, 90).ok);
+    CHECK (harness.engine->triggerSample (upperHash, 1, 90, -1, 0).ok);
+}
+
+//==============================================================================
+// Story 6: the pad-ingress matrix rows (AD-23/AD-24).
+//==============================================================================
+
+TEST_CASE ("16 distinct concurrent hits drain in order with none dropped or doubled")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+
+    // 16 distinct fingers, one per pad of the shown bank (duplicates per pad
+    // are allowed too — each touch-down is its own event): 16 distinct ordered
+    // ingress events, none dropped or doubled.
+    for (int pad = 0; pad < 16; ++pad)
+        REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, pad, 0).ok);
+
+    const auto out = harness.pull (0);
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 16);
+    CHECK (rt.maxVoicesSeen == 16);
+    // The ordered events land on their pads: 16 distinct bits, none doubled.
+    CHECK (rt.padActiveMask.popcount() == 16);
+    for (int pad = 0; pad < 16; ++pad)
+        CHECK (rt.padActiveMask.test (pad));
+    // Every hit's capture stamp is this buffer's boundary (the shells stamp
+    // capture = consuming boundary): zero measured delta.
+    CHECK (rt.lastTriggerDeltaSamples == 0);
+    CHECK (rt.lastTriggerPadId == 15);   // the last drained event
+    juce::ignoreUnused (out);
+}
+
+TEST_CASE ("mute blocks new triggers and cuts the pad's active voice at the next buffer")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 5, 0).ok);
+    juce::ignoreUnused (harness.pull (0));
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.padActiveMask.test (5));           // pad PLAYING from the RT mask (its one home)
+    CHECK (rt.activeVoices == 1);
+
+    // The explicit target end-state command (AD-22) lands in the snapshot
+    // mask; the RT cut is the next buffer's decision (AD-18).
+    REQUIRE (harness.engine->setPadMute (5, true).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (kPullFrames));
+    REQUIRE (harness.readRt (rt));
+    CHECK_FALSE (rt.padActiveMask.test (5));
+    CHECK (rt.activeVoices == 0);                // cut at the next buffer boundary
+
+    // A hit on the muted pad is dropped BY DESIGN — no voice, no refusal stamp
+    // (the mute flag itself is the visible reason).
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 5, 0).ok);
+    juce::ignoreUnused (harness.pull (2 * kPullFrames));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+    CHECK_FALSE (rt.padActiveMask.test (5));
+
+    // The engine telemetry frame carries the mute mask (the flag's UI home).
+    EngineTelemetryFrame engineFrame;
+    REQUIRE (harness.readEngine (engineFrame));
+    CHECK (engineFrame.padMuteMask.test (5));
+    CHECK (engineFrame.padMuteMask.popcount() == 1);
+}
+
+TEST_CASE ("capture anomalies: a stamp ahead of the boundary clamps; a stale stamp shows in the measured delta")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+
+    RtTelemetryFrame rt;
+
+    // Ahead of the consuming boundary: clamped to it (start immediately) —
+    // the documented clamp, no refusal, delta 0.
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, kPullFrames + 5000).ok);
+    juce::ignoreUnused (harness.pull (kPullFrames));   // the boundary is kPullFrames
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 1);
+    CHECK (rt.lastTriggerDeltaSamples == 0);
+    CHECK (rt.lastTriggerPadId == 0);
+
+    // Let the one-shot ring out (24000 samples ≈ 94 buffers).
+    std::int64_t stream = 2 * kPullFrames;
+    for (int i = 0; i < 95; ++i)
+    {
+        juce::ignoreUnused (harness.pull (stream));
+        stream += kPullFrames;
+    }
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+
+    // A stale stamp: the hit still triggers (no refusal), and the staleness is
+    // visible in the measured delta — bounded by the ring depth.
+    const std::int64_t staleCapture = stream - 100000;
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, staleCapture).ok);
+    juce::ignoreUnused (harness.pull (stream));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 1);
+    CHECK (rt.lastTriggerDeltaSamples == stream - staleCapture);
+    CHECK (rt.lastTriggerDeltaSamples == 100000);
+}
+
+TEST_CASE ("the note-ingress ring refuses the 257th hit visibly, naming the capacity")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+
+    gc::core::io::PortStatus lastStatus;
+    int pushed = 0;
+    for (; pushed < 257; ++pushed)
+    {
+        lastStatus = harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity,
+                                                    pushed % gc::core::kPadCount, 0);
+        if (! lastStatus.ok)
+            break;
+    }
+    CHECK (pushed == 256);                            // the bounded capacity (AD-3)
+    CHECK_FALSE (lastStatus.ok);
+    CHECK (lastStatus.reason.contains ("full"));
+    CHECK (lastStatus.reason.contains ("256"));
+}
+
+TEST_CASE ("pad assignment through the doc channel routes the hit to master via the no-track sentinel")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick", 0, 0);   // level 0: the strip renders silence...
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), hashHex)).ok);
+    harness.runEngine();
+
+    // The pad hit carries kNoTrackId: findStripIndex misses, the voice renders
+    // straight to master (transitional until story 7 owns pad→track routing),
+    // so the silent strip cannot mute it.
+    const auto pcm0 = firstPcmSample (wavBytes);
+    const float padGain = (float) gc::core::kDefaultVelocity / (float) gc::core::kMaxVelocity;   // the voice's documented linear mapping
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 0).ok);
+    const auto out = harness.pull (0);
+    CHECK (out[0] == pcm0 * padGain);
 }
 
 TEST_CASE ("a negative locate target is refused visibly and leaves the anchor unchanged")
@@ -877,7 +1092,7 @@ TEST_CASE ("the metronome still renders under a full 64-voice load")
     // Fill the budget and keep it full through the click's window: the one-shots
     // are 24000 samples (94 buffers), so 64 triggers cover the whole check.
     for (int i = 0; i < gc::core::kMaxVoices; ++i)
-        REQUIRE (harness.engine->triggerSample (silenceHash, 1, 127).ok);
+        REQUIRE (harness.engine->triggerSample (silenceHash, 1, 127, -1, 0).ok);
     REQUIRE (harness.engine->setMetronome (true).ok);
     REQUIRE (harness.engine->transportLocate (23900).ok);   // the first beat lands 100 samples in
     REQUIRE (harness.engine->transportPlay().ok);
@@ -968,7 +1183,7 @@ TEST_CASE ("the render path performs zero allocations with voices, mixer and tra
     REQUIRE (harness.engine->setMetronome (true).ok);
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
-    REQUIRE (harness.engine->triggerSample (hashHex, 1, 127).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, 1, 127, -1, 0).ok);
     juce::ignoreUnused (harness.pull (0));
     juce::ignoreUnused (harness.pull (kPullFrames));
 

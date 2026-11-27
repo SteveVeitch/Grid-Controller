@@ -1,0 +1,132 @@
+#include "ui/PadGrid.h"
+
+#include <algorithm>
+
+namespace gc::ui
+{
+using Pad = PadUiColours;
+
+//==============================================================================
+// Layout: the mode row (Play / Assign / Mute) and the bank row (8 banks) sit on
+// top; the 4x4 grid fills the rest with a small gutter. When the assign pane is
+// visible it takes the lower half of the grid area (the pane choreography lives
+// HERE, in the shared tree — AD-1).
+//==============================================================================
+void PadGrid::resized()
+{
+    auto bounds = getLocalBounds();
+    if (bounds.isEmpty())
+        return;
+
+    const int rowHeight = juce::jmin (32, bounds.getHeight() / 8);
+
+    const int modeCellWidth = juce::jmin (120, (bounds.getWidth() - 16) / 3);
+    for (int m = 0; m < 3; ++m)
+        modeCells[(std::size_t) m] = bounds.removeFromTop (rowHeight)
+                                         .removeFromLeft (modeCellWidth)
+                                         .translated (m * (modeCellWidth + 8), 0);
+
+    bounds.removeFromTop (4);
+    const int bankCellWidth = juce::jmin (72, (bounds.getWidth() - 8 * 6) / gc::core::kPadBanks);
+    for (int b = 0; b < gc::core::kPadBanks; ++b)
+        bankCells[(std::size_t) b] = bounds.removeFromTop (rowHeight)
+                                         .removeFromLeft (bankCellWidth)
+                                         .translated (b * (bankCellWidth + 6), 0);
+
+    bounds.removeFromTop (6);
+
+    const int gutter = 6;
+    const int cellWidth = (bounds.getWidth() - 3 * gutter) / 4;
+    const int cellHeight = (bounds.getHeight() - 3 * gutter) / 4;
+
+    auto gridArea = bounds;
+    for (int row = 0; row < 4; ++row)
+    {
+        auto rowArea = gridArea.removeFromTop (cellHeight);
+        for (int column = 0; column < 4; ++column)
+        {
+            padCells[(std::size_t) (row * 4 + column)] = rowArea.removeFromLeft (cellWidth);
+            rowArea.removeFromLeft (gutter);
+        }
+        gridArea.removeFromTop (gutter);
+    }
+
+    if (assignPane.isVisible())
+        assignPane.setBounds (bounds);   // the pane owns the grid's remaining area while shown
+}
+
+//==============================================================================
+// Painting: every pad draws its four flags from their one homes — assigned
+// (body colour, AD-24), playing (bright border, RT mask), muted (veil + tag,
+// engine mask), selected (orange border, UI-transient). Unassigned pads render
+// visibly as such.
+//==============================================================================
+void PadGrid::paint (juce::Graphics& g)
+{
+    g.fillAll (juce::Colour (Pad::background));
+
+    static const char* modeNames[3] = { "Play", "Assign", "Mute" };
+    for (int m = 0; m < 3; ++m)
+    {
+        const bool active = (int) mode == m;
+        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        g.fillRect (modeCells[(std::size_t) m]);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (16.0f);
+        g.drawText (modeNames[m], modeCells[(std::size_t) m], juce::Justification::centred);
+    }
+
+    for (int b = 0; b < gc::core::kPadBanks; ++b)
+    {
+        const bool active = b == bank;
+        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        g.fillRect (bankCells[(std::size_t) b]);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (14.0f);
+        g.drawText (juce::String ("B") + juce::String (b), bankCells[(std::size_t) b], juce::Justification::centred);
+    }
+
+    for (int p = 0; p < gc::core::kPadsPerBank; ++p)
+    {
+        const int padId = bank * gc::core::kPadsPerBank + p;
+        const auto& cell = padCells[(std::size_t) p];
+        const bool assigned = assignedHash[(std::size_t) padId].isNotEmpty();
+        const bool playing = playingMask.test (padId);
+        const bool muted = mutedMask.test (padId);
+        const bool selected = padId == selectedPadId;
+
+        g.setColour (juce::Colour (assigned ? Pad::padAssigned : Pad::padUnassigned));
+        g.fillRect (cell);
+
+        if (muted)
+        {
+            g.setColour (juce::Colour (Pad::padMutedOverlay));
+            g.fillRect (cell);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (12.0f);
+            g.drawText ("MUTED", cell.reduced (4), juce::Justification::topRight);
+        }
+
+        // The playing flag is the brightest border; the selection frame rides
+        // just inside it so both stay visible on a playing, selected pad.
+        if (playing)
+        {
+            g.setColour (juce::Colour (Pad::padPlaying));
+            g.drawRect (cell.toFloat(), 2.5f);
+        }
+        if (selected)
+        {
+            g.setColour (juce::Colour (Pad::padSelected));
+            g.drawRect (cell.reduced (3).toFloat(), 1.5f);
+        }
+
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (12.0f);
+        g.drawText (juce::String (padId), cell.reduced (5), juce::Justification::topLeft);
+
+        g.setFont (13.0f);
+        g.drawText (assigned ? assignedName[(std::size_t) padId] : juce::String ("unassigned"),
+                    cell.reduced (5, 3), juce::Justification::bottomLeft);
+    }
+}
+} // namespace gc::ui
