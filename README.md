@@ -32,17 +32,19 @@ New session? Start with [`_bmad-output/HANDOFF.md`](_bmad-output/HANDOFF.md).
 ## Target state — what the finished app looks like
 
 A browser-viewable UI mockup shows the **target state** of the finished instrument — stories 1–6 as built today, plus everything the spec still holds. Open
-[`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server).
+[`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server) for the interactive version. Rendered views:
 
-It covers all three form factors side by side:
+![Windows 11 test bed — Perform view with bottom tab bar](_bmad-output/ux/target-ui/shots/windows.jpeg)
 
-- **Windows 11 test bed** — pane switching from a bottom tab bar, mimicking the device (the desktop is a rehearsal for the APK, not a second product)
-- **Fold7 unfolded (8.0")** — Perform keeps pads, sequencer and program visible together; the other six views are full-width panes
-- **Fold7 folded (6.5")** — one column, the same seven tabs, every v1 capability reachable with no horizontal scroll
+*Windows 11 test bed — pane switching from a bottom tab bar, mimicking the device (the desktop is a rehearsal for the APK, not a second product).*
 
-The seven tabs are identical everywhere: **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange. The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–6 only.
+![Fold7 folded and unfolded side by side](_bmad-output/ux/target-ui/shots/fold7-both.jpeg)
 
-The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
+*Fold7: unfolded (8.0″) keeps pads, sequencer and program visible together in the Perform view; folded (6.5″) runs the same seven tabs as one column.*
+
+- **The seven tabs are identical everywhere:** **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange.
+- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–6 only.
+- The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
 
