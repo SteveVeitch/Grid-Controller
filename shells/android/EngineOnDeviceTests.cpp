@@ -16,6 +16,11 @@
 // The budget-refusal subset proves the AD-5 discipline on ARM64: 64 active
 // voices refuse the next hit with a visible telemetry reason and every active
 // voice is unaffected.
+//
+// Story 6: the pad-ingress/mute-mask subset joins the same executable —
+// pad assignment through the doc channel, the model-stamped capture (the
+// consuming boundary → delta 0), the RT playing mask, and the mute cut/drop
+// with its telemetry masks (AD-22/AD-23/AD-24 on ARM64).
 
 #include <juce_core/juce_core.h>
 
@@ -26,6 +31,8 @@
 #include "EngineScenario.h"
 #include "engine/Engine.h"
 #include "io/IPlatformServicesPort.h"
+#include "project/ProjectController.h"
+#include "undo/DocCommands.h"
 
 namespace
 {
@@ -61,6 +68,125 @@ public:
 
     [[nodiscard]] juce::String appDataDirectory() const override { return "appdata"; }
 };
+
+//==============================================================================
+// Story 6 pad legs: the same pull-driver shape as the Windows gc_core_tests
+// pad cases, on ARM64. A hydrated asset, a pad assigned through the engine's
+// doc-command channel, hits through the one ingress port stamped from the
+// consuming boundary, the RT playing mask, and the mute cut/drop (AD-22/23/24).
+//==============================================================================
+void runPadLegs (gc::core::io::IPlatformServicesPort& services)
+{
+    using gc::core::engine::Engine;
+    using gc::core::engine::EngineTelemetryFrame;
+    using gc::core::engine::RtTelemetryFrame;
+
+    gc::testsupport::MemoryFs fs;
+    const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
+    const auto hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+    if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+                                              wavBytes.data(), wavBytes.size()).ok)
+    {
+        leg (false, "pad legs: fixture write", "the blob fixture could not be written");
+        return;
+    }
+
+    gc::core::project::ProjectController controller (fs, services);
+    if (! controller.create ("pad-legs.gcp").ok)
+    {
+        leg (false, "pad legs: project create", "the controller refused to create the project");
+        return;
+    }
+
+    Engine engine (controller, fs, services);
+    gc::core::project::Track kick;
+    kick.id = 1;
+    kick.name = "Kick";
+    if (! engine.executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
+        || ! engine.executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+               gc::core::project::AssetRef { hashHex })).ok
+        || ! engine.executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
+               0, 0, juce::String(), hashHex)).ok)
+    {
+        leg (false, "pad legs: doc commands", "a doc command was refused");
+        return;
+    }
+    engine.runEngineLoopOnce();   // strips built, the asset hydrated, published
+
+    constexpr int frames = 256;
+    const auto pull = [&] (std::int64_t streamPosition)
+    {
+        juce::AudioBuffer<float> buffer (2, frames);
+        engine.processAudio (buffer, streamPosition);
+    };
+
+    // 1. The assigned pad's hit enters through the ingress port with the
+    //    capture stamp at the consuming boundary (delta 0) and plays (RT mask).
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 0).ok)
+    {
+        leg (false, "pad legs: ingress push", "the pad hit was refused");
+        return;
+    }
+    pull (0);
+    RtTelemetryFrame rt;
+    leg (engine.readRtTelemetry (rt) && rt.padActiveMask.test (0) && rt.activeVoices == 1
+             && rt.lastTriggerPadId == 0 && rt.lastTriggerDeltaSamples == 0,
+         "assigned pad hit plays through the ingress (RT mask, delta 0)",
+         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0)
+             + ", delta " + juce::String ((juce::int64) rt.lastTriggerDeltaSamples));
+
+    // 2. The mute command (explicit target end-state) cuts the voice at the
+    //    next buffer boundary and blocks the next hit, by design.
+    if (! engine.setPadMute (0, true).ok)
+    {
+        leg (false, "pad legs: mute command", "the mute command was refused");
+        return;
+    }
+    engine.runEngineLoopOnce();   // publishes the mask into the snapshot
+    pull (frames);
+    leg (engine.readRtTelemetry (rt) && ! rt.padActiveMask.test (0) && rt.activeVoices == 0,
+         "muted pad's voice cuts at the next buffer",
+         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0));
+
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 2 * frames).ok)
+    {
+        leg (false, "pad legs: muted ingress push", "the muted pad's hit was refused");
+        return;
+    }
+    pull (2 * frames);
+    leg (engine.readRtTelemetry (rt) && rt.activeVoices == 0 && ! rt.padActiveMask.test (0),
+         "a hit on the muted pad is dropped by design",
+         "activeVoices " + juce::String (rt.activeVoices));
+
+    EngineTelemetryFrame engineFrame;
+    leg (engine.readEngineTelemetry (engineFrame) && engineFrame.padMuteMask.test (0),
+         "the mute flag is visible in the engine telemetry mask",
+         "mute mask bit " + juce::String (engineFrame.padMuteMask.test (0) ? 1 : 0));
+
+    // 3. Unmute restores triggering.
+    if (! engine.setPadMute (0, false).ok)
+    {
+        leg (false, "pad legs: unmute command", "the unmute command was refused");
+        return;
+    }
+    engine.runEngineLoopOnce();
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 3 * frames).ok)
+    {
+        leg (false, "pad legs: unmuted ingress push", "the unmuted pad's hit was refused");
+        return;
+    }
+    pull (3 * frames);
+    leg (engine.readRtTelemetry (rt) && rt.padActiveMask.test (0) && rt.activeVoices == 1,
+         "unmute restores triggering",
+         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0));
+
+    // 4. Out-of-range pad ids refuse visibly at both ports.
+    leg (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, gc::core::kPadCount, 0).ok
+             && ! engine.setPadMute (gc::core::kPadCount, true).ok,
+         "out-of-range pad ids refuse visibly",
+         "the ports accepted an out-of-range pad id");
+}
 } // namespace
 
 int main()
@@ -90,6 +216,16 @@ int main()
              + juce::String (result.rtAfterBudget.activeVoices) + "/"
              + juce::String (result.rtAfterBudget.maxVoicesSeen));
 
+    // Story 6: the scenario's triggers all carry capture = consuming boundary,
+    // and they are hash-level hits (padId -1), which never publish the
+    // measured-delta channel (triage #9) — so the channel still reads its
+    // "no pad hit yet" initial state: pad id -1, delta 0. A polluted channel
+    // (a hash hit stomping the last pad hit's number) would show here.
+    leg (result.rtAfterBudget.lastTriggerDeltaSamples == 0 && result.rtAfterBudget.lastTriggerPadId == -1,
+         "hash-level scenario hits leave the measured-delta channel unpolluted",
+         "delta " + juce::String ((juce::int64) result.rtAfterBudget.lastTriggerDeltaSamples)
+             + " for pad id " + juce::String (result.rtAfterBudget.lastTriggerPadId));
+
     // AD-4: stop preserves the position; the playhead is the derivation.
     leg (result.playheadAtStop == 21000 + 48 * 256, "stop preserves position",
          "playhead at stop " + juce::String ((juce::int64) result.playheadAtStop)
@@ -97,6 +233,11 @@ int main()
     leg (result.playheadAtEnd == 59000 + (56 - 50) * 256, "playhead is the sample-position derivation",
          "final playhead " + juce::String ((juce::int64) result.playheadAtEnd)
              + " != " + juce::String (59000 + (56 - 50) * 256));
+
+    //==========================================================================
+    // Story 6 pad legs (the pad-ingress/mute-mask subset, ARM64).
+    //==========================================================================
+    runPadLegs (services);
 
     std::printf ("%d legs, %d failed\n", legsRun, legsFailed);
     std::fflush (stdout);

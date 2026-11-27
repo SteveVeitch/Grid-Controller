@@ -1,24 +1,25 @@
-// Story 2 — the on-device JUCE UI spike (throwaway measurement code; NOT the
-// start of the shared ui/ tree — that starts with the first UI story, gated on
-// this spike's outcome, spine Deferred).
+// Story 6 — the pad grid and performance ingress on the Fold7 (the shared
+// ui/ tree's window content, AD-1). The throwaway spike content (frame pacing,
+// display snapshots, fold-reflow logging) retires from the launch path: the
+// shared PadGrid is the window content and the pad hit is the audible check.
 //
-// What it measures on the Fold7 (all lines under the "GridController" logcat tag):
+// What the launch legs still measure on the Fold7 (all lines under the
+// "GridController" logcat tag): the story-4 import/consume round trip and the
+// story-5 engine legs (unchanged contracts, signatures extended by story 6),
+// plus the story-6 automated latency leg — auto-hits through the component's
+// REAL touch entry point, 16th notes at 180 BPM for 60 s, every per-hit delta
+// (RT boundary − capture stamp, the ONE input-latency model, AD-4) logged with
+// the observe-once discipline (triage #8) and the ±5 ms CAP-4 envelope
+// ENFORCED (triage #11: a visible FAIL verdict and the app quitting itself —
+// an APK has no process exit code, so the logcat verdict line plus the
+// self-termination is the fail-fast contract).
 //
-//  * Frame pacing: a continuously repainting component; per-frame paint deltas
-//    are accumulated over fixed windows and logged as Hz + mean/min/max delta
-//    plus the count of long frames (AD-3 thread inventory: paint runs on the
-//    Android UI thread, the poll timer runs on the JUCE message thread).
-//  * What JUCE 9.0.6 delivers: Display::verticalFrequencyHz (the refresh rate
-//    JUCE exposes — the Android side may or may not fill it), user/logical/
-//    physical bounds, scale, and the edge-to-edge insets (safeAreaInsets,
-//    keyboardInsets) that targetSdk 37 enforces. Logged only on change.
-//  * Fold reflow: JUCE resize callbacks (component resized) while the activity
-//    survives the fold — the manifest's configChanges keeps it alive (AD-2).
-//    The Java MainActivity logs the activity lifecycle (recreation detection),
-//    Display.getRefreshRate(), onConfigurationChanged and the Android insets.
-//
-// The audio wiring mirrors shells/windows/main.cpp: services -> port -> tone
-// prepare -> open, then a poll loop; close + summary log on shutdown.
+// The audio wiring mirrors shells/windows/main.cpp: services -> port -> engine
+// open, then the session's timer (telemetry reads, ProjectController::tick() —
+// the story-3 ledger settle — and the shell-owned device poll, AD-12). The
+// engine and the audio port stay JUCEApplication-owned (AD-2: the engine
+// outlives the Activity/Window, so configuration changes re-attach without
+// touching the stream).
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
@@ -36,6 +37,7 @@
 #include "io/IAudioIoPort.h"
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
+#include "io/InputLatency.h"
 #include "io/TestToneSource.h"
 #include "project/AtomicFile.h"
 #include "project/Container.h"
@@ -44,6 +46,7 @@
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
 #include "engine/Engine.h"
+#include "ui/PadGrid.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 
@@ -370,7 +373,7 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         };
 
         if (! engine.setMetronome (true).ok || ! engine.transportPlay().ok
-            || ! engine.triggerSample (imported.hashHex, 1, 90).ok)
+            || ! engine.triggerSample (imported.hashHex, 1, 90, -1, 0).ok)
         {
             services.log (LogSeverity::error, "engine smoke: a transport/metronome/trigger command was refused");
             audioPort.close();
@@ -381,9 +384,11 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         printTelemetry ("playing with metronome + one-shot:");
 
         // The over-budget row: 64 voices busy, the next hit refused visibly.
+        // (-1 / 0: the story-5 hash-level legs carry no pad identity and no
+        // measured capture — only the story-6 pad leg measures deltas.)
         for (int i = 0; i < 70; ++i)
         {
-            if (! engine.triggerSample (imported.hashHex, 1, 100).ok)
+            if (! engine.triggerSample (imported.hashHex, 1, 100, -1, 0).ok)
             {
                 services.log (LogSeverity::error, "engine smoke: a trigger was refused by the ingress port");
                 audioPort.close();
@@ -455,213 +460,452 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
 }
 
 //==============================================================================
-// The throwaway spike component. setOpaque + a 240 Hz repaint request: the
-// compositor paces the actual paints, so the measured deltas ARE the display
-// cadence (and its stability).
+// Story 6: the pad grid session. The shared ui/ component tree (AD-1) becomes
+// the window content; the engine and the audio port stay JUCEApplication-owned
+// (AD-2: the engine outlives the Activity/Window, so configuration changes
+// re-attach without touching the stream). The session's timer drives the
+// telemetry reads (the flags render from their one homes, AD-24),
+// ProjectController::tick() (the story-3 deferred-work ledger settle) and the
+// shell-owned device poll (AD-12), and runs the automated latency leg.
 //==============================================================================
-class SpikeComponent final : public juce::Component
+class PadSession final : public gc::ui::PadGrid::Listener
 {
 public:
-    explicit SpikeComponent (gc::core::io::IPlatformServicesPort& servicesIn)
-        : services (servicesIn), repaintTimer (*this, 240)
+    explicit PadSession (AndroidPlatformServices& servicesIn)
+        : services (servicesIn) {}
+
+    ~PadSession() override
     {
-        setOpaque (true);
+        // Teardown order matters: the timers stop first (their callbacks touch
+        // everything below), then the window, then the stream, then the engine
+        // thread, then the controller.
+        tickTimer.stopTimer();
+        latencyLegTimer.stopTimer();
+        mainWindow.reset();
+        audioPort.close();
+        engine.reset();
+        if (controller != nullptr)
+            juce::ignoreUnused (controller->close());
+        controller.reset();
     }
 
-    void paint (juce::Graphics& g) override
+    //==========================================================================
+    // Setup: the library index (one entry ensured — the same synthesized
+    // one-shot the smokes use, idempotent), the project (open-or-restore or
+    // create), the engine + stream, the doc wiring through the engine's
+    // doc-command channel, then the window hosting the shared grid. The doc
+    // reads happen BEFORE the engine starts — once it runs, the engine thread
+    // is the single doc mutator (AD-3).
+    //==========================================================================
+    bool setup()
     {
-        recordFrame();
-
-        // A moving bar so a human sees the display is alive; drawing stays trivial.
-        const auto frame = (float) (juce::Time::getHighResolutionTicks() % 1000000000);
-        const auto phase = 0.5f + 0.5f * std::sin (frame * 0.0000001f);
-        g.fillAll (juce::Colour (0xff101418));
-        g.setColour (juce::Colour (0xff2e8b57));
-        g.fillRect (juce::Rectangle<float> (phase * (float) getWidth() - 40.0f,
-                                            (float) getHeight() * 0.55f, 80.0f,
-                                            (float) getHeight() * 0.15f));
-        g.setColour (juce::Colours::white);
-        g.setFont (24.0f);
-        g.drawText ("Grid Controller - Android JUCE UI spike (story 2)", getLocalBounds(),
-                    juce::Justification::centredTop);
-    }
-
-    void resized() override
-    {
-        // Fold/unfold mid-run: the manifest's configChanges keeps the activity
-        // alive, so every reflow surfaces here as a JUCE resize callback.
-        if (lastLoggedWidth != getWidth() || lastLoggedHeight != getHeight())
+        const juce::String appData = services.appDataDirectory();
+        const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+        if (! juce::File (storeDirectory).createDirectory().wasOk())
         {
-            lastLoggedWidth = getWidth();
-            lastLoggedHeight = getHeight();
-            services.log (LogSeverity::info,
-                          juce::String::formatted ("spike fold-reflow: component resized to %d x %d logical px",
-                                                   lastLoggedWidth, lastLoggedHeight));
+            services.log (LogSeverity::error, "pad grid: could not create the library store directory");
+            return false;
         }
+
+        if (! index.load (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+            services.log (LogSeverity::info, "pad grid: no library index yet - a fresh one is created");
+        if (index.size() == 0)
+        {
+            const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
+            const auto sampleFile = juce::File (appData).getChildFile ("grid-ui-default.wav");
+            if (! gc::core::project::writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+            {
+                services.log (LogSeverity::error, "pad grid: could not write the default sample source");
+                return false;
+            }
+            gc::shell::android::SafReadAdapter safSource (juce::AndroidDocument::fromFile (sampleFile));
+            gc::core::project::Importer importer (safSource, fs, storeDirectory);
+            gc::core::project::Importer::Result imported;
+            if (! importer.import (sampleFile.getFullPathName(), "grid default one-shot", index, imported).ok
+                || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+            {
+                services.log (LogSeverity::error, "pad grid: the default import was refused");
+                return false;
+            }
+            services.log (LogSeverity::info, "pad grid: imported 'grid default one-shot' as " + imported.hashHex);
+        }
+
+        projectPath = juce::File (appData).getChildFile ("grid-ui.gcp").getFullPathName();
+        bool projectExists = false;
+        if (auto s = fs.exists (projectPath, projectExists); ! s.ok)
+        {
+            services.log (LogSeverity::error, "pad grid: could not check the project path: " + s.reason);
+            return false;
+        }
+        controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
+        const auto openedProject = projectExists ? controller->openOrRestore (projectPath) : controller->create (projectPath);
+        if (! openedProject.ok)
+        {
+            services.log (LogSeverity::error, "pad grid: could not open the project: " + openedProject.reason);
+            return false;
+        }
+
+        seedAssignmentsFromDoc();
+        bool assetInDoc = false;
+        for (const auto& asset : controller->doc().assets)
+            if (asset.hashHex.equalsIgnoreCase (index.entries().front().hashHex))
+                assetInDoc = true;
+
+        engine = std::make_unique<gc::core::engine::Engine> (*controller, fs, services);
+        if (! engine->start().ok)
+        {
+            services.log (LogSeverity::error, "pad grid: the engine thread refused to start");
+            return false;
+        }
+
+        AudioStreamConfig config;
+        config.sampleRate = gc::core::kDefaultSampleRateHz;
+        config.requestedBufferFrames = gc::core::kMaxBufferFrames;
+        config.outputChannels = 2;
+        const auto opened = audioPort.open (config, *engine);
+        if (! opened.status.ok)
+        {
+            services.log (LogSeverity::error, "pad grid: could not open the stream with the engine as client: " + opened.status.reason);
+            return false;
+        }
+        services.log (LogSeverity::info, "pad grid: stream open with the engine as client (" + opened.info.modeReason + ")");
+
+        // Every mutation is a command through the engine channel (AD-10): the
+        // default asset and the pad 0 assignment.
+        const juce::String firstHash = index.entries().front().hashHex;
+        if (! assetInDoc
+            && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+                    gc::core::project::AssetRef { firstHash })).ok)
+        {
+            services.log (LogSeverity::error, "pad grid: the asset add command was refused");
+            return false;
+        }
+        if (assignedHashes[0].isEmpty()
+            && ! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
+                    0, 0, juce::String(), firstHash)).ok)
+        {
+            services.log (LogSeverity::error, "pad grid: the pad 0 assignment command was refused");
+            return false;
+        }
+        assignedHashes[0] = firstHash;
+
+        // The window hosts the shared grid; the shell implements the listener.
+        auto* grid = new gc::ui::PadGrid (*this);
+        padGrid = grid;
+        mainWindow.reset (new MainWindow (grid));
+        padGrid->setAssignments (assignmentVector());
+        padGrid->setLibraryEntries (libraryEntries());
+
+        tickTimer.startTimerHz (10);
+        latencyLegTimer.start();
+        services.log (LogSeverity::info, "pad grid: up - tap pads in Play mode, assign in Assign mode, mute in Mute mode; "
+                                          "the automated latency leg taps 16th notes at 180 BPM for 60 s and logs every measured delta");
+        return true;
     }
 
 private:
-    class RepaintRequestTimer final : private juce::Timer
+    class MainWindow final : public juce::DocumentWindow
     {
     public:
-        RepaintRequestTimer (juce::Component& ownerIn, int hz)
-            : owner (ownerIn)
+        explicit MainWindow (gc::ui::PadGrid* grid)
+            : DocumentWindow (juce::String (JUCE_APPLICATION_NAME_STRING),
+                              juce::Desktop::getInstance().getDefaultLookAndFeel()
+                                                          .findColour (backgroundColourId),
+                              allButtons)
         {
-            startTimerHz (hz);
+            setUsingNativeTitleBar (false);
+            setContentOwned (grid, true);
+
+           #if JUCE_IOS || JUCE_ANDROID
+            setFullScreen (true);
+           #else
+            setResizable (true, true);
+            centreWithSize (getWidth(), getHeight());
+           #endif
+
+            setVisible (true);
         }
 
-        ~RepaintRequestTimer() override { stopTimer(); }
+        void closeButtonPressed() override
+        {
+            juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        }
+
+    private:
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
+    };
+
+    //==========================================================================
+    // gc::ui::PadGrid::Listener — the touch-to-RT path (AD-23): every pad hit
+    // enters through the one ingress port, stamped by the ONE input-latency
+    // model (AD-4) from the adapter's (stream position, monotonic clock)
+    // anchor pair. The UI never synthesises musical time.
+    //==========================================================================
+    void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
+    {
+        const int padId = bank * gc::core::kPadsPerBank + pad;
+        const juce::String hash = assignedHashes[(std::size_t) padId];
+        if (hash.isEmpty() || engine == nullptr)
+            return;   // matrix row: an unassigned pad is silent by design — no ingress event
+
+        const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
+        gc::core::io::InputLatencyAnchor anchor;
+        anchor.streamPosition = audioPort.renderedSamplePosition();
+        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        const auto streamInfo = audioPort.currentInfo();
+        const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+        const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
+
+        if (auto status = engine->triggerSample (hash, gc::core::kNoTrackId, gc::core::kDefaultVelocity, padId, capture); ! status.ok)
+            services.log (LogSeverity::warning, "pad hit refused: " + status.reason);
+    }
+
+    void padGridMuteSet (int padId, bool enable) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setPadMute (padId, enable); ! status.ok)
+            services.log (LogSeverity::warning, "pad mute refused: " + status.reason);
+        else
+            services.log (LogSeverity::info, juce::String ("pad ") + juce::String (padId) + (enable ? " muted" : " unmuted")
+                                                 + " (explicit target end-state command, AD-22)");
+    }
+
+    void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) override
+    {
+        if (engine == nullptr)
+            return;
+        const int padId = bank * gc::core::kPadsPerBank + pad;
+        const juce::String before = assignedHashes[(std::size_t) padId];
+        auto command = std::make_unique<gc::core::undo::SetPadAssignmentCommand> (bank, pad, before, hashHex);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "assignment refused: " + status.reason);
+            return;
+        }
+        assignedHashes[(std::size_t) padId] = hashHex;
+        pushAssignmentsToGrid();
+        services.log (LogSeverity::info, juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
+                                             + " assigned (SetPadAssignmentCommand applied on the engine thread; undoable, AD-10)");
+    }
+
+    //==========================================================================
+    // The rendered assignment copy: rebuilt from the doc (before the engine
+    // starts) and from the commands the shell itself issues afterwards.
+    //==========================================================================
+    void seedAssignmentsFromDoc()
+    {
+        assignedHashes.fill ({});
+        for (const auto& pad : controller->doc().pads)
+        {
+            if (pad.bank < 0 || pad.bank >= gc::core::kPadBanks || pad.pad < 0 || pad.pad >= gc::core::kPadsPerBank)
+                continue;
+            assignedHashes[(std::size_t) (pad.bank * gc::core::kPadsPerBank + pad.pad)] = pad.hashHex;
+        }
+    }
+
+    void pushAssignmentsToGrid()
+    {
+        if (padGrid != nullptr)
+            padGrid->setAssignments (assignmentVector());
+    }
+
+    [[nodiscard]] std::vector<gc::ui::PadGrid::Assignment> assignmentVector() const
+    {
+        std::vector<gc::ui::PadGrid::Assignment> out;
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+        {
+            const auto& hash = assignedHashes[(std::size_t) padId];
+            if (hash.isEmpty())
+                continue;
+            gc::ui::PadGrid::Assignment assignment;
+            assignment.bank = padId / gc::core::kPadsPerBank;
+            assignment.pad = padId % gc::core::kPadsPerBank;
+            assignment.hashHex = hash;
+            assignment.name = index.nameFor (hash);
+            out.push_back (assignment);
+        }
+        return out;
+    }
+
+    [[nodiscard]] std::vector<gc::ui::AssignPane::Entry> libraryEntries() const
+    {
+        std::vector<gc::ui::AssignPane::Entry> out;
+        for (const auto& entry : index.entries())
+            out.push_back ({ entry.name, entry.hashHex });
+        return out;
+    }
+
+    class TickTimer final : private juce::Timer
+    {
+    public:
+        explicit TickTimer (PadSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::startTimerHz;
+        using juce::Timer::stopTimer;
 
     private:
         void timerCallback() override
         {
-            // JUCE message thread: request a repaint; the compositor decides
-            // when the paint actually happens (display-rate pacing).
-            owner.repaint();
+            // The flags render from their one homes (AD-24).
+            gc::core::engine::RtTelemetryFrame rt;
+            if (session.engine != nullptr && session.engine->readRtTelemetry (rt) && session.padGrid != nullptr)
+                session.padGrid->setPlayingMask (rt.padActiveMask);
+
+            gc::core::engine::EngineTelemetryFrame engineFrame;
+            if (session.engine != nullptr && session.engine->readEngineTelemetry (engineFrame) && session.padGrid != nullptr)
+                session.padGrid->setMutedMask (engineFrame.padMuteMask);
+
+            // The autosave interval finally runs in real time (story-3 ledger
+            // settle); the gate defers serialization mid-command (AD-17).
+            if (session.controller != nullptr)
+                juce::ignoreUnused (session.controller->tick (juce::Time::currentTimeMillis() / 1000));
+
+            // Shell-owned device-change detection (AD-12); pollDeviceChange()
+            // is safe with no stream ("nothing to poll").
+            const PortStatus poll = session.audioPort.pollDeviceChange();
+            if (! poll.ok)
+                session.services.log (LogSeverity::error, "device poll: " + poll.reason);
+            else if (poll.reason.isNotEmpty() && poll.reason != lastPollReason)
+            {
+                session.services.log (LogSeverity::info, poll.reason);
+                lastPollReason = poll.reason;
+            }
         }
 
-        juce::Component& owner;
+        PadSession& session;
+        juce::String lastPollReason;
     };
 
-    void recordFrame()
+    // The automated latency leg (AD-4): 16th notes at 180 BPM for 60 s through
+    // the component's REAL touch entry point; every observed delta (RT boundary
+    // − capture stamp) is logged to logcat and summarised — measured, never
+    // assumed. The observe-once discipline (triage #8): the next hit issues
+    // only after the previous one's delta was observed, so under an RT stall
+    // the leg backs off instead of double-counting one delta and skipping
+    // another. The ±5 ms CAP-4 envelope is ENFORCED (triage #11): any delta
+    // beyond it logs a visible FAIL and the leg ends with a FAIL verdict; an
+    // APK has no process exit code, so the logcat verdict plus the app quitting
+    // itself (the run ends visibly on failure) is the fail-fast contract.
+    class LatencyLegTimer final : private juce::Timer
     {
-        const auto now = juce::Time::getHighResolutionTicks();
+    public:
+        explicit LatencyLegTimer (PadSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::stopTimer;
 
-        if (lastPaintTicks == 0)
+        void start()
         {
-            lastPaintTicks = now;
-            windowStartTicks = now;
-            return;
+            // 5 s of settle (the launch legs finish first), then the 12 Hz hit
+            // cadence = 16th notes at 180 BPM.
+            startTimer (5000);
         }
 
-        const double deltaMs = juce::Time::highResolutionTicksToSeconds (now - lastPaintTicks) * 1000.0;
-        lastPaintTicks = now;
+    private:
+        void timerCallback() override
+        {
+            if (! running)
+            {
+                running = true;
+                startTimerHz (12);
+                return;
+            }
 
-        if (frameCount < (int) frameDeltas.size())
-            frameDeltas[(size_t) frameCount] = deltaMs;
-        ++frameCount;
-        deltaSumMs += deltaMs;
+            const auto nowMs = juce::Time::currentTimeMillis();
 
-        if (frameCount == (int) frameDeltas.size())
-            logFrameWindow (now);
-    }
+            // Observe the previous hit's delta before issuing the next one.
+            gc::core::engine::RtTelemetryFrame rt;
+            if (pendingDeltas > 0 && session.engine != nullptr && session.engine->readRtTelemetry (rt)
+                && rt.lastTriggerPadId == legPadId)
+            {
+                const double deltaMs = (double) rt.lastTriggerDeltaSamples * 1000.0 / (double) rateHz;
+                if (deltaMs < minDeltaMs) minDeltaMs = deltaMs;
+                if (deltaMs > maxDeltaMs) maxDeltaMs = deltaMs;
+                deltaSumMs += deltaMs;
+                ++deltasObserved;
+                --pendingDeltas;
+                session.services.log (LogSeverity::info, juce::String::formatted (
+                                         "latency leg: hit %d delta = %+.2f ms (RT boundary - capture stamp, measured)",
+                                         hitsIssued - pendingDeltas, deltaMs));
 
-    void logFrameWindow (juce::int64 nowTicks)
-    {
-        const double meanDeltaMs = deltaSumMs / (double) frameCount;
+                if (deltaMs > kEnvelopeMs || deltaMs < -kEnvelopeMs)
+                {
+                    envelopeExceeded = true;
+                    session.services.log (LogSeverity::error, juce::String::formatted (
+                                              "latency leg: FAIL hit %d delta %+.2f ms exceeds the +-%.0f ms CAP-4 envelope",
+                                              hitsIssued - pendingDeltas, deltaMs, kEnvelopeMs));
+                }
+            }
+
+            if (startMs != 0 && (nowMs - startMs >= legDurationMs || envelopeExceeded))
+            {
+                const double mean = deltasObserved > 0 ? deltaSumMs / (double) deltasObserved : 0.0;
+                session.services.log (envelopeExceeded ? LogSeverity::error : LogSeverity::info,
+                                      juce::String::formatted (
+                                         "latency leg %s: %d hits issued, %d deltas observed, "
+                                         "min %.2f ms / mean %.2f ms / max %.2f ms at the %d-frame grant "
+                                         "(the measured numbers; envelope +-%.0f ms, CAP-4)",
+                                         envelopeExceeded ? "FAILED" : "complete",
+                                         hitsIssued, deltasObserved, minDeltaMs, mean, maxDeltaMs,
+                                         rateBufferFrames, kEnvelopeMs));
+                stopTimer();
+                if (envelopeExceeded)
+                {
+                    // The fail-fast contract: the run ends visibly on failure.
+                    juce::JUCEApplication::getInstance()->systemRequestedQuit();
+                }
+                return;
+            }
+
+            if (startMs == 0)
+            {
+                startMs = nowMs;
+                if (session.audioPort.currentInfo().sampleRate > 0.0)
+                    rateHz = (int) session.audioPort.currentInfo().sampleRate;
+                rateBufferFrames = session.audioPort.currentInfo().bufferFrames;
+            }
+
+            // Observe-once (triage #8): issue only when the previous hit's
+            // delta has been observed.
+            if (pendingDeltas == 0 && session.padGrid != nullptr)
+            {
+                // The component's real touch entry point — never a bypass.
+                session.padGrid->touchDown (legPadId / gc::core::kPadsPerBank, legPadId % gc::core::kPadsPerBank, nowMs);
+                ++hitsIssued;
+                ++pendingDeltas;
+            }
+        }
+
+        PadSession& session;
+        static constexpr int legPadId = 0;                 // bank 0 / pad 0, auto-assigned at setup
+        static constexpr int legDurationMs = 60000;        // the acceptance's 60 s
+        static constexpr double kEnvelopeMs = 5.0;         // the CAP-4 touch-to-RT envelope (enforced, triage #11)
+        int rateHz = (int) gc::core::kDefaultSampleRateHz;
+        int rateBufferFrames = 0;
+        bool running = false;
+        bool envelopeExceeded = false;
+        juce::int64 startMs = 0;
+        int hitsIssued = 0;
+        int pendingDeltas = 0;
+        int deltasObserved = 0;
         double minDeltaMs = 1.0e9;
         double maxDeltaMs = 0.0;
-        int longFrames = 0;
+        double deltaSumMs = 0.0;
+    };
 
-        for (const double delta : frameDeltas)
-        {
-            minDeltaMs = juce::jmin (minDeltaMs, delta);
-            maxDeltaMs = juce::jmax (maxDeltaMs, delta);
+    AndroidPlatformServices& services;
+    gc::shell::android::AppFsAdapter fs;
+    gc::core::project::LibraryIndex index;
+    std::unique_ptr<gc::core::project::ProjectController> controller;
+    std::unique_ptr<gc::core::engine::Engine> engine;
+    AaudioAudioPort audioPort { services };
+    juce::String projectPath;
+    std::array<juce::String, gc::core::kPadCount> assignedHashes {};
 
-            if (delta > meanDeltaMs * 1.5)
-                ++longFrames;
-        }
+    gc::ui::PadGrid* padGrid = nullptr;   // owned by the window's content
+    std::unique_ptr<MainWindow> mainWindow;
+    TickTimer tickTimer { *this };
+    LatencyLegTimer latencyLegTimer { *this };
 
-        const double windowMs = juce::Time::highResolutionTicksToSeconds (nowTicks - windowStartTicks) * 1000.0;
-
-        services.log (LogSeverity::info,
-                      juce::String::formatted ("spike frame pacing: %d frames in %.0f ms = %.1f Hz"
-                                               " (mean %.2f ms, min %.2f ms, max %.2f ms;"
-                                               " %d frames > 1.5x mean)",
-                                               frameCount, windowMs, frameCount * 1000.0 / windowMs,
-                                               meanDeltaMs, minDeltaMs, maxDeltaMs, longFrames));
-
-        frameCount = 0;
-        deltaSumMs = 0.0;
-        windowStartTicks = nowTicks;
-    }
-
-    gc::core::io::IPlatformServicesPort& services;
-    RepaintRequestTimer repaintTimer;
-
-    juce::int64 lastPaintTicks = 0;
-    juce::int64 windowStartTicks = 0;
-    int frameCount = 0;
-    double deltaSumMs = 0.0;
-    std::array<double, 240> frameDeltas {};   // preallocated ring of one statistics window
-
-    int lastLoggedWidth = -1;
-    int lastLoggedHeight = -1;
-};
-
-//==============================================================================
-// Drives the poll loop on the JUCE message thread (the shell-owned,
-// polling-based device-change detection, AD-12) and logs what JUCE delivers for
-// the display (refresh rate, bounds, insets) — only on change.
-//==============================================================================
-class SpikePollLoop final : private juce::Timer
-{
-public:
-    SpikePollLoop (gc::core::io::IPlatformServicesPort& servicesIn, AaudioAudioPort& audioPortIn)
-        : services (servicesIn), audioPort (audioPortIn)
-    {
-        startTimer (100); // the windows shell's poll cadence
-    }
-
-    ~SpikePollLoop() override { stopTimer(); }
-
-    void timerCallback() override
-    {
-        const PortStatus poll = audioPort.pollDeviceChange();
-        if (! poll.ok)
-        {
-            services.log (LogSeverity::error, "device poll: " + poll.reason);
-        }
-        else if (poll.reason.isNotEmpty() && poll.reason != lastPollReason)
-        {
-            // Surface poll-status changes once; unchanged polls stay quiet.
-            services.log (LogSeverity::info, poll.reason);
-            lastPollReason = poll.reason;
-        }
-
-        logDisplaySnapshotIfChanged();
-    }
-
-private:
-    static juce::String describeInsets (const juce::BorderSize<int>& insets)
-    {
-        return juce::String::formatted ("L=%d T=%d R=%d B=%d",
-                                        insets.getLeft(), insets.getTop(),
-                                        insets.getRight(), insets.getBottom());
-    }
-
-    void logDisplaySnapshotIfChanged()
-    {
-        const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
-        if (display == nullptr)
-            return;
-
-        const juce::String verticalHz = display->verticalFrequencyHz.has_value()
-            ? juce::String (*display->verticalFrequencyHz, 1)
-            : juce::String ("<null>");
-
-        const juce::String snapshot = juce::String::formatted (
-            "spike juce display: verticalFrequencyHz=%s scale=%.2f dpi=%.1f"
-            " userBounds=%s logicalBounds=%s physicalBounds=%s"
-            " safeAreaInsets(%s) keyboardInsets(%s)",
-            verticalHz.toRawUTF8(), display->scale, display->dpi,
-            display->userBounds.toString().toRawUTF8(),
-            display->logicalBounds.toString().toRawUTF8(),
-            display->physicalBounds.toString().toRawUTF8(),
-            describeInsets (display->safeAreaInsets).toRawUTF8(),
-            describeInsets (display->keyboardInsets).toRawUTF8());
-
-        if (snapshot != lastSnapshot)
-        {
-            services.log (LogSeverity::info, snapshot);
-            lastSnapshot = snapshot;
-        }
-    }
-
-    gc::core::io::IPlatformServicesPort& services;
-    AaudioAudioPort& audioPort;
-    juce::String lastPollReason;
-    juce::String lastSnapshot;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PadSession)
 };
 } // namespace
 
@@ -678,48 +922,30 @@ public:
         juce::ignoreUnused (commandLine);
 
         services.log (LogSeverity::info,
-                      "grid-controller android shell - story 2 (bring-up and on-device JUCE UI spike)");
+                      "grid-controller android shell - story 6 (pad grid and performance ingress)");
         services.log (LogSeverity::info,
                       juce::String ("app data directory: ") + services.appDataDirectory());
 
-        // Story 3 consume smoke: the fixed-path open/autosave round trip through
-        // the app-scoped FS adapter (cross-platform reopen on the device).
+        // The launch smoke legs keep their logcat contract (story 4 consume +
+        // story 5 engine, signatures extended by story 6).
         runProjectConsumeSmoke (services);
 
-        // The engine outlives the UI (AD-2): the port is owned here, not by the
-        // Activity/Window, so configuration changes re-attach without touching
-        // the stream.
-        tone.prepare (gc::core::kDefaultSampleRateHz, gc::core::kTestToneAmplitude);
-
-        mainWindow.reset (new MainWindow (services));
-
-        gc::core::io::AudioStreamConfig config;
-        config.sampleRate = gc::core::kDefaultSampleRateHz;
-        config.requestedBufferFrames = gc::core::kMaxBufferFrames;
-        config.outputChannels = 2;
-
-        const auto opened = audioPort.open (config, tone);
-        if (! opened.status.ok)
+        // The pad grid session: the engine outlives the UI (AD-2) — owned here,
+        // not by the Activity/Window, so configuration changes re-attach
+        // without touching the stream. A setup failure is visible in logcat.
+        padSession = std::make_unique<PadSession> (services);
+        if (! padSession->setup())
         {
-            services.log (LogSeverity::error, "could not open any audio stream: " + opened.status.reason);
+            services.log (LogSeverity::error, "pad grid setup failed - see the reasons above");
+            padSession.reset();
+            quit();
         }
-
-        // The poll loop runs regardless of the open outcome: it is the shell's
-        // device-change detection (AD-12) and it keeps the spike diagnostics
-        // (display/inset snapshots) alive even while no stream is open
-        // (pollDeviceChange() is safe with no stream: "nothing to poll").
-        pollLoop.reset (new SpikePollLoop (services, audioPort));
     }
 
     void shutdown() override
     {
-        pollLoop.reset();
-
-        audioPort.close();
-        services.log (LogSeverity::info,
-                      juce::String ("spike shut down after ")
-                          + juce::String ((std::int64_t) audioPort.renderedSamplePosition())
-                          + " rendered samples");
+        padSession.reset();   // timers → window → stream → engine thread → controller
+        services.log (LogSeverity::info, "pad grid session shut down");
     }
 
     void systemRequestedQuit() override
@@ -733,42 +959,8 @@ public:
     }
 
 private:
-    class MainWindow final : public juce::DocumentWindow
-    {
-    public:
-        explicit MainWindow (gc::core::io::IPlatformServicesPort& servicesIn)
-            : DocumentWindow (juce::String (JUCE_APPLICATION_NAME_STRING),
-                              juce::Desktop::getInstance().getDefaultLookAndFeel()
-                                                          .findColour (backgroundColourId),
-                              allButtons)
-        {
-            setUsingNativeTitleBar (false);
-            setContentOwned (new SpikeComponent (servicesIn), true);
-
-           #if JUCE_IOS || JUCE_ANDROID
-            setFullScreen (true);
-           #else
-            setResizable (true, true);
-            centreWithSize (getWidth(), getHeight());
-           #endif
-
-            setVisible (true);
-        }
-
-        void closeButtonPressed() override
-        {
-            getInstance()->systemRequestedQuit();
-        }
-
-    private:
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
-    };
-
     AndroidPlatformServices services;
-    AaudioAudioPort audioPort { services };
-    gc::core::io::TestToneSource tone;
-    std::unique_ptr<MainWindow> mainWindow;
-    std::unique_ptr<SpikePollLoop> pollLoop;
+    std::unique_ptr<PadSession> padSession;
 };
 } // namespace gc::shell::android
 

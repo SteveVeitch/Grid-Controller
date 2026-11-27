@@ -13,10 +13,11 @@ namespace gc::core::project
 // Story 3: the versioned project document (AD-9). Field names are code-owned
 // (spine Deferred); the shape is the one fixed by the story's design sketch:
 //
-//   { "format_version": 1, "sample_rate": 48000, "tempo": 120000,
+//   { "format_version": 2, "sample_rate": 48000, "tempo": 120000,
 //     "tracks": [ { "id": 1, "name": "...", "level": 100, "pan": 0,
 //                   "sends": [], "inserts": [] } ],
 //     "assets": [ { "hash": "<hex>" } ],
+//     "pads":   [ { "bank": 0, "pad": 3, "hash": "<hex>" } ],
 //     "patterns": {}, "clips": {}, "arrangement": {} }
 //
 // Conventions (spine consistency table): persisted musical time is integer
@@ -25,7 +26,15 @@ namespace gc::core::project
 // live inside pattern content, also later stories). No absolute paths and no
 // platform-proprietary fields anywhere: audio assets are hex content hashes
 // only, resolved through the app-scoped library index (AD-26).
-inline constexpr int kCurrentFormatVersion = 1;
+//
+// Story 6 (AD-9): the container format version becomes 2 with the typed pad
+// entries; load accepts 1 ≤ version ≤ current and migrates (the LibraryIndex
+// pattern) — a v1 file carries no "pads" array and reads as all pads
+// unassigned; a newer version refuses visibly. The assignment⇔asset invariant
+// (loopback-1 design): a persisted pad entry whose hash has no matching asset
+// is refused at load, naming the hash — the loader never hands out an
+// invariant-violating doc.
+inline constexpr int kCurrentFormatVersion = 2;
 
 // Later stories own pad/sequencer/clip/arrangement content; the container
 // defines only where it lives. These placeholders hold that boundary.
@@ -68,13 +77,28 @@ struct AssetRef
     bool operator== (const AssetRef&) const = default;
 };
 
+// Story 6 (AD-24): a pad's assigned sample is PROJECT state — persisted,
+// command-mutated (SetPadAssignmentCommand), undoable. The doc carries the
+// assignments SPARSELY: only assigned pads appear, keyed by (bank, pad), so a
+// fresh doc has none and a v1 file reads as all-unassigned. padId (the engine
+// masks' index) is bank * kPadsPerBank + pad.
+struct PadAssignment
+{
+    int bank = 0;               // 0..kPadBanks-1
+    int pad = 0;                // 0..kPadsPerBank-1
+    juce::String hashHex;       // lowercase hex content hash — never a path (AD-9)
+
+    bool operator== (const PadAssignment&) const = default;
+};
+
 struct ProjectDoc
 {
-    int formatVersion = kCurrentFormatVersion;
+    int formatVersion = kCurrentFormatVersion;  // provenance: the loaded file's version (equality ignores it)
     int sampleRate = 48000;           // Hz
     int tempoMilliBpm = 120000;       // thousandths of a BPM; 120000 = 120.000 BPM
     std::vector<Track> tracks;
     std::vector<AssetRef> assets;
+    std::vector<PadAssignment> pads;  // sparse: at most one entry per (bank, pad)
     // Placeholder sections (later stories own their content); they default to
     // empty objects so saved containers carry the sketch's {} shape, not null.
     juce::var patterns { new juce::DynamicObject() };
@@ -86,11 +110,17 @@ struct ProjectDoc
         // The placeholder sections compare by serialized JSON text: var equality
         // for objects is pointer identity, which would silently weaken once the
         // sections hold real (distinct) objects from a parse.
-        return formatVersion == other.formatVersion
-            && sampleRate == other.sampleRate
+        //
+        // formatVersion is PROVENANCE, not content (triage #3): it records which
+        // file version a doc was loaded from, so a v1-loaded doc compares equal
+        // to its own re-saved/reloaded form (the writer always stamps the build's
+        // current version). Content equality ignores it — the same rule the
+        // LibraryIndex migration uses.
+        return sampleRate == other.sampleRate
             && tempoMilliBpm == other.tempoMilliBpm
             && tracks == other.tracks
             && assets == other.assets
+            && pads == other.pads
             && juce::JSON::toString (patterns, true) == juce::JSON::toString (other.patterns, true)
             && juce::JSON::toString (clips, true) == juce::JSON::toString (other.clips, true)
             && juce::JSON::toString (arrangement, true) == juce::JSON::toString (other.arrangement, true);
@@ -159,6 +189,21 @@ inline bool isHexString (const juce::String& s)
         return false;
     for (const auto c : s)
         if (! ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+            return false;
+    return true;
+}
+
+// THE content-hash validator (triage #1/#37 — one rule, one implementation):
+// exactly 64 LOWERCASE hex digits, the importer's SHA-256 form. The pad loader,
+// the pad command and the persisted-history factory all call this; no
+// hand-rolled duplicate anywhere. Callers canonicalise (toLowerCase) BEFORE
+// calling it, so uppercase input is a caller concern, never a second validator.
+inline bool isContentHash64 (const juce::String& s)
+{
+    if (s.length() != 64)
+        return false;
+    for (const auto c : s)
+        if (! ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
             return false;
     return true;
 }
@@ -304,6 +349,54 @@ inline bool isHexString (const juce::String& s)
     return true;
 }
 
+// Pad codec, shared with the undo commands (their inverse diffs carry pad
+// entries). Ranges come from the same core constants the loader, the commands
+// and the UI all read (AD-8: a bad bank/pad is refused with the same constants
+// everywhere). The hash discipline is the ONE content-hash validator
+// (isContentHash64) — the input is canonicalised lowercase first, then
+// validated (triage #1: no hand-rolled second validator).
+[[nodiscard]] inline juce::var padToVar (const PadAssignment& pad)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("bank", pad.bank);
+    object->setProperty ("pad", pad.pad);
+    object->setProperty ("hash", pad.hashHex);
+    return juce::var (object);
+}
+
+[[nodiscard]] inline bool padFromVar (const juce::var& v, PadAssignment& outPad, juce::String& outReason)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "pad record is not a JSON object";
+        return false;
+    }
+
+    if (! detail::requireInt (object, "bank", outPad.bank, outReason)
+        || ! detail::requireInt (object, "pad", outPad.pad, outReason))
+    {
+        outReason = "bad pad entry (" + outReason + ")";
+        return false;
+    }
+    if (outPad.bank < 0 || outPad.bank >= gc::core::kPadBanks || outPad.pad < 0 || outPad.pad >= gc::core::kPadsPerBank)
+    {
+        outReason = juce::String ("pad entry bank/pad outside 0..") + juce::String (gc::core::kPadBanks - 1)
+                        + "/0.." + juce::String (gc::core::kPadsPerBank - 1);
+        return false;
+    }
+
+    // Canonicalise FIRST, then the one validator (triage #1): the loader and
+    // the command share exactly this rule.
+    outPad.hashHex = object->getProperty ("hash").toString().toLowerCase();
+    if (! detail::isContentHash64 (outPad.hashHex))
+    {
+        outReason = "pad entry has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";
+        return false;
+    }
+    return true;
+}
+
 [[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
 {
     auto* object = new juce::DynamicObject();
@@ -327,6 +420,13 @@ inline bool isHexString (const juce::String& s)
         assets.add (juce::var (assetObject));
     }
     object->setProperty ("assets", assets);
+
+    // The pad assignments, sparse: only assigned pads are written. (AD-24: the
+    // assigned flag's one home is the project doc.)
+    juce::Array<juce::var> pads;
+    for (const auto& pad : doc.pads)
+        pads.add (padToVar (pad));
+    object->setProperty ("pads", pads);
 
     object->setProperty (kPatternsKey, doc.patterns);
     object->setProperty (kClipsKey, doc.clips);
@@ -405,7 +505,60 @@ inline bool isHexString (const juce::String& s)
             outReason = "asset entry has an empty or non-hex hash (assets are hex content hashes, never paths)";
             return false;
         }
+        // AD-9's canonical form at the boundary: the pad entries below (and the
+        // commands) carry lowercase hashes, so the assignment⇔asset membership
+        // check compares like-for-like whatever case the file used.
+        asset.hashHex = asset.hashHex.toLowerCase();
         outDoc.assets.push_back (std::move (asset));
+    }
+
+    // The pad assignments: a v1 file (and any file without the key) reads as
+    // all pads unassigned — absent entries are unassigned, never an error. A
+    // duplicate (bank, pad) is malformed and refused visibly (the doc invariant
+    // is at most one assignment per pad; the commands maintain it). The
+    // assignment⇔asset invariant (loopback-1 design): an entry whose hash has
+    // no matching asset is refused, naming the hash — the engine's pool keep-set
+    // is the doc's asset list, so an asset-less pad reference would be reclaimed
+    // on every doc revision and re-hydrate on its first hit.
+    outDoc.pads.clear();
+    const auto padsVar = object->getProperty ("pads");
+    if (! padsVar.isVoid())
+    {
+        if (! padsVar.isArray())
+        {
+            outReason = "'pads' is not an array";
+            return false;
+        }
+        for (const auto& padVar : *padsVar.getArray())
+        {
+            PadAssignment pad;
+            if (! padFromVar (padVar, pad, outReason))
+            {
+                outReason = "bad pad entry: " + outReason;
+                return false;
+            }
+            for (const auto& existing : outDoc.pads)
+                if (existing.bank == pad.bank && existing.pad == pad.pad)
+                {
+                    outReason = juce::String ("duplicate pad assignment for bank ") + juce::String (pad.bank)
+                                    + " pad " + juce::String (pad.pad);
+                    return false;
+                }
+            bool assetFound = false;
+            for (const auto& asset : outDoc.assets)
+                if (asset.hashHex == pad.hashHex)
+                {
+                    assetFound = true;
+                    break;
+                }
+            if (! assetFound)
+            {
+                outReason = juce::String ("pad entry names hash '") + pad.hashHex
+                                + "' which is not a project asset (the assignment-asset invariant: assign it first or drop the pad entry)";
+                return false;
+            }
+            outDoc.pads.push_back (std::move (pad));
+        }
     }
 
     outDoc.patterns    = object->getProperty (kPatternsKey);

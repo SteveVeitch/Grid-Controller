@@ -63,18 +63,20 @@ io::PortStatus Container::load (io::IFileAccessPort& fs,
         return io::PortStatus::failure (outReason);
     }
 
-    // The version gate: newer formats are refused visibly, naming found vs
-    // supported (never silent, never best-effort).
+    // The version gate (AD-9, the LibraryIndex pattern): load accepts
+    // 1 ≤ version ≤ current and migrates (the v1→v2 pad migration is the doc
+    // codec's absent-pads-read-unassigned); a newer version is refused
+    // visibly, naming found vs supported (never silent, never best-effort).
     int version = 0;
     if (! detail::varToInt (object->getProperty ("format_version"), version))
     {
         outReason = "container load from '" + logicalPath + "': the file has no integer format_version";
         return io::PortStatus::failure (outReason);
     }
-    if (version != kCurrentFormatVersion)
+    if (version < 1 || version > kCurrentFormatVersion)
     {
         outReason = "container load from '" + logicalPath + "': unsupported format_version (found "
-                        + juce::String (version) + ", supported " + juce::String (kCurrentFormatVersion) + ")";
+                        + juce::String (version) + ", supported 1.." + juce::String (kCurrentFormatVersion) + ")";
         return io::PortStatus::failure (outReason);
     }
 
