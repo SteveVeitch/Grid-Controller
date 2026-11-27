@@ -43,6 +43,7 @@
 #include "project/LibraryIndex.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
+#include "engine/Engine.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 
@@ -294,9 +295,163 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
     if (relaunched.doc().tempoMilliBpm != 140000 || relaunched.undo().depth() != 1)
     {
         services.log (LogSeverity::error, "story4 smoke: the autosave restore is not the last undo-consistent state");
+        juce::ignoreUnused (relaunched.close());
         return;
     }
     services.log (LogSeverity::info, "story4 smoke: autosave restored as a complete, undo-consistent state");
+    // Release the project lock: the engine leg below opens the same project.
+    juce::ignoreUnused (relaunched.close());
+
+    //============================================================================
+    // Story 5 engine consume leg: the stream opens with the Engine as the audio
+    // client; the imported sample is triggered through the note-ingress port
+    // (audible), the metronome plays, the 64-voice budget refusal is logged from
+    // telemetry, a tempo command lands mid-play through the engine's doc-command
+    // channel, and stop/locate/play are exercised with the playhead read from
+    // telemetry only (AD-4). Failures log a visible reason, never crash the UI.
+    //============================================================================
+    {
+        gc::core::project::ProjectController engineController (fs, services);
+        // The restore leg above deliberately left only the autosave (the crash
+        // simulation removed the project file), so the engine opens with
+        // openOrRestore: tempo 140000, no tracks, no assets — the engine leg adds
+        // its own track and the imported asset through the doc-command channel.
+        const auto openedProject = engineController.openOrRestore (projectPath);
+        if (! openedProject.ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: could not open the project for the engine: " + openedProject.reason);
+            return;
+        }
+
+        gc::core::engine::Engine engine (engineController, fs, services);
+        if (! engine.start().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the engine thread refused to start");
+            return;
+        }
+
+        gc::core::project::Track kick = makeTrack (1, "Kick");
+        if (! engine.executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
+            || ! engine.executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+                   gc::core::project::AssetRef { imported.hashHex })).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: a doc command was refused");
+            engine.stop();
+            return;
+        }
+        // The engine's revision notice builds the strip and pre-hydrates the blob
+        // at first use (AD-6).
+        gc::shell::android::AaudioAudioPort audioPort (services);
+        AudioStreamConfig engineConfig;
+        engineConfig.sampleRate = gc::core::kDefaultSampleRateHz;
+        engineConfig.requestedBufferFrames = gc::core::kMaxBufferFrames;
+        engineConfig.outputChannels = 2;
+        const auto opened = audioPort.open (engineConfig, engine);
+        if (! opened.status.ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: could not open the stream with the engine as client: " + opened.status.reason);
+            engine.stop();
+            return;
+        }
+
+        const auto printTelemetry = [&] (const juce::String& what)
+        {
+            gc::core::engine::RtTelemetryFrame rt;
+            gc::core::engine::EngineTelemetryFrame engineFrame;
+            const auto hasRt = engine.readRtTelemetry (rt);
+            const auto hasEngine = engine.readEngineTelemetry (engineFrame);
+            services.log (LogSeverity::info, juce::String ("engine smoke: ") + what
+                + " playhead=" + juce::String ((juce::int64) (hasRt ? rt.playheadSamples : -1))
+                + " samples, playing=" + (hasRt && rt.playing ? "yes" : "no")
+                + ", voices=" + juce::String (hasRt ? rt.activeVoices : -1)
+                + "/" + juce::String (hasRt ? rt.maxVoicesSeen : -1)
+                + ", watermark=" + juce::String ((juce::uint64) (hasEngine ? engineFrame.lastAppliedSequence : 0))
+                + ", pool bytes=" + juce::String ((juce::int64) (hasEngine ? engineFrame.poolBytesUsed : 0)));
+        };
+
+        if (! engine.setMetronome (true).ok || ! engine.transportPlay().ok
+            || ! engine.triggerSample (imported.hashHex, 1, 90).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: a transport/metronome/trigger command was refused");
+            audioPort.close();
+            engine.stop();
+            return;
+        }
+        juce::Thread::sleep (3000);
+        printTelemetry ("playing with metronome + one-shot:");
+
+        // The over-budget row: 64 voices busy, the next hit refused visibly.
+        for (int i = 0; i < 70; ++i)
+        {
+            if (! engine.triggerSample (imported.hashHex, 1, 100).ok)
+            {
+                services.log (LogSeverity::error, "engine smoke: a trigger was refused by the ingress port");
+                audioPort.close();
+                engine.stop();
+                return;
+            }
+        }
+        juce::Thread::sleep (500);
+        gc::core::engine::RtTelemetryFrame rt;
+        if (engine.readRtTelemetry (rt) && rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted)
+            services.log (LogSeverity::info, juce::String ("engine smoke: voice budget refusal visible (")
+                                                + juce::String (rt.refusal.numberA) + " active voices; the 65th+ hit refused)");
+        else
+            services.log (LogSeverity::error, "engine smoke: the over-budget trigger was NOT refused visibly");
+        juce::Thread::sleep (1500);
+        printTelemetry ("under the full 64-voice budget:");
+
+        // Tempo change mid-play through the doc-command channel.
+        if (! engine.executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (140000, 96000)).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the mid-play tempo command was refused");
+            audioPort.close();
+            engine.stop();
+            return;
+        }
+        juce::Thread::sleep (2000);
+        printTelemetry ("after the mid-play tempo change (140 -> 96 BPM grid):");
+
+        // Stop preserves position; locate re-anchors; play resumes.
+        if (! engine.transportStop().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: stop was refused");
+            audioPort.close();
+            engine.stop();
+            return;
+        }
+        juce::Thread::sleep (300);
+        gc::core::engine::RtTelemetryFrame stopped;
+        if (! engine.readRtTelemetry (stopped) || stopped.playing)
+        {
+            services.log (LogSeverity::error, "engine smoke: the transport did not stop");
+            audioPort.close();
+            engine.stop();
+            return;
+        }
+        services.log (LogSeverity::info, juce::String ("engine smoke: stop preserved position (")
+                                            + juce::String ((juce::int64) stopped.playheadSamples) + " samples)");
+        if (! engine.transportLocate (48000).ok || ! engine.transportPlay().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: locate/play was refused");
+            audioPort.close();
+            engine.stop();
+            return;
+        }
+        juce::Thread::sleep (1500);
+        printTelemetry ("after locate(48000) + play:");
+        if (! engine.transportStop().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the final stop was refused");
+            audioPort.close();
+            engine.stop();
+            return;
+        }
+
+        audioPort.close();
+        engine.stop();
+        services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play all exercised");
+    }
 }
 
 //==============================================================================

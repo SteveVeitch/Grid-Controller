@@ -8,6 +8,7 @@
 #include "Constants.h"
 #include "io/PortStatus.h"
 #include "project/AtomicFile.h"
+#include "project/GuardedDecode.h"
 #include "project/ProjectDoc.h" // detail::isHexString
 
 namespace gc::core::project
@@ -55,14 +56,6 @@ io::PortStatus readChunked (io::IFileAccessPort& fs, const juce::String& sourceL
     outBytes = std::move (bytes);
     return io::PortStatus::success();
 }
-
-// A fresh memory stream per probe: a failed reader may have consumed or
-// overread the stream, so the attempts must not share one.
-std::unique_ptr<juce::AudioFormatReader> probe (juce::AudioFormat& format, const std::vector<char>& bytes)
-{
-    auto stream = std::make_unique<juce::MemoryInputStream> (bytes.data(), bytes.size(), false);
-    return std::unique_ptr<juce::AudioFormatReader> (format.createReaderFor (stream.release(), true));
-}
 } // namespace
 
 Importer::Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, juce::String storeDirectory)
@@ -84,73 +77,21 @@ io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& ou
     // patent-free but not fully standards-compliant — reject defensively with a
     // visible reason). The reader validates well-formedness; the chunked walk
     // proves the file decodes to its claimed length; the PCM is discarded.
-    juce::WavAudioFormat wav;
-    juce::AiffAudioFormat aiff;
-    juce::MP3AudioFormat mp3;
+    // Story 5: the guards themselves (probe order, channel cap, length budget,
+    // truncation guard, rate check) are extracted into GuardedDecode so the
+    // engine's pool hydration reuses the identical machinery — the extraction is
+    // behaviour-preserving for the importer.
+    GuardedReader guarded;
+    juce::String guardReason;
+    if (auto s = openGuardedReader (bytes, maxDecodedSamples_, guarded, guardReason); ! s.ok)
+        return io::PortStatus::failure (guardReason);
 
-    struct Attempt { const char* name; juce::AudioFormat* format; };
-    const Attempt attempts[] { { "wav", &wav }, { "aiff", &aiff }, { "mp3", &mp3 } };
-
-    juce::String probeReasons;
-    std::unique_ptr<juce::AudioFormatReader> reader;
-    const char* matchedFormat = nullptr;
-    for (const auto& attempt : attempts)
-    {
-        reader = probe (*attempt.format, bytes);
-        if (reader != nullptr)
-        {
-            matchedFormat = attempt.name;
-            break;
-        }
-        probeReasons += juce::String (probeReasons.isEmpty() ? "" : "; ") + attempt.name + " reader refused the bytes";
-    }
-
-    if (reader == nullptr || matchedFormat == nullptr)
-        return io::PortStatus::failure ("the decode stage refused the source (" + probeReasons + ")");
-
-    const std::int64_t length = reader->lengthInSamples;
-    if (length <= 0)
-        return io::PortStatus::failure (juce::String ("the decode stage refused the source: it decodes to no samples (claimed length ")
-                                            + juce::String ((juce::int64) length) + ")");
-    if (length > maxDecodedSamples_)
-        return io::PortStatus::failure ("the decode stage refused the source: " + juce::String ((juce::int64) length)
-                                            + " samples is above the " + juce::String ((juce::int64) maxDecodedSamples_)
-                                            + "-sample decode budget");
-    // Checked before any buffer is sized: a hostile channel count must be a
-    // visible refusal naming the count, never a gigabyte-scale allocation.
-    if (reader->numChannels == 0 || reader->numChannels > (unsigned int) gc::core::kMaxImportChannels)
-        return io::PortStatus::failure (juce::String ("the decode stage refused the source: ")
-                                            + juce::String ((juce::int64) reader->numChannels) + " channels is outside 1.."
-                                            + juce::String (gc::core::kMaxImportChannels)
-                                            + " (the app is mono/stereo end to end)");
-    if (reader->sampleRate <= 0.0)
-        return io::PortStatus::failure ("the decode stage refused the source: non-positive sample rate");
-
-    // Truncation guard (the matrix's truncated-file row): JUCE's readers
-    // zero-fill reads past the end of a truncated stream instead of failing, so
-    // a headered-but-truncated file would decode "successfully" to its claimed
-    // length with a silent tail. For the uncompressed containers (WAV/AIFF) the
-    // payload size is fully determined by the header — a file whose bytes cannot
-    // contain the claimed payload is truncated and refused here. MP3 is exempt:
-    // its lengthInSamples is derived from the frames actually present in the
-    // byte stream (not a header claim), so there is nothing to compare — and its
-    // reader reports decoded-output bits (16), not container payload bits.
-    if (matchedFormat != nullptr && juce::String (matchedFormat) != "mp3")
-    {
-        const std::int64_t bytesPerFrame = (std::int64_t) reader->numChannels
-                                              * (((std::int64_t) reader->bitsPerSample + 7) / 8);
-        const std::int64_t claimedPayloadBytes = length * bytesPerFrame;
-        if (claimedPayloadBytes > (std::int64_t) bytes.size())
-            return io::PortStatus::failure (juce::String ("the decode stage refused the source: truncated — the container claims ")
-                                                + juce::String (length) + " samples ("
-                                                + juce::String (claimedPayloadBytes)
-                                                + " payload bytes) but the file holds only "
-                                                + juce::String ((std::int64_t) bytes.size()) + " bytes");
-    }
+    auto& reader = guarded.reader;
+    const std::int64_t length = guarded.lengthSamples;
+    const int channels = guarded.channels;
 
     // Walk the whole file in bounded windows: a truncated or corrupt stream
     // fails a read mid-way and is refused here, before any blob exists.
-    const int channels = (int) reader->numChannels;
     juce::AudioBuffer<float> window (channels, 4096);
     std::int64_t done = 0;
     while (done < length)
@@ -163,8 +104,8 @@ io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& ou
         done += chunk;
     }
 
-    outMeta.format = matchedFormat;
-    outMeta.sampleRate = (int) (reader->sampleRate + 0.5);
+    outMeta.format = guarded.formatName;
+    outMeta.sampleRate = (int) (guarded.sampleRate + 0.5);
     outMeta.channels = channels;
     outMeta.bits = (int) reader->bitsPerSample;
     outMeta.lengthSamples = length;

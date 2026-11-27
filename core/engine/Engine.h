@@ -1,0 +1,241 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <thread>
+
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_core/juce_core.h>
+
+#include "Constants.h"
+#include "engine/EngineCommands.h"
+#include "engine/EngineSnapshot.h"
+#include "engine/MixerGraph.h"
+#include "engine/SamplePool.h"
+#include "engine/SpscQueue.h"
+#include "engine/Telemetry.h"
+#include "engine/Transport.h"
+#include "engine/VoicePool.h"
+#include "io/IAudioIoPort.h"
+#include "io/IFileAccessPort.h"
+#include "io/IPlatformServicesPort.h"
+#include "io/ThreadRoles.h"
+#include "project/ProjectController.h"
+
+namespace gc::core::engine
+{
+// AD-2/AD-3: THE engine. One engine thread (the ThreadRole::engineThread slot of
+// the fixed thread inventory) drains the bounded SPSC command channel (sequence
+// numbers, explicit target states — AD-22), notices doc revisions through the
+// undo stack's revision counter, hydrates pool entries off-RT (AD-6/AD-19), and
+// publishes immutable copy-on-write snapshots exchanged to the RT callback at
+// buffer boundaries. The RT side is the fixed-capacity preallocated voice pool
+// (AD-5), the mixer graph, and the transport/metronome whose only time authority
+// is the audio stream's sample position (AD-4).
+//
+// Channel inventory (all bounded, lock-free, no allocation after construction):
+//   UI thread ──SPSC commands──▶ engine thread ──triple-buffer publish──▶ RT
+//   UI thread ──note ingress──▶ RT (consumed at buffer start, AD-23)
+//   RT ──hydration requests──▶ engine thread (a hit naming an unknown hash)
+//   RT ──seqlock telemetry──▶ UI (playhead, voices, refusals)
+//   engine ──seqlock telemetry──▶ UI (watermark, generation, pool bytes)
+//
+// Doc mutation while the engine runs: project commands enter through
+// executeDocCommand and are applied on the engine thread (the single doc
+// mutator — AD-3's "command producers serialise onto the engine thread"); the
+// QuiescenceGate discipline inside UndoStack::push carries over unchanged. Undo
+// or command pushes from the UI thread directly are only safe while the engine
+// is stopped.
+class Engine final : public io::AudioClientCallback
+{
+public:
+    // The shell's process-lifetime object owns the engine (AD-2) and constructs
+    // it with the ports it needs; the engine thread reads the doc through
+    // ProjectController::doc() only.
+    Engine (project::ProjectController& controller, io::IFileAccessPort& storeFs,
+            io::IPlatformServicesPort& services);
+    ~Engine() override;
+
+    Engine (const Engine&) = delete;
+    Engine& operator= (const Engine&) = delete;
+
+    //==========================================================================
+    // UI-thread lifecycle.
+    //==========================================================================
+
+    // Spawns the engine thread (ThreadRole::engineThread). Refused visibly when
+    // already running.
+    [[nodiscard]] io::PortStatus start();
+    // Signals the thread and joins it. Safe to call twice; the destructor calls it.
+    void stop();
+
+    //==========================================================================
+    // UI-thread command ingress (AD-3 SPSC channel, AD-22 sequences + targets).
+    // Every push refuses visibly when the bounded channel is full (the caller
+    // backs off and retries) — never a silent drop.
+    //==========================================================================
+
+    [[nodiscard]] io::PortStatus transportPlay();
+    [[nodiscard]] io::PortStatus transportStop();
+    // Locate target is integer samples at the project rate; negative targets are
+    // refused on the engine thread (visible telemetry reason).
+    [[nodiscard]] io::PortStatus transportLocate (std::int64_t positionSamples);
+    // Explicit target end-state, never a bare toggle (AD-22).
+    [[nodiscard]] io::PortStatus setMetronome (bool enabled);
+    // Non-undoable gesture preview (AD-10): live level/pan values applied at
+    // buffer boundaries on top of the doc's strip values; cleared when a doc
+    // revision lands the committed command. Ranges as persisted: 0..1000 / -100..100.
+    [[nodiscard]] io::PortStatus setMixerPreview (std::int64_t trackId, int level, int pan);
+    [[nodiscard]] io::PortStatus clearMixerPreview (std::int64_t trackId);
+    // A project mutation applied through the undo stack ON the engine thread.
+    [[nodiscard]] io::PortStatus executeDocCommand (std::unique_ptr<undo::UndoCommand> command);
+
+    // AD-23: the one note-ingress port. All performance input (live pad hits)
+    // enters here — lock-free, bounded, identical on both platforms; never
+    // through the edit-command queue and never a direct engine call. The hit is
+    // consumed at the next buffer boundary; a hit naming a not-yet-hydrated hash
+    // waits for hydration (the RT asks the engine thread via the hydrate-request
+    // channel) and starts at the boundary after the next publish.
+    [[nodiscard]] io::PortStatus triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity);
+
+    //==========================================================================
+    // Lock-free telemetry reads (AD-3/AD-22). The UI renders time ONLY from here.
+    //==========================================================================
+
+    [[nodiscard]] bool readEngineTelemetry (EngineTelemetryFrame& out) const;
+    [[nodiscard]] bool readRtTelemetry (RtTelemetryFrame& out) const;
+
+    //==========================================================================
+    // RT (AudioClientCallback) — no allocation, no locking, no file I/O, no
+    // blocking wait (AD-3).
+    //==========================================================================
+    void processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
+
+    //==========================================================================
+    // Deterministic test seam: one engine-thread iteration (drain commands,
+    // notice revisions, hydrate, publish, reclaim, telemetry) without a thread.
+    // Only for pull-driver tests and while no engine thread is running.
+    //==========================================================================
+    bool runEngineLoopOnce();
+
+private:
+    static constexpr std::size_t kCommandQueueCapacity = 256;   // power of two
+    static constexpr std::size_t kNoteIngressCapacity  = 256;   // power of two
+    static constexpr std::size_t kHydrateQueueCapacity = 64;    // power of two
+    static constexpr int kMaxPreviews = kMaxTracks;
+    static constexpr int kMaxPendingHits = 16;                  // hits waiting for hydration
+
+    // AD-23 ingress event: the full hex hash (hydration failures name it), the
+    // routing track and the velocity. Fixed layout — no strings on the RT side.
+    struct NoteEvent
+    {
+        char hashHex[65] {};
+        std::int64_t trackId = 0;
+        int velocity = kMaxVelocity;
+    };
+
+    // RT-only retry slot: a hit whose hash the pool has not hydrated yet waits
+    // here (fixed capacity) and is re-resolved against each fresh snapshot, so
+    // the voice starts at the first boundary after hydration publishes (the
+    // matrix's not-hydrated row). A hydration failure for its hash drops it.
+    struct PendingHit
+    {
+        char hashHex[65] {};
+        std::int64_t trackId = 0;
+        int velocity = 0;
+    };
+
+    struct HydrateRequest
+    {
+        char hashHex[65] {};
+    };
+
+    struct MixerPreview
+    {
+        bool active = false;
+        std::int64_t trackId = 0;
+        int level = 0;
+        int pan = 0;
+    };
+
+    // The engine thread's desired state, copied into the staging snapshot on
+    // publish (the staging slot is a recycled old snapshot — never read from it).
+    struct DesiredState
+    {
+        int tempoMilliBpm = 120000;
+        int streamRateHz = (int) kDefaultSampleRateHz;
+        bool metronomeEnabled = false;
+        std::uint64_t opPlaySeq = 0;
+        std::uint64_t opStopSeq = 0;
+        std::uint64_t opLocateSeq = 0;
+        std::int64_t locateTargetSamples = 0;
+        SnapshotStrip strips[kMaxTracks] {};
+        int stripCount = 0;
+    };
+
+    void engineLoop();
+    void drainCommands();
+    void applyCommand (EngineCommand& command);
+    bool noticeDocRevision();
+    [[nodiscard]] bool drainHydrateRequests();
+    void hydrateHash (const char* hashHex);
+    void publishSnapshot();
+    void publishEngineTelemetry();
+    void drainIngress (const EngineSnapshot& snapshot);
+    void resolvePendingHits (const EngineSnapshot& snapshot);
+    void pendHit (const NoteEvent& event);
+    void triggerHit (const char* hashHex, std::int64_t trackId, int velocity, const EngineSnapshot& snapshot);
+
+    [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
+    void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
+    void rebuildStripsFromDoc();
+    [[nodiscard]] static float panGainL (int pan) noexcept;
+    [[nodiscard]] static float panGainR (int pan) noexcept;
+    [[nodiscard]] static int findStripIndex (const EngineSnapshot& snapshot, std::int64_t trackId) noexcept;
+    [[nodiscard]] static const SamplePool::Entry* findPoolEntry (const EngineSnapshot& snapshot, std::uint64_t hashKey) noexcept;
+
+    project::ProjectController& controller_;
+    io::IFileAccessPort& storeFs_;
+    io::IPlatformServicesPort& services_;
+    juce::String storeDirectory_;
+
+    SpscQueue<EngineCommand, kCommandQueueCapacity> commands_;
+    SpscQueue<NoteEvent, kNoteIngressCapacity> ingress_;
+    SpscQueue<HydrateRequest, kHydrateQueueCapacity> hydrateRequests_;
+
+    SnapshotExchange exchange_;
+    SamplePool pool_;
+    VoicePool voices_;
+    MixerGraph mixer_;
+    Transport transport_;
+
+    SeqlockTelemetry<RtTelemetryFrame> rtTelemetry_;
+    SeqlockTelemetry<EngineTelemetryFrame> engineTelemetry_;
+
+    std::thread thread_;
+    std::atomic<bool> running_ { false };
+    std::atomic<std::uint64_t> sequenceCounter_ { 0 };
+
+    // ---- engine-thread-only state ----
+    DesiredState desired_;
+    MixerPreview previews_[kMaxPreviews] {};
+    std::uint64_t appliedSequence_ = 0;
+    std::int64_t lastRevision_ = -1;
+    std::uint32_t generation_ = 0;
+    std::uint64_t refusalStamp_ = 0;
+    Refusal lastRefusal_ {};
+    bool dirty_ = true;
+
+    // ---- RT-only state ----
+    std::uint64_t appliedPlaySeq_ = 0;
+    std::uint64_t appliedStopSeq_ = 0;
+    std::uint64_t appliedLocateSeq_ = 0;
+    std::uint64_t rtRefusalStamp_ = 0;
+    std::uint64_t relayedEngineRefusalStamp_ = 0;   // the last engine refusal relayed into telemetry
+    Refusal rtRefusal_ {};
+    std::int32_t droppedHydrateRequests_ = 0;
+    PendingHit pendingHits_[kMaxPendingHits] {};
+    int pendingHitCount_ = 0;
+};
+} // namespace gc::core::engine

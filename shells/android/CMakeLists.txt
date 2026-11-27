@@ -83,6 +83,21 @@ target_link_libraries (appfs_adapter_tests PRIVATE
     gc_core
     juce::juce_core)
 
+# Story 5: the on-device engine subset (AD-7 cross-platform determinism golden +
+# the AD-5 budget-refusal legs), same minimal-NDK-exe pattern, driven over adb:
+#   adb push <gradle cxx output>/engine_tests /data/local/tmp/
+#   adb shell /data/local/tmp/engine_tests          (exit 0 = all legs pass)
+# The scenario lives in tests/EngineScenario.h — the exact code the Windows
+# gc_core_tests render.
+add_executable (engine_tests
+    EngineOnDeviceTests.cpp)
+
+target_include_directories (engine_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../tests")
+
+target_link_libraries (engine_tests PRIVATE
+    gc_core
+    juce::juce_core)
+
 # JUCE module sources are compiled INTO every consuming target (INTERFACE
 # sources), so the first-party -Wall -Wextra -Werror above also hits them —
 # third-party warnings must be suppressed at source level too (verified loudly
@@ -98,7 +113,7 @@ foreach (module_target IN LISTS juce_module_targets)
     get_target_property (module_sources ${module_target} INTERFACE_JUCE_MODULE_SOURCES)
     if (module_sources)
         set_source_files_properties (${module_sources}
-            TARGET_DIRECTORY gc_core grid_controller_android appfs_adapter_tests
+            TARGET_DIRECTORY gc_core grid_controller_android appfs_adapter_tests engine_tests
             PROPERTIES COMPILE_OPTIONS "-w")
     endif()
 endforeach()

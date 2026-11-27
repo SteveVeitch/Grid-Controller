@@ -38,4 +38,14 @@ inline constexpr std::size_t kMaxContainerBytes      = std::size_t { 64 } * 1024
 inline constexpr std::size_t  kMaxImportBytes     = std::size_t { 256 } * 1024u * 1024u; // 256 MiB of source bytes
 inline constexpr std::int64_t kMaxDecodedSamples  = std::int64_t { 48000 } * 60 * 30;    // 30 minutes at the project rate, per channel
 inline constexpr int          kMaxImportChannels  = 2;                                   // the app is mono/stereo end to end — refuse more
+
+// Story 5: the engine (AD-8 — defined once, identical for both targets).
+inline constexpr int          kMaxSamplePoolEntries      = 256;   // hydrated blob entries the pool's fixed table reserves (hydration itself is on-demand, AD-5)
+inline constexpr int          kMaxVelocity               = 127;   // velocity convention (spine consistency table); voice gain = velocity / kMaxVelocity, linear, documented once
+inline constexpr int          kEngineSubBlockFrames      = 256;   // the RT callback renders in fixed sub-blocks of this many frames, so output is bit-identical whatever the device grant (AD-7)
+inline constexpr int          kMetronomeClickLengthSamples = 240; // 5 ms at 48 kHz; the preallocated click voice, outside the 64-voice user budget (AD-5)
+inline constexpr int          kMetronomeBeatsPerBar      = 4;     // the click's accent cycle (downbeat = beat k with k % kMetronomeBeatsPerBar == 0)
+inline constexpr float        kMetronomeClickAccentGain  = 0.50f; // downbeat click peak
+inline constexpr float        kMetronomeClickBeatGain    = 0.35f; // off-beat click peak
+inline constexpr float        kSendReturnGain            = 1.0f;  // send-bus returns sum to master at unity (return level is a later story's refinement)
 } // namespace gc::core

@@ -16,6 +16,8 @@ add_library (gc_core STATIC
     io/AuditionSource.cpp
     project/ProjectDoc.h
     project/AtomicFile.h
+    project/GuardedDecode.h
+    project/GuardedDecode.cpp
     project/LibraryIndex.h
     project/LibraryIndex.cpp
     project/Importer.h
@@ -27,7 +29,21 @@ add_library (gc_core STATIC
     undo/UndoCommand.h
     undo/QuiescenceGate.h
     undo/DocCommands.h
-    undo/UndoStack.h)
+    undo/UndoStack.h
+    engine/SpscQueue.h
+    engine/EngineCommands.h
+    engine/EngineSnapshot.h
+    engine/Telemetry.h
+    engine/SamplePool.h
+    engine/SamplePool.cpp
+    engine/VoicePool.h
+    engine/VoicePool.cpp
+    engine/MixerGraph.h
+    engine/MixerGraph.cpp
+    engine/Transport.h
+    engine/Transport.cpp
+    engine/Engine.h
+    engine/Engine.cpp)
 
 # Consumers include core headers as "io/IAudioIoPort.h" / "Constants.h".
 target_include_directories (gc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
