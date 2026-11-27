@@ -1,0 +1,87 @@
+# UI Framework — binding for all UI-bearing stories
+
+> **Canonical visual and navigation contract.** Companion to `SPEC.md` alongside `platform-targets.md` and
+> `velocity-model.md`. Every story that renders, extends, or reorganises a screen must conform to this document and
+> must not invent alternative navigation, palette, or component patterns. Reference implementation (illustrative
+> target state): `_bmad-output/ux/target-ui/` — open `index.html` in a browser.
+>
+> Established 2026-11-27 by owner review of the target-state mockup. Changes here follow the same procedure as the
+> spec: append to `.memlog.md`, then re-derive.
+
+## 1. One navigation model, three densities
+
+All devices use **pane switching** — never scroll-to-reveal navigation, never a left rail, never horizontal scroll.
+
+| Device | Tab bar | Behaviour |
+|---|---|---|
+| Windows 11 (test bed) | Bottom tab bar, below the transport | Tab switches the full-width pane; selection is exclusive; scroll position resets per pane switch |
+| Fold7 unfolded (8.0") | Bottom tab bar, fixed, never scrolls away | Tab switches a full-width pane. The **Perform** pane alone keeps pads + sequencer + program simultaneously visible (CAP-14) |
+| Fold7 folded (6.5") | Bottom tab bar, fixed | Tab replaces the single-column pane; no horizontal scroll anywhere (CAP-14) |
+
+**The seven tabs, in this order, identical on every device:**
+
+1. **Perform** — pad grid (CAP-4). On unfolded + Windows it also shows the program inspector and a compact mixer row; on folded it shows the pad grid with a program peek.
+2. **Steps** — 16-step sequencer + velocity lane (CAP-5, CAP-8).
+3. **Mix** — 8 track strips + master (CAP-12).
+4. **Program** — the selected pad's program editor (CAP-6, CAP-7).
+5. **Session** — clip launch grid (CAP-10).
+6. **Arrange** — timeline + regions, **with the Export card** (CAP-11, CAP-13).
+7. **Library** — searchable, tagged sample library (CAP-2).
+
+Rules:
+
+- Tab order and labels are fixed. No device adds, renames, or reorders tabs.
+- **Export is not a tab.** It lives as a card inside Arrange on every device (mixdown/stems, 16/24-bit, 44.1/48 kHz).
+- The transport is always visible and never moves: on Windows and unfolded it sits above the pane; on folded it sits below the project header. Transport state (playhead, position, playing) is global and survives pane and fold changes.
+- Every v1 capability is reachable from the seven tabs on the 6.5" cover screen with no horizontal scroll (CAP-14 success).
+
+## 2. Design tokens (single source for both shells)
+
+| Token | Value | Notes |
+|---|---|---|
+| Surface base | `#0b1016` graphite; panels `#121a23` gradient to `#10161d` | Dark-only UI, no light theme in v1 |
+| Panel line | `#232e3a` (borders `1px`) | Consistent 6–11 px corner radii |
+| Accent (selection / actions) | Amber `#ffb454`, soft bg `rgba(255,180,84,.12)` | Selected pad, active tab, capture tier, export |
+| Playing (real-time) | Teal `#4dd4c6` | Reserved exclusively for RT telemetry |
+| Danger / refusal | `#ff6f61` | Budget refusals, Bluetooth warning, muted hatching |
+| Track colours | Kick `#ffb454` · Snare `#ff8f6b` · Hats `#ffd27a` · Perc `#9be5b4` · Bass `#6aa9ff` · Chords `#b48cff` · Vox `#ff9ecb` · FX `#7fe0d8` | Shared by sequencer, session grid, arrange, mixer strips |
+| Type | System sans; sizes 8.5–13 px in mocks; uppercase letter-spaced micro-labels | Mock sizes scale per device; use dp-relative sizes in the app |
+| Touch targets | ≥ 44 dp (constraint, SPEC) | Tab bars, mixer rows, mode buttons must all clear it at device density |
+| Mono data | Position, latency, file metadata in monospace | Never render engine numbers in the display face |
+
+No third-party product names, icons, or trade dress anywhere (constraint). The mockup palette is the owner-approved starting point; changing a token is a UI-framework decision, not a story-level choice.
+
+## 3. Component inventory (extend, don't fork)
+
+Both shells render from the shared `ui/` tree (AD-1). Each component below exists once; device differences are parameters, not copies.
+
+- **PadGrid** — 4×4, 8 banks; four flags only: assigned (project), playing (RT telemetry), muted (engine), selected (UI-transient, last touched). Four states derive from four owners — the paint code invents nothing.
+- **BankRow / ModeRow (Play, Mute, Assign, Note) / TierRow** — capture tiers Soft 50 / Medium 90 / Hard 120 (velocity-model.md). Changing tier never alters recorded notes.
+- **AssignPane** — sample picker overlay on the pad grid; assignment is one undoable command.
+- **ProgramEditor** — up to 4 layer rows (level/pan/tuning/filter/env + envelope sketch), velocity-band strip with marker, key-zone strip (note mode), choke/mute groups, source card with waveform + loop points.
+- **Sequencer** — 16-step grid per track, per-step velocity/probability/ratchet badges, velocity lane, step editor (velocity/probability/ratchet/gate), pattern settings (swing, gate, humanise, length, count-in, quantise).
+- **Mixer** — strips (Windows/unfolded) and 44 dp rows (folded); level, pan, 4 sends A–D, inserts, M/S. A Sends summary card accompanies the folded + unfolded Mix panes.
+- **Transport** — play/stop/record/Q (count-in, quantise strength, note repeat)/metronome; position, tempo, 4/4; latency chip, sample rate, voice count, output meter. Bluetooth state replaces the latency chip with a persistent warning and disables capture (CAP-15) — visibly, on every device.
+- **SessionGrid** — 8 track rows × clip slots; playing/queued outlines; follow-action chips; capture-to-arrangement.
+- **ArrangeTimeline** — bar ruler, 8 track lanes with regions, loop brace, playhead; trim/fade/move/loop; Export card.
+- **LibraryPane** — search field, tag chips, rows (name, duration/rate, tags, audition) with recorded-source marking; import sources: share sheet, connected drive, offline.
+
+## 4. Honesty rules (visible, never silent)
+
+- Latency, sample rate, voice count and output route live in the chrome on every device.
+- Budget refusals (voices, inserts, pool) name their reason — never a silent downgrade.
+- Bluetooth output: persistent timing warning, performance + mic capture visibly disabled, restored on route switch without losing playback.
+- Autosave state is visible in the title chrome.
+
+## 5. Compliance checklist for any UI story
+
+Before marking a UI story done, verify:
+
+1. [ ] Navigation only via the seven fixed tabs on every device (no new panes without a UI-framework decision).
+2. [ ] Palette/typography from §2; no new colours except by token decision.
+3. [ ] New controls ≥ 44 dp at device density; no horizontal scroll on the 6.5" screen.
+4. [ ] Pad states derive only from the four owners; playing accent not reused for anything else.
+5. [ ] New numbers (latency, budgets, counts) are visible in the chrome and rendered in mono.
+6. [ ] Fold transition keeps transport/playhead/selection; nothing restarts.
+7. [ ] Component extended in the shared `ui/` tree — no shell-specific fork (AD-1).
+8. [ ] Mockup updated or a follow-up UX note added when a story changes structure.

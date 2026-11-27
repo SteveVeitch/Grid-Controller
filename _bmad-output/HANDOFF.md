@@ -36,7 +36,19 @@ Binding headline: one platform-neutral C++20 core (JUCE 9, AGPLv3) behind ports;
 | `capability-scope.md` | In / in-limited / substituted / deferred / out |
 | `platform-targets.md` | Device baseline, latency and compute budgets, fold form factor, lifecycle, Bluetooth limits |
 | `velocity-model.md` | How dynamics are authored |
+| `ui-framework.md` | **Binding UI contract** — navigation model, seven tabs, design tokens, component inventory, honesty rules, story compliance checklist |
 | `.memlog.md` | Append-only decision log |
+
+## UI framework — read before any UI story
+
+`ui-framework.md` is **binding for every story that renders or extends a screen** (owner decision, 2026-11-27):
+
+- One navigation model on all devices: pane switching via a fixed bottom tab bar; exactly seven tabs in fixed order — **Perform, Steps, Mix, Program, Session, Arrange, Library**. No rail, no scroll-to-reveal navigation, no horizontal scroll on the 6.5" cover.
+- Windows 11 mimics the Fold7 **unfolded** layout on purpose: the desktop is a test bed rehearsing the device UI.
+- Export is not a tab — it is a card inside Arrange on every device.
+- Palette, type, track colours, the component inventory, and the honesty rules (latency/budgets visible, refusals name reasons, Bluetooth warning state) are tokens/inventory — extend them by UI-framework decision, never per story.
+- Visual reference: `_bmad-output/ux/target-ui/index.html` (browser-viewable target state).
+- Every UI story must pass the §5 checklist in `ui-framework.md` and extend the shared `ui/` tree — never fork per-shell UI (AD-1).
 
 ## Critical rule
 
@@ -87,7 +99,7 @@ Spec changes follow this order:
 
 ## Next step
 
-- **Start here: dispatch story 7** (drum program: up to four layers per pad, velocity switching, choke and mute groups) through the `bmad-build` skill. `stories.yaml` is the top-to-bottom story list. Its invoke-dev notes: read the spine first; voice-lifetime decisions are RT-only (AD-18); non-RT requests terminate at the next buffer boundary at most.
+- **Start here: dispatch story 7** (drum program: up to four layers per pad, velocity switching, choke and mute groups) through the `bmad-build` skill. `stories.yaml` is the top-to-bottom story list. Its invoke-dev notes: read the spine first; voice-lifetime decisions are RT-only (AD-18); non-RT requests terminate at the next buffer boundary at most. **Story 7's program editor is UI — it must follow `ui-framework.md` (Program tab, component inventory, §5 checklist).**
 - Story 2 is done and reviewed (2026-11-26, commits `ad40f08` + `58c155a` + `140156f`): Gradle+CMake Android shell consuming the same core, AAudio exclusive-first adapter, APK on the Fold7 (exclusive MMAP granted, 1536-frame buffer), on-device JUCE spike recorded (software renderer, ~80 Hz release pacing, insets delivered by JUCE, reflow without recreation). Review: 34 findings triaged — 16 patch groups applied, 2 new defers, 10 rejected; no loopback.
 - Owner residuals from story 2: ~~physical hinge fold~~ **done 2026-11-26** — no crash, no recreation, but two findings recorded for story 17: JUCE's window does not follow the fold to the cover display (no GUI while folded; display-move handling is required shell work, beyond layout reflow) and audio stops while locked because the cached process freezes (AD-25 foreground service, story 17 scope). ~~Output-route-change reopen~~ **deferred by the owner 2026-11-26** to the story-18 CAP-15 device test (already the ledger's alternate settle path). Remaining owner checks: audible tone by ear, and the budget-vs-device decision (Windows 3840-frame grant, Fold7 1536-frame grant, both outside the 128–256 AD-13 window).
 - Owner residual from story 3: the cross-device container round-trip — a Windows-saved project + index copied into the Fold7's app-scoped dir and opened there with the relink report resolving — was not run (each platform's own save→reopen and the on-device relink are proven). It can be an owner hands check any time, or settle within the story-19 acceptance run.

@@ -25,8 +25,24 @@ New session? Start with [`_bmad-output/HANDOFF.md`](_bmad-output/HANDOFF.md).
 - [`capability-scope.md`](_bmad-output/specs/spec-grid-controller/capability-scope.md) — what is in, limited, deferred, or out
 - [`platform-targets.md`](_bmad-output/specs/spec-grid-controller/platform-targets.md) — device baseline, latency and compute budgets, fold-form-factor rules
 - [`velocity-model.md`](_bmad-output/specs/spec-grid-controller/velocity-model.md) — how dynamics are authored without pressure-sensitive hardware
+- [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) — **binding UI contract**: one navigation model, seven tabs, design tokens, component inventory
 - [`.memlog.md`](_bmad-output/specs/spec-grid-controller/.memlog.md) — append-only decision log; `SPEC.md` is derived from it
 - [`ARCHITECTURE-SPINE.md`](_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md) — the binding ADs (RT/non-RT core, one owner per state, ports)
+
+## Target state — what the finished app looks like
+
+A browser-viewable UI mockup shows the **target state** of the finished instrument — stories 1–6 as built today, plus everything the spec still holds. Open
+[`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server).
+
+It covers all three form factors side by side:
+
+- **Windows 11 test bed** — pane switching from a bottom tab bar, mimicking the device (the desktop is a rehearsal for the APK, not a second product)
+- **Fold7 unfolded (8.0")** — Perform keeps pads, sequencer and program visible together; the other six views are full-width panes
+- **Fold7 folded (6.5")** — one column, the same seven tabs, every v1 capability reachable with no horizontal scroll
+
+The seven tabs are identical everywhere: **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange. The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–6 only.
+
+The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
 
