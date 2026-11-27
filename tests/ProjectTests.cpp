@@ -602,6 +602,17 @@ TEST_CASE ("pad commands refuse out-of-range bank/pad, malformed hashes and drif
     CHECK (refused.reason.contains ("64-digit"));
     CHECK (doc.pads.empty());   // every refusal left the stack untouched
 
+    // Identity commands (before == after, including empty == empty) are
+    // refused before anything moves: re-picking the assigned entry must not
+    // push a no-op undo entry or persist a no-op record.
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, hashA, hashA));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("identical"));
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (3, 3, juce::String(), juce::String()));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("identical"));
+    CHECK (doc.pads.empty());   // still untouched
+
     // Uppercase is canonicalised lowercase at the mutation boundary (AD-9).
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), juce::String::repeatedString ("A", 64))).ok);
     CHECK (doc.pads[0].hashHex == hashA);
@@ -793,6 +804,29 @@ TEST_CASE ("the factory branch rebuilds both asset-record shapes, refuses malfor
     duplicateCascade->setProperty ("pads", duplicatePads);
     CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (duplicateCascade), pair, reason));
     CHECK (reason.contains ("duplicate pad assignment"));
+
+    // A cascade record whose pad entry names a DIFFERENT hash than the
+    // record's asset would rebuild a pair whose undo violates the
+    // assignment-asset invariant — refused, naming both hashes.
+    auto* mismatchedCascade = new juce::DynamicObject();
+    mismatchedCascade->setProperty ("asset", gc::core::project::assetToVar ({ juce::String::repeatedString ("d", 64) }));
+    juce::Array<juce::var> mismatchedPads;
+    mismatchedPads.add (gc::core::project::padToVar ({ 1, 1, juce::String::repeatedString ("e", 64) }));
+    mismatchedCascade->setProperty ("pads", mismatchedPads);
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (mismatchedCascade), pair, reason));
+    CHECK (reason.contains (juce::String::repeatedString ("d", 64)));
+    CHECK (reason.contains (juce::String::repeatedString ("e", 64)));
+
+    // An identity record (before == after) whose addedAsset fact is set is
+    // refused: its inverse would remove an asset the pad still references.
+    auto* identityRecord = new juce::DynamicObject();
+    identityRecord->setProperty ("bank", 0);
+    identityRecord->setProperty ("pad", 0);
+    identityRecord->setProperty ("before", juce::String::repeatedString ("c", 64));
+    identityRecord->setProperty ("after", juce::String::repeatedString ("c", 64));
+    identityRecord->setProperty ("addedAsset", 1);
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (identityRecord), pair, reason));
+    CHECK (reason.contains ("identity"));
 }
 
 //==============================================================================

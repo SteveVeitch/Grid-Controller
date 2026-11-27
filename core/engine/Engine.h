@@ -265,9 +265,11 @@ private:
     int pendingHitCount_ = 0;
     // Story 6 RT state: the last PAD-TRIGGERED hit's pad + measured delta
     // (published in the frame every buffer — hash-level hits never publish,
-    // triage #9, so the value persists until the next pad hit), and the
-    // playing mask built at the end of each buffer.
+    // triage #9, so the value persists until the next pad hit), the per-hit
+    // sequence stamped on every publication (the legs' observe-once key), and
+    // the playing mask built at the end of each buffer.
     std::int32_t lastTriggerPadId_ = -1;
     std::int64_t lastTriggerDeltaSamples_ = 0;
+    std::uint32_t lastTriggerSequence_ = 0;
 };
 } // namespace gc::core::engine

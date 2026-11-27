@@ -1,5 +1,3 @@
-#pragma once
-
 // Headless tests for the shared PadGrid component (story 6): the touch
 // semantics that both shells ride, driven through the component's real
 // touch entry point — no message loop, no peer, no rendering. These pin the
@@ -30,9 +28,11 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
 {
     struct Hit { int bank; int pad; juce::int64 eventMs; };
     struct Mute { int padId; bool enable; };
+    struct Choice { int bank; int pad; juce::String hashHex; };
 
     std::vector<Hit> hits;
     std::vector<Mute> mutes;
+    std::vector<Choice> choices;
 
     void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
     {
@@ -41,9 +41,7 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     void padGridMuteSet (int padId, bool enable) override { mutes.push_back ({ padId, enable }); }
     void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) override
     {
-        // The assign choice is shell glue (the command it applies is covered by
-        // ProjectTests); recording it keeps the listener honest.
-        juce::ignoreUnused (bank, pad, hashHex);
+        choices.push_back ({ bank, pad, hashHex });
     }
 };
 
@@ -88,16 +86,16 @@ struct GridGeometry
     }
 };
 
-// A synthetic left-button mouse-down at a grid-local position, carrying the
-// given event time — the same shape JUCE delivers for a real touch (the
+// A synthetic left-button mouse event at a component-local position, carrying
+// the given event time — the same shape JUCE delivers for a real touch (the
 // primary button's modifier flag set, one event per touch source).
-[[nodiscard]] juce::MouseEvent makeMouseDown (gc::ui::PadGrid& grid, juce::Point<float> position, juce::int64 eventMs,
-                                              juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, juce::int64 eventMs,
+                                               juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
 {
     auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, mods, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &grid, &grid, juce::Time (eventMs), position, juce::Time (eventMs), 1, false);
+                             &component, &component, juce::Time (eventMs), position, juce::Time (eventMs), 1, false);
 }
 
 struct GridFixture
@@ -111,7 +109,7 @@ struct GridFixture
     void mouseDownAt (juce::Point<float> position, juce::int64 eventMs = 1000,
                       juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
     {
-        grid.mouseDown (makeMouseDown (grid, position, eventMs, mods));
+        grid.mouseDown (makeMouseEvent (grid, position, eventMs, mods));
     }
 };
 } // namespace
@@ -289,6 +287,72 @@ TEST_CASE ("the pad grid: assign mode shows the pane at full remaining-area boun
     CHECK (pane->getBounds() == f.geometry.paneBounds());
     CHECK (pane->getWidth() > 0);
     CHECK (pane->getHeight() > 0);
+}
+
+//==============================================================================
+// The assign flow's values: selecting a pad and then picking a library row
+// hands the shell the EXACT selected pad and the picked hash — driven through
+// the pane's real choice path (a left click on a row), not a bypass.
+//==============================================================================
+
+TEST_CASE ("the pad grid: the assign pane's choice hands the selected pad and the picked hash to the shell")
+{
+    GridFixture f;
+    f.grid.setLibraryEntries ({ { "kick one-shot", juce::String::repeatedString ("a", 64) },
+                                { "snare one-shot", juce::String::repeatedString ("b", 64) } });
+
+    f.mouseDownAt (f.geometry.modeCellCentre (1));   // the Assign cell
+    f.grid.touchDown (2, 9, 7000);                   // select bank 2 / pad 9; the pane opens
+
+    // The pane's real click target: the JUCE hierarchy under the ListBox is
+    // ListBox → viewport → viewed wrapper → rows container → RowComponent
+    // (pinned here deliberately — if a JUCE upgrade moves the rows, these
+    // REQUIREs fail loudly and the descent follows). listBoxItemClicked
+    // fires on the mouse-UP.
+    auto* pane = f.grid.getChildComponent (0);
+    auto* list = dynamic_cast<juce::ListBox*> (pane->getChildComponent (0));
+    REQUIRE (list != nullptr);
+    auto* viewport = list->getChildComponent (0);
+    REQUIRE (viewport != nullptr);
+    auto* viewed = viewport->getChildComponent (0);
+    REQUIRE (viewed != nullptr);
+    auto* rowsContainer = viewed->getChildComponent (0);
+    REQUIRE (rowsContainer != nullptr);
+    REQUIRE (rowsContainer->getNumChildComponents() > 0);
+    auto* row = rowsContainer->getChildComponent (0);   // row 0: "kick one-shot"
+    REQUIRE (row != nullptr);
+    CHECK (row->getHeight() == 32);                     // a real row, not a container
+
+    row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 7100));
+    row->mouseUp   (makeMouseEvent (*row, { 10.0f, 16.0f }, 7101));
+
+    REQUIRE (f.listener.choices.size() == 1);
+    CHECK (f.listener.choices[0].bank == 2);
+    CHECK (f.listener.choices[0].pad == 9);
+    CHECK (f.listener.choices[0].hashHex == juce::String::repeatedString ("a", 64));
+    CHECK (f.listener.hits.empty());                 // assign mode never plays
+    CHECK (f.listener.mutes.empty());
+    CHECK_FALSE (pane->isVisible());                 // the pane closes once the choice is handed over
+}
+
+//==============================================================================
+// A bank switch orphans the open assign pane (it targets a pad of the
+// previously displayed bank): the tap closes it, so the owner can never
+// confirm an assignment onto an unseen pad.
+//==============================================================================
+
+TEST_CASE ("the pad grid: a bank cell tap closes the open assign pane")
+{
+    GridFixture f;
+    f.mouseDownAt (f.geometry.modeCellCentre (1));   // the Assign cell
+    f.grid.touchDown (0, 3, 8000);                   // the pane opens over bank 0's grid
+    auto* pane = f.grid.getChildComponent (0);
+    REQUIRE (pane != nullptr);
+    REQUIRE (pane->isVisible());
+
+    f.mouseDownAt (f.geometry.bankCellCentre (5));   // switch banks — the pane must close
+    CHECK_FALSE (pane->isVisible());
+    CHECK (f.listener.choices.empty());
 }
 
 //==============================================================================

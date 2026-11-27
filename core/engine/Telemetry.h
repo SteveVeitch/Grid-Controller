@@ -111,6 +111,11 @@ struct RtTelemetryFrame
     // cannot stomp the last pad hit's number).
     std::int32_t lastTriggerPadId = -1;
     std::int64_t lastTriggerDeltaSamples = 0;
+    // Monotonic per published pad hit, bumped exactly where the delta channel
+    // publishes (hash-level hits never bump it). The latency legs observe each
+    // sequence exactly once — a stale frame under an RT stall cannot re-count
+    // a delta, making the observe-once discipline per-hit exact (triage #8).
+    std::uint32_t lastTriggerSequence = 0;
 };
 
 // Engine-side frame — written by the engine thread only.

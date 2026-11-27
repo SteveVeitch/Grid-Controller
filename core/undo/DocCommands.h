@@ -448,6 +448,17 @@ public:
                             + "' is not a 64-digit lowercase hex content hash";
             return nullptr;
         }
+        // An identity command (before == after, including empty == empty) is
+        // refused before anything moves: re-picking the assigned entry must
+        // not push a no-op undo entry or persist a no-op record — and a
+        // corrupt identity record carrying the remove-if-added fact would
+        // otherwise let the inverse remove an asset the pad still references.
+        if (beforeHash == afterHash)
+        {
+            outReason = juce::String ("refused pad assignment: bank ") + juce::String (bank) + " pad " + juce::String (pad)
+                            + ": the before and after hashes are identical (a no-op is not a command)";
+            return nullptr;
+        }
 
         // Pre-state verification: the pad's current assignment must equal the
         // recorded one (both empty = unassigned).
@@ -685,6 +696,19 @@ struct CommandPair
                                         + juce::String (pad.bank) + " pad " + juce::String (pad.pad);
                         return false;
                     }
+                // The restored entries reference the record's OWN asset (the
+                // cascade that produced the record cleared entries naming it).
+                // An entry naming another hash would rebuild a pair whose
+                // inverse removes one asset while a pad still references
+                // another — the assignment⇔asset invariant would break on the
+                // first undo. Refused, naming both.
+                if (pad.hashHex != asset.hashHex)
+                {
+                    outReason = juce::String ("the asset record's pad entry (bank ") + juce::String (pad.bank)
+                                    + " pad " + juce::String (pad.pad) + ") names hash '" + pad.hashHex
+                                    + "' but the record's asset is '" + asset.hashHex + "'";
+                    return false;
+                }
                 pads.push_back (std::move (pad));
             }
         }
@@ -735,6 +759,15 @@ struct CommandPair
         // — read as false, matching what those commands did.
         int addedAsset = 0;
         project::detail::varToInt (object->getProperty ("addedAsset"), addedAsset);   // absent (legacy) → 0
+        // An identity record (before == after) that claims to have added the
+        // asset would rebuild an inverse that removes an asset the pad still
+        // references — refused here, loudly, instead of at undo time.
+        if (before == after && addedAsset != 0)
+        {
+            outReason = juce::String ("setPadAssignment record is an identity (before == after '") + after
+                            + "') yet claims it added the asset; such a record would remove an asset the pad still references";
+            return false;
+        }
         outPair.forward = std::make_unique<SetPadAssignmentCommand> (bank, pad, before, after);
         outPair.inverse = SetPadAssignmentCommand::inverseOf (bank, pad, after, before, addedAsset != 0);
         return true;

@@ -216,6 +216,12 @@ public:
             if (bankCells[(std::size_t) b].contains (position))
             {
                 bank = b;   // UI-transient: never persisted, never engine state (AD-24)
+                // A bank switch orphans the open assign pane (its caption and
+                // selection target a pad of the previously displayed bank):
+                // close it, so an assignment can never be confirmed onto an
+                // unseen pad. The next assign-mode touch re-opens it over the
+                // new bank's grid.
+                assignPane.setVisible (false);
                 repaint();
                 return;
             }

@@ -590,6 +590,7 @@ void Engine::triggerHit (const char* hashHex, std::int64_t trackId, int velocity
         const std::int64_t clampedCapture = std::min (captureStreamPosition, boundary);
         lastTriggerPadId_ = padId;
         lastTriggerDeltaSamples_ = boundary - clampedCapture;
+        ++lastTriggerSequence_;   // the legs' observe-once key: one bump per publication
     }
 }
 
@@ -779,6 +780,7 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
     voices_.buildActivePadMask (frame.padActiveMask);
     frame.lastTriggerPadId = lastTriggerPadId_;
     frame.lastTriggerDeltaSamples = lastTriggerDeltaSamples_;
+    frame.lastTriggerSequence = lastTriggerSequence_;
     rtTelemetry_.publish (frame);
 }
 } // namespace gc::core::engine

@@ -1056,6 +1056,60 @@ TEST_CASE ("hash-level hits never publish the measured-delta channel (triage #9)
     CHECK (rt.lastTriggerDeltaSamples == 0);
 }
 
+TEST_CASE ("a pad hit on an unhydrated hash waits, then starts from its ORIGINAL capture stamp; a mute set first drops the resolved hit")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashA = harness.writeBlob (wavBytes);   // in the blob store, not a doc asset: unhydrated
+    auto secondBytes = wavBytes;
+    secondBytes[100] ^= 0xFF;                          // one data byte: a distinct blob, also unhydrated
+    const auto hashB = harness.writeBlob (secondBytes);
+    harness.addTrack (1, "Kick");
+
+    RtTelemetryFrame rt;
+
+    // Phase 1: the pad hit waits in the bounded retry list — no voice this
+    // buffer, the hydrate request goes to the engine thread, and nothing has
+    // been published yet.
+    REQUIRE (harness.engine->triggerSample (hashA, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, 100).ok);
+    juce::ignoreUnused (harness.pull (0));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+    CHECK_FALSE (rt.padActiveMask.test (3));
+    CHECK (rt.lastTriggerPadId == -1);
+
+    harness.runEngine();                               // hydrates hashA, publishes
+    juce::ignoreUnused (harness.pull (kPullFrames));   // the hit resolves at this boundary
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.padActiveMask.test (3));
+    CHECK (rt.activeVoices == 1);
+    CHECK (rt.lastTriggerPadId == 3);
+    // The measured delta comes from the hit's ORIGINAL capture stamp (100),
+    // carried through the pending-hit slot: boundary 256 − capture 100 = 156.
+    // A dropped padId copy (default -1) would publish nothing; a dropped
+    // capture copy (default 0) would read 256 — both caught here.
+    CHECK (rt.lastTriggerDeltaSamples == kPullFrames - 100);
+
+    // Phase 2: mute FIRST, then a second unhydrated pad hit — the resolved
+    // hit meets the mute mask and is dropped by design (no voice, no delta
+    // publication; the channel keeps the phase-1 hit's values).
+    REQUIRE (harness.engine->setPadMute (3, true).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (2 * kPullFrames));   // the mute cut releases the phase-1 voice
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+
+    REQUIRE (harness.engine->triggerSample (hashB, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, 0).ok);
+    juce::ignoreUnused (harness.pull (3 * kPullFrames));   // pending: hydration takes a round trip
+    harness.runEngine();                                    // hydrate hashB, publish
+    juce::ignoreUnused (harness.pull (4 * kPullFrames));   // the resolved hit meets the mute mask
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+    CHECK_FALSE (rt.padActiveMask.test (3));
+    CHECK (rt.lastTriggerPadId == 3);
+    CHECK (rt.lastTriggerDeltaSamples == kPullFrames - 100);
+}
+
 TEST_CASE ("the note-ingress ring refuses the 257th hit visibly, naming the capacity")
 {
     EngineHarness harness;

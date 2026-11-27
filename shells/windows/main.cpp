@@ -694,10 +694,27 @@ public:
             return false;
         }
 
-        // The library index (AD-26): load what is there; when it is empty,
-        // synthesize and import the same quiet one-shot the smokes use so the
-        // grid always has something to assign and the latency leg is runnable.
-        if (! index.load (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+        // The library index (AD-26): an EXISTING index must load — a corrupt
+        // one refuses setup with a visible reason, because treating it as "no
+        // index yet" would silently overwrite the owner's tags/names with the
+        // fresh default import. A genuinely absent index keeps that path.
+        const juce::String indexPath = gc::core::project::ProjectController::libraryIndexPathFor (services);
+        bool indexExists = false;
+        if (auto s = fs.exists (indexPath, indexExists); ! s.ok)
+        {
+            services.log (LogSeverity::error, "ui: could not check the library index: " + s.reason);
+            return false;
+        }
+        if (indexExists)
+        {
+            if (auto loaded = index.load (fs, indexPath); ! loaded.ok)
+            {
+                services.log (LogSeverity::error, "ui: the library index exists but does not load - refusing to overwrite it: "
+                                                      + loaded.reason);
+                return false;
+            }
+        }
+        else
             services.log (LogSeverity::info, "ui: no library index yet - a fresh one is created");
         if (index.size() == 0)
         {
@@ -780,16 +797,22 @@ public:
             services.log (LogSeverity::error, "ui: the asset add command was refused");
             return false;
         }
-        if (assignedHashes[0].isEmpty()
-            && ! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
-                    0, 0, juce::String(), firstHash)).ok)
+        if (assignedHashes[0].isEmpty())
         {
-            services.log (LogSeverity::error, "ui: the pad 0 assignment command was refused");
-            return false;
+            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
+                    0, 0, juce::String(), firstHash)).ok)
+            {
+                services.log (LogSeverity::error, "ui: the pad 0 assignment command was refused");
+                return false;
+            }
+            // The command landed: the shell's rendered copy updates from what
+            // it just commanded (the doc itself is engine-thread-owned while
+            // running). The store-back happens ONLY for a command this shell
+            // issued — a restored project that already assigns pad 0 keeps
+            // its own hash, or later assignments would carry the wrong
+            // pre-state and be refused.
+            assignedHashes[0] = firstHash;
         }
-        // The commands landed: the shell's rendered copy updates from what it
-        // just commanded (the doc itself is engine-thread-owned while running).
-        assignedHashes[0] = firstHash;
         pushAssignmentsToGrid();
 
         // The window hosts the shared grid; the shell implements the listener.
@@ -990,13 +1013,15 @@ private:
     // The automated latency leg (AD-4): 16th notes at 180 BPM for 60 s through
     // the component's REAL touch entry point; every observed delta (RT boundary
     // − capture stamp) is printed and summarised — measured, never assumed.
-    // The observe-once discipline (triage #8): the next hit issues only after
-    // the previous one's delta was observed, so under an RT stall the leg backs
-    // off instead of double-counting one delta and skipping another; every
-    // observed delta is exactly one hit's. The Windows leg PRINTS the deltas
-    // against the open buffer-grant decision (no ±5 ms enforcement here — the
-    // 3840-frame grant's cost lives in the output chain and stays on the
-    // owner's open decision; the AD-13 warnings carry the numbers).
+    // The observe-once discipline (triage #8, per-hit exact): each observation
+    // consumes ONE publish sequence (the RT frame's per-hit counter), so a
+    // stale frame under an RT stall cannot re-count a delta; the next hit
+    // issues only once the previous one was observed. A hit that goes
+    // unobserved for the stall timeout ends the leg with a visible FAILED
+    // reason (never a silent "N hits, 0 deltas"). The Windows leg PRINTS the
+    // deltas against the open buffer-grant decision (no ±5 ms enforcement
+    // here — the 3840-frame grant's cost lives in the output chain and stays
+    // on the owner's open decision; the AD-13 warnings carry the numbers).
     class LatencyLegTimer final : private juce::Timer
     {
     public:
@@ -1022,11 +1047,15 @@ private:
 
             const auto nowMs = juce::Time::currentTimeMillis();
 
-            // Observe the previous hit's delta before issuing the next one.
+            // Observe the pending hit's delta exactly once: the frame must be
+            // a NEW publication (sequence not yet consumed) naming the leg's
+            // pad.
             gc::core::engine::RtTelemetryFrame rt;
             if (pendingDeltas > 0 && session.engine != nullptr && session.engine->readRtTelemetry (rt)
-                && rt.lastTriggerPadId == legPadId)
+                && rt.lastTriggerPadId == legPadId
+                && rt.lastTriggerSequence != lastObservedSequence)
             {
+                lastObservedSequence = rt.lastTriggerSequence;
                 const double deltaMs = (double) rt.lastTriggerDeltaSamples * 1000.0 / (double) rateHz;
                 if (deltaMs < minDeltaMs) minDeltaMs = deltaMs;
                 if (deltaMs > maxDeltaMs) maxDeltaMs = deltaMs;
@@ -1037,15 +1066,28 @@ private:
                                          "latency leg: hit %d delta = %+.2f ms (RT boundary - capture stamp, measured)",
                                          hitsIssued - pendingDeltas, deltaMs));
             }
-
-            if (startMs != 0 && nowMs - startMs >= legDurationMs)
+            else if (pendingDeltas > 0 && ! stalled && nowMs - pendingSinceMs > kStallTimeoutMs)
             {
+                // A hit the RT never published inside the timeout: end the leg
+                // visibly — never report a leg that lost hits.
+                stalled = true;
+                session.services.log (LogSeverity::error, juce::String::formatted (
+                                          "latency leg: FAILED - hit %d went unobserved for over %d ms (RT stall); ending the leg",
+                                          hitsIssued - pendingDeltas, kStallTimeoutMs));
+            }
+
+            if (startMs != 0 && (nowMs - startMs >= legDurationMs || stalled))
+            {
+                // No sentinels in the summary: an all-held leg reports zeros.
                 const double mean = deltasObserved > 0 ? deltaSumMs / (double) deltasObserved : 0.0;
-                session.services.log (LogSeverity::info, juce::String::formatted (
-                                         "latency leg complete: %d hits issued, %d deltas observed, "
+                const double minPrinted = deltasObserved > 0 ? minDeltaMs : 0.0;
+                const double maxPrinted = deltasObserved > 0 ? maxDeltaMs : 0.0;
+                session.services.log (stalled ? LogSeverity::error : LogSeverity::info, juce::String::formatted (
+                                         "latency leg %s: %d hits issued, %d deltas observed, "
                                          "min %.2f ms / mean %.2f ms / max %.2f ms at the %d-frame grant "
                                          "(the measured numbers for the owner's buffer-grant decision)",
-                                         hitsIssued, deltasObserved, minDeltaMs, mean, maxDeltaMs, rateBufferFrames));
+                                         stalled ? "FAILED" : "complete",
+                                         hitsIssued, deltasObserved, minPrinted, mean, maxPrinted, rateBufferFrames));
                 stopTimer();
                 return;
             }
@@ -1064,23 +1106,31 @@ private:
             }
 
             // Observe-once (triage #8): issue only when the previous hit's
-            // delta has been observed.
-            if (pendingDeltas == 0 && session.padGrid != nullptr)
+            // delta has been observed — and hold while the grid is not in
+            // Play mode (a Mute/Assign mode tap would command mutes or pane
+            // selections instead of hits).
+            if (pendingDeltas == 0 && session.padGrid != nullptr
+                && session.padGrid->getMode() == gc::ui::PadGrid::Mode::play)
             {
                 // The component's real touch entry point — never a bypass.
                 session.padGrid->touchDown (legPadId / gc::core::kPadsPerBank, legPadId % gc::core::kPadsPerBank, nowMs);
                 ++hitsIssued;
                 ++pendingDeltas;
+                pendingSinceMs = nowMs;
             }
         }
 
         UiSession& session;
         static constexpr int legPadId = 0;                 // bank 0 / pad 0, auto-assigned at setup
         static constexpr int legDurationMs = 60000;        // the acceptance's 60 s
+        static constexpr int kStallTimeoutMs = 2000;       // a hit unobserved this long ends the leg FAILED
         int rateHz = (int) gc::core::kDefaultSampleRateHz;
         int rateBufferFrames = 0;
         bool running = false;
+        bool stalled = false;
         juce::int64 startMs = 0;
+        juce::int64 pendingSinceMs = 0;
+        std::uint32_t lastObservedSequence = 0;
         int hitsIssued = 0;
         int pendingDeltas = 0;
         int deltasObserved = 0;
