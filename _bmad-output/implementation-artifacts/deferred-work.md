@@ -108,3 +108,8 @@
 - source_spec: `_bmad-output/specs/spec-grid-controller/stories/6-pad-grid-and-performance-ingress.md`
   summary: The story-2 spike's live display/fold diagnostic instruments (frame-pacing statistics, display/inset snapshot logging) retired with story 6's PadSession — the measurements they produced persist in the story-2 ledger entries, but the instruments themselves are gone.
   evidence: Step-04 iteration-2 triage row #50 (2026-11-27): SpikeComponent/SpikePollLoop were deleted from the launch path when the shared PadGrid became the window content; no deferred-work entry recorded the retirement. Story 17 (fold lifecycle) re-derives its own instrumentation when it owns fold choreography; the recorded ~80 Hz software-render pacing baseline and the display/inset facts remain authoritative until then.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/7-drum-program.md`
+  summary: Pad→track routing is deferred from story 7 to story 13 (mixer). The v3 program persists an output field fixed to `kNoTrackId` (master); both the command and the loader refuse any non-master value with the story-13 reason.
+  evidence: Owner decision at story-7 planning (2026-11-28): a fresh project has no tracks to route to (track creation belongs to the mixer story) and CAP-6 does not require routing. The story-6 handoff note said story 7 owns pad→track routing; this entry renegotiates that note. Story 13 flips the restriction and bumps the container version.
+
