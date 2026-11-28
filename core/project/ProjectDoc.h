@@ -13,22 +13,26 @@ namespace gc::core::project
 // Story 3: the versioned project document (AD-9). Field names are code-owned
 // (spine Deferred); the shape is the one fixed by the story's design sketch:
 //
-//   { "format_version": 4, "sample_rate": 48000, "tempo": 120000,
+//   { "format_version": 5, "sample_rate": 48000, "tempo": 120000,
 //     "capture_velocity": 90,
 //     "tracks": [ { "id": 1, "name": "...", "level": 100, "pan": 0,
 //                   "sends": [], "inserts": [] } ],
 //     "assets": [ { "hash": "<hex>" } ],
 //     "pads":   [ { "bank": 0, "pad": 3, "output": -1,
 //                   "layers": [ { "hash": "<hex>", "level": 1000, ... } ] } ],
-//     "patterns": {}, "clips": {}, "arrangement": {} }
+//     "patterns": { "length": 16, "swing": 50, "seed": 2319853420282945566,
+//                   "steps": [ { "bank": 0, "pad": 3, "step": 0, "on": 1,
+//                                "velocity": 90, "probability": 100,
+//                                "ratchet": 1, "gate": 100 } ] },
+//     "clips": {}, "arrangement": {} }
 //
 // Conventions (spine consistency table): persisted musical time is integer
 // samples at project rate (int64) — no such field is persisted yet, the
 // arrangement content is a later story; velocities are integer 1–127 — the
 // capture tier lives at the doc's top level (story 8), the lane values live
-// inside pattern/note content (later stories). No absolute paths and no
-// platform-proprietary fields anywhere: audio assets are hex content hashes
-// only, resolved through the app-scoped library index (AD-26).
+// inside the pattern step records (story 9) and recorded notes (story 12). No
+// absolute paths and no platform-proprietary fields anywhere: audio assets are
+// hex content hashes only, resolved through the app-scoped library index (AD-26).
 //
 // Story 6 (AD-9): the container format version becomes 2 with the typed pad
 // entries; load accepts 1 ≤ version ≤ current and migrates (the LibraryIndex
@@ -57,10 +61,25 @@ namespace gc::core::project
 // layer record's strict rule — a dropped or non-integer key inside v4 is
 // malformed, never silently defaulted), and a value outside the locked tier
 // set is refused naming them. The next save stamps 4.
-inline constexpr int kCurrentFormatVersion = 4;
+//
+// Story 9 (AD-9): the version becomes 5 with the pattern (CAP-8 + the step
+// velocity lane) — the one project pattern (no variants; clips land in story
+// 14): length (1..64 16th slots), MPC-style swing (50..100 %), the one
+// project seed (the scheduler's render-scoped streams derive from it, AD-15)
+// and the sparse step records (bank/pad/step/on/velocity/probability/
+// ratchet/gate). Load accepts 1..5 and migrates: a v4 (or older) file carries
+// the empty "patterns": {} placeholder (or no key at all) and reads as the
+// default empty pattern — the v3→v4 capture-tier migration style; a v5 file
+// REQUIRES the pattern record, strictly (every field an integer — the layer
+// record's rule), and the whole record passes the ONE validator
+// (isValidPattern) the commands share. The next save stamps 5.
+inline constexpr int kCurrentFormatVersion = 5;
 
-// Later stories own pad/sequencer/clip/arrangement content; the container
-// defines only where it lives. These placeholders hold that boundary.
+// Later stories own sequencer/clip/arrangement content; the container defines
+// only where it lives. The pattern's record (story 9) is the typed Pattern
+// below; `clips` (story 14) and `arrangement` (stories 15–16) stay placeholders
+// — they default to empty objects so saved containers carry the sketch's {}
+// shape, not null.
 inline constexpr const char* kPatternsKey    = "patterns";
 inline constexpr const char* kClipsKey       = "clips";
 inline constexpr const char* kArrangementKey = "arrangement";
@@ -149,6 +168,50 @@ struct PadProgram
     bool operator== (const PadProgram&) const = default;
 };
 
+//==============================================================================
+// Story 9 (AD-24): the pattern is PROJECT state — persisted (container v5),
+// command-mutated (SetStepCommand / SetPatternLengthCommand / SetSwingCommand),
+// undoable. One project pattern (no variants; clips land in story 14): the
+// length (1..64 16th slots), the MPC-style swing (50..100 %), the one project
+// seed and the sparse step records.
+//
+// A step references (bank, pad, step): the Steps grid's rows are the 16 pads
+// of the pane's selected bank, and a step triggers that pad's program exactly
+// as a live hit does (owner decision, 2026-11-28 — option A). The persisted
+// ranges live once in Constants.h's story-9 section and are enforced by ONE
+// validator — isValidPattern/isValidPatternStep below — shared by the loader
+// and the commands (AD-9); the scheduler resolves them (AD-15).
+//
+// `on` is a persisted field: a toggled-off step keeps its authored fields (a
+// re-toggle restores them) and never fires. A slot ≥ the current length is a
+// valid DORMANT record (it never fires until the length grows back) — the
+// per-step rule validates the PERSISTED slot range 0..kMaxPatternLength-1, not
+// the current length, so a length change never loses authored data.
+//==============================================================================
+struct PatternStep
+{
+    int bank = 0;                                        // 0..kPadBanks-1
+    int pad = 0;                                         // 0..kPadsPerBank-1
+    int step = 0;                                        // the 16th slot, 0..kMaxPatternLength-1
+    int on = 0;                                          // 0 or 1 (off keeps the authored fields, silent)
+    int velocity = gc::core::kDefaultCaptureVelocity;    // 1..127 (a new step takes the capture tier)
+    int probability = gc::core::kDefaultStepProbability; // 0..100 %
+    int ratchet = gc::core::kDefaultRatchet;             // 1..4 sub-hits
+    int gate = gc::core::kDefaultStepGatePercent;        // the step's gate, 1..100 % (100 = natural decay)
+
+    bool operator== (const PatternStep&) const = default;
+};
+
+struct Pattern
+{
+    int length = gc::core::kDefaultPatternLength;   // 16th slots per pass, 1..64
+    int swing = gc::core::kDefaultSwingPercent;     // MPC-style swing, 50..100 %
+    std::uint64_t seed = gc::core::kDefaultProjectSeed;   // the ONE project seed (AD-15)
+    std::vector<PatternStep> steps;                 // ≤ kMaxPatternSteps; at most one per (bank, pad, step)
+
+    bool operator== (const Pattern&) const = default;
+};
+
 struct ProjectDoc
 {
     int formatVersion = kCurrentFormatVersion;  // provenance: the loaded file's version (equality ignores it)
@@ -158,9 +221,11 @@ struct ProjectDoc
     std::vector<Track> tracks;
     std::vector<AssetRef> assets;
     std::vector<PadProgram> pads;     // sparse: at most one program per (bank, pad)
+    // Story 9 (AD-24): the pattern — the typed struct is its one home (the
+    // former `patterns` var placeholder retired with v5).
+    Pattern pattern;
     // Placeholder sections (later stories own their content); they default to
     // empty objects so saved containers carry the sketch's {} shape, not null.
-    juce::var patterns { new juce::DynamicObject() };
     juce::var clips { new juce::DynamicObject() };
     juce::var arrangement { new juce::DynamicObject() };
 
@@ -181,7 +246,7 @@ struct ProjectDoc
             && tracks == other.tracks
             && assets == other.assets
             && pads == other.pads
-            && juce::JSON::toString (patterns, true) == juce::JSON::toString (other.patterns, true)
+            && pattern == other.pattern
             && juce::JSON::toString (clips, true) == juce::JSON::toString (other.clips, true)
             && juce::JSON::toString (arrangement, true) == juce::JSON::toString (other.arrangement, true);
     }
@@ -725,6 +790,215 @@ inline bool isContentHash64 (const juce::String& s)
     return true;
 }
 
+//==============================================================================
+// Story 9 pattern codec, shared with the undo commands (their inverse diffs
+// carry step records). The ranges come from Constants.h's story-9 section.
+// The ONE rule for the step fields and the whole record is the validator
+// (isValidPatternStep / isValidPattern) — the loader, SetStepCommand and the
+// factory all call THESE, no hand-written second copy anywhere, for the step
+// boundary. The SetPatternLength/SetSwing commands (and their factory branch)
+// cannot call the whole-record validator — they move pattern-level fields, not
+// step records — so they read the SAME Constants ranges directly
+// (kMin/kMaxPatternLength, kMin/kMaxSwingPercent), the story-8 PG1 comment
+// rescoping precedent: one persisted range, one home in Constants.h, read
+// everywhere; no per-field second validator lives here.
+//==============================================================================
+
+// The one per-step rule: bank/pad identity, the persisted slot range (dormant
+// slots beyond the current length stay valid — see PatternStep's comment),
+// the 0/1 flag and every authored field's range.
+[[nodiscard]] inline bool isValidPatternStep (const PatternStep& step, juce::String& outReason)
+{
+    if (step.bank < 0 || step.bank >= gc::core::kPadBanks || step.pad < 0 || step.pad >= gc::core::kPadsPerBank)
+    {
+        outReason = juce::String ("pattern step bank/pad ") + juce::String (step.bank) + "/" + juce::String (step.pad)
+                        + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
+                        + "/0.." + juce::String (gc::core::kPadsPerBank - 1);
+        return false;
+    }
+    if (step.step < 0 || step.step >= gc::core::kMaxPatternLength)
+    {
+        outReason = juce::String ("pattern step index ") + juce::String (step.step)
+                        + " is outside 0.." + juce::String (gc::core::kMaxPatternLength - 1);
+        return false;
+    }
+    if (step.on != 0 && step.on != 1)
+    {
+        outReason = juce::String ("pattern step 'on' ") + juce::String (step.on) + " is not 0 or 1";
+        return false;
+    }
+    if (step.velocity < gc::core::kMinStepVelocity || step.velocity > gc::core::kMaxVelocity)
+    {
+        outReason = juce::String ("pattern step velocity ") + juce::String (step.velocity)
+                        + " is outside " + juce::String (gc::core::kMinStepVelocity)
+                        + ".." + juce::String (gc::core::kMaxVelocity);
+        return false;
+    }
+    if (step.probability < gc::core::kMinStepProbability || step.probability > gc::core::kMaxStepProbability)
+    {
+        outReason = juce::String ("pattern step probability ") + juce::String (step.probability)
+                        + " is outside " + juce::String (gc::core::kMinStepProbability)
+                        + ".." + juce::String (gc::core::kMaxStepProbability);
+        return false;
+    }
+    if (step.ratchet < gc::core::kMinRatchet || step.ratchet > gc::core::kMaxRatchet)
+    {
+        outReason = juce::String ("pattern step ratchet ") + juce::String (step.ratchet)
+                        + " is outside " + juce::String (gc::core::kMinRatchet)
+                        + ".." + juce::String (gc::core::kMaxRatchet);
+        return false;
+    }
+    if (step.gate < gc::core::kMinStepGatePercent || step.gate > gc::core::kMaxStepGatePercent)
+    {
+        outReason = juce::String ("pattern step gate ") + juce::String (step.gate)
+                        + " is outside " + juce::String (gc::core::kMinStepGatePercent)
+                        + ".." + juce::String (gc::core::kMaxStepGatePercent) + "%";
+        return false;
+    }
+    return true;
+}
+
+// The one whole-pattern rule: length/swing/seed bounds, the step-record
+// budget, per-step rules and the (bank, pad, step) uniqueness invariant.
+[[nodiscard]] inline bool isValidPattern (const Pattern& pattern, juce::String& outReason)
+{
+    if (pattern.length < gc::core::kMinPatternLength || pattern.length > gc::core::kMaxPatternLength)
+    {
+        outReason = juce::String ("pattern length ") + juce::String (pattern.length)
+                        + " is outside " + juce::String (gc::core::kMinPatternLength)
+                        + ".." + juce::String (gc::core::kMaxPatternLength);
+        return false;
+    }
+    if (pattern.swing < gc::core::kMinSwingPercent || pattern.swing > gc::core::kMaxSwingPercent)
+    {
+        outReason = juce::String ("pattern swing ") + juce::String (pattern.swing)
+                        + " is outside " + juce::String (gc::core::kMinSwingPercent)
+                        + ".." + juce::String (gc::core::kMaxSwingPercent);
+        return false;
+    }
+    if (pattern.steps.size() > (std::size_t) gc::core::kMaxPatternSteps)
+    {
+        outReason = juce::String ("the pattern carries ") + juce::String ((int) pattern.steps.size())
+                        + " step records, above the " + juce::String ((int) gc::core::kMaxPatternSteps)
+                        + "-record budget";
+        return false;
+    }
+    for (std::size_t i = 0; i < pattern.steps.size(); ++i)
+    {
+        const auto& step = pattern.steps[i];
+        if (! isValidPatternStep (step, outReason))
+            return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (pattern.steps[j].bank == step.bank && pattern.steps[j].pad == step.pad
+                && pattern.steps[j].step == step.step)
+            {
+                outReason = juce::String ("duplicate pattern step for bank ") + juce::String (step.bank)
+                                + " pad " + juce::String (step.pad) + " step " + juce::String (step.step);
+                return false;
+            }
+    }
+    return true;
+}
+
+[[nodiscard]] inline juce::var patternStepToVar (const PatternStep& step)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("bank", step.bank);
+    object->setProperty ("pad", step.pad);
+    object->setProperty ("step", step.step);
+    object->setProperty ("on", step.on);
+    object->setProperty ("velocity", step.velocity);
+    object->setProperty ("probability", step.probability);
+    object->setProperty ("ratchet", step.ratchet);
+    object->setProperty ("gate", step.gate);
+    return juce::var (object);
+}
+
+[[nodiscard]] inline bool patternStepFromVar (const juce::var& v, PatternStep& outStep, juce::String& outReason)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "pattern step record is not a JSON object";
+        return false;
+    }
+    // Strict required-field rule (the layer record's rule): every persisted
+    // field must arrive as an integer — a dropped key is malformed, never
+    // defaulted (a silent default would let a hand-edited file drift).
+    if (! detail::requireInt (object, "bank", outStep.bank, outReason)
+        || ! detail::requireInt (object, "pad", outStep.pad, outReason)
+        || ! detail::requireInt (object, "step", outStep.step, outReason)
+        || ! detail::requireInt (object, "on", outStep.on, outReason)
+        || ! detail::requireInt (object, "velocity", outStep.velocity, outReason)
+        || ! detail::requireInt (object, "probability", outStep.probability, outReason)
+        || ! detail::requireInt (object, "ratchet", outStep.ratchet, outReason)
+        || ! detail::requireInt (object, "gate", outStep.gate, outReason))
+    {
+        outReason = "pattern step record lacks an integer field (" + outReason + ")";
+        return false;
+    }
+    // The ranges are the ONE validator's (isValidPatternStep), called by the
+    // whole-record rule — a single step codec never hand-rolls a range check.
+    return true;
+}
+
+[[nodiscard]] inline juce::var patternToVar (const Pattern& pattern)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("length", pattern.length);
+    object->setProperty ("swing", pattern.swing);
+    object->setProperty ("seed", (juce::int64) pattern.seed);   // 64 bits of entropy, persisted as a signed int64
+    juce::Array<juce::var> steps;
+    for (const auto& step : pattern.steps)
+        steps.add (patternStepToVar (step));
+    object->setProperty ("steps", steps);
+    return juce::var (object);
+}
+
+[[nodiscard]] inline bool patternFromVar (const juce::var& v, Pattern& outPattern, juce::String& outReason)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "the pattern record is not a JSON object";
+        return false;
+    }
+    if (! detail::requireInt (object, "length", outPattern.length, outReason)
+        || ! detail::requireInt (object, "swing", outPattern.swing, outReason))
+    {
+        outReason = "the pattern record lacks its integer length/swing (" + outReason + ")";
+        return false;
+    }
+    std::int64_t seed = 0;
+    if (! detail::requireInt (object, "seed", seed, outReason))
+    {
+        outReason = juce::String ("the pattern record requires the seed as an integer: ") + outReason;
+        return false;
+    }
+    outPattern.seed = (std::uint64_t) seed;   // C++20 two's-complement: all 64 bits survive the round trip
+    outPattern.steps.clear();
+    const auto stepsVar = object->getProperty ("steps");
+    if (! stepsVar.isArray())
+    {
+        outReason = "the pattern record's 'steps' is not an array";
+        return false;
+    }
+    for (const auto& stepVar : *stepsVar.getArray())
+    {
+        PatternStep step;
+        if (! patternStepFromVar (stepVar, step, outReason))
+        {
+            outReason = "bad pattern step entry: " + outReason;
+            return false;
+        }
+        outPattern.steps.push_back (std::move (step));
+    }
+    // The one whole-record rule — the same validator the commands call.
+    if (! isValidPattern (outPattern, outReason))
+        return false;
+    return true;
+}
+
 [[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
 {
     auto* object = new juce::DynamicObject();
@@ -760,7 +1034,9 @@ inline bool isContentHash64 (const juce::String& s)
         pads.add (programToVar (program));
     object->setProperty ("pads", pads);
 
-    object->setProperty (kPatternsKey, doc.patterns);
+    // The pattern (story 9, AD-24): the typed record's one home — steps/lane/
+    // pattern length/swing persist here, and the scheduler resolves them (AD-15).
+    object->setProperty (kPatternsKey, patternToVar (doc.pattern));
     object->setProperty (kClipsKey, doc.clips);
     object->setProperty (kArrangementKey, doc.arrangement);
 
@@ -959,7 +1235,28 @@ inline bool isContentHash64 (const juce::String& s)
         }
     }
 
-    outDoc.patterns    = object->getProperty (kPatternsKey);
+    // Story 9 (AD-9): the pattern. Inside v5 the record is REQUIRED and strict
+    // (the layer-record rule — every field an integer, the whole record through
+    // the ONE validator the commands share); a dropped or malformed key refuses
+    // naming it. A v4 (or older) file carries the empty "patterns": {}
+    // placeholder (or no key at all) and migrates to the default empty pattern
+    // — the v3→v4 capture-tier migration style; the next save stamps 5.
+    if (outDoc.formatVersion >= 5)
+    {
+        if (! patternFromVar (object->getProperty (kPatternsKey), outDoc.pattern, outReason))
+        {
+            outReason = juce::String ("a v5 container requires the pattern record: ") + outReason;
+            return false;
+        }
+    }
+    else
+    {
+        // The migration: overwrite even a reused outDoc, so a v4 load can never
+        // leak a stale pattern from a previous read — the constructor default
+        // is the ONLY source here.
+        outDoc.pattern = Pattern {};
+    }
+
     outDoc.clips       = object->getProperty (kClipsKey);
     outDoc.arrangement = object->getProperty (kArrangementKey);
 

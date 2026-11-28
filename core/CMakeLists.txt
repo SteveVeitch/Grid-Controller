@@ -30,6 +30,8 @@ add_library (gc_core STATIC
     undo/QuiescenceGate.h
     undo/DocCommands.h
     undo/UndoStack.h
+    seq/Sequencer.h
+    seq/Sequencer.cpp
     engine/SpscQueue.h
     engine/EngineCommands.h
     engine/EngineSnapshot.h

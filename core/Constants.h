@@ -203,4 +203,64 @@ inline constexpr float kFilterF1Clamp         = 1.4f;
 // cut is audible and complete within one buffer at every granted rate; the
 // authored envelope release shapes normal playback only).
 inline constexpr int kVoiceCutRampSamples = 64;
+
+//==============================================================================
+// Story 9: the step sequencer (CAP-8 + the step velocity lane) — AD-8: every
+// range/default/capacity constant lives exactly once, here, and the loader,
+// the ONE pattern validator (ProjectDoc.h's isValidPattern/isValidPatternStep),
+// the step commands, the scheduler (core/seq/Sequencer) and both shells' UIs
+// all read the same values.
+//==============================================================================
+// Persisted per-step fields (integers; the ONE validator and SetStepCommand
+// enforce exactly these — the layer-record discipline):
+inline constexpr int kMinStepProbability     = 0;    // percent 0..100 (0 = never fires)
+inline constexpr int kMaxStepProbability     = 100;
+inline constexpr int kDefaultStepProbability = 100;  // a new step always fires until narrowed
+inline constexpr int kMinRatchet             = 1;    // sub-hits per step, 1..4
+inline constexpr int kMaxRatchet             = 4;
+inline constexpr int kDefaultRatchet         = 1;    // a plain single hit
+inline constexpr int kMinStepGatePercent     = 1;    // the step gate, 1..100 % of the step's sixteenth
+inline constexpr int kMaxStepGatePercent     = 100;  // 100 % = natural full decay (no scheduled cut)
+inline constexpr int kDefaultStepGatePercent = 100;
+inline constexpr int kMinStepVelocity        = 1;    // the lane convention's low bound (kMaxVelocity is the top)
+// A step's velocity uses the convention's 1..kMaxVelocity (above); a new step
+// takes the doc's capture tier as its initial lane value (velocity-model.md §1,
+// the authored-velocity default), so no separate default lives here.
+// Pattern shape:
+inline constexpr int kMinPatternLength       = 1;    // 16th slots in one pass, 1..64
+inline constexpr int kMaxPatternLength       = 64;
+inline constexpr int kDefaultPatternLength   = 16;   // one bar of 4/4
+inline constexpr int kMinSwingPercent        = 50;   // MPC-style swing of the 16th pair, 50..100
+inline constexpr int kMaxSwingPercent        = 100;
+inline constexpr int kDefaultSwingPercent    = 50;   // straight (no swing)
+// Budgets (AD-5: exceeding either is refused with the numbers, never silently):
+inline constexpr std::size_t kMaxPatternSteps = 512; // persisted step records (the loader AND the commands refuse above it)
+// The resolved-event window: the scheduler's fixed capacity. Its shape is
+// pinned against the pattern budget — two passes (the current one and the
+// next, the RT's loop-continuity lookahead) of the worst legal pattern (every
+// record on, every one at kMaxRatchet) must fit without an overflow refusal.
+inline constexpr int kSeqResolvedWindowCapacity = 4096;
+// The one project seed (persisted in the pattern record): the deterministic
+// probability streams derive from it and each pass's start — AD-15's
+// render-scoped seeds. A new project's default; recorded 2026-11-28.
+inline constexpr std::uint64_t kDefaultProjectSeed = 0x202611285EEDC0DEull;
+
+// The bounds pin themselves: a default outside its range, or a window that
+// cannot hold two full passes of the worst legal pattern, fails the build here
+// — before the loader, the commands, the scheduler or any UI can drift.
+static_assert (kMinStepProbability <= kDefaultStepProbability && kDefaultStepProbability <= kMaxStepProbability,
+               "the default step probability sits inside 0..100");
+static_assert (kMinRatchet <= kDefaultRatchet && kDefaultRatchet <= kMaxRatchet,
+               "the default ratchet sits inside 1..4");
+static_assert (kMinStepGatePercent >= 1 && kMinStepGatePercent <= kDefaultStepGatePercent
+                   && kDefaultStepGatePercent <= kMaxStepGatePercent,
+               "the default step gate sits inside 1..100 (100 = natural decay)");
+static_assert (kMinPatternLength >= 1 && kMinPatternLength <= kDefaultPatternLength
+                   && kDefaultPatternLength <= kMaxPatternLength,
+               "the default pattern length sits inside 1..64");
+static_assert (kMinSwingPercent == 50 && kMinSwingPercent <= kDefaultSwingPercent
+                   && kDefaultSwingPercent <= kMaxSwingPercent,
+               "swing is an MPC-style 50..100 % (50 = straight)");
+static_assert (kSeqResolvedWindowCapacity >= 2 * (int) kMaxPatternSteps * kMaxRatchet,
+               "the resolved window must hold two full passes of the worst legal pattern without overflow");
 } // namespace gc::core

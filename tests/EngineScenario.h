@@ -273,7 +273,11 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     if (! controller.create ("scenario.gcp").ok)
         return result;
 
-    Engine engine (controller, fs, services);
+    // The engine lives on the HEAP (the snapshot's triple buffer is a large
+    // object; a stack local pushed the scenario's frame over the 1 MB test
+    // thread's budget once the sequencer window landed in the snapshot). The
+    // render is unchanged — the same object, the same scripted sequence.
+    auto engine = std::make_unique<Engine> (controller, fs, services);
 
     gc::core::project::Track kick;
     kick.id = 1;
@@ -282,12 +286,12 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     // The doc mutates through the engine channel (the engine thread is the doc
     // mutator); runEngineLoopOnce applies the batch, rebuilds the strips,
     // hydrates the asset at first use and publishes.
-    if (! engine.executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
-        || ! engine.executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+    if (! engine->executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
+        || ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
                gc::core::project::AssetRef { hashHex })).ok
-        || ! engine.executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok)
+        || ! engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok)
         return result;
-    engine.runEngineLoopOnce();
+    engine->runEngineLoopOnce();
 
     constexpr int frames = 256;
     int bufferIndex = 0;
@@ -301,7 +305,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
         for (int i = 0; i < count; ++i)
         {
             juce::AudioBuffer<float> buffer (2, frames);
-            engine.processAudio (buffer, (std::int64_t) bufferIndex * frames);
+            engine->processAudio (buffer, (std::int64_t) bufferIndex * frames);
             for (int f = 0; f < frames; ++f)
                 for (int ch = 0; ch < 2; ++ch)
                     result.interleaved.push_back (buffer.getSample (ch, f));
@@ -311,26 +315,26 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
 
     // Settle, metronome on, play from a located position that puts the first
     // click inside the render window (transport position 21000, beat at 21818).
-    if (! engine.transportLocate (21000).ok || ! engine.setMetronome (true).ok || ! engine.transportPlay().ok)
+    if (! engine->transportLocate (21000).ok || ! engine->setMetronome (true).ok || ! engine->transportPlay().ok)
         return result;
-    engine.runEngineLoopOnce();
+    engine->runEngineLoopOnce();
     pull (1);                     // the ops land at this boundary
 
-    juce::ignoreUnused (engine.triggerSample (hashHex, 1, 90, -1, nextBoundary()));
+    juce::ignoreUnused (engine->triggerSample (hashHex, 1, 90, -1, nextBoundary()));
     pull (10);                    // the one-shot rings; the metronome clicks under 132000
 
     // Committed mixer move mid-play: lands exactly at the next buffer boundary.
-    if (! engine.executeDocCommand (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 500, 0)).ok)
+    if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 500, 0)).ok)
         return result;
-    engine.runEngineLoopOnce();
+    engine->runEngineLoopOnce();
     pull (1);
     pull (10);
 
     // Tempo change mid-play: the beat grid re-derives from the new tempo without
     // drift (the 96000 grid puts a click at transport 30000, inside this window).
-    if (! engine.executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (132000, 96000)).ok)
+    if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (132000, 96000)).ok)
         return result;
-    engine.runEngineLoopOnce();
+    engine->runEngineLoopOnce();
     pull (20);
 
     // The 64-voice budget: the first one-shot still rings (24000 samples ≈ 94
@@ -338,41 +342,41 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     const std::uint64_t refusalStampBefore = [&]
     {
         gc::core::engine::RtTelemetryFrame frame;
-        return engine.readRtTelemetry (frame) ? frame.refusal.stamp : (std::uint64_t) 0;
+        return engine->readRtTelemetry (frame) ? frame.refusal.stamp : (std::uint64_t) 0;
     }();
     for (int i = 0; i < 70; ++i)
-        juce::ignoreUnused (engine.triggerSample (hashHex, 1, 100, -1, nextBoundary()));
+        juce::ignoreUnused (engine->triggerSample (hashHex, 1, 100, -1, nextBoundary()));
     pull (1);
     pull (5);
-    if (! engine.readRtTelemetry (result.rtAfterBudget))
+    if (! engine->readRtTelemetry (result.rtAfterBudget))
         return result;
     result.voicesRefused =
         (result.rtAfterBudget.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted
          && result.rtAfterBudget.refusal.stamp > refusalStampBefore) ? 7 : 0;   // 70 triggers, 63 slots left
 
     // Stop preserves the position; the voices keep ringing out.
-    if (! engine.transportStop().ok)
+    if (! engine->transportStop().ok)
         return result;
-    engine.runEngineLoopOnce();
+    engine->runEngineLoopOnce();
     pull (1);
-    if (! engine.readRtTelemetry (result.rtAtStop))
+    if (! engine->readRtTelemetry (result.rtAtStop))
         return result;
     result.playheadAtStop = result.rtAtStop.playheadSamples;
     pull (1);
 
     // Locate far ahead and play: the playhead equals the derivation, and the new
     // grid's off-accent click lands inside the window (60000 from 59000).
-    if (! engine.transportLocate (59000).ok || ! engine.transportPlay().ok)
+    if (! engine->transportLocate (59000).ok || ! engine->transportPlay().ok)
         return result;
-    engine.runEngineLoopOnce();
+    engine->runEngineLoopOnce();
     pull (6);
-    if (! engine.transportStop().ok)
+    if (! engine->transportStop().ok)
         return result;
-    engine.runEngineLoopOnce();
+    engine->runEngineLoopOnce();
     pull (1);
 
     gc::core::engine::RtTelemetryFrame finalFrame;
-    if (engine.readRtTelemetry (finalFrame))
+    if (engine->readRtTelemetry (finalFrame))
         result.playheadAtEnd = finalFrame.playheadSamples;
 
     result.hash = hashFloats (result.interleaved);

@@ -2353,6 +2353,23 @@ TEST_CASE ("the render path performs zero allocations with voices - mixer and tr
     harness.addTrack (1, "Kick", 1000, 0, { { 1, 127 } });
     REQUIRE (harness.engine->executeDocCommand (
         std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // Story 9: a pad program + a step at slot 1 — the armed render below also
+    // consumes a resolved sequenced event (the sequencer's fixed-capacity
+    // window and the consumption path must not allocate either).
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 1;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 1,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
     harness.runEngine();
 
     // Warm everything: voices active, metronome moving, send traffic live.
@@ -2363,7 +2380,9 @@ TEST_CASE ("the render path performs zero allocations with voices - mixer and tr
     juce::ignoreUnused (harness.pull (0));
     juce::ignoreUnused (harness.pull (kPullFrames));
 
-    // The armed render: voices rendering, a mixer preview, transport motion.
+    // The armed render: voices rendering, a mixer preview, transport motion —
+    // plus one pull that crosses the step's hit at sixteenth 1 (6000 samples
+    // at 120 BPM), consumed sample-exactly inside the sub-block loop.
     // The buffers and the capture vector are prepared OUTSIDE the armed region —
     // the sentinel measures the render path itself (processAudio), not the
     // pull-driver's fixture allocation.
@@ -2379,6 +2398,10 @@ TEST_CASE ("the render path performs zero allocations with voices - mixer and tr
     harness.engine->processAudio (armedBuffer, 3 * kPullFrames);
     armedBuffer.setSample (0, 0, armedBuffer.getSample (0, 1) + armedBuffer.getSample (1, 0));
     armedCapture[0] = armedBuffer.getSample (0, 0);   // something rendered at all
+    // The sequenced consumption pull (5888..6144 crosses the hit at 6000).
+    harness.engine->processAudio (armedBuffer, 5888);
+    for (int f = 0; f < kPullFrames; ++f)
+        armedCapture[(std::size_t) f] += armedBuffer.getSample (0, f);
 
     sentinelArmed.store (false, std::memory_order_relaxed);
     CHECK (armedCapture[0] != 0.0f);                  // voices were audible in the armed render
@@ -2466,6 +2489,669 @@ TEST_CASE ("isLayerFieldInRange enforces the persisted range of every layer fiel
     CHECK (isLayerFieldInRange (13, 127));
     CHECK_FALSE (isLayerFieldInRange (13, 0));
     CHECK_FALSE (isLayerFieldInRange (13, 128));
+}
+
+//==============================================================================
+// Story 9: the step sequencer — the scheduler's determinism, the seeded
+// probability window, swing/ratchet/gate math, the length loop across passes,
+// the sequenced hits through the ONE enforcement point (mute blocks, budget
+// refuses visibly), and the zero-alloc sequenced render.
+//==============================================================================
+
+namespace
+{
+// A one-step pattern builder for the scheduler tests.
+gc::core::project::Pattern sequencerPattern (int slot, int velocity, int probability, int ratchet, int gate,
+                                             int length = 16, int swing = 50)
+{
+    gc::core::project::Pattern pattern;
+    pattern.length = length;
+    pattern.swing = swing;
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = slot;
+    step.on = 1;
+    step.velocity = velocity;
+    step.probability = probability;
+    step.ratchet = ratchet;
+    step.gate = gate;
+    pattern.steps.push_back (step);
+    return pattern;
+}
+} // namespace
+
+TEST_CASE ("story 9: the scheduler resolves deterministically - same inputs, identical events")
+{
+    using gc::core::seq::ResolveInput;
+    using gc::core::seq::ResolvedWindow;
+    using gc::core::seq::resolveWindow;
+
+    auto pattern = sequencerPattern (0, 90, 50, 1, 100);
+    for (int s = 1; s < 16; ++s)
+    {
+        gc::core::project::PatternStep step;
+        step.bank = s % 8;
+        step.pad = (s * 3) % 16;
+        step.step = s;
+        step.on = 1;
+        step.velocity = 40 + s;
+        step.probability = 50;
+        step.ratchet = 1 + (s % 4);
+        step.gate = 40;
+        pattern.steps.push_back (step);
+    }
+
+    ResolveInput input;
+    input.pattern = &pattern;
+    input.rateHz = 48000;
+    input.tempoMilliBpm = 132000;
+    input.firstSixteenth = 16;
+    input.horizonSixteenth = 32;   // two passes (the engine's coverage)
+    input.projectSeed = gc::core::kDefaultProjectSeed;
+
+    ResolvedWindow first;
+    resolveWindow (input, first);
+    ResolvedWindow second;
+    resolveWindow (input, second);
+    REQUIRE_FALSE (first.overflow);
+    REQUIRE_FALSE (first.refused);
+    REQUIRE (first.count == second.count);
+    CHECK (std::memcmp (first.events, second.events, sizeof (first.events[0]) * (std::size_t) first.count) == 0);
+
+    // The events are sorted by transport time (then padId) and all fall inside
+    // the resolved coverage.
+    for (int i = 1; i < first.count; ++i)
+        CHECK (first.events[i - 1].transportTime <= first.events[i].transportTime);
+    const std::int64_t passStart = gc::core::seq::sixteenthTime (48000, 132000, 16);
+    const std::int64_t horizonEnd = gc::core::seq::sixteenthTime (48000, 132000, 32);
+    REQUIRE (first.count > 0);
+    CHECK (first.events[0].transportTime >= passStart);
+    CHECK (first.events[first.count - 1].transportTime < horizonEnd);
+    for (int i = 0; i < first.count; ++i)
+    {
+        CHECK (first.events[i].padId >= 0);
+        CHECK (first.events[i].padId < gc::core::kPadCount);
+        CHECK (first.events[i].velocity >= 1);
+        CHECK (first.events[i].velocity <= gc::core::kMaxVelocity);
+    }
+}
+
+TEST_CASE ("story 9: a 50 % step over 1000 seeded passes fires 450..550 times - deterministically for the recorded seed")
+{
+    using gc::core::seq::ResolveInput;
+    using gc::core::seq::resolveWindow;
+
+    constexpr int kPasses = 1000;
+    constexpr std::int64_t kLength = 16;
+    auto pattern = sequencerPattern (0, 90, 50, 1, 100);   // probability 50 %
+    int counts[2] = { 0, 0 };
+    for (int run = 0; run < 2; ++run)
+        for (int pass = 0; pass < kPasses; ++pass)
+        {
+            ResolveInput input;
+            input.pattern = &pattern;
+            input.rateHz = 48000;
+            input.tempoMilliBpm = 120000;
+            input.firstSixteenth = (std::int64_t) pass * kLength;
+            input.horizonSixteenth = input.firstSixteenth + kLength;   // ONE pass per draw
+            input.projectSeed = gc::core::kDefaultProjectSeed;         // the recorded seed
+            gc::core::seq::ResolvedWindow window;
+            resolveWindow (input, window);
+            REQUIRE_FALSE (window.overflow);
+            counts[run] += window.count;
+        }
+    CHECK (counts[0] == counts[1]);   // identical on re-run (deterministic for the seed)
+    CHECK (counts[0] >= 450);
+    CHECK (counts[0] <= 550);
+    MESSAGE ("story 9 probability run: " << counts[0] << " fires of " << kPasses
+             << " seeded passes at 50 % (the recorded seed's count)");
+}
+
+TEST_CASE ("story 9: swing 54 delays odd steps by 4 % of their 16th pair - measurable against the grid")
+{
+    using gc::core::seq::ResolveInput;
+    using gc::core::seq::resolveWindow;
+    using gc::core::seq::sixteenthTime;
+
+    constexpr int rateHz = 48000;
+    constexpr int tempo = 120000;
+    const std::int64_t p0 = sixteenthTime (rateHz, tempo, 0);
+    const std::int64_t p1 = sixteenthTime (rateHz, tempo, 1);
+    const std::int64_t p2 = sixteenthTime (rateHz, tempo, 2);
+    const std::int64_t pairSpan = p2 - p0;
+
+    // A straight (50 %) odd step sits exactly on its grid sixteenth.
+    {
+        auto pattern = sequencerPattern (1, 90, 100, 1, 100, 16, 50);
+        ResolveInput input;
+        input.pattern = &pattern;
+        input.rateHz = rateHz;
+        input.tempoMilliBpm = tempo;
+        input.firstSixteenth = 0;
+        input.horizonSixteenth = 16;
+        gc::core::seq::ResolvedWindow window;
+        resolveWindow (input, window);
+        REQUIRE (window.count == 1);
+        CHECK (window.events[0].transportTime == p1);
+        CHECK (window.events[0].gateFrames == 0);   // gate 100 % = natural decay
+    }
+
+    // Swing 54: the odd step is delayed by 4 % of the pair (the documented
+    // formula), while an even step stays on the grid.
+    {
+        auto pattern = sequencerPattern (1, 90, 100, 1, 100, 16, 54);
+        ResolveInput input;
+        input.pattern = &pattern;
+        input.rateHz = rateHz;
+        input.tempoMilliBpm = tempo;
+        input.firstSixteenth = 0;
+        input.horizonSixteenth = 16;
+        gc::core::seq::ResolvedWindow window;
+        resolveWindow (input, window);
+        REQUIRE (window.count == 1);
+        CHECK (window.events[0].transportTime == p1 + (54 - 50) * pairSpan / 100);
+        CHECK (window.events[0].transportTime > p1);   // measurable against the click's grid
+    }
+
+    // Swing 100: the delay is (100−50) % of the pair — the offbeat lands on the
+    // next even sixteenth (the documented formula's full-swing placement).
+    {
+        auto pattern = sequencerPattern (1, 90, 100, 1, 100, 16, 100);
+        ResolveInput input;
+        input.pattern = &pattern;
+        input.rateHz = rateHz;
+        input.tempoMilliBpm = tempo;
+        input.firstSixteenth = 0;
+        input.horizonSixteenth = 16;
+        gc::core::seq::ResolvedWindow window;
+        resolveWindow (input, window);
+        REQUIRE (window.count == 1);
+        CHECK (window.events[0].transportTime == p1 + (100 - 50) * pairSpan / 100);
+        CHECK (window.events[0].transportTime == p2);
+    }
+}
+
+TEST_CASE ("story 9: ratchet 4 spaces 4 sub-hits evenly inside the step; the gate cuts the step's voices at its end")
+{
+    using gc::core::seq::ResolveInput;
+    using gc::core::seq::resolveWindow;
+    using gc::core::seq::sixteenthTime;
+
+    constexpr int rateHz = 48000;
+    constexpr int tempo = 120000;
+    const std::int64_t p3 = sixteenthTime (rateHz, tempo, 3);
+    const std::int64_t p4 = sixteenthTime (rateHz, tempo, 4);
+    const std::int64_t span = p4 - p3;
+
+    // Ratchet 4, gate 100 %: 4 evenly spaced sub-hits, no cut.
+    {
+        auto pattern = sequencerPattern (3, 90, 100, 4, 100);
+        ResolveInput input;
+        input.pattern = &pattern;
+        input.rateHz = rateHz;
+        input.tempoMilliBpm = tempo;
+        input.firstSixteenth = 0;
+        input.horizonSixteenth = 16;
+        gc::core::seq::ResolvedWindow window;
+        resolveWindow (input, window);
+        REQUIRE (window.count == 4);
+        for (int r = 0; r < 4; ++r)
+        {
+            CHECK (window.events[r].transportTime == p3 + r * span / 4);
+            CHECK (window.events[r].gateFrames == 0);
+        }
+    }
+
+    // Ratchet 4, gate 50 %: the sub-hits inside the gate fire with a gate cut
+    // to the step's gate end; the sub-hits at/past it never sound.
+    {
+        auto pattern = sequencerPattern (3, 90, 100, 4, 50);
+        ResolveInput input;
+        input.pattern = &pattern;
+        input.rateHz = rateHz;
+        input.tempoMilliBpm = tempo;
+        input.firstSixteenth = 0;
+        input.horizonSixteenth = 16;
+        gc::core::seq::ResolvedWindow window;
+        resolveWindow (input, window);
+        const std::int64_t gateEnd = p3 + 50 * span / 100;
+        REQUIRE (window.count == 2);   // sub-hits 2 and 3 start at/past the gate end
+        for (int r = 0; r < window.count; ++r)
+        {
+            CHECK (window.events[r].transportTime < gateEnd);
+            CHECK (window.events[r].gateFrames == (int) (gateEnd - window.events[r].transportTime));
+        }
+    }
+}
+
+TEST_CASE ("story 9: swing delays the odd ABSOLUTE grid sixteenths across pass boundaries")
+{
+    using gc::core::seq::ResolveInput;
+    using gc::core::seq::resolveWindow;
+    using gc::core::seq::sixteenthTime;
+
+    constexpr int rateHz = 48000;
+    constexpr int tempo = 120000;
+    // Length 5, swing 66, a step at slot 3, four passes: the step's ABSOLUTE
+    // grid sixteenths are 3, 8, 13, 18 — 3 and 13 are odd (delayed by 16 % of
+    // their 16th pair), 8 and 18 are even (exactly on the grid). A per-pass
+    // parity reading would delay every pass's slot 3 and fail the even pins.
+    auto pattern = sequencerPattern (3, 90, 100, 1, 100, 5, 66);
+    ResolveInput input;
+    input.pattern = &pattern;
+    input.rateHz = rateHz;
+    input.tempoMilliBpm = tempo;
+    input.firstSixteenth = 0;
+    input.horizonSixteenth = 4 * 5;
+    gc::core::seq::ResolvedWindow window;
+    resolveWindow (input, window);
+    REQUIRE (window.count == 4);
+
+    const std::int64_t grids[4] = { 3, 8, 13, 18 };
+    for (int i = 0; i < 4; ++i)
+    {
+        const std::int64_t g = grids[i];
+        const std::int64_t expected = sixteenthTime (rateHz, tempo, g)
+                                          + ((g & 1) != 0
+                                                 ? (66 - 50) * (sixteenthTime (rateHz, tempo, g + 1)
+                                                                    - sixteenthTime (rateHz, tempo, g - 1)) / 100
+                                                 : 0);
+        CHECK (window.events[i].transportTime == expected);
+    }
+    // The teeth: the even ABSOLUTE grid sixteenths sit exactly on the grid.
+    CHECK (window.events[1].transportTime == sixteenthTime (rateHz, tempo, 8));
+    CHECK (window.events[3].transportTime == sixteenthTime (rateHz, tempo, 18));
+}
+
+TEST_CASE ("story 9: the sequenced hit's attack lands at its resolved intra-sub-block offset (sample-exact audio)")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+    // The step at slot 1: at 120 BPM a 16th is 6000 samples, so the hit's
+    // transport time is 6000. Locate to 5888 and play: the buffer [5888, 6144)
+    // contains the hit at sub-block offset 112 — the delta telemetry cannot
+    // catch an offset regression (the boundary clamp reads 0 for ANY offset),
+    // so the AUDIO pins it: frames 0..111 exactly silent, frame 112 sounding.
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 1;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 1,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    REQUIRE (harness.engine->transportLocate (5888).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    const auto chunk = harness.pull (5888);
+    bool silentBefore = true;
+    for (int f = 0; f < 112; ++f)
+        if (chunk[(std::size_t) f * 2] != 0.0f || chunk[(std::size_t) f * 2 + 1] != 0.0f)
+            silentBefore = false;
+    CHECK (silentBefore);                                    // the offset's silence
+    const bool attackLands = chunk[112 * 2] != 0.0f || chunk[112 * 2 + 1] != 0.0f;
+    CHECK (attackLands);                                     // the attack lands exactly at 112
+}
+
+TEST_CASE ("story 9: a gated sequenced hit is cut at its gate end while a gate-100 control rings on")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+
+    // Two steps on the same pad: the CONTROL at slot 1 (gate 100 % — natural
+    // decay, the one-shot rings ~0.5 s) and the GATED step at slot 2 (gate
+    // 10 % of its 16th). At 120 BPM a 16th is 6000 samples: the control fires
+    // at 6000, the gated hit at 12000 with its gate end at 12600 (the 64-frame
+    // cut ramp completes by 12664).
+    gc::core::project::PatternStep control;
+    control.bank = 0;
+    control.pad = 0;
+    control.step = 1;
+    control.on = 1;
+    control.velocity = 90;
+    control.gate = 100;
+    gc::core::project::PatternStep gated;
+    gated.bank = 0;
+    gated.pad = 0;
+    gated.step = 2;
+    gated.on = 1;
+    gated.velocity = 90;
+    gated.gate = 10;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 1,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, control })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 2,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, gated })).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // Pull the first ~30720 samples contiguously and read the voice count at
+    // each aligned buffer end.
+    constexpr std::int64_t kGated = 12000;
+    constexpr std::int64_t kSpan = 6000;
+    const std::int64_t gateDone = kGated + 10 * kSpan / 100 + gc::core::kVoiceCutRampSamples;   // 12664
+    const std::int64_t controlEnd = 6000 + 24000 + 480;   // the data's end + the documented 10 ms release
+    int voicesAt12544 = -1, voicesAt12800 = -1, voicesAt30720 = -1, minAfterGate = 99;
+    for (std::int64_t position = 0; position < 30720; position += kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        RtTelemetryFrame frame;
+        if (! harness.readRt (frame))
+            continue;
+        const std::int64_t end = position + kPullFrames;
+        if (end == 12544)
+            voicesAt12544 = frame.activeVoices;
+        if (end == 12800)
+            voicesAt12800 = frame.activeVoices;
+        if (end == 30720)
+            voicesAt30720 = frame.activeVoices;
+        if (end >= gateDone && end <= controlEnd)
+            minAfterGate = std::min (minAfterGate, frame.activeVoices);
+    }
+    CHECK (voicesAt12544 == 2);   // both the control and the gated hit sound
+    CHECK (voicesAt12800 == 1);   // the gate cut the gated voice AT the gate end...
+    CHECK (minAfterGate == 1);    // ...and only the gated one: the control still rings on
+    CHECK (voicesAt30720 == 0);   // the control's natural decay ends it later
+}
+
+TEST_CASE ("story 9: the step gate survives the hydration pend - the voice starts late and still cuts")
+{
+    EngineHarness harness;
+    // The asset's blob is deliberately NOT written yet: the first revision's
+    // hydration fails, so the pad's program row publishes with a null entry.
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+    // A gated step at slot 4 (transport 24000 at 120 BPM): the RT pends it
+    // whole against the unhydrated layer.
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 4;
+    step.on = 1;
+    step.velocity = 90;
+    step.gate = 10;   // the gate is 10 % of the 16th: 600 frames from 24000
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 4,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    harness.runEngine();   // the hydration fails visibly; the row's entry stays null
+    REQUIRE (harness.engine->transportLocate (24000).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();   // the feed re-scopes from the locate target; the RT anchors there
+
+    // The hit fires at 24000 (offset 0 in [24000, 24256)) and PENDS — no voice.
+    juce::ignoreUnused (harness.pull (24000));
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+    CHECK_FALSE (rt.padActiveMask.test (0));
+
+    // The blob appears; the pending hit's hydrate request now SUCCEEDS and the
+    // voice starts at the NEXT boundary (24256 — late, after hydration).
+    const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
+    REQUIRE (gc::core::project::writeAtomically (harness.fs,
+                                                 juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+                                                 wavBytes.data(), wavBytes.size()).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (24256));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 1);
+    CHECK (rt.padActiveMask.test (0));
+    juce::ignoreUnused (harness.pull (24768));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 1);   // still sounding (the gate counts OUTPUT frames from the late start)
+
+    // The gate cut: the voice started at 24256 with 600 gate frames → the cut
+    // ramp runs 24856..24920 — gone by the buffer ending 25088. Had the gate
+    // NOT survived the pend, the voice would ring to ~48256 (the data's end).
+    juce::ignoreUnused (harness.pull (25024));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+    CHECK_FALSE (rt.padActiveMask.test (0));
+}
+
+TEST_CASE ("story 9: the pattern loops exactly at its length - length 5 and dormant slots")
+{
+    using gc::core::seq::ResolveInput;
+    using gc::core::seq::resolveWindow;
+    using gc::core::seq::sixteenthTime;
+
+    constexpr int rateHz = 48000;
+    constexpr int tempo = 120000;
+    // Length 5: a step at slot 3 fires at every pass's grid sixteenth k*5+3.
+    {
+        auto pattern = sequencerPattern (3, 90, 100, 1, 100, 5);
+        const std::int64_t expected[4] = { sixteenthTime (rateHz, tempo, 3), sixteenthTime (rateHz, tempo, 8),
+                                           sixteenthTime (rateHz, tempo, 13), sixteenthTime (rateHz, tempo, 18) };
+        ResolveInput input;
+        input.pattern = &pattern;
+        input.rateHz = rateHz;
+        input.tempoMilliBpm = tempo;
+        input.firstSixteenth = 0;
+        input.horizonSixteenth = 4 * 5;   // four passes of 5 sixteenths = grid sixteenths 0..19
+        gc::core::seq::ResolvedWindow window;
+        resolveWindow (input, window);
+        REQUIRE (window.count == 4);
+        for (int i = 0; i < 4; ++i)
+            CHECK (window.events[i].transportTime == expected[i]);
+    }
+
+    // A dormant slot (≥ the current length) never fires until the length
+    // grows back — the persisted record survives length changes.
+    {
+        auto pattern = sequencerPattern (7, 90, 100, 1, 100, 5);
+        ResolveInput input;
+        input.pattern = &pattern;
+        input.rateHz = rateHz;
+        input.tempoMilliBpm = tempo;
+        input.firstSixteenth = 0;
+        input.horizonSixteenth = 10;
+        gc::core::seq::ResolvedWindow window;
+        resolveWindow (input, window);
+        CHECK (window.count == 0);
+    }
+}
+
+TEST_CASE ("story 9: sequenced hits ride the enforcement point - sample-exact, length-32 loop across buffers, mute blocks, budget refuses visibly")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+    harness.runEngine();
+
+    // The step at the LAST slot of a length-32 pattern: at 120 BPM a 16th is
+    // 6000 samples, the pass is 192000, and the hit fires at 31 * 6000.
+    constexpr std::int64_t kSixteenth = 6000;
+    constexpr std::int64_t kPass = 32 * kSixteenth;
+    constexpr std::int64_t kHitTime = 31 * kSixteenth;
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 31;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 31,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPatternLengthCommand> (16, 32)).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // Pull two full passes in chunks (the engine loop re-scopes the feed as
+    // the playhead crosses into each new pass) and count the observed
+    // sequenced triggers by the per-hit telemetry sequence.
+    std::uint32_t lastSequence = 0;
+    int observedHits = 0;
+    int zeroDeltaHits = 0;
+    const std::int64_t pullSpan = 2 * kPass;
+    for (std::int64_t position = 0; position < pullSpan; position += 32 * kPullFrames)
+    {
+        for (int i = 0; i < 32 && position + i * kPullFrames < pullSpan; ++i)
+        {
+            juce::ignoreUnused (harness.pull (position + i * kPullFrames));
+            RtTelemetryFrame frame;
+            if (harness.readRt (frame) && frame.lastTriggerSequence != lastSequence)
+            {
+                lastSequence = frame.lastTriggerSequence;
+                ++observedHits;
+                if (frame.lastTriggerDeltaSamples == 0)
+                    ++zeroDeltaHits;   // sequenced hits measure sample-exact (delta 0)
+            }
+        }
+        harness.runEngine();
+    }
+    CHECK (observedHits == 2);     // one hit per pass, the loop exact at length 32
+    CHECK (zeroDeltaHits == 2);    // both landed on their resolved transport time
+
+    // Mute blocks a sequenced hit exactly like a live one (AD-18): no new
+    // trigger publication while muted.
+    REQUIRE (harness.engine->setPadMute (0, true).ok);
+    harness.runEngine();
+    std::uint32_t mutedSequence = lastSequence;
+    for (std::int64_t position = pullSpan; position < pullSpan + kPass; position += kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        RtTelemetryFrame frame;
+        if (harness.readRt (frame) && frame.lastTriggerSequence != mutedSequence)
+            mutedSequence = frame.lastTriggerSequence;
+    }
+    harness.runEngine();
+    CHECK (mutedSequence == lastSequence);   // the muted pass published nothing
+
+    // The budget refuses visibly, never steals (AD-5): fill the pad's 32-voice
+    // budget with live hits, unmute, and the next sequenced hit is refused
+    // whole with the numbers.
+    REQUIRE (harness.engine->setPadMute (0, false).ok);
+    for (int i = 0; i < gc::core::kMaxVoicesPerProgram; ++i)
+        REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 100, 0, 0).ok);
+    harness.runEngine();
+    RtTelemetryFrame before;
+    const std::uint64_t refusalStampBefore = harness.readRt (before) ? before.refusal.stamp : 0;
+    const std::int64_t nextHit = pullSpan + kPass + (kHitTime % kPass);
+    for (std::int64_t position = nextHit - kPullFrames; position < nextHit + kPullFrames; position += kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        harness.runEngine();
+    }
+    RtTelemetryFrame after;
+    REQUIRE (harness.readRt (after));
+    CHECK (after.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted);
+    CHECK (after.refusal.stamp > refusalStampBefore);
+    CHECK (after.refusal.numberB == gc::core::kMaxVoicesPerProgram);   // the pad's count: refused, not stolen
+}
+
+TEST_CASE ("story 9: a mid-play doc edit re-scopes from the pass start - the next loop reflects it, history is not re-delivered")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 0;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 0,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // At 120 BPM / 48 kHz a 16th is 6000 samples. With the default length 16 the
+    // slot-0 step fires at transport 0, 96000, 192000... One continuous forward
+    // pull to 240000, with the engine loop running every 16 chunks (production
+    // runs it every ~1 ms) so its re-scope check advances with the playhead.
+    // The edit lands at exactly position 95744 (a chunk boundary) - before the
+    // RT crosses the pre-edit window's 96000 event.
+    constexpr std::int64_t kSixteenth = 6000;
+    constexpr std::int64_t kEditAt = 95744;
+    std::uint32_t lastSequence = 0;
+    std::vector<std::int64_t> hitPositions;
+    bool edited = false;
+    for (std::int64_t position = 0; position < 240000; position += kPullFrames)
+    {
+        if (! edited && position >= kEditAt)
+        {
+            // THE MID-PLAY EDIT: ONE undoable SetPatternLengthCommand 16 -> 5
+            // while the transport plays. Exactly the transport-0 hit so far.
+            REQUIRE (hitPositions.size() == 1);
+            REQUIRE (harness.engine->executeDocCommand (
+                         std::make_unique<gc::core::undo::SetPatternLengthCommand> (16, 5)).ok);
+            harness.runEngine();   // the engine loop re-scopes from the pass start
+            edited = true;
+        }
+        juce::ignoreUnused (harness.pull (position));
+        RtTelemetryFrame frame;
+        if (harness.readRt (frame) && frame.lastTriggerSequence != lastSequence)
+        {
+            lastSequence = frame.lastTriggerSequence;
+            hitPositions.push_back (position);
+        }
+        if (position % (16 * kPullFrames) == 0)
+            harness.runEngine();   // the engine loop's periodic re-scope check
+    }
+    harness.runEngine();
+
+    // The re-scope resolved from the CURRENT pass start with the new length:
+    // the loop re-anchored to the 5-sixteenth period - hits at grid sixteenths
+    // 20/25/30/35/40 = 120000/150000/180000/210000/240000 (the old grid's
+    // 96000/192000 events are gone), each observed inside its containing
+    // 256-frame chunk. The already-delivered history (the 0 hit; the passed
+    // 90000) is never re-delivered - a re-fired 90000 or a surviving
+    // 96000/192000 would break the count of exactly six.
+    REQUIRE (hitPositions.size() == 6);
+    for (int k = 0; k < 5; ++k)
+    {
+        const std::int64_t expected = (20 + 5 * (std::int64_t) k) * kSixteenth;
+        CHECK (hitPositions[(std::size_t) (k + 1)] > expected - kPullFrames);
+        CHECK (hitPositions[(std::size_t) (k + 1)] <= expected);
+    }
 }
 
 //==============================================================================

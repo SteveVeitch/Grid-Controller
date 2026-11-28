@@ -26,13 +26,16 @@ target_link_libraries (gc_core_tests
 
 add_test (NAME gc_core_tests COMMAND gc_core_tests)
 
-# The shared PadGrid's touch semantics (story 6): headless, no message loop —
-# the component IS the surface of the I/O-matrix rows the core tests cannot
-# reach (unassigned silence, the bank remap, the mute mode's target-state
-# derivation from the commanded overlay). Links gc_ui for the component +
-# juce_gui_basics.
+# The shared components' touch semantics (stories 6/9): headless, no message
+# loop — the components ARE the surface of the I/O-matrix rows the core tests
+# cannot reach (PadGrid: unassigned silence, the bank remap, the mute mode's
+# target-state derivation from the commanded overlay. Sequencer: the tap/lane/
+# editor/settings gestures, the one-home feeds and the shared geometry). The
+# doctest main lives in PadGridTests.cpp; SequencerTests.cpp is a case file.
+# Links gc_ui for the components + juce_gui_basics.
 add_executable (gc_ui_tests
-    PadGridTests.cpp)
+    PadGridTests.cpp
+    SequencerTests.cpp)
 
 target_link_libraries (gc_ui_tests
     PRIVATE

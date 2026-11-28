@@ -68,7 +68,13 @@ enum class RefusalCode : std::int32_t
     hydrationFailed,        // detail: the hash hex the failure names; pool-budget
                             // refusals surface here too, the numbers in the logged reason
     commandRefused,         // detail: the first bytes of the refusing reason
-    ingressQueueFull        // numberA: the count of dropped note-ingress hits
+    ingressQueueFull,       // numberA: the count of dropped note-ingress hits
+    // Story 9 (AD-5): the sequencer's resolved window refused whole — the
+    // horizon produced more resolved events than the fixed capacity (or the
+    // grid-safety envelope refused the resolution). numberA: the events the
+    // horizon attempted; numberB: the window capacity. Never a partial
+    // pattern, never a silent truncation.
+    seqWindowOverflow
 };
 
 struct Refusal

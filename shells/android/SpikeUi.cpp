@@ -49,6 +49,7 @@
 #include "ui/MainView.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
+#include "ui/Sequencer.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 
@@ -328,20 +329,25 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
             return;
         }
 
-        gc::core::engine::Engine engine (engineController, fs, services);
-        if (! engine.start().ok)
+        // The engine lives on the HEAP: the snapshot's triple buffer carries
+        // the sequencer's resolved-event window (story 9), and a stack local of
+        // that size does not belong on the launch thread's stack (the Windows
+        // smoke and the deterministic scenario made the same change — the
+        // render is unchanged).
+        auto engine = std::make_unique<gc::core::engine::Engine> (engineController, fs, services);
+        if (! engine->start().ok)
         {
             services.log (LogSeverity::error, "engine smoke: the engine thread refused to start");
             return;
         }
 
         gc::core::project::Track kick = makeTrack (1, "Kick");
-        if (! engine.executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
-            || ! engine.executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        if (! engine->executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
+            || ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
                    gc::core::project::AssetRef { imported.hashHex })).ok)
         {
             services.log (LogSeverity::error, "engine smoke: a doc command was refused");
-            engine.stop();
+            engine->stop();
             return;
         }
         // The engine's revision notice builds the strip and pre-hydrates the blob
@@ -351,11 +357,11 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         engineConfig.sampleRate = gc::core::kDefaultSampleRateHz;
         engineConfig.requestedBufferFrames = gc::core::kMaxBufferFrames;
         engineConfig.outputChannels = 2;
-        const auto opened = audioPort.open (engineConfig, engine);
+        const auto opened = audioPort.open (engineConfig, *engine);
         if (! opened.status.ok)
         {
             services.log (LogSeverity::error, "engine smoke: could not open the stream with the engine as client: " + opened.status.reason);
-            engine.stop();
+            engine->stop();
             return;
         }
 
@@ -363,8 +369,8 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         {
             gc::core::engine::RtTelemetryFrame rt;
             gc::core::engine::EngineTelemetryFrame engineFrame;
-            const auto hasRt = engine.readRtTelemetry (rt);
-            const auto hasEngine = engine.readEngineTelemetry (engineFrame);
+            const auto hasRt = engine->readRtTelemetry (rt);
+            const auto hasEngine = engine->readEngineTelemetry (engineFrame);
             services.log (LogSeverity::info, juce::String ("engine smoke: ") + what
                 + " playhead=" + juce::String ((juce::int64) (hasRt ? rt.playheadSamples : -1))
                 + " samples, playing=" + (hasRt && rt.playing ? "yes" : "no")
@@ -374,12 +380,12 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
                 + ", pool bytes=" + juce::String ((juce::int64) (hasEngine ? engineFrame.poolBytesUsed : 0)));
         };
 
-        if (! engine.setMetronome (true).ok || ! engine.transportPlay().ok
-            || ! engine.triggerSample (imported.hashHex, 1, 90, -1, 0).ok)
+        if (! engine->setMetronome (true).ok || ! engine->transportPlay().ok
+            || ! engine->triggerSample (imported.hashHex, 1, 90, -1, 0).ok)
         {
             services.log (LogSeverity::error, "engine smoke: a transport/metronome/trigger command was refused");
             audioPort.close();
-            engine.stop();
+            engine->stop();
             return;
         }
         juce::Thread::sleep (3000);
@@ -390,17 +396,17 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         // measured capture — only the story-6 pad leg measures deltas.)
         for (int i = 0; i < 70; ++i)
         {
-            if (! engine.triggerSample (imported.hashHex, 1, 100, -1, 0).ok)
+            if (! engine->triggerSample (imported.hashHex, 1, 100, -1, 0).ok)
             {
                 services.log (LogSeverity::error, "engine smoke: a trigger was refused by the ingress port");
                 audioPort.close();
-                engine.stop();
+                engine->stop();
                 return;
             }
         }
         juce::Thread::sleep (500);
         gc::core::engine::RtTelemetryFrame rt;
-        if (engine.readRtTelemetry (rt) && rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted)
+        if (engine->readRtTelemetry (rt) && rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted)
             services.log (LogSeverity::info, juce::String ("engine smoke: voice budget refusal visible (")
                                                 + juce::String (rt.refusal.numberA) + " active voices; the 65th+ hit refused)");
         else
@@ -409,55 +415,133 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         printTelemetry ("under the full 64-voice budget:");
 
         // Tempo change mid-play through the doc-command channel.
-        if (! engine.executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (140000, 96000)).ok)
+        if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (140000, 96000)).ok)
         {
             services.log (LogSeverity::error, "engine smoke: the mid-play tempo command was refused");
             audioPort.close();
-            engine.stop();
+            engine->stop();
             return;
         }
         juce::Thread::sleep (2000);
         printTelemetry ("after the mid-play tempo change (140 -> 96 BPM grid):");
 
         // Stop preserves position; locate re-anchors; play resumes.
-        if (! engine.transportStop().ok)
+        if (! engine->transportStop().ok)
         {
             services.log (LogSeverity::error, "engine smoke: stop was refused");
             audioPort.close();
-            engine.stop();
+            engine->stop();
             return;
         }
         juce::Thread::sleep (300);
         gc::core::engine::RtTelemetryFrame stopped;
-        if (! engine.readRtTelemetry (stopped) || stopped.playing)
+        if (! engine->readRtTelemetry (stopped) || stopped.playing)
         {
             services.log (LogSeverity::error, "engine smoke: the transport did not stop");
             audioPort.close();
-            engine.stop();
+            engine->stop();
             return;
         }
         services.log (LogSeverity::info, juce::String ("engine smoke: stop preserved position (")
                                             + juce::String ((juce::int64) stopped.playheadSamples) + " samples)");
-        if (! engine.transportLocate (48000).ok || ! engine.transportPlay().ok)
+        if (! engine->transportLocate (48000).ok || ! engine->transportPlay().ok)
         {
             services.log (LogSeverity::error, "engine smoke: locate/play was refused");
             audioPort.close();
-            engine.stop();
+            engine->stop();
             return;
         }
         juce::Thread::sleep (1500);
         printTelemetry ("after locate(48000) + play:");
-        if (! engine.transportStop().ok)
+        if (! engine->transportStop().ok)
         {
             services.log (LogSeverity::error, "engine smoke: the final stop was refused");
             audioPort.close();
-            engine.stop();
+            engine->stop();
             return;
         }
 
+        //==========================================================================
+        // Story 9: the sequencer leg (additive, the Windows leg's twin): a pad
+        // program + a step through the doc channel, the transport plays from 0,
+        // and the sequenced hit must surface in the RT playing mask — the ONE
+        // enforcement point, so a muted pad blocks it exactly like live hits.
+        // (Before the final close/stop: the leg needs the running engine and
+        // the open stream, exactly the Windows leg's placement.)
+        //==========================================================================
+        {
+            gc::core::project::PatternStep step;
+            step.bank = 0;
+            step.pad = 1;
+            step.step = 0;
+            step.on = 1;
+            step.velocity = 90;
+            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                    0, 1,
+                    gc::core::undo::SetPadProgramCommand::Slot {},
+                    gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 1, imported.hashHex) })).ok
+                || ! engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+                       0, 1, 0,
+                       gc::core::undo::SetStepCommand::Slot {},
+                       gc::core::undo::SetStepCommand::Slot { true, step })).ok)
+            {
+                services.log (LogSeverity::error, "sequencer smoke: the doc commands were refused");
+                audioPort.close();
+                engine->stop();
+                return;
+            }
+            juce::Thread::sleep (300);
+            if (! engine->transportLocate (0).ok || ! engine->transportPlay().ok)
+            {
+                services.log (LogSeverity::error, "sequencer smoke: the locate/play was refused");
+                audioPort.close();
+                engine->stop();
+                return;
+            }
+            bool sequencedHit = false;
+            gc::core::engine::RtTelemetryFrame legRt;
+            for (int i = 0; i < 40 && ! sequencedHit; ++i)
+            {
+                juce::Thread::sleep (50);
+                if (engine->readRtTelemetry (legRt))
+                    sequencedHit = legRt.padActiveMask.test (1);
+            }
+            if (! sequencedHit)
+            {
+                services.log (LogSeverity::error, "sequencer smoke: the sequenced step never reached a voice (playing mask clear)");
+                audioPort.close();
+                engine->stop();
+                return;
+            }
+            services.log (LogSeverity::info, "sequencer smoke: the sequenced step fired through the ONE enforcement point (pad 1 in the RT playing mask)");
+            if (! engine->setPadMute (1, true).ok)
+            {
+                services.log (LogSeverity::error, "sequencer smoke: the pad mute was refused");
+                audioPort.close();
+                engine->stop();
+                return;
+            }
+            juce::Thread::sleep (3400);   // past the next pass boundary (96 BPM, length 16)
+            if (! engine->readRtTelemetry (legRt) || legRt.padActiveMask.test (1))
+            {
+                services.log (LogSeverity::error, "sequencer smoke: a sequenced hit started a voice on a muted pad");
+                audioPort.close();
+                engine->stop();
+                return;
+            }
+            services.log (LogSeverity::info, "sequencer smoke: the muted pad's sequenced hits blocked by design");
+            if (! engine->transportStop().ok)
+            {
+                services.log (LogSeverity::error, "sequencer smoke: the stop was refused");
+                audioPort.close();
+                engine->stop();
+                return;
+            }
+        }
+
         audioPort.close();
-        engine.stop();
-        services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play all exercised");
+        engine->stop();
+        services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress and the sequenced step all exercised");
     }
 }
 
@@ -472,6 +556,7 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
 //==============================================================================
 class PadSession final : public gc::ui::PadGrid::Listener
                          , public gc::ui::ProgramEditor::Listener
+                         , public gc::ui::Sequencer::Listener
                          , public gc::ui::MainView::Listener
 {
 public:
@@ -623,7 +708,7 @@ public:
 
         // The window hosts the shared MainView shell (AD-1); the session
         // implements every listener.
-        auto* view = new gc::ui::MainView (*this, *this, *this);
+        auto* view = new gc::ui::MainView (*this, *this, *this, *this);
         mainView = view;
         mainWindow.reset (new MainWindow (view));
         pushProgramsToViews();
@@ -634,7 +719,9 @@ public:
         latencyLegTimer.start();
         services.log (LogSeverity::info, "pad grid: up - tap pads in Perform, pick the capture tier in the strip "
                                           "below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program; "
-                                          "the automated latency leg taps 16th notes at 180 BPM for 60 s and logs every measured delta");
+                                          "program the pattern in Steps (tap a cell, drag its lane bar, set swing/length) "
+                                          "and play it against the click; the automated latency leg taps 16th notes at "
+                                          "180 BPM for 60 s and logs every measured delta");
         return true;
     }
 
@@ -883,6 +970,122 @@ private:
     }
 
     //==========================================================================
+    // gc::ui::Sequencer::Listener (story 9) — every gesture is ONE undoable
+    // command through the engine's doc channel (AD-10/AD-22), with the mirror
+    // storing back ONLY on success (the commitProgram discipline).
+    //==========================================================================
+    void sequencerCellTapped (int bank, int pad, int stepIndex) override
+    {
+        if (engine == nullptr)
+            return;
+        // An empty slot's first tap programs the step: velocity = the current
+        // capture tier, probability 100 %, ratchet 1, gate 100 % (the I/O
+        // matrix's defaults — the component owns selection; the shell owns the
+        // command). The success log lives in commitStep's success path, so a
+        // refused command never logs an apply that did not happen.
+        if (findStep (patternMirror, bank, pad, stepIndex) != nullptr)
+            return;
+        gc::core::project::PatternStep step;
+        step.bank = bank;
+        step.pad = pad;
+        step.step = stepIndex;
+        step.on = 1;
+        step.velocity = captureTier;
+        commitStep (bank, pad, stepIndex, step,
+                    juce::String ("step programmed at ") + juce::String (bank) + "/"
+                        + juce::String (pad) + " step " + juce::String (stepIndex)
+                        + " (SetStepCommand applied on the engine thread; undoable, AD-10)");
+    }
+
+    void sequencerLaneCommitted (int bank, int pad, int stepIndex, int velocity) override
+    {
+        const auto* current = findStep (patternMirror, bank, pad, stepIndex);
+        if (current == nullptr)
+            return;   // an empty slot's lane stub does not drag (the component's rule)
+        auto after = *current;
+        after.velocity = velocity;
+        commitStep (bank, pad, stepIndex, after);
+    }
+
+    void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value) override
+    {
+        const auto* current = findStep (patternMirror, bank, pad, stepIndex);
+        if (current == nullptr)
+            return;
+        auto after = *current;
+        switch (field)
+        {
+            case (int) gc::ui::Sequencer::StepField::velocity:     after.velocity = value; break;
+            case (int) gc::ui::Sequencer::StepField::probability:  after.probability = value; break;
+            case (int) gc::ui::Sequencer::StepField::ratchet:      after.ratchet = value; break;
+            case (int) gc::ui::Sequencer::StepField::gate:         after.gate = value; break;
+            case (int) gc::ui::Sequencer::StepField::on:           after.on = value != 0 ? 1 : 0; break;
+            default: return;
+        }
+        commitStep (bank, pad, stepIndex, after);
+    }
+
+    void sequencerLengthSet (int length) override
+    {
+        if (engine == nullptr)
+            return;
+        // ONE undoable command from the mirror's length (explicit target
+        // end-state, AD-22); store back ONLY on success.
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetPatternLengthCommand> (patternMirror.length, length)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "pattern length command refused: " + status.reason);
+            return;
+        }
+        patternMirror.length = length;
+        pushProgramsToViews();
+    }
+
+    void sequencerSwingSet (int swing) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetSwingCommand> (patternMirror.swing, swing)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "swing command refused: " + status.reason);
+            return;
+        }
+        patternMirror.swing = swing;
+        pushProgramsToViews();
+    }
+
+    // One undoable SetStepCommand from the mirror's before to the candidate
+    // after; on success the mirror stores what it commanded (and the optional
+    // success line logs — never on a refusal).
+    void commitStep (int bank, int pad, int stepIndex, const gc::core::project::PatternStep& after,
+                     const juce::String& successLog = {})
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetStepCommand::Slot beforeSlot;
+        if (const auto* current = findStep (patternMirror, bank, pad, stepIndex); current != nullptr)
+        {
+            beforeSlot.present = true;
+            beforeSlot.step = *current;
+        }
+        gc::core::undo::SetStepCommand::Slot afterSlot;
+        afterSlot.present = true;
+        afterSlot.step = after;
+        auto command = std::make_unique<gc::core::undo::SetStepCommand> (bank, pad, stepIndex, beforeSlot, afterSlot);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "step command refused: " + status.reason);
+            return;
+        }
+        eraseStep (patternMirror, bank, pad, stepIndex);
+        patternMirror.steps.push_back (after);
+        pushProgramsToViews();
+        if (successLog.isNotEmpty())
+            services.log (LogSeverity::info, successLog);
+    }
+
+    //==========================================================================
     // gc::ui::MainView::Listener — the transport strip's buttons.
     //==========================================================================
     void mainViewPlayPressed() override
@@ -927,6 +1130,9 @@ private:
         // pre-start read — once the engine thread runs it is the single doc
         // mutator, so this is the tier's one safe full-doc source.
         captureTier = controller->doc().captureVelocity;
+        // Story 9 (AD-24): the pattern's doc mirror seeds in the SAME read —
+        // steps/lane/pattern length/swing are PROJECT state (container v5).
+        patternMirror = controller->doc().pattern;
     }
 
     // One undoable SetPadProgramCommand from the mirror's before to the
@@ -967,6 +1173,44 @@ private:
         mainView->performGrid().setPrograms (gridProgramVector());
         mainView->performGrid().setCaptureTier (captureTier);   // story 8: the tier feed rides the same push
         mainView->editor().setProgram (editorSummary());
+        pushPatternToViews();   // story 9: the Steps pane's pattern mirror rides the same push
+    }
+
+    // Story 9 (AD-24): the Steps pane's pattern feed — the doc mirror (the
+    // seeded pre-start copy updated by the shell's own accepted commands).
+    void pushPatternToViews()
+    {
+        if (mainView == nullptr)
+            return;
+        gc::ui::Sequencer::PatternSummary summary;
+        summary.length = patternMirror.length;
+        summary.swing = patternMirror.swing;
+        summary.steps.reserve (patternMirror.steps.size());
+        for (const auto& step : patternMirror.steps)
+            summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
+                                       step.probability, step.ratchet, step.gate });
+        mainView->stepsPane().setPattern (summary);
+    }
+
+    // Story 9: the pattern mirror's slot lookup/clear (at most one record per
+    // (bank, pad, step) — the doc invariant the ONE validator and the commands
+    // maintain; the mirror obeys the same shape).
+    static const gc::core::project::PatternStep* findStep (const gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex)
+    {
+        for (const auto& step : pattern.steps)
+            if (step.bank == bank && step.pad == pad && step.step == stepIndex)
+                return &step;
+        return nullptr;
+    }
+
+    static void eraseStep (gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex)
+    {
+        for (auto it = pattern.steps.begin(); it != pattern.steps.end(); ++it)
+            if (it->bank == bank && it->pad == pad && it->step == stepIndex)
+            {
+                pattern.steps.erase (it);
+                return;
+            }
     }
 
     [[nodiscard]] std::vector<gc::ui::PadGrid::ProgramInfo> gridProgramVector() const
@@ -1091,6 +1335,13 @@ private:
 
                 if (hasEngine)
                     session.mainView->editor().setMuteGroupActivity (engineFrame.muteGroupMask);
+
+                // Story 9 (AD-4): the Steps pane's playhead column tracks
+                // telemetry only — the shell materialises the core's own grid
+                // mapping inputs from the frames.
+                if (hasRt && hasEngine)
+                    session.mainView->stepsPane().setPlayhead (rt.playheadSamples, session.currentRateHz(),
+                                                               engineFrame.tempoMilliBpm, rt.playing);
             }
 
             // The autosave interval finally runs in real time (story-3 ledger
@@ -1267,6 +1518,11 @@ private:
     // engine starts, then updated from the commands this shell issues. An
     // empty layers list = the pad is unassigned.
     std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
+    // Story 9 (AD-24): the pattern's doc mirror — PROJECT state, seeded before
+    // engine.start() and updated ONLY from the step/length/swing commands this
+    // shell issued (the story-7 mirror pattern). No engine-side component
+    // reads it.
+    gc::core::project::Pattern patternMirror {};
     // Story 8 (AD-24): the capture tier's doc mirror — PROJECT state, seeded
     // before engine.start() and updated ONLY from accepted SetCaptureTier
     // commands (the story-7 mirror pattern). No engine-side component reads it.
@@ -1301,6 +1557,9 @@ private:
                 return juce::String ("hydration failed: ") + juce::String (refusal.detail);
             case gc::core::engine::RefusalCode::ingressQueueFull:
                 return juce::String::formatted ("ingress ring full: %d dropped hits", (int) refusal.numberA);
+            case gc::core::engine::RefusalCode::seqWindowOverflow:
+                return juce::String::formatted ("sequencer window overflow: %d events against %d capacity - refused",
+                                                (int) refusal.numberA, (int) refusal.numberB);
             case gc::core::engine::RefusalCode::commandRefused:
                 return juce::String ("refused: ") + juce::String (refusal.detail);
             case gc::core::engine::RefusalCode::none:
@@ -1326,7 +1585,7 @@ public:
         juce::ignoreUnused (commandLine);
 
         services.log (LogSeverity::info,
-                      "grid-controller android shell - story 6 (pad grid and performance ingress)");
+                      "grid-controller android shell - story 9 (pad grid, sequencer Steps pane, performance ingress)");
         services.log (LogSeverity::info,
                       juce::String ("app data directory: ") + services.appDataDirectory());
 

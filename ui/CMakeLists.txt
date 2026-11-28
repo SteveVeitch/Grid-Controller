@@ -9,6 +9,8 @@ add_library (gc_ui STATIC
     PadGrid.cpp
     ProgramEditor.h
     ProgramEditor.cpp
+    Sequencer.h
+    Sequencer.cpp
     MainView.h
     MainView.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)

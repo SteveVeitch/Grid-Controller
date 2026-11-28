@@ -194,6 +194,10 @@ private:
         int padId = -1;
         std::int64_t captureStreamPosition = 0;
         bool fromProgram = false;      // pended by triggerPadProgram (whole-hit)
+        int gateFrames = 0;            // story 9: the step gate survives the hydration wait
+        std::uint64_t refusalStampAtPend = 0;   // the refusal watermark when the hit pended — only a failure
+                                                // NEWER than the pend drops it (an old failure frame persists
+                                                // in the snapshot; it must not kill a later pend of the same hash)
     };
 
     struct HydrateRequest
@@ -238,6 +242,7 @@ private:
         SnapshotStrip strips[kMaxTracks] {};
         int stripCount = 0;
         PadProgramSnapshot programs[kPadCount] {};   // story 7: rebuilt from the doc on revision
+        seq::ResolvedWindow seqWindow {};            // story 9: the scheduler's resolved events (AD-15)
     };
 
     void engineLoop();
@@ -245,12 +250,19 @@ private:
     void applyCommand (EngineCommand& command);
     bool noticeDocRevision();
     [[nodiscard]] bool drainHydrateRequests();
-    void hydrateHash (const char* hashHex);
+    bool hydrateHash (const char* hashHex);   // false + a visible refusal when the hydration fails
     void publishSnapshot();
     void publishEngineTelemetry();
+    // Story 9 (AD-15): the sequencer feed. The scheduler is a pure function of
+    // (pattern, tempo, rate, pass start, seed), so a re-scope is deterministic:
+    // it runs on every doc/transport revision (seqDirty_), whenever the playhead
+    // enters the window's second pass (the loop-continuity lookahead), and on
+    // the first loop pass — never while the playhead is stopped.
+    void rebuildSequencerWindow();
+    [[nodiscard]] bool sequencerWindowStale();
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
-    void pendHit (const NoteEvent& event, bool fromProgram);
+    void pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp);
     // Story 6 (the plain path): the story-5 hash-level trigger, extended by the
     // pad identity. Bit-identical to the pre-story-7 render (identity playback
     // parameters) — the program-absent fallback and the golden scenario ride it.
@@ -261,9 +273,23 @@ private:
     // hydration pend (bounded retry, re-resolved against the current
     // snapshot), then the 64/32 whole-hit budget refusal (never a partial
     // layer set), then the choke cuts, then one voice per sounding layer in
-    // doc order.
+    // doc order. Live and sequenced hits share this point (AD-18).
+    //
+    // Story 9: the sequenced hit's sample-exact start offset within the
+    // consuming sub-block (the voice outputs silence until it — the live path
+    // passes 0 and renders bit-identically) and the step's gate in output
+    // frames (0 = natural decay; > 0 the voice self-cuts on the shared fast
+    // ramp). The signature gains these two parameters; the ORDERING above is
+    // unchanged.
     void triggerPadProgram (const char* hashHex, int velocity, int padId,
-                            std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary);
+                            std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary,
+                            int startOffsetFrames = 0, int gateFrames = 0);
+    // Story 9 (AD-15/AD-18): the RT consumes the snapshot's resolved events —
+    // the events whose TRANSPORT time falls inside this sub-block's transport
+    // window, in order, each through the ONE enforcement point with its
+    // sample-exact offset and gate. Events before the window are already
+    // delivered history: never re-delivered, never re-evaluated.
+    void consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_t blockStreamStart, int frames);
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
     void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
@@ -315,6 +341,13 @@ private:
     std::uint64_t refusalStamp_ = 0;
     Refusal lastRefusal_ {};
     bool dirty_ = true;
+    // Story 9 (AD-15): the sequencer feed's engine-thread bookkeeping — the
+    // resolved coverage, the playhead mirror (the RT telemetry read's last
+    // known value), the pending-locate watermark and the re-scope flag.
+    bool seqDirty_ = true;
+    std::int64_t seqResolvedFirstSixteenth_ = -1;
+    std::int64_t lastSeqPlayhead_ = 0;
+    std::uint64_t seqResolvedLocateSeq_ = 0;
 
     // ---- RT-only state ----
     std::uint64_t appliedPlaySeq_ = 0;

@@ -6,6 +6,7 @@
 #include "engine/Telemetry.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
+#include "ui/Sequencer.h"
 
 namespace gc::ui
 {
@@ -21,17 +22,19 @@ namespace gc::ui
 // their tick; nothing here runs a competing clock or acts on a deadline.
 //
 // The five placeholders are HONEST labels naming their owning story — no fake
-// controls, no commands (Steps: story 9; Mix: story 13; Session: story 14;
-// Arrange: stories 15–16; Library: not yet scheduled — story 4 built the core
-// index and AssignPane's list is its only current surface).
+// controls, no commands (Mix: story 13; Session: story 14; Arrange: stories
+// 15–16; Library: not yet scheduled — story 4 built the core index and
+// AssignPane's list is its only current surface). Story 9 replaces the Steps
+// placeholder with the shared Sequencer component (CAP-8 + the step velocity
+// lane).
 //
 // Selection (tab, selected pad) is UI-transient: never persisted, never engine
 // state (AD-24). The fold transition is responsive resized() only — nothing
 // restarts, and the cover-screen transport placement is story 17's refinement.
 //
 // Both shells host this view (AD-1: the shared component tree owns all pane
-// choreography; no shell fork). The view owns its PadGrid and ProgramEditor
-// children; the shells wire their listeners through the constructor.
+// choreography; no shell fork). The view owns its PadGrid, ProgramEditor and
+// Sequencer children; the shells wire their listeners through the constructor.
 //==============================================================================
 class MainView final : public juce::Component
 {
@@ -73,15 +76,19 @@ public:
         juce::String refusalText;        // the materialised refusal reason (empty = none)
     };
 
-    MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener, Listener& mainListener)
+    MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener,
+              Sequencer::Listener& sequencerListener, Listener& mainListener)
         : listener (mainListener),
           padGrid (padListener),
-          programEditor (editorListener)
+          programEditor (editorListener),
+          sequencer (sequencerListener)
     {
         setOpaque (true);
         addAndMakeVisible (padGrid);
         addAndMakeVisible (programEditor);
         programEditor.setVisible (false);
+        addAndMakeVisible (sequencer);
+        sequencer.setVisible (false);
     }
 
     //==========================================================================
@@ -114,6 +121,7 @@ public:
     // The panes the shells wire into (owned here; the children outlive feeds).
     [[nodiscard]] PadGrid& performGrid() noexcept { return padGrid; }
     [[nodiscard]] ProgramEditor& editor() noexcept { return programEditor; }
+    [[nodiscard]] Sequencer& stepsPane() noexcept { return sequencer; }   // story 9
 
     //==========================================================================
     // juce::Component
@@ -200,6 +208,10 @@ private:
                 padGrid.setBounds (pane.reduced (4).withTrimmedBottom (22));
             }
         }
+        else if (tabIndex == Tab::steps)
+        {
+            sequencer.setBounds (pane.reduced (4));   // story 9: the shared Sequencer pane
+        }
         else
         {
             programEditor.setBounds (pane.reduced (4));
@@ -208,6 +220,7 @@ private:
 
         padGrid.setVisible (tabIndex == Tab::perform);
         programEditor.setVisible (tabIndex == Tab::program || (tabIndex == Tab::perform && widePerform));
+        sequencer.setVisible (tabIndex == Tab::steps);
     }
 
     [[nodiscard]] juce::Rectangle<int> tabCell (int index) const
@@ -235,6 +248,7 @@ private:
 
     PadGrid padGrid;               // the Perform pane
     ProgramEditor programEditor;   // the Program pane (+ the wide inspector)
+    Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

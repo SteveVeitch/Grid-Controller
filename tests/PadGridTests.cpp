@@ -845,6 +845,17 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void mainViewStopPressed() override { stops.push_back (true); }
     void mainViewMetronomeSet (bool enabled) override { metronomes.push_back (enabled); }
 };
+
+// Story 9: the MainView constructor also takes the Steps pane's listener — the
+// tests' inert recorder (the SequencerTests drive the pane itself).
+struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener
+{
+    void sequencerCellTapped (int, int, int) override {}
+    void sequencerLaneCommitted (int, int, int, int) override {}
+    void sequencerStepEdited (int, int, int, int, int) override {}
+    void sequencerLengthSet (int) override {}
+    void sequencerSwingSet (int) override {}
+};
 } // namespace
 
 TEST_CASE ("the main view: the seven tabs are fixed order and switching never destroys the panes")
@@ -852,7 +863,8 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     ShellListener mainListener;
     EditorRecorder editorListener;
     RecordingListener gridListener;
-    gc::ui::MainView view (gridListener, editorListener, mainListener);
+    StepsListenerRecorder stepsListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 
@@ -867,11 +879,12 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     CHECK (view.getTab() == gc::ui::MainView::Tab::perform);
     auto* grid = &view.performGrid();
     auto* editor = &view.editor();
+    auto* sequencer = &view.stepsPane();
     CHECK (grid->isVisible());                          // wide Perform: the inspector rides along
     CHECK (editor->isVisible());
 
-    // The Program tab: the editor alone. Steps: neither (an honest
-    // placeholder names its owning story; no controls exist there).
+    // The Program tab: the editor alone. Steps: the shared Sequencer pane
+    // (story 9 replaced the honest placeholder with the real component).
     view.setTab (gc::ui::MainView::Tab::program);
     CHECK (view.getTab() == gc::ui::MainView::Tab::program);
     CHECK_FALSE (grid->isVisible());
@@ -879,6 +892,7 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     view.setTab (gc::ui::MainView::Tab::steps);
     CHECK_FALSE (grid->isVisible());
     CHECK_FALSE (editor->isVisible());
+    CHECK (sequencer->isVisible());
 
     // Back to Perform (wide), the panes return holding their state — the
     // SAME components, never rebuilt (a tab switch restarts nothing).
@@ -887,6 +901,7 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     CHECK (editor->isVisible());
     CHECK (&view.performGrid() == grid);
     CHECK (&view.editor() == editor);
+    CHECK (&view.stepsPane() == sequencer);
 
     // The narrow Perform layout: the grid alone (the cover screen reaches the
     // editor through the Program tab).
@@ -901,7 +916,8 @@ TEST_CASE ("the main view: the transport strip issues explicit target end-states
     ShellListener mainListener;
     EditorRecorder editorListener;
     RecordingListener gridListener;
-    gc::ui::MainView view (gridListener, editorListener, mainListener);
+    StepsListenerRecorder stepsListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 

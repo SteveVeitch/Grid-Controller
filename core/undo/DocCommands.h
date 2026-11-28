@@ -126,6 +126,256 @@ private:
     int after;
 };
 
+//==============================================================================
+// Story 9 (AD-10/AD-22/AD-24): the pattern's commands — steps, the velocity
+// lane, pattern length and swing are PROJECT state (doc + container v5). Every
+// gesture is exactly ONE undoable command: an explicit target end-state, the
+// pre-state verified on apply, the exact inverse, and the persisted-range
+// rules through the ONE pattern validators (ProjectDoc.h's
+// isValidPatternStep/isValidPattern — the same rules the loader enforces, so a
+// command can never produce a doc this build's own loader refuses). An
+// identity edit is refused (the SetPadProgramCommand precedent).
+//==============================================================================
+class SetStepCommand final : public UndoCommand
+{
+public:
+    // One step slot: present + the authored record, or absent (the slot is
+    // empty — no record persists for it).
+    struct Slot
+    {
+        bool present = false;
+        project::PatternStep step;
+
+        bool operator== (const Slot& other) const
+        {
+            return present == other.present && (! present || step == other.step);
+        }
+    };
+
+    SetStepCommand (int bankIn, int padIn, int stepIndexIn, Slot beforeSlotIn, Slot afterSlotIn)
+        : bank (bankIn), pad (padIn), stepIndex (stepIndexIn),
+          before (std::move (beforeSlotIn)), after (std::move (afterSlotIn)) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("set step ") + juce::String (bank) + "/" + juce::String (pad)
+             + " step " + juce::String (stepIndex)
+             + (after.present ? juce::String (" (velocity ") + juce::String (after.step.velocity) + juce::String (")")
+                              : juce::String (" (off)"));
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setStep"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("bank", bank);
+        object->setProperty ("pad", pad);
+        object->setProperty ("step", stepIndex);
+        // Absent slots write NO key (the empty slot's reading); present slots
+        // carry the full step record.
+        if (before.present)
+            object->setProperty ("before", project::patternStepToVar (before.step));
+        if (after.present)
+            object->setProperty ("after", project::patternStepToVar (after.step));
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
+            || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
+        {
+            outReason = juce::String ("refused step: bank/pad/step ") + juce::String (bank) + "/"
+                            + juce::String (pad) + "/" + juce::String (stepIndex)
+                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
+                            + "/0.." + juce::String (gc::core::kPadsPerBank - 1)
+                            + "/0.." + juce::String (gc::core::kMaxPatternLength - 1);
+            return nullptr;
+        }
+        if (after.present && ! project::isValidPatternStep (after.step, outReason))
+        {
+            outReason = "refused step: " + outReason;
+            return nullptr;
+        }
+        // An identity command (before == after, including absent == absent) is
+        // refused before anything moves: re-tapping a programmed slot must not
+        // push a no-op undo entry or persist a no-op record (the
+        // SetPadProgramCommand precedent).
+        if (before == after)
+        {
+            outReason = juce::String ("refused step: bank ") + juce::String (bank) + " pad " + juce::String (pad)
+                            + " step " + juce::String (stepIndex)
+                            + ": the before and after steps are identical (a no-op is not a command)";
+            return nullptr;
+        }
+
+        // Pre-state verification: the slot's record must match the recorded one
+        // (both absent = the slot is empty). A duplicate record for one slot is
+        // malformed too — the doc invariant is at most one record per slot (the
+        // ONE validator maintains it; belt and braces here).
+        int currentIndex = -1;
+        int duplicateCount = 0;
+        auto& steps = doc.pattern.steps;
+        for (std::size_t i = 0; i < steps.size(); ++i)
+            if (steps[i].bank == bank && steps[i].pad == pad && steps[i].step == stepIndex)
+            {
+                if (currentIndex >= 0)
+                    ++duplicateCount;
+                else
+                    currentIndex = (int) i;
+            }
+        if (duplicateCount > 0)
+        {
+            outReason = juce::String ("the doc carries duplicate step records for bank ") + juce::String (bank)
+                            + " pad " + juce::String (pad) + " step " + juce::String (stepIndex);
+            return nullptr;
+        }
+        const bool currentPresent = currentIndex >= 0;
+        if (currentPresent != before.present
+            || (currentPresent && ! (steps[(std::size_t) currentIndex] == before.step)))
+        {
+            outReason = juce::String ("step ") + juce::String (bank) + "/" + juce::String (pad)
+                            + " step " + juce::String (stepIndex)
+                            + " no longer matches the recorded pre-state";
+            return nullptr;
+        }
+
+        // The persisted step-record budget: adding a record to a full pattern
+        // is refused with the numbers (AD-5), before anything moves.
+        if (after.present && ! currentPresent && steps.size() >= (std::size_t) gc::core::kMaxPatternSteps)
+        {
+            outReason = juce::String ("refused step: the pattern carries ")
+                            + juce::String ((int) steps.size()) + " step records, at the "
+                            + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
+            return nullptr;
+        }
+
+        // The mutation: erase / replace / insert in the doc's canonical
+        // (step, bank, pad) order — a removal's undo is state-identical, not
+        // just entry-identical.
+        if (currentPresent)
+            steps.erase (steps.begin() + currentIndex);
+        if (after.present)
+        {
+            auto insertionPoint = steps.begin();
+            while (insertionPoint != steps.end()
+                   && (insertionPoint->step < stepIndex
+                       || (insertionPoint->step == stepIndex
+                           && (insertionPoint->bank < bank
+                               || (insertionPoint->bank == bank && insertionPoint->pad < pad)))))
+                ++insertionPoint;
+            steps.insert (insertionPoint, after.step);
+        }
+
+        return std::make_unique<SetStepCommand> (bank, pad, stepIndex, after, before);   // the exact inverse
+    }
+
+private:
+    int bank;
+    int pad;
+    int stepIndex;
+    Slot before;    // the verified pre-state (absent = the slot is empty)
+    Slot after;     // the target end-state (absent = the slot is empty)
+};
+
+//==============================================================================
+// SetPatternLengthCommand / SetSwingCommand (AD-10): the pattern-shape pair —
+// SetTempoCommand clones over the ONE persisted ranges (1..64 steps, 50..100
+// %). Neither command touches step records: a slot ≥ the new length is a
+// dormant record (the per-step rule validates the persisted slot range), so a
+// length change never loses authored data.
+//==============================================================================
+class SetPatternLengthCommand final : public UndoCommand
+{
+public:
+    SetPatternLengthCommand (int beforeSteps, int afterSteps)
+        : before (beforeSteps), after (afterSteps) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("set pattern length to ") + juce::String (after);
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setPatternLength"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("before", before);
+        object->setProperty ("after", after);
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (doc.pattern.length != before)
+        {
+            outReason = juce::String ("the doc's pattern length (") + juce::String (doc.pattern.length)
+                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            return nullptr;
+        }
+        if (after < gc::core::kMinPatternLength || after > gc::core::kMaxPatternLength)
+        {
+            outReason = juce::String ("refused pattern length ") + juce::String (after)
+                            + ": the persisted length must be inside "
+                            + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength);
+            return nullptr;
+        }
+        doc.pattern.length = after;
+        return std::make_unique<SetPatternLengthCommand> (after, before);   // the exact inverse
+    }
+
+private:
+    int before;
+    int after;
+};
+
+class SetSwingCommand final : public UndoCommand
+{
+public:
+    SetSwingCommand (int beforePercent, int afterPercent)
+        : before (beforePercent), after (afterPercent) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("set pattern swing to ") + juce::String (after) + "%";
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setSwing"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("before", before);
+        object->setProperty ("after", after);
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (doc.pattern.swing != before)
+        {
+            outReason = juce::String ("the doc's pattern swing (") + juce::String (doc.pattern.swing)
+                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            return nullptr;
+        }
+        if (after < gc::core::kMinSwingPercent || after > gc::core::kMaxSwingPercent)
+        {
+            outReason = juce::String ("refused swing ") + juce::String (after)
+                            + ": the persisted swing must be inside "
+                            + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+            return nullptr;
+        }
+        doc.pattern.swing = after;
+        return std::make_unique<SetSwingCommand> (after, before);   // the exact inverse
+    }
+
+private:
+    int before;
+    int after;
+};
+
 class SetTrackMixerCommand final : public UndoCommand
 {
 public:
@@ -1165,6 +1415,128 @@ struct CommandPair
         }
         outPair.forward = std::make_unique<SetPadProgramCommand> (bank, pad, before, after);
         outPair.inverse = SetPadProgramCommand::inverseOf (bank, pad, after, before, addedAssets);
+        return true;
+    }
+
+    if (op == "setStep")
+    {
+        auto* object = record.getDynamicObject();
+        int bank = 0, pad = 0, stepIndex = 0;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
+            || ! project::detail::varToInt (object->getProperty ("pad"), pad)
+            || ! project::detail::varToInt (object->getProperty ("step"), stepIndex))
+        {
+            outReason = "setStep record lacks its integer bank/pad/step";
+            return false;
+        }
+        if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
+            || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
+        {
+            outReason = juce::String ("setStep record carries a bank/pad/step outside 0..")
+                            + juce::String (gc::core::kPadBanks - 1) + "/0.."
+                            + juce::String (gc::core::kPadsPerBank - 1) + "/0.."
+                            + juce::String (gc::core::kMaxPatternLength - 1);
+            return false;
+        }
+        SetStepCommand::Slot before, after;
+        if (object->hasProperty ("before"))
+        {
+            before.present = true;
+            if (! project::patternStepFromVar (object->getProperty ("before"), before.step, outReason))
+            {
+                outReason = "bad before step record: " + outReason;
+                return false;
+            }
+        }
+        if (object->hasProperty ("after"))
+        {
+            after.present = true;
+            if (! project::patternStepFromVar (object->getProperty ("after"), after.step, outReason))
+            {
+                outReason = "bad after step record: " + outReason;
+                return false;
+            }
+        }
+        // The records must carry the command's OWN slot — a record naming a
+        // different (bank, pad, step) would apply a foreign step (the
+        // setPadProgram discipline; unreachable except through corrupt or
+        // hand-edited history).
+        for (const auto* slot : { &before, &after })
+            if (slot->present
+                && (slot->step.bank != bank || slot->step.pad != pad || slot->step.step != stepIndex))
+            {
+                outReason = juce::String ("the setStep record names bank ")
+                                + juce::String (slot->step.bank) + " pad " + juce::String (slot->step.pad)
+                                + " step " + juce::String (slot->step.step)
+                                + " but the command targets bank " + juce::String (bank)
+                                + " pad " + juce::String (pad) + " step " + juce::String (stepIndex);
+                return false;
+            }
+        // A rebuilt record must pass the ONE validator's per-step rule — a
+        // rebuilt command can never produce a doc this build's loader refuses.
+        juce::String stepReason;
+        if (before.present && ! project::isValidPatternStep (before.step, stepReason))
+        {
+            outReason = juce::String ("setStep record's before step is outside its persisted range: ") + stepReason;
+            return false;
+        }
+        if (after.present && ! project::isValidPatternStep (after.step, stepReason))
+        {
+            outReason = juce::String ("setStep record's after step is outside its persisted range: ") + stepReason;
+            return false;
+        }
+        if (before == after)
+        {
+            outReason = "the setStep record is an identity (before == after); such a record is not a command";
+            return false;
+        }
+        outPair.forward = std::make_unique<SetStepCommand> (bank, pad, stepIndex, before, after);
+        outPair.inverse = std::make_unique<SetStepCommand> (bank, pad, stepIndex, after, before);
+        return true;
+    }
+
+    if (op == "setPatternLength" || op == "setSwing")
+    {
+        auto* object = record.getDynamicObject();
+        int before = 0, after = 0;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("before"), before)
+            || ! project::detail::varToInt (object->getProperty ("after"), after))
+        {
+            outReason = juce::String (op) + " record lacks integer before/after";
+            return false;
+        }
+        // Both sides through the LOADER'S ONE persisted ranges (the
+        // :14-24 discipline — a rebuilt command must never produce a doc this
+        // build's own loader refuses). The refusal names the range.
+        const bool inRange = op == "setPatternLength"
+                                 ? (before >= gc::core::kMinPatternLength && before <= gc::core::kMaxPatternLength
+                                    && after >= gc::core::kMinPatternLength && after <= gc::core::kMaxPatternLength)
+                                 : (before >= gc::core::kMinSwingPercent && before <= gc::core::kMaxSwingPercent
+                                    && after >= gc::core::kMinSwingPercent && after <= gc::core::kMaxSwingPercent);
+        if (! inRange)
+        {
+            outReason = op == "setPatternLength"
+                            ? juce::String ("setPatternLength record carries a length outside ")
+                                  + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength)
+                            : juce::String ("setSwing record carries a swing outside ")
+                                  + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+            return false;
+        }
+        if (before == after)
+        {
+            outReason = juce::String (op) + " record is an identity (before == after); such a record is not a command";
+            return false;
+        }
+        if (op == "setPatternLength")
+        {
+            outPair.forward = std::make_unique<SetPatternLengthCommand> (before, after);
+            outPair.inverse = std::make_unique<SetPatternLengthCommand> (after, before);
+        }
+        else
+        {
+            outPair.forward = std::make_unique<SetSwingCommand> (before, after);
+            outPair.inverse = std::make_unique<SetSwingCommand> (after, before);
+        }
         return true;
     }
 

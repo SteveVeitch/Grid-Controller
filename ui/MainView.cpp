@@ -28,7 +28,9 @@ void MainView::paint (juce::Graphics& g)
     auto paneArea = bounds.withTrimmedBottom (transportH + tabBarH);
 
     // ---- the pane (the placeholders are honest labels; no fake controls) ----
-    if (tabIndex != Tab::perform && tabIndex != Tab::program)
+    // The Steps pane hosts the shared Sequencer child (story 9); the other
+    // placeholder panes are painted here.
+    if (tabIndex != Tab::perform && tabIndex != Tab::program && tabIndex != Tab::steps)
     {
         g.setColour (juce::Colour (Pad::paneBackground));
         g.fillRect (paneArea.reduced (6));
@@ -38,10 +40,6 @@ void MainView::paint (juce::Graphics& g)
         const char* note = nullptr;
         switch (tabIndex)
         {
-            case Tab::steps:
-                owner = "Steps — owned by story 9";
-                note = "the 16-step sequencer and the velocity lane arrive with story 9";
-                break;
             case Tab::mix:
                 owner = "Mix — owned by story 13";
                 note = "the track strips, master, sends and inserts arrive with story 13 (routing too)";

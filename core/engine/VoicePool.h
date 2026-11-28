@@ -71,9 +71,18 @@ public:
     // decisions (the whole-hit refusal happens before any voice starts — never
     // a partial layer set). False only if the pool is somehow full (the
     // caller's whole-hit budget check makes this unreachable; belt and braces).
+    //
+    // Story 9: `startOffsetSamples` is the hit's sample-exact start offset
+    // WITHIN the consuming sub-block — the voice outputs silence for exactly
+    // that many frames, so a sequenced hit's attack lands on its resolved
+    // transport time (live/identity hits pass 0 and render bit-identically to
+    // the pre-story-9 path, AD-7). `gateFrames` is the step gate: 0 = natural
+    // decay; > 0 the voice self-cuts (the shared fast ramp, beside the
+    // choke/mute cut paths) after that many OUTPUT frames.
     bool startLayer (const SamplePool::Entry* entry, int velocity, int stripIndex, int padId,
                      int layerIndex, int chokeGroup, int muteGroup,
-                     const SnapshotLayer& layer) noexcept;
+                     const SnapshotLayer& layer,
+                     int startOffsetSamples = 0, int gateFrames = 0) noexcept;
 
     // RT. Renders every active voice into the mixer in voice-index order — the
     // fixed accumulation order (AD-7) — and releases each finished voice's pool
@@ -146,6 +155,12 @@ private:
         float releaseStartLevel = 0.0f;
         // The one fast cut ramp (pad mute / choke / mute-group alike):
         int cutRemaining = 0;               // > 0: cutting; counts down, the voice releases after
+        // Story 9: the sequenced hit's sample-exact start and its step gate.
+        // startDelay > 0 outputs silence for that many frames (the attack lands
+        // on the resolved transport time); gateRemaining > 0 self-cuts after
+        // that many OUTPUT frames (the scheduled gate cut beside choke/mute).
+        int startDelay = 0;
+        int gateRemaining = 0;
         bool active = false;
     };
 

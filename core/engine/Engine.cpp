@@ -274,6 +274,12 @@ bool Engine::runEngineLoopOnce()
         acted = true;
     if (drainHydrateRequests())                        // RT-asked hydration
         acted = true;
+    // Story 9 (AD-15): the sequencer feed re-scopes from the pass start on
+    // every doc/transport revision and whenever the playhead enters the
+    // window's second pass — a pure function, so the re-scope is deterministic
+    // and already-delivered history is never re-delivered.
+    if (seqDirty_ || sequencerWindowStale())
+        rebuildSequencerWindow();
     if (dirty_)
     {
         publishSnapshot();                             // immutable snapshot swap at a boundary
@@ -307,10 +313,12 @@ void Engine::applyCommand (EngineCommand& command)
     {
         case CommandKind::transportPlay:
             desired_.opPlaySeq = command.sequence;
+            seqDirty_ = true;   // story 9: the sequencer feed re-scopes on transport ops
             break;
 
         case CommandKind::transportStop:
             desired_.opStopSeq = command.sequence;
+            seqDirty_ = true;   // story 9: the feed re-scopes (the playhead froze; the RT consumes nothing)
             break;
 
         case CommandKind::transportLocate:
@@ -323,6 +331,7 @@ void Engine::applyCommand (EngineCommand& command)
             }
             desired_.opLocateSeq = command.sequence;
             desired_.locateTargetSamples = command.positionSamples;
+            seqDirty_ = true;   // story 9: the feed re-scopes from the locate TARGET
             break;
 
         case CommandKind::metronomeSet:
@@ -702,33 +711,146 @@ bool Engine::noticeDocRevision()
     // the RT side through the existing hydrate channel.
     rebuildProgramsFromDoc();
 
+    // Story 9 (AD-15): the sequencer feed re-scopes from the pass start on
+    // every doc revision — the resolved events reflect the edit from the
+    // current playhead on (already-delivered history is not retroactively
+    // changed).
+    seqDirty_ = true;
+
     dirty_ = true;
     return true;
+}
+
+//==============================================================================
+// Story 9 (AD-15): the sequencer feed. The engine thread is the ONE authority
+// that re-scopes: a pure resolution from the pass start, published into the
+// snapshot for the RT to consume. The playhead comes from RT telemetry only
+// (AD-4); a pending locate re-scopes from its TARGET (the RT applies the op at
+// the next boundary, and the re-scoped window is already in that snapshot).
+//==============================================================================
+bool Engine::sequencerWindowStale()
+{
+    RtTelemetryFrame rt;
+    if (rtTelemetry_.read (rt))
+    {
+        lastSeqPlayhead_ = rt.playheadSamples;
+        if (! rt.playing)
+            return false;   // a stopped playhead never advances past the window
+    }
+    // The re-scope trigger: the playhead entered the window's second pass.
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
+    const std::int64_t passIndex = seq::passIndexAt (desired_.streamRateHz, desired_.tempoMilliBpm, length, lastSeqPlayhead_);
+    return passIndex * (std::int64_t) length > seqResolvedFirstSixteenth_;
+}
+
+void Engine::rebuildSequencerWindow()
+{
+    seqDirty_ = false;
+
+    std::int64_t position = lastSeqPlayhead_;
+    if (desired_.opLocateSeq != seqResolvedLocateSeq_)
+    {
+        position = std::max<std::int64_t> (0, desired_.locateTargetSamples);
+        lastSeqPlayhead_ = position;
+    }
+    seqResolvedLocateSeq_ = desired_.opLocateSeq;
+
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
+
+    seq::ResolveInput input;
+    input.pattern = &doc.pattern;
+    input.rateHz = desired_.streamRateHz;
+    input.tempoMilliBpm = desired_.tempoMilliBpm;
+    input.projectSeed = doc.pattern.seed;
+    const std::int64_t passIndex = seq::passIndexAt (input.rateHz, input.tempoMilliBpm, length, position);
+    input.firstSixteenth = passIndex * (std::int64_t) length;
+    input.horizonSixteenth = input.firstSixteenth + 2 * (std::int64_t) length;   // the current pass + the next
+
+    // The grid-safety envelope: the integer grid math (Transport's) is
+    // overflow-safe only while position · tempoMilliBpm stays far below 2^63 —
+    // the same session envelope Transport.cpp documents, made explicit. Beyond
+    // it the resolution refuses with the numbers, never silently. The window's
+    // coverage bookmark keeps the ATTEMPTED pass's first sixteenth, so the
+    // retry happens once per pass (self-healing when the playhead or the doc
+    // moves), never on every engine-loop pass.
+    const std::int64_t safeMax = seq::maxSafeGridPosition (desired_.tempoMilliBpm);
+    if (position < 0 || position > safeMax)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("sequencer: refused to resolve at transport position ")
+                               + juce::String ((juce::int64) position) + ": the grid-safe bound at tempo "
+                               + juce::String (desired_.tempoMilliBpm) + " is " + juce::String ((juce::int64) safeMax));
+        desired_.seqWindow = seq::ResolvedWindow {};
+        seqResolvedFirstSixteenth_ = input.firstSixteenth;
+        dirty_ = true;
+        return;
+    }
+
+    seq::ResolvedWindow window;
+    seq::resolveWindow (input, window);
+    if (window.refused)
+    {
+        // The scheduler's own refusal (the grid-safety envelope or a malformed
+        // resolve input) — attempted is 0, so reporting it through the
+        // overflow code would misname the cause ("0 events against capacity").
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           "sequencer: the resolution was refused (the grid-safety envelope or a malformed resolve input)");
+        desired_.seqWindow = seq::ResolvedWindow {};
+    }
+    else if (window.overflow)
+    {
+        // AD-5 posture: an overflowing window is refused with the numbers —
+        // never a partial pattern, never a silent truncation.
+        noteEngineRefusal (RefusalCode::seqWindowOverflow,
+                           juce::String ("sequencer: the resolved window refused ")
+                               + juce::String (window.attempted) + " events against the "
+                               + juce::String (kSeqResolvedWindowCapacity) + "-event capacity");
+        desired_.seqWindow = seq::ResolvedWindow {};
+    }
+    else
+    {
+        desired_.seqWindow = window;
+    }
+    seqResolvedFirstSixteenth_ = input.firstSixteenth;
+    dirty_ = true;
 }
 
 bool Engine::drainHydrateRequests()
 {
     HydrateRequest request;
     bool acted = false;
+    bool hydratedSomething = false;
     while (hydrateRequests_.pop (request))
     {
         acted = true;
-        hydrateHash (request.hashHex);   // success maps the entry; dirty publishes it to the RT
+        if (hydrateHash (request.hashHex))   // success maps the entry; dirty publishes it to the RT
+            hydratedSomething = true;
     }
+    if (hydratedSomething)
+        // A request-driven hydration must reach the RT through the PROGRAM
+        // rows too: the rows' entry pointers are rebuilt from the pool here, so
+        // the pended hit's re-resolve at the next boundary finds the entry (the
+        // story-7 promise: "the voice starts at the boundary after that
+        // publish" — the plain path's poolMap delivered it, the program rows
+        // needed this rebuild).
+        rebuildProgramsFromDoc();
     if (acted)
         dirty_ = true;
     return acted;
 }
 
-void Engine::hydrateHash (const char* hashHex)
+bool Engine::hydrateHash (const char* hashHex)
 {
     if (pool_.hydrate (storeFs_, storeDirectory_, juce::String (hashHex), desired_.streamRateHz).ok)
-        return;
+        return true;
     // hydrate() already built the full visible reason; the telemetry slot names
     // the hash (the UI materialises the string from it — never on RT).
     noteEngineRefusal (RefusalCode::hydrationFailed,
                        "sample pool hydration of '" + juce::String (hashHex) + "' failed (see the pool's refusal reason)",
                        hashHex);
+    return false;
 }
 
 void Engine::noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail)
@@ -760,6 +882,7 @@ void Engine::publishSnapshot()
     snapshot.muteGroupMask = desired_.muteGroupMask;   // story 7: the RT enforces against this mask
     for (int padId = 0; padId < kPadCount; ++padId)
         snapshot.programs[padId] = desired_.programs[padId];
+    snapshot.seqWindow = desired_.seqWindow;   // story 9: the resolved events the RT consumes (AD-15)
 
     // Live gesture previews sit on top of the doc's values until the committed
     // command lands (the revision clears them — AD-10).
@@ -926,7 +1049,8 @@ void Engine::triggerPlainHit (const char* hashHex, std::int64_t trackId, int vel
 // one audio buffer.
 //==============================================================================
 void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
-                                std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary)
+                                std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary,
+                                int startOffsetFrames, int gateFrames)
 {
     juce::ignoreUnused (hashHex);   // the ingress-carried hash stays the hydration identity for the pend path
 
@@ -1001,6 +1125,10 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
             pendingHits_[pendingHitCount_].padId = padId;
             pendingHits_[pendingHitCount_].captureStreamPosition = captureStreamPosition;
             pendingHits_[pendingHitCount_].fromProgram = true;
+            // Story 9: the step gate survives the hydration wait (the offset
+            // does not — a pended hit starts at the boundary after hydration).
+            pendingHits_[pendingHitCount_].gateFrames = gateFrames;
+            pendingHits_[pendingHitCount_].refusalStampAtPend = snapshot.refusalStamp;
             ++pendingHitCount_;
             return;
         }
@@ -1038,7 +1166,8 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
     }
 
     // One voice per sounding layer, in doc order (each voice inherits its
-    // layer's choke/mute membership).
+    // layer's choke/mute membership). Story 9: each voice carries the hit's
+    // sample-exact start offset (0 for live hits) and the step gate.
     for (int i = 0; i < program.layerCount; ++i)
     {
         const auto& layer = program.layers[i];
@@ -1047,7 +1176,8 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
         if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
             continue;
         if (! voices_.startLayer (layer.entry, velocity, findStripIndex (snapshot, kNoTrackId),
-                                  padId, i, layer.chokeGroup, layer.muteGroup, layer))
+                                  padId, i, layer.chokeGroup, layer.muteGroup, layer,
+                                  startOffsetFrames, gateFrames))
         {
             // Unreachable through the whole-hit budget above (belt and braces,
             // AD-5): refused with the numbers, never a partial layer set.
@@ -1067,7 +1197,7 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
     ++lastTriggerSequence_;
 }
 
-void Engine::pendHit (const NoteEvent& event, bool fromProgram)
+void Engine::pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp)
 {
     if (pendingHitCount_ >= kMaxPendingHits)
     {
@@ -1086,6 +1216,7 @@ void Engine::pendHit (const NoteEvent& event, bool fromProgram)
     pending.padId = event.padId;
     pending.captureStreamPosition = event.captureStreamPosition;
     pending.fromProgram = fromProgram;
+    pending.refusalStampAtPend = refusalStamp;
 }
 
 void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary)
@@ -1096,10 +1227,19 @@ void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t bo
     // of its SOUNDING candidates' (band-matching AND not silenced by the
     // current mask — the exact set the pend condition used), re-derived
     // against the current snapshot (the program may have changed mid-wait).
+    //
+    // The failure must be NEWER than the pend: the snapshot's refusal frame
+    // persists until the next refusal replaces it, so a stale failure frame
+    // (from before this pend was created — e.g. a first pass's failed attempt
+    // whose blob has since arrived) must never drop a later pend of the same
+    // hash. The stamp is the freshness authority (the relay discipline's own
+    // observe-once rule).
     if (snapshot.refusal.code == RefusalCode::hydrationFailed)
         for (int i = pendingHitCount_ - 1; i >= 0; --i)
         {
             const auto& pending = pendingHits_[i];
+            if (snapshot.refusal.stamp <= pending.refusalStampAtPend)
+                continue;   // an older failure than this pend: never news about it
             if (pending.fromProgram)
             {
                 if (pending.padId < 0 || pending.padId >= kPadCount)
@@ -1144,7 +1284,8 @@ void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t bo
                 const PendingHit hit = pendingHits_[i];
                 pendingHits_[i] = pendingHits_[--pendingHitCount_];
                 triggerPadProgram (hit.hashHex, hit.velocity, hit.padId,
-                                   hit.captureStreamPosition, snapshot, boundary);
+                                   hit.captureStreamPosition, snapshot, boundary,
+                                   /* startOffsetFrames */ 0, hit.gateFrames);
                 continue;
             }
             if (pending.fromProgram)
@@ -1185,8 +1326,7 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
 {
     NoteEvent event;
     while (ingress_.pop (event))
-    {
-        // Story 7: a pad hit resolves LAYERS from the program snapshot at
+    {        // Story 7: a pad hit resolves LAYERS from the program snapshot at
         // trigger time; the ingress-carried hash remains the hydration
         // identity for hash-level hits and the pending-hit path. A pad hit
         // whose snapshot program is absent (snapshot lag before the first
@@ -1215,12 +1355,41 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
                 rtRefusal_.stamp = ++rtRefusalStamp_;
                 rtRefusal_.numberA = droppedHydrateRequests_;
             }
-            pendHit (event, /* fromProgram */ false);
+            pendHit (event, /* fromProgram */ false, snapshot.refusalStamp);
             continue;
         }
 
         triggerPlainHit (event.hashHex, event.trackId, event.velocity, event.padId,
                          event.captureStreamPosition, snapshot, boundary);
+    }
+}
+
+//==============================================================================
+// Story 9 (AD-15/AD-18): the RT consumes the ONE scheduler's resolved events —
+// never re-evaluating step semantics. An event whose transport time falls
+// inside this sub-block's transport window fires through the ONE enforcement
+// point at its sample-exact offset with its step gate. Events whose time
+// already passed are already-delivered history: skipped, never re-delivered
+// (the window always covers the future from the current playhead; a backward
+// locate re-anchors the transport and re-resolves, so re-firing only ever
+// follows the playhead crossing the material again).
+//==============================================================================
+void Engine::consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_t blockStreamStart, int frames)
+{
+    const std::int64_t blockTransportStart = transport_.transportPositionAt (blockStreamStart);
+    const seq::ResolvedWindow& window = snapshot.seqWindow;
+    for (int i = 0; i < window.count; ++i)
+    {
+        const auto& event = window.events[i];
+        if (event.transportTime < blockTransportStart)
+            continue;   // already-delivered history: never re-delivered
+        if (event.transportTime >= blockTransportStart + (std::int64_t) frames)
+            break;      // sorted by transport time: nothing later falls in this sub-block
+        const int offset = (int) (event.transportTime - blockTransportStart);
+        // The hit's capture stamp is its exact stream time — a sequenced hit
+        // publishes a measured delta of 0 (it is sample-exact by construction).
+        triggerPadProgram (nullptr, event.velocity, event.padId, blockStreamStart + offset,
+                           snapshot, blockStreamStart, offset, event.gateFrames);
     }
 }
 
@@ -1298,6 +1467,12 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
         mixer_.clear (frames);
         transport_.renderMetronome (mixer_, samplePosition + done, frames,
                                     snapshot.tempoMilliBpm, snapshot.streamRateHz, snapshot.metronomeEnabled);
+        // Story 9 (AD-15/AD-4): the sequencer's resolved events are consumed
+        // INSIDE the sub-block loop — the transport's sample-position authority
+        // maps each event to its sample-exact start; a stopped playhead never
+        // crosses an event (the metronome's stopped rule, the same reason).
+        if (transport_.isPlaying())
+            consumeSequencedEvents (snapshot, samplePosition + done, frames);
         voices_.render (mixer_, snapshot, frames);
         mixer_.process (buffer, snapshot, done, frames);
         done += frames;

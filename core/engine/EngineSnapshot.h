@@ -7,6 +7,7 @@
 #include "Constants.h"
 #include "engine/SamplePool.h"
 #include "engine/Telemetry.h"
+#include "seq/Sequencer.h"
 
 namespace gc::core::engine
 {
@@ -127,6 +128,14 @@ struct EngineSnapshot
 
     SnapshotPoolEntry poolMap[kMaxSamplePoolEntries] {};
     int poolMapCount = 0;
+
+    // Story 9 (AD-15/AD-3): the sequencer's resolved-event window — the ONE
+    // scheduler's output for the current pass and the next (the RT's
+    // loop-continuity lookahead), published by the engine thread and consumed
+    // by the RT inside the sub-block loop. Events are sorted by transport
+    // time (then padId); the RT maps them to stream time through the transport
+    // anchor and never re-evaluates step semantics.
+    seq::ResolvedWindow seqWindow {};
 
     // The engine's last-applied command watermark at publish time (AD-22) and
     // its newest refusal — the RT relays both into telemetry each buffer.

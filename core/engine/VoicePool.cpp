@@ -53,6 +53,8 @@ bool VoicePool::trigger (const SamplePool::Entry* entry, int velocity, int strip
         voice.releaseRemaining = 0;
         voice.releaseStartLevel = 0.0f;
         voice.cutRemaining = 0;
+        voice.startDelay = 0;
+        voice.gateRemaining = 0;
         voice.active = true;
 
         juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
@@ -67,7 +69,8 @@ bool VoicePool::trigger (const SamplePool::Entry* entry, int velocity, int strip
 
 bool VoicePool::startLayer (const SamplePool::Entry* entry, int velocity, int stripIndex, int padId,
                             int layerIndex, int chokeGroup, int muteGroup,
-                            const SnapshotLayer& layer) noexcept
+                            const SnapshotLayer& layer,
+                            int startOffsetSamples, int gateFrames) noexcept
 {
     if (entry == nullptr || entry->lengthSamples <= 0)
         return false;
@@ -129,6 +132,10 @@ bool VoicePool::startLayer (const SamplePool::Entry* entry, int velocity, int st
             voice.envLevel = layer.envSustainLevel;
         }
         voice.cutRemaining = 0;
+        // Story 9: the sequenced hit's sample-exact start (0 = the boundary,
+        // the live/identity path) and the step gate (0 = natural decay).
+        voice.startDelay = startOffsetSamples > 0 ? startOffsetSamples : 0;
+        voice.gateRemaining = gateFrames > 0 ? gateFrames : 0;
         voice.active = true;
 
         juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
@@ -207,6 +214,8 @@ void VoicePool::releaseVoice (Voice& voice) noexcept
     voice.layerIndex = -1;
     voice.chokeGroup = 0;
     voice.muteGroup = 0;
+    voice.startDelay = 0;
+    voice.gateRemaining = 0;
 }
 
 float VoicePool::filterSample (Voice& voice, float raw, int channel) noexcept
@@ -259,7 +268,36 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
                 cutComplete = voice.cutRemaining == 0;
             }
 
-            // 2. The read position / the authored release.
+            // 2. Story 9: the sequenced hit's sample-exact start — silence for
+            //    exactly `startDelay` frames, so the attack lands on the
+            //    resolved transport time (the live/identity path is 0 and takes
+            //    no branch, keeping the pre-story-9 render bit-identical, AD-7).
+            //    The read/envelope do not advance during the delay. A cut that
+            //    completed during the delay still ends the voice here.
+            if (voice.startDelay > 0)
+            {
+                --voice.startDelay;
+                if (cutComplete)
+                {
+                    releaseVoice (voice);
+                    break;
+                }
+                continue;
+            }
+
+            // 3. The step gate's scheduled cut (beside the choke/mute cut paths,
+            //    the ONE fast ramp): the voice sounds exactly `gateFrames` full
+            //    frames, then the cut ramp starts — the gate end is the last
+            //    full-scale frame (AD-18: the cut is a voice-lifetime decision
+            //    made only here, on the RT side).
+            if (voice.gateRemaining > 0)
+            {
+                --voice.gateRemaining;
+                if (voice.gateRemaining == 0)
+                    beginCut (voice);
+            }
+
+            // 4. The read position / the authored release.
             int index = 0;
             if (voice.envStage != kEnvRelease)
             {
@@ -290,7 +328,7 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
                 index = (int) (length - 1);   // the read holds the sample's FINAL frame
             }
 
-            // 3. The envelope multiplier for this frame (per-output-frame advances;
+            // 5. The envelope multiplier for this frame (per-output-frame advances;
             //    a tuned layer's envelope stays real-time). The authored release
             //    fades to zero over exactly releaseFrames frames — the fade's last
             //    rendered multiplier is exactly 0.0 — and the voice releases after
@@ -326,7 +364,7 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
             }
             // kEnvSustain and kEnvPlain hold their level.
 
-            // 4. Read → filter (one filter state per output channel, the same
+            // 6. Read → filter (one filter state per output channel, the same
             //    fixed per-frame order) → envelope → cut ramp → pan/level gains:
             //    one documented accumulation order (AD-7). A mono blob reads its
             //    one channel once; both accumulators receive the identical value.
@@ -339,7 +377,7 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
             mixer.addToStrip (stripIndex, 0, f, out0 * gainL);
             mixer.addToStrip (stripIndex, 1, f, out1 * gainR);
 
-            // 5. Post-frame lifecycle: the authored release's final (exactly zero)
+            // 7. Post-frame lifecycle: the authored release's final (exactly zero)
             //    frame ends the voice; the cut ramp's completion does too.
             if (releaseAfterFrame || cutComplete)
             {
