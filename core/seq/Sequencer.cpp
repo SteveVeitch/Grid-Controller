@@ -46,6 +46,7 @@ constexpr std::uint64_t kProbabilityStreamId = 1;
 struct Candidate
 {
     std::int64_t gridIndex = 0;   // the step's absolute grid 16th index
+    std::int64_t offset = 0;      // story 10: the record's timing residual (AD-15)
     int bank = 0;
     int pad = 0;
     int slot = 0;                 // the step index within the pattern (0..length-1)
@@ -65,6 +66,22 @@ std::int64_t sixteenthTime (int rateHz, int tempoMilliBpm, std::int64_t sixteent
     const std::int64_t numerator = (std::int64_t) rateHz * 15000;
     const std::int64_t denominator = tempoMilliBpm > 0 ? tempoMilliBpm : 1;
     return divFloor (sixteenthIndex * numerator, denominator);
+}
+
+std::int64_t swungSixteenthTime (int rateHz, int tempoMilliBpm, std::int64_t sixteenthIndex, int swingPercent) noexcept
+{
+    // The swing formula's one implementation (see the header): odd ABSOLUTE
+    // grid sixteenths are delayed by (swing − 50)/100 of their 16th pair
+    // (pairSpan = t(m+1) − t(m−1)), divFloor rounding — toward earlier.
+    std::int64_t time = sixteenthTime (rateHz, tempoMilliBpm, sixteenthIndex);
+    const int swing = std::clamp (swingPercent, kMinSwingPercent, kMaxSwingPercent);
+    if ((sixteenthIndex & 1) != 0 && swing > kMinSwingPercent)
+    {
+        const std::int64_t pairSpan = sixteenthTime (rateHz, tempoMilliBpm, sixteenthIndex + 1)
+                                          - sixteenthTime (rateHz, tempoMilliBpm, sixteenthIndex - 1);
+        time += divFloor ((std::int64_t) (swing - kMinSwingPercent) * pairSpan, 100);
+    }
+    return time;
 }
 
 std::int64_t sixteenthIndexAt (int rateHz, int tempoMilliBpm, std::int64_t position) noexcept
@@ -150,6 +167,7 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept
         candidate.probability = step.probability;
         candidate.ratchet = step.ratchet;
         candidate.gate = step.gate;
+        candidate.offset = step.offset;    // story 10: the recorded residual rides the candidate (AD-15)
     }
 
     for (int i = 1; i < candidateCount; ++i)   // insertion sort (n ≤ 512)
@@ -190,16 +208,20 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept
             const std::int64_t stepTime1 = sixteenthTime (rateHz, tempoMilliBpm, gridIndex + 1);
             const std::int64_t span = stepTime1 - stepTime0;   // ≥ 0 (monotonic grid)
 
-            // Swing (the documented formula): the odd grid sixteenths are
-            // delayed by (swing − 50)/100 of their 16th pair. Rounding is
-            // divFloor — the delay rounds toward earlier, documented once.
-            std::int64_t stepTime = stepTime0;
-            if ((gridIndex & 1) != 0 && swing > kMinSwingPercent)
-            {
-                const std::int64_t pairSpan = stepTime1
-                                                  - sixteenthTime (rateHz, tempoMilliBpm, gridIndex - 1);
-                stepTime += divFloor ((std::int64_t) (swing - kMinSwingPercent) * pairSpan, 100);
-            }
+            // Swing (the documented formula, through the ONE helper — the same
+            // lines the engine's repeat schedule and the take's recorded
+            // offsets read): the odd grid sixteenths are delayed by
+            // (swing − 50)/100 of their 16th pair.
+            std::int64_t stepTime = swungSixteenthTime (rateHz, tempoMilliBpm, gridIndex, swing);
+
+            // Story 10 (AD-15): THE OFFSET SEAM — the record's timing residual
+            // shifts resolution inside the ONE scheduler, added to the slot's
+            // swung step time BEFORE the gate math, so the gate end and the
+            // ratchet sub-hits shift together with it (a recorded note plays
+            // exactly like an authored step at its slot with a residual). An
+            // off-grid offset can push an event past its pass end — the same
+            // final-sort behaviour swing already produces.
+            stepTime += candidate.offset;
 
             // The step gate: 100 % = natural full decay (no scheduled cut);
             // otherwise the cut lands at gateEnd.

@@ -36,6 +36,7 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     std::vector<Mute> mutes;
     std::vector<Choice> choices;
     std::vector<int> tierChoices;   // story 8: the tier segment taps
+    std::vector<std::pair<int, bool>> holds;   // story 10: the hold/release pair
 
     void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
     {
@@ -47,6 +48,7 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
         choices.push_back ({ bank, pad, hashHex });
     }
     void padGridTierChosen (int velocity) override { tierChoices.push_back (velocity); }
+    void padGridPadHeld (int padId, bool held) override { holds.push_back ({ padId, held }); }
 };
 
 // Mirrors PadGrid::resized()'s formulas for a 1000x900 grid, so the tests can
@@ -828,6 +830,39 @@ TEST_CASE ("the program editor: add layer through the shared picker; remove hand
     CHECK (f.listener.layerRemoves[0] == 0);
 }
 
+TEST_CASE ("the pad grid: the hold pair rides the touch pair - down holds, release releases")
+{
+    GridFixture f;
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" } });
+
+    // The touch-down on an assigned pad reports held=true (the note-repeat
+    // scheduler's input).
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 9000);
+    REQUIRE (f.listener.holds.size() == 1);
+    CHECK (f.listener.holds[0].first == 0);
+    CHECK (f.listener.holds[0].second == true);
+    CHECK (f.listener.hits.size() == 1);   // the hit rides the same touch
+
+    // The release over the SAME pad reports held=false.
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 100.0f, (float) (f.geometry.gridTop + 40) }, 9001));
+    REQUIRE (f.listener.holds.size() == 2);
+    CHECK (f.listener.holds[1].first == 0);
+    CHECK (f.listener.holds[1].second == false);
+
+    // A release landing OUTSIDE the pad grid still releases the touched pad
+    // (a hold can never stick).
+    f.grid.touchDown (0, 0, 9002);
+    REQUIRE (f.listener.holds.size() == 3);
+    CHECK (f.listener.holds[2].second == true);
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 30.0f, 10.0f }, 9003));   // over the mode row
+    REQUIRE (f.listener.holds.size() == 4);
+    CHECK (f.listener.holds[3].second == false);
+
+    // An unassigned pad's touch-down raises no hold (the hold rides the hit).
+    f.grid.touchDown (0, 5, 9004);
+    CHECK (f.listener.holds.size() == 4);
+}
+
 //==============================================================================
 // The seven-tab shell: fixed order, exclusive selection, honest placeholders,
 // transport buttons issuing explicit target states — and the panes SURVIVE
@@ -841,9 +876,21 @@ struct ShellListener final : public gc::ui::MainView::Listener
     std::vector<bool> plays;
     std::vector<bool> stops;
     std::vector<bool> metronomes;
+    std::vector<bool> records;       // story 10: the record arm taps
+    int undos = 0;
+    std::vector<int> countIns;
+    std::vector<int> strengths;
+    std::vector<bool> noteRepeats;
+    int quantiseNows = 0;
     void mainViewPlayPressed() override { plays.push_back (true); }
     void mainViewStopPressed() override { stops.push_back (true); }
     void mainViewMetronomeSet (bool enabled) override { metronomes.push_back (enabled); }
+    void mainViewRecordSet (bool armed) override { records.push_back (armed); }
+    void mainViewUndoPressed() override { ++undos; }
+    void mainViewCountInSet (int bars) override { countIns.push_back (bars); }
+    void mainViewQuantiseStrengthSet (int strength) override { strengths.push_back (strength); }
+    void mainViewNoteRepeatSet (bool enabled) override { noteRepeats.push_back (enabled); }
+    void mainViewQuantiseNow() override { ++quantiseNows; }
 };
 
 // Story 9: the MainView constructor also takes the Steps pane's listener — the
@@ -855,6 +902,10 @@ struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener
     void sequencerStepEdited (int, int, int, int, int) override {}
     void sequencerLengthSet (int) override {}
     void sequencerSwingSet (int) override {}
+    void sequencerCountInSet (int) override {}
+    void sequencerQuantiseStrengthSet (int) override {}
+    void sequencerNoteRepeatSet (bool) override {}
+    void sequencerQuantiseNow() override {}
 };
 } // namespace
 
@@ -922,25 +973,134 @@ TEST_CASE ("the main view: the transport strip issues explicit target end-states
     view.resized();
 
     // The button cells sit at the transport strip's right end (the layout's
-    // own formula: the strip is the 72 px band above the 48 px tab bar; three
-    // 72 px cells — these literals mirror MainView's private layout
-    // constants; if the layout moves, both sides change together).
+    // own formula: the strip is the 72 px band above the 48 px tab bar; six
+    // cells at the shared button-width constant — these literals mirror
+    // MainView's private layout constants; if the layout moves, both sides
+    // change together).
+    const int buttonW = gc::core::kTransportStripButtonWidth;
     const auto playCell = view.getLocalBounds().withTrimmedBottom (48)
                               .removeFromBottom (72)
-                              .removeFromRight (3 * 72 + 8).removeFromLeft (72);
+                              .removeFromRight (6 * buttonW + 8).removeFromLeft (buttonW);
     view.mouseDown (makeMouseEvent (view, playCell.getCentre().toFloat(), 3000));
     REQUIRE (mainListener.plays.size() == 1);          // an explicit PLAY target
 
-    const auto stopCell = playCell.translated (72, 0);
+    const auto stopCell = playCell.translated (buttonW, 0);
     view.mouseDown (makeMouseEvent (view, stopCell.getCentre().toFloat(), 3001));
     REQUIRE (mainListener.stops.size() == 1);          // an explicit STOP target
 
-    const auto metroCell = playCell.translated (2 * 72, 0);
-    view.mouseDown (makeMouseEvent (view, metroCell.getCentre().toFloat(), 3002));
+    // Story 10: record / Q / undo / click — the record and undo taps carry
+    // their targets, the Q tap is a local visibility toggle (no command), and
+    // the metronome's explicit target derives from the commanded overlay.
+    const auto recordCell = playCell.translated (2 * buttonW, 0);
+    view.mouseDown (makeMouseEvent (view, recordCell.getCentre().toFloat(), 3002));
+    REQUIRE (mainListener.records.size() == 1);
+    CHECK (mainListener.records[0] == true);           // the overlay was clear: the explicit ARM target
+    view.mouseDown (makeMouseEvent (view, recordCell.getCentre().toFloat(), 3003));
+    REQUIRE (mainListener.records.size() == 2);
+    CHECK (mainListener.records[1] == false);          // the commanded overlay alternates (loopback-1)
+
+    const auto qCell = playCell.translated (3 * buttonW, 0);
+    view.mouseDown (makeMouseEvent (view, qCell.getCentre().toFloat(), 3004));
+    CHECK (mainListener.records.size() == 2);          // the drawer toggle issues no command
+    const auto undoCell = playCell.translated (4 * buttonW, 0);
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 3005));
+    CHECK (mainListener.undos == 1);                   // the undo op's one tap
+
+    const auto metroCell = playCell.translated (5 * buttonW, 0);
+    view.mouseDown (makeMouseEvent (view, metroCell.getCentre().toFloat(), 3006));
     REQUIRE (mainListener.metronomes.size() == 1);
     CHECK (mainListener.metronomes[0] == true);        // the strip's metronome starts false
 
-    view.mouseDown (makeMouseEvent (view, metroCell.getCentre().toFloat(), 3003));
+    view.mouseDown (makeMouseEvent (view, metroCell.getCentre().toFloat(), 3007));
     REQUIRE (mainListener.metronomes.size() == 2);
     CHECK (mainListener.metronomes[1] == false);       // the next tap targets the opposite state
+}
+
+//==============================================================================
+// Story 10: the Q drawer — the Q tap toggles the compact settings row
+// (UI-transient visibility, a layout reflow only); the drawer's four cells
+// carry the SAME commands the Sequencer card issues, one per gesture, and the
+// unchanged-value discipline commits nothing.
+//==============================================================================
+
+TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue the shared commands")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener);
+    view.setBounds (0, 0, 1100, 900);
+    view.resized();
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    const auto qCell = view.getLocalBounds().withTrimmedBottom (48)
+                           .removeFromBottom (72)
+                           .removeFromRight (6 * buttonW + 8)
+                           .removeFromLeft (4 * buttonW).removeFromRight (buttonW);
+
+    // The drawer is closed: a tap INSIDE its (hidden) row's cells must not
+    // issue a command — the cells only exist while the drawer is open.
+    const auto inCellClosed = view.getLocalBounds().withTrimmedBottom (48 + 72)
+                                  .removeFromBottom (48)
+                                  .removeFromLeft (100);
+    view.mouseDown (makeMouseEvent (view, inCellClosed.getCentre().toFloat(), 4000));
+    CHECK (mainListener.countIns.empty());
+    CHECK (mainListener.plays.empty());
+
+    view.mouseDown (makeMouseEvent (view, qCell.getCentre().toFloat(), 4001));   // open
+    // The drawer's cells (the layout's own formula, mirrored): the row pinned
+    // above the transport strip, cell i at row.x + i·(cellW + 4).
+    const auto drawerRow = view.getLocalBounds().withTrimmedBottom (48 + 72)
+                               .removeFromBottom (48)
+                               .reduced (6, 2);
+    const int cellW = juce::jmax (44, (drawerRow.getWidth() - 3 * 4) / 4);
+    const auto drawerCell = [&] (int index)
+    {
+        return juce::Rectangle<int> (drawerRow.getX() + index * (cellW + 4), drawerRow.getY(), cellW, drawerRow.getHeight());
+    };
+
+    // The IN cell: a vertical drag commits ONE count-in command (clamped into
+    // the persisted 0..2 range); an unchanged drag commits nothing.
+    const auto inCentre = drawerCell (0).getCentre().toFloat();
+    view.mouseDown (makeMouseEvent (view, inCentre, 4002));
+    view.mouseDrag (makeMouseEvent (view, inCentre + juce::Point<float> (0.0f, -48.0f), 4003));
+    view.mouseUp (makeMouseEvent (view, inCentre + juce::Point<float> (0.0f, -48.0f), 4004));
+    REQUIRE (mainListener.countIns.size() == 1);
+    CHECK (mainListener.countIns[0] == gc::core::kMaxCountInBars);   // 1 + 48/16 clamped into 0..2
+    view.mouseDown (makeMouseEvent (view, inCentre, 4005));
+    view.mouseUp (makeMouseEvent (view, inCentre, 4006));
+    CHECK (mainListener.countIns.size() == 1);   // unchanged: no command
+
+    // The Q% cell: one drag commits ONE strength command (the shell's feed
+    // first moves the displayed value off the clamp, so the drag is a real
+    // change).
+    gc::ui::MainView::TransportState fed;
+    fed.quantiseStrength = 60;
+    view.setTransportState (fed);
+    const auto strengthCentre = drawerCell (1).getCentre().toFloat();
+    view.mouseDown (makeMouseEvent (view, strengthCentre, 4007));
+    view.mouseDrag (makeMouseEvent (view, strengthCentre + juce::Point<float> (0.0f, -100.0f), 4008));
+    view.mouseUp (makeMouseEvent (view, strengthCentre + juce::Point<float> (0.0f, -100.0f), 4009));
+    REQUIRE (mainListener.strengths.size() == 1);
+    CHECK (mainListener.strengths[0] == gc::core::kMaxQuantiseStrength);   // 60 + 200/2 clamped to 100
+
+    // The REPEAT cell: a tap is the explicit target true (the overlay starts
+    // clear); the target alternates on the next tap (the overlay flips only
+    // on an accepted command — here the test plays the shell's part).
+    view.mouseDown (makeMouseEvent (view, drawerCell (2).getCentre().toFloat(), 4010));
+    REQUIRE (mainListener.noteRepeats.size() == 1);
+    CHECK (mainListener.noteRepeats[0] == true);
+    view.mouseDown (makeMouseEvent (view, drawerCell (2).getCentre().toFloat(), 4013));
+    REQUIRE (mainListener.noteRepeats.size() == 2);
+    CHECK (mainListener.noteRepeats[1] == false);   // the alternation: the disable tap
+
+    // The Q>NOW cell: one tap, one quantise command.
+    view.mouseDown (makeMouseEvent (view, drawerCell (3).getCentre().toFloat(), 4014));
+    CHECK (mainListener.quantiseNows == 1);
+
+    // The Q tap closes the drawer again: the cells stop responding.
+    view.mouseDown (makeMouseEvent (view, qCell.getCentre().toFloat(), 4015));
+    view.mouseDown (makeMouseEvent (view, drawerCell (2).getCentre().toFloat(), 4016));
+    CHECK (mainListener.noteRepeats.size() == 2);
 }

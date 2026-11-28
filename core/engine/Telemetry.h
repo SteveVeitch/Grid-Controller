@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include "Constants.h"
+#include "project/ProjectDoc.h"
 
 namespace gc::core::engine
 {
@@ -74,7 +75,14 @@ enum class RefusalCode : std::int32_t
     // grid-safety envelope refused the resolution). numberA: the events the
     // horizon attempted; numberB: the window capacity. Never a partial
     // pattern, never a silent truncation.
-    seqWindowOverflow
+    seqWindowOverflow,
+    // Story 10 (AD-5/AD-23): the recorded-hit ring (RT → engine) is full —
+    // numberA: the count of dropped recorded hits. Never a silent drop.
+    recordRingFull,
+    // Story 10 (AD-5): the note-repeat resolved window refused whole — the
+    // held pads' horizon produced more repeat events than the fixed capacity.
+    // numberA: the events the horizon attempted; numberB: the capacity.
+    repeatWindowOverflow
 };
 
 struct Refusal
@@ -140,6 +148,55 @@ struct MuteGroupMask
     bool operator== (const MuteGroupMask&) const = default;
 };
 
+// Story 10 (AD-4/AD-24): the capture session's phase — the engine SCHEDULES
+// it from sample position (the count-in pre-roll or the mid-play next-bar
+// launch), the RT EXECUTES the boundary and publishes what it actually runs,
+// and the UI renders it (never acting on it). `countIn` covers both the
+// pre-roll count (the click schedule is non-empty) and the mid-play
+// pending-boundary wait (the schedule is empty) — the phase is "capture is
+// pending a scheduled boundary" either way.
+enum class CapturePhase : std::int32_t
+{
+    idle = 0,
+    countIn = 1,
+    capturing = 2
+};
+
+// Story 10 (AD-24): the project pattern's fixed-capacity mirror feed — the
+// doc is the ONE home; this is the engine's exchanged copy the shells re-sync
+// their UI mirrors from on a doc-revision change (the story-6 ledger's
+// prescribed settle path: the undo button moves the doc outside the shells'
+// own commands, and this feed re-syncs the mirrors without a UI-thread doc
+// read). It rides BOTH exchanges the mute masks ride: the snapshot (zero RT
+// cost — the exchange is an index swap) and the engine telemetry frame (the
+// shells' read channel). Trivially copyable (fixed arrays only).
+struct PatternFeed
+{
+    int length = gc::core::kDefaultPatternLength;
+    int swing = gc::core::kDefaultSwingPercent;
+    int countInBars = gc::core::kDefaultCountInBars;
+    int quantiseStrength = gc::core::kDefaultQuantiseStrength;
+    int captureVelocity = gc::core::kDefaultCaptureVelocity;   // the tier mirror's re-sync rides the same feed
+    std::int64_t docRevision = 0;                              // the undo stack's revision at copy time
+    int stepCount = 0;                                         // ≤ kMaxPatternSteps
+    project::PatternStep steps[gc::core::kMaxPatternSteps] {};
+
+    bool operator== (const PatternFeed& other) const
+    {
+        if (length != other.length || swing != other.swing || countInBars != other.countInBars
+            || quantiseStrength != other.quantiseStrength || captureVelocity != other.captureVelocity
+            || docRevision != other.docRevision || stepCount != other.stepCount)
+            return false;
+        for (int i = 0; i < stepCount; ++i)
+            if (! (steps[i] == other.steps[i]))
+                return false;
+        return true;
+    }
+};
+
+static_assert (std::is_trivially_copyable_v<PatternFeed>,
+               "the pattern feed travels inside the snapshot and the telemetry frames");
+
 // RT-side frame — written by the audio callback thread only.
 struct RtTelemetryFrame
 {
@@ -167,6 +224,12 @@ struct RtTelemetryFrame
     // sequence exactly once — a stale frame under an RT stall cannot re-count
     // a delta, making the observe-once discipline per-hit exact (triage #8).
     std::uint32_t lastTriggerSequence = 0;
+    // Story 10 (AD-24): the capture session's phase as the RT EXECUTES it
+    // (the engine's schedule → the RT's boundary crossing → this readout) and
+    // the count-in beat in progress (1-based over the scheduled clicks; 0 =
+    // none). The UI renders both and never acts on them (AD-4).
+    CapturePhase capturePhase = CapturePhase::idle;
+    std::int32_t countInBeat = 0;
 };
 
 // Engine-side frame — written by the engine thread only.
@@ -190,6 +253,19 @@ struct EngineTelemetryFrame
     // The metronome's explicit target state, reflected (AD-22) — the transport
     // strip's feed.
     bool metronomeEnabled = false;
+    // Story 10 (AD-22/AD-24): record arm, note repeat and the held-pad mask
+    // are ENGINE state with explicit target states (the padMuteSet pattern) —
+    // the same one-home exchange as pad mute (command → snapshot → RT
+    // enforcement; the UI renders the reflected state and derives the taps
+    // from its commanded overlays).
+    bool recordArmed = false;
+    bool noteRepeatEnabled = false;
+    PadMask padHeldMask;
+    // Story 10: the doc's revision at this frame (the mirrors' re-sync trigger)
+    // and the pattern feed itself — the shells re-sync their UI mirrors from
+    // this copy on a doc-revision change (the undo surface's settle path).
+    std::int64_t docRevision = 0;
+    PatternFeed patternFeed;
 };
 
 // A single-writer seqlock: one producer publishes a frame with two sequence

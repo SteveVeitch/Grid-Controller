@@ -34,6 +34,15 @@ void Transport::applyPlay (std::int64_t streamPosition) noexcept
     playing_ = true;
 }
 
+void Transport::applyPlayAt (std::int64_t anchorStreamPosition) noexcept
+{
+    // Story 10: the count-in's scheduled completion — the same continuation
+    // as applyPlay, anchored at the SCHEDULED sample (mid-buffer possible), so
+    // the playhead sits at the locate point exactly there.
+    anchorStream_ = anchorStreamPosition;
+    playing_ = true;
+}
+
 void Transport::applyStop (std::int64_t streamPosition) noexcept
 {
     // Freeze the position exactly where the playhead is at this boundary.
@@ -94,7 +103,7 @@ void Transport::renderMetronome (MixerGraph& mixer, std::int64_t streamPosition,
     }
 }
 
-void Transport::renderClick (MixerGraph& mixer, std::int64_t beatPosition, std::int64_t windowStart,
+void Transport::renderClick (MixerGraph& mixer, std::int64_t clickStart, std::int64_t windowStart,
                              int frames, float gain) noexcept
 {
     // The click: alternating polarity under a squared linear decay — pure
@@ -102,7 +111,7 @@ void Transport::renderClick (MixerGraph& mixer, std::int64_t beatPosition, std::
     // fall inside [windowStart, windowStart + frames) render, so a click whose
     // tail crosses a boundary is continued by the next window, never truncated
     // and never double-rendered.
-    const std::int64_t clickStartInWindow = beatPosition - windowStart;   // may be negative
+    const std::int64_t clickStartInWindow = clickStart - windowStart;   // may be negative
     const std::int64_t firstClickIndex = clickStartInWindow < 0 ? -clickStartInWindow : 0;
 
     for (std::int64_t i = firstClickIndex; i < kMetronomeClickLengthSamples; ++i)
@@ -114,6 +123,27 @@ void Transport::renderClick (MixerGraph& mixer, std::int64_t beatPosition, std::
         const float burst = ((i & 1) != 0 ? -1.0f : 1.0f) * decay * decay * gain;
         mixer.addToMaster (0, (int) frame, burst);
         mixer.addToMaster (1, (int) frame, burst);
+    }
+}
+
+void Transport::renderScheduledClicks (MixerGraph& mixer, std::int64_t streamPosition, int frames,
+                                       const ScheduledClick* clicks, int count) noexcept
+{
+    // The engine-scheduled count-in clicks (stream time, ascending): each
+    // click renders the portion that falls inside this window with the SAME
+    // shape as the metronome's own click, wherever it falls. No toggle check
+    // here — the count forces the click on during the count (the metronome
+    // toggle rules the click during capture through renderMetronome).
+    if (clicks == nullptr || count <= 0 || frames <= 0)
+        return;
+    for (int i = 0; i < count; ++i)
+    {
+        const std::int64_t clickStart = clicks[i].streamTime;
+        if (clickStart >= streamPosition + (std::int64_t) frames)
+            break;   // the schedule is ascending: nothing later falls in this window
+        if (clickStart + kMetronomeClickLengthSamples <= streamPosition)
+            continue;   // the click already finished before this window
+        renderClick (mixer, clickStart, streamPosition, frames, clicks[i].gain);
     }
 }
 } // namespace gc::core::engine

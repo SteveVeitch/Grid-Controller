@@ -60,7 +60,12 @@ public:
         editorRatchet,
         editorGate,
         settingsLength,
-        settingsSwing
+        settingsSwing,
+        // Story 10: the record/quantise row's drag cells (the LEN/SWING
+        // template — one undoable command per gesture, unchanged commits
+        // nothing).
+        settingsCountIn,
+        settingsStrength
     };
 
     class Listener
@@ -82,6 +87,13 @@ public:
         // The pattern settings' drag commits: ONE command per gesture.
         virtual void sequencerLengthSet (int length) = 0;
         virtual void sequencerSwingSet (int swing) = 0;
+        // Story 10 (dual edit surfaces, owner option C): the record/quantise
+        // row's commits — ONE undoable command per gesture, the SAME commands
+        // the transport Q drawer issues (the doc value is the one home).
+        virtual void sequencerCountInSet (int bars) = 0;
+        virtual void sequencerQuantiseStrengthSet (int strength) = 0;
+        virtual void sequencerNoteRepeatSet (bool enabled) = 0;
+        virtual void sequencerQuantiseNow() = 0;
     };
 
     // The doc mirror's step record (the shell's feed shape).
@@ -106,6 +118,13 @@ public:
     {
         int length = gc::core::kDefaultPatternLength;
         int swing = gc::core::kDefaultSwingPercent;
+        // Story 10: count-in bars + quantise strength are PROJECT state (the
+        // doc), note repeat is ENGINE state (the reflected target) — all
+        // three are DISPLAY feeds the shells push; the components invent
+        // nothing and the commands carry the changes.
+        int countInBars = gc::core::kDefaultCountInBars;
+        int quantiseStrength = gc::core::kDefaultQuantiseStrength;
+        bool noteRepeatEnabled = false;
         std::vector<StepCell> steps;
     };
 
@@ -124,6 +143,7 @@ public:
         static constexpr int gap = 4;
         static constexpr int nameCellW = 56;     // the grid row's pad-id label
         static constexpr int editorCells = 5;    // velocity / probability / ratchet / gate / on-off
+        static constexpr int recordCells = 4;    // story 10: count-in / strength / repeat / quantise-now
 
         int width = 0;
         int height = 0;
@@ -131,6 +151,7 @@ public:
         int gridTop = 0;
         int laneTop = 0;
         int editorTop = 0;
+        int recordTop = 0;
 
         [[nodiscard]] static Geometry compute (int widthIn, int heightIn, int lengthIn)
         {
@@ -139,7 +160,10 @@ public:
             g.height = heightIn;
             g.length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, lengthIn);
 
-            g.gridTop = bankRowH + gap + settingsRowH + gap;
+            // Story 10: the record/quantise row is a SECOND 44 dp settings band
+            // (the story-9 placeholder retired for the real cells).
+            g.recordTop = bankRowH + gap + settingsRowH + gap;
+            g.gridTop = g.recordTop + settingsRowH + gap;
             g.laneTop = g.gridTop + gc::core::kPadsPerBank * rowHeight (heightIn) + gap;
             g.editorTop = g.laneTop + laneH + gap;
             return g;
@@ -150,7 +174,7 @@ public:
         // interactive rows are the fixed 44 dp bands).
         [[nodiscard]] static int rowHeight (int paneHeight)
         {
-            const int fixed = bankRowH + gap + settingsRowH + gap + gap + laneH + gap + editorRowH;
+            const int fixed = bankRowH + gap + settingsRowH + gap + settingsRowH + gap + gap + laneH + gap + editorRowH;
             const int available = paneHeight - fixed;
             return juce::jlimit (minRowH, 80, available / gc::core::kPadsPerBank);
         }
@@ -175,6 +199,20 @@ public:
         {
             return { 6 + 120 + gap, bankRowH + gap, 120, settingsRowH };
         }
+
+        // Story 10: the record/quantise row — four cells (count-in bars,
+        // quantise strength, note-repeat toggle, quantise-now), each clearing
+        // the 44 dp band (the row's height) and the 44 dp width floor.
+        [[nodiscard]] juce::Rectangle<int> recordCell (int index) const
+        {
+            const int cellW = juce::jmax (44, (width - 12 - (recordCells - 1) * gap) / recordCells);
+            return { 6 + index * (cellW + gap), recordTop, cellW, settingsRowH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> countInCell() const { return recordCell (0); }
+        [[nodiscard]] juce::Rectangle<int> strengthCell() const { return recordCell (1); }
+        [[nodiscard]] juce::Rectangle<int> repeatCell() const { return recordCell (2); }
+        [[nodiscard]] juce::Rectangle<int> quantiseNowCell() const { return recordCell (3); }
 
         [[nodiscard]] juce::Rectangle<int> gridCell (int row, int col) const
         {
@@ -215,9 +253,15 @@ public:
 
     // From the project doc (the shells' pattern mirror): the whole pattern
     // state. Guarded like the other feeds — an unchanged push repaints nothing.
+    // Story 10: the change detection covers the record row's fields too (an
+    // unchanged length/steps push that carries a new count-in or strength
+    // value must still land).
     void setPattern (const PatternSummary& summary)
     {
         bool changed = summary.length != pattern.length || summary.swing != pattern.swing
+                       || summary.countInBars != pattern.countInBars
+                       || summary.quantiseStrength != pattern.quantiseStrength
+                       || summary.noteRepeatEnabled != pattern.noteRepeatEnabled
                        || summary.steps.size() != pattern.steps.size();
         if (! changed)
             for (std::size_t i = 0; i < summary.steps.size(); ++i)
@@ -282,6 +326,11 @@ public:
     [[nodiscard]] int getSelectedStep() const noexcept { return selectedStep; }
     [[nodiscard]] const Geometry& sequencerGeometry() const noexcept { return geometry; }
     [[nodiscard]] Drag dragKind() const noexcept { return drag; }
+    // Story 10: the record row's fed display state (the tests' feed-guard pins
+    // — a feed that changes only these fields must land).
+    [[nodiscard]] int getCountInBars() const noexcept { return pattern.countInBars; }
+    [[nodiscard]] int getQuantiseStrength() const noexcept { return pattern.quantiseStrength; }
+    [[nodiscard]] bool getNoteRepeatEnabled() const noexcept { return pattern.noteRepeatEnabled; }
 
 private:
     // The step record for a slot in the mirror (nullptr: the slot is empty).

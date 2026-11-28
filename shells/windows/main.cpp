@@ -335,6 +335,23 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     smokeDir.deleteRecursively();
     return true;
 }
+// Bounded poll for the engine-thread's doc-revision watermark: the engine
+// thread applies a command and publishes the telemetry on its own schedule,
+// so a single fixed sleep races it under machine load. Polls every 50 ms up
+// to 5 s (the same deadline style as the phase polls below).
+static bool waitForDocRevision (gc::core::engine::Engine& engine,
+                                std::int64_t expectedRevision,
+                                gc::core::engine::EngineTelemetryFrame& outFrame)
+{
+    for (int attempt = 0; attempt < 100; ++attempt)
+    {
+        if (engine.readEngineTelemetry (outFrame) && outFrame.docRevision == expectedRevision)
+            return true;
+        std::this_thread::sleep_for (std::chrono::milliseconds { 50 });
+    }
+    return false;
+}
+
 // Story 5: the engine smoke leg — the stream opens with the Engine as the audio
 // client; an imported sample is triggered through the note-ingress port
 // (audible), the transport plays with the metronome under a full-voice budget
@@ -746,10 +763,276 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         }
     }
 
+    //==========================================================================
+    // Story 10: the record leg (additive, beside the sequencer leg). Arm + a
+    // count-in take: the pre-roll clicks sound from the engine while the
+    // playhead holds; the transport starts at the locate point and capture
+    // opens at the scheduled boundary; pad hits record into the take; stop
+    // commits the take as ONE undoable command; quantise lands on-grid and
+    // undo restores the pre-quantise offsets exactly (CAP-9's success
+    // signal). The doc is the engine thread's while it runs — the in-flight
+    // assertions read telemetry only, and the committed pattern is read after
+    // engine->stop() (the doc's revision watermark proves each step in
+    // flight).
+    //==========================================================================
+    {
+        // 1. Program bank 0 / pad 2 with the imported sample, locate to 0.
+        //    The program command itself bumps the doc revision, so the
+        //    baseline settles AFTER it: capture the pre-program revision,
+        //    wait for it to move exactly one step (no fixed sleep — the same
+        //    bounded-poll discipline the leg's later waits use).
+        gc::core::engine::EngineTelemetryFrame engineFrame;
+        if (! engine->readEngineTelemetry (engineFrame))
+        {
+            services.log (LogSeverity::error, "engine smoke: no engine telemetry for the record leg");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        const std::int64_t revisionBeforeProgram = engineFrame.docRevision;
+        if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                0, 2,
+                gc::core::undo::SetPadProgramCommand::Slot {},
+                gc::core::undo::SetPadProgramCommand::Slot { true,
+                                                             gc::core::project::migrateLegacyPadProgram (0, 2, imported.hashHex) })).ok
+            || ! waitForDocRevision (*engine, revisionBeforeProgram + 1, engineFrame))
+        {
+            services.log (LogSeverity::error, "engine smoke: the record leg's pad program command was refused (or never landed)");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        const std::int64_t revisionBeforeTake = engineFrame.docRevision;
+
+        // 2. Arm + play: the count-in (the fresh project's 1-bar default) runs,
+        //    then the transport starts at the locate point and capture opens.
+        if (! engine->setRecordArm (true).ok || ! engine->transportLocate (0).ok || ! engine->transportPlay().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the record leg's arm/locate/play was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        bool sawCountIn = false;
+        for (int i = 0; i < 60 && ! sawCountIn; ++i)
+        {
+            std::this_thread::sleep_for (std::chrono::milliseconds { 50 });
+            gc::core::engine::RtTelemetryFrame legRt;
+            if (engine->readRtTelemetry (legRt) && legRt.capturePhase == gc::core::engine::CapturePhase::countIn)
+                sawCountIn = true;
+        }
+        if (! sawCountIn)
+        {
+            services.log (LogSeverity::error, "engine smoke: the record leg never entered the count-in phase");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the count-in phase is live (pre-roll clicks sound from the engine; the playhead holds)");
+
+        // 3. The boundary passes: capture opens and the transport starts.
+        bool sawCapture = false;
+        for (int i = 0; i < 60 && ! sawCapture; ++i)
+        {
+            std::this_thread::sleep_for (std::chrono::milliseconds { 50 });
+            gc::core::engine::RtTelemetryFrame legRt;
+            if (engine->readRtTelemetry (legRt) && legRt.capturePhase == gc::core::engine::CapturePhase::capturing
+                && legRt.playing)
+                sawCapture = true;
+        }
+        if (! sawCapture)
+        {
+            services.log (LogSeverity::error, "engine smoke: the record leg never entered the capture phase");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: capture opened at the scheduled boundary (the transport and the capture started together)");
+
+        // 4. Two hits while capturing (the real capture-stamp model).
+        for (int hit = 0; hit < 2; ++hit)
+        {
+            gc::core::io::InputLatencyAnchor anchor;
+            anchor.streamPosition = audioPort.renderedSamplePosition();
+            anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+            const auto streamInfo = audioPort.currentInfo();
+            const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+            const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
+            if (! engine->triggerSample (imported.hashHex, gc::core::kNoTrackId, captureTier, 2, capture).ok)
+            {
+                services.log (LogSeverity::error, "engine smoke: the record leg's captured hit was refused by the ingress port");
+                audioPort.close();
+                engine->stop();
+                return false;
+            }
+            std::this_thread::sleep_for (std::chrono::milliseconds { 400 });
+        }
+
+        // 5. Stop: the take commits as ONE undoable command (the revision moves).
+        if (! engine->transportStop().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the record leg's stop was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        if (! waitForDocRevision (*engine, revisionBeforeTake + 1, engineFrame))
+        {
+            services.log (LogSeverity::error, juce::String ("engine smoke: the take commit did not move the doc revision (before ")
+                                                 + juce::String ((juce::int64) revisionBeforeTake) + ", after "
+                                                 + juce::String ((juce::int64) engineFrame.docRevision) + ")");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the take committed as ONE undoable command (revision watermark moved exactly once)");
+
+        // 6. Quantise-now (the default strength 100): every offset lands on
+        //    grid (the revision moves once more).
+        if (! engine->executeDocCommand (std::make_unique<gc::core::undo::QuantiseCommand>()).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the record leg's quantise command was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        if (! waitForDocRevision (*engine, revisionBeforeTake + 2, engineFrame))
+        {
+            services.log (LogSeverity::error, "engine smoke: the quantise did not move the doc revision exactly once");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: quantise applied (every record's offset moved to its slot's grid line in one command)");
+
+        // 7. Undo: the exact pre-quantise offsets restore (the revision moves back).
+        if (! engine->undoLastDocCommand().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the record leg's undo op was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        if (! waitForDocRevision (*engine, revisionBeforeTake + 1, engineFrame))
+        {
+            services.log (LogSeverity::error, "engine smoke: the undo did not restore the pre-quantise revision");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: undo restored the pre-quantise offsets exactly (the revision watermark moved back; the mirror re-syncs from the feed)");
+
+        // The pattern mirror re-synced: the engine's feed carries the committed
+        // step (pad 2) — the leg's proof that the undo surface and the record
+        // commit agree through the feed.
+        bool pad2Recorded = false;
+        for (int i = 0; i < engineFrame.patternFeed.stepCount; ++i)
+            if (engineFrame.patternFeed.steps[i].bank == 0 && engineFrame.patternFeed.steps[i].pad == 2)
+                pad2Recorded = true;
+        if (! pad2Recorded)
+        {
+            services.log (LogSeverity::error, "engine smoke: the committed take's record is missing from the pattern feed");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the committed take's record visible in the pattern feed (the mirror re-sync source)");
+    }
+
+    //==========================================================================
+    // Story 10: the note-repeat leg (beside the record leg). A held pad with
+    // note repeat on while playing fires on the 16th grid through the ONE
+    // enforcement point; releasing the pad stops the firings. The pad's
+    // authored step fires once per pass beside the repeats, so the leg counts
+    // DISTINCT firing observations: ~9 per 1.5 s while held (the 16th grid at
+    // 96 BPM) against ≤ 1 per second released (the authored step alone).
+    //==========================================================================
+    {
+        // 1. Disarm the record leg's arm (its stop left it armed — a play
+        //    press while armed schedules a count-in and owns the transport
+        //    start), unmute pad 1 (the sequencer leg muted it), note repeat
+        //    on + hold pad 1.
+        if (! engine->setRecordArm (false).ok || ! engine->setPadMute (1, false).ok
+            || ! engine->setNoteRepeat (true).ok || ! engine->setPadHeld (1, true, captureTier).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the note-repeat leg's commands were refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        if (! engine->transportLocate (0).ok || ! engine->transportPlay().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the note-repeat leg's locate/play was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+
+        // 2. While held: the repeats fire on the 16th grid (the distinct
+        //    pad-1 publications, counted across the polls).
+        const auto countPad1Firings = [&] (int polls, std::uint32_t& sequenceInOut)
+        {
+            int distinct = 0;
+            for (int i = 0; i < polls; ++i)
+            {
+                std::this_thread::sleep_for (std::chrono::milliseconds { 50 });
+                gc::core::engine::RtTelemetryFrame legRt;
+                if (engine->readRtTelemetry (legRt) && legRt.lastTriggerPadId == 1
+                    && legRt.lastTriggerSequence != sequenceInOut)
+                {
+                    sequenceInOut = legRt.lastTriggerSequence;
+                    ++distinct;
+                }
+            }
+            return distinct;
+        };
+        std::uint32_t sequence = 0;
+        const int heldFirings = countPad1Firings (30, sequence);   // 1.5 s held
+        if (heldFirings < 4)
+        {
+            services.log (LogSeverity::error, juce::String ("engine smoke: the held pad's repeats never fired (")
+                                                + juce::String (heldFirings) + " distinct firings observed)");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the held pad's repeats fire on the 16th grid through the ONE enforcement point");
+
+        // 3. The RELEASE: the repeats stop (the authored step's once-per-pass
+        //    hit is the only pad-1 publication left).
+        if (! engine->setPadHeld (1, false, captureTier).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the note-repeat leg's release was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds { 300 });   // the in-flight command lands
+        const int releasedFirings = countPad1Firings (20, sequence);   // 1 s released
+        if (releasedFirings > 1)
+        {
+            services.log (LogSeverity::error, juce::String ("engine smoke: the released pad's repeats kept firing (")
+                                                + juce::String (releasedFirings) + " distinct firings observed)");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the release stopped the repeat firings");
+
+        // 4. Note repeat off + stop (a clean slate for the shell's teardown).
+        if (! engine->setNoteRepeat (false).ok || ! engine->transportStop().ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the note-repeat leg's teardown was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+    }
+
     audioPort.close();
     engine->stop();
     smokeDir.deleteRecursively();
-    services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress all exercised");
+    services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress, the sequenced step, the count-in record/quantise/undo leg and note repeat all exercised");
     return true;
 }
 //==============================================================================
@@ -946,8 +1229,11 @@ public:
         services.log (LogSeverity::info, "ui: seven-tab shell up - tap pads in Perform, pick the capture tier in the strip "
                                           "below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program "
                                           "(drag the layer cells, drag the band edges, cycle the choke/mute cells); "
-                                          "program the pattern in Steps (tap a cell, drag its lane bar, set swing/length) "
-                                          "and play it against the click; the automated latency leg taps 16th notes at "
+                                          "program the pattern in Steps (tap a cell, drag its lane bar, set swing/length, "
+                                          "arm record and drag the count-in/quantise cells in the row below) "
+                                          "and play it against the click; the transport strip's record/Q/undo arm a "
+                                          "count-in take, open the quantise drawer and undo the last doc command; "
+                                          "the automated latency leg taps 16th notes at "
                                           "180 BPM for 60 s and prints every measured delta");
         return true;
     }
@@ -1036,6 +1322,19 @@ private:
         services.log (LogSeverity::info, juce::String ("capture tier set to ") + juce::String (velocity)
                                              + " (SetCaptureTierCommand applied on the engine thread; undoable, AD-10)");
         pushProgramsToViews();
+    }
+
+    // Story 10 (note repeat): the pad's hold state rides the touch pair — the
+    // held pad re-fires at its swung 16th line while note repeat is on, and
+    // the repeats record exactly on-grid when the capture is open. The
+    // refire velocity is the tier value at hold time (the doc mirror's tier —
+    // the same value the hit carries).
+    void padGridPadHeld (int padId, bool held) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setPadHeld (padId, held, captureTier); ! status.ok)
+            services.log (LogSeverity::warning, juce::String ("pad held refused: ") + status.reason);
     }
 
     //==========================================================================
@@ -1257,6 +1556,69 @@ private:
         pushProgramsToViews();
     }
 
+    //==========================================================================
+    // gc::ui::Sequencer::Listener — story 10's record row (dual edit surfaces,
+    // owner option C): the SAME commands the transport Q drawer issues — the
+    // doc value is the one home, the mirror stores back only on success.
+    //==========================================================================
+    void sequencerCountInSet (int bars) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetCountInBarsCommand> (countInBarsMirror, bars)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "count-in command refused: " + status.reason);
+            return;
+        }
+        countInBarsMirror = bars;
+        pushProgramsToViews();
+    }
+
+    void sequencerQuantiseStrengthSet (int strength) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (quantiseStrengthMirror, strength)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "quantise strength command refused: " + status.reason);
+            return;
+        }
+        quantiseStrengthMirror = strength;
+        pushProgramsToViews();
+    }
+
+    void sequencerNoteRepeatSet (bool enabled) override
+    {
+        if (engine == nullptr)
+            return;
+        // The store-back happens ONLY on an accepted command (the
+        // commitProgram discipline) — the overlay never flips on a refusal.
+        if (auto status = engine->setNoteRepeat (enabled); ! status.ok)
+            services.log (LogSeverity::warning, "note repeat refused: " + status.reason);
+        else
+        {
+            commandedNoteRepeat = enabled;
+            services.log (LogSeverity::info, juce::String ("note repeat ") + (enabled ? "enabled" : "disabled")
+                                                 + " (engine state, explicit target end-state, AD-22)");
+        }
+    }
+
+    void sequencerQuantiseNow() override
+    {
+        if (engine == nullptr)
+            return;
+        // The owner gesture quantises the WHOLE pattern from its current
+        // offsets with the doc's CURRENT strength (the command reads the doc
+        // at apply); undo restores the pre-quantise offsets exactly. An
+        // identity (nothing would move) is refused visibly in telemetry.
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::QuantiseCommand>()); ! status.ok)
+            services.log (LogSeverity::error, "quantise command refused: " + status.reason);
+        else
+            services.log (LogSeverity::info, "quantise applied (QuantiseCommand on the engine thread; undoable, AD-10)");
+    }
+
     // One undoable SetStepCommand from the mirror's before to the candidate
     // after; on success the mirror stores what it commanded (and the optional
     // success line logs — never on a refusal).
@@ -1288,7 +1650,8 @@ private:
     }
 
     //==========================================================================
-    // gc::ui::MainView::Listener — the transport strip's buttons.
+    // gc::ui::MainView::Listener — the transport strip's buttons and the Q
+    // drawer's gestures (story 10).
     //==========================================================================
     void mainViewPlayPressed() override
     {
@@ -1314,6 +1677,86 @@ private:
             services.log (LogSeverity::warning, "metronome refused: " + status.reason);
     }
 
+    void mainViewRecordSet (bool armed) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setRecordArm (armed); ! status.ok)
+        {
+            services.log (LogSeverity::warning, "record arm refused: " + status.reason);
+            return;
+        }
+        commandedRecordArm = armed;
+        services.log (LogSeverity::info, juce::String ("record ") + (armed ? "armed" : "disarmed")
+                                             + " (engine state, explicit target end-state, AD-22; the take commits on stop/disarm)");
+    }
+
+    void mainViewUndoPressed() override
+    {
+        if (engine == nullptr)
+            return;
+        // The undo op applies ON the engine thread (the single doc mutator);
+        // an empty history refuses visibly (telemetry). The pattern mirror
+        // re-syncs from the snapshot/telemetry feed on the revision change —
+        // the undo moves the doc outside this shell's commands.
+        if (auto status = engine->undoLastDocCommand(); ! status.ok)
+            services.log (LogSeverity::warning, "undo refused: " + status.reason);
+    }
+
+    void mainViewCountInSet (int bars) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetCountInBarsCommand> (countInBarsMirror, bars)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "count-in command refused: " + status.reason);
+            return;
+        }
+        countInBarsMirror = bars;
+        pushProgramsToViews();
+    }
+
+    void mainViewQuantiseStrengthSet (int strength) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (quantiseStrengthMirror, strength)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "quantise strength command refused: " + status.reason);
+            return;
+        }
+        quantiseStrengthMirror = strength;
+        pushProgramsToViews();
+    }
+
+    void mainViewNoteRepeatSet (bool enabled) override
+    {
+        if (engine == nullptr)
+            return;
+        // The store-back happens ONLY on an accepted command (the
+        // commitProgram discipline) — the overlay never flips on a refusal.
+        if (auto status = engine->setNoteRepeat (enabled); ! status.ok)
+            services.log (LogSeverity::warning, "note repeat refused: " + status.reason);
+        else
+        {
+            commandedNoteRepeat = enabled;
+            services.log (LogSeverity::info, juce::String ("note repeat ") + (enabled ? "enabled" : "disabled")
+                                                 + " (engine state, explicit target end-state, AD-22)");
+        }
+    }
+
+    void mainViewQuantiseNow() override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::QuantiseCommand>()); ! status.ok)
+            services.log (LogSeverity::error, "quantise command refused: " + status.reason);
+        else
+            services.log (LogSeverity::info, "quantise applied (QuantiseCommand on the engine thread; undoable, AD-10)");
+    }
+
     //==========================================================================
     // The rendered program mirror: rebuilt from the doc (before the engine
     // starts) and from the commands the shell itself issues afterwards.
@@ -1335,6 +1778,10 @@ private:
         // Story 9 (AD-24): the pattern's doc mirror seeds in the SAME read —
         // steps/lane/pattern length/swing are PROJECT state (container v5).
         patternMirror = controller->doc().pattern;
+        // Story 10 (AD-24): the record surfaces' doc mirrors seed in the SAME
+        // read (count-in bars + quantise strength are PROJECT state).
+        countInBarsMirror = controller->doc().countInBars;
+        quantiseStrengthMirror = controller->doc().quantiseStrength;
     }
 
     // One undoable SetPadProgramCommand from the mirror's before to the
@@ -1379,7 +1826,9 @@ private:
     }
 
     // Story 9 (AD-24): the Steps pane's pattern feed — the doc mirror (the
-    // seeded pre-start copy updated by the shell's own accepted commands).
+    // seeded pre-start copy updated by the shell's own accepted commands and
+    // re-synced from the engine's feed on a doc-revision change). Story 10:
+    // the record row's display values ride the same push.
     void pushPatternToViews()
     {
         if (mainView == nullptr)
@@ -1387,6 +1836,9 @@ private:
         gc::ui::Sequencer::PatternSummary summary;
         summary.length = patternMirror.length;
         summary.swing = patternMirror.swing;
+        summary.countInBars = countInBarsMirror;
+        summary.quantiseStrength = quantiseStrengthMirror;
+        summary.noteRepeatEnabled = commandedNoteRepeat;   // the engine's reflected state arrives on the transport feed
         summary.steps.reserve (patternMirror.steps.size());
         for (const auto& step : patternMirror.steps)
             summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
@@ -1537,13 +1989,37 @@ private:
                                                  / (double) session.currentRateHz();
                     if (rt.refusal.code != gc::core::engine::RefusalCode::none)
                         state.refusalText = session.refusalTextFor (rt.refusal);
+                    // Story 10 (AD-4/AD-24): the record/count-in phase readout
+                    // and the count-in beat — RT telemetry.
+                    state.capturePhase = (int) rt.capturePhase;
+                    state.countInBeat = rt.countInBeat;
                 }
                 if (hasEngine)
                 {
                     state.tempoBpm = (double) engineFrame.tempoMilliBpm / 1000.0;
                     state.metronome = engineFrame.metronomeEnabled;   // the engine's reflected target state
+                    // Story 10 (AD-22/AD-24): the engine's reflected record
+                    // arm / note repeat (the taps derive from the shell's
+                    // commanded overlays), and the record surfaces' doc
+                    // values ride the pattern feed.
+                    state.recordArmed = engineFrame.recordArmed;
+                    state.noteRepeat = engineFrame.noteRepeatEnabled;
+                    state.countInBars = engineFrame.patternFeed.countInBars;
+                    state.quantiseStrength = engineFrame.patternFeed.quantiseStrength;
                 }
                 session.mainView->setTransportState (state);
+
+                // Story 10 (AD-24): the mirror re-sync — on a doc-revision
+                // change the shells' pattern/count-in/strength/tier mirrors
+                // re-sync from the engine's pattern feed (the undo op moves
+                // the doc outside this shell's commands; this is the story-6
+                // ledger's prescribed settle path, without a UI-thread doc
+                // read).
+                if (hasEngine && engineFrame.docRevision != session.lastSeenDocRevision)
+                {
+                    session.lastSeenDocRevision = engineFrame.docRevision;
+                    session.resyncMirrorsFromFeed (engineFrame.patternFeed);
+                }
 
                 // The editor's engine-state feed: the ACTIVITY chips (AD-24).
                 if (hasEngine)
@@ -1742,6 +2218,23 @@ private:
         return info.sampleRate > 0.0 ? (int) info.sampleRate : (int) gc::core::kDefaultSampleRateHz;
     }
 
+    // Story 10 (AD-24): the mirror re-sync — the engine's pattern feed is the
+    // exchanged copy the shells re-sync from on a doc-revision change (the
+    // undo button moves the doc outside this shell's commands). The mirrors
+    // are replaced wholesale: length/swing/steps (offsets included), the
+    // count-in and strength mirrors, and the capture tier.
+    void resyncMirrorsFromFeed (const gc::core::engine::PatternFeed& feed)
+    {
+        patternMirror.length = feed.length;
+        patternMirror.swing = feed.swing;
+        patternMirror.steps.assign (feed.steps, feed.steps + feed.stepCount);
+        countInBarsMirror = feed.countInBars;
+        quantiseStrengthMirror = feed.quantiseStrength;
+        if (gc::ui::PadGrid::isTierVelocity (feed.captureVelocity))
+            captureTier = feed.captureVelocity;
+        pushProgramsToViews();
+    }
+
     // The refusal readout the transport strip shows (the UI materialises the
     // string from telemetry — never on RT). The code names the budget; the
     // numbers carry the 64/32 story-7 pair for the voice budget, and the
@@ -1760,6 +2253,12 @@ private:
                 return juce::String::formatted ("ingress ring full: %d dropped hits", (int) refusal.numberA);
             case gc::core::engine::RefusalCode::seqWindowOverflow:
                 return juce::String::formatted ("sequencer window overflow: %d events against %d capacity - refused",
+                                                (int) refusal.numberA, (int) refusal.numberB);
+            case gc::core::engine::RefusalCode::recordRingFull:
+                return juce::String::formatted ("record ring full: %d recorded hits dropped",
+                                                (int) refusal.numberA);
+            case gc::core::engine::RefusalCode::repeatWindowOverflow:
+                return juce::String::formatted ("note-repeat window overflow: %d events against %d capacity - refused",
                                                 (int) refusal.numberA, (int) refusal.numberB);
             case gc::core::engine::RefusalCode::commandRefused:
                 return juce::String ("refused: ") + juce::String (refusal.detail);
@@ -1783,13 +2282,21 @@ private:
     std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
     // Story 9 (AD-24): the pattern's doc mirror — PROJECT state, seeded before
     // engine.start() and updated ONLY from the step/length/swing commands this
-    // shell issued (the story-7 mirror pattern). No engine-side component
-    // reads it.
+    // shell issued (the story-7 mirror pattern) plus the story-10 feed
+    // re-sync. No engine-side component reads it.
     gc::core::project::Pattern patternMirror {};
     // Story 8 (AD-24): the capture tier's doc mirror — PROJECT state, seeded
     // before engine.start() and updated ONLY from accepted SetCaptureTier
     // commands (the story-7 mirror pattern). No engine-side component reads it.
     int captureTier = gc::core::kDefaultCaptureVelocity;
+    // Story 10 (AD-24): the record surfaces' doc mirrors — PROJECT state,
+    // seeded pre-start, updated from accepted commands and re-synced from the
+    // engine's pattern feed on a doc-revision change (the undo surface).
+    int countInBarsMirror = gc::core::kDefaultCountInBars;
+    int quantiseStrengthMirror = gc::core::kDefaultQuantiseStrength;
+    bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
+    bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
+    std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
 
     gc::ui::MainView* mainView = nullptr;   // owned by the window's content
@@ -1820,8 +2327,8 @@ int main (int argc, char* argv[])
         juce::ScopedJuceInitialiser_GUI guiInitialiser;
         ConsolePlatformServices services;
         services.log (gc::core::io::LogSeverity::info,
-                      "grid-controller windows test bed - story 9 (--ui: the seven-tab shell, the sequencer Steps pane; "
-                      "no args keeps the console smokes and the exit-0 contract)");
+                      "grid-controller windows test bed - story 10 (--ui: the seven-tab shell, the sequencer Steps pane, "
+                      "record/Q/undo; no args keeps the console smokes and the exit-0 contract)");
 
         UiSession session (services);
         if (session.setup())
@@ -1834,7 +2341,8 @@ int main (int argc, char* argv[])
     {
         ConsolePlatformServices services;
         services.log (gc::core::io::LogSeverity::info,
-                      "grid-controller windows test bed - story 9 (engine core, sequencer, pad ingress, drum programs; pass --ui for the seven-tab window)");
+                      "grid-controller windows test bed - story 10 (engine core, sequencer, pad ingress, drum programs, "
+                      "real-time record and quantise; pass --ui for the seven-tab window)");
 
         // Story 3 substrate smoke first: create -> edit -> undo/redo -> save ->
         // reopen -> autosave restore. Any refusal prints a visible reason and

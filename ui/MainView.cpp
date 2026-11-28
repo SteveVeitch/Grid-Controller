@@ -92,23 +92,56 @@ void MainView::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::paneBackground));
         g.fillRect (strip);
 
-        for (const auto button : { TransportButton::play, TransportButton::stop, TransportButton::metronome })
+        for (const auto button : { TransportButton::play, TransportButton::stop, TransportButton::record,
+                                   TransportButton::quantise, TransportButton::undo, TransportButton::metronome })
         {
             auto cell = transportButtonCell (button);
-            const bool active = button == TransportButton::play ? transport.playing
-                                : button == TransportButton::stop ? ! transport.playing
-                                : transport.metronome;
-            g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+            juce::uint32 fill = Pad::buttonIdle;
+            const char* label = "";
+            switch (button)
+            {
+                case TransportButton::play:
+                    fill = transport.playing ? Pad::buttonActive : Pad::buttonIdle;
+                    label = "Play";
+                    break;
+                case TransportButton::stop:
+                    fill = ! transport.playing ? Pad::buttonActive : Pad::buttonIdle;
+                    label = "Stop";
+                    break;
+                case TransportButton::record:
+                    // Story 10: armed = the Accent amber (an action's active
+                    // state); CAPTURING = the §2 Playing teal — reserved
+                    // exclusively for RT telemetry (the capture phase is RT
+                    // telemetry; AD-4).
+                    fill = transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing ? Pad::rtTeal
+                                : transport.recordArmed ? Pad::tierActive
+                                                        : Pad::buttonIdle;
+                    label = "Rec";
+                    break;
+                case TransportButton::quantise:
+                    fill = quantiseDrawerOpen ? Pad::buttonActive : Pad::buttonIdle;
+                    label = "Q";
+                    break;
+                case TransportButton::undo:
+                    fill = Pad::buttonIdle;
+                    label = "Undo";
+                    break;
+                case TransportButton::metronome:
+                    fill = transport.metronome ? Pad::buttonActive : Pad::buttonIdle;
+                    label = "Click";
+                    break;
+            }
+            g.setColour (juce::Colour (fill));
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (14.0f);
-            g.drawText (button == TransportButton::play ? "Play" : button == TransportButton::stop ? "Stop" : "Click",
-                        cell, juce::Justification::centred);
+            g.drawText (label, cell, juce::Justification::centred);
         }
 
         // The data cells (mono face): position, tempo, rate, voices, latency,
-        // output — the honesty rules' chrome.
-        auto data = strip.withTrimmedRight (3 * 72 + 8).reduced (8, 0);
+        // output, the record/count-in phase readout — the honesty rules'
+        // chrome.
+        auto data = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8).reduced (8, 0);
         auto line1 = data.removeFromTop (transportH / 2 - 4);
         auto line2 = data;
 
@@ -127,6 +160,14 @@ void MainView::paint (juce::Graphics& g)
                                    ? juce::String::formatted ("touch %.1fms", transport.lastTouchDeltaMs)
                                    : juce::String ("touch --");
         const juce::String output = "Master";
+        // Story 10: the record/count-in phase readout (RT telemetry, mono).
+        juce::String phase ("REC --");
+        if (transport.capturePhase == (int) gc::core::engine::CapturePhase::countIn)
+            phase = transport.countInBeat > 0
+                        ? juce::String::formatted ("REC count-in %d", transport.countInBeat)
+                        : juce::String ("REC armed");
+        else if (transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing)
+            phase = "REC capture";
 
         g.setColour (juce::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
@@ -137,10 +178,41 @@ void MainView::paint (juce::Graphics& g)
 
         g.drawText (voices, line2.removeFromLeft (110), juce::Justification::centredLeft);
         g.drawText (latency, line2.removeFromLeft (110), juce::Justification::centredLeft);
+        g.drawText (phase, line2.removeFromLeft (120), juce::Justification::centredLeft);
         // The refusal readout (the visible reason — stale-but-honest until the
         // next refusal replaces it, matching the story-6 telemetry honesty).
         g.setColour (juce::Colour (0xffff6f61));
         g.drawText (transport.refusalText, line2, juce::Justification::centredLeft);
+    }
+
+    // ---- the Q drawer (story 10): the compact settings row above the
+    // transport strip while open — count-in bars, quantise strength, the
+    // note-repeat toggle, quantise-now (the same commands the Sequencer card
+    // issues). Numbers in the mono face.
+    if (quantiseDrawerOpen)
+    {
+        auto drawer = bounds.withTrimmedBottom (tabBarH + transportH).removeFromBottom (drawerH);
+        g.setColour (juce::Colour (Pad::rowStripe));
+        g.fillRect (drawer);
+
+        auto paintCell = [&] (const juce::Rectangle<int>& cell, const juce::String& text,
+                              juce::uint32 fill, juce::uint32 textColour)
+        {
+            g.setColour (juce::Colour (fill));
+            g.fillRect (cell);
+            g.setColour (juce::Colour (textColour));
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+            g.drawText (text, cell, juce::Justification::centred);
+        };
+        const int countInValue = drawerDrag == DrawerDrag::countIn ? drawerPreview : transport.countInBars;
+        const int strengthValue = drawerDrag == DrawerDrag::strength ? drawerPreview : transport.quantiseStrength;
+        paintCell (drawerCountInCell(), juce::String::formatted ("IN %d", countInValue),
+                   Pad::buttonIdle, Pad::text);
+        paintCell (drawerStrengthCell(), juce::String::formatted ("Q %d%%", strengthValue),
+                   Pad::buttonIdle, Pad::text);
+        paintCell (drawerRepeatCell(), "REPEAT",
+                   transport.noteRepeat ? Pad::tierActive : Pad::buttonIdle, Pad::text);
+        paintCell (drawerQuantiseNowCell(), "Q>NOW", Pad::buttonIdle, Pad::tierActive);
     }
 
     // ---- the fixed bottom tab bar (the locked order and labels) ----

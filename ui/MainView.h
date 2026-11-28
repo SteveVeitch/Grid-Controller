@@ -58,6 +58,18 @@ public:
         virtual void mainViewPlayPressed() = 0;
         virtual void mainViewStopPressed() = 0;
         virtual void mainViewMetronomeSet (bool enabled) = 0;
+        // Story 10: the record arm and undo buttons (the record's target
+        // derives from the commanded overlay — loopback-1; the undo op runs
+        // on the engine thread), plus the Q drawer's and the Sequencer card's
+        // shared commands (count-in bars, quantise strength, note repeat,
+        // quantise-now — every gesture is ONE undoable command or an explicit
+        // engine target state).
+        virtual void mainViewRecordSet (bool armed) = 0;
+        virtual void mainViewUndoPressed() = 0;
+        virtual void mainViewCountInSet (int bars) = 0;
+        virtual void mainViewQuantiseStrengthSet (int strength) = 0;
+        virtual void mainViewNoteRepeatSet (bool enabled) = 0;
+        virtual void mainViewQuantiseNow() = 0;
     };
 
     // The transport strip's feed — everything comes from telemetry (AD-4),
@@ -74,6 +86,17 @@ public:
         double lastTouchDeltaMs = 0.0;   // the measured capture-to-RT delta (AD-4)
         bool hasTouchDelta = false;
         juce::String refusalText;        // the materialised refusal reason (empty = none)
+        // Story 10 (AD-22/AD-24): the record/Q/undo surface's feeds — record
+        // arm + note repeat are the engine's reflected target states (the
+        // taps derive from the shell's commanded overlays), the capture
+        // phase/count-in beat are RT telemetry, and count-in/strength are
+        // the doc mirror's values (the drawer's cells render them).
+        bool recordArmed = false;
+        bool noteRepeat = false;
+        int countInBars = gc::core::kDefaultCountInBars;
+        int quantiseStrength = gc::core::kDefaultQuantiseStrength;
+        int capturePhase = 0;            // the engine's CapturePhase values (0 idle / 1 countIn / 2 capturing)
+        int countInBeat = 0;             // the count-in beat in progress (1-based; 0 = none)
     };
 
     MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener,
@@ -101,7 +124,10 @@ public:
             && state.tempoBpm == transport.tempoBpm && state.playing == transport.playing
             && state.metronome == transport.metronome && state.activeVoices == transport.activeVoices
             && state.maxVoices == transport.maxVoices && state.lastTouchDeltaMs == transport.lastTouchDeltaMs
-            && state.hasTouchDelta == transport.hasTouchDelta && state.refusalText == transport.refusalText)
+            && state.hasTouchDelta == transport.hasTouchDelta && state.refusalText == transport.refusalText
+            && state.recordArmed == transport.recordArmed && state.noteRepeat == transport.noteRepeat
+            && state.countInBars == transport.countInBars && state.quantiseStrength == transport.quantiseStrength
+            && state.capturePhase == transport.capturePhase && state.countInBeat == transport.countInBeat)
             return;
         transport = state;
         repaint();
@@ -136,7 +162,8 @@ public:
         const auto position = event.position.toInt();
 
         // The transport strip's buttons.
-        for (const auto button : { TransportButton::play, TransportButton::stop, TransportButton::metronome })
+        for (const auto button : { TransportButton::play, TransportButton::stop, TransportButton::record,
+                                   TransportButton::quantise, TransportButton::undo, TransportButton::metronome })
             if (transportButtonCell (button).contains (position))
             {
                 switch (button)
@@ -146,6 +173,27 @@ public:
                         return;
                     case TransportButton::stop:
                         listener.mainViewStopPressed();
+                        return;
+                    case TransportButton::record:
+                    {
+                        // The explicit target derives from what this view last
+                        // COMMANDED (the loopback-1 discipline) — never from
+                        // the possibly-stale rendered telemetry, so a double
+                        // tap inside the in-flight window still alternates.
+                        const bool arm = ! commandedRecordArm;
+                        listener.mainViewRecordSet (arm);
+                        commandedRecordArm = arm;
+                        return;
+                    }
+                    case TransportButton::quantise:
+                        // The Q drawer's visibility is UI-transient (AD-24):
+                        // a layout reflow only, nothing restarts.
+                        quantiseDrawerOpen = ! quantiseDrawerOpen;
+                        layoutPanes();
+                        repaint();
+                        return;
+                    case TransportButton::undo:
+                        listener.mainViewUndoPressed();
                         return;
                     case TransportButton::metronome:
                     {
@@ -162,6 +210,38 @@ public:
                 }
             }
 
+        // The Q drawer's cells (story 10): the two drag cells arm; the toggle
+        // and quantise-now are taps (the same commands the Sequencer card
+        // issues — the doc value is the one home).
+        if (quantiseDrawerOpen)
+        {
+            if (drawerCountInCell().contains (position))
+            {
+                armDrawerDrag (DrawerDrag::countIn, event.position, transport.countInBars);
+                return;
+            }
+            if (drawerStrengthCell().contains (position))
+            {
+                armDrawerDrag (DrawerDrag::strength, event.position, transport.quantiseStrength);
+                return;
+            }
+            if (drawerRepeatCell().contains (position))
+            {
+                // The explicit target derives from the OPPOSITE of what this
+                // view last COMMANDED (the loopback-1 discipline) — a tap on
+                // an enabled repeat disables it.
+                const bool enable = ! commandedNoteRepeat;
+                listener.mainViewNoteRepeatSet (enable);
+                commandedNoteRepeat = enable;
+                return;
+            }
+            if (drawerQuantiseNowCell().contains (position))
+            {
+                listener.mainViewQuantiseNow();
+                return;
+            }
+        }
+
         // The fixed bottom tab bar.
         for (int t = 0; t < tabCount; ++t)
             if (tabCell (t).contains (position))
@@ -171,8 +251,46 @@ public:
             }
     }
 
+    // Story 10: the drawer's drag cells preview locally and commit exactly ONE
+    // command on release (AD-10: one command per gesture; the Sequencer card's
+    // identical discipline).
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        if (drawerDrag == DrawerDrag::none)
+            return;
+        const auto dy = drawerDragStart.getY() - event.position.getY();   // up increases
+        if (drawerDrag == DrawerDrag::countIn)
+            drawerPreview = juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars,
+                                          drawerDragStartValue + (int) (dy / 16.0f + 0.5f));
+        else
+            drawerPreview = juce::jlimit (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
+                                          drawerDragStartValue + (int) (dy / 2.0f + 0.5f));
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent& event) override
+    {
+        const DrawerDrag kind = drawerDrag;
+        if (kind == DrawerDrag::none)
+            return;
+        mouseDrag (event);   // the last position may not have produced a drag event
+        const int value = drawerPreview;
+        drawerDrag = DrawerDrag::none;
+        drawerPreview = 0;
+        if (kind == DrawerDrag::countIn)
+        {
+            if (value != transport.countInBars)
+                listener.mainViewCountInSet (value);
+        }
+        else if (value != transport.quantiseStrength)
+            listener.mainViewQuantiseStrengthSet (value);
+        repaint();
+    }
+
 private:
-    enum class TransportButton { play, stop, metronome };
+    enum class TransportButton { play, stop, record, quantise, undo, metronome };
+    // Story 10: the Q drawer's running drag kinds.
+    enum class DrawerDrag { none, countIn, strength };
 
     void layoutPanes()
     {
@@ -180,10 +298,11 @@ private:
         if (bounds.isEmpty())
             return;
 
-        // The pane area above the transport strip and the tab bar; the
+        // The pane area above the transport strip (plus the Q drawer while
+        // open — a layout reflow only, nothing restarts) and the tab bar; the
         // transport sits above the tabs and never moves (the framework's
         // contract; the cover-screen placement is story 17's refinement).
-        auto pane = bounds.withTrimmedBottom (transportH + tabBarH);
+        auto pane = bounds.withTrimmedBottom (transportH + tabBarH + (quantiseDrawerOpen ? drawerH : 0));
 
         const bool widePerform = getWidth() >= minInspectorWidth;
         if (tabIndex == Tab::perform)
@@ -232,18 +351,70 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> transportButtonCell (TransportButton button) const
     {
+        // Story 10: six buttons (play, stop, record, Q, undo, click) at the
+        // shared button-width constant — every cell clears the 44 dp touch
+        // target and the strip never overflows the width (no horizontal
+        // scroll anywhere; the cover-screen data density is story 17's).
         auto cells = getLocalBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH)
-                         .removeFromRight (3 * 72 + 8);
-        const int index = button == TransportButton::play ? 0 : button == TransportButton::stop ? 1 : 2;
-        return cells.removeFromLeft (72 * (index + 1)).removeFromRight (72).reduced (2, 4);
+                         .removeFromRight (6 * gc::core::kTransportStripButtonWidth + 8);
+        int index = 0;
+        switch (button)
+        {
+            case TransportButton::play:      index = 0; break;
+            case TransportButton::stop:      index = 1; break;
+            case TransportButton::record:    index = 2; break;
+            case TransportButton::quantise:  index = 3; break;
+            case TransportButton::undo:      index = 4; break;
+            case TransportButton::metronome: index = 5; break;
+        }
+        return cells.removeFromLeft (gc::core::kTransportStripButtonWidth * (index + 1))
+                        .removeFromRight (gc::core::kTransportStripButtonWidth)
+                        .reduced (2, 4);
+    }
+
+    // Story 10: the Q drawer's compact settings row (count-in bars, quantise
+    // strength, note-repeat toggle, quantise-now — the same commands the
+    // Sequencer card issues). Pinned above the transport strip while open;
+    // every cell clears the 44 dp touch target.
+    static constexpr int drawerCellsCount = 4;
+
+    [[nodiscard]] juce::Rectangle<int> drawerCellRect (int index) const
+    {
+        const auto row = getLocalBounds().withTrimmedBottom (tabBarH + transportH)
+                             .removeFromBottom (drawerH)
+                             .reduced (6, 2);
+        const int cellW = juce::jmax (44, (row.getWidth() - (drawerCellsCount - 1) * 4) / drawerCellsCount);
+        return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
+    }
+
+    [[nodiscard]] juce::Rectangle<int> drawerCountInCell() const { return drawerCellRect (0); }
+    [[nodiscard]] juce::Rectangle<int> drawerStrengthCell() const { return drawerCellRect (1); }
+    [[nodiscard]] juce::Rectangle<int> drawerRepeatCell() const { return drawerCellRect (2); }
+    [[nodiscard]] juce::Rectangle<int> drawerQuantiseNowCell() const { return drawerCellRect (3); }
+
+    void armDrawerDrag (DrawerDrag kind, juce::Point<float> position, int startValue)
+    {
+        drawerDrag = kind;
+        drawerDragStart = position;
+        drawerDragStartValue = startValue;
+        drawerPreview = startValue;
+        repaint();
     }
 
     static constexpr int transportH = 72;   // two data lines; the buttons clear 44 px
     static constexpr int tabBarH = 48;      // the seven tabs clear 44 dp
+    static constexpr int drawerH = 48;      // the Q drawer's compact row (≥ 44 dp)
 
     Listener& listener;
     TransportState transport {};
-    bool commandedMetro = false;   // the metronome's commanded overlay (loopback-1)
+    bool commandedMetro = false;        // the metronome's commanded overlay (loopback-1)
+    bool commandedRecordArm = false;    // story 10: the record button's commanded overlay (loopback-1)
+    bool commandedNoteRepeat = false;   // story 10: the note-repeat toggle's commanded overlay (loopback-1)
+    bool quantiseDrawerOpen = false;    // UI-transient: the Q drawer's visibility
+    DrawerDrag drawerDrag = DrawerDrag::none;
+    juce::Point<float> drawerDragStart;
+    int drawerDragStartValue = 0;
+    int drawerPreview = 0;
     Tab tabIndex = Tab::perform;   // UI-transient
 
     PadGrid padGrid;               // the Perform pane

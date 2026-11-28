@@ -367,8 +367,18 @@ io::PortStatus ProjectController::save()
 
     if (! undo_.gate().isQuiescent())
     {
-        // AD-17: a save requested mid-command is deferred at the gate and applied
-        // at the next quiescent point — logged with a reason.
+        // AD-17: the two non-quiescent causes are distinct. A capture session
+        // pending commit (story 10) REFUSES with the reason — the take must
+        // commit or be cancelled first; a command mid-application is deferred
+        // at the gate and applied at the next quiescent point — logged with a
+        // reason, as before.
+        if (undo_.gate().holdReason() == gc::core::undo::QuiescenceGate::HoldReason::capturePending)
+        {
+            const juce::String reason = "save refused: a capture session is pending commit "
+                                            + juce::String ("(the take must commit or be cancelled first — AD-17)");
+            log (io::LogSeverity::error, reason);
+            return io::PortStatus::failure (reason);
+        }
         undo_.gate().deferSave();
         log (io::LogSeverity::info, "save deferred at the quiescence gate: a command is mid-application");
         return io::PortStatus::success();

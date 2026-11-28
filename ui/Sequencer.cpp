@@ -37,7 +37,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.drawText (juce::String ("B") + juce::String (b), cell, juce::Justification::centred);
     }
 
-    // ---- the pattern settings row: length, swing, the story-10 placeholder ----
+    // ---- the pattern settings row: length + swing ----
     {
         const auto lengthCell = geometry.lengthCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
@@ -54,15 +54,43 @@ void Sequencer::paint (juce::Graphics& g)
         g.setFont (monoFont (14.0f));
         const int swingValue = drag == Drag::settingsSwing ? dragPreview : pattern.swing;
         g.drawText (juce::String::formatted ("SWING %d%%", swingValue), swingCell, juce::Justification::centred);
+    }
 
-        // The honest placeholder: count-in/quantise are story 10's (the story-7
-        // placeholder pattern — no fake controls).
-        g.setColour (juce::Colour (Pad::detailText));
-        g.setFont (12.0f);
-        const juce::Rectangle<int> note (geometry.swingCell().getRight() + 8, geometry.swingCell().getY(),
-                                         geometry.width - geometry.swingCell().getRight() - 16,
-                                         geometry.swingCell().getHeight());
-        g.drawText ("count-in / quantise arrive with story 10", note, juce::Justification::centredLeft);
+    // ---- the record/quantise row (story 10, dual edit surfaces — the same
+    // commands the transport Q drawer issues; the doc value is the one home):
+    // count-in bars, quantise strength, the note-repeat toggle, quantise-now.
+    // The RT-teal token marks only the note-repeat toggle's engine-confirmed
+    // active state.
+    {
+        const auto inCell = geometry.countInCell();
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (inCell);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (14.0f));
+        const int countInValue = drag == Drag::settingsCountIn ? dragPreview : pattern.countInBars;
+        g.drawText (juce::String::formatted ("IN %d", countInValue), inCell, juce::Justification::centred);
+
+        const auto strengthCell = geometry.strengthCell();
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (strengthCell);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (14.0f));
+        const int strengthValue = drag == Drag::settingsStrength ? dragPreview : pattern.quantiseStrength;
+        g.drawText (juce::String::formatted ("Q %d%%", strengthValue), strengthCell, juce::Justification::centred);
+
+        const auto repeatCell = geometry.repeatCell();
+        g.setColour (juce::Colour (pattern.noteRepeatEnabled ? Pad::tierActive : Pad::buttonIdle));
+        g.fillRect (repeatCell);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (13.0f));
+        g.drawText ("REPEAT", repeatCell, juce::Justification::centred);
+
+        const auto nowCell = geometry.quantiseNowCell();
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (nowCell);
+        g.setColour (juce::Colour (Pad::tierActive));
+        g.setFont (monoFont (13.0f));
+        g.drawText ("Q>NOW", nowCell, juce::Justification::centred);
     }
 
     // ---- the step grid: 16 pad rows × the pattern's columns ----
@@ -227,6 +255,36 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
+    // The record/quantise row (story 10): the two drag cells arm; the toggle
+    // and quantise-now are taps (one command each, explicit target — the
+    // unchanged-value discipline keeps a re-tap of an already-active toggle
+    // from pushing a no-op entry).
+    if (geometry.countInCell().contains (position))
+    {
+        armDrag (Drag::settingsCountIn, event.position, pattern.countInBars);
+        return;
+    }
+    if (geometry.strengthCell().contains (position))
+    {
+        armDrag (Drag::settingsStrength, event.position, pattern.quantiseStrength);
+        return;
+    }
+    if (geometry.repeatCell().contains (position))
+    {
+        // The explicit target derives from the OPPOSITE of the fed state
+        // (loopback-1): a tap on an enabled repeat disables it.
+        if (pattern.noteRepeatEnabled != true)
+            listener.sequencerNoteRepeatSet (true);
+        else
+            listener.sequencerNoteRepeatSet (false);
+        return;
+    }
+    if (geometry.quantiseNowCell().contains (position))
+    {
+        listener.sequencerQuantiseNow();
+        return;
+    }
+
     // The grid: a tap selects (and an EMPTY slot's tap leaves through the
     // listener — the shell programs it with the documented defaults).
     for (int row = 0; row < gc::core::kPadsPerBank; ++row)
@@ -308,6 +366,15 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
             dragPreview = juce::jlimit (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent,
                                         dragStartValue + (int) (dy / 2.0f + 0.5f));
             break;
+        case Drag::settingsCountIn:
+            // Story 10: a deliberate slow drag for the 0..2 bar range.
+            dragPreview = juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars,
+                                        dragStartValue + (int) (dy / 16.0f + 0.5f));
+            break;
+        case Drag::settingsStrength:
+            dragPreview = juce::jlimit (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
+                                        dragStartValue + (int) (dy / 2.0f + 0.5f));
+            break;
         case Drag::none:
             break;
     }
@@ -361,6 +428,14 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
         case Drag::settingsSwing:
             if (value != pattern.swing)
                 listener.sequencerSwingSet (value);
+            break;
+        case Drag::settingsCountIn:
+            if (value != pattern.countInBars)
+                listener.sequencerCountInSet (value);
+            break;
+        case Drag::settingsStrength:
+            if (value != pattern.quantiseStrength)
+                listener.sequencerQuantiseStrengthSet (value);
             break;
         case Drag::none:
             break;

@@ -39,6 +39,20 @@ enum class CommandKind : std::uint8_t
     // Story 7 (AD-22/AD-24): mute-group ACTIVITY is engine state with an
     // explicit target end-state and a sequence number, exactly like pad mute.
     setMuteGroup,
+    // Story 10 (AD-22/AD-24): record arm and note repeat are engine state with
+    // explicit target end-states (the padMuteSet pattern — commanded-overlay
+    // derivation, never stale telemetry); the held-pad mask is the note-repeat
+    // scheduler's input (`enable` carries the hold state, `value` the velocity
+    // a held pad re-fires at).
+    recordArmSet,
+    noteRepeatSet,
+    padHeldSet,
+    // Story 10 (AD-10): the undo/redo ops — applied ON the engine thread (the
+    // same single-doc-mutator discipline as docCommand); the revision notice
+    // re-syncs the sequencer feed and the shells' pattern mirror from the
+    // snapshot/telemetry feed.
+    undoDoc,
+    redoDoc,
     docCommand          // apply the carried project command on the engine thread
 };
 
@@ -49,7 +63,8 @@ struct EngineCommand
 
     // transportLocate target (integer samples at the project rate):
     std::int64_t positionSamples = 0;
-    // metronomeSet / padMuteSet / setMuteGroup target:
+    // metronomeSet / padMuteSet / setMuteGroup / recordArmSet / noteRepeatSet /
+    // padHeldSet target:
     bool enable = false;
     // mixer preview target (the doc's persisted ranges: level 0..1000, pan -100..100):
     std::int64_t trackId = 0;
@@ -65,6 +80,9 @@ struct EngineCommand
     int layerIndex = 0;
     int paramId = 0;
     int value = 0;
+    // padHeldSet target: the velocity a held pad re-fires at (1..127, the pad's
+    // hit velocity at hold time):
+    int velocity = 0;
     // docCommand payload (applied through the undo stack on the engine thread):
     std::unique_ptr<undo::UndoCommand> doc;
 };

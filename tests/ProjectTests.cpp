@@ -301,17 +301,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 9: the current format is 5, and the gate accepts 1..5 (AD-9, the
-    // LibraryIndex pattern); v6 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 10: the current format is 6, and the gate accepts 1..6 (AD-9, the
+    // LibraryIndex pattern); v7 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("6"));
+    CHECK (reason.contains ("7"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("5"));
+    CHECK (reason.contains ("6"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -1977,7 +1977,7 @@ TEST_CASE ("a backward clock jump resyncs the autosave clock instead of stalling
 // and reload).
 //==============================================================================
 
-TEST_CASE ("a v4 container migrates: the absent pattern reads as the default empty pattern; the next save stamps 5")
+TEST_CASE ("a v4 container migrates: the absent pattern reads as the default empty pattern; the next save stamps the current version")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v4-pattern-migration");
@@ -2001,12 +2001,13 @@ TEST_CASE ("a v4 container migrates: the absent pattern reads as the default emp
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc2, nullptr, reason).ok);
     CHECK (doc2.pattern == gc::core::project::Pattern {});
 
-    // The next save stamps 5 — and the persisted record is REQUIRED on reload.
+    // The next save stamps the build's current version — and the persisted
+    // record is REQUIRED on reload.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc2, nullptr).ok);
     const auto bytes = readFileBytes (fs, file.getFullPathName());
     const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
     const auto parsed = juce::JSON::parse (text);
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 5);
+    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
     const auto patterns = parsed.getProperty ("patterns", juce::var());
     CHECK (patterns.getDynamicObject() != nullptr);
     CHECK ((int) patterns.getProperty ("length", juce::var (0)) == gc::core::kDefaultPatternLength);
@@ -2016,7 +2017,7 @@ TEST_CASE ("a v4 container migrates: the absent pattern reads as the default emp
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc2);   // the migrated pattern compares equal across the reload
-    CHECK (reloaded.formatVersion == 5);
+    CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
 
     dir.deleteRecursively();
 }
@@ -2055,7 +2056,7 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     CHECK (loaded.pattern.steps[0].gate == 60);
     CHECK (loaded.pattern.steps[1].on == 0);
     CHECK (loaded.pattern.steps[1].step == 31);   // a dormant slot survives past the length
-    CHECK (loaded.formatVersion == 5);
+    CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
 
     // The corrupt-field matrix: each refusal names the field (the ONE
     // validator's reason travels through the loader).
@@ -2104,13 +2105,14 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     }
 
     // A newer version refuses, naming found vs supported.
-    const auto v6 = R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    const auto v7 = R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                         "count_in_bars": 1, "quantise_strength": 100,
                          "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v6).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v7).ok);
     ProjectDoc refused;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
-    CHECK (reason.contains ("6"));
-    CHECK (reason.contains ("supported 1..5"));
+    CHECK (reason.contains ("7"));
+    CHECK (reason.contains ("supported 1..6"));
 
     dir.deleteRecursively();
 }
@@ -2443,6 +2445,522 @@ TEST_CASE ("lane survival (CAP-5): a step edited to 127 in the lane is still exa
     REQUIRE (loadedDoc.pattern.steps.size() == 1);
     CHECK (loadedDoc.pattern.steps[0].velocity == 127);   // the lane value's one home holds
     CHECK (loadedDoc == savedDoc);
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// Story 10: the recorded timing (CAP-9) — the v5→v6 migration, the v6 round
+// trip with strict per-field refusals, the four new commands (the take
+// commit, quantise, count-in bars, quantise strength), and the factory
+// rebuild of all of them.
+//==============================================================================
+
+TEST_CASE ("a v5 container migrates: offsets read 0 and the v6 defaults apply; the next save stamps the current version")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v5-story10-migration");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    // A story-9 v5 file: the pattern record carries no offset keys and the
+    // doc carries no count-in/strength keys.
+    const auto v5 = R"({ "format_version": 5, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                         "tracks": [], "assets": [],
+                         "patterns": { "length": 16, "swing": 50, "seed": 1,
+                                       "steps": [ { "bank": 0, "pad": 0, "step": 3, "on": 1, "velocity": 90,
+                                                    "probability": 100, "ratchet": 1, "gate": 100 } ] } })";
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v5).ok);
+    ProjectDoc doc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (doc.formatVersion == 5);   // the loaded file's provenance
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].offset == 0);                  // the migration: the absent offset reads 0
+    CHECK (doc.countInBars == gc::core::kDefaultCountInBars);           // the v6 defaults
+    CHECK (doc.quantiseStrength == gc::core::kDefaultQuantiseStrength);
+
+    // The next save stamps the current version, writes the offset key, and
+    // the v6 defaults.
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    const auto bytes = readFileBytes (fs, file.getFullPathName());
+    const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    const auto parsed = juce::JSON::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
+    CHECK ((int) parsed.getProperty ("count_in_bars", juce::var (-1)) == gc::core::kDefaultCountInBars);
+    CHECK ((int) parsed.getProperty ("quantise_strength", juce::var (-1)) == gc::core::kDefaultQuantiseStrength);
+
+    ProjectDoc reloaded;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    CHECK (reloaded == doc);   // the migrated doc compares equal across the reload
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v6 container round-trips the recorded offsets exactly; corrupt fields refuse naming the field")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v6-recorded-timing");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    ProjectDoc doc;
+    doc.countInBars = 2;
+    doc.quantiseStrength = 75;
+    doc.pattern.length = 16;
+    doc.pattern.swing = 54;
+    {
+        gc::core::project::PatternStep step;
+        step.bank = 0; step.pad = 0; step.step = 0; step.on = 1;
+        step.velocity = 90; step.probability = 100; step.ratchet = 1; step.gate = 100;
+        step.offset = 1234;
+        doc.pattern.steps.push_back (step);
+    }
+    {
+        gc::core::project::PatternStep step;
+        step.bank = 1; step.pad = 5; step.step = 7; step.on = 1;
+        step.velocity = 120; step.probability = 75; step.ratchet = 2; step.gate = 40;
+        step.offset = -98765;   // a negative residual (an early capture)
+        doc.pattern.steps.push_back (step);
+    }
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc loaded;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    CHECK (loaded == doc);   // the exact per-field round trip, offsets included
+    REQUIRE (loaded.pattern.steps.size() == 2);
+    CHECK (loaded.pattern.steps[0].offset == 1234);
+    CHECK (loaded.pattern.steps[1].offset == -98765);
+    CHECK (loaded.countInBars == 2);
+    CHECK (loaded.quantiseStrength == 75);
+    CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
+
+    // The corrupt-field matrix: each refusal names the field (the ONE
+    // validator's reason travels through the loader).
+    const auto stepFixture = [] (const juce::String& overrides)
+    {
+        return juce::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                  "count_in_bars": 1, "quantise_strength": 100,
+                                  "tracks": [], "assets": [],
+                                  "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { )")
+                   + overrides + juce::String (R"( } ] } })");
+    };
+    const auto docFixture = [] (const juce::String& topLevel, const juce::String& patternsJson)
+    {
+        return juce::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90, )")
+                   + topLevel + juce::String (R"("tracks": [], "assets": [], "patterns": )")
+                   + patternsJson + juce::String (R"( })");
+    };
+    struct CorruptCase { const juce::String json; const juce::String names; };
+    const CorruptCase cases[] =
+    {
+        { stepFixture ("\"bank\": 0, \"pad\": 0, \"step\": 0, \"on\": 1, \"velocity\": 90, \"probability\": 100, \"ratchet\": 1, \"gate\": 100, \"offset\": 805306368000"), "offset 805306368000" },   // ~745x the bound
+        { stepFixture ("\"bank\": 0, \"pad\": 0, \"step\": 0, \"on\": 1, \"velocity\": 90, \"probability\": 100, \"ratchet\": 1, \"gate\": 100, \"offset\": -805306368000"), "offset -805306368000" },
+        { stepFixture ("\"bank\": 0, \"pad\": 0, \"step\": 0, \"on\": 1, \"velocity\": 90, \"probability\": 100, \"ratchet\": 1, \"gate\": 100, \"offset\": \"1234\""), "not an integer" },
+        { stepFixture ("\"bank\": 0, \"pad\": 0, \"step\": 0, \"on\": 1, \"velocity\": 90, \"probability\": 100, \"ratchet\": 1, \"gate\": 100"), "lacks the integer 'offset'" },   // a v6 record without the offset key
+        { docFixture ("\"count_in_bars\": 3, \"quantise_strength\": 100, ", "{ \"length\": 16, \"swing\": 50, \"seed\": 1, \"steps\": [] }"), "count-in bars 3" },
+        { docFixture ("\"count_in_bars\": 1, \"quantise_strength\": 101, ", "{ \"length\": 16, \"swing\": 50, \"seed\": 1, \"steps\": [] }"), "quantise strength 101" },
+        { docFixture ("\"count_in_bars\": 1, ", "{ \"length\": 16, \"swing\": 50, \"seed\": 1, \"steps\": [] }"), "requires the count-in bars" },   // the strength key dropped
+        { docFixture ("\"quantise_strength\": 100, ", "{ \"length\": 16, \"swing\": 50, \"seed\": 1, \"steps\": [] }"), "requires the count-in bars" },
+        { docFixture ("\"count_in_bars\": \"1\", \"quantise_strength\": 100, ", "{ \"length\": 16, \"swing\": 50, \"seed\": 1, \"steps\": [] }"), "requires the count-in bars" },
+    };
+    for (const auto& corrupt : cases)
+    {
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), corrupt.json).ok);
+        ProjectDoc refused;
+        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        CHECK (reason.contains (corrupt.names));
+    }
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the count-in and strength commands: one undoable move each; out-of-range and identity refused")
+{
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+    CHECK (doc.countInBars == gc::core::kDefaultCountInBars);
+    CHECK (doc.quantiseStrength == gc::core::kDefaultQuantiseStrength);
+
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetCountInBarsCommand> (1, 0)).ok);
+    CHECK (doc.countInBars == 0);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (100, 50)).ok);
+    CHECK (doc.quantiseStrength == 50);
+
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.quantiseStrength == 100);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.countInBars == 1);
+    REQUIRE (stack.redo().ok);
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.countInBars == 0);
+    CHECK (doc.quantiseStrength == 50);
+
+    // Out-of-range proposals are refused, naming the persisted ranges.
+    auto refusedBars = stack.push (std::make_unique<gc::core::undo::SetCountInBarsCommand> (0, 3));
+    CHECK_FALSE (refusedBars.ok);
+    CHECK (refusedBars.reason.contains ("count-in bars 3"));
+    auto refusedStrength = stack.push (std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (50, 101));
+    CHECK_FALSE (refusedStrength.ok);
+    CHECK (refusedStrength.reason.contains ("quantise strength 101"));
+
+    // Identity commands are refused before anything moves (no no-op undo
+    // entries — the SetStepCommand's identity rule).
+    auto identityBars = stack.push (std::make_unique<gc::core::undo::SetCountInBarsCommand> (0, 0));
+    CHECK_FALSE (identityBars.ok);
+    CHECK (identityBars.reason.contains ("identical"));
+    auto identityStrength = stack.push (std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (50, 50));
+    CHECK_FALSE (identityStrength.ok);
+    CHECK (identityStrength.reason.contains ("identical"));
+    CHECK (stack.depth() == 2);
+}
+
+TEST_CASE ("the take commit: one command creates and replaces records - undo and redo restore exactly; the budget is all-or-nothing")
+{
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+
+    // An authored record to re-hit (the re-hit keeps the authored fields and
+    // re-arms `on`).
+    gc::core::project::PatternStep authored;
+    authored.bank = 0; authored.pad = 3; authored.step = 4; authored.on = 0;   // toggled off
+    authored.velocity = 120; authored.probability = 60; authored.ratchet = 2; authored.gate = 40;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+                 0, 3, 4, gc::core::undo::SetStepCommand::Slot {},
+                 gc::core::undo::SetStepCommand::Slot { true, authored })).ok);
+    const int depthAfterAuthoring = 1;
+
+    // The take: two NEW slots and the re-hit (velocity/offset from the hits;
+    // the re-hit keeps probability/ratchet/gate and re-arms `on`).
+    std::vector<gc::core::undo::CommitTakeCommand::Entry> entries;
+    auto entry = [&] (int bank, int pad, int stepIndex, const gc::core::project::PatternStep* before,
+                      int velocity, std::int64_t offset)
+    {
+        gc::core::undo::CommitTakeCommand::Entry e;
+        e.bank = bank; e.pad = pad; e.stepIndex = stepIndex;
+        if (before != nullptr)
+        {
+            e.before.present = true;
+            e.before.step = *before;
+        }
+        e.after.present = true;
+        e.after.step.bank = bank; e.after.step.pad = pad; e.after.step.step = stepIndex;
+        e.after.step.on = 1;
+        e.after.step.velocity = velocity;
+        e.after.step.probability = before != nullptr ? before->probability : gc::core::kDefaultStepProbability;
+        e.after.step.ratchet = before != nullptr ? before->ratchet : gc::core::kDefaultRatchet;
+        e.after.step.gate = before != nullptr ? before->gate : gc::core::kDefaultStepGatePercent;
+        e.after.step.offset = offset;
+        entries.push_back (std::move (e));
+    };
+    entry (1, 2, 0, nullptr, 90, 1234);
+    entry (0, 7, 9, nullptr, 50, -400);
+    entry (0, 3, 4, &doc.pattern.steps[0], 120, 0);
+
+    const int depthBefore = stack.depth();
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitTakeCommand> (entries)).ok);
+    CHECK (stack.depth() == depthBefore + 1);   // ONE undoable command for the whole take
+    REQUIRE (doc.pattern.steps.size() == 3);
+    // The re-hit kept the authored fields and re-armed:
+    bool reHitKept = false;
+    for (const auto& step : doc.pattern.steps)
+        if (step.bank == 0 && step.pad == 3 && step.step == 4)
+        {
+            reHitKept = step.on == 1 && step.velocity == 120 && step.probability == 60
+                            && step.ratchet == 2 && step.gate == 40 && step.offset == 0;
+        }
+    CHECK (reHitKept);
+
+    // Undo restores every slot exactly (the created records vanish, the
+    // re-hit returns to its toggled-off authored state, canonical order
+    // intact).
+    {
+        auto undone = stack.undo();
+        REQUIRE_MESSAGE (undone.ok, undone.reason);
+    }
+    CHECK (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].on == 0);
+    CHECK (doc.pattern.steps[0].velocity == 120);
+    CHECK (doc.pattern.steps[0].offset == 0);
+    CHECK (stack.depth() == depthAfterAuthoring);
+
+    // Redo re-applies the whole take.
+    REQUIRE (stack.redo().ok);
+    REQUIRE (doc.pattern.steps.size() == 3);
+    // The canonical (step, bank, pad) order: the step-0 record first.
+    CHECK (doc.pattern.steps[0].bank == 1);
+    CHECK (doc.pattern.steps[0].pad == 2);
+    CHECK (doc.pattern.steps[0].step == 0);
+    CHECK (doc.pattern.steps[1].step == 4);
+    CHECK (doc.pattern.steps[2].step == 9);
+
+    // The all-or-nothing budget: fill the pattern to the budget, then a take
+    // whose commit would exceed it refuses WHOLE (nothing moves).
+    for (int slot = 0; slot < gc::core::kMaxPatternLength && (int) doc.pattern.steps.size() < (int) gc::core::kMaxPatternSteps; ++slot)
+        for (int bank = 0; bank < gc::core::kPadBanks && (int) doc.pattern.steps.size() < (int) gc::core::kMaxPatternSteps; ++bank)
+            for (int pad = 0; pad < gc::core::kPadsPerBank && (int) doc.pattern.steps.size() < (int) gc::core::kMaxPatternSteps; ++pad)
+            {
+                bool occupied = false;
+                for (const auto& step : doc.pattern.steps)
+                    if (step.bank == bank && step.pad == pad && step.step == slot)
+                        occupied = true;
+                if (occupied)
+                    continue;
+                gc::core::project::PatternStep filler;
+                filler.bank = bank; filler.pad = pad; filler.step = slot; filler.on = 1;
+                REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+                             bank, pad, slot, gc::core::undo::SetStepCommand::Slot {},
+                             gc::core::undo::SetStepCommand::Slot { true, filler })).ok);
+            }
+    REQUIRE ((int) doc.pattern.steps.size() == (int) gc::core::kMaxPatternSteps);
+
+    // A take whose pre-state drifted (an occupied slot without the verified
+    // before) refuses before anything moves.
+    std::vector<gc::core::undo::CommitTakeCommand::Entry> driftedEntries;
+    gc::core::undo::CommitTakeCommand::Entry drifted;
+    drifted.bank = 7; drifted.pad = 9; drifted.stepIndex = 0;   // occupied by the filler above, no recorded before
+    drifted.after.present = true;
+    drifted.after.step.bank = 7; drifted.after.step.pad = 9; drifted.after.step.step = 0; drifted.after.step.on = 1;
+    driftedEntries.push_back (drifted);
+    auto refusedDrift = stack.push (std::make_unique<gc::core::undo::CommitTakeCommand> (driftedEntries));
+    CHECK_FALSE (refusedDrift.ok);
+    CHECK (refusedDrift.reason.contains ("no longer matches the recorded pre-state"));
+
+    // A take on genuinely FREE slots beyond the budget refuses with the
+    // numbers — all-or-nothing, nothing moves (slot 4 is free: the filler
+    // covered slots 0..3).
+    std::vector<gc::core::undo::CommitTakeCommand::Entry> freeEntries;
+    gc::core::undo::CommitTakeCommand::Entry freeAdd;
+    freeAdd.bank = 0; freeAdd.pad = 0; freeAdd.stepIndex = 4;
+    freeAdd.after.present = true;
+    freeAdd.after.step.bank = 0; freeAdd.after.step.pad = 0; freeAdd.after.step.step = 4; freeAdd.after.step.on = 1;
+    freeEntries.push_back (freeAdd);
+    auto refusedFree = stack.push (std::make_unique<gc::core::undo::CommitTakeCommand> (freeEntries));
+    CHECK_FALSE (refusedFree.ok);
+    CHECK (refusedFree.reason.contains ("512-record budget"));
+    CHECK ((int) doc.pattern.steps.size() == (int) gc::core::kMaxPatternSteps);
+}
+
+TEST_CASE ("the quantise command: strength 50 moves every offset halfway; identity refused; undo restores exactly")
+{
+    ProjectDoc doc;
+    doc.tempoMilliBpm = 90000;   // 90 BPM (CAP-9's success scenario)
+    doc.quantiseStrength = 50;
+    gc::core::undo::UndoStack stack (doc);
+
+    const std::int64_t offsets[] = { 800, -1200, 3, -7, 123456, -123456 };
+    for (int i = 0; i < 6; ++i)
+    {
+        gc::core::project::PatternStep step;
+        step.bank = 0; step.pad = (int) i; step.step = (int) i; step.on = 1;
+        step.velocity = 90;
+        step.offset = offsets[i];
+        REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+                     0, (int) i, (int) i, gc::core::undo::SetStepCommand::Slot {},
+                     gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    }
+    // An authored on-grid record (offset 0) beside the movers: quantise
+    // leaves it untouched (the matrix's authored-records leg).
+    {
+        gc::core::project::PatternStep authored;
+        authored.bank = 0; authored.pad = 6; authored.step = 6; authored.on = 1;
+        authored.velocity = 120;
+        authored.offset = 0;
+        REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+                     0, 6, 6, gc::core::undo::SetStepCommand::Slot {},
+                     gc::core::undo::SetStepCommand::Slot { true, authored })).ok);
+    }
+
+    // Quantise-now at strength 50: every offset moves halfway (divFloor —
+    // toward earlier, the swing rounding), in ONE command.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::QuantiseCommand>()).ok);
+    CHECK (stack.depth() == 8);   // 7 step commands + ONE quantise command
+    const std::int64_t expected[] = { 400, -600, 1, -4, 61728, -61728 };
+    for (int i = 0; i < 6; ++i)
+        CHECK (doc.pattern.steps[(std::size_t) i].offset == expected[i]);
+    CHECK (doc.pattern.steps[6].offset == 0);   // the authored record untouched
+
+    // Undo restores the pre-quantise offsets EXACTLY (CAP-9's AD-10 signal).
+    REQUIRE (stack.undo().ok);
+    for (int i = 0; i < 6; ++i)
+        CHECK (doc.pattern.steps[(std::size_t) i].offset == offsets[i]);
+
+    // Redo re-applies the same halfway move.
+    REQUIRE (stack.redo().ok);
+    for (int i = 0; i < 6; ++i)
+        CHECK (doc.pattern.steps[(std::size_t) i].offset == expected[i]);
+
+    // Strength 0 would move nothing: the identity refusal.
+    doc.quantiseStrength = 0;
+    auto refusedZero = stack.push (std::make_unique<gc::core::undo::QuantiseCommand>());
+    CHECK_FALSE (refusedZero.ok);
+    CHECK (refusedZero.reason.contains ("would move no offset"));
+
+    // All-zero offsets move nothing either (an on-grid pattern at any
+    // strength): the identity refusal.
+    doc.quantiseStrength = 100;
+    for (auto& step : doc.pattern.steps)
+        step.offset = 0;
+    auto refusedOnGrid = stack.push (std::make_unique<gc::core::undo::QuantiseCommand>());
+    CHECK_FALSE (refusedOnGrid.ok);
+    CHECK (refusedOnGrid.reason.contains ("would move no offset"));
+    CHECK (stack.depth() == 8);   // the refusals pushed nothing (7 steps + 1 quantise)
+}
+
+TEST_CASE ("the persisted history rebuilds the story-10 commands through the factory")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("story10-history");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+
+    // The take commit + the settings pair, then a save with the history.
+    gc::core::project::PatternStep recorded;
+    recorded.bank = 0; recorded.pad = 2; recorded.step = 5; recorded.on = 1;
+    recorded.velocity = 90; recorded.probability = 100; recorded.ratchet = 1; recorded.gate = 100;
+    recorded.offset = 777;
+    std::vector<gc::core::undo::CommitTakeCommand::Entry> entries;
+    gc::core::undo::CommitTakeCommand::Entry entry;
+    entry.bank = 0; entry.pad = 2; entry.stepIndex = 5;
+    entry.after.present = true;
+    entry.after.step = recorded;
+    entries.push_back (entry);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitTakeCommand> (entries)).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetCountInBarsCommand> (1, 2)).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (100, 60)).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::QuantiseCommand>()).ok);   // strength 60 over offset 777
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+
+    ProjectDoc loadedDoc;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    gc::core::undo::UndoStack restored (loadedDoc);
+    REQUIRE (restored.restoreHistory (history, reason).ok);
+    CHECK (restored.depth() == 4);
+
+    // The rebuilt boundary replays: undo undoes the quantise (the exact
+    // pre-quantise offsets), the strength, the count-in, and finally the
+    // whole take.
+    REQUIRE (restored.undo().ok);
+    CHECK (loadedDoc.pattern.steps[0].offset == 777);   // the exact pre-quantise offset (the strength-60 quantise had landed it at divFloor(777·40, 100) = 310)
+    REQUIRE (restored.undo().ok);
+    CHECK (loadedDoc.quantiseStrength == 100);
+    REQUIRE (restored.undo().ok);
+    CHECK (loadedDoc.countInBars == 1);
+    REQUIRE (restored.undo().ok);
+    CHECK (loadedDoc.pattern.steps.empty());   // the take's exact inverse: the created record vanishes
+    REQUIRE (restored.redo().ok);
+    REQUIRE (restored.redo().ok);
+    REQUIRE (restored.redo().ok);
+    REQUIRE (restored.redo().ok);
+    CHECK (loadedDoc.countInBars == 2);
+    CHECK (loadedDoc.quantiseStrength == 60);
+    CHECK (loadedDoc.pattern.steps[0].offset == 310);   // the quantise re-applied: divFloor(777·(100−60), 100)
+
+    // The factory rebuilds the take pair directly; corrupt records refuse.
+    auto* takeRecord = new juce::DynamicObject();
+    juce::Array<juce::var> takeEntries;
+    auto* takeEntry = new juce::DynamicObject();
+    takeEntry->setProperty ("bank", 0);
+    takeEntry->setProperty ("pad", 2);
+    takeEntry->setProperty ("step", 5);
+    takeEntry->setProperty ("after", gc::core::project::patternStepToVar (recorded));
+    takeEntries.add (juce::var (takeEntry));
+    takeRecord->setProperty ("entries", takeEntries);
+    gc::core::undo::CommandPair pair;
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("commitTake", juce::var (takeRecord), pair, reason));
+    ProjectDoc replay;
+    REQUIRE (pair.forward->apply (replay, reason) != nullptr);
+    CHECK (replay.pattern.steps[0].offset == 777);
+    REQUIRE (pair.inverse->apply (replay, reason) != nullptr);
+    CHECK (replay.pattern.steps.empty());
+
+    // An identity take entry refuses.
+    auto* identityTake = new juce::DynamicObject();
+    juce::Array<juce::var> identityEntries;
+    auto* identityEntry = new juce::DynamicObject();
+    identityEntry->setProperty ("bank", 0);
+    identityEntry->setProperty ("pad", 2);
+    identityEntry->setProperty ("step", 5);
+    identityEntry->setProperty ("before", gc::core::project::patternStepToVar (recorded));
+    identityEntry->setProperty ("after", gc::core::project::patternStepToVar (recorded));
+    identityEntries.add (juce::var (identityEntry));
+    identityTake->setProperty ("entries", identityEntries);
+    gc::core::undo::CommandPair identityPair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("commitTake", juce::var (identityTake), identityPair, reason));
+    CHECK (reason.contains ("identity"));
+
+    // A duplicated take slot refuses.
+    auto* dupTake = new juce::DynamicObject();
+    juce::Array<juce::var> dupEntries;
+    for (int i = 0; i < 2; ++i)
+    {
+        auto* dupEntry = new juce::DynamicObject();
+        dupEntry->setProperty ("bank", 0);
+        dupEntry->setProperty ("pad", 2);
+        dupEntry->setProperty ("step", 5);
+        dupEntry->setProperty ("after", gc::core::project::patternStepToVar (recorded));
+        dupEntries.add (juce::var (dupEntry));
+    }
+    dupTake->setProperty ("entries", dupEntries);
+    gc::core::undo::CommandPair dupPair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("commitTake", juce::var (dupTake), dupPair, reason));
+    CHECK (reason.contains ("duplicate"));
+
+    // The settings pair's factory branches validate the ranges.
+    auto* barsRecord = new juce::DynamicObject();
+    barsRecord->setProperty ("before", 1);
+    barsRecord->setProperty ("after", 3);
+    gc::core::undo::CommandPair barsPair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCountInBars", juce::var (barsRecord), barsPair, reason));
+    CHECK (reason.contains ("count-in outside"));
+
+    auto* strengthRecord = new juce::DynamicObject();
+    strengthRecord->setProperty ("before", 100);
+    strengthRecord->setProperty ("after", 101);
+    gc::core::undo::CommandPair strengthPair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setQuantiseStrength", juce::var (strengthRecord), strengthPair, reason));
+    CHECK (reason.contains ("strength outside"));
+
+    // The quantise record's factory branch: the captured lists rebuild both
+    // directions; an identity or an out-of-range offset refuses.
+    auto* quantiseRecord = new juce::DynamicObject();
+    quantiseRecord->setProperty ("strength", 50);
+    juce::Array<juce::var> beforeList, afterList;
+    beforeList.add ((juce::int64) 400);
+    afterList.add ((juce::int64) 200);
+    quantiseRecord->setProperty ("before", beforeList);
+    quantiseRecord->setProperty ("after", afterList);
+    gc::core::undo::CommandPair quantisePair;
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("quantise", juce::var (quantiseRecord), quantisePair, reason));
+    ProjectDoc quantiseReplay;
+    quantiseReplay.pattern.steps.push_back (recorded);
+    quantiseReplay.pattern.steps[0].offset = 400;
+    REQUIRE (quantisePair.forward->apply (quantiseReplay, reason) != nullptr);
+    CHECK (quantiseReplay.pattern.steps[0].offset == 200);
+    REQUIRE (quantisePair.inverse->apply (quantiseReplay, reason) != nullptr);
+    CHECK (quantiseReplay.pattern.steps[0].offset == 400);
+
+    auto* identityQuantise = new juce::DynamicObject();
+    identityQuantise->setProperty ("strength", 50);
+    juce::Array<juce::var> sameList;
+    sameList.add ((juce::int64) 400);
+    identityQuantise->setProperty ("before", sameList);
+    identityQuantise->setProperty ("after", sameList);
+    gc::core::undo::CommandPair identityQuantisePair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("quantise", juce::var (identityQuantise), identityQuantisePair, reason));
+    CHECK (reason.contains ("identity"));
+
+    auto* outOfRangeQuantise = new juce::DynamicObject();
+    outOfRangeQuantise->setProperty ("strength", 50);
+    juce::Array<juce::var> wildList;
+    wildList.add ((juce::int64) 805306368000);
+    outOfRangeQuantise->setProperty ("before", wildList);
+    outOfRangeQuantise->setProperty ("after", wildList);
+    gc::core::undo::CommandPair wildPair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("quantise", juce::var (outOfRangeQuantise), wildPair, reason));
+    CHECK (reason.contains ("outside"));
 
     dir.deleteRecursively();
 }

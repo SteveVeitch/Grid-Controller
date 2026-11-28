@@ -25,7 +25,35 @@ public:
             --commandsInFlight_;
     }
 
-    [[nodiscard]] bool isQuiescent() const { return commandsInFlight_ == 0; }
+    [[nodiscard]] bool isQuiescent() const { return commandsInFlight_ == 0 && holdCount_ == 0; }
+
+    //==========================================================================
+    // Story 10 (AD-17): an engine-held quiescence hold while a capture session
+    // is pending commit — the take must commit (or be cancelled) before any
+    // serialization may begin. The hold makes isQuiescent() false, so the
+    // autosave skips and retries on a later tick, and a manual save refuses
+    // naming the reason (holdReason() below). The reason is a plain enum read
+    // cross-thread by the save path — the same ledgered gate-counter class
+    // (story-6 ledger: the plain counters are already cross-thread in
+    // practice; the hold spans whole takes, so the window is not the issue).
+    //==========================================================================
+    enum class HoldReason : int { none = 0, capturePending = 1 };
+
+    void beginHold (HoldReason reason)
+    {
+        ++holdCount_;
+        holdReason_ = reason;
+    }
+
+    void endHold()
+    {
+        if (holdCount_ > 0)
+            --holdCount_;
+        if (holdCount_ == 0)
+            holdReason_ = HoldReason::none;
+    }
+
+    [[nodiscard]] HoldReason holdReason() const { return holdCount_ > 0 ? holdReason_ : HoldReason::none; }
 
     // The deferred-request latches: which serializations were deferred mid-command,
     // applied at the next quiescent point (the explicit save before the autosave).
@@ -62,6 +90,8 @@ public:
 
 private:
     int commandsInFlight_ = 0;
+    int holdCount_ = 0;
+    HoldReason holdReason_ = HoldReason::none;
     bool deferredSave_ = false;
     bool deferredAutosave_ = false;
 };

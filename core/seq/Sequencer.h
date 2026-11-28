@@ -20,6 +20,13 @@ namespace gc::core::seq
 // bit, on every target (AD-7: pure integer arithmetic — no libm, no floats in
 // the resolution).
 //
+// Story 10 (AD-15): the recorded per-step timing offset is resolved HERE, in
+// the ONE scheduler — the offset is added to the slot's swung step time
+// BEFORE the gate math, so the gate end and the ratchet sub-hits shift
+// together with the offset (a recorded note behaves exactly like an authored
+// step at its slot with a residual). The RT consumes the resolved events and
+// never re-derives the recorded timing.
+//
 // Grid (documented once — mirrors Transport's integer beat grid at the 16th
 // scale, Transport.cpp:71-74's correction kept):
 //   sixteenth m sits at divFloor(m · rateHz · 15000, tempoMilliBpm) transport
@@ -105,6 +112,15 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept;
 
 // sixteenth `index` sits at this transport sample position (divFloor grid).
 [[nodiscard]] std::int64_t sixteenthTime (int rateHz, int tempoMilliBpm, std::int64_t sixteenthIndex) noexcept;
+
+// Story 10: the SWUNG line — where an authored step at absolute grid 16th
+// `sixteenthIndex` plays: the plain grid time, delayed for odd indices by the
+// documented swing formula ((swing − 50)/100 of the 16th pair). The ONE
+// implementation of that formula — the scheduler resolves authored steps with
+// it, and the engine's note-repeat schedule and the take's recorded offsets
+// read the same helper (one home, one shape).
+[[nodiscard]] std::int64_t swungSixteenthTime (int rateHz, int tempoMilliBpm, std::int64_t sixteenthIndex,
+                                               int swingPercent) noexcept;
 
 // The 16th index whose slot contains `position` (two-stage division so the
 // position·tempo product never overflows — see the .cpp's documented shape).

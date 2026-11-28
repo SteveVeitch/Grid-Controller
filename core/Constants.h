@@ -263,4 +263,64 @@ static_assert (kMinSwingPercent == 50 && kMinSwingPercent <= kDefaultSwingPercen
                "swing is an MPC-style 50..100 % (50 = straight)");
 static_assert (kSeqResolvedWindowCapacity >= 2 * (int) kMaxPatternSteps * kMaxRatchet,
                "the resolved window must hold two full passes of the worst legal pattern without overflow");
+
+//==============================================================================
+// Story 10: real-time record and quantise (CAP-9) — AD-8: every range/default/
+// capacity constant lives exactly once, here, and the loader (ProjectDoc.h),
+// the take/quantise/settings commands (DocCommands.h), the engine's capture
+// scheduler and both shells' UIs all read the same values.
+//==============================================================================
+// The count-in pre-roll: 0 bars = the capture opens at the play boundary (no
+// count); 1..2 bars of metronome clicks play before the transport starts.
+inline constexpr int kMinCountInBars         = 0;
+inline constexpr int kMaxCountInBars         = 2;
+inline constexpr int kDefaultCountInBars     = 1;
+// Quantise strength (the owner gesture's target): every record's offset moves
+// proportionally toward its slot's grid line — offset → offset × (1−strength/100).
+inline constexpr int kMinQuantiseStrength     = 0;
+inline constexpr int kMaxQuantiseStrength     = 100;
+inline constexpr int kDefaultQuantiseStrength = 100;   // a fresh quantise lands on-grid
+
+// The persisted per-step timing offset's absolute bound (kMaxStepOffsetAbsSamples):
+// a recorded hit's offset is its residual to its slot's SWUNG 16th line — the
+// slot is the round-to-nearest 16th of the capture time (half rounds up), so the
+// residual is at most half a 16th span against the plain grid line, plus the
+// swing displacement (swing 100 % delays an odd 16th by its full pair's half on
+// each side = one span). Derived once, at the SLOWEST LEGAL TEMPO — the ONE
+// persisted tempo floor, DocCommands.h's kMinTempoMilliBpm (1 milli-BPM), and
+// the pinned project-rate ceiling kDefaultSampleRateHz (nothing above 48 kHz in
+// v1, AD-8):
+//   span(slowest) = kDefaultSampleRateHz · 15000 / 1           (one 16th)
+//   bound         = 3 · span(slowest) / 2                      (−1.5·span … +0.5·span)
+// Every legal tempo's residual is inside it by construction; the bound is the
+// ONE validator's corruption guard, not a musical limit.
+inline constexpr std::int64_t kMaxStepOffsetAbsSamples =
+    ((std::int64_t) kDefaultSampleRateHz * 15000 * 3) / 2;
+// The offset is persisted inside the step record as an integer (the
+// swing/gate/ratchet fields' rule); the bound must stay inside the 32-bit
+// persisted-integer range the codec enforces. (2^31 − 1 written as the
+// literal: windows.h's min/max macros would expand a numeric_limits max()
+// call inside this header — the shells' pre-existing restraint.)
+static_assert (kMaxStepOffsetAbsSamples <= 2147483647,
+               "the step-offset bound must stay inside the persisted 32-bit integer range");
+
+// The note-repeat resolved-event window's capacity: the engine resolves the
+// repeat firings for the held pads over the SAME two-pass coverage the
+// sequencer window resolves. Worst realistic hold: kPadsPerBank pads held at
+// once (the panel's finger count) across 2 · kMaxPatternLength grid slots.
+inline constexpr int kMaxNoteRepeatWindowEvents = kPadsPerBank * 2 * kMaxPatternLength;
+static_assert (kMaxNoteRepeatWindowEvents >= 1 && kMaxNoteRepeatWindowEvents <= kSeqResolvedWindowCapacity,
+               "the note-repeat window shares the resolved-window shape and must fit its capacity");
+
+// The count-in click schedule's capacity: one click per beat of the count
+// (bars × beats-per-bar, the metronome's own accent cycle).
+inline constexpr int kMaxCountInClicks = kMaxCountInBars * kMetronomeBeatsPerBar;
+static_assert (kMaxCountInClicks >= kMetronomeBeatsPerBar,
+               "a one-bar count-in must fit its click schedule");
+
+// The record/Q/undo surface: the transport strip's six-button cell width (the
+// shared ui/ tree's geometry constant; ≥ the 44 dp touch-target floor of the
+// ui-framework §2/§5 checklist).
+inline constexpr int kTransportStripButtonWidth = 48;
+static_assert (kTransportStripButtonWidth >= 44, "the transport strip's buttons clear the 44 dp touch target");
 } // namespace gc::core

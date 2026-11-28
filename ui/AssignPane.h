@@ -23,6 +23,7 @@ struct PadUiColours
     static constexpr juce::uint32 buttonIdle    = 0xff23282f;
     static constexpr juce::uint32 buttonActive  = 0xff2e8b57;
     static constexpr juce::uint32 tierActive    = 0xffffb454;   // story 8: the Accent amber (ui-framework §2) on the TierRow's active segment
+    static constexpr juce::uint32 rtTeal        = 0xff4dd4c6;   // story 10: the ui-framework §2 Playing token — reserved exclusively for RT telemetry (the record button's capturing state)
 };
 
 // CAP-4's assignment chooser (story 6): a minimal library list over the

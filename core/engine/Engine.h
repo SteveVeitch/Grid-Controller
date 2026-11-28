@@ -101,6 +101,33 @@ public:
     // next buffer; disabling never resurrects them (they are simply gone).
     // `group` is 1..kMuteGroups.
     [[nodiscard]] io::PortStatus setMuteGroup (int group, bool enable);
+    // Story 10 (AD-22/AD-24): record arm is ENGINE state with an explicit
+    // target end-state (the padMuteSet pattern — the UI derives the tap from
+    // its commanded overlay, never from stale telemetry). Arming while the
+    // transport plays schedules the mid-play next-bar launch (the capture
+    // opens at the next bar boundary, engine-scheduled from sample position);
+    // arming while stopped arms for the next play press (which schedules the
+    // count-in pre-roll or, at 0 bars, opens capture at the play boundary).
+    // Disarming while a capture session is pending commits or cancels the
+    // take (stop's discipline).
+    [[nodiscard]] io::PortStatus setRecordArm (bool armed);
+    // Story 10 (AD-22/AD-24): note repeat is ENGINE state with an explicit
+    // target end-state. While enabled and the transport plays, each held pad
+    // re-fires at its slot's swung 16th line through the ONE enforcement
+    // point; a held pad's repeats record exactly on-grid when the capture is
+    // open.
+    [[nodiscard]] io::PortStatus setNoteRepeat (bool enabled);
+    // Story 10: the held-pad mask (the note-repeat scheduler's input) — the
+    // shells report the touch-down/release pair; `velocity` is the velocity
+    // the held pad re-fires at (the tier value at hold time, 1..127).
+    [[nodiscard]] io::PortStatus setPadHeld (int padId, bool held, int velocity);
+    // Story 10 (AD-10): the undo/redo ops — applied ON the engine thread (the
+    // same single-doc-mutator discipline as executeDocCommand); an empty side
+    // refuses visibly (telemetry). The revision notice re-scopes the
+    // sequencer feed from the pass start and re-syncs the shells' pattern
+    // mirror through the snapshot/telemetry feed.
+    [[nodiscard]] io::PortStatus undoLastDocCommand();
+    [[nodiscard]] io::PortStatus redoLastDocCommand();
     // Story 7 (AD-10): the editor's non-undoable gesture preview — ONE live
     // drag per pad (the bounded kMaxLayerPreviews slot table), applied into
     // the STAGING snapshot at publish with the playback data re-derived on the
@@ -158,6 +185,9 @@ private:
     static constexpr std::size_t kCommandQueueCapacity = 256;   // power of two
     static constexpr std::size_t kNoteIngressCapacity  = 256;   // power of two
     static constexpr std::size_t kHydrateQueueCapacity = 64;    // power of two
+    // Story 10: the recorded-hit ring (RT → engine), power of two — bounded,
+    // and a full ring refuses visibly (never a silent drop).
+    static constexpr std::size_t kRecordedHitRingCapacity = 256;
     static constexpr int kMaxPreviews = kMaxTracks;
     static constexpr int kMaxPendingHits = 16;                  // hits waiting for hydration
     // Story 7 (AD-10): ONE live drag per pad, in a bounded slot table — a 9th
@@ -226,6 +256,37 @@ private:
         int value = 0;
     };
 
+    // Story 10: one recorded hit the RT hands the engine thread — the pad, the
+    // velocity (the tier value at hit time) and the capture TRANSPORT time the
+    // hit's latency-model stamp maps to (the RT owns the transport anchor;
+    // the engine never re-derives the timing, AD-4/AD-23).
+    struct RecordedHit
+    {
+        int padId = -1;
+        int velocity = 0;
+        std::int64_t captureTransport = 0;
+    };
+
+    // Story 10 (AD-24): the take buffer — ENGINE state (never persisted, never
+    // undoable), a bounded slot table keyed by (bank, pad, absolute grid 16th),
+    // LAST-WINS per key: a later hit on the same key replaces velocity and
+    // capture time. The residual and the slot index are computed AT DRAIN
+    // TIME — the tempo/swing/length the hit was played against — and the
+    // commit copies them (a mid-take tempo change never recomputes an
+    // earlier hit's residual). The commit folds the table into ONE undoable
+    // command.
+    struct TakeSlot
+    {
+        bool used = false;
+        int bank = 0;
+        int pad = 0;
+        std::int64_t gridSixteenth = 0;   // the absolute 16th the hit round-captures to
+        int slotIndex = 0;                // gridSixteenth % the length at drain time
+        int velocity = 0;
+        std::int64_t captureTransport = 0;
+        std::int64_t residual = 0;        // captureTransport − the slot's swung line at drain time
+    };
+
     // The engine thread's desired state, copied into the staging snapshot on
     // publish (the staging slot is a recycled old snapshot — never read from it).
     struct DesiredState
@@ -235,6 +296,12 @@ private:
         bool metronomeEnabled = false;
         PadMask padMuteMask;                    // story 6: engine state (AD-24)
         MuteGroupMask muteGroupMask;            // story 7: engine state (AD-24)
+        // Story 10 (AD-22/AD-24): record arm, note repeat and the held-pad
+        // mask — the padMuteSet pattern (target-state commands land here).
+        bool recordArmed = false;
+        bool noteRepeatEnabled = false;
+        PadMask padHeldMask;
+        int padHeldVelocity[kPadCount] {};      // the velocity a held pad re-fires at
         std::uint64_t opPlaySeq = 0;
         std::uint64_t opStopSeq = 0;
         std::uint64_t opLocateSeq = 0;
@@ -243,6 +310,8 @@ private:
         int stripCount = 0;
         PadProgramSnapshot programs[kPadCount] {};   // story 7: rebuilt from the doc on revision
         seq::ResolvedWindow seqWindow {};            // story 9: the scheduler's resolved events (AD-15)
+        seq::ResolvedWindow repeatWindow {};         // story 10: the note-repeat resolved events
+        PatternFeed patternFeed {};                  // story 10: the mirrors' re-sync feed (AD-24)
     };
 
     void engineLoop();
@@ -260,6 +329,25 @@ private:
     // the first loop pass — never while the playhead is stopped.
     void rebuildSequencerWindow();
     [[nodiscard]] bool sequencerWindowStale();
+    // Story 10: the capture session's engine-thread machinery — the schedule
+    // (count-in pre-roll / next-bar launch, from sample position, AD-4), the
+    // phase readout, the take buffer (drain, last-wins, commit as ONE command
+    // on the engine thread) and the AD-17 quiescence hold while a take is
+    // pending commit.
+    void updateCapturePhase();                 // the readout, from the RT's stream clock
+    void setCapturePhase (CapturePhase phase); // the command-driven transitions (+ the readout's dirty flag)
+    void scheduleCountIn (const RtTelemetryFrame& rt);         // armed + play pressed while stopped
+    void scheduleNextBarLaunch (const RtTelemetryFrame& rt);   // armed while the transport plays
+    void cancelCaptureSchedule();              // disarm/stop during the count: nothing accumulates
+    void commitTake();                         // stop/disarm while capturing: ONE undoable command
+    void drainRecordedHits();                  // RT → engine take table (last-wins)
+    void clearTake();
+    void syncCaptureHold();                    // AD-17: the gate holds while a session is pending commit
+    [[nodiscard]] bool rtPlayingNow();
+    // Story 10: the capture schedule's honest playhead — while a locate's
+    // application may not have reached the telemetry, its TARGET is it.
+    [[nodiscard]] std::int64_t rtEffectivePlayhead (const RtTelemetryFrame& rt) const;
+    void refreshPatternFeed();                 // the shells' mirror re-sync source (AD-24)
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
     void pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp);
@@ -290,6 +378,16 @@ private:
     // sample-exact offset and gate. Events before the window are already
     // delivered history: never re-delivered, never re-evaluated.
     void consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_t blockStreamStart, int frames);
+    // Story 10: the shared resolved-event consumption — the sequencer's
+    // window and the note-repeat's window ride the same loop; a repeat
+    // firing records when the capture is open and the firing's transport
+    // time is inside the capture window (exactly on its swung grid line, so
+    // the recorded offset is 0 by construction).
+    void consumeResolvedEvents (const seq::ResolvedWindow& window, const EngineSnapshot& snapshot,
+                                std::int64_t blockStreamStart, int frames, bool fromRepeatWindow);
+    // Story 10 (AD-23): a recorded hit enters the engine through the bounded
+    // RT → engine ring; a full ring refuses visibly (never a silent drop).
+    void pushRecordedHit (int padId, int velocity, std::int64_t captureTransport);
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
     void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
@@ -317,6 +415,7 @@ private:
     SpscQueue<EngineCommand, kCommandQueueCapacity> commands_;
     SpscQueue<NoteEvent, kNoteIngressCapacity> ingress_;
     SpscQueue<HydrateRequest, kHydrateQueueCapacity> hydrateRequests_;
+    SpscQueue<RecordedHit, kRecordedHitRingCapacity> recordedHits_;   // story 10: RT → engine
 
     SnapshotExchange exchange_;
     SamplePool pool_;
@@ -349,6 +448,30 @@ private:
     std::int64_t lastSeqPlayhead_ = 0;
     std::uint64_t seqResolvedLocateSeq_ = 0;
 
+    // ---- story-10 engine-thread capture state (AD-24: engine state — never
+    // persisted, never undoable; the take buffer, the schedule and the phase
+    // live here) ----
+    CapturePhase capturePhase_ = CapturePhase::idle;   // the published readout
+    bool capturePending_ = false;                      // a scheduled/open capture session exists
+    bool captureWithPlay_ = false;                     // 0 count-in bars: capture opens when the transport starts
+    std::int64_t captureStartStream_ = 0;              // valid when capturePending_ && !captureWithPlay_
+    std::int64_t captureStartTransport_ = 0;           // the recorded-hit window's transport start
+    std::int64_t lastStreamPosition_ = 0;              // the RT's stream clock (AD-4's schedule input)
+    bool captureHoldActive_ = false;                   // the AD-17 gate hold while a session is pending
+    Transport::ScheduledClick countInClicks_[kMaxCountInClicks] {};
+    int countInClickCount_ = 0;
+    TakeSlot take_[kMaxPatternSteps] {};
+    int takeCount_ = 0;
+    int takeDistinctCount_ = 0;                        // distinct slots seen (the table's honest overflow count)
+    bool repeatDirty_ = false;                         // the note-repeat window's re-scope flag
+
+    // Story 10: the locate anchor's pending flag — while a locate command's
+    // application may not have reached the RT telemetry yet (the RT applies
+    // the op at its next buffer), the locate TARGET is the honest playhead
+    // for the capture schedule's anchors. Cleared when the transport plays
+    // off the target (the telemetry has caught up) or a stop re-freezes.
+    bool locateAnchorPending_ = false;
+
     // ---- RT-only state ----
     std::uint64_t appliedPlaySeq_ = 0;
     std::uint64_t appliedStopSeq_ = 0;
@@ -359,6 +482,11 @@ private:
     std::int32_t droppedHydrateRequests_ = 0;
     PendingHit pendingHits_[kMaxPendingHits] {};
     int pendingHitCount_ = 0;
+    // Story 10 RT state: capture is open (the RT executing the engine's
+    // schedule — hits record while the capture window's rules say so) and the
+    // dropped-recorded-hit counter (the full ring's visible refusal number).
+    bool rtCaptureOpen_ = false;
+    std::int32_t droppedRecordedHits_ = 0;
     // Story 6 RT state: the last PAD-TRIGGERED hit's pad + measured delta
     // (published in the frame every buffer — hash-level hits never publish,
     // triage #9, so the value persists until the next pad hit), the per-hit

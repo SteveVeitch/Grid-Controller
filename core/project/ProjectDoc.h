@@ -73,7 +73,20 @@ namespace gc::core::project
 // REQUIRES the pattern record, strictly (every field an integer — the layer
 // record's rule), and the whole record passes the ONE validator
 // (isValidPattern) the commands share. The next save stamps 5.
-inline constexpr int kCurrentFormatVersion = 5;
+//
+// Story 10 (AD-9): the version becomes 6 with the recorded timing (CAP-9) —
+// each step record carries `offset`, the signed sample residual to its slot's
+// SWUNG 16th line (the same line an authored step plays at; musical time is
+// int64 samples at the project rate, the spine's consistency convention), and
+// the doc's top level carries the count-in bars (0..2, default 1) and the
+// quantise strength (0..100 %, default 100) — both the capture-tier per-field
+// template. Load accepts 1..6 and migrates: a v5 (or older) file's step
+// records read the absent offset as 0 (lenient) and the absent count-in /
+// strength as the defaults; a v6 file REQUIRES all three keys as integers
+// (the layer record's strict rule), each step record passes the ONE validator
+// (isValidPatternStep, extended with the offset range) and the count-in /
+// strength sit inside the Constants ranges. The next save stamps 6.
+inline constexpr int kCurrentFormatVersion = 6;
 
 // Later stories own sequencer/clip/arrangement content; the container defines
 // only where it lives. The pattern's record (story 9) is the typed Pattern
@@ -187,6 +200,14 @@ struct PadProgram
 // valid DORMANT record (it never fires until the length grows back) — the
 // per-step rule validates the PERSISTED slot range 0..kMaxPatternLength-1, not
 // the current length, so a length change never loses authored data.
+//
+// Story 10 (CAP-9): `offset` joins the persisted record — the signed sample
+// residual to the slot's SWUNG 16th line (musical time, int64 samples at the
+// project rate; the spine's consistency convention). It is PROJECT state
+// through the same commands (SetStepCommand, the take's CommitTakeCommand and
+// QuantiseCommand) and the ONE scheduler resolves it (AD-15: the offset is
+// added to the slot's swung step time BEFORE the gate math). A record carries
+// offset 0 until a take records a residual or a quantise moves it.
 //==============================================================================
 struct PatternStep
 {
@@ -198,6 +219,7 @@ struct PatternStep
     int probability = gc::core::kDefaultStepProbability; // 0..100 %
     int ratchet = gc::core::kDefaultRatchet;             // 1..4 sub-hits
     int gate = gc::core::kDefaultStepGatePercent;        // the step's gate, 1..100 % (100 = natural decay)
+    std::int64_t offset = 0;                             // story 10: signed samples to the slot's swung line
 
     bool operator== (const PatternStep&) const = default;
 };
@@ -218,6 +240,12 @@ struct ProjectDoc
     int sampleRate = 48000;           // Hz
     int tempoMilliBpm = 120000;       // thousandths of a BPM; 120000 = 120.000 BPM
     int captureVelocity = gc::core::kDefaultCaptureVelocity;   // story 8: the capture tier, one of the locked {50, 90, 120} (Medium the default)
+    // Story 10 (AD-24): count-in bars and quantise strength are PROJECT state
+    // (the capture-tier per-field template) — undoable through the
+    // SetCountInBars / SetQuantiseStrength commands; the ONE persisted ranges
+    // live in Constants.h's story-10 section.
+    int countInBars = gc::core::kDefaultCountInBars;             // 0..2 (0 = the capture opens at the play boundary)
+    int quantiseStrength = gc::core::kDefaultQuantiseStrength;   // 0..100 %
     std::vector<Track> tracks;
     std::vector<AssetRef> assets;
     std::vector<PadProgram> pads;     // sparse: at most one program per (bank, pad)
@@ -243,6 +271,8 @@ struct ProjectDoc
         return sampleRate == other.sampleRate
             && tempoMilliBpm == other.tempoMilliBpm
             && captureVelocity == other.captureVelocity
+            && countInBars == other.countInBars
+            && quantiseStrength == other.quantiseStrength
             && tracks == other.tracks
             && assets == other.assets
             && pads == other.pads
@@ -855,6 +885,17 @@ inline bool isContentHash64 (const juce::String& s)
                         + ".." + juce::String (gc::core::kMaxStepGatePercent) + "%";
         return false;
     }
+    // Story 10 (AD-9): the recorded timing offset — the ONE range bound is
+    // Constants.h's kMaxStepOffsetAbsSamples (the slowest-legal-tempo derivation,
+    // documented there). The ONE validator is the single guard, shared by the
+    // loader, the commands and the persisted-history factory.
+    if (step.offset < -gc::core::kMaxStepOffsetAbsSamples || step.offset > gc::core::kMaxStepOffsetAbsSamples)
+    {
+        outReason = juce::String ("pattern step offset ") + juce::String ((juce::int64) step.offset)
+                        + " is outside -" + juce::String ((juce::int64) gc::core::kMaxStepOffsetAbsSamples)
+                        + ".." + juce::String ((juce::int64) gc::core::kMaxStepOffsetAbsSamples);
+        return false;
+    }
     return true;
 }
 
@@ -911,10 +952,20 @@ inline bool isContentHash64 (const juce::String& s)
     object->setProperty ("probability", step.probability);
     object->setProperty ("ratchet", step.ratchet);
     object->setProperty ("gate", step.gate);
+    // Story 10: the recorded timing residual, musical time in int64 samples.
+    object->setProperty ("offset", (juce::int64) step.offset);
     return juce::var (object);
 }
 
-[[nodiscard]] inline bool patternStepFromVar (const juce::var& v, PatternStep& outStep, juce::String& outReason)
+// `requireOffset` is the v5-lenient/v6-strict split (story 10): a v6 record
+// REQUIRES the offset key as an integer (the layer record's strict rule — a
+// dropped key is malformed, never defaulted); a v5 (or older) record reads the
+// absent key as 0 (the migration). A PRESENT key must always be an integer,
+// whatever the version. The ranges are the ONE validator's
+// (isValidPatternStep), called by the whole-record rule — a single step codec
+// never hand-rolls a range check.
+[[nodiscard]] inline bool patternStepFromVar (const juce::var& v, PatternStep& outStep, juce::String& outReason,
+                                              bool requireOffset = false)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -937,8 +988,21 @@ inline bool isContentHash64 (const juce::String& s)
         outReason = "pattern step record lacks an integer field (" + outReason + ")";
         return false;
     }
-    // The ranges are the ONE validator's (isValidPatternStep), called by the
-    // whole-record rule — a single step codec never hand-rolls a range check.
+    const auto offsetVar = object->getProperty ("offset");
+    if (offsetVar.isVoid())
+    {
+        if (requireOffset)
+        {
+            outReason = "pattern step record lacks the integer 'offset' field (a v6 record carries the recorded timing)";
+            return false;
+        }
+        outStep.offset = 0;   // the v5 migration: the absent offset reads 0
+    }
+    else if (! detail::varToInt (offsetVar, outStep.offset))
+    {
+        outReason = "pattern step record's 'offset' is not an integer";
+        return false;
+    }
     return true;
 }
 
@@ -955,7 +1019,12 @@ inline bool isContentHash64 (const juce::String& s)
     return juce::var (object);
 }
 
-[[nodiscard]] inline bool patternFromVar (const juce::var& v, Pattern& outPattern, juce::String& outReason)
+// `formatVersion` threads the v5-lenient/v6-strict offset split (story 10)
+// into the step records; the whole-record rule is unchanged. The default keeps
+// every caller strict (the build's own writer always stamps the current
+// version); the loader passes the loaded file's version.
+[[nodiscard]] inline bool patternFromVar (const juce::var& v, Pattern& outPattern, juce::String& outReason,
+                                          int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -983,10 +1052,11 @@ inline bool isContentHash64 (const juce::String& s)
         outReason = "the pattern record's 'steps' is not an array";
         return false;
     }
+    const bool requireOffset = formatVersion >= 6;
     for (const auto& stepVar : *stepsVar.getArray())
     {
         PatternStep step;
-        if (! patternStepFromVar (stepVar, step, outReason))
+        if (! patternStepFromVar (stepVar, step, outReason, requireOffset))
         {
             outReason = "bad pattern step entry: " + outReason;
             return false;
@@ -1012,6 +1082,10 @@ inline bool isContentHash64 (const juce::String& s)
     // live pad hits carry at ingress. A tier change is a SetCaptureTierCommand;
     // serialization writes the post-command value.
     object->setProperty ("capture_velocity", doc.captureVelocity);
+    // Story 10 (AD-24): the count-in bars and the quantise strength — the
+    // capture-tier per-field template at the doc's top level.
+    object->setProperty ("count_in_bars", doc.countInBars);
+    object->setProperty ("quantise_strength", doc.quantiseStrength);
 
     juce::Array<juce::var> tracks;
     for (const auto& track : doc.tracks)
@@ -1081,6 +1155,46 @@ inline bool isContentHash64 (const juce::String& s)
         // never leak a stale tier from a previous read — the constructor
         // default is the ONLY source here.
         outDoc.captureVelocity = gc::core::kDefaultCaptureVelocity;
+    }
+
+    // Story 10 (AD-9): count-in bars and quantise strength — PROJECT state at
+    // the doc's top level (the capture-tier per-field template). Inside v6
+    // both keys are REQUIRED integers through the persisted ranges
+    // (Constants.h's story-10 section — the same one range the commands and
+    // the factory read; no per-field second validator); a v5 (or older) file
+    // carries neither and migrates to the defaults (the v3→v4 style); the
+    // next save stamps 6.
+    if (outDoc.formatVersion >= 6)
+    {
+        if (! detail::requireInt (object, "count_in_bars", outDoc.countInBars, outReason)
+            || ! detail::requireInt (object, "quantise_strength", outDoc.quantiseStrength, outReason))
+        {
+            outReason = juce::String ("a v6 container requires the count-in bars and quantise strength as integers: ") + outReason;
+            return false;
+        }
+        if (outDoc.countInBars < gc::core::kMinCountInBars || outDoc.countInBars > gc::core::kMaxCountInBars)
+        {
+            outReason = juce::String ("count-in bars ") + juce::String (outDoc.countInBars)
+                            + " is outside " + juce::String (gc::core::kMinCountInBars)
+                            + ".." + juce::String (gc::core::kMaxCountInBars);
+            return false;
+        }
+        if (outDoc.quantiseStrength < gc::core::kMinQuantiseStrength
+            || outDoc.quantiseStrength > gc::core::kMaxQuantiseStrength)
+        {
+            outReason = juce::String ("quantise strength ") + juce::String (outDoc.quantiseStrength)
+                            + " is outside " + juce::String (gc::core::kMinQuantiseStrength)
+                            + ".." + juce::String (gc::core::kMaxQuantiseStrength);
+            return false;
+        }
+    }
+    else
+    {
+        // The migration: overwrite even a reused outDoc, so a v5 load can
+        // never leak a stale count-in/strength from a previous read — the
+        // constructor defaults are the ONLY source here.
+        outDoc.countInBars = gc::core::kDefaultCountInBars;
+        outDoc.quantiseStrength = gc::core::kDefaultQuantiseStrength;
     }
 
     if (outDoc.sampleRate <= 0)
@@ -1243,7 +1357,7 @@ inline bool isContentHash64 (const juce::String& s)
     // — the v3→v4 capture-tier migration style; the next save stamps 5.
     if (outDoc.formatVersion >= 5)
     {
-        if (! patternFromVar (object->getProperty (kPatternsKey), outDoc.pattern, outReason))
+        if (! patternFromVar (object->getProperty (kPatternsKey), outDoc.pattern, outReason, outDoc.formatVersion))
         {
             outReason = juce::String ("a v5 container requires the pattern record: ") + outReason;
             return false;

@@ -153,6 +153,56 @@ io::PortStatus Engine::setMuteGroup (int group, bool enable)
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::setRecordArm (bool armed)
+{
+    EngineCommand command;
+    command.kind = CommandKind::recordArmSet;
+    command.enable = armed;   // explicit target end-state, never a toggle (AD-22)
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setNoteRepeat (bool enabled)
+{
+    EngineCommand command;
+    command.kind = CommandKind::noteRepeatSet;
+    command.enable = enabled;   // explicit target end-state, never a toggle (AD-22)
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setPadHeld (int padId, bool held, int velocity)
+{
+    // The same constants the loader and the UI read (AD-8): the pad id in the
+    // 128-pad space, the velocity inside the 1..127 convention.
+    if (padId < 0 || padId >= kPadCount)
+        return io::PortStatus::failure (juce::String ("pad held refused: pad id ")
+                                            + juce::String (padId) + " is outside 0.."
+                                            + juce::String (kPadCount - 1));
+    if (held && (velocity < 1 || velocity > kMaxVelocity))
+        return io::PortStatus::failure (juce::String ("pad held refused: velocity ")
+                                            + juce::String (velocity)
+                                            + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
+    EngineCommand command;
+    command.kind = CommandKind::padHeldSet;
+    command.padId = padId;
+    command.enable = held;
+    command.velocity = velocity;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::undoLastDocCommand()
+{
+    EngineCommand command;
+    command.kind = CommandKind::undoDoc;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::redoLastDocCommand()
+{
+    EngineCommand command;
+    command.kind = CommandKind::redoDoc;
+    return pushCommand (std::move (command));
+}
+
 io::PortStatus Engine::setPadProgramPreview (int padId, int layerIndex, int paramId, int value)
 {
     // The doc's persisted ranges through the ONE per-field rule (AD-8/AD-10):
@@ -274,11 +324,18 @@ bool Engine::runEngineLoopOnce()
         acted = true;
     if (drainHydrateRequests())                        // RT-asked hydration
         acted = true;
+    // Story 10: the capture machinery — the phase readout follows the RT's
+    // stream clock (the schedule's boundary crossing is the RT's execution);
+    // the recorded-hit ring drains into the take table.
+    updateCapturePhase();
+    drainRecordedHits();
     // Story 9 (AD-15): the sequencer feed re-scopes from the pass start on
     // every doc/transport revision and whenever the playhead enters the
     // window's second pass — a pure function, so the re-scope is deterministic
-    // and already-delivered history is never re-delivered.
-    if (seqDirty_ || sequencerWindowStale())
+    // and already-delivered history is never re-delivered. Story 10: the
+    // note-repeat window shares the coverage and the same triggers (plus the
+    // held-mask / note-repeat commands' repeatDirty_).
+    if (seqDirty_ || repeatDirty_ || sequencerWindowStale())
         rebuildSequencerWindow();
     if (dirty_)
     {
@@ -312,11 +369,67 @@ void Engine::applyCommand (EngineCommand& command)
     switch (command.kind)
     {
         case CommandKind::transportPlay:
+            // Story 10 (AD-4): with record ARMED and the transport stopped, a
+            // play press is the count-in's trigger — the engine consumes the
+            // op and schedules the pre-roll (the RT starts the transport at
+            // the scheduled boundary, playhead at the locate point). With 0
+            // count-in bars the capture opens AT the play boundary (the op
+            // applies normally and the phase is capturing immediately).
+            // Disarmed (or already playing) play behaves exactly as before.
+            if (desired_.recordArmed && capturePending_ && ! captureWithPlay_
+                && ! rtPlayingNow() && lastStreamPosition_ < captureStartStream_)
+            {
+                // The count owns the transport start: a second play press
+                // while the pre-roll (or the next-bar wait) is pending is
+                // CONSUMED — never a second anchor against the live schedule.
+                services_.log (io::LogSeverity::info,
+                               "record: play pressed while the count-in is pending (the count's completion owns the transport start)");
+                break;
+            }
+            if (desired_.recordArmed && ! rtPlayingNow() && capturePending_ == false)
+            {
+                const auto& doc = controller_.doc();   // engine thread only (AD-3)
+                if (juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars) > 0)
+                {
+                    RtTelemetryFrame rt;
+                    juce::ignoreUnused (rtTelemetry_.read (rt));
+                    scheduleCountIn (rt);
+                    break;
+                }
+                // 0 bars: capture opens when the transport starts — the play
+                // op applies normally (the RT's record window starts at the
+                // stopped position the play preserves; the honest anchor is
+                // the locate target while a locate's application is pending).
+                capturePending_ = true;
+                captureWithPlay_ = true;
+                {
+                    RtTelemetryFrame withPlayRt;
+                    juce::ignoreUnused (rtTelemetry_.read (withPlayRt));
+                    captureStartTransport_ = rtEffectivePlayhead (withPlayRt);
+                }
+                syncCaptureHold();
+                setCapturePhase (CapturePhase::capturing);
+                desired_.opPlaySeq = command.sequence;
+                seqDirty_ = true;
+                dirty_ = true;
+                break;
+            }
             desired_.opPlaySeq = command.sequence;
             seqDirty_ = true;   // story 9: the sequencer feed re-scopes on transport ops
             break;
 
         case CommandKind::transportStop:
+            // Story 10: stop ends the capture session — while capturing the
+            // take COMMITS (one undoable command); during the count-in it
+            // CANCELS (nothing accumulates). Both clear the schedule.
+            if (capturePending_)
+            {
+                if (captureWithPlay_ || lastStreamPosition_ >= captureStartStream_)
+                    commitTake();   // the boundary passed (or capture opened with play): the take is over
+                else
+                    cancelCaptureSchedule();   // stop during the count: cancelled, nothing accumulates
+            }
+            locateAnchorPending_ = false;   // the stop re-freezes at the CURRENT position
             desired_.opStopSeq = command.sequence;
             seqDirty_ = true;   // story 9: the feed re-scopes (the playhead froze; the RT consumes nothing)
             break;
@@ -329,6 +442,13 @@ void Engine::applyCommand (EngineCommand& command)
                                        + " samples: the target is outside 0.." + juce::String ((juce::int64) kMaxLocateSamples));
                 break;
             }
+            // Story 10: a locate during the count-in invalidates the pre-roll
+            // anchor — the count cancels (nothing accumulates). An open take
+            // (capturing) survives a locate: the recorded hits keep their
+            // capture times.
+            if (capturePending_ && ! captureWithPlay_ && lastStreamPosition_ < captureStartStream_)
+                cancelCaptureSchedule();
+            locateAnchorPending_ = true;   // the schedule anchors use the target until the telemetry confirms
             desired_.opLocateSeq = command.sequence;
             desired_.locateTargetSamples = command.positionSamples;
             seqDirty_ = true;   // story 9: the feed re-scopes from the locate TARGET
@@ -374,6 +494,82 @@ void Engine::applyCommand (EngineCommand& command)
             else
                 desired_.muteGroupMask.clear (command.group);
             break;
+
+        case CommandKind::recordArmSet:
+            // Story 10 (AD-22/AD-24): record arm is ENGINE state, the
+            // padMuteSet pattern. Disarming while a capture session is
+            // pending commits or cancels it exactly like a stop; arming while
+            // the transport plays schedules the mid-play next-bar launch.
+            desired_.recordArmed = command.enable;
+            if (! command.enable)
+            {
+                if (capturePending_)
+                {
+                    if (captureWithPlay_ || lastStreamPosition_ >= captureStartStream_)
+                        commitTake();
+                    else
+                        cancelCaptureSchedule();   // disarm during the count: cancelled, nothing accumulates
+                }
+            }
+            else if (rtPlayingNow() && ! capturePending_)
+            {
+                RtTelemetryFrame rt;
+                juce::ignoreUnused (rtTelemetry_.read (rt));
+                scheduleNextBarLaunch (rt);
+            }
+            dirty_ = true;
+            break;
+
+        case CommandKind::noteRepeatSet:
+            // Story 10 (AD-22/AD-24): note repeat is ENGINE state with an
+            // explicit target end-state; the repeat window re-resolves.
+            desired_.noteRepeatEnabled = command.enable;
+            repeatDirty_ = true;
+            dirty_ = true;
+            break;
+
+        case CommandKind::padHeldSet:
+            // Story 10 (AD-22/AD-24): the held-pad mask is ENGINE state (the
+            // padMuteSet pattern) — the ports validated the pad id and the
+            // velocity; the engine side re-checks (defence in depth, AD-5).
+            if (command.padId < 0 || command.padId >= kPadCount
+                || (command.enable && (command.velocity < 1 || command.velocity > kMaxVelocity)))
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: refused pad held for pad id ")
+                                       + juce::String (command.padId) + " velocity "
+                                       + juce::String (command.velocity));
+                break;
+            }
+            if (command.enable)
+            {
+                desired_.padHeldMask.set (command.padId);
+                desired_.padHeldVelocity[command.padId] = command.velocity;
+            }
+            else
+                desired_.padHeldMask.clear (command.padId);
+            repeatDirty_ = true;
+            dirty_ = true;
+            break;
+
+        case CommandKind::undoDoc:
+            // Story 10 (AD-10): the undo op applies ON the engine thread (the
+            // single doc mutator while running); an empty side refuses
+            // visibly (the reason rides the telemetry's detail slot — the
+            // shells materialise it). The revision notice rebuilds everything
+            // and re-syncs the shells' mirror feed.
+            if (auto result = controller_.undo().undo(); ! result.ok)
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   "engine: undo refused: " + result.reason,
+                                   ("engine: undo refused: " + result.reason).toRawUTF8());
+            break;   // the revision notice does the rest
+
+        case CommandKind::redoDoc:
+            if (auto result = controller_.undo().redo(); ! result.ok)
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   "engine: redo refused: " + result.reason,
+                                   ("engine: redo refused: " + result.reason).toRawUTF8());
+            break;   // the revision notice does the rest
 
         case CommandKind::padProgramPreviewSet:
         {
@@ -676,6 +872,10 @@ bool Engine::noticeDocRevision()
     for (auto& preview : layerPreviews_)
         preview.active = false;
 
+    // Story 10 (AD-24): the pattern feed refreshes with the revision — the
+    // shells re-sync their mirrors from it (the undo surface's settle path).
+    refreshPatternFeed();
+
     // AD-6: hydration at first use, off-RT, once. Doc assets are pre-hydrated on
     // the revision; failures are refused visibly (the hash is named).
     std::uint64_t keepKeys[kMaxSamplePoolEntries] {};
@@ -747,6 +947,7 @@ bool Engine::sequencerWindowStale()
 void Engine::rebuildSequencerWindow()
 {
     seqDirty_ = false;
+    repeatDirty_ = false;   // story 10: the repeat window shares the re-scope
 
     std::int64_t position = lastSeqPlayhead_;
     if (desired_.opLocateSeq != seqResolvedLocateSeq_)
@@ -783,6 +984,7 @@ void Engine::rebuildSequencerWindow()
                                + juce::String ((juce::int64) position) + ": the grid-safe bound at tempo "
                                + juce::String (desired_.tempoMilliBpm) + " is " + juce::String ((juce::int64) safeMax));
         desired_.seqWindow = seq::ResolvedWindow {};
+        desired_.repeatWindow = seq::ResolvedWindow {};   // story 10: the repeat window shares the envelope
         seqResolvedFirstSixteenth_ = input.firstSixteenth;
         dirty_ = true;
         return;
@@ -814,7 +1016,486 @@ void Engine::rebuildSequencerWindow()
         desired_.seqWindow = window;
     }
     seqResolvedFirstSixteenth_ = input.firstSixteenth;
+
+    // Story 10 (AD-4/AD-15): the note-repeat resolved events ride the SAME
+    // coverage — each held pad re-fires at each grid 16th's SWUNG line (the
+    // line an authored step at that slot plays at, so an armed repeat records
+    // offset exactly 0). The window is empty when note repeat is off (the
+    // dormant default leaves the golden render untouched).
+    desired_.repeatWindow = seq::ResolvedWindow {};
+    if (desired_.noteRepeatEnabled)
+    {
+        const int swing = juce::jlimit (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent, doc.pattern.swing);
+        seq::ResolvedWindow& repeat = desired_.repeatWindow;
+        for (std::int64_t m = input.firstSixteenth; m < input.horizonSixteenth; ++m)
+        {
+            const std::int64_t fireTime = seq::swungSixteenthTime (input.rateHz, input.tempoMilliBpm, m, swing);
+            for (int padId = 0; padId < kPadCount; ++padId)
+            {
+                if (! desired_.padHeldMask.test (padId))
+                    continue;
+                ++repeat.attempted;
+                if (repeat.count >= gc::core::kMaxNoteRepeatWindowEvents)
+                {
+                    repeat.overflow = true;   // AD-5: refused whole, with the numbers
+                    continue;
+                }
+                seq::ResolvedEvent& event = repeat.events[repeat.count++];
+                event.transportTime = fireTime;
+                event.padId = (std::int16_t) padId;
+                event.velocity = (std::int8_t) std::clamp (desired_.padHeldVelocity[padId],
+                                                           1, gc::core::kMaxVelocity);
+                event.gateFrames = 0;   // a repeat hit rings naturally (no step gate)
+            }
+            if (repeat.overflow)
+                break;
+        }
+        // Delivery order: (transportTime, padId) — the m-major, pad-id-ascending
+        // generation is already nearly sorted; the same insertion sort as the
+        // sequencer window's.
+        for (int i = 1; i < repeat.count; ++i)
+            for (int j = i; j > 0; --j)
+            {
+                const seq::ResolvedEvent& a = repeat.events[j - 1];
+                const seq::ResolvedEvent& b = repeat.events[j];
+                if (a.transportTime < b.transportTime
+                    || (a.transportTime == b.transportTime && a.padId <= b.padId))
+                    break;
+                std::swap (repeat.events[j - 1], repeat.events[j]);
+            }
+        if (repeat.overflow)
+        {
+            noteEngineRefusal (RefusalCode::repeatWindowOverflow,
+                               juce::String ("note-repeat: the resolved window refused ")
+                                   + juce::String (repeat.attempted) + " events against the "
+                                   + juce::String (gc::core::kMaxNoteRepeatWindowEvents) + "-event capacity");
+            desired_.repeatWindow = seq::ResolvedWindow {};
+        }
+    }
     dirty_ = true;
+}
+
+//==============================================================================
+// Story 10: the capture session's engine-thread machinery (AD-4/AD-17/AD-24).
+// The engine SCHEDULES the count-in pre-roll and the mid-play next-bar launch
+// from the stream sample position (the RT telemetry's clock — the UI never
+// acts on a telemetry deadline); the RT EXECUTES the scheduled boundary
+// (sample-exact transport start, scheduled clicks) and publishes what it
+// actually runs; the take buffer is engine state and its commit is ONE
+// undoable command pushed on the engine thread.
+//==============================================================================
+void Engine::updateCapturePhase()
+{
+    RtTelemetryFrame rt;
+    if (rtTelemetry_.read (rt))
+    {
+        lastStreamPosition_ = rt.streamPosition;
+        // The locate anchor's confirmation: the transport playing OFF the
+        // locate target proves the telemetry has caught up (the locate
+        // applied and the playhead moved).
+        if (locateAnchorPending_ && rt.playing
+            && rt.playheadSamples != std::max<std::int64_t> (0, desired_.locateTargetSamples))
+            locateAnchorPending_ = false;
+    }
+
+    const CapturePhase phase = ! capturePending_ ? CapturePhase::idle
+                                                   : (captureWithPlay_ || lastStreamPosition_ >= captureStartStream_)
+                                                       ? CapturePhase::capturing
+                                                       : CapturePhase::countIn;
+    if (phase != capturePhase_)
+    {
+        capturePhase_ = phase;
+        dirty_ = true;
+    }
+}
+
+std::int64_t Engine::rtEffectivePlayhead (const RtTelemetryFrame& rt) const
+{
+    if (locateAnchorPending_)
+        return std::max<std::int64_t> (0, desired_.locateTargetSamples);
+    return rt.playheadSamples;
+}
+
+void Engine::setCapturePhase (CapturePhase phase)
+{
+    if (capturePhase_ == phase)
+        return;
+    capturePhase_ = phase;
+    dirty_ = true;
+}
+
+bool Engine::rtPlayingNow()
+{
+    RtTelemetryFrame rt;
+    return rtTelemetry_.read (rt) && rt.playing;
+}
+
+void Engine::scheduleCountIn (const RtTelemetryFrame& rt)
+{
+    // The pre-roll: the count anchors at the next BEAT boundary at or after
+    // the locate point (measured on the transport's own beat grid, so the
+    // count's beats line up with the transport's grid), the clicks sound one
+    // per count-in beat with the metronome's accent cycle (the count forces
+    // the click on), and the completion boundary starts the transport AT the
+    // locate point with capture open. The transport stays stopped until then.
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    const int rateHz = desired_.streamRateHz;
+    const int tempo = desired_.tempoMilliBpm;
+    const int bars = juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars);
+    // The effective playhead: a locate the engine has COMMANDED but whose
+    // application has not reached the telemetry resolves to its TARGET (the
+    // telemetry playhead lags at most one buffer behind the RT's application
+    // of the op — the same rule the sequencer re-scope reads, tracked to the
+    // last publish so a locate drained in an earlier pass still resolves
+    // while the RT has not rendered past it).
+    std::int64_t playhead = rtEffectivePlayhead (rt);
+    const std::int64_t safeMax = seq::maxSafeGridPosition (tempo);
+    if (bars <= 0 || rateHz <= 0 || tempo <= 0
+        || playhead < 0 || playhead > safeMax)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("record: the count-in schedule was refused (bars ")
+                               + juce::String (bars) + ", rate " + juce::String (rateHz)
+                               + ", tempo " + juce::String (tempo)
+                               + ", or the locate point is outside the grid-safe envelope)");
+        return;
+    }
+
+    const std::int64_t locate = playhead;
+    const std::int64_t firstSixteenth = seq::sixteenthIndexAt (rateHz, tempo, locate);
+    const std::int64_t firstBeatIndex = (firstSixteenth + 3) / 4;          // the next beat at-or-after the locate point
+    const std::int64_t beat0 = seq::sixteenthTime (rateHz, tempo, 4 * firstBeatIndex);
+    const std::int64_t beat0Offset = beat0 - locate;                        // ≥ 0: the wait to the count's first beat
+    countInClickCount_ = bars * kMetronomeBeatsPerBar;
+    for (int j = 0; j < countInClickCount_; ++j)
+    {
+        const std::int64_t beatTime = seq::sixteenthTime (rateHz, tempo, 4 * (firstBeatIndex + j));
+        countInClicks_[j].streamTime = rt.streamPosition + beat0Offset + (beatTime - beat0);
+        countInClicks_[j].gain = (j % kMetronomeBeatsPerBar) == 0 ? kMetronomeClickAccentGain
+                                                                  : kMetronomeClickBeatGain;
+    }
+    const std::int64_t endBeatTime = seq::sixteenthTime (rateHz, tempo, 4 * (firstBeatIndex + countInClickCount_));
+    if (endBeatTime > safeMax)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("record: the count-in schedule was refused: the count's completion at transport ")
+                               + juce::String ((juce::int64) endBeatTime) + " is outside the grid-safe envelope");
+        countInClickCount_ = 0;
+        return;
+    }
+    captureStartStream_ = rt.streamPosition + beat0Offset + (endBeatTime - beat0);
+    captureStartTransport_ = locate;   // the transport starts AT the locate point
+    capturePending_ = true;
+    captureWithPlay_ = false;
+    syncCaptureHold();
+    setCapturePhase (CapturePhase::countIn);
+    dirty_ = true;
+    services_.log (io::LogSeverity::info,
+                   juce::String ("record: count-in scheduled — ") + juce::String (bars)
+                       + " bar(s), " + juce::String (countInClickCount_)
+                       + " clicks, capture opens at the locate point " + juce::String ((juce::int64) locate));
+}
+
+void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
+{
+    // The launch quantise: armed while the transport plays — the capture
+    // opens at the next 4/4 bar boundary (engine-scheduled in transport time,
+    // mapped 1:1 onto the stream clock while playing). Hits before the
+    // boundary sound but do not record (the RT's recorded-hit window starts
+    // at the boundary's transport time).
+    const int rateHz = desired_.streamRateHz;
+    const int tempo = desired_.tempoMilliBpm;
+    // The effective playhead (the capture schedule's locate-anchor rule).
+    const std::int64_t playhead = rtEffectivePlayhead (rt);
+    const std::int64_t safeMax = seq::maxSafeGridPosition (tempo);
+    if (rateHz <= 0 || tempo <= 0 || playhead < 0 || playhead > safeMax)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("record: the next-bar launch was refused (rate ")
+                               + juce::String (rateHz) + ", tempo " + juce::String (tempo)
+                               + ", or the playhead is outside the grid-safe envelope)");
+        return;
+    }
+    const std::int64_t sixteenth = seq::sixteenthIndexAt (rateHz, tempo, playhead);
+    const std::int64_t barEndIndex = ((sixteenth / 16) + 1) * 16;
+    const std::int64_t boundaryTransport = seq::sixteenthTime (rateHz, tempo, barEndIndex);
+    if (boundaryTransport > safeMax)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("record: the next-bar launch was refused: the boundary at transport ")
+                               + juce::String ((juce::int64) boundaryTransport) + " is outside the grid-safe envelope");
+        return;
+    }
+    captureStartStream_ = rt.streamPosition + (boundaryTransport - playhead);
+    captureStartTransport_ = boundaryTransport;
+    capturePending_ = true;
+    captureWithPlay_ = false;
+    countInClickCount_ = 0;   // no clicks for the mid-play wait (the empty schedule distinguishes it)
+    syncCaptureHold();
+    setCapturePhase (CapturePhase::countIn);   // the pending-boundary wait
+    dirty_ = true;
+    services_.log (io::LogSeverity::info,
+                   juce::String ("record: armed mid-play — capture opens at the next bar boundary (transport ")
+                       + juce::String ((juce::int64) boundaryTransport) + ")");
+}
+
+void Engine::cancelCaptureSchedule()
+{
+    capturePending_ = false;
+    captureWithPlay_ = false;
+    captureStartStream_ = 0;
+    captureStartTransport_ = 0;
+    countInClickCount_ = 0;
+    syncCaptureHold();
+    setCapturePhase (CapturePhase::idle);
+    dirty_ = true;
+}
+
+void Engine::clearTake()
+{
+    for (int i = 0; i < takeCount_; ++i)
+        take_[i] = TakeSlot {};
+    takeCount_ = 0;
+    takeDistinctCount_ = 0;
+}
+
+void Engine::drainRecordedHits()
+{
+    RecordedHit hit;
+    while (recordedHits_.pop (hit))
+    {
+        // A post-take straggler (the RT raced the stop's snapshot) is
+        // discarded: the hit already sounded, the take is closed.
+        if (capturePhase_ != CapturePhase::capturing || hit.padId < 0 || hit.padId >= kPadCount)
+            continue;
+        const int rateHz = desired_.streamRateHz;
+        const int tempo = desired_.tempoMilliBpm;
+        if (rateHz <= 0 || tempo <= 0)
+            continue;
+
+        const auto& doc = controller_.doc();   // engine thread only (AD-3)
+        const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
+        const int swing = juce::jlimit (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent, doc.pattern.swing);
+        if (hit.captureTransport < 0 || hit.captureTransport > seq::maxSafeGridPosition (tempo))
+        {
+            // The envelope refusal (the ring-full path's visible posture):
+            // the hit's capture time is outside the grid math's safe domain.
+            noteEngineRefusal (RefusalCode::commandRefused,
+                               juce::String ("record: a captured hit at transport ")
+                                   + juce::String ((juce::int64) hit.captureTransport)
+                                   + " is outside the grid-safe envelope at tempo " + juce::String (tempo));
+            continue;
+        }
+
+        // The slot assignment + the residual, computed AT DRAIN TIME — the
+        // tempo/swing/length the hit was played against (a mid-take tempo
+        // change never recomputes an earlier hit's residual; the frozen
+        // note's semantics). Round-to-nearest 16th, HALF ROUNDS UP
+        // (documented once): m = (2·t·tempo + N) / (2·N), N = rateHz·15000 —
+        // exact at the boundary (t = t(m) rounds down to m) and halfway
+        // between two grid lines rounds to the later one.
+        const std::int64_t numerator = (std::int64_t) rateHz * 15000;
+        const std::int64_t m = (2 * hit.captureTransport * tempo + numerator) / (2 * numerator);
+        const int bank = hit.padId / kPadsPerBank;
+        const int pad = hit.padId % kPadsPerBank;
+        const int slotIndex = (int) (m % (std::int64_t) length);
+        const std::int64_t residual = hit.captureTransport
+                                          - seq::swungSixteenthTime (rateHz, tempo, m, swing);
+
+        bool stored = false;
+        for (int i = 0; i < takeCount_; ++i)
+            if (take_[i].used && take_[i].bank == bank && take_[i].pad == pad
+                && take_[i].gridSixteenth == m)
+            {
+                // Last-wins per (bank, pad, absolute grid 16th): the later
+                // hit replaces velocity, capture time, residual and slot.
+                take_[i].velocity = std::clamp (hit.velocity, 1, gc::core::kMaxVelocity);
+                take_[i].captureTransport = hit.captureTransport;
+                take_[i].slotIndex = slotIndex;
+                take_[i].residual = residual;
+                stored = true;
+                break;
+            }
+        if (stored)
+            continue;
+
+        // A NEW distinct slot: the honest count always grows (the commit's
+        // all-or-nothing budget refusal names it even when the bounded table
+        // cannot hold another entry).
+        ++takeDistinctCount_;
+        if (takeCount_ < (int) kMaxPatternSteps)
+        {
+            auto& slot = take_[takeCount_++];
+            slot.used = true;
+            slot.bank = bank;
+            slot.pad = pad;
+            slot.gridSixteenth = m;
+            slot.slotIndex = slotIndex;
+            slot.velocity = std::clamp (hit.velocity, 1, gc::core::kMaxVelocity);
+            slot.captureTransport = hit.captureTransport;
+            slot.residual = residual;
+        }
+    }
+}
+
+void Engine::syncCaptureHold()
+{
+    const bool shouldBeHeld = capturePending_;
+    if (shouldBeHeld == captureHoldActive_)
+        return;
+    auto& gate = controller_.undo().gate();
+    if (shouldBeHeld)
+    {
+        gate.beginHold (undo::QuiescenceGate::HoldReason::capturePending);
+        captureHoldActive_ = true;
+    }
+    else
+    {
+        gate.endHold();
+        captureHoldActive_ = false;
+    }
+}
+
+void Engine::commitTake()
+{
+    // Flush the RT's last pushes first (the stop raced their publication).
+    drainRecordedHits();
+
+    if (takeCount_ == 0 && takeDistinctCount_ == 0)
+    {
+        // An empty take (no hit while capturing): nothing to commit, no undo
+        // entry, no refusal — the capture session simply ends.
+        cancelCaptureSchedule();
+        return;
+    }
+
+    // The commit folds the take table into ONE undoable command: per slot,
+    // the verified before (the doc's current record, or absent) and the
+    // recorded after (velocity = the tier value at hit time; offset = the
+    // residual the DRAIN computed — the slot's swung line at the tempo/swing
+    // the hit was played against; a re-hit keeps the authored
+    // probability/ratchet/gate and re-arms `on`). Identity entries (a hit
+    // that lands identically) are filtered: they are no-ops by definition,
+    // never commands.
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+
+    // Last-wins per COMMIT slot (two absolute grid 16ths can collapse into one
+    // slot when the length shrank mid-take): the later drain wins.
+    std::vector<undo::CommitTakeCommand::Entry> entries;
+    entries.reserve ((std::size_t) takeCount_);
+    for (int i = 0; i < takeCount_; ++i)
+    {
+        const auto& slotHit = take_[i];
+        bool merged = false;
+        for (auto& entry : entries)
+            if (entry.bank == slotHit.bank && entry.pad == slotHit.pad && entry.stepIndex == slotHit.slotIndex)
+            {
+                // The later hit replaces velocity + offset, keeps the
+                // authored fields already copied into the entry.
+                entry.after.step.velocity = slotHit.velocity;
+                entry.after.step.offset = slotHit.residual;
+                merged = true;
+                break;
+            }
+        if (merged)
+            continue;
+
+        undo::CommitTakeCommand::Entry entry;
+        entry.bank = slotHit.bank;
+        entry.pad = slotHit.pad;
+        entry.stepIndex = slotHit.slotIndex;
+        // The before: the doc's current record for the slot (absent = empty).
+        const project::PatternStep* current = nullptr;
+        for (const auto& step : doc.pattern.steps)
+            if (step.bank == slotHit.bank && step.pad == slotHit.pad && step.step == slotHit.slotIndex)
+            {
+                current = &step;
+                break;
+            }
+        if (current != nullptr)
+        {
+            entry.before.present = true;
+            entry.before.step = *current;
+        }
+        entry.after.present = true;
+        entry.after.step.bank = slotHit.bank;
+        entry.after.step.pad = slotHit.pad;
+        entry.after.step.step = slotHit.slotIndex;
+        entry.after.step.on = 1;   // a recorded hit re-arms a toggled-off record
+        entry.after.step.velocity = slotHit.velocity;
+        entry.after.step.probability = current != nullptr ? current->probability : gc::core::kDefaultStepProbability;
+        entry.after.step.ratchet = current != nullptr ? current->ratchet : gc::core::kDefaultRatchet;
+        entry.after.step.gate = current != nullptr ? current->gate : gc::core::kDefaultStepGatePercent;
+        // The offset: the drain-time residual (the capture time's residual to
+        // the slot's SWUNG line at the tempo the hit was played against) —
+        // inside the ONE validator's bound by the slowest-legal-tempo
+        // derivation.
+        entry.after.step.offset = slotHit.residual;
+        if (entry.before == entry.after)
+            continue;   // an identical re-hit: a no-op, not a command
+        entries.push_back (std::move (entry));
+    }
+
+    if (entries.empty())
+    {
+        // Every entry was identical: nothing to commit — the session ends and
+        // the table resets with it (no stale slots leak into the next take).
+        clearTake();
+        cancelCaptureSchedule();
+        return;
+    }
+    if (takeDistinctCount_ > (int) kMaxPatternSteps)
+    {
+        // AD-5, all-or-nothing with the numbers: the take carried more
+        // distinct slots than the persisted budget can ever hold.
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("refused take commit: the take carries ")
+                               + juce::String (takeDistinctCount_) + " distinct slots, above the "
+                               + juce::String ((int) kMaxPatternSteps) + "-record budget (all-or-nothing)");
+        clearTake();
+        cancelCaptureSchedule();
+        return;
+    }
+
+    auto command = std::make_unique<undo::CommitTakeCommand> (std::move (entries));
+    if (auto result = controller_.undo().push (std::move (command)); ! result.ok)
+    {
+        // The all-or-nothing refusal (the budget, a drifted pre-state, an
+        // out-of-range record) surfaces with its numbers in telemetry AND the
+        // log — the take is discarded either way: the capture session is over.
+        const juce::String reason = "engine: the take commit was refused: " + result.reason;
+        noteEngineRefusal (RefusalCode::commandRefused, reason, reason.toRawUTF8());
+    }
+    else
+    {
+        services_.log (io::LogSeverity::info,
+                       juce::String ("record: take committed as ONE undoable command (")
+                           + juce::String (takeCount_) + " hit(s) captured)");
+    }
+    clearTake();
+    cancelCaptureSchedule();   // the session ends; the AD-17 hold releases after the commit landed
+}
+
+void Engine::refreshPatternFeed()
+{
+    // The pattern feed's one copy on the engine thread (AD-24): the doc is
+    // the ONE home; this exchanged copy is what the shells re-sync their UI
+    // mirrors from on a doc-revision change (the undo surface's settle path).
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    auto& feed = desired_.patternFeed;
+    feed.length = doc.pattern.length;
+    feed.swing = doc.pattern.swing;
+    feed.countInBars = doc.countInBars;
+    feed.quantiseStrength = doc.quantiseStrength;
+    feed.captureVelocity = doc.captureVelocity;
+    feed.docRevision = controller_.undo().revision();
+    feed.stepCount = (int) std::min<std::size_t> (doc.pattern.steps.size(), (std::size_t) kMaxPatternSteps);
+    for (int i = 0; i < feed.stepCount; ++i)
+        feed.steps[i] = doc.pattern.steps[(std::size_t) i];
+    // The exchanged copy carries no stale records: everything past stepCount
+    // zeroes (the feed's own invariant, enforced at the source).
+    for (int i = feed.stepCount; i < (int) gc::core::kMaxPatternSteps; ++i)
+        feed.steps[i] = project::PatternStep {};
 }
 
 bool Engine::drainHydrateRequests()
@@ -883,6 +1564,18 @@ void Engine::publishSnapshot()
     for (int padId = 0; padId < kPadCount; ++padId)
         snapshot.programs[padId] = desired_.programs[padId];
     snapshot.seqWindow = desired_.seqWindow;   // story 9: the resolved events the RT consumes (AD-15)
+    // Story 10: the capture schedule (the RT executes the boundary), the
+    // note-repeat resolved events and the mirrors' pattern feed.
+    snapshot.capturePhase = capturePhase_;
+    snapshot.capturePending = capturePending_;
+    snapshot.captureWithPlay = captureWithPlay_;
+    snapshot.captureStartStream = captureStartStream_;
+    snapshot.captureStartTransport = captureStartTransport_;
+    snapshot.countInClickCount = countInClickCount_;
+    for (int i = 0; i < countInClickCount_; ++i)
+        snapshot.countInClicks[i] = countInClicks_[i];
+    snapshot.repeatWindow = desired_.repeatWindow;
+    snapshot.patternFeed = desired_.patternFeed;
 
     // Live gesture previews sit on top of the doc's values until the committed
     // command lands (the revision clears them — AD-10).
@@ -969,6 +1662,14 @@ void Engine::publishEngineTelemetry()
     frame.muteGroupMask = desired_.muteGroupMask;   // story 7: the activity chips' UI home (AD-24)
     frame.tempoMilliBpm = desired_.tempoMilliBpm;   // reflected doc tempo (the transport's feed)
     frame.metronomeEnabled = desired_.metronomeEnabled;   // the metronome's target state (AD-22)
+    // Story 10 (AD-22/AD-24): record arm, note repeat and the held-pad mask
+    // (the padMuteSet pattern's reflected states) plus the pattern feed — the
+    // shells' mirror re-sync source on a doc-revision change.
+    frame.recordArmed = desired_.recordArmed;
+    frame.noteRepeatEnabled = desired_.noteRepeatEnabled;
+    frame.padHeldMask = desired_.padHeldMask;
+    frame.docRevision = desired_.patternFeed.docRevision;
+    frame.patternFeed = desired_.patternFeed;
     engineTelemetry_.publish (frame);
 }
 
@@ -1326,7 +2027,26 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
 {
     NoteEvent event;
     while (ingress_.pop (event))
-    {        // Story 7: a pad hit resolves LAYERS from the program snapshot at
+    {
+        // Story 10 (AD-4/AD-23): the recorded hit's timing comes from the
+        // event's latency-model stamp (the ONE input-latency model — never a
+        // second one), mapped through the transport's own derivation; a stamp
+        // ahead of the consuming boundary clamps to it (the same clamp the
+        // measured-delta publication uses). The hit records when the capture
+        // is open AND the mapped transport time is inside the capture window
+        // (hits before the boundary sound but do not record). The hit is
+        // audible as played regardless (it triggers below through the ONE
+        // enforcement point; the take's pattern effect starts at the commit).
+        if (event.padId >= 0)
+        {
+            const std::int64_t clampedCapture = std::min (event.captureStreamPosition, boundary);
+            const std::int64_t captureTransport = transport_.transportPositionAt (clampedCapture);
+            if (snapshot.capturePending && transport_.isPlaying()
+                && captureTransport >= snapshot.captureStartTransport)
+                pushRecordedHit (event.padId, event.velocity, captureTransport);
+        }
+
+        // Story 7: a pad hit resolves LAYERS from the program snapshot at
         // trigger time; the ingress-carried hash remains the hydration
         // identity for hash-level hits and the pending-hit path. A pad hit
         // whose snapshot program is absent (snapshot lag before the first
@@ -1373,11 +2093,16 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
 // (the window always covers the future from the current playhead; a backward
 // locate re-anchors the transport and re-resolves, so re-firing only ever
 // follows the playhead crossing the material again).
+//
+// Story 10: the note-repeat window rides the SAME loop (the shared helper
+// below) — a repeat firing records when the capture is open and the firing's
+// transport time is inside the capture window (exactly on its swung grid
+// line, so the recorded offset is 0 by construction).
 //==============================================================================
-void Engine::consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_t blockStreamStart, int frames)
+void Engine::consumeResolvedEvents (const seq::ResolvedWindow& window, const EngineSnapshot& snapshot,
+                                    std::int64_t blockStreamStart, int frames, bool fromRepeatWindow)
 {
     const std::int64_t blockTransportStart = transport_.transportPositionAt (blockStreamStart);
-    const seq::ResolvedWindow& window = snapshot.seqWindow;
     for (int i = 0; i < window.count; ++i)
     {
         const auto& event = window.events[i];
@@ -1388,8 +2113,35 @@ void Engine::consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_
         const int offset = (int) (event.transportTime - blockTransportStart);
         // The hit's capture stamp is its exact stream time — a sequenced hit
         // publishes a measured delta of 0 (it is sample-exact by construction).
+        // Story 10: a repeat firing inside the open capture window records
+        // exactly on-grid (its transport time IS the swung line the offset
+        // measures against — the recorded residual is 0).
+        if (fromRepeatWindow && snapshot.capturePending
+            && event.transportTime >= snapshot.captureStartTransport)
+            pushRecordedHit (event.padId, event.velocity, event.transportTime);
         triggerPadProgram (nullptr, event.velocity, event.padId, blockStreamStart + offset,
                            snapshot, blockStreamStart, offset, event.gateFrames);
+    }
+}
+
+void Engine::consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_t blockStreamStart, int frames)
+{
+    consumeResolvedEvents (snapshot.seqWindow, snapshot, blockStreamStart, frames, /* fromRepeatWindow */ false);
+}
+
+void Engine::pushRecordedHit (int padId, int velocity, std::int64_t captureTransport)
+{
+    RecordedHit hit;
+    hit.padId = padId;
+    hit.velocity = velocity;
+    hit.captureTransport = captureTransport;
+    if (! recordedHits_.push (hit))
+    {
+        // AD-5: the bounded ring refuses visibly — never a silent drop.
+        rtRefusal_.code = RefusalCode::recordRingFull;
+        rtRefusal_.stamp = ++rtRefusalStamp_;
+        rtRefusal_.numberA = ++droppedRecordedHits_;
+        rtRefusal_.setDetail ("");
     }
 }
 
@@ -1453,6 +2205,15 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
     voices_.cutPads (snapshot.padMuteMask);
     voices_.cutMuteGroups (snapshot.muteGroupMask);
 
+    // Story 10 (AD-24): the RT's capture-open state — once true it holds until
+    // the published phase goes idle or the transport stops (the engine's
+    // post-boundary phase publication lags at most one engine loop; the
+    // recorded-hit window's transport rule below keeps the recording exact).
+    if (snapshot.capturePhase == CapturePhase::idle || ! transport_.isPlaying())
+        rtCaptureOpen_ = false;
+    else if (snapshot.capturePhase == CapturePhase::capturing)
+        rtCaptureOpen_ = true;
+
     // AD-23: the ingress ring drains FIRST (the design note's RT order), with
     // hits that waited for hydration resolved against the fresh snapshot.
     resolvePendingHits (snapshot, samplePosition);
@@ -1460,22 +2221,60 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
 
     // Fixed sub-blocks: bit-identical output whatever the device's buffer grant
     // (AD-7 — Windows 3840 and Fold7 1536 render the same samples).
+    // Story 10: the scheduled capture-open boundary (the pre-roll count-in's
+    // completion) SPLITS the sub-block that contains it, so the transport
+    // starts at the exact scheduled sample with the playhead at the locate
+    // point — the count-in clicks render to the split, the transport (and the
+    // sequenced consumption) take over at it.
+    const bool captureStartScheduled = snapshot.capturePending && ! snapshot.captureWithPlay
+                                           && ! transport_.isPlaying();
+    bool startedCaptureThisBuffer = false;
     int done = 0;
     while (done < totalFrames)
     {
         const int frames = std::min (kEngineSubBlockFrames, totalFrames - done);
-        mixer_.clear (frames);
-        transport_.renderMetronome (mixer_, samplePosition + done, frames,
+        int chunk = frames;
+        if (captureStartScheduled && ! startedCaptureThisBuffer)
+        {
+            const std::int64_t delta = snapshot.captureStartStream - (samplePosition + done);
+            if (delta <= 0)
+            {
+                // The boundary passed before this sub-block (a stalled RT, or
+                // the stream clock started past it): the transport starts now,
+                // anchored at the scheduled sample (the playhead is at the
+                // locate point there).
+                transport_.applyPlayAt (snapshot.captureStartStream);
+                startedCaptureThisBuffer = true;
+            }
+            else if (delta < frames)
+            {
+                chunk = (int) delta;   // render up to the boundary; the next iteration applies the start
+            }
+        }
+        mixer_.clear (chunk);
+        transport_.renderMetronome (mixer_, samplePosition + done, chunk,
                                     snapshot.tempoMilliBpm, snapshot.streamRateHz, snapshot.metronomeEnabled);
+        // Story 10 (AD-4): the count-in's scheduled clicks (stream time) —
+        // the count forces the click on during the count; the metronome
+        // toggle rules the click during capture through the path above.
+        transport_.renderScheduledClicks (mixer_, samplePosition + done, chunk,
+                                          snapshot.countInClicks, snapshot.countInClickCount);
         // Story 9 (AD-15/AD-4): the sequencer's resolved events are consumed
         // INSIDE the sub-block loop — the transport's sample-position authority
         // maps each event to its sample-exact start; a stopped playhead never
         // crosses an event (the metronome's stopped rule, the same reason).
+        // Story 10: the note-repeat window consumes beside it (a repeat
+        // firing inside the open capture window records exactly on-grid).
         if (transport_.isPlaying())
-            consumeSequencedEvents (snapshot, samplePosition + done, frames);
-        voices_.render (mixer_, snapshot, frames);
-        mixer_.process (buffer, snapshot, done, frames);
-        done += frames;
+        {
+            consumeResolvedEvents (snapshot.seqWindow, snapshot, samplePosition + done, chunk,
+                                   /* fromRepeatWindow */ false);
+            consumeResolvedEvents (snapshot.repeatWindow, snapshot, samplePosition + done, chunk,
+                                   /* fromRepeatWindow */ true);
+        }
+        voices_.render (mixer_, snapshot, chunk);
+        mixer_.process (buffer, snapshot, done, chunk);
+        done += chunk;
     }
 
     // AD-4: the playhead leaves only through telemetry — the UI never runs a
@@ -1503,6 +2302,18 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
     frame.lastTriggerPadId = lastTriggerPadId_;
     frame.lastTriggerDeltaSamples = lastTriggerDeltaSamples_;
     frame.lastTriggerSequence = lastTriggerSequence_;
+    // Story 10 (AD-24): the capture phase as the RT EXECUTES it (the engine's
+    // schedule → this boundary crossing → the readout; the engine's published
+    // phase confirms within one loop) and the count-in beat in progress (1-based
+    // over the scheduled clicks; 0 = none). The UI renders both, never acts.
+    frame.capturePhase = rtCaptureOpen_ ? CapturePhase::capturing
+                                             : snapshot.capturePhase == CapturePhase::countIn
+                                                 ? CapturePhase::countIn
+                                                 : CapturePhase::idle;
+    frame.countInBeat = 0;
+    for (int i = 0; i < snapshot.countInClickCount; ++i)
+        if (samplePosition + totalFrames > snapshot.countInClicks[i].streamTime)
+            frame.countInBeat = i + 1;
     rtTelemetry_.publish (frame);
 }
 } // namespace gc::core::engine

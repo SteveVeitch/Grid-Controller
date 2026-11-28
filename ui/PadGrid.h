@@ -96,6 +96,12 @@ public:
         // numbers); the shell applies the one undoable SetCaptureTierCommand
         // and feeds the doc's state back via setCaptureTier.
         virtual void padGridTierChosen (int velocity) = 0;
+        // Story 10 (note repeat): the pad's HOLD state — a play-mode
+        // touch-down on an assigned pad marks it held and its release marks
+        // it released (the hit itself rides the ONE ingress path; the hold is
+        // the note-repeat scheduler's input, an engine command of the
+        // padMuteSet pattern). The shell fills the refire velocity.
+        virtual void padGridPadHeld (int padId, bool held) = 0;
     };
 
     // The doc's program state for one pad, with its display name (the index's
@@ -228,7 +234,19 @@ public:
                 // program copy is the one the rule reads); the shells keep
                 // their own layer-count guard as defence in depth.
                 if (assignedLayerCount[(std::size_t) padId] > 0)
+                {
                     listener.padGridPlayHit (bankIn, padIn, eventWallMs);
+                    // Story 10: the hold rides the hit (an assigned pad in
+                    // play mode) — the release path clears it. A held set is
+                    // harmless while note repeat is off (the mask is the
+                    // repeat scheduler's input; the repeats consume only
+                    // when the transport plays AND note repeat is enabled).
+                    if (! heldMask.test (padId))
+                    {
+                        heldMask.set (padId);
+                        listener.padGridPadHeld (padId, true);
+                    }
+                }
                 break;
 
             case Mode::mute:
@@ -328,6 +346,26 @@ public:
             }
     }
 
+    // Story 10 (note repeat): the touch's release — the pad under the pointer
+    // if it is locally held, else the last-touched pad if it is (a release
+    // that lands outside the pad grid releases the touched pad, so a hold can
+    // never stick). Multi-touch caveat: each mouseUp releases ONE held pad
+    // (the one under the pointer, else the most recent touch) — with more
+    // fingers than releases a hold waits for its own release tap (re-tapping
+    // the pad clears it on the next release — self-healing, never a stuck
+    // repeat).
+    void mouseUp (const juce::MouseEvent& event) override
+    {
+        const auto position = event.position.toInt();
+        for (int p = 0; p < gc::core::kPadsPerBank; ++p)
+            if (padCells[(std::size_t) p].contains (position))
+            {
+                releasePadHeld (bank * gc::core::kPadsPerBank + p);
+                return;
+            }
+        releasePadHeld (selectedPadId);
+    }
+
     //==========================================================================
     Mode getMode() const noexcept { return mode; }
     // The last-touched pad's id (UI-transient, owner decision 2026-11-27) —
@@ -345,6 +383,18 @@ private:
         mode = newMode;
         if (mode != Mode::assign)
             assignPane.setVisible (false);
+        repaint();
+    }
+
+    // Story 10: the hold's release half — a locally-held pad's release hands
+    // the shell the explicit held=false target (the engine command clears the
+    // mask; the repeats stop with it).
+    void releasePadHeld (int padId)
+    {
+        if (padId < 0 || padId >= gc::core::kPadCount || ! heldMask.test (padId))
+            return;
+        heldMask.clear (padId);
+        listener.padGridPadHeld (padId, false);
         repaint();
     }
 
@@ -392,6 +442,11 @@ private:
     // COMMANDED, per pad (see the mute branch's comment). UI-held; the engine's
     // telemetry mask confirms it and is the display truth.
     gc::core::engine::PadMask commandedMask;
+
+    // Story 10: the locally-tracked held pads (the release path's source) —
+    // the engine's held mask is the repeat scheduler's state; this is the
+    // component's own bookkeeping of what it reported.
+    gc::core::engine::PadMask heldMask;
 
     // ---- the flags' one homes ----
     std::array<int, gc::core::kPadCount> assignedLayerCount {};        // 0 = unassigned (doc)

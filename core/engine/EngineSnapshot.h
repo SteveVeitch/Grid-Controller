@@ -7,6 +7,7 @@
 #include "Constants.h"
 #include "engine/SamplePool.h"
 #include "engine/Telemetry.h"
+#include "engine/Transport.h"
 #include "seq/Sequencer.h"
 
 namespace gc::core::engine
@@ -136,6 +137,34 @@ struct EngineSnapshot
     // time (then padId); the RT maps them to stream time through the transport
     // anchor and never re-evaluates step semantics.
     seq::ResolvedWindow seqWindow {};
+
+    // Story 10 (AD-4/AD-15/AD-24): the capture session's schedule — the
+    // phase, the scheduled capture-open boundary in STREAM time (the
+    // pre-roll count-in's completion or the mid-play next-bar launch) and in
+    // TRANSPORT time (the recorded-hit window's start: the locate point for
+    // the pre-roll, the next bar line for the launch), the `opens with play`
+    // marker for the 0-bar count, and the ENGINE-SCHEDULED count-in clicks
+    // (stream time, ascending). The RT executes the boundary (the transport
+    // start at the exact scheduled sample), renders the scheduled clicks and
+    // publishes what it actually runs as telemetry.
+    CapturePhase capturePhase = CapturePhase::idle;
+    bool capturePending = false;                 // a scheduled/open capture session exists
+    bool captureWithPlay = false;                // 0 count-in bars: capture opens when the transport starts
+    std::int64_t captureStartStream = 0;         // valid when capturePending && !captureWithPlay
+    std::int64_t captureStartTransport = 0;      // the recorded-hit window's transport start
+    ScheduledClick countInClicks[gc::core::kMaxCountInClicks] {};
+    int countInClickCount = 0;
+
+    // Story 10 (AD-4/AD-15): the note-repeat resolved events — the held pads'
+    // firings for the SAME two-pass coverage the sequencer window resolved,
+    // consumed through the ONE enforcement point beside the sequenced events.
+    seq::ResolvedWindow repeatWindow {};
+
+    // Story 10 (AD-24): the project pattern's mirror feed (the doc is the ONE
+    // home) — the shells re-sync their UI mirrors from it on a doc-revision
+    // change. The RT reads none of it today; it rides the same one-home
+    // exchange the mute masks ride (the publish is an index swap — no RT cost).
+    PatternFeed patternFeed {};
 
     // The engine's last-applied command watermark at publish time (AD-22) and
     // its newest refusal — the RT relays both into telemetry each buffer.

@@ -3155,6 +3155,1059 @@ TEST_CASE ("story 9: a mid-play doc edit re-scopes from the pass start - the nex
 }
 
 //==============================================================================
+// Story 10: real-time record and quantise (CAP-9) — the count-in pre-roll,
+// the mid-play next-bar launch, the take's commit/quantise/undo, note repeat
+// through the ONE enforcement point, the all-or-nothing budget, the AD-17
+// save gate, and the mirrors' feed re-sync.
+//==============================================================================
+
+namespace
+{
+// The record tests' common fixture: a harness with one track, one asset, one
+// programmed pad (bank 0 / pad 0), and the engine's deterministic step.
+struct RecordHarness
+{
+    EngineHarness harness;
+    const std::vector<char> wavBytes;
+    const juce::String hashHex;
+
+    explicit RecordHarness (int tempoMilliBpm = 90000,
+                            const std::vector<char>& wav = makeScenarioWavBytes(),
+                            int layerReleaseMs = 10)
+        : wavBytes (wav), hashHex (harness.writeBlob (wavBytes))
+    {
+        harness.addTrack (1, "Kick");
+        REQUIRE (harness.engine->executeDocCommand (
+            std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+        auto program = gc::core::project::migrateLegacyPadProgram (0, 0, hashHex);
+        program.layers[0].envReleaseMs = layerReleaseMs;
+        REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+            0, 0,
+            gc::core::undo::SetPadProgramCommand::Slot {},
+            gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+        if (tempoMilliBpm != 120000)
+            REQUIRE (harness.engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetTempoCommand> (120000, tempoMilliBpm)).ok);
+        harness.runEngine();
+    }
+
+    // One 256-frame buffer pulled at the given stream position (the direct
+    // processAudio form the count-in's mid-buffer split needs).
+    void pull (std::int64_t streamPosition)
+    {
+        juce::AudioBuffer<float> buffer (2, kPullFrames);
+        harness.engine->processAudio (buffer, streamPosition);
+    }
+};
+} // namespace
+
+TEST_CASE ("story 10: the count-in pre-roll holds the playhead and sounds the engine's clicks with the metronome toggle off")
+{
+    // 96 BPM: a 16th is 7500 samples, a beat 30000, a bar 120000.
+    constexpr int tempo = 96000;
+    constexpr std::int64_t kBeat = 30000;
+    constexpr std::int64_t kBar = 4 * kBeat;
+    RecordHarness h (tempo);
+
+    // Locate to 21000 (mid-beat): the count anchors at the NEXT beat (30000).
+    constexpr std::int64_t kLocate = 21000;
+    const std::int64_t delta = 30000 - kLocate;
+
+    // Settle the stream clock first (the schedule anchors there), then queue
+    // the arm + locate + play burst — ONE drain pass, so the schedule
+    // resolves the pending locate to its target (the production button
+    // flow's semantics).
+    h.pull (0);
+    h.harness.runEngine();
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    const std::int64_t streamBefore = rt.streamPosition;
+    const std::int64_t boundary = streamBefore + delta + kBar;   // 1 bar (the default count-in)
+
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportLocate (kLocate).ok);
+    REQUIRE (h.harness.engine->setMetronome (false).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    bool sawCountIn = false;
+    float clickSum = 0.0f;
+    int beatHigh = 0;
+    for (std::int64_t position = 2 * kPullFrames; position + kPullFrames <= boundary; position += kPullFrames)
+    {
+        const auto out = h.harness.pull (position);
+        h.harness.runEngine();   // the engine loop refreshes the phase readout
+        REQUIRE (h.harness.readRt (rt));
+        if (rt.capturePhase == gc::core::engine::CapturePhase::countIn)
+        {
+            sawCountIn = true;
+            CHECK_FALSE (rt.playing);
+            CHECK (rt.playheadSamples == kLocate);   // the playhead holds during the count
+            beatHigh = std::max (beatHigh, rt.countInBeat);
+        }
+        for (int f = 0; f < kPullFrames; ++f)
+            clickSum += std::abs (out[(std::size_t) f * 2]);
+    }
+    CHECK (sawCountIn);
+    CHECK (beatHigh == 4);   // the count-in beat readout advanced across the bar's four beats
+    CHECK (clickSum > 0.0f);   // the engine's scheduled clicks sound (the metronome toggle never ran them)
+
+    // Stop during the count cancels it: nothing accumulates, the phase goes
+    // idle, and the transport stays stopped.
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    h.pull (boundary + kPullFrames);   // the RT republishes against the post-stop snapshot
+    h.harness.runEngine();
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::idle);
+    CHECK (h.harness.controller->doc().pattern.steps.empty());
+}
+
+TEST_CASE ("story 10: the count-in completion starts the transport at the locate point, sample-exact")
+{
+    // 96 BPM: a 16th is 7500 samples, a beat 30000, a bar 120000.
+    constexpr int tempo = 96000;
+    constexpr std::int64_t kBeat = 30000;
+    constexpr std::int64_t kBar = 4 * kBeat;
+    RecordHarness h (tempo);
+
+    constexpr std::int64_t kLocate = 21000;
+    const std::int64_t delta = 30000 - kLocate;
+
+    // Settle the stream clock, then queue arm + locate + play in ONE drain
+    // pass (the schedule resolves the pending locate to its target).
+    h.pull (0);
+    h.harness.runEngine();
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    const std::int64_t streamBefore = rt.streamPosition;
+    const std::int64_t boundary = streamBefore + delta + kBar;   // the count's completion (1 bar, the default)
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportLocate (kLocate).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    // Pull straight through the boundary (the mid-buffer split lands the
+    // transport start at the exact scheduled sample).
+    bool started = false;
+    for (std::int64_t position = 2 * kPullFrames; position < boundary + 2 * kPullFrames; position += kPullFrames)
+    {
+        h.pull (position);
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        if (rt.playing)
+        {
+            started = true;
+            break;
+        }
+        CHECK (rt.playheadSamples == kLocate);   // still holding before the boundary
+    }
+    CHECK (started);
+    // The phase readout confirms one engine loop after the start (the RT's
+    // frame renders against the snapshot published before the boundary
+    // crossing; the engine's phase publication lags at most one loop).
+    h.pull (boundary + 2 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::capturing);
+    // The playhead is AT the locate point exactly at the boundary:
+    // playhead = locate + (streamEnd − boundary).
+    CHECK (rt.playheadSamples == kLocate + (boundary + 3 * kPullFrames - boundary));
+}
+
+TEST_CASE ("story 10: a 90 BPM take commits raw captured timing and quantise at 50 % moves every offset halfway; undo restores exactly")
+{
+    // CAP-9's success signal: at 90 BPM a 16th is 8000 samples. Two hits at
+    // known residuals: +800 past 16th 1, +500 past 16th 3 (swing 50: the
+    // swung line is the plain line).
+    constexpr int tempo = 90000;
+    constexpr std::int64_t kSixteenth = 8000;
+    RecordHarness h (tempo);
+
+    // A 0-bar count-in: the capture opens at the play boundary.
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    // The transport starts at boundary 0 (the play op); a hit whose stamp
+    // maps to transport 8800, drained at a LATER boundary — a stamp behind
+    // the consuming boundary is never clamped (the model's own rule), so the
+    // recorded time is the stamp's exact transport position.
+    const auto drainHitAt = [&] (std::int64_t stamp, std::int64_t boundary, int velocity)
+    {
+        REQUIRE (stamp < boundary);   // the recorded time is the stamp's exact transport position
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, velocity, 0, stamp).ok);
+        h.pull (boundary);
+        h.harness.runEngine();
+    };
+    h.pull (0);                                  // the play op applies; capture opens (0 bars)
+    drainHitAt (8800, 36 * kPullFrames, 90);     // 9216 > 8800: m = 1, offset 800
+    drainHitAt (3 * kSixteenth + 500, 97 * kPullFrames, 90);   // 24832 > 24500: m = 3, offset 500
+
+    // Stop commits the take as ONE undoable command.
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    h.pull (98 * kPullFrames);   // the stop op applies (the transport freezes at the stop boundary)
+    h.harness.runEngine();
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE (doc.pattern.steps.size() == 2);
+    // The slots are the round-to-nearest 16ths (half up), offsets the
+    // residuals to the swung lines, velocities the tier value at hit time.
+    bool foundSlot1 = false;
+    bool foundSlot3 = false;
+    for (const auto& step : doc.pattern.steps)
+    {
+        if (step.step == 1)
+        {
+            foundSlot1 = true;
+            CHECK (step.on == 1);
+            CHECK (step.velocity == 90);
+            CHECK (step.offset == 800);
+            CHECK (step.probability == gc::core::kDefaultStepProbability);   // a fresh record's defaults
+        }
+        if (step.step == 3)
+        {
+            foundSlot3 = true;
+            CHECK (step.offset == 500);
+        }
+    }
+    CHECK (foundSlot1);
+    CHECK (foundSlot3);
+
+    // Quantise-now at strength 50: every offset moves halfway (divFloor), in
+    // ONE command.
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (gc::core::kDefaultQuantiseStrength, 50)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::QuantiseCommand>()).ok);
+    h.harness.runEngine();
+    for (const auto& step : doc.pattern.steps)
+    {
+        if (step.step == 1)
+            CHECK (step.offset == 400);
+        if (step.step == 3)
+            CHECK (step.offset == 250);
+    }
+
+    // Undo (the engine op): the exact pre-quantise offsets restore.
+    REQUIRE (h.harness.engine->undoLastDocCommand().ok);
+    h.harness.runEngine();
+    for (const auto& step : doc.pattern.steps)
+    {
+        if (step.step == 1)
+            CHECK (step.offset == 800);
+        if (step.step == 3)
+            CHECK (step.offset == 500);
+    }
+
+    // A re-hit on a recorded slot replaces velocity + offset and keeps the
+    // authored probability/ratchet/gate (and re-arms a toggled-off record).
+    // The second take: locate back to 0 (the transport freezes there), play
+    // (0 bars: the capture opens at the play boundary), and land a hit at
+    // slot 1's grid line (offset 0) at the HARD tier — the slot's record
+    // replaces velocity/offset only.
+    {
+        gc::core::project::PatternStep narrowed = doc.pattern.steps[0];
+        narrowed.probability = 30;
+        narrowed.ratchet = 3;
+        narrowed.gate = 25;
+        narrowed.on = 0;   // toggled off — the re-hit must re-arm it
+        const int stepIndex = narrowed.step;
+        const int bank = narrowed.bank;
+        const int pad = narrowed.pad;
+        REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+            bank, pad, stepIndex,
+            gc::core::undo::SetStepCommand::Slot { true, doc.pattern.steps[0] },
+            gc::core::undo::SetStepCommand::Slot { true, narrowed })).ok);
+        h.harness.runEngine();
+
+        REQUIRE (h.harness.engine->transportLocate (0).ok);
+        h.pull (99 * kPullFrames);   // the locate op applies (the transport freezes at 0)
+        h.harness.runEngine();
+        REQUIRE (h.harness.engine->setRecordArm (true).ok);
+        REQUIRE (h.harness.engine->transportPlay().ok);
+        h.harness.runEngine();
+        h.pull (100 * kPullFrames);   // the play op applies (the transport resumes from 0 at stream 25600)
+        // The re-hit's stamp maps to transport 8000 (16th 1): the stamp is
+        // past the play boundary, so the model maps it forward.
+        drainHitAt (100 * kPullFrames + kSixteenth, 132 * kPullFrames, gc::core::kCaptureTierHardVelocity);
+        REQUIRE (h.harness.engine->transportStop().ok);
+        h.harness.runEngine();
+        h.pull (133 * kPullFrames);   // the stop op applies
+        h.harness.runEngine();
+        bool reHit = false;
+        for (const auto& step : doc.pattern.steps)
+            if (step.velocity == gc::core::kCaptureTierHardVelocity)
+            {
+                reHit = true;
+                CHECK (step.step == 1);                            // the recorded slot's grid line
+                CHECK (step.on == 1);                              // re-armed
+                CHECK (step.offset == 0);                          // exactly on-grid
+                CHECK (step.probability == 30);                    // the authored fields kept
+                CHECK (step.ratchet == 3);
+                CHECK (step.gate == 25);
+            }
+        CHECK (reHit);
+    }
+}
+
+TEST_CASE ("story 10: armed mid-play opens the capture at the next bar boundary; hits before it are not recorded")
+{
+    constexpr int tempo = 120000;
+    constexpr std::int64_t kSixteenth = 6000;
+    constexpr std::int64_t kBar = 16 * kSixteenth;
+    RecordHarness h (tempo);
+
+    // 0-bar count-in irrelevant here: arming happens WHILE PLAYING.
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);
+    h.harness.runEngine();
+
+    // Arm mid-play at playhead ~kPullFrames: the next bar boundary is 96000.
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    h.harness.runEngine();
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    const std::int64_t playheadAtArm = rt.playheadSamples;
+    const std::int64_t boundary = ((playheadAtArm / (16 * kSixteenth)) + 1) * kBar;   // the next bar line
+    REQUIRE (boundary == kBar);   // armed in the first bar: the boundary is the bar line
+
+    // The phase is the pending-boundary wait; a hit BEFORE the boundary
+    // sounds but does not record.
+    bool sawWait = false;
+    for (std::int64_t position = kPullFrames; position + kPullFrames <= boundary; position += kPullFrames)
+    {
+        h.pull (position);
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        if (rt.capturePhase == gc::core::engine::CapturePhase::countIn)
+            sawWait = true;
+    }
+    CHECK (sawWait);
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, boundary - 6000).ok);
+    h.pull (boundary - kPullFrames / 2);   // drains just before the boundary
+    h.harness.runEngine();
+
+    // Past the boundary: the capture is open and a hit records (drained at a
+    // boundary past its stamp, so the recorded time is the stamp's exact
+    // transport position: boundary + 12000 = 18 sixteenths past the bar line
+    // = slot 2 of the new bar, offset 0).
+    bool sawCapture = false;
+    for (std::int64_t position = boundary; position < boundary + 48 * kPullFrames; position += kPullFrames)
+    {
+        h.pull (position);
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        if (rt.capturePhase == gc::core::engine::CapturePhase::capturing)
+            sawCapture = true;
+    }
+    CHECK (sawCapture);
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, boundary + 12000).ok);
+    h.pull (boundary + 49 * kPullFrames);
+    h.harness.runEngine();
+
+    // Stop: only the post-boundary hit committed.
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].step == 2);   // 12·6000/6000 = sixteenth 2 past the boundary
+    CHECK (doc.pattern.steps[0].offset == 0);
+}
+
+TEST_CASE ("story 10: note repeat re-fires the held pad on the swung grid through the enforcement point; armed, the repeats record on-grid")
+{
+    constexpr int tempo = 120000;
+    constexpr std::int64_t kSixteenth = 6000;
+    RecordHarness h (tempo);
+
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    REQUIRE (h.harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (h.harness.engine->setPadHeld (0, true, 90).ok);
+    h.harness.runEngine();
+
+    // Stopped: no repeat (the transport's stopped rule).
+    h.pull (0);
+    h.harness.runEngine();
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    const std::uint32_t sequenceWhileStopped = rt.lastTriggerSequence;
+    CHECK (sequenceWhileStopped == 0);   // nothing fired while stopped
+
+    // Playing: the held pad fires on every 16th grid line (swing 50 = the
+    // plain line) through the ONE enforcement point — count the publications
+    // over exactly one bar.
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    std::uint32_t lastSequence = 0;
+    int fired = 0;
+    for (std::int64_t position = 0; position < 16 * kSixteenth + 2 * kPullFrames; position += kPullFrames)
+    {
+        h.pull (position);
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        while (rt.lastTriggerSequence != lastSequence)
+        {
+            lastSequence = rt.lastTriggerSequence;
+            ++fired;
+        }
+    }
+    CHECK (fired == 17);   // the 16 grid lines of the first bar (sixteenth 0 included) + one into the next
+    CHECK (sequenceWhileStopped == 0);   // the stopped prelude published nothing
+
+    // Mute blocks the repeats exactly like any hit at the enforcement point.
+    REQUIRE (h.harness.engine->setPadMute (0, true).ok);
+    h.harness.runEngine();
+    const std::uint32_t sequenceBeforeMute = lastSequence;
+    for (std::int64_t position = 16 * kSixteenth + 2 * kPullFrames;
+         position < 32 * kSixteenth + 2 * kPullFrames; position += kPullFrames)
+    {
+        h.pull (position);
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        lastSequence = rt.lastTriggerSequence;
+    }
+    CHECK (lastSequence == sequenceBeforeMute);   // the muted pass published nothing
+    REQUIRE (h.harness.engine->setPadMute (0, false).ok);
+    h.harness.runEngine();
+
+    // Armed: the repeats record exactly on-grid (offset 0, the tier velocity).
+    // The arm happened mid-play, so the capture opens at the next bar
+    // boundary (the launch quantise: 48·kSixteenth); the take window runs one
+    // full bar from it (the event exactly at 64·kSixteenth is excluded by the
+    // half-open sub-block windows — 16 records).
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    h.harness.runEngine();
+    std::uint32_t armedLastSequence = lastSequence;
+    int armedFired = 0;
+    gc::core::engine::CapturePhase armedPhase = gc::core::engine::CapturePhase::idle;
+    for (std::int64_t position = 32 * kSixteenth + 2 * kPullFrames;
+         position + kPullFrames <= 64 * kSixteenth; position += kPullFrames)
+    {
+        h.pull (position);
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        while (rt.lastTriggerSequence != armedLastSequence)
+        {
+            armedLastSequence = rt.lastTriggerSequence;
+            ++armedFired;
+        }
+        armedPhase = rt.capturePhase;
+    }
+    CHECK (armedFired > 0);                                            // the held pad kept firing while armed
+    CHECK (armedPhase == gc::core::engine::CapturePhase::capturing);   // the launch opened the capture inside the window
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE (doc.pattern.steps.size() == 16);   // one record per slot of the bar
+    for (int slot = 0; slot < 16; ++slot)
+    {
+        bool found = false;
+        for (const auto& step : doc.pattern.steps)
+            if (step.step == slot)
+            {
+                found = true;
+                CHECK (step.on == 1);
+                CHECK (step.velocity == 90);
+                CHECK (step.offset == 0);   // exactly on-grid
+            }
+        CHECK (found);
+    }
+}
+
+TEST_CASE ("story 10: a take whose commit would exceed the record budget refuses all-or-nothing with the numbers")
+{
+    RecordHarness h (120000);
+    // Fill the pattern to exactly the budget with ONE commit (512 adds).
+    std::vector<gc::core::undo::CommitTakeCommand::Entry> fill;
+    for (int slot = 0; slot < 4; ++slot)
+        for (int bank = 0; bank < gc::core::kPadBanks; ++bank)
+            for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
+            {
+                gc::core::undo::CommitTakeCommand::Entry entry;
+                entry.bank = bank;
+                entry.pad = pad;
+                entry.stepIndex = slot;
+                entry.after.present = true;
+                entry.after.step.bank = bank;
+                entry.after.step.pad = pad;
+                entry.after.step.step = slot;
+                entry.after.step.on = 1;
+                entry.after.step.velocity = 90;
+                fill.push_back (std::move (entry));
+            }
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::CommitTakeCommand> (std::move (fill))).ok);
+    h.harness.runEngine();
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE ((int) doc.pattern.steps.size() == (int) gc::core::kMaxPatternSteps);
+
+    // A take on a free slot beyond the budget: the commit refuses whole (the
+    // numbers surface in the log), the doc unchanged. The hit's stamp maps to
+    // transport 22000 → round-to-nearest 16th = 4 (a slot the fill never
+    // touched: it covered slots 0..3), drained at a boundary past the stamp.
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 22000).ok);
+    h.pull (88 * kPullFrames);   // 22528 > 22000
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    CHECK ((int) doc.pattern.steps.size() == (int) gc::core::kMaxPatternSteps);   // all-or-nothing
+    CHECK (h.harness.services.hasLine ("the take commit was refused"));
+    CHECK (h.harness.services.hasLine ("512-record budget"));
+}
+
+TEST_CASE ("story 10: the AD-17 gate holds while a capture is pending - a manual save refuses naming it, the autosave waits")
+{
+    RecordHarness h (120000);
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);
+    h.harness.runEngine();
+
+    // A manual save while the capture is pending: REFUSED naming the reason.
+    auto refused = h.harness.controller->save();
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("capture session is pending commit"));
+    CHECK (h.harness.services.hasLine ("capture session is pending commit"));
+
+    // The autosave waits (the gate holds; the interval retries later).
+    h.harness.controller->requestAutosave();
+    REQUIRE (h.harness.controller->tick (100000).ok);
+    CHECK (h.harness.controller->hasUnsavedChanges());   // nothing was written
+
+    // Stop commits the take; the gate releases and the deferred autosave fires.
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 22000).ok);
+    h.pull (88 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.controller->tick (100001).ok);
+    CHECK_FALSE (h.harness.controller->hasUnsavedChanges());   // the autosave wrote the committed state
+}
+
+TEST_CASE ("story 10: the pattern feed carries the doc to the mirrors - an undo re-syncs it")
+{
+    // A plain harness (no seeded commands): the undo side is empty until the
+    // test's own SetStepCommand, so the empty-history refusal is reachable.
+    EngineHarness harness;
+    harness.runEngine();
+    EngineTelemetryFrame engineFrame;
+    REQUIRE (harness.readEngine (engineFrame));
+    CHECK (engineFrame.patternFeed.length == gc::core::kDefaultPatternLength);
+    CHECK (engineFrame.patternFeed.stepCount == 0);
+    CHECK (engineFrame.patternFeed.countInBars == gc::core::kDefaultCountInBars);
+    CHECK (engineFrame.patternFeed.captureVelocity == gc::core::kDefaultCaptureVelocity);
+    const std::int64_t revision0 = engineFrame.docRevision;
+
+    // A doc command lands: the feed carries the new record and revision.
+    gc::core::project::PatternStep step;
+    step.bank = 0; step.pad = 4; step.step = 2; step.on = 1;
+    step.velocity = 100;
+    step.offset = 4321;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 4, 2, gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (engineFrame));
+    REQUIRE (engineFrame.patternFeed.stepCount == 1);
+    CHECK (engineFrame.patternFeed.steps[0].offset == 4321);
+    CHECK (engineFrame.docRevision == revision0 + 1);
+
+    // The engine's undo op: the feed reverts (the shells' mirror re-syncs
+    // from exactly this copy).
+    REQUIRE (harness.engine->undoLastDocCommand().ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (engineFrame));
+    CHECK (engineFrame.patternFeed.stepCount == 0);
+    CHECK (engineFrame.docRevision == revision0);
+
+    // An empty-history undo refuses visibly (the RT relays the engine's
+    // refusal at the next rendered buffer).
+    REQUIRE (harness.engine->undoLastDocCommand().ok);   // the channel accepts
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (kPullFrames));
+    harness.runEngine();
+    REQUIRE (harness.readEngine (engineFrame));
+    CHECK (engineFrame.refusal.code == gc::core::engine::RefusalCode::commandRefused);
+    CHECK (juce::String (engineFrame.refusal.detail)
+               .startsWith ("engine: undo refused: nothing to undo"));
+}
+
+TEST_CASE ("story 10: a mid-play quantise and undo apply on the engine thread - playback continues and the pass re-scopes")
+{
+    // 120 BPM: a 16th is 6000 samples, a bar 96000.
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true,
+                                                     gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+    gc::core::project::PatternStep step;
+    step.bank = 0; step.pad = 0; step.step = 1; step.on = 1;
+    step.velocity = 100;
+    step.offset = 3000;   // an off-grid residual the mid-play quantise pulls to the line
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 1,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    harness.runEngine();
+
+    EngineTelemetryFrame engineFrame;
+    REQUIRE (harness.readEngine (engineFrame));
+    const std::int64_t revisionAtPlay = engineFrame.docRevision;
+
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // The step delivers through the enforcement point in the first passes.
+    std::uint32_t lastSequence = 0;
+    int firedBefore = 0;
+    RtTelemetryFrame rt;
+    for (std::int64_t position = 0; position < 2 * 96000; position += kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        harness.runEngine();
+        REQUIRE (harness.readRt (rt));
+        while (rt.lastTriggerSequence != lastSequence)
+        {
+            lastSequence = rt.lastTriggerSequence;
+            ++firedBefore;
+        }
+    }
+    CHECK (firedBefore >= 2);   // one firing per pass across two passes
+
+    // Quantise mid-play: the command applies on the engine thread (the one
+    // doc mutator while running), the revision moves once, and playback
+    // continues — the sequencer re-scopes from the pass start (already-
+    // delivered events are never retroactively changed).
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::QuantiseCommand>()).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (engineFrame));
+    CHECK (engineFrame.docRevision == revisionAtPlay + 1);
+    int firedAfterQuantise = 0;
+    for (std::int64_t position = 2 * 96000; position < 4 * 96000; position += kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        harness.runEngine();
+        REQUIRE (harness.readRt (rt));
+        while (rt.lastTriggerSequence != lastSequence)
+        {
+            lastSequence = rt.lastTriggerSequence;
+            ++firedAfterQuantise;
+        }
+    }
+    CHECK (firedAfterQuantise >= 2);   // the re-scoped passes still deliver the step
+    CHECK (rt.playing);
+
+    // Undo mid-play: the exact pre-quantise offset returns, playback continues.
+    REQUIRE (harness.engine->undoLastDocCommand().ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (engineFrame));
+    CHECK (engineFrame.docRevision == revisionAtPlay);   // the revision watermark moves back to the pre-quantise position
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.playing);
+
+    REQUIRE (harness.engine->transportStop().ok);
+    harness.runEngine();
+    // The undo's inverse restored the authored residual exactly.
+    REQUIRE (harness.controller->doc().pattern.steps.size() == 1);
+    CHECK (harness.controller->doc().pattern.steps[0].offset == 3000);
+}
+
+TEST_CASE ("story 10: the render path performs zero allocations with the capture and note-repeat paths armed")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick", 1000, 0, { { 1, 127 } });
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, hashHex) })).ok);
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 1;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 1,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    // Story 10: the capture open (0 bars) + a held pad with note repeat — the
+    // repeat window and the recorded-hit ring ride the armed render.
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    REQUIRE (harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (harness.engine->setPadHeld (0, true, 90).ok);
+    harness.runEngine();
+
+    // Warm everything: voices active, metronome moving, send traffic live,
+    // the capture open.
+    REQUIRE (harness.engine->setMetronome (true).ok);
+    REQUIRE (harness.engine->setRecordArm (true).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->triggerSample (hashHex, 1, 127, -1, 0).ok);
+    juce::ignoreUnused (harness.pull (0));
+    juce::ignoreUnused (harness.pull (kPullFrames));
+
+    // The armed render: voices rendering, a mixer preview, transport motion,
+    // the sequenced consumption crossing the step's hit, note-repeat
+    // firings recording into the ring — all with the allocation sentinel
+    // counting.
+    juce::AudioBuffer<float> armedBuffer (2, kPullFrames);
+    std::vector<float> armedCapture ((std::size_t) kPullFrames * 2);
+
+    sentinelAllocations.store (0, std::memory_order_relaxed);
+    sentinelArmed.store (true, std::memory_order_relaxed);
+
+    harness.engine->processAudio (armedBuffer, 2 * kPullFrames);
+    REQUIRE (harness.engine->setMixerPreview (1, 700, 20).ok);
+    harness.runEngine();                              // engine thread is NOT running: no concurrency
+    harness.engine->processAudio (armedBuffer, 3 * kPullFrames);
+    armedBuffer.setSample (0, 0, armedBuffer.getSample (0, 1) + armedBuffer.getSample (1, 0));
+    armedCapture[0] = armedBuffer.getSample (0, 0);   // something rendered at all
+    // The sequenced + repeat consumption pull (5888..6144 crosses the hit at 6000).
+    harness.engine->processAudio (armedBuffer, 5888);
+    for (int f = 0; f < kPullFrames; ++f)
+        armedCapture[(std::size_t) f] += armedBuffer.getSample (0, f);
+
+    sentinelArmed.store (false, std::memory_order_relaxed);
+    CHECK (armedCapture[0] != 0.0f);                  // voices were audible in the armed render
+    CHECK (sentinelAllocations.load() == 0);          // AD-3: zero allocations in the render path
+}
+
+TEST_CASE ("story 10: the offset seam resolves at the swung line plus the offset - gate end and ratchet sub-hits shift with it")
+{
+    using gc::core::seq::ResolveInput;
+    using gc::core::seq::ResolvedWindow;
+    using gc::core::seq::resolveWindow;
+    using gc::core::seq::sixteenthTime;
+    using gc::core::seq::swungSixteenthTime;
+
+    constexpr int rateHz = 48000;
+    constexpr int tempo = 120000;
+    constexpr std::int64_t kOffset = 1234;
+
+    // Slot 1 (odd), swing 54, ratchet 2, gate 75: the swung line is the plain
+    // line plus 4 % of the 16th pair, and every sub-hit plus the gate end
+    // shift by the offset.
+    auto pattern = sequencerPattern (1, 90, 100, 2, 75, 16, 54);
+    pattern.steps[0].offset = kOffset;
+    ResolveInput input;
+    input.pattern = &pattern;
+    input.rateHz = rateHz;
+    input.tempoMilliBpm = tempo;
+    input.firstSixteenth = 0;
+    input.horizonSixteenth = 16;
+    ResolvedWindow window;
+    resolveWindow (input, window);
+    REQUIRE (window.count == 2);   // ratchet 2: two sub-hits, both inside the shifted gate
+
+    const std::int64_t swung = swungSixteenthTime (rateHz, tempo, 1, 54);
+    const std::int64_t span = sixteenthTime (rateHz, tempo, 2) - sixteenthTime (rateHz, tempo, 1);
+    const std::int64_t gateEnd = swung + kOffset + 75 * span / 100;
+    CHECK (window.events[0].transportTime == swung + kOffset);                 // sub-hit 0
+    CHECK (window.events[1].transportTime == swung + kOffset + span / 2);      // sub-hit 1
+    CHECK (window.events[0].gateFrames == (int) (gateEnd - (swung + kOffset)));
+    CHECK (window.events[1].gateFrames == (int) (gateEnd - (swung + kOffset + span / 2)));
+
+    // The control: offset 0 resolves at the bare swung line (the golden
+    // shape).
+    auto straight = sequencerPattern (1, 90, 100, 1, 100, 16, 54);
+    ResolveInput straightInput;
+    straightInput.pattern = &straight;
+    straightInput.rateHz = rateHz;
+    straightInput.tempoMilliBpm = tempo;
+    straightInput.firstSixteenth = 0;
+    straightInput.horizonSixteenth = 16;
+    ResolvedWindow straightWindow;
+    resolveWindow (straightInput, straightWindow);
+    REQUIRE (straightWindow.count == 1);
+    CHECK (straightWindow.events[0].transportTime == swung);
+}
+
+TEST_CASE ("story 10: two hits on the same slot within one take - the later wins velocity and offset")
+{
+    constexpr int tempo = 90000;
+    RecordHarness h (tempo);
+
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);   // the play op applies; capture opens (0 bars)
+
+    // Two hits mapping to the same slot (16th 1), drained in push order:
+    // the second (HARD, +600) wins velocity and offset.
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 8800).ok);       // m = 1, +800
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, gc::core::kCaptureTierHardVelocity, 0, 8600).ok);   // m = 1, +600
+    h.pull (36 * kPullFrames);   // 9216 > both stamps: neither clamps
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE (doc.pattern.steps.size() == 1);   // ONE record: the slot's last-wins
+    CHECK (doc.pattern.steps[0].step == 1);
+    CHECK (doc.pattern.steps[0].velocity == gc::core::kCaptureTierHardVelocity);   // the later hit's tier
+    CHECK (doc.pattern.steps[0].offset == 600);                                     // the later hit's residual
+}
+
+TEST_CASE ("story 10: releasing the held pad stops the repeat firings")
+{
+    constexpr int tempo = 120000;
+    constexpr std::int64_t kSixteenth = 6000;
+    RecordHarness h (tempo);
+
+    REQUIRE (h.harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (h.harness.engine->setPadHeld (0, true, 90).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    // The held pad fires on the 16th grid.
+    std::uint32_t lastSequence = 0;
+    int fired = 0;
+    const auto countFirings = [&] (std::int64_t from, std::int64_t to)
+    {
+        for (std::int64_t position = from; position < to; position += kPullFrames)
+        {
+            h.pull (position);
+            h.harness.runEngine();
+            RtTelemetryFrame rt;
+            REQUIRE (h.harness.readRt (rt));
+            while (rt.lastTriggerSequence != lastSequence)
+            {
+                lastSequence = rt.lastTriggerSequence;
+                ++fired;
+            }
+        }
+    };
+    const std::int64_t kFrom = 0;
+    const std::int64_t kTo = 8 * kSixteenth;   // one half-bar of firings
+    countFirings (kFrom, kTo);
+    CHECK (fired >= 8);   // the 16th grid: at least one firing per slot
+
+    // The RELEASE: the held mask clears, the repeat window re-resolves empty,
+    // and the firings stop.
+    REQUIRE (h.harness.engine->setPadHeld (0, false, 90).ok);
+    h.harness.runEngine();
+    fired = 0;
+    countFirings (kTo, kTo + 8 * kSixteenth);
+    CHECK (fired == 0);   // released: no repeat firings
+}
+
+TEST_CASE ("story 10: a locate during the count cancels it; a locate while capturing leaves the take intact")
+{
+    // 96 BPM: a 16th is 7500 samples, a beat 30000, a bar 120000.
+    constexpr int tempo = 96000;
+    constexpr std::int64_t kBeat = 30000;
+    constexpr std::int64_t kBar = 4 * kBeat;
+    RecordHarness h (tempo);
+
+    // ---- the locate-mid-count leg: the count cancels (nothing accumulates).
+    {
+        constexpr std::int64_t kLocate = 21000;
+        const std::int64_t delta = 30000 - kLocate;
+        h.pull (0);
+        h.harness.runEngine();
+        RtTelemetryFrame rt;
+        REQUIRE (h.harness.readRt (rt));
+        const std::int64_t boundary = rt.streamPosition + delta + kBar;
+        REQUIRE (h.harness.engine->setRecordArm (true).ok);
+        REQUIRE (h.harness.engine->transportLocate (kLocate).ok);
+        REQUIRE (h.harness.engine->transportPlay().ok);
+        h.harness.runEngine();
+
+        // Inside the count: the clicks sound (beat readout live), then the
+        // locate CANCELS it — phase idle, no take, the transport stays
+        // stopped.
+        bool sawCountIn = false;
+        for (std::int64_t position = 2 * kPullFrames; position + kPullFrames <= boundary / 2; position += kPullFrames)
+        {
+            h.pull (position);
+            h.harness.runEngine();
+            REQUIRE (h.harness.readRt (rt));
+            if (rt.capturePhase == gc::core::engine::CapturePhase::countIn)
+                sawCountIn = true;
+        }
+        CHECK (sawCountIn);
+        CHECK (rt.countInBeat > 0);   // the count's clicks were live
+        REQUIRE (h.harness.engine->transportLocate (0).ok);   // THE LOCATE MID-COUNT
+        h.harness.runEngine();
+        h.pull (boundary / 2 + kPullFrames);   // the RT republishes against the cancelled schedule
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        CHECK (rt.capturePhase == gc::core::engine::CapturePhase::idle);
+        CHECK (rt.countInBeat == 0);   // no clicks scheduled anymore
+        CHECK_FALSE (rt.playing);      // the transport never started
+        // Stop lands on the cancelled session: no take, no refusal.
+        REQUIRE (h.harness.engine->transportStop().ok);
+        h.harness.runEngine();
+        CHECK (h.harness.controller->doc().pattern.steps.empty());
+    }
+
+    // ---- the locate-while-capturing leg: the take survives and still
+    //      commits. (The settle pull first: the first leg's stop must reach
+    //      the telemetry before this leg's play press.)
+    {
+        h.pull (0);
+        h.harness.runEngine();
+        REQUIRE (h.harness.engine->executeDocCommand (
+            std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+        h.harness.runEngine();
+        REQUIRE (h.harness.engine->setRecordArm (true).ok);
+        REQUIRE (h.harness.engine->transportPlay().ok);
+        h.harness.runEngine();
+        h.pull (kPullFrames);   // the play op applies (anchor 256); capture opens (0 bars)
+
+        // A hit while capturing (its stamp maps to transport 16000 → slot 2,
+        // offset 1000), then the locate MID-TAKE.
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 16256).ok);
+        h.pull (64 * kPullFrames);   // 16384 > 16256: the recorded time is the stamp's
+        h.harness.runEngine();
+        RtTelemetryFrame rt;
+        REQUIRE (h.harness.readRt (rt));
+        REQUIRE (h.harness.engine->transportLocate (0).ok);   // THE LOCATE MID-TAKE
+        h.harness.runEngine();
+
+        // The capture survives the locate: the phase stays capturing and a
+        // further hit records too (its stamp is ahead of the consuming
+        // boundary — the one the locate anchors at — so the model's clamp
+        // starts it there: slot 0, offset 256).
+        CHECK (rt.capturePhase == gc::core::engine::CapturePhase::capturing);
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 83000).ok);
+        h.pull (321 * kPullFrames);   // 82176: the locate applies; the hit's stamp clamps to the boundary
+        h.harness.runEngine();
+        REQUIRE (h.harness.engine->transportStop().ok);
+        h.harness.runEngine();
+        const auto& doc = h.harness.controller->doc();
+        REQUIRE (doc.pattern.steps.size() == 2);   // both hits committed
+        bool firstFound = false;
+        for (const auto& step : doc.pattern.steps)
+        {
+            if (step.step == 2)
+            {
+                firstFound = true;
+                CHECK (step.offset == 1000);
+            }
+            if (step.step == 0)
+                CHECK (step.offset == 0);   // the clamped capture start = the locate's anchor (transport 0)
+        }
+        CHECK (firstFound);
+    }
+}
+
+TEST_CASE ("story 10: redo re-applies the quantise and the feed follows")
+{
+    constexpr int tempo = 90000;
+    RecordHarness h (tempo);
+
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 8800).ok);
+    h.pull (36 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+
+    // Quantise at 50 (the offset 800 → 400), undo (→ 800), redo (→ 400).
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (gc::core::kDefaultQuantiseStrength, 50)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::QuantiseCommand>()).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->undoLastDocCommand().ok);
+    h.harness.runEngine();
+    EngineTelemetryFrame engineFrame;
+    REQUIRE (h.harness.readEngine (engineFrame));
+    REQUIRE (engineFrame.patternFeed.stepCount == 1);
+    CHECK (engineFrame.patternFeed.steps[0].offset == 800);   // the undo restored
+    // The revision: 4 harness commands + count-in + the take + strength +
+    // quantise = 8, minus one redo entry for the undo = 7.
+    CHECK (engineFrame.docRevision == 7);
+
+    REQUIRE (h.harness.engine->redoLastDocCommand().ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.readEngine (engineFrame));
+    REQUIRE (engineFrame.patternFeed.stepCount == 1);
+    CHECK (engineFrame.patternFeed.steps[0].offset == 400);   // the redo re-applied
+    CHECK (engineFrame.docRevision == 8);   // the redo moved the revision back up
+}
+
+TEST_CASE ("story 10: a full recorded-hit ring refuses visibly and counts the drop")
+{
+    constexpr int tempo = 120000;
+    // The SHORT blob with releaseMs 0: its 32 voices end within the first
+    // buffer, so the voice budget never competes with the record ring's
+    // refusal at the second buffer.
+    RecordHarness h (tempo, makeShortWavBytes (128), /* layerReleaseMs */ 0);
+
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);   // the play op applies; capture opens (0 bars)
+
+    // Fill the record ring (256) with hits drained at ONE buffer — the
+    // engine loop does not run in between, so nothing drains.
+    for (int i = 0; i < 256; ++i)
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
+    h.pull (kPullFrames);
+    // One MORE hit at the next buffer: its recorded push meets the FULL ring
+    // and refuses visibly (the ingress itself accepts — the refusal is the
+    // recording's).
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
+    h.pull (2 * kPullFrames);
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.refusal.code == gc::core::engine::RefusalCode::recordRingFull);
+    CHECK (rt.refusal.numberA == 1);   // the one dropped recorded hit
+
+    // The engine drains the ring afterwards (the take keeps the stored hits).
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    CHECK (h.harness.controller->doc().pattern.steps.size() == 1);   // the last-wins slot
+}
+
+//==============================================================================
 // The cross-platform determinism golden (AD-7).
 //==============================================================================
 

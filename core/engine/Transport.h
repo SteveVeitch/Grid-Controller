@@ -6,6 +6,16 @@ namespace gc::core::engine
 {
 class MixerGraph;
 
+// Story 10: one ENGINE-SCHEDULED count-in click — the stream time it sounds
+// at and its fixed gain (the metronome accent cycle, engine-computed; the RT
+// renders the shape as scheduled). Trivially copyable: it travels inside the
+// engine snapshot's fixed schedule.
+struct ScheduledClick
+{
+    std::int64_t streamTime = 0;
+    float gain = 0.0f;
+};
+
 // AD-4: the transport's only time authority is the audio stream's sample
 // position — the callback's `samplePosition` argument. The playhead is always
 // the anchored derivation
@@ -26,12 +36,24 @@ class MixerGraph;
 // (multiply/divide on IEEE floats, no libm transcendentals), bit-identical on
 // every target (AD-7). Character refinements land with the metronome's own
 // story.
+//
+// Story 10 (AD-4): the count-in's clicks are ENGINE-SCHEDULED in stream time
+// (the transport is stopped while the playhead holds, so the metronome's own
+// path is silent) and rendered by the SAME click shape through the scheduled
+// path below — one click shape, two schedules.
 class Transport
 {
 public:
+    using ScheduledClick = ::gc::core::engine::ScheduledClick;   // the snapshot's click slot type (one definition above)
     // RT one-shot ops (applied at the boundary; `streamPosition` is the
     // callback's sample position for the buffer being started).
     void applyPlay (std::int64_t streamPosition) noexcept;
+    // Story 10: the count-in's completion starts the transport at the
+    // SCHEDULED stream sample (not the buffer boundary), keeping the playhead
+    // at the locate point exactly there — the mid-buffer boundary split in
+    // Engine's RT path calls this. Playing continues from the current
+    // position with the anchor moved to this sample.
+    void applyPlayAt (std::int64_t anchorStreamPosition) noexcept;
     void applyStop (std::int64_t streamPosition) noexcept;
     void applyLocate (std::int64_t targetSamples, std::int64_t streamPosition) noexcept;
 
@@ -49,11 +71,22 @@ public:
     void renderMetronome (MixerGraph& mixer, std::int64_t streamPosition, int frames,
                           int tempoMilliBpm, int rateHz, bool enabled) noexcept;
 
+    // Story 10 (AD-4): the ENGINE-SCHEDULED count-in clicks (stream time,
+    // ascending) rendered with the same click shape wherever they fall. The
+    // schedule is engine-computed (one click per count-in beat, the metronome
+    // accent cycle); the count forces the click ON during the count — this
+    // path never checks the metronome toggle — while the metronome toggle
+    // rules the click during capture (renderMetronome's own path).
+    void renderScheduledClicks (MixerGraph& mixer, std::int64_t streamPosition, int frames,
+                                const ScheduledClick* clicks, int count) noexcept;
+
 private:
-    // Renders the portion of one click (starting at transport position
-    // `beatPosition`, which may lie before the window) that falls inside
-    // [0, frames) — the click shape is identical wherever the beat falls.
-    static void renderClick (MixerGraph& mixer, std::int64_t beatPosition, std::int64_t windowStart,
+    // Renders the portion of one click (starting at `clickStart`, which may
+    // lie before the window) that falls inside [windowStart, windowStart +
+    // frames) — the click shape is identical wherever it falls. `clickStart`
+    // and `windowStart` share one clock (transport time for the metronome,
+    // stream time for the scheduled count-in clicks).
+    static void renderClick (MixerGraph& mixer, std::int64_t clickStart, std::int64_t windowStart,
                              int frames, float gain) noexcept;
 
 private:

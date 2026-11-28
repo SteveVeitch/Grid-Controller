@@ -27,6 +27,10 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     std::vector<Edit> edits;
     std::vector<int> lengths;
     std::vector<int> swings;
+    std::vector<int> countIns;      // story 10
+    std::vector<int> strengths;     // story 10
+    std::vector<bool> noteRepeats;  // story 10
+    int quantiseNows = 0;           // story 10
 
     void sequencerCellTapped (int bank, int pad, int stepIndex) override
     {
@@ -42,6 +46,10 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     }
     void sequencerLengthSet (int length) override { lengths.push_back (length); }
     void sequencerSwingSet (int swing) override { swings.push_back (swing); }
+    void sequencerCountInSet (int bars) override { countIns.push_back (bars); }
+    void sequencerQuantiseStrengthSet (int strength) override { strengths.push_back (strength); }
+    void sequencerNoteRepeatSet (bool enabled) override { noteRepeats.push_back (enabled); }
+    void sequencerQuantiseNow() override { ++quantiseNows; }
 };
 
 // The pane's own Geometry at the tests' size — the tests do NOT mirror the
@@ -305,4 +313,146 @@ TEST_CASE ("the playhead column maps the telemetry playhead through the core's s
     // A stopped playhead freezes the column at its position (no competing clock).
     f.sequencer.setPlayhead (6000, 48000, 120000, false);
     CHECK (f.sequencer.playheadSlot() == 1);
+}
+
+//==============================================================================
+// Story 10: the record/quantise row (dual edit surfaces, owner option C) —
+// the drag cells commit ONE command per gesture, the unchanged-value
+// discipline commits nothing, the toggle and quantise-now commit once, the
+// geometry clears 44 dp, and the feed guard covers the row's fields.
+//==============================================================================
+
+TEST_CASE ("the record row: the drag cells commit once per gesture; an unchanged drag commits nothing")
+{
+    SequencerFixture f;
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    summary.countInBars = 1;
+    summary.quantiseStrength = 100;
+    f.sequencer.setPattern (summary);
+    CHECK (f.listener.countIns.empty());
+    CHECK (f.listener.strengths.empty());
+
+    // The IN cell: a slow drag up commits ONE count-in command (clamped 0..2).
+    const auto inCell = f.geometry.countInCell().toFloat();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, inCell.getCentre()));
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::settingsCountIn);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, inCell.getCentre() + juce::Point<float> (0.0f, -48.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, inCell.getCentre() + juce::Point<float> (0.0f, -48.0f)));
+    REQUIRE (f.listener.countIns.size() == 1);
+    CHECK (f.listener.countIns[0] == gc::core::kMaxCountInBars);   // 1 + 48/16 clamped into 0..2
+
+    // An unchanged drag commits nothing.
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, inCell.getCentre()));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, inCell.getCentre()));
+    CHECK (f.listener.countIns.size() == 1);
+
+    // The Q% cell: one drag commits ONE strength command (the feed first
+    // moves the displayed value off the clamp, so the drag is a real change).
+    gc::ui::Sequencer::PatternSummary fed;
+    fed.length = 16;
+    fed.swing = 50;
+    fed.countInBars = 2;
+    fed.quantiseStrength = 60;
+    f.sequencer.setPattern (fed);
+    const auto strengthCell = f.geometry.strengthCell().toFloat();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, strengthCell.getCentre()));
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::settingsStrength);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, strengthCell.getCentre() + juce::Point<float> (0.0f, -100.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, strengthCell.getCentre() + juce::Point<float> (0.0f, -100.0f)));
+    REQUIRE (f.listener.strengths.size() == 1);
+    CHECK (f.listener.strengths[0] == gc::core::kMaxQuantiseStrength);   // 60 + 200/2 clamped to 100
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, strengthCell.getCentre()));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, strengthCell.getCentre()));
+    CHECK (f.listener.strengths.size() == 1);
+}
+
+TEST_CASE ("the record row: the note-repeat toggle and quantise-now commit once per tap")
+{
+    SequencerFixture f;
+    f.feedPattern (16, 50);
+
+    // The toggle: a tap is the explicit target true (the fed state is off);
+    // a tap on an ENABLED repeat derives the OPPOSITE target (false) — the
+    // surface can always disable what it enabled.
+    const auto repeatCell = f.geometry.repeatCell().toFloat();
+    f.mouseDownAt (repeatCell.getCentre());
+    REQUIRE (f.listener.noteRepeats.size() == 1);
+    CHECK (f.listener.noteRepeats[0] == true);
+    gc::ui::Sequencer::PatternSummary fed;
+    fed.length = 16;
+    fed.swing = 50;
+    fed.noteRepeatEnabled = true;
+    f.sequencer.setPattern (fed);   // the shell's feed confirms
+    f.mouseDownAt (repeatCell.getCentre());
+    REQUIRE (f.listener.noteRepeats.size() == 2);
+    CHECK (f.listener.noteRepeats[1] == false);   // the disable tap
+
+    // Quantise-now: one tap, one gesture (the shell pushes the ONE command).
+    f.mouseDownAt (f.geometry.quantiseNowCell().toFloat().getCentre());
+    CHECK (f.listener.quantiseNows == 1);
+}
+
+TEST_CASE ("the record row: the geometry clears 44 dp and keeps every pane inside its bounds")
+{
+    for (const int length : { 1, 16, 64 })
+    {
+        const auto g = PaneGeometry::compute (length);
+        CHECK (g.countInCell().getHeight() >= 44);
+        CHECK (g.countInCell().getWidth() >= 44);
+        CHECK (g.strengthCell().getHeight() >= 44);
+        CHECK (g.strengthCell().getWidth() >= 44);
+        CHECK (g.repeatCell().getHeight() >= 44);
+        CHECK (g.repeatCell().getWidth() >= 44);
+        CHECK (g.quantiseNowCell().getHeight() >= 44);
+        CHECK (g.quantiseNowCell().getWidth() >= 44);
+        // The row band sits between the settings row and the grid (the
+        // placeholder's slot — the honest label retired for the real cells).
+        CHECK (g.recordTop == gc::ui::Sequencer::Geometry::bankRowH + gc::ui::Sequencer::Geometry::gap
+                                 + gc::ui::Sequencer::Geometry::settingsRowH + gc::ui::Sequencer::Geometry::gap);
+        CHECK (g.gridTop == g.recordTop + gc::ui::Sequencer::Geometry::settingsRowH + gc::ui::Sequencer::Geometry::gap);
+        // The panes stay inside the 1000x900 fixture (no scroll anywhere).
+        CHECK (g.quantiseNowCell().getRight() <= PaneGeometry::width);
+        CHECK (g.editorCell (4).getBottom() <= PaneGeometry::height);
+    }
+}
+
+TEST_CASE ("the feed guard covers the record row's fields - an unchanged push repaints nothing new")
+{
+    SequencerFixture f;
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    summary.countInBars = 1;
+    summary.quantiseStrength = 100;
+    summary.noteRepeatEnabled = false;
+    f.sequencer.setPattern (summary);
+    CHECK (f.sequencer.getCountInBars() == 1);
+    CHECK (f.sequencer.getQuantiseStrength() == 100);
+    CHECK (f.sequencer.getNoteRepeatEnabled() == false);
+
+    // A feed that changes ONLY the row's fields must land (a change detection
+    // that missed them would leave the cells stale).
+    gc::ui::Sequencer::PatternSummary countInChanged = summary;
+    countInChanged.countInBars = 2;
+    f.sequencer.setPattern (countInChanged);
+    CHECK (f.sequencer.getCountInBars() == 2);
+    CHECK (f.sequencer.getQuantiseStrength() == 100);
+
+    gc::ui::Sequencer::PatternSummary strengthChanged = countInChanged;
+    strengthChanged.quantiseStrength = 55;
+    f.sequencer.setPattern (strengthChanged);
+    CHECK (f.sequencer.getQuantiseStrength() == 55);
+
+    gc::ui::Sequencer::PatternSummary repeatChanged = strengthChanged;
+    repeatChanged.noteRepeatEnabled = true;
+    f.sequencer.setPattern (repeatChanged);
+    CHECK (f.sequencer.getNoteRepeatEnabled() == true);
+
+    // The identical feed is a no-op (the guarded-repaint discipline).
+    f.sequencer.setPattern (repeatChanged);
+    CHECK (f.sequencer.getCountInBars() == 2);
+    CHECK (f.sequencer.getQuantiseStrength() == 55);
+    CHECK (f.sequencer.getNoteRepeatEnabled() == true);
 }
