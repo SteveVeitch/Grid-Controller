@@ -145,3 +145,7 @@
 - source_spec: `_bmad-output/specs/spec-grid-controller/stories/10-real-time-record-and-quantise.md`
   summary: The shells' mirror re-sync (`resyncMirrorsFromFeed` on a doc-revision change) has no automated verification — the smoke logs "the mirror re-syncs" without asserting mirror state.
   evidence: Story-10 review loop 1, verification-gap layer (2026-11-28, pre-verified). The engine-feed half IS tested (the pattern-feed test asserts the feed reverts on undo); the shell half — patternMirror/countInBarsMirror/quantiseStrengthMirror equalling the feed after a revision the shell did not issue — is reachable only through shell code no harness constructs. Same class as the story-8 tier-mirror entry: settle with a shell UI harness or an on-device observable leg.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/11-microphone-sampling.md`
+  summary: The audio-track assignment leg of CAP-3 ("assign to a pad or an audio track in one flow") waits for story 15's region model — story 11 ships pad assignment only.
+  evidence: Owner decision at story-11 planning (2026-11-28): no tracks/regions exist until stories 13/15, so a track-assign surface in story 11 would name a control that cannot do what it says (the honesty rule). CAP-3's clause verifies cumulatively at story 15 (the story-8 velocity-lane precedent). Story 15's spec must pick up the track-assign leg when it is planned.
