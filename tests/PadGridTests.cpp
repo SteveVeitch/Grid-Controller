@@ -35,6 +35,7 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     std::vector<Hit> hits;
     std::vector<Mute> mutes;
     std::vector<Choice> choices;
+    std::vector<int> tierChoices;   // story 8: the tier segment taps
 
     void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
     {
@@ -45,10 +46,11 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     {
         choices.push_back ({ bank, pad, hashHex });
     }
+    void padGridTierChosen (int velocity) override { tierChoices.push_back (velocity); }
 };
 
 // Mirrors PadGrid::resized()'s formulas for a 1000x900 grid, so the tests can
-// address the mode/bank cells by position without poking private geometry.
+// address the mode/bank/tier cells by position without poking private geometry.
 // If the layout changes, both sides change together and the test says so.
 struct GridGeometry
 {
@@ -58,6 +60,8 @@ struct GridGeometry
     int rowHeight = 0;
     int modeCellWidth = 0;
     int bankCellWidth = 0;
+    int tierCellWidth = 0;
+    int tierRowHeight = 0;
     int gridTop = 0;
 
     [[nodiscard]] static GridGeometry compute()
@@ -66,11 +70,13 @@ struct GridGeometry
         g.rowHeight = juce::jmin (32, height / 8);
         g.modeCellWidth = juce::jmin (120, (width - 16) / 3);
         g.bankCellWidth = juce::jmin (72, (width - 8 * 6) / gc::core::kPadBanks);
-        g.gridTop = 2 * g.rowHeight + 4 + 6;
+        g.tierRowHeight = 44;                               // the TierRow's fixed band (story 8)
+        g.tierCellWidth = juce::jmin (140, (width - 16) / 3);
+        g.gridTop = 2 * g.rowHeight + 4 + g.tierRowHeight + 6;
         return g;
     }
 
-    // The whole remaining grid area below the two rows — the assign pane's
+    // The whole remaining grid area below the three rows — the assign pane's
     // territory while shown (the comment in resized() matches this formula).
     [[nodiscard]] juce::Rectangle<int> paneBounds() const
     {
@@ -85,6 +91,12 @@ struct GridGeometry
     [[nodiscard]] juce::Point<float> bankCellCentre (int b) const
     {
         return { (float) (b * (bankCellWidth + 6) + bankCellWidth / 2), (float) (rowHeight + 4 + rowHeight / 2) };
+    }
+
+    [[nodiscard]] juce::Point<float> tierCellCentre (int t) const
+    {
+        return { (float) (t * (tierCellWidth + 8) + tierCellWidth / 2),
+                 (float) (2 * rowHeight + 4 + tierRowHeight / 2) };
     }
 };
 
@@ -235,6 +247,137 @@ TEST_CASE ("the pad grid: a bank cell tap re-maps subsequent pad touches to that
     REQUIRE (f.listener.hits.size() == 1);
     CHECK (f.listener.hits[0].bank == 2);
     CHECK (f.listener.hits[0].pad == 7);
+}
+
+//==============================================================================
+// Story 8: the tier strip (the framework's TierRow) — the feed selects the
+// active segment (the amber Accent, ui-framework §2), a segment tap hands the
+// LOCKED tier value to the shell (the one undoable command is the shell's,
+// AD-10), and the 44 px band clears the ≥ 44 dp touch-target constraint.
+//==============================================================================
+
+TEST_CASE ("the tier strip: the feed selects the active tier; out-of-set and unchanged values change nothing")
+{
+    GridFixture f;
+    CHECK (f.grid.getCaptureTier() == gc::core::kDefaultCaptureVelocity);   // Medium until fed (the project default)
+
+    f.grid.setCaptureTier (gc::core::kCaptureTierHardVelocity);
+    CHECK (f.grid.getCaptureTier() == gc::core::kCaptureTierHardVelocity);
+
+    // An out-of-set feed is refused (the loader's tier set is the one rule);
+    // an unchanged feed is a no-op. Neither moves the display state.
+    f.grid.setCaptureTier (87);
+    CHECK (f.grid.getCaptureTier() == gc::core::kCaptureTierHardVelocity);
+    f.grid.setCaptureTier (gc::core::kCaptureTierHardVelocity);
+    CHECK (f.grid.getCaptureTier() == gc::core::kCaptureTierHardVelocity);
+}
+
+TEST_CASE ("the tier strip: a segment tap fires the listener with that tier's value")
+{
+    GridFixture f;
+
+    // Medium is active by default, so the feed moves the active tier OFF the
+    // segment under test before each tap (a re-tap of the ACTIVE segment is
+    // not a selection — it fires nothing).
+    f.grid.setCaptureTier (gc::core::kCaptureTierHardVelocity);
+    f.mouseDownAt (f.geometry.tierCellCentre (0));
+    REQUIRE (f.listener.tierChoices.size() == 1);
+    CHECK (f.listener.tierChoices[0] == gc::core::kCaptureTierSoftVelocity);
+
+    f.grid.setCaptureTier (gc::core::kCaptureTierSoftVelocity);
+    f.mouseDownAt (f.geometry.tierCellCentre (1));
+    REQUIRE (f.listener.tierChoices.size() == 2);
+    CHECK (f.listener.tierChoices[1] == gc::core::kCaptureTierMediumVelocity);
+
+    f.grid.setCaptureTier (gc::core::kCaptureTierMediumVelocity);
+    f.mouseDownAt (f.geometry.tierCellCentre (2));
+    REQUIRE (f.listener.tierChoices.size() == 3);
+    CHECK (f.listener.tierChoices[2] == gc::core::kCaptureTierHardVelocity);
+
+    // A tier tap is NOT a pad hit, a mute or a mode change.
+    CHECK (f.listener.hits.empty());
+    CHECK (f.listener.mutes.empty());
+
+    // The pads begin BELOW the strip: a pad-row tap raises no tier event.
+    f.mouseDownAt ({ f.geometry.tierCellCentre (0).x, (float) (f.geometry.gridTop + 30) });
+    CHECK (f.listener.tierChoices.size() == 3);
+    // ...and the band's top edge is the strip's start: the last bank-row
+    // pixel just above it must not leak a tier event either.
+    f.mouseDownAt ({ f.geometry.tierCellCentre (0).x, (float) (2 * f.geometry.rowHeight + 3) });
+    CHECK (f.listener.tierChoices.size() == 3);
+}
+
+TEST_CASE ("the tier strip: a re-tap of the ALREADY-ACTIVE segment fires nothing - a different segment still fires")
+{
+    GridFixture f;
+
+    // The active tier is the fed one: a re-tap is NOT a selection — no
+    // listener call, so no no-op SetCaptureTierCommand can reach the undo
+    // stack (the story-7 unchanged-commit discipline).
+    f.grid.setCaptureTier (gc::core::kCaptureTierHardVelocity);
+    f.mouseDownAt (f.geometry.tierCellCentre (2));   // the active segment
+    CHECK (f.listener.tierChoices.empty());
+    CHECK (f.listener.hits.empty());
+    CHECK (f.listener.mutes.empty());
+
+    // A different segment is still a selection: one event with its value.
+    f.mouseDownAt (f.geometry.tierCellCentre (0));
+    REQUIRE (f.listener.tierChoices.size() == 1);
+    CHECK (f.listener.tierChoices[0] == gc::core::kCaptureTierSoftVelocity);
+}
+
+TEST_CASE ("the tier strip: the row clears the 44 dp touch target")
+{
+    GridFixture f;
+
+    // The mirrored layout's own band (both sides change together): the tier
+    // row's height and segment width ARE the touch targets.
+    CHECK (f.geometry.tierRowHeight >= 44);
+    CHECK (f.geometry.tierCellWidth >= 44);
+
+    // Behavioural pin of the band: taps at the band's first and last pixels
+    // (x at a segment's centre) fire the listener; the pads' first row —
+    // below the band — does not. Medium (segment 1) is NOT active here (the
+    // feed moved the active tier to Hard), so each tap is a selection.
+    f.grid.setCaptureTier (gc::core::kCaptureTierHardVelocity);
+    const int tierTop = 2 * f.geometry.rowHeight + 4;
+    f.mouseDownAt ({ f.geometry.tierCellCentre (1).x, (float) (tierTop + 1) });
+    REQUIRE (f.listener.tierChoices.size() == 1);
+    f.mouseDownAt ({ f.geometry.tierCellCentre (1).x, (float) (tierTop + f.geometry.tierRowHeight - 1) });
+    REQUIRE (f.listener.tierChoices.size() == 2);
+    f.mouseDownAt ({ f.geometry.tierCellCentre (1).x, (float) (f.geometry.gridTop + 1) });
+    CHECK (f.listener.tierChoices.size() == 2);
+}
+
+TEST_CASE ("the tier strip: the fed tier renders the amber accent on the active segment")
+{
+    GridFixture f;
+
+    // Render into an image (headless — the component paints directly) and
+    // sample each segment BELOW the centred label, where the fill colour is
+    // the pixel's truth.
+    auto paintAndRead = [&] (int tierCell)
+    {
+        juce::Image image (juce::Image::ARGB, GridGeometry::width, GridGeometry::height, true);
+        {
+            juce::Graphics g (image);
+            f.grid.paint (g);
+        }
+        const int x = (int) f.geometry.tierCellCentre (tierCell).x;
+        const int y = 2 * f.geometry.rowHeight + 4 + f.geometry.tierRowHeight - 6;
+        return image.getPixelAt (x, y);
+    };
+
+    // Medium is the active segment before any feed (the project default).
+    CHECK (paintAndRead (1) == juce::Colour (gc::ui::PadUiColours::tierActive));
+    CHECK (paintAndRead (0) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
+    CHECK (paintAndRead (2) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
+
+    // The feed moves the amber accent to the newly active segment.
+    f.grid.setCaptureTier (gc::core::kCaptureTierHardVelocity);
+    CHECK (paintAndRead (2) == juce::Colour (gc::ui::PadUiColours::tierActive));
+    CHECK (paintAndRead (1) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
+    CHECK (paintAndRead (0) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
 }
 
 //==============================================================================

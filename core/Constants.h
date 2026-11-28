@@ -56,7 +56,6 @@ inline constexpr float        kSendReturnGain            = 1.0f;  // send-bus re
 inline constexpr int kPadBanks        = 8;                          // the 8 bank buttons
 inline constexpr int kPadsPerBank     = 16;                         // the 4x4 grid per bank
 inline constexpr int kPadCount        = kPadBanks * kPadsPerBank;   // 128 pads total
-inline constexpr int kDefaultVelocity = 90;                         // the Medium tier (spine consistency table); story 6 carries no velocity-tier UI
 // The no-track sentinel: a pad hit's routing track until story 13 owns pad→track
 // routing — findStripIndex misses it and the voice renders to the master strip.
 // Negative on purpose: a doc track id is never negative, so the miss is total.
@@ -65,6 +64,36 @@ inline constexpr std::int64_t kNoTrackId = -1;
 // Mask width: pad masks are two uint64 words (one bit per pad,
 // padId = bank * kPadsPerBank + pad). Every pad-index consumer depends on this.
 static_assert (kPadCount <= 128, "pad masks are 2 x uint64 (128 bits): kPadCount must stay within the mask width");
+
+//==============================================================================
+// Story 8: the capture tier (CAP-5's capture leg) — velocity is AUTHORED, not
+// sensed (velocity-model.md §1): one project-state integer the live pad hits
+// carry at ingress, persisted in the doc's capture_velocity field. The three
+// tier values are LOCKED — the loader, the SetCaptureTier command and the
+// persisted-history factory read exactly these constants (AD-8), so a value
+// outside the set is refused naming them, identically everywhere. Medium is
+// the default for a new project (and the v1..v3 migration default, AD-9).
+// (Story 6's kDefaultVelocity 90 — the same Medium value carried while no
+// tier UI existed — is retired here; kDefaultCaptureVelocity is the value's
+// one home, reading the tier constants.)
+//==============================================================================
+inline constexpr int kCaptureTierSoftVelocity   = 50;
+inline constexpr int kCaptureTierMediumVelocity = 90;
+inline constexpr int kCaptureTierHardVelocity   = 120;
+inline constexpr int kDefaultCaptureVelocity    = kCaptureTierMediumVelocity;
+
+// The set is LOCKED: the three tiers are pairwise distinct and each is a legal
+// velocity (1..kMaxVelocity) — a future edit that duplicates a tier or escapes
+// the range fails the build here, before the loader, the commands or any UI
+// can drift.
+static_assert (kCaptureTierSoftVelocity != kCaptureTierMediumVelocity
+                   && kCaptureTierMediumVelocity != kCaptureTierHardVelocity
+                   && kCaptureTierSoftVelocity != kCaptureTierHardVelocity,
+               "the capture tiers are locked and pairwise distinct");
+static_assert ((kCaptureTierSoftVelocity >= 1 && kCaptureTierSoftVelocity <= kMaxVelocity)
+                   && (kCaptureTierMediumVelocity >= 1 && kCaptureTierMediumVelocity <= kMaxVelocity)
+                   && (kCaptureTierHardVelocity >= 1 && kCaptureTierHardVelocity <= kMaxVelocity),
+               "every capture tier is a velocity inside 1..kMaxVelocity");
 
 //==============================================================================
 // Story 7: the drum program (CAP-6) — AD-8: every layer/group/range/default

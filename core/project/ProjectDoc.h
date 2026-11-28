@@ -13,7 +13,8 @@ namespace gc::core::project
 // Story 3: the versioned project document (AD-9). Field names are code-owned
 // (spine Deferred); the shape is the one fixed by the story's design sketch:
 //
-//   { "format_version": 3, "sample_rate": 48000, "tempo": 120000,
+//   { "format_version": 4, "sample_rate": 48000, "tempo": 120000,
+//     "capture_velocity": 90,
 //     "tracks": [ { "id": 1, "name": "...", "level": 100, "pan": 0,
 //                   "sends": [], "inserts": [] } ],
 //     "assets": [ { "hash": "<hex>" } ],
@@ -23,8 +24,9 @@ namespace gc::core::project
 //
 // Conventions (spine consistency table): persisted musical time is integer
 // samples at project rate (int64) — no such field is persisted yet, the
-// arrangement content is a later story; velocities are integer 1–127 (they
-// live inside pattern content, also later stories). No absolute paths and no
+// arrangement content is a later story; velocities are integer 1–127 — the
+// capture tier lives at the doc's top level (story 8), the lane values live
+// inside pattern/note content (later stories). No absolute paths and no
 // platform-proprietary fields anywhere: audio assets are hex content hashes
 // only, resolved through the app-scoped library index (AD-26).
 //
@@ -45,7 +47,17 @@ namespace gc::core::project
 // attack 0 / decay 0 / sustain 100 / release 10 ms); the next save stamps 3.
 // The assignment⇔asset invariant EXTENDS to layers: every layer hash must be
 // a project asset (the loader refuses an asset-less layer, naming the hash).
-inline constexpr int kCurrentFormatVersion = 3;
+//
+// Story 8 (AD-9): the version becomes 4 with the capture tier (CAP-5's
+// capture leg) — one project-state integer in the locked set {50, 90, 120}
+// (Constants.h's tier constants; Medium 90 the default, velocity-model.md).
+// Load accepts 1..4 and migrates: a v3 (or older) file carries no
+// "capture_velocity" key and reads as Medium 90 (the v1/v2 migration style —
+// absent-key-reads-default); a v4 file REQUIRES the key as an integer (the
+// layer record's strict rule — a dropped or non-integer key inside v4 is
+// malformed, never silently defaulted), and a value outside the locked tier
+// set is refused naming them. The next save stamps 4.
+inline constexpr int kCurrentFormatVersion = 4;
 
 // Later stories own pad/sequencer/clip/arrangement content; the container
 // defines only where it lives. These placeholders hold that boundary.
@@ -142,6 +154,7 @@ struct ProjectDoc
     int formatVersion = kCurrentFormatVersion;  // provenance: the loaded file's version (equality ignores it)
     int sampleRate = 48000;           // Hz
     int tempoMilliBpm = 120000;       // thousandths of a BPM; 120000 = 120.000 BPM
+    int captureVelocity = gc::core::kDefaultCaptureVelocity;   // story 8: the capture tier, one of the locked {50, 90, 120} (Medium the default)
     std::vector<Track> tracks;
     std::vector<AssetRef> assets;
     std::vector<PadProgram> pads;     // sparse: at most one program per (bank, pad)
@@ -164,6 +177,7 @@ struct ProjectDoc
         // LibraryIndex migration uses.
         return sampleRate == other.sampleRate
             && tempoMilliBpm == other.tempoMilliBpm
+            && captureVelocity == other.captureVelocity
             && tracks == other.tracks
             && assets == other.assets
             && pads == other.pads
@@ -687,6 +701,30 @@ inline bool isContentHash64 (const juce::String& s)
     return program;
 }
 
+//==============================================================================
+// Story 8 (AD-8/AD-9): the ONE CORE tier-set rule. The persisted capture
+// velocity must be exactly one of the LOCKED tier constants — the loader
+// (docFromVar), the SetCaptureTier command and the persisted-history factory
+// share this one rule, and every refusal names the locked tiers. (The UI's
+// display guard — PadGrid::isTierVelocity — reads the same locked constants
+// by design; it guards the display feed, not the persisted value.)
+//==============================================================================
+[[nodiscard]] inline bool isValidCaptureVelocity (int velocity, juce::String& outReason)
+{
+    if (velocity != gc::core::kCaptureTierSoftVelocity
+        && velocity != gc::core::kCaptureTierMediumVelocity
+        && velocity != gc::core::kCaptureTierHardVelocity)
+    {
+        outReason = juce::String ("capture velocity ") + juce::String (velocity)
+                        + " is not one of the locked tiers {"
+                        + juce::String (gc::core::kCaptureTierSoftVelocity) + ", "
+                        + juce::String (gc::core::kCaptureTierMediumVelocity) + ", "
+                        + juce::String (gc::core::kCaptureTierHardVelocity) + "}";
+        return false;
+    }
+    return true;
+}
+
 [[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
 {
     auto* object = new juce::DynamicObject();
@@ -696,6 +734,10 @@ inline bool isContentHash64 (const juce::String& s)
     object->setProperty ("format_version", kCurrentFormatVersion);
     object->setProperty ("sample_rate", doc.sampleRate);
     object->setProperty ("tempo", doc.tempoMilliBpm);
+    // Story 8 (AD-24): the capture tier is PROJECT state — the one integer the
+    // live pad hits carry at ingress. A tier change is a SetCaptureTierCommand;
+    // serialization writes the post-command value.
+    object->setProperty ("capture_velocity", doc.captureVelocity);
 
     juce::Array<juce::var> tracks;
     for (const auto& track : doc.tracks)
@@ -740,6 +782,30 @@ inline bool isContentHash64 (const juce::String& s)
         return false;
     if (! detail::requireInt (object, "tempo", outDoc.tempoMilliBpm, outReason))
         return false;
+
+    // Story 8 (AD-9): the capture tier. Inside v4 the key is REQUIRED as an
+    // integer — a dropped or non-integer key is malformed, never silently
+    // defaulted (the layer record's strict rule) — and its value must be one
+    // of the locked tier constants. A v3 (or older) file carries no key and
+    // migrates to the Medium default (the v1/v2 migration style); the next
+    // save stamps the current version, so the key exists from then on.
+    if (outDoc.formatVersion >= 4)
+    {
+        if (! detail::requireInt (object, "capture_velocity", outDoc.captureVelocity, outReason))
+        {
+            outReason = juce::String ("a v4 container requires the capture tier as an integer: ") + outReason;
+            return false;
+        }
+        if (! isValidCaptureVelocity (outDoc.captureVelocity, outReason))
+            return false;
+    }
+    else
+    {
+        // The migration: overwrite even a reused outDoc, so a v3 load can
+        // never leak a stale tier from a previous read — the constructor
+        // default is the ONLY source here.
+        outDoc.captureVelocity = gc::core::kDefaultCaptureVelocity;
+    }
 
     if (outDoc.sampleRate <= 0)
     {

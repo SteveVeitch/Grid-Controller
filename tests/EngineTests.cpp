@@ -522,6 +522,8 @@ TEST_CASE ("voice pool triggers at the budget - refuses past it - releases at vo
 {
     gc::core::engine::SamplePool::Entry entry;
     entry.storage = std::make_unique<float[]> (64);
+    for (int i = 0; i < 64; ++i)
+        entry.storage[i] = 1.0f;   // a known, NON-zero data frame: the velocity→gain checks below are real pins, never 0 == gain × 0
     entry.channelData[0] = entry.storage.get();
     entry.channelData[1] = entry.storage.get();
     entry.lengthSamples = 64;
@@ -538,13 +540,20 @@ TEST_CASE ("voice pool triggers at the budget - refuses past it - releases at vo
     CHECK (voices.maxVoicesSeen() == gc::core::kMaxVoices);
     CHECK (entry.rtRefs.load() == gc::core::kMaxVoices);   // AD-19: the RT refcount
 
-    // Velocity → gain, documented once: velocity / kMaxVelocity, linear.
+    // Velocity → gain, documented once: velocity / kMaxVelocity, linear. The
+    // first frame sums ALL 64 in-flight voices, EACH at the gain — the
+    // expected value mirrors the render's accumulation order (voice slots in
+    // sequence into the master accumulator), so the check is bit-exact and
+    // proves every voice carries the velocity gain, never just one.
     gc::core::engine::EngineSnapshot snapshot;   // stripCount 0: the (-1) strips route to master
     mixer.clear (kPullFrames);
     voices.render (mixer, snapshot, kPullFrames);
     juce::AudioBuffer<float> buffer (2, 1);
     mixer.process (buffer, snapshot, 0, 1);
-    CHECK (buffer.getSample (0, 0) == 100.0f / 127.0f * entry.channelData[0][0]);
+    float expected = 0.0f;
+    for (int i = 0; i < gc::core::kMaxVoices; ++i)
+        expected += (float) 100 / (float) gc::core::kMaxVelocity * entry.channelData[0][0];
+    CHECK (buffer.getSample (0, 0) == expected);
 
     // Rendering past the one-shot's length ends every voice and releases every
     // refcount — the budget is restored and the entry is reclaimable (AD-19).
@@ -555,7 +564,80 @@ TEST_CASE ("voice pool triggers at the budget - refuses past it - releases at vo
     }
     CHECK (voices.activeCount() == 0);
     CHECK (entry.rtRefs.load() == 0);
+
+    // Story 8: the three capture tiers ride the SAME fold — velocity /
+    // kMaxVelocity, linear, nothing tier-specific anywhere in the engine
+    // (VoicePool's velocityGain). Proportional gains, exact multiples.
+    for (const int tier : { gc::core::kCaptureTierSoftVelocity,
+                            gc::core::kCaptureTierMediumVelocity,
+                            gc::core::kCaptureTierHardVelocity })
+    {
+        REQUIRE (voices.trigger (&entry, tier, -1, -1));
+        mixer.clear (kPullFrames);
+        voices.render (mixer, snapshot, kPullFrames);
+        juce::AudioBuffer<float> tierBuffer (2, 1);
+        mixer.process (tierBuffer, snapshot, 0, 1);
+        CHECK (tierBuffer.getSample (0, 0) == (float) tier / (float) gc::core::kMaxVelocity * entry.channelData[0][0]);
+
+        // Release for the next tier (past the one-shot's length).
+        mixer.clear (kPullFrames);
+        voices.render (mixer, snapshot, kPullFrames);
+    }
+    CHECK (voices.activeCount() == 0);
+    CHECK (entry.rtRefs.load() == 0);
+
     CHECK (voices.trigger (&entry, 100, -1, -1));         // the budget refusal left all voices intact
+}
+
+//==============================================================================
+// Story 8 matrix rows together: "Tier change mid-playback" (a captured hit
+// keeps its stamped velocity while a later capture carries the new tier) and
+// "Multi-touch flurry" (each hit's velocity is read at ITS capture). Two hits
+// at DIFFERENT tier velocities are in flight together — the soft hit is not
+// rendered to completion when the hard hit triggers — and ONE render resolves
+// each voice at its OWN velocityGain (never a shared or re-stamped tier).
+//==============================================================================
+
+TEST_CASE ("voice pool: two in-flight hits at different tier velocities each render at its own velocityGain")
+{
+    gc::core::engine::SamplePool::Entry entry;
+    entry.storage = std::make_unique<float[]> (64);
+    for (int i = 0; i < 64; ++i)
+        entry.storage[i] = 1.0f;                          // a known, NON-zero data frame (the sum must mean something)
+    entry.channelData[0] = entry.storage.get();
+    entry.channelData[1] = entry.storage.get();
+    entry.lengthSamples = 64;
+    entry.channels = 1;
+    entry.hydrated = true;
+    const float pcm = entry.channelData[0][0];
+
+    gc::core::engine::VoicePool voices;
+    gc::core::engine::MixerGraph mixer;
+
+    // The soft capture is in flight, NOT rendered to completion, when the
+    // hard capture triggers (the flurry/tier-change overlap).
+    REQUIRE (voices.trigger (&entry, gc::core::kCaptureTierSoftVelocity, -1, -1));
+    REQUIRE (voices.trigger (&entry, gc::core::kCaptureTierHardVelocity, -1, -1));
+    CHECK (voices.activeCount() == 2);
+
+    gc::core::engine::EngineSnapshot snapshot;   // stripCount 0: the (-1) strips route to master
+    mixer.clear (kPullFrames);
+    voices.render (mixer, snapshot, kPullFrames);
+    juce::AudioBuffer<float> buffer (2, 1);
+    mixer.process (buffer, snapshot, 0, 1);
+
+    // The summed first frame: each voice at ITS OWN capture velocity through
+    // the one linear fold (velocity / kMaxVelocity) — the plain path's
+    // documented gains, summed in voice order.
+    CHECK (buffer.getSample (0, 0) == (float) gc::core::kCaptureTierSoftVelocity / (float) gc::core::kMaxVelocity * pcm
+                                        + (float) gc::core::kCaptureTierHardVelocity / (float) gc::core::kMaxVelocity * pcm);
+    CHECK (buffer.getSample (1, 0) == buffer.getSample (0, 0));   // mono: both accumulators identical
+
+    // One render past the one-shot's length releases both voices.
+    mixer.clear (kPullFrames);
+    voices.render (mixer, snapshot, kPullFrames);
+    CHECK (voices.activeCount() == 0);
+    CHECK (entry.rtRefs.load() == 0);
 }
 
 //==============================================================================
@@ -957,7 +1039,7 @@ TEST_CASE ("16 distinct concurrent hits drain in order with none dropped or doub
     // reads 0 — the model's boundary path, not an assumed number.
     const std::int64_t boundary = 0;
     for (int pad = 0; pad < 16; ++pad)
-        REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, pad, boundary).ok);
+        REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, pad, boundary).ok);
 
     const auto out = harness.pull (boundary);
     RtTelemetryFrame rt;
@@ -984,7 +1066,7 @@ TEST_CASE ("mute blocks new triggers and cuts the pad's active voice at the next
         std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
     harness.runEngine();
 
-    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 5, 0).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 5, 0).ok);
     juce::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
@@ -1002,7 +1084,7 @@ TEST_CASE ("mute blocks new triggers and cuts the pad's active voice at the next
 
     // A hit on the muted pad is dropped BY DESIGN — no voice, no refusal stamp
     // (the mute flag itself is the visible reason).
-    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 5, 0).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 5, 0).ok);
     juce::ignoreUnused (harness.pull (2 * kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
@@ -1029,7 +1111,7 @@ TEST_CASE ("capture anomalies: a stamp ahead of the boundary clamps; a stale sta
 
     // Ahead of the consuming boundary: clamped to it (start immediately) —
     // the documented clamp, no refusal, delta 0.
-    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, kPullFrames + 5000).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, kPullFrames + 5000).ok);
     juce::ignoreUnused (harness.pull (kPullFrames));   // the boundary is kPullFrames
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);
@@ -1050,7 +1132,7 @@ TEST_CASE ("capture anomalies: a stamp ahead of the boundary clamps; a stale sta
     // visible in the measured delta — UNBOUNDED by design (triage #10: the ring
     // bounds waiting, not stamp age); only the ahead-of-boundary side clamps.
     const std::int64_t staleCapture = stream - 100000;
-    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, staleCapture).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, staleCapture).ok);
     juce::ignoreUnused (harness.pull (stream));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);
@@ -1069,7 +1151,7 @@ TEST_CASE ("hash-level hits never publish the measured-delta channel (triage #9)
     harness.runEngine();
 
     // A pad hit publishes its measured delta.
-    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, 0).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, 0).ok);
     juce::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
@@ -1100,7 +1182,7 @@ TEST_CASE ("a pad hit on an unhydrated hash waits - then starts from its ORIGINA
     // Phase 1: the pad hit waits in the bounded retry list — no voice this
     // buffer, the hydrate request goes to the engine thread, and nothing has
     // been published yet.
-    REQUIRE (harness.engine->triggerSample (hashA, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, 100).ok);
+    REQUIRE (harness.engine->triggerSample (hashA, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, 100).ok);
     juce::ignoreUnused (harness.pull (0));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
@@ -1128,7 +1210,7 @@ TEST_CASE ("a pad hit on an unhydrated hash waits - then starts from its ORIGINA
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
 
-    REQUIRE (harness.engine->triggerSample (hashB, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, 0).ok);
+    REQUIRE (harness.engine->triggerSample (hashB, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, 0).ok);
     juce::ignoreUnused (harness.pull (3 * kPullFrames));   // pending: hydration takes a round trip
     harness.runEngine();                                    // hydrate hashB, publish
     juce::ignoreUnused (harness.pull (4 * kPullFrames));   // the resolved hit meets the mute mask
@@ -1149,7 +1231,7 @@ TEST_CASE ("the note-ingress ring refuses the 257th hit visibly - naming the cap
     int pushed = 0;
     for (; pushed < 257; ++pushed)
     {
-        lastStatus = harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity,
+        lastStatus = harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity,
                                                     pushed % gc::core::kPadCount, 0);
         if (! lastStatus.ok)
             break;
@@ -1182,9 +1264,9 @@ TEST_CASE ("pad program through the doc channel routes the hit to master via the
     // centre (sqrt (100/200) per channel) — the layer's channel gains always
     // apply — so the first frame is the plain path's value times the centre.
     const auto pcm0 = firstPcmSample (wavBytes);
-    const float padGain = (float) gc::core::kDefaultVelocity / (float) gc::core::kMaxVelocity;   // the voice's documented linear mapping
+    const float padGain = (float) gc::core::kDefaultCaptureVelocity / (float) gc::core::kMaxVelocity;   // the voice's documented linear mapping (the Medium tier)
     const float centrePan = std::sqrt ((100.0f - 0.0f) / 200.0f);   // the strip formula, pan 0
-    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 0).ok);
+    REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, 0).ok);
     const auto out = harness.pull (0);
     // The re-derived chain folds the velocity gain INTO the layer's channel
     // gain (startLayer: layer.gainL * velocityGain — one float), and the voice

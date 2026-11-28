@@ -7,10 +7,11 @@ namespace gc::ui
 using Pad = PadUiColours;
 
 //==============================================================================
-// Layout: the mode row (Play / Assign / Mute) and the bank row (8 banks) sit on
-// top; the 4x4 grid fills the rest with a small gutter. When the assign pane is
-// visible it takes the whole remaining grid area (the pane choreography lives
-// HERE, in the shared tree — AD-1).
+// Layout: the mode row (Play / Assign / Mute), the bank row (8 banks) and the
+// tier strip (story 8: Soft 50 / Medium 90 / Hard 120) sit on top; the 4x4
+// grid fills the rest with a small gutter. When the assign pane is visible it
+// takes the whole remaining grid area (the pane choreography lives HERE, in
+// the shared tree — AD-1).
 //
 // The pane's bounds are set UNCONDITIONALLY (triage #5/#21/#35): setVisible()
 // never re-runs the parent's layout, so a visibility-gated setBounds would show
@@ -24,6 +25,9 @@ void PadGrid::resized()
         return;
 
     const int rowHeight = juce::jmin (32, bounds.getHeight() / 8);
+    // Story 8: the TierRow's fixed height — clears the ≥ 44 dp touch-target
+    // constraint (ui-framework §2) at device density on both shells' screens.
+    constexpr int tierRowHeight = 44;
 
     // Each row is ONE strip taken from bounds; the cells advance within it
     // (removeFromLeft per cell, the gap skipped between them). Taking a fresh
@@ -45,6 +49,17 @@ void PadGrid::resized()
         if (b != 0)
             bankRow.removeFromLeft (6);   // the gap between bank cells
         bankCells[(std::size_t) b] = bankRow.removeFromLeft (bankCellWidth);
+    }
+
+    // The tier strip: a third row, the same pattern — three segments sharing
+    // the width (the values, not the layout, come from the locked constants).
+    auto tierRow = bounds.removeFromTop (tierRowHeight);
+    const int tierCellWidth = juce::jmin (140, (bounds.getWidth() - 16) / 3);
+    for (int t = 0; t < 3; ++t)
+    {
+        if (t != 0)
+            tierRow.removeFromLeft (8);   // the gap between tier segments
+        tierCells[(std::size_t) t] = tierRow.removeFromLeft (tierCellWidth);
     }
 
     bounds.removeFromTop (6);
@@ -100,6 +115,25 @@ void PadGrid::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
         g.drawText (juce::String ("B") + juce::String (b), bankCells[(std::size_t) b], juce::Justification::centred);
+    }
+
+    // Story 8: the tier strip (the framework's TierRow — ui-framework §3).
+    // The labels are BUILT from the LOCKED constants (AD-8: a constants
+    // change cannot make a label lie), and the fed tier paints the amber
+    // Accent on the active segment. Selecting a tier is a command through the
+    // shell — the paint invents nothing and changing the tier never alters
+    // recorded notes (velocity-model.md §1).
+    const juce::String tierNames[3] { juce::String ("Soft ") + juce::String (gc::core::kCaptureTierSoftVelocity),
+                                      juce::String ("Medium ") + juce::String (gc::core::kCaptureTierMediumVelocity),
+                                      juce::String ("Hard ") + juce::String (gc::core::kCaptureTierHardVelocity) };
+    for (int t = 0; t < 3; ++t)
+    {
+        const bool active = PadGrid::tierVelocities[(std::size_t) t] == captureTierVelocity;
+        g.setColour (juce::Colour (active ? Pad::tierActive : Pad::buttonIdle));
+        g.fillRect (tierCells[(std::size_t) t]);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (14.0f);
+        g.drawText (tierNames[t], tierCells[(std::size_t) t], juce::Justification::centred);
     }
 
     for (int p = 0; p < gc::core::kPadsPerBank; ++p)

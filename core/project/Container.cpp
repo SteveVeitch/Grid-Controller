@@ -64,8 +64,9 @@ io::PortStatus Container::load (io::IFileAccessPort& fs,
     }
 
     // The version gate (AD-9, the LibraryIndex pattern): load accepts
-    // 1 ≤ version ≤ current and migrates (the v1→v2 pad migration is the doc
-    // codec's absent-pads-read-unassigned); a newer version is refused
+    // 1 ≤ version ≤ current and migrates (v1/v2 read absent pads as
+    // unassigned; v1..v3 read the absent capture tier as the Medium default —
+    // the doc codec's absent-key migrations); a newer version is refused
     // visibly, naming found vs supported (never silent, never best-effort).
     int version = 0;
     if (! detail::varToInt (object->getProperty ("format_version"), version))

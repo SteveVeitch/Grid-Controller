@@ -130,7 +130,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
 
     // 1. The assigned pad's hit enters through the ingress port with the
     //    capture stamp at the consuming boundary (delta 0) and plays (RT mask).
-    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 0).ok)
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, 0).ok)
     {
         leg (false, "pad legs: ingress push", "the pad hit was refused");
         return;
@@ -156,7 +156,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
          "muted pad's voice cuts at the next buffer",
          "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0));
 
-    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 2 * frames).ok)
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, 2 * frames).ok)
     {
         leg (false, "pad legs: muted ingress push", "the muted pad's hit was refused");
         return;
@@ -178,7 +178,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
         return;
     }
     engine.runEngineLoopOnce();
-    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 3 * frames).ok)
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, 3 * frames).ok)
     {
         leg (false, "pad legs: unmuted ingress push", "the unmuted pad's hit was refused");
         return;
@@ -189,7 +189,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
          "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0));
 
     // 4. Out-of-range pad ids refuse visibly at both ports.
-    leg (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, gc::core::kPadCount, 0).ok
+    leg (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, gc::core::kPadCount, 0).ok
              && ! engine.setPadMute (gc::core::kPadCount, true).ok,
          "out-of-range pad ids refuse visibly",
          "the ports accepted an out-of-range pad id");
@@ -291,7 +291,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
     std::int64_t stream = 0;
 
     // 1. The layered hit: three band-matching layers, three voices.
-    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 0).ok)
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, 0).ok)
     {
         leg (false, "program legs: layered ingress push", "the hit was refused");
         return;
@@ -304,7 +304,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
 
     // 2. The choke cut: pad 1 (group 1) triggers; pad 0's three voices cut
     //    within the buffer and pad 1 starts (AD-18).
-    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 1, stream).ok)
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 1, stream).ok)
     {
         leg (false, "program legs: choke ingress push", "the hit was refused");
         return;
@@ -327,7 +327,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
         return;
     }
     engine.runEngineLoopOnce();
-    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, stream).ok)
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, stream).ok)
     {
         leg (false, "program legs: muted ingress push", "the hit was refused");
         return;
@@ -344,7 +344,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
         return;
     }
     engine.runEngineLoopOnce();
-    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, stream).ok)
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, stream).ok)
     {
         leg (false, "program legs: unmuted ingress push", "the hit was refused");
         return;

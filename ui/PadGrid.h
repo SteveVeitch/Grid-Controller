@@ -28,6 +28,15 @@ namespace gc::ui
 //
 // Bank and mode are UI-transient too: never persisted, never engine state.
 //
+// Story 8 (AD-24): the capture tier is PROJECT state, so the grid renders it
+// from a one-home feed — the shells push the doc-mirror tier (seeded before
+// engine.start(), updated only from accepted SetCaptureTierCommands) — and a
+// tier tap leaves through the listener (padGridTierChosen) for the shell to
+// apply the ONE undoable command. The strip is the framework's TierRow
+// (ui-framework §3): three segments labelled Soft 50 / Medium 90 / Hard 120,
+// amber on the active one, reachable in Perform without leaving it
+// (velocity-model.md §1). Changing the tier never alters recorded notes.
+//
 // Story 7: the assignment feed is now a PROGRAM feed (layer count + the
 // choke/mute group memberships — the badge's data), so the grid shows what a
 // pad will sound: how many layers stack and which groups they belong to. The
@@ -52,6 +61,19 @@ class PadGrid final : public juce::Component
 {
 public:
     enum class Mode { play, assign, mute };
+
+    // Story 8: the TierRow's three segments, their values the LOCKED tier
+    // constants (AD-8 — the component invents no numbers; the loader and the
+    // command read the same values).
+    static constexpr int tierVelocities[3] { gc::core::kCaptureTierSoftVelocity,
+                                             gc::core::kCaptureTierMediumVelocity,
+                                             gc::core::kCaptureTierHardVelocity };
+
+    [[nodiscard]] static bool isTierVelocity (int velocity) noexcept
+    {
+        return velocity == tierVelocities[0] || velocity == tierVelocities[1] || velocity == tierVelocities[2];
+    }
+
     class Listener
     {
     public:
@@ -69,6 +91,11 @@ public:
         // applies the SetPadProgramCommand (one layer with the documented
         // defaults) and feeds the doc's state back via setPrograms.
         virtual void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) = 0;
+        // Story 8: the owner tapped a tier segment. `velocity` is that
+        // segment's LOCKED tier value (Constants.h — the component invents no
+        // numbers); the shell applies the one undoable SetCaptureTierCommand
+        // and feeds the doc's state back via setCaptureTier.
+        virtual void padGridTierChosen (int velocity) = 0;
     };
 
     // The doc's program state for one pad, with its display name (the index's
@@ -169,6 +196,18 @@ public:
         repaint();
     }
 
+    // Story 8: the capture tier's one-home feed (AD-24) — the shells push the
+    // doc-mirror tier. Guarded like the other feeds: an unchanged or
+    // out-of-set value repaints nothing (the shells only feed accepted
+    // SetCaptureTierCommand values; the set rule is the loader's).
+    void setCaptureTier (int velocity)
+    {
+        if (velocity == captureTierVelocity || ! isTierVelocity (velocity))
+            return;
+        captureTierVelocity = velocity;
+        repaint();
+    }
+
     //==========================================================================
     // The one touch entry point (mouseDown routes here; the shells' automated
     // latency legs drive exactly this — never a bypass of the component).
@@ -266,6 +305,21 @@ public:
                 return;
             }
 
+        // Story 8: a tier-segment tap leaves through the listener with the
+        // segment's LOCKED value — the shell applies the one undoable command
+        // (AD-10) and feeds the accepted tier back. The component never
+        // mutates project state itself. A re-tap of the ALREADY-ACTIVE tier is
+        // not a selection: it fires nothing (a no-op SetCaptureTierCommand
+        // would push a no-op undo entry — the story-7 unchanged-commit
+        // discipline).
+        for (int t = 0; t < 3; ++t)
+            if (tierCells[(std::size_t) t].contains (position))
+            {
+                if (tierVelocities[(std::size_t) t] != captureTierVelocity)
+                    listener.padGridTierChosen (tierVelocities[(std::size_t) t]);
+                return;
+            }
+
         for (int p = 0; p < gc::core::kPadsPerBank; ++p)
             if (padCells[(std::size_t) p].contains (position))
             {
@@ -279,6 +333,9 @@ public:
     // The last-touched pad's id (UI-transient, owner decision 2026-11-27) —
     // the shells' editor feed mirrors it. -1: nothing touched yet.
     [[nodiscard]] int getSelectedPadId() const noexcept { return selectedPadId; }
+    // Story 8: the fed capture tier — the ACTIVE segment's value (the
+    // doc-mirror tier the shells push; Medium until fed).
+    [[nodiscard]] int getCaptureTier() const noexcept { return captureTierVelocity; }
 
 private:
     void setMode (Mode newMode)
@@ -344,9 +401,14 @@ private:
     gc::core::engine::PadMask playingMask;   // RT telemetry
     gc::core::engine::PadMask mutedMask;     // engine state
 
+    // Story 8: the capture tier's display mirror (PROJECT state fed by the
+    // shells — the grid renders it, never owns it).
+    int captureTierVelocity = gc::core::kDefaultCaptureVelocity;
+
     // Geometry, computed once per resize (paint and hit-testing share it).
     juce::Rectangle<int> modeCells[3] {};
     juce::Rectangle<int> bankCells[gc::core::kPadBanks] {};
+    juce::Rectangle<int> tierCells[3] {};
     juce::Rectangle<int> padCells[gc::core::kPadsPerBank] {};
 
     AssignPane assignPane;

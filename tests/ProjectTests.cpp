@@ -276,6 +276,11 @@ TEST_CASE ("container round trip: doc is identical after save and load")
                  2, 3,
                  gc::core::undo::SetPadProgramCommand::Slot {},
                  gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+    // Story 8: the capture tier rides the same round trip — through its own
+    // command (AD-10), to a non-default value, so the field's persistence is
+    // proven, not the constructor default's.
+    REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
+                 gc::core::kDefaultCaptureVelocity, gc::core::kCaptureTierHardVelocity)).ok);
     doc.clips = juce::var();                          // placeholder sections survive the round trip
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
@@ -284,6 +289,7 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     juce::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
+    CHECK (loaded.captureVelocity == gc::core::kCaptureTierHardVelocity);   // the tier round-trips exactly
     CHECK (reason.isEmpty());
 
     dir.deleteRecursively();
@@ -295,17 +301,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 7: the current format is 3, and the gate accepts 1..3 (AD-9, the
-    // LibraryIndex pattern); v4 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 8: the current format is 4, and the gate accepts 1..4 (AD-9, the
+    // LibraryIndex pattern); v5 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 5, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("4"));
+    CHECK (reason.contains ("5"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("3"));
+    CHECK (reason.contains ("4"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -342,6 +348,7 @@ TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stam
     CHECK (doc.formatVersion == 1);                  // the loaded file's provenance
     CHECK (doc.tracks.size() == 1);
     CHECK (doc.pads.empty());                        // absent pad entries read as unassigned
+    CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);   // story 8: the absent tier migrates to Medium 90
 
     // The next save stamps the build's current version (the writer never
     // trusts the doc's field), and the reloaded doc round-trips. Equality
@@ -400,16 +407,105 @@ TEST_CASE ("a v2 container migrates: single-hash pads become one-layer programs 
     CHECK (program.layers[0].chokeGroup == 0);
     CHECK (program.layers[0].muteGroup == 0);
     CHECK (program.outputTrackId == gc::core::kNoTrackId);
+    CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);   // story 8: the absent tier migrates to Medium 90
 
-    // The next save stamps 3 and the reloaded doc round-trips.
+    // The next save stamps the current version and the reloaded doc round-trips.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc);   // formatVersion is provenance; the content compares equal
-    CHECK (reloaded.formatVersion == 3);
+    CHECK (reloaded.formatVersion == 4);
     CHECK (reloaded.pads.size() == 1);
     CHECK (reloaded.pads[0].layers.size() == 1);
     CHECK (reloaded.pads[0].layers[0].bandHigh == 127);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v3 container migrates: the absent capture tier reads as Medium 90; the next save stamps 4")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v3-migration");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    // A story-7 v3 file: full program records, no capture_velocity key.
+    const auto v3 = R"({ "format_version": 3, "sample_rate": 48000, "tempo": 132000, "tracks": [],
+                         "assets": [ { "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ],
+                         "pads": [ { "bank": 1, "pad": 2, "output": -1,
+                                     "layers": [ { "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                                   "level": 1000, "pan": 0, "tune": 0, "filter": 0, "cutoff": 0, "res": 0,
+                                                   "attack": 0, "decay": 0, "sustain": 100, "release": 10,
+                                                   "bandLow": 1, "bandHigh": 127, "choke": 0, "mute": 0 } ] } ] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v3).ok);
+
+    ProjectDoc doc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (doc.formatVersion == 3);   // the loaded file's provenance
+    REQUIRE (doc.pads.size() == 1);
+    CHECK (doc.pads[0].bank == 1);
+    CHECK (doc.pads[0].pad == 2);
+    CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);   // the v3→v4 migration default
+
+    // The next save stamps 4 — and the persisted key is REQUIRED on reload.
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    const auto bytes = readFileBytes (fs, file.getFullPathName());
+    const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    const auto parsed = juce::JSON::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 4);
+    CHECK ((int) parsed.getProperty ("capture_velocity", juce::var (0)) == gc::core::kDefaultCaptureVelocity);
+
+    ProjectDoc reloaded;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    CHECK (reloaded == doc);   // the migrated tier compares equal across the reload
+    CHECK (reloaded.formatVersion == 4);
+    CHECK (reloaded.captureVelocity == gc::core::kDefaultCaptureVelocity);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v4 container round-trips the capture tier; out-of-set and non-integer keys refuse")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v4-tier");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    // A tier outside the locked set refuses, NAMING the locked tiers.
+    const auto outOfSet = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 87, "tracks": [], "assets": [] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), outOfSet).ok);
+    ProjectDoc doc;
+    juce::String reason;
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (reason.contains ("87"));
+    CHECK (reason.contains ("locked tiers {50, 90, 120}"));
+
+    // Inside v4 the key is REQUIRED as an integer — a dropped key is malformed,
+    // never silently defaulted (the strict required-field rule).
+    const auto missing = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), missing).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (reason.contains ("capture_velocity"));
+
+    // A non-integer tier (a string) is the same refusal — no silent default.
+    const auto asString = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": "90", "tracks": [], "assets": [] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), asString).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (reason.contains ("capture_velocity"));
+
+    // Every locked tier round-trips exactly.
+    for (const int tier : { gc::core::kCaptureTierSoftVelocity,
+                            gc::core::kCaptureTierMediumVelocity,
+                            gc::core::kCaptureTierHardVelocity })
+    {
+        const auto tierFile = juce::String (R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": )")
+                                  + juce::String (tier) + juce::String (R"(, "tracks": [], "assets": [] })");
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), tierFile).ok);
+        ProjectDoc loaded;
+        juce::String tierReason;
+        REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, tierReason).ok);
+        CHECK (loaded.captureVelocity == tier);
+        CHECK (loaded.formatVersion == 4);
+    }
 
     dir.deleteRecursively();
 }
@@ -473,20 +569,23 @@ TEST_CASE ("undo equivalence: n commands restore exactly through the inverse dif
     CHECK (stack.push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 80, -20)).ok);
     CHECK (stack.push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
     CHECK (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (makeTrack (2, "Snare"))).ok);
+    // Story 8: the capture tier rides the same inverse-diff discipline.
+    CHECK (stack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
+               gc::core::kDefaultCaptureVelocity, gc::core::kCaptureTierHardVelocity)).ok);
 
     const ProjectDoc d1 = doc;
     CHECK_FALSE (d1 == d0);
-    CHECK (stack.depth() == 5);
+    CHECK (stack.depth() == 6);
     CHECK_FALSE (stack.canRedo());
 
     // Undo everything: the doc is back at d0, bit for bit.
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
         CHECK (stack.undo().ok);
     CHECK_FALSE (stack.canUndo());
     CHECK (doc == d0);
 
     // Redo everything: d1 again, exactly.
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
         CHECK (stack.redo().ok);
     CHECK_FALSE (stack.canRedo());
     CHECK (doc == d1);
@@ -543,6 +642,140 @@ TEST_CASE ("a diff that no longer applies is refused visibly - never guessed")
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("no longer matches"));
     CHECK (doc.tempoMilliBpm == 999999); // untouched
+}
+
+//==============================================================================
+// Story 8: the capture tier — one undoable command (a SetTempoCommand clone),
+// tier-set validation shared with the loader, the factory branch, and the
+// persisted-history rebuild.
+//==============================================================================
+
+TEST_CASE ("the capture tier command: one undoable field move - undo and redo restore exactly; nothing else moves")
+{
+    ProjectDoc doc;
+    doc.tempoMilliBpm = 132000;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    gc::core::undo::UndoStack stack (doc);
+    const ProjectDoc original = doc;   // snapshot BEFORE any tier command (tier at its default)
+
+    // The selection: Soft 50 first, then Hard 120 — each ONE command whose
+    // undo restores the prior tier exactly (the I/O matrix).
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
+                 gc::core::kDefaultCaptureVelocity, gc::core::kCaptureTierSoftVelocity)).ok);
+    CHECK (doc.captureVelocity == gc::core::kCaptureTierSoftVelocity);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
+                 gc::core::kCaptureTierSoftVelocity, gc::core::kCaptureTierHardVelocity)).ok);
+    CHECK (doc.captureVelocity == gc::core::kCaptureTierHardVelocity);
+
+    // No project state other than the tier field moved: the doc with the tier
+    // reset to its pre-selection value must equal the original snapshot
+    // exactly — changing the tier never alters anything recorded.
+    ProjectDoc tierReset = doc;
+    tierReset.captureVelocity = gc::core::kDefaultCaptureVelocity;
+    CHECK (tierReset == original);
+
+    // Undo: the exact prior tier, then the default; redo re-applies in order.
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.captureVelocity == gc::core::kCaptureTierSoftVelocity);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);
+    CHECK (doc.tempoMilliBpm == 132000);   // the other fields never moved
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.captureVelocity == gc::core::kCaptureTierSoftVelocity);
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.captureVelocity == gc::core::kCaptureTierHardVelocity);
+}
+
+TEST_CASE ("the capture tier command refuses out-of-set proposals and drifted pre-states - naming the locked tiers")
+{
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+
+    // A command proposing 87 is refused; the refusal names the locked tiers
+    // {50, 90, 120} and the doc is untouched.
+    auto refused = stack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
+                       gc::core::kDefaultCaptureVelocity, 87));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("87"));
+    CHECK (refused.reason.contains ("locked tiers {50, 90, 120}"));
+    CHECK (stack.depth() == 0);
+    CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);
+
+    // A drifted pre-state (the doc mutated outside a command) refuses loudly.
+    doc.captureVelocity = gc::core::kCaptureTierHardVelocity;   // the AD-10 violation the stack must catch
+    auto drifted = stack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
+                       gc::core::kDefaultCaptureVelocity, gc::core::kCaptureTierSoftVelocity));
+    CHECK_FALSE (drifted.ok);
+    CHECK (drifted.reason.contains ("no longer matches the recorded pre-state"));
+    CHECK (doc.captureVelocity == gc::core::kCaptureTierHardVelocity);   // untouched
+}
+
+TEST_CASE ("the capture tier command: the factory rebuilds the pair from its record and refuses out-of-set records")
+{
+    gc::core::undo::CommandPair pair;
+    juce::String reason;
+
+    auto* record = new juce::DynamicObject();
+    record->setProperty ("before", gc::core::kDefaultCaptureVelocity);
+    record->setProperty ("after", gc::core::kCaptureTierHardVelocity);
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", juce::var (record), pair, reason));
+    CHECK (pair.forward->op() == "setCaptureTier");
+    CHECK (pair.inverse->op() == "setCaptureTier");
+
+    // The rebuilt pair replays: the forward applies 90 -> 120, its inverse
+    // (apply's own output) applies 120 -> 90.
+    ProjectDoc doc;
+    REQUIRE (pair.forward->apply (doc, reason) != nullptr);
+    CHECK (doc.captureVelocity == gc::core::kCaptureTierHardVelocity);
+    REQUIRE (pair.inverse->apply (doc, reason) != nullptr);
+    CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);
+
+    // An out-of-set record is refused through the loader's ONE rule.
+    auto* badRecord = new juce::DynamicObject();
+    badRecord->setProperty ("before", 87);
+    badRecord->setProperty ("after", gc::core::kCaptureTierHardVelocity);
+    gc::core::undo::CommandPair badPair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", juce::var (badRecord), badPair, reason));
+    CHECK (reason.contains ("locked tiers"));
+
+    // A record lacking its integer fields is refused too.
+    auto* sparseRecord = new juce::DynamicObject();
+    sparseRecord->setProperty ("after", gc::core::kCaptureTierSoftVelocity);
+    gc::core::undo::CommandPair sparsePair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", juce::var (sparseRecord), sparsePair, reason));
+    CHECK (reason.contains ("integer before/after"));
+}
+
+TEST_CASE ("the persisted history rebuilds capture-tier commands; the boundary replays through the factory")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("tier-history");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
+                 gc::core::kDefaultCaptureVelocity, gc::core::kCaptureTierHardVelocity)).ok);
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+
+    ProjectDoc loadedDoc;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    CHECK (loadedDoc.captureVelocity == gc::core::kCaptureTierHardVelocity);   // the tier persisted
+
+    gc::core::undo::UndoStack restored (loadedDoc);
+    REQUIRE (restored.restoreHistory (history, reason).ok);
+    CHECK (restored.depth() == 1);
+    CHECK (restored.redoDepth() == 0);
+
+    // The rebuilt command replays exactly: undo restores Medium, redo re-applies Hard.
+    REQUIRE (restored.undo().ok);
+    CHECK (loadedDoc.captureVelocity == gc::core::kDefaultCaptureVelocity);
+    REQUIRE (restored.redo().ok);
+    CHECK (loadedDoc.captureVelocity == gc::core::kCaptureTierHardVelocity);
+
+    dir.deleteRecursively();
 }
 
 //==============================================================================

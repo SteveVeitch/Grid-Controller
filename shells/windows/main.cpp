@@ -380,6 +380,11 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     if (! controller.create (projectPath).ok)
         return false;
 
+    // Story 8: the smoke's capture-tier mirror seeds from the doc BEFORE the
+    // engine thread runs (the one safe full-doc read, AD-24) — every pad leg
+    // below triggers at the mirror tier, never a hardcoded velocity.
+    const int captureTier = controller.doc().captureVelocity;
+
     Engine engine (controller, fs, services);
     if (! engine.start().ok)
     {
@@ -563,7 +568,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
 
-        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, capture).ok)
+        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, captureTier, 0, capture).ok)
         {
             services.log (LogSeverity::error, "engine smoke: the pad hit was refused by the ingress port");
             audioPort.close();
@@ -615,7 +620,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
 
         // 4. A hit on the muted pad is dropped BY DESIGN — no voice, no refusal
         //    stamp; the mute flag itself is the visible reason.
-        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, capture).ok)
+        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, captureTier, 0, capture).ok)
         {
             services.log (LogSeverity::error, "engine smoke: the muted-pad hit was refused by the ingress port");
             audioPort.close();
@@ -641,7 +646,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
             return false;
         }
         sleepMs (300);
-        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, capture).ok
+        if (! engine.triggerSample (imported.hashHex, gc::core::kNoTrackId, captureTier, 0, capture).ok
             || (sleepMs (300), ! engine.readRtTelemetry (padRt)) || ! padRt.padActiveMask.test (0))
         {
             services.log (LogSeverity::error, "engine smoke: the unmuted pad did not trigger again");
@@ -838,6 +843,7 @@ public:
         auto& grid = mainView->performGrid();
         auto& editor = mainView->editor();
         grid.setPrograms (gridProgramVector());
+        grid.setCaptureTier (captureTier);   // story 8: the TierRow's active segment starts on the doc-mirror tier
         grid.setLibraryEntries (libraryEntries());
         editor.setLibraryEntries (libraryEntries());
 
@@ -846,7 +852,8 @@ public:
         // alongside the telemetry reads and the device poll (AD-12).
         tickTimer.startTimerHz (10);
         latencyLegTimer.start();
-        services.log (LogSeverity::info, "ui: seven-tab shell up - tap pads in Perform, edit programs in Program "
+        services.log (LogSeverity::info, "ui: seven-tab shell up - tap pads in Perform, pick the capture tier in the strip "
+                                          "below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program "
                                           "(drag the layer cells, drag the band edges, cycle the choke/mute cells); "
                                           "the automated latency leg taps 16th notes at 180 BPM for 60 s and prints "
                                           "every measured delta");
@@ -881,13 +888,15 @@ private:
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
 
-        // The live hits keep the default 90 (story 8 owns the tier capture).
+        // The live hits carry the doc-mirror capture tier (story 8: the tier
+        // is PROJECT state, seeded before the engine started and updated only
+        // from accepted SetCaptureTierCommands — AD-24).
         if (auto status = engine->triggerSample (programs[(std::size_t) padId].layers.front().hashHex,
-                                                 gc::core::kNoTrackId, gc::core::kDefaultVelocity, padId, capture); ! status.ok)
+                                                 gc::core::kNoTrackId, captureTier, padId, capture); ! status.ok)
             services.log (LogSeverity::warning, "pad hit refused: " + status.reason);
         // The band strip's marker: the UI knows the velocity it just sent.
         if (mainView != nullptr)
-            mainView->editor().setMarkerVelocity (gc::core::kDefaultVelocity);
+            mainView->editor().setMarkerVelocity (captureTier);
     }
 
     void padGridMuteSet (int padId, bool enable) override
@@ -914,6 +923,27 @@ private:
         commitProgram (padId, after);
         services.log (LogSeverity::info, juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
                                              + " assigned (SetPadProgramCommand applied on the engine thread; undoable, AD-10)");
+    }
+
+    void padGridTierChosen (int velocity) override
+    {
+        if (engine == nullptr)
+            return;
+        // Story 8 (AD-10/AD-24): the tier selection is ONE undoable
+        // SetCaptureTierCommand from the mirror's tier to the chosen one — the
+        // commitProgram pattern: apply on the engine thread, store back ONLY
+        // on success, feed the views. A refusal surfaces in the log and (from
+        // the engine's telemetry) the transport readout.
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetCaptureTierCommand> (captureTier, velocity)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "capture tier command refused: " + status.reason);
+            return;
+        }
+        captureTier = velocity;
+        services.log (LogSeverity::info, juce::String ("capture tier set to ") + juce::String (velocity)
+                                             + " (SetCaptureTierCommand applied on the engine thread; undoable, AD-10)");
+        pushProgramsToViews();
     }
 
     //==========================================================================
@@ -1090,6 +1120,10 @@ private:
                 continue;
             programs[(std::size_t) (pad.bank * gc::core::kPadsPerBank + pad.pad)] = pad;
         }
+        // Story 8 (AD-24): the capture tier's doc mirror seeds in the SAME
+        // pre-start read — once the engine thread runs it is the single doc
+        // mutator, so this is the tier's one safe full-doc source.
+        captureTier = controller->doc().captureVelocity;
     }
 
     // One undoable SetPadProgramCommand from the mirror's before to the
@@ -1128,6 +1162,7 @@ private:
         if (mainView == nullptr)
             return;
         mainView->performGrid().setPrograms (gridProgramVector());
+        mainView->performGrid().setCaptureTier (captureTier);   // story 8: the tier feed rides the same push
         mainView->editor().setProgram (editorSummary());
     }
 
@@ -1485,6 +1520,10 @@ private:
     // engine starts, then updated from the commands this shell issues. An
     // empty layers list = the pad is unassigned.
     std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
+    // Story 8 (AD-24): the capture tier's doc mirror — PROJECT state, seeded
+    // before engine.start() and updated ONLY from accepted SetCaptureTier
+    // commands (the story-7 mirror pattern). No engine-side component reads it.
+    int captureTier = gc::core::kDefaultCaptureVelocity;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
 
     gc::ui::MainView* mainView = nullptr;   // owned by the window's content
