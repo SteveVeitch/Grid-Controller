@@ -7,6 +7,10 @@
 add_library (gc_ui STATIC
     PadGrid.h
     PadGrid.cpp
+    ProgramEditor.h
+    ProgramEditor.cpp
+    MainView.h
+    MainView.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)
 
 # The ui headers include core headers as "Constants.h" / "engine/Telemetry.h",

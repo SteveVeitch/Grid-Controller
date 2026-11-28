@@ -30,6 +30,15 @@ enum class CommandKind : std::uint8_t
     mixerPreviewSet,    // target end-state: the track's live level/pan (a non-undoable gesture preview, AD-10)
     mixerPreviewClear,  // target end-state: no live preview on the track
     padMuteSet,         // target end-state: the pad explicitly muted/unmuted (story 6, AD-22/AD-24)
+    // Story 7 (AD-10): the editor's non-undoable layer-parameter previews —
+    // one live drag per pad, applied into the STAGING snapshot at publish with
+    // the playback data re-derived on the engine thread; cleared by the
+    // committing doc revision or an explicit clear.
+    padProgramPreviewSet,
+    padProgramPreviewClear,
+    // Story 7 (AD-22/AD-24): mute-group ACTIVITY is engine state with an
+    // explicit target end-state and a sequence number, exactly like pad mute.
+    setMuteGroup,
     docCommand          // apply the carried project command on the engine thread
 };
 
@@ -40,14 +49,22 @@ struct EngineCommand
 
     // transportLocate target (integer samples at the project rate):
     std::int64_t positionSamples = 0;
-    // metronomeSet / padMuteSet target:
+    // metronomeSet / padMuteSet / setMuteGroup target:
     bool enable = false;
     // mixer preview target (the doc's persisted ranges: level 0..1000, pan -100..100):
     std::int64_t trackId = 0;
     int level = 0;
     int pan = 0;
-    // padMuteSet target (padId = bank * kPadsPerBank + pad, 0..kPadCount-1):
+    // padMuteSet / padProgramPreview* target (padId = bank * kPadsPerBank + pad, 0..kPadCount-1):
     int padId = -1;
+    // setMuteGroup target (1..kMuteGroups):
+    int group = 0;
+    // padProgramPreviewSet target: the layer index (0..kMaxLayersPerPad-1), the
+    // ProgramEditor's parameter id (0..13, see ProjectDoc.h's isLayerFieldInRange)
+    // and the persisted integer value:
+    int layerIndex = 0;
+    int paramId = 0;
+    int value = 0;
     // docCommand payload (applied through the undo stack on the engine thread):
     std::unique_ptr<undo::UndoCommand> doc;
 };

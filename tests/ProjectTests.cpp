@@ -47,13 +47,44 @@ juce::File scratchDir (const char* name)
 {
     return gc::testsupport::scratchDirUnder ("gc-story3-", name);
 }
+
+//==============================================================================
+// Story 7 helpers: the program slots the commands carry, and a layered
+// program builder (up to kMaxLayersPerPad one-layer defaults, hash overridden).
+//==============================================================================
+using ProgramSlot = gc::core::undo::SetPadProgramCommand::Slot;
+
+[[nodiscard]] ProgramSlot programSlot (const gc::core::project::PadProgram& program)
+{
+    ProgramSlot slot;
+    slot.present = true;
+    slot.program = program;
+    return slot;
+}
+
+[[nodiscard]] ProgramSlot emptySlot()
+{
+    return {};
+}
+
+[[nodiscard]] gc::core::project::PadProgram layeredProgram (int bank, int pad, const std::vector<juce::String>& hashes)
+{
+    gc::core::project::PadProgram program = gc::core::project::migrateLegacyPadProgram (bank, pad, hashes.front());
+    for (std::size_t i = 1; i < hashes.size(); ++i)
+    {
+        gc::core::project::PadLayer layer;
+        layer.hashHex = hashes[i];
+        program.layers.push_back (layer);
+    }
+    return program;
+}
 } // namespace
 
 //==============================================================================
 // FS port extensions: flush-with-status, exists, entry type, rename, remove.
 //==============================================================================
 
-TEST_CASE ("FS port extensions: exists, entry type, rename over existing, remove")
+TEST_CASE ("FS port extensions: exists - entry type - rename over existing - remove")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("fs-extensions");
@@ -111,7 +142,7 @@ TEST_CASE ("FS port extensions: exists, entry type, rename over existing, remove
     dir.deleteRecursively();
 }
 
-TEST_CASE ("AD-11 lock protocol: second instance refused, read-only open succeeds, stale lock taken over")
+TEST_CASE ("AD-11 lock protocol: second instance refused - read-only open succeeds - stale lock taken over")
 {
     gc::shell::windows::PlainFsAdapter fsInstanceA;
     gc::shell::windows::PlainFsAdapter fsInstanceB;
@@ -236,11 +267,15 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     gc::core::undo::UndoStack fixtureStack (doc);
     REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
                  gc::core::project::AssetRef { juce::String::repeatedString ("a", 64) })).ok);
-    // Story 6: the pad assignment rides the same round trip (project state;
-    // its hash is the asset the command above added — the assignment⇔asset
-    // invariant holds in fixtures too).
-    REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
-                 2, 3, juce::String(), juce::String::repeatedString ("a", 64))).ok);
+    // Story 7: the pad program rides the same round trip (project state; its
+    // layer hash is the asset the command above added — the invariant holds in
+    // fixtures too).
+    gc::core::project::PadProgram program = gc::core::project::migrateLegacyPadProgram (
+        2, 3, juce::String::repeatedString ("a", 64));
+    REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                 2, 3,
+                 gc::core::undo::SetPadProgramCommand::Slot {},
+                 gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
     doc.clips = juce::var();                          // placeholder sections survive the round trip
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
@@ -254,25 +289,25 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     dir.deleteRecursively();
 }
 
-TEST_CASE ("container version gate: 1..current load, a newer version is refused naming found vs supported")
+TEST_CASE ("container version gate: 1..current load - a newer version is refused naming found vs supported")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 6: the current format is 2, and the gate accepts 1..2 (AD-9, the
-    // LibraryIndex pattern); v3 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 3, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 7: the current format is 3, and the gate accepts 1..3 (AD-9, the
+    // LibraryIndex pattern); v4 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("3"));
+    CHECK (reason.contains ("4"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("2"));
+    CHECK (reason.contains ("3"));
 
-    // A v2 file loads through the same gate.
+    // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v2).ok);
     CHECK (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
@@ -289,7 +324,7 @@ TEST_CASE ("container version gate: 1..current load, a newer version is refused 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stamps version 2")
+TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stamps the current version")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v1-migration");
@@ -317,17 +352,69 @@ TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stam
     const auto bytes = readFileBytes (fs, file.getFullPathName());
     const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
     const auto parsed = juce::JSON::parse (text);
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 2);
+    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
 
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc);
-    CHECK (reloaded.formatVersion == 2);             // the stamp is on the file, not the content
+    CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);   // the stamp is on the file, not the content
 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("relink report: hashes resolve through the index or are listed as missing, never path-edited")
+TEST_CASE ("a v2 container migrates: single-hash pads become one-layer programs with the documented defaults; the next save stamps 3")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v2-migration");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const auto hash = juce::String::repeatedString ("a", 64);
+
+    // A story-6 v2 file: single-hash pad entries.
+    const auto v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 132000, "tracks": [],
+                         "assets": [ { "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ],
+                         "pads": [ { "bank": 2, "pad": 5, "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v2).ok);
+
+    ProjectDoc doc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (doc.pads.size() == 1);
+    const auto& program = doc.pads[0];
+    CHECK (program.bank == 2);
+    CHECK (program.pad == 5);
+    REQUIRE (program.layers.size() == 1);
+    CHECK (program.layers[0].hashHex == hash);
+    // The documented migration defaults (story 7).
+    CHECK (program.layers[0].level == 1000);
+    CHECK (program.layers[0].pan == 0);
+    CHECK (program.layers[0].tune == 0);
+    CHECK (program.layers[0].filterType == 0);
+    CHECK (program.layers[0].filterCutoffStep == 0);
+    CHECK (program.layers[0].filterResonance == 0);
+    CHECK (program.layers[0].envAttackMs == 0);
+    CHECK (program.layers[0].envDecayMs == 0);
+    CHECK (program.layers[0].envSustain == 100);
+    CHECK (program.layers[0].envReleaseMs == 10);
+    CHECK (program.layers[0].bandLow == 1);
+    CHECK (program.layers[0].bandHigh == 127);
+    CHECK (program.layers[0].chokeGroup == 0);
+    CHECK (program.layers[0].muteGroup == 0);
+    CHECK (program.outputTrackId == gc::core::kNoTrackId);
+
+    // The next save stamps 3 and the reloaded doc round-trips.
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc reloaded;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    CHECK (reloaded == doc);   // formatVersion is provenance; the content compares equal
+    CHECK (reloaded.formatVersion == 3);
+    CHECK (reloaded.pads.size() == 1);
+    CHECK (reloaded.pads[0].layers.size() == 1);
+    CHECK (reloaded.pads[0].layers[0].bandHigh == 127);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("relink report: hashes resolve through the index or are listed as missing - never path-edited")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("relink");
@@ -405,7 +492,7 @@ TEST_CASE ("undo equivalence: n commands restore exactly through the inverse dif
     CHECK (doc == d1);
 }
 
-TEST_CASE ("undo/redo at the stack ends: no-op with a visible reason, stack intact")
+TEST_CASE ("undo/redo at the stack ends: no-op with a visible reason - stack intact")
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -427,7 +514,7 @@ TEST_CASE ("undo/redo at the stack ends: no-op with a visible reason, stack inta
     CHECK (doc.tempoMilliBpm == 140000);
 }
 
-TEST_CASE ("the stack is bounded: the oldest entries drop, the depth stays at the constant")
+TEST_CASE ("the stack is bounded: the oldest entries drop - the depth stays at the constant")
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -445,7 +532,7 @@ TEST_CASE ("the stack is bounded: the oldest entries drop, the depth stays at th
     CHECK (doc.tempoMilliBpm == 120000 + 5);
 }
 
-TEST_CASE ("a diff that no longer applies is refused visibly, never guessed")
+TEST_CASE ("a diff that no longer applies is refused visibly - never guessed")
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -459,256 +546,461 @@ TEST_CASE ("a diff that no longer applies is refused visibly, never guessed")
 }
 
 //==============================================================================
-// Story 6: the pad assignments — project state through commands (AD-10/AD-24),
-// with the assignment⇔asset invariant (loopback-1 design).
+// Story 7: the pad programs — project state through commands (AD-10/AD-24),
+// with the assignment⇔asset invariant extended to layers.
 //==============================================================================
 
-TEST_CASE ("pad codec: sparse assignments round-trip; absent reads unassigned; malformed refuses visibly")
+TEST_CASE ("program codec: the layer record's strict required-field rule; a dropped key refuses - never defaults")
 {
-    using gc::core::project::PadAssignment;
-    using gc::core::project::padFromVar;
-    using gc::core::project::padToVar;
+    using gc::core::project::layerFromVar;
+    using gc::core::project::layerToVar;
 
     juce::String reason;
-    PadAssignment pad { 3, 7, juce::String::repeatedString ("a", 64) };
-    REQUIRE (padFromVar (padToVar (pad), pad, reason));
-    CHECK (pad.bank == 3);
-    CHECK (pad.pad == 7);
-    CHECK (pad.hashHex == juce::String::repeatedString ("a", 64));
+    gc::core::project::PadLayer layer;
+    layer.hashHex = juce::String::repeatedString ("a", 64);
+    layer.level = 500;
+    layer.bandHigh = 60;
+    REQUIRE (layerFromVar (layerToVar (layer), layer, reason));
+    CHECK (layer.level == 500);
+    CHECK (layer.bandHigh == 60);
 
-    // Uppercase hashes canonicalise at the codec (AD-9's canonical form).
-    pad.hashHex = juce::String::repeatedString ("A", 64);
-    REQUIRE (padFromVar (padToVar (pad), pad, reason));
-    CHECK (pad.hashHex == juce::String::repeatedString ("a", 64));
+    // A dropped key is malformed: the strict rule refuses, naming the field.
+    // The DynamicObject is OWNED by the var: the holder must outlive the
+    // object's use (a temporary dies at the semicolon and deletes it — the
+    // use-after-free the heap guard caught).
+    juce::var dropped = layerToVar (layer);
+    auto* object = dropped.getDynamicObject();
+    REQUIRE (object != nullptr);
+    object->removeProperty ("bandHigh");
+    gc::core::project::PadLayer out;
+    CHECK_FALSE_MESSAGE (layerFromVar (dropped, out, reason), reason);
+    CHECK_MESSAGE (reason.contains ("bandHigh"), reason);
+    CHECK_MESSAGE (reason.contains ("integer"), reason);
 
-    // Ranges and the hash discipline refuse visibly, with the loader's own
-    // constants (the same ones the commands mirror).
-    PadAssignment bad;
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { gc::core::kPadBanks, 0, juce::String::repeatedString ("a", 64) }), bad, reason));
-    CHECK (reason.contains ("outside"));
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { 0, gc::core::kPadsPerBank, juce::String::repeatedString ("a", 64) }), bad, reason));
-    CHECK (reason.contains ("outside"));
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { 0, 0, "zz" }), bad, reason));
-    CHECK (reason.contains ("hex"));
-    CHECK_FALSE (padFromVar (padToVar (PadAssignment { 0, 0, juce::String::repeatedString ("a", 63) }), bad, reason));
-    CHECK (reason.contains ("hex"));
+    // A non-integer value (a float) refuses too — persisted integers only.
+    juce::var floatHolder = layerToVar (layer);
+    auto* floatObject = floatHolder.getDynamicObject();
+    floatObject->setProperty ("level", 3.5);
+    CHECK_FALSE_MESSAGE (layerFromVar (floatHolder, out, reason), reason);
+    CHECK_MESSAGE (reason.contains ("level"), reason);
 }
 
-TEST_CASE ("pad assignment commands: replace over an occupied pad, undo restores the prior hash exactly")
+TEST_CASE ("program codec: sparse programs round-trip; the one range rule refuses visibly")
+{
+    using gc::core::project::programFromVar;
+    using gc::core::project::programToVar;
+    const auto hash = juce::String::repeatedString ("a", 64);
+
+    juce::String reason;
+    auto program = layeredProgram (3, 7, { hash, juce::String::repeatedString ("b", 64) });
+    program.layers[1].level = 500;
+    program.layers[1].pan = -30;
+    program.layers[1].tune = -12;
+    program.layers[1].filterType = 2;
+    program.layers[1].filterCutoffStep = 40;
+    program.layers[1].filterResonance = 55;
+    program.layers[1].envAttackMs = 120;
+    program.layers[1].envDecayMs = 300;
+    program.layers[1].envSustain = 40;
+    program.layers[1].envReleaseMs = 800;
+    program.layers[1].bandLow = 90;
+    program.layers[1].bandHigh = 127;
+    program.layers[1].chokeGroup = 3;
+    program.layers[1].muteGroup = 1;
+
+    gc::core::project::PadProgram out;
+    REQUIRE (programFromVar (programToVar (program), out, reason));
+    CHECK (out == program);   // every parameter round-trips exactly
+
+    // The uppercase hash canonicalises at the codec (AD-9's canonical form).
+    program.layers[0].hashHex = juce::String::repeatedString ("A", 64);
+    REQUIRE (programFromVar (programToVar (program), out, reason));
+    CHECK (out.layers[0].hashHex == hash);
+
+    // The one whole-record rule (the loader's and the command's one rule):
+    const auto refused = [&] (gc::core::project::PadProgram bad, const char* fragment)
+    {
+        juce::String r;
+        const bool ok = programFromVar (programToVar (bad), out, r);
+        const juce::String message = juce::String ("case '") + fragment + "': " + r;
+        CHECK_FALSE_MESSAGE (ok, message);
+        CHECK_MESSAGE (r.contains (fragment), message);
+    };
+
+    auto bad = program;
+    bad.bank = gc::core::kPadBanks;
+    refused (bad, "outside");
+    bad = program;
+    bad.pad = gc::core::kPadsPerBank;
+    refused (bad, "outside");
+    bad = program;
+    bad.outputTrackId = 7;
+    refused (bad, "story 13");
+    bad = program;
+    bad.layers.clear();
+    refused (bad, "outside 1..");   // no empty program ever persists
+    bad = program;
+    bad.layers.push_back ({});
+    bad.layers.back().hashHex = hash;
+    bad.layers.push_back ({});
+    bad.layers.back().hashHex = hash;
+    bad.layers.push_back ({});
+    bad.layers.back().hashHex = hash;
+    refused (bad, "outside 1..");   // 5 layers: above the 4-layer budget
+    bad = program;
+    bad.layers[0].bandLow = 90;
+    bad.layers[0].bandHigh = 40;    // inverted band
+    refused (bad, "band");
+    bad = program;
+    bad.layers[0].bandLow = 0;
+    refused (bad, "band");
+    bad = program;
+    bad.layers[0].level = 1001;
+    refused (bad, "level");
+    bad = program;
+    bad.layers[0].pan = -101;
+    refused (bad, "pan");
+    bad = program;
+    bad.layers[0].tune = 25;
+    refused (bad, "tune");
+    bad = program;
+    bad.layers[0].filterType = 3;
+    refused (bad, "filter type");
+    bad = program;
+    bad.layers[0].filterCutoffStep = 64;
+    refused (bad, "cutoff step");
+    bad = program;
+    bad.layers[0].filterResonance = 101;
+    refused (bad, "resonance");
+    bad = program;
+    bad.layers[0].envAttackMs = 2001;
+    refused (bad, "attack");
+    bad = program;
+    bad.layers[0].envReleaseMs = 4001;
+    refused (bad, "release");
+    bad = program;
+    bad.layers[0].chokeGroup = 9;
+    refused (bad, "choke/mute group");
+    bad = program;
+    bad.layers[0].hashHex = "zz";
+    refused (bad, "hex");
+}
+
+TEST_CASE ("program commands: replace over an occupied pad - undo restores the prior program exactly")
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
     const auto hashA = juce::String::repeatedString ("a", 64);
     const auto hashB = juce::String::repeatedString ("b", 64);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashB })).ok);
 
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), hashA)).ok);
+    auto first = layeredProgram (0, 0, { hashA });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (first))).ok);
     REQUIRE (doc.pads.size() == 1);
     CHECK (doc.pads[0].bank == 0);
     CHECK (doc.pads[0].pad == 0);
-    CHECK (doc.pads[0].hashHex == hashA);
+    REQUIRE (doc.pads[0].layers.size() == 1);
+    CHECK (doc.pads[0].layers[0].hashHex == hashA);
 
-    // Assign over the occupied pad: one command replaces the hash.
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, hashA, hashB)).ok);
+    // Replace over the occupied pad with a two-layer program: one command.
+    auto second = layeredProgram (0, 0, { hashB, hashA });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, programSlot (first), programSlot (second))).ok);
     REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashB);
+    REQUIRE (doc.pads[0].layers.size() == 2);
+    CHECK (doc.pads[0].layers[0].hashHex == hashB);
 
-    REQUIRE (stack.undo().ok);   // undo restores the prior hash exactly
-    CHECK (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashA);
+    REQUIRE (stack.undo().ok);   // undo restores the prior program exactly (layer indices too)
+    REQUIRE (doc.pads.size() == 1);
+    REQUIRE (doc.pads[0].layers.size() == 1);
+    CHECK (doc.pads[0].layers[0].hashHex == hashA);
     REQUIRE (stack.redo().ok);
-    CHECK (doc.pads[0].hashHex == hashB);
+    CHECK (doc.pads[0].layers[0].hashHex == hashB);
 
-    // Unassigning erases the sparse entry; undo restores it.
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, hashB, juce::String())).ok);
+    // Removing every layer unassigns the pad in the same command; undo
+    // restores the layers exactly.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, programSlot (second), emptySlot())).ok);
     CHECK (doc.pads.empty());
     REQUIRE (stack.undo().ok);
     REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashB);
+    REQUIRE (doc.pads[0].layers.size() == 2);
+    CHECK (doc.pads[0].layers[1].bandHigh == 127);
 }
 
-TEST_CASE ("the assignment-asset invariant: the command auto-adds the asset and one undo removes exactly what it added")
+TEST_CASE ("the layered assignment-asset invariant: the command auto-adds missing layer assets and one undo removes exactly what it added")
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
     const auto hashA = juce::String::repeatedString ("a", 64);
     const auto hashB = juce::String::repeatedString ("b", 64);
 
-    // Assigning to a pad whose asset is NOT in the doc: the SAME command adds
-    // the AssetRef (the engine's pool keep-set is the doc's asset list — an
-    // asset-less pad entry would be reclaimed and re-hydrate on every edit).
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), hashA)).ok);
-    REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashA);
-    REQUIRE (doc.assets.size() == 1);
-    CHECK (doc.assets[0].hashHex == hashA);
-
-    // One undo restores BOTH: the pad reverts to unassigned AND the asset the
-    // command added is removed — but only that one.
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (1, 1, juce::String(), hashB)).ok);
+    // Assigning a two-layer program whose assets are NOT in the doc: the SAME
+    // command adds both AssetRefs (the engine's pool keep-set is the doc's
+    // asset list).
+    auto program = layeredProgram (0, 0, { hashA, hashB });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (program))).ok);
     REQUIRE (doc.assets.size() == 2);
-    REQUIRE (stack.undo().ok);   // undoes the hashB assignment
-    REQUIRE (doc.assets.size() == 1);
-    CHECK (doc.assets[0].hashHex == hashA);   // hashB's asset left with the command that added it
-    CHECK (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashA);
+    CHECK (doc.assets[0].hashHex == hashA);
+    CHECK (doc.assets[1].hashHex == hashB);
+
+    // One undo restores BOTH: the pad reverts to unassigned AND the assets the
+    // command added are removed.
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.assets.empty());
+    CHECK (doc.pads.empty());
     REQUIRE (stack.redo().ok);
     REQUIRE (doc.assets.size() == 2);
-    REQUIRE (doc.pads.size() == 2);
 
-    // Undoing the FIRST assignment (hashA, whose asset this command added)
-    // removes it too — but only after the later commands are undone.
+    // An asset that existed BEFORE the command survives the undo (exact
+    // restore of the pre-command state): pre-add hashA, then assign a program
+    // naming hashA twice (duplicate layers share the one asset).
     REQUIRE (stack.undo().ok);
-    REQUIRE (stack.undo().ok);
-    CHECK (doc.assets.empty());
-    CHECK (doc.pads.empty());
-
-    // An asset that existed BEFORE the assignment survives the undo (the
-    // command did not add it — exact restore of the pre-command state).
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), hashA)).ok);
+    auto duplicate = layeredProgram (0, 0, { hashA, hashA });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (duplicate))).ok);
+    REQUIRE (doc.assets.size() == 1);   // hashA added once
     REQUIRE (stack.undo().ok);
-    REQUIRE (doc.assets.size() == 1);
-    CHECK (doc.assets[0].hashHex == hashA);   // untouched: it predates the assignment
+    REQUIRE (doc.assets.size() == 1);   // untouched: it predates the command
+    CHECK (doc.assets[0].hashHex == hashA);
     CHECK (doc.pads.empty());
-    REQUIRE (stack.undo().ok);
-    CHECK (doc.assets.empty());
 }
 
-TEST_CASE ("pad commands refuse out-of-range bank/pad, malformed hashes and drifted pre-states")
+TEST_CASE ("program commands refuse bad bank/pad - malformed values - identity and drifted pre-states")
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
     const auto hashA = juce::String::repeatedString ("a", 64);
 
-    auto refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (gc::core::kPadBanks, 0, juce::String(), hashA));
+    // Out-of-range bank/pad.
+    auto refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        gc::core::kPadBanks, 0, emptySlot(), programSlot (layeredProgram (gc::core::kPadBanks, 0, { hashA }))));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("outside"));
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, gc::core::kPadsPerBank, juce::String(), hashA));
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, gc::core::kPadsPerBank, emptySlot(), programSlot (layeredProgram (0, gc::core::kPadsPerBank, { hashA }))));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("outside"));
 
-    // Malformed / short / non-hex hash refused visibly (the same rule the
-    // loader enforces).
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), "not-a-hash"));
+    // The one whole-record rule at the COMMIT: an inverted band, an
+    // out-of-range parameter, an unknown group, a non-master output, an empty
+    // program and an over-count all refuse with the doc untouched.
+    auto bad = layeredProgram (0, 0, { hashA });
+    bad.layers[0].bandLow = 90;
+    bad.layers[0].bandHigh = 40;
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (bad)));
     CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("64-digit"));
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), juce::String::repeatedString ("g", 64)));
+    CHECK (refused.reason.contains ("band"));
+    bad = layeredProgram (0, 0, { hashA });
+    bad.layers[0].chokeGroup = 9;
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (bad)));
     CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("64-digit"));
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), juce::String::repeatedString ("a", 63)));
+    CHECK (refused.reason.contains ("choke/mute group"));
+    bad = layeredProgram (0, 0, { hashA });
+    bad.outputTrackId = 3;
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (bad)));
     CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("64-digit"));
+    CHECK (refused.reason.contains ("story 13"));
+    // An empty AFTER program (present but zero layers) is not the unassign
+    // shape: the layer-count rule refuses it — the fresh program carries no
+    // routing field, so the reason is the layer budget's.
+    bad = layeredProgram (0, 0, { hashA });   // a fresh program: no routing field carried over
+    bad.layers.clear();
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (bad)));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("outside 1.."));
     CHECK (doc.pads.empty());   // every refusal left the stack untouched
 
-    // Identity commands (before == after, including empty == empty) are
-    // refused before anything moves: re-picking the assigned entry must not
-    // push a no-op undo entry or persist a no-op record.
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, hashA, hashA));
+    // A malformed hash refuses (the same rule the loader enforces).
+    bad = layeredProgram (0, 0, { "not-a-hash" });
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (bad)));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("hex"));
+
+    // Identity commands (before == after, including absent == absent) are
+    // refused before anything moves.
+    auto program = layeredProgram (0, 0, { hashA });
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, programSlot (program), programSlot (program)));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("identical"));
-    refused = stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (3, 3, juce::String(), juce::String()));
+    refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (3, 3, emptySlot(), emptySlot()));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("identical"));
     CHECK (doc.pads.empty());   // still untouched
 
     // Uppercase is canonicalised lowercase at the mutation boundary (AD-9).
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 0, juce::String(), juce::String::repeatedString ("A", 64))).ok);
-    CHECK (doc.pads[0].hashHex == hashA);
+    auto upper = layeredProgram (0, 0, { juce::String::repeatedString ("A", 64) });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (upper))).ok);
+    CHECK (doc.pads[0].layers[0].hashHex == hashA);
 
     // Pre-state drift: the doc mutated outside a command, the undo refuses.
-    doc.pads[0].hashHex = juce::String::repeatedString ("b", 64);
+    doc.pads[0].layers[0].hashHex = juce::String::repeatedString ("b", 64);
     auto drifted = stack.undo();
     CHECK_FALSE (drifted.ok);
     CHECK (drifted.reason.contains ("no longer matches"));
 }
 
-TEST_CASE ("RemoveAssetCommand cascades: the pad entry clears in the same command and one undo restores both")
+TEST_CASE ("RemoveAssetCommand's layer cascade: whole programs re-insert sorted; partial programs restore as exact from/to patches")
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
     const auto hashA = juce::String::repeatedString ("a", 64);
     const auto hashB = juce::String::repeatedString ("b", 64);
+    const auto hashC = juce::String::repeatedString ("c", 64);
+
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashB })).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (1, 2, juce::String(), hashA)).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (2, 3, juce::String(), hashB)).ok);
+    // Pad 1/2: every layer references hashA → removed whole.
+    auto whole = layeredProgram (1, 2, { hashA, hashA });
+    // Pad 2/3: some layers reference hashA → survives, reduced.
+    auto partial = layeredProgram (2, 3, { hashB, hashA, hashC });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (1, 2, emptySlot(), programSlot (whole))).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (2, 3, emptySlot(), programSlot (partial))).ok);
     REQUIRE (doc.pads.size() == 2);
 
-    // The removal clears the referencing pad entry in the SAME command; the
-    // other pad's assignment (hashB) is untouched. No orphaned refs remain.
+    // The removal clears the referencing layers in the SAME command: pad 1/2
+    // leaves whole; pad 2/3 keeps its non-referencing layers in order. The
+    // assets after the removal: hashB (added up front) and hashC (the partial
+    // program's auto-added asset — the invariant's asset side survives the
+    // hashA removal; only hashA's asset goes).
     REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
-    CHECK (doc.assets.size() == 1);
-    REQUIRE (doc.pads.size() == 1);
-    CHECK (doc.pads[0].hashHex == hashB);
-
-    // One undo restores asset + assignment together.
-    REQUIRE (stack.undo().ok);
     REQUIRE (doc.assets.size() == 2);
+    CHECK (doc.assets[0].hashHex == hashB);
+    CHECK (doc.assets[1].hashHex == hashC);
+    REQUIRE (doc.pads.size() == 1);
+    REQUIRE (doc.pads[0].layers.size() == 2);
+    CHECK (doc.pads[0].layers[0].hashHex == hashB);
+    CHECK (doc.pads[0].layers[1].hashHex == hashC);   // the layer order survives
+
+    // One undo restores asset + programs together — layer indices and
+    // parameters come back exactly (the partial patch restores the patched
+    // shape's pre-state). All three assets return: hashA's removal was undone
+    // and hashB/hashC never left.
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.assets.size() == 3);
     REQUIRE (doc.pads.size() == 2);
-    CHECK (doc.pads[0].hashHex == hashA);
+    REQUIRE (doc.pads[0].layers.size() == 2);
     CHECK (doc.pads[0].bank == 1);
     CHECK (doc.pads[0].pad == 2);
+    CHECK (doc.pads[0].layers[0].hashHex == hashA);
+    CHECK (doc.pads[0].layers[0].level == 1000);
+    REQUIRE (doc.pads[1].layers.size() == 3);
+    CHECK (doc.pads[1].layers[1].hashHex == hashA);
+    CHECK (doc.pads[1].layers[1].bandHigh == 127);
 
-    // Redo removes both again.
+    // Redo removes both again: hashA's asset goes with it; hashB and hashC
+    // (the partial program's auto-added asset) remain.
     REQUIRE (stack.redo().ok);
-    CHECK (doc.assets.size() == 1);
+    CHECK (doc.assets.size() == 2);
     CHECK (doc.pads.size() == 1);
+
+    // The duplicate-hash cascade shape (allowed by the loader): a program
+    // naming the removed hash TWICE erases both layers in one command.
+    ProjectDoc doc2;
+    gc::core::undo::UndoStack stack2 (doc2);
+    REQUIRE (stack2.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
+    auto doubled = layeredProgram (0, 0, { hashA, hashA });
+    REQUIRE (stack2.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (doubled))).ok);
+    REQUIRE (stack2.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
+    CHECK (doc2.pads.empty());
+    CHECK (doc2.assets.empty());
+    REQUIRE (stack2.undo().ok);
+    REQUIRE (doc2.pads.size() == 1);
+    REQUIRE (doc2.pads[0].layers.size() == 2);
+    CHECK (doc2.pads[0].layers[0].hashHex == hashA);
+    CHECK (doc2.pads[0].layers[1].hashHex == hashA);
 }
 
-TEST_CASE ("the loader refuses asset-less pad entries and duplicate (bank, pad) records")
+TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted bands - non-master outputs - empty and over-count layers")
 {
     gc::shell::windows::PlainFsAdapter fs;
-    const auto dir = scratchDir ("pad-loader");
+    const auto dir = scratchDir ("program-loader");
     const auto file = dir.getChildFile ("proj.gcp");
     juce::String reason;
 
-    // The assignment⇔asset invariant at load (loopback-1): a pad entry whose
-    // hash has no matching asset is refused, naming the hash.
-    const auto assetLess = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [],
-                                "assets": [],
-                                "pads": [ { "bank": 0, "pad": 0, "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), assetLess).ok);
+    const auto hash = std::string (64, 'a');
+    const auto record = [&] (const std::string& layers)
+    {
+        return "{ \"format_version\": 3, \"sample_rate\": 48000, \"tempo\": 120000, \"tracks\": [],"
+               " \"assets\": [ { \"hash\": \"" + hash + "\" } ],"
+               " \"pads\": [ " + layers + " ] }";
+    };
+
+    // The assignment⇔asset invariant extended to layers: an asset-less layer
+    // hash is refused, naming the hash.
+    const auto assetLess = record ("{ \"bank\": 0, \"pad\": 0, \"output\": -1, \"layers\":"
+                                   " [ { \"hash\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
+                                   " \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0, \"cutoff\": 0, \"res\": 0,"
+                                   " \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
+                                   " \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ] }");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (assetLess)).ok);
     ProjectDoc doc;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("aaaaaaaa"));
+    CHECK (reason.contains ("bbbbbbbb"));
     CHECK (reason.contains ("not a project asset"));
 
-    // Duplicate (bank, pad) records are malformed and refused visibly (the
-    // loader's own check, now tested — triage #2/#34).
-    const auto duplicate = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [],
-                                "assets": [ { "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ],
-                                "pads": [ { "bank": 1, "pad": 2, "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
-                                          { "bank": 1, "pad": 2, "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), duplicate).ok);
+    // Duplicate (bank, pad) records are malformed and refused visibly — with
+    // VALID layers (an empty layers array would refuse first, naming the layer
+    // budget instead of the duplicate).
+    const auto duplicate = record ("{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\":"
+                                   " [ { \"hash\": \"" + hash + "\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0,"
+                                   " \"cutoff\": 0, \"res\": 0, \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
+                                   " \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ] },"
+                                   "{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\":"
+                                   " [ { \"hash\": \"" + hash + "\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0,"
+                                   " \"cutoff\": 0, \"res\": 0, \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
+                                   " \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ] }");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (duplicate)).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("duplicate pad assignment"));
 
-    // The valid form loads: the asset present, one entry per pad.
-    const auto valid = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [],
-                             "assets": [ { "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ],
-                             "pads": [ { "bank": 1, "pad": 2, "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), valid).ok);
+    // An inverted band refuses.
+    const auto inverted = record ("{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\":"
+                                  " [ { \"hash\": \"" + hash + "\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0,"
+                                  " \"cutoff\": 0, \"res\": 0, \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
+                                  " \"bandLow\": 90, \"bandHigh\": 40, \"choke\": 0, \"mute\": 0 } ] }");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (inverted)).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (reason.contains ("band"));
+
+    // A non-master output refuses, naming story 13 (the field stays master in v3).
+    const auto routed = record ("{ \"bank\": 1, \"pad\": 2, \"output\": 4, \"layers\": [] }");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (routed)).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (reason.contains ("story 13"));
+
+    // An empty layers list refuses (no empty program ever persists).
+    const auto emptyProgram = record ("{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\": [] }");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (emptyProgram)).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (reason.contains ("outside 1.."));
+
+    // The valid form loads: the asset present, the layer record complete.
+    const auto valid = record ("{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\":"
+                               " [ { \"hash\": \"" + hash + "\", \"level\": 700, \"pan\": -20, \"tune\": -2, \"filter\": 1,"
+                               " \"cutoff\": 33, \"res\": 40, \"attack\": 5, \"decay\": 100, \"sustain\": 30, \"release\": 50,"
+                               " \"bandLow\": 1, \"bandHigh\": 60, \"choke\": 2, \"mute\": 0 } ] }");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (valid)).ok);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     REQUIRE (doc.pads.size() == 1);
     CHECK (doc.pads[0].bank == 1);
     CHECK (doc.pads[0].pad == 2);
+    REQUIRE (doc.pads[0].layers.size() == 1);
+    CHECK (doc.pads[0].layers[0].level == 700);
+    CHECK (doc.pads[0].layers[0].chokeGroup == 2);
 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("the persisted history rebuilds pad commands and the cascade record shapes")
+TEST_CASE ("the persisted history rebuilds program commands; the boundary replays through the factory")
 {
     gc::shell::windows::PlainFsAdapter fs;
-    const auto dir = scratchDir ("pad-history");
+    const auto dir = scratchDir ("program-history");
     const auto file = dir.getChildFile ("proj.gcp");
     const auto hashA = juce::String::repeatedString ("a", 64);
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (0, 5, juce::String(), hashA)).ok);
-    REQUIRE (stack.undo().ok);   // boundary: 1 redo entry (the undone assignment; its asset left with it)
+    auto program = layeredProgram (0, 5, { hashA, hashA });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 5, emptySlot(), programSlot (program))).ok);
+    REQUIRE (stack.undo().ok);   // boundary: 1 redo entry (the undone program; its assets left with it)
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
@@ -720,16 +1012,16 @@ TEST_CASE ("the persisted history rebuilds pad commands and the cascade record s
     REQUIRE (restored.restoreHistory (history, reason).ok);
     CHECK (restored.depth() == 0);
     CHECK (restored.redoDepth() == 1);
-    CHECK (loadedDoc.pads.empty());   // the undone assignment persisted as a redo entry
+    CHECK (loadedDoc.pads.empty());   // the undone program persisted as a redo entry
 
-    // The rebuilt pad command replays exactly — and through the factory, whose
-    // record carries the remove-if-added fact: redo re-adds the asset, undo
-    // removes it again.
+    // The rebuilt program command replays exactly — redo re-adds the assets,
+    // undo removes them again.
     REQUIRE (restored.redo().ok);
     REQUIRE (loadedDoc.pads.size() == 1);
     CHECK (loadedDoc.pads[0].bank == 0);
     CHECK (loadedDoc.pads[0].pad == 5);
-    CHECK (loadedDoc.pads[0].hashHex == hashA);
+    REQUIRE (loadedDoc.pads[0].layers.size() == 2);
+    CHECK (loadedDoc.pads[0].layers[1].hashHex == hashA);
     REQUIRE (loadedDoc.assets.size() == 1);
     REQUIRE (restored.undo().ok);
     CHECK (loadedDoc.pads.empty());
@@ -738,95 +1030,187 @@ TEST_CASE ("the persisted history rebuilds pad commands and the cascade record s
     dir.deleteRecursively();
 }
 
-TEST_CASE ("the factory branch rebuilds both asset-record shapes, refuses malformed pad records and duplicate pads")
+TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguous or malformed ones")
 {
     gc::core::undo::CommandPair pair;
     juce::String reason;
+    const auto hash = juce::String::repeatedString ("a", 64);
 
     // Story-4 legacy shape: a bare asset record (no cascade entries).
-    const auto legacyRecord = gc::core::project::assetToVar ({ juce::String::repeatedString ("a", 64) });
+    const auto legacyRecord = gc::core::project::assetToVar ({ hash });
     REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", legacyRecord, pair, reason));
     CHECK (pair.forward->op() == "removeAsset");
     CHECK (pair.inverse->op() == "addAsset");
 
-    // Story-6 cascade shape: the record carries the pad entries too.
+    // Story-6 legacy cascade shape: single-hash pad entries translate to
+    // one-layer documented-default programs (the exact shape the v2→v3 doc
+    // migration produces for the same record).
     auto* cascade = new juce::DynamicObject();
-    cascade->setProperty ("asset", gc::core::project::assetToVar ({ juce::String::repeatedString ("b", 64) }));
-    juce::Array<juce::var> pads;
-    pads.add (gc::core::project::padToVar ({ 1, 2, juce::String::repeatedString ("b", 64) }));
-    cascade->setProperty ("pads", pads);
+    cascade->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
+    auto* legacyEntry = new juce::DynamicObject();
+    legacyEntry->setProperty ("bank", 1);
+    legacyEntry->setProperty ("pad", 2);
+    legacyEntry->setProperty ("hash", hash);
+    juce::Array<juce::var> legacyPads;
+    legacyPads.add (juce::var (legacyEntry));
+    cascade->setProperty ("pads", legacyPads);
     REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (cascade), pair, reason));
     CHECK (pair.forward->op() == "removeAsset");
     {
         ProjectDoc doc;
         CHECK (pair.forward->apply (doc, reason) == nullptr);   // the removal's pre-state: no such asset yet
-        REQUIRE (pair.inverse->apply (doc, reason) != nullptr); // the add restores asset + pad entries
+        REQUIRE (pair.inverse->apply (doc, reason) != nullptr); // the add restores asset + the translated program
         REQUIRE (doc.assets.size() == 1);
         REQUIRE (doc.pads.size() == 1);
         CHECK (doc.pads[0].bank == 1);
         CHECK (doc.pads[0].pad == 2);
+        REQUIRE (doc.pads[0].layers.size() == 1);
+        CHECK (doc.pads[0].layers[0].hashHex == hash);
+        CHECK (doc.pads[0].layers[0].bandHigh == 127);   // the documented migration defaults
+        CHECK (doc.pads[0].layers[0].envReleaseMs == 10);
     }
 
-    // A setPadAssignment record with an out-of-range bank refuses visibly.
-    auto* padRecord = new juce::DynamicObject();
-    padRecord->setProperty ("bank", gc::core::kPadBanks);
-    padRecord->setProperty ("pad", 0);
-    padRecord->setProperty ("before", juce::String());
-    padRecord->setProperty ("after", juce::String::repeatedString ("a", 64));
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (padRecord), pair, reason));
-    CHECK (reason.contains ("outside"));
-
-    // The setPadAssignment record's remove-if-added fact survives the factory:
-    // the reconstructed inverse removes the asset the forward added.
+    // Story-7 shape: whole programs + from/to patches. The patch's undo
+    // verifies the doc's post-removal shape before restoring the pre-state.
     {
-        auto* addedRecord = new juce::DynamicObject();
-        addedRecord->setProperty ("bank", 0);
-        addedRecord->setProperty ("pad", 0);
-        addedRecord->setProperty ("before", juce::String());
-        addedRecord->setProperty ("after", juce::String::repeatedString ("c", 64));
-        addedRecord->setProperty ("addedAsset", 1);
-        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (addedRecord), pair, reason));
+        juce::var wholeHolder (new juce::DynamicObject());   // the var owns the record object
+        auto* wholeEntry = wholeHolder.getDynamicObject();
+        wholeEntry->setProperty ("program", gc::core::project::programToVar (layeredProgram (3, 4, { hash })));
+        juce::Array<juce::var> whole;
+        whole.add (wholeEntry->getProperty ("program"));
+        auto* patchObject = new juce::DynamicObject();
+        patchObject->setProperty ("bank", 0);
+        patchObject->setProperty ("pad", 1);
+        patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, juce::String::repeatedString ("b", 64) })));
+        patchObject->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { juce::String::repeatedString ("b", 64) })));
+        juce::Array<juce::var> patches;
+        patches.add (juce::var (patchObject));
+        auto* story7 = new juce::DynamicObject();
+        story7->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
+        story7->setProperty ("whole", whole);
+        story7->setProperty ("patches", patches);
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (story7), pair, reason));
+        ProjectDoc doc;
+        // The inverse applies to the POST-REMOVAL doc: the record's own asset
+        // is GONE (the removal took it), the patched entry (the patch's `to`)
+        // is its verified pre-state, and the from side's other hash (hashB —
+        // the surviving layer's asset) is still a doc asset, exactly as the
+        // real runtime doc carried it.
+        doc.assets.push_back ({ juce::String::repeatedString ("b", 64) });
+        doc.pads.push_back (layeredProgram (0, 1, { juce::String::repeatedString ("b", 64) }));
+        REQUIRE (pair.inverse->apply (doc, reason) != nullptr);   // the add restores both shapes
+        REQUIRE (doc.assets.size() == 2);   // hashB (seeded) + the record's asset (restored)
+        REQUIRE (doc.pads.size() == 2);
+        CHECK (doc.pads[0].pad == 1);
+        REQUIRE (doc.pads[0].layers.size() == 2);   // the patch restored both layers
+        CHECK (doc.pads[0].layers[0].hashHex == hash);
+        CHECK (doc.pads[1].pad == 4);               // the whole program re-inserted
+        // The remove direction re-cuts the cascade.
+        REQUIRE (pair.forward->apply (doc, reason) != nullptr);
+        REQUIRE (doc.pads.size() == 1);
+        REQUIRE (doc.pads[0].layers.size() == 1);
+        CHECK (doc.pads[0].layers[0].hashHex == juce::String::repeatedString ("b", 64));
+    }
+
+    // The two shapes together are ambiguous — refused, loudly (the record
+    // would silently drop one side's restores).
+    {
+        auto* mixed = new juce::DynamicObject();
+        mixed->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
+        auto* legacyPad = new juce::DynamicObject();
+        legacyPad->setProperty ("bank", 1);
+        legacyPad->setProperty ("pad", 2);
+        legacyPad->setProperty ("hash", hash);
+        juce::Array<juce::var> legacyPadsMixed;
+        legacyPadsMixed.add (juce::var (legacyPad));
+        mixed->setProperty ("pads", legacyPadsMixed);
+        juce::Array<juce::var> wholeMixed;
+        wholeMixed.add (gc::core::project::programToVar (layeredProgram (3, 4, { hash })));
+        mixed->setProperty ("whole", wholeMixed);
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (mixed), pair, reason));
+        CHECK (reason.contains ("ambiguous"));
+    }
+
+    // The legacy setPadAssignment record translates to the program model: a
+    // bare single-hash assignment rebuilds as a one-layer documented-default
+    // program, consistent with the v2→v3 doc migration.
+    {
+        auto* legacyAssignment = new juce::DynamicObject();
+        legacyAssignment->setProperty ("bank", 0);
+        legacyAssignment->setProperty ("pad", 0);
+        legacyAssignment->setProperty ("before", juce::String());
+        legacyAssignment->setProperty ("after", hash);
+        legacyAssignment->setProperty ("addedAsset", 1);
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (legacyAssignment), pair, reason));
         ProjectDoc doc;
         REQUIRE (pair.forward->apply (doc, reason) != nullptr);
+        REQUIRE (doc.pads.size() == 1);
+        REQUIRE (doc.pads[0].layers.size() == 1);
+        CHECK (doc.pads[0].layers[0].hashHex == hash);
+        CHECK (doc.pads[0].layers[0].envReleaseMs == 10);
         REQUIRE (doc.assets.size() == 1);
         REQUIRE (pair.inverse->apply (doc, reason) != nullptr);   // the undo
         CHECK (doc.pads.empty());
         CHECK (doc.assets.empty());   // removed because the forward added it
     }
 
-    // A cascade record with TWO pad entries for one (bank, pad) poisons the
-    // doc — the factory refuses it, mirroring the loader (triage #28).
-    auto* duplicateCascade = new juce::DynamicObject();
-    duplicateCascade->setProperty ("asset", gc::core::project::assetToVar ({ juce::String::repeatedString ("d", 64) }));
-    juce::Array<juce::var> duplicatePads;
-    duplicatePads.add (gc::core::project::padToVar ({ 2, 4, juce::String::repeatedString ("d", 64) }));
-    duplicatePads.add (gc::core::project::padToVar ({ 2, 4, juce::String::repeatedString ("d", 64) }));
-    duplicateCascade->setProperty ("pads", duplicatePads);
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (duplicateCascade), pair, reason));
-    CHECK (reason.contains ("duplicate pad assignment"));
+    // An identity setPadProgram record that claims to have added assets is
+    // refused: its inverse would remove assets the pad still references.
+    {
+        auto* identityRecord = new juce::DynamicObject();
+        identityRecord->setProperty ("bank", 0);
+        identityRecord->setProperty ("pad", 0);
+        identityRecord->setProperty ("before", gc::core::project::programToVar (layeredProgram (0, 0, { hash })));
+        identityRecord->setProperty ("after", gc::core::project::programToVar (layeredProgram (0, 0, { hash })));
+        juce::Array<juce::var> added;
+        added.add (hash);
+        identityRecord->setProperty ("addedAssets", added);
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadProgram", juce::var (identityRecord), pair, reason));
+        CHECK (reason.contains ("identity"));
+    }
 
-    // A cascade record whose pad entry names a DIFFERENT hash than the
-    // record's asset would rebuild a pair whose undo violates the
-    // assignment-asset invariant — refused, naming both hashes.
-    auto* mismatchedCascade = new juce::DynamicObject();
-    mismatchedCascade->setProperty ("asset", gc::core::project::assetToVar ({ juce::String::repeatedString ("d", 64) }));
-    juce::Array<juce::var> mismatchedPads;
-    mismatchedPads.add (gc::core::project::padToVar ({ 1, 1, juce::String::repeatedString ("e", 64) }));
-    mismatchedCascade->setProperty ("pads", mismatchedPads);
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (mismatchedCascade), pair, reason));
-    CHECK (reason.contains (juce::String::repeatedString ("d", 64)));
-    CHECK (reason.contains (juce::String::repeatedString ("e", 64)));
+    // A setPadProgram record whose program names a DIFFERENT bank/pad than
+    // the command's own refuses (the consistency check).
+    {
+        auto* foreign = new juce::DynamicObject();
+        foreign->setProperty ("bank", 0);
+        foreign->setProperty ("pad", 0);
+        foreign->setProperty ("after", gc::core::project::programToVar (layeredProgram (1, 1, { hash })));
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadProgram", juce::var (foreign), pair, reason));
+        CHECK (reason.contains ("targets bank 0 pad 0"));
+    }
 
-    // An identity record (before == after) whose addedAsset fact is set is
-    // refused: its inverse would remove an asset the pad still references.
-    auto* identityRecord = new juce::DynamicObject();
-    identityRecord->setProperty ("bank", 0);
-    identityRecord->setProperty ("pad", 0);
-    identityRecord->setProperty ("before", juce::String::repeatedString ("c", 64));
-    identityRecord->setProperty ("after", juce::String::repeatedString ("c", 64));
-    identityRecord->setProperty ("addedAsset", 1);
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (identityRecord), pair, reason));
-    CHECK (reason.contains ("identity"));
+    // A patch whose PATCHED side still references the removed hash refuses
+    // (the `to` lost it by construction; carrying it would poison the doc).
+    // The FROM side may carry other hashes — it is the pre-cascade state.
+    {
+        auto* mismatched = new juce::DynamicObject();
+        mismatched->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
+        juce::Array<juce::var> patches;
+        auto* patchObject = new juce::DynamicObject();
+        patchObject->setProperty ("bank", 0);
+        patchObject->setProperty ("pad", 1);
+        patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, juce::String::repeatedString ("e", 64) })));
+        patchObject->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { hash })));
+        patches.add (juce::var (patchObject));
+        mismatched->setProperty ("patches", patches);
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (mismatched), pair, reason));
+        CHECK (reason.contains ("still references the removed hash"));
+        // A patch whose sides carry only a foreign hash builds fine: the
+        // factory verifies the removed hash's absence from `to`, not the
+        // doc's wider asset set (the real doc carried those assets).
+        auto* foreign = new juce::DynamicObject();
+        foreign->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
+        juce::Array<juce::var> foreignPatches;
+        auto* foreignPatch = new juce::DynamicObject();
+        foreignPatch->setProperty ("bank", 0);
+        foreignPatch->setProperty ("pad", 1);
+        foreignPatch->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { juce::String::repeatedString ("e", 64) })));
+        foreignPatch->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { juce::String::repeatedString ("e", 64) })));
+        foreignPatches.add (juce::var (foreignPatch));
+        foreign->setProperty ("patches", foreignPatches);
+        CHECK (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (foreign), pair, reason));
+    }
 }
 
 //==============================================================================
@@ -910,7 +1294,7 @@ TEST_CASE ("container round trip restores the doc and the same undo/redo boundar
 // CAP-1: process-death restore through the controller.
 //==============================================================================
 
-TEST_CASE ("kill mid-edit and relaunch: the last autosave restores as a complete, undo-consistent state")
+TEST_CASE ("kill mid-edit and relaunch: the last autosave restores as a complete - undo-consistent state")
 {
     const auto dir = scratchDir ("restore");
     LogRecorder services;
@@ -1001,7 +1385,7 @@ TEST_CASE ("an explicit save supersedes the autosave; save with no open project 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("second instance: write-open refused naming the lock, read-only fallback works")
+TEST_CASE ("second instance: write-open refused naming the lock - read-only fallback works")
 {
     const auto dir = scratchDir ("second-instance");
     LogRecorder servicesA, servicesB;
@@ -1105,7 +1489,7 @@ TEST_CASE ("the container always saves the build's current format_version")
     dir.deleteRecursively();
 }
 
-TEST_CASE ("a container with invalid UTF-8 bytes is refused, never silently substituted")
+TEST_CASE ("a container with invalid UTF-8 bytes is refused - never silently substituted")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("utf8");
@@ -1140,7 +1524,7 @@ TEST_CASE ("atomic save refuses a logical path that already ends in the temp suf
     dir.deleteRecursively();
 }
 
-TEST_CASE ("atomic save: an injected close failure refuses, original intact, temp removed")
+TEST_CASE ("atomic save: an injected close failure refuses - original intact - temp removed")
 {
     gc::shell::windows::PlainFsAdapter realFs;
     InjectingFs fs (realFs);

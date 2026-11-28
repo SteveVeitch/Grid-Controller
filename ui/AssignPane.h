@@ -26,9 +26,11 @@ struct PadUiColours
 
 // CAP-4's assignment chooser (story 6): a minimal library list over the
 // story-4 index read path — the shell pushes the index entries in, the owner
-// taps one, and the shell applies the SetPadAssignmentCommand (AD-10) and
-// updates the grid's assigned flag from the doc (its one home, AD-24). The
-// pane is the grid's child, shown only in assign mode with a pad selected.
+// taps one, and the shell applies the program command (AD-10; story 7's
+// SetPadProgramCommand) and updates the grid's assigned flag from the doc
+// (its one home, AD-24). The pane is the grid's child, shown only in assign
+// mode with a pad selected; the story-7 program editor embeds the SAME class
+// as its layer picker — no second picker anywhere.
 class AssignPane final : public juce::Component
                        , private juce::ListBoxModel
 {

@@ -144,7 +144,7 @@ TEST_CASE ("budget constants hold their AD-8/AD-13 relations")
 // the boundary.
 //==============================================================================
 
-TEST_CASE ("FS port round trip: write, close, read, enumerate")
+TEST_CASE ("FS port round trip: write - close - read - enumerate")
 {
     gc::shell::windows::PlainFsAdapter fs;
 

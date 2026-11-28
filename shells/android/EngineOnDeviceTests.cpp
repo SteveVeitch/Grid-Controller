@@ -103,11 +103,18 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
     gc::core::project::Track kick;
     kick.id = 1;
     kick.name = "Kick";
+    gc::core::project::PadProgram pad0Program;
+    pad0Program.bank = 0;
+    pad0Program.pad = 0;
+    gc::core::project::PadLayer pad0Layer;
+    pad0Layer.hashHex = hashHex;
+    pad0Program.layers.push_back (pad0Layer);
     if (! engine.executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
         || ! engine.executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
                gc::core::project::AssetRef { hashHex })).ok
-        || ! engine.executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
-               0, 0, juce::String(), hashHex)).ok)
+        || ! engine.executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+               0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+               gc::core::undo::SetPadProgramCommand::Slot { true, pad0Program })).ok)
     {
         leg (false, "pad legs: doc commands", "a doc command was refused");
         return;
@@ -187,6 +194,168 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
          "out-of-range pad ids refuse visibly",
          "the ports accepted an out-of-range pad id");
 }
+
+//==============================================================================
+// Story 7 program legs: the layered RT proof on ARM64 — the velocity-band
+// selection (one voice per matching layer), the choke cut within one buffer
+// (AD-18), and the mute-group drop/cut (AD-22/24). The same pull-driver shape
+// as the Windows gc_core_tests program cases.
+//==============================================================================
+void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
+{
+    using gc::core::engine::Engine;
+    using gc::core::engine::RtTelemetryFrame;
+    using gc::core::project::PadLayer;
+    using gc::core::project::PadProgram;
+
+    gc::testsupport::MemoryFs fs;
+    const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
+    const auto hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+    if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+                                              wavBytes.data(), wavBytes.size()).ok)
+    {
+        leg (false, "program legs: fixture write", "the blob fixture could not be written");
+        return;
+    }
+
+    gc::core::project::ProjectController controller (fs, services);
+    if (! controller.create ("program-legs.gcp").ok)
+    {
+        leg (false, "program legs: project create", "the controller refused to create the project");
+        return;
+    }
+
+    Engine engine (controller, fs, services);
+    gc::core::project::Track kick;
+    kick.id = 1;
+    kick.name = "Kick";
+
+    const auto addProgram = [&] (int bank, int pad, int layers, int level, int bandLow, int bandHigh,
+                                 int chokeGroup, int muteGroup)
+    {
+        PadProgram program;
+        program.bank = bank;
+        program.pad = pad;
+        for (int i = 0; i < layers; ++i)
+        {
+            PadLayer layer;
+            layer.hashHex = hashHex;
+            layer.level = level;
+            layer.bandLow = bandLow;
+            layer.bandHigh = bandHigh;
+            layer.chokeGroup = chokeGroup;
+            layer.muteGroup = muteGroup;
+            layer.envReleaseMs = 0;   // no release tail: the legs count voices exactly
+            program.layers.push_back (layer);
+        }
+        return engine.executeDocCommand (
+            std::make_unique<gc::core::undo::SetPadProgramCommand> (bank, pad,
+                gc::core::undo::SetPadProgramCommand::Slot {},
+                gc::core::undo::SetPadProgramCommand::Slot { true, program }));
+    };
+
+    // Pad 0's three layers share choke group 1 with pads 1 and 2 (the hat pair
+    // the choke leg cuts).
+    if (! engine.executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
+        || ! engine.executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+               gc::core::project::AssetRef { hashHex })).ok
+        || ! addProgram (0, 0, 3, 1000, 1, 127, 1, 0).ok          // pad 0: three stacked layers, group 1
+        || ! addProgram (0, 1, 1, 1000, 1, 127, 1, 0).ok          // pad 1: one layer, choke group 1
+        || ! addProgram (0, 2, 1, 1000, 1, 127, 1, 0).ok          // pad 2: choke group 1
+        || ! addProgram (0, 3, 1, 1000, 1, 127, 0, 2).ok)         // pad 3: mute group 2
+    {
+        leg (false, "program legs: doc commands", "a doc command was refused");
+        return;
+    }
+    engine.runEngineLoopOnce();
+
+    constexpr int frames = 256;
+    const auto pull = [&] (std::int64_t streamPosition)
+    {
+        juce::AudioBuffer<float> buffer (2, frames);
+        engine.processAudio (buffer, streamPosition);
+    };
+    // Ring out whatever is sounding (the one-shot is 24000 samples ≈ 94
+    // buffers) so each leg reads the RT state fresh.
+    const auto ringOut = [&] (std::int64_t& stream)
+    {
+        for (int i = 0; i < 96; ++i)
+        {
+            pull (stream);
+            stream += frames;
+        }
+    };
+
+    RtTelemetryFrame rt;
+    std::int64_t stream = 0;
+
+    // 1. The layered hit: three band-matching layers, three voices.
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 0, 0).ok)
+    {
+        leg (false, "program legs: layered ingress push", "the hit was refused");
+        return;
+    }
+    pull (0);
+    stream = frames;
+    leg (engine.readRtTelemetry (rt) && rt.activeVoices == 3 && rt.padActiveMask.test (0),
+         "a three-layer hit starts one voice per layer",
+         "activeVoices " + juce::String (rt.activeVoices));
+
+    // 2. The choke cut: pad 1 (group 1) triggers; pad 0's three voices cut
+    //    within the buffer and pad 1 starts (AD-18).
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 1, stream).ok)
+    {
+        leg (false, "program legs: choke ingress push", "the hit was refused");
+        return;
+    }
+    pull (stream);
+    stream += frames;
+    leg (engine.readRtTelemetry (rt) && rt.activeVoices == 1 && ! rt.padActiveMask.test (0) && rt.padActiveMask.test (1),
+         "a choke-group trigger cuts the sounding voices within one buffer",
+         "activeVoices " + juce::String (rt.activeVoices) + ", pad0 bit "
+             + juce::String (rt.padActiveMask.test (0) ? 1 : 0) + ", pad1 bit "
+             + juce::String (rt.padActiveMask.test (1) ? 1 : 0));
+
+    ringOut (stream);
+
+    // 3. The mute group: pad 3's hit is dropped while group 2 is active;
+    //    disabling restores hits (a cut voice is never resurrected).
+    if (! engine.setMuteGroup (2, true).ok)
+    {
+        leg (false, "program legs: mute-group command", "the command was refused");
+        return;
+    }
+    engine.runEngineLoopOnce();
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, stream).ok)
+    {
+        leg (false, "program legs: muted ingress push", "the hit was refused");
+        return;
+    }
+    pull (stream);
+    stream += frames;
+    leg (engine.readRtTelemetry (rt) && rt.activeVoices == 0,
+         "a hit on a mute-group member pad is dropped by design",
+         "activeVoices " + juce::String (rt.activeVoices));
+
+    if (! engine.setMuteGroup (2, false).ok)
+    {
+        leg (false, "program legs: unmute command", "the command was refused");
+        return;
+    }
+    engine.runEngineLoopOnce();
+    if (! engine.triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultVelocity, 3, stream).ok)
+    {
+        leg (false, "program legs: unmuted ingress push", "the hit was refused");
+        return;
+    }
+    pull (stream);
+    stream += frames;
+    leg (engine.readRtTelemetry (rt) && rt.activeVoices == 1 && rt.padActiveMask.test (3),
+         "disabling a mute group never resurrects; fresh hits play",
+         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit "
+             + juce::String (rt.padActiveMask.test (3) ? 1 : 0));
+}
 } // namespace
 
 int main()
@@ -238,6 +407,11 @@ int main()
     // Story 6 pad legs (the pad-ingress/mute-mask subset, ARM64).
     //==========================================================================
     runPadLegs (services);
+
+    //==========================================================================
+    // Story 7 program legs (the layered/choke/mute subset, ARM64).
+    //==========================================================================
+    runProgramLegs (services);
 
     std::printf ("%d legs, %d failed\n", legsRun, legsFailed);
     std::fflush (stdout);

@@ -57,7 +57,7 @@ inline constexpr int kPadBanks        = 8;                          // the 8 ban
 inline constexpr int kPadsPerBank     = 16;                         // the 4x4 grid per bank
 inline constexpr int kPadCount        = kPadBanks * kPadsPerBank;   // 128 pads total
 inline constexpr int kDefaultVelocity = 90;                         // the Medium tier (spine consistency table); story 6 carries no velocity-tier UI
-// The no-track sentinel: a pad hit's routing track until story 7 owns pad→track
+// The no-track sentinel: a pad hit's routing track until story 13 owns pad→track
 // routing — findStripIndex misses it and the voice renders to the master strip.
 // Negative on purpose: a doc track id is never negative, so the miss is total.
 inline constexpr std::int64_t kNoTrackId = -1;
@@ -65,4 +65,113 @@ inline constexpr std::int64_t kNoTrackId = -1;
 // Mask width: pad masks are two uint64 words (one bit per pad,
 // padId = bank * kPadsPerBank + pad). Every pad-index consumer depends on this.
 static_assert (kPadCount <= 128, "pad masks are 2 x uint64 (128 bits): kPadCount must stay within the mask width");
+
+//==============================================================================
+// Story 7: the drum program (CAP-6) — AD-8: every layer/group/range/default
+// constant lives exactly once, here, and the loader, the commands, the engine
+// derivation, the preview path and both shells' UIs all read the same values.
+//==============================================================================
+inline constexpr int kMaxLayersPerPad = 4;    // up to 4 layers stack on one pad
+inline constexpr int kChokeGroups     = 8;    // group ids 1..8; 0 = no group
+inline constexpr int kMuteGroups      = 8;    // group ids 1..8; 0 = no group
+
+// Persisted layer parameter ranges (integers; the loader and the commands are
+// the only writers and both enforce exactly these — the ProgramEditor's
+// preview path validates its single field through the same shared rule).
+inline constexpr int kMinLevel        = 0;      // level 0..1000, 1000 = unity
+inline constexpr int kMaxLevel        = 1000;
+inline constexpr int kDefaultLevel    = 1000;   // a migrated/added layer starts at unity
+inline constexpr int kMinPan          = -100;   // pan -100..100, 0 = centre
+inline constexpr int kMaxPan          = 100;
+inline constexpr int kDefaultPan      = 0;
+inline constexpr int kMinTune         = -24;    // semitones, indexed into kTuneRatios
+inline constexpr int kMaxTune         = 24;
+inline constexpr int kDefaultTune     = 0;
+inline constexpr int kMinFilterCutoffStep = 0;  // 0..63 into kFilterCutoffHz
+inline constexpr int kMaxFilterCutoffStep = 63;
+inline constexpr int kMinFilterResonance  = 0;  // 0..100
+inline constexpr int kMaxFilterResonance  = 100;
+inline constexpr int kMinEnvAttackMs  = 0;      // 0..2000 ms
+inline constexpr int kMaxEnvAttackMs  = 2000;
+inline constexpr int kDefaultEnvAttackMs  = 0;
+inline constexpr int kMinEnvDecayMs   = 0;      // 0..2000 ms
+inline constexpr int kMaxEnvDecayMs   = 2000;
+inline constexpr int kDefaultEnvDecayMs   = 0;
+inline constexpr int kMinEnvSustain   = 0;      // 0..100 %
+inline constexpr int kMaxEnvSustain   = 100;
+inline constexpr int kDefaultEnvSustain   = 100;
+inline constexpr int kMinEnvReleaseMs = 0;      // 0..4000 ms
+inline constexpr int kMaxEnvReleaseMs = 4000;
+inline constexpr int kDefaultEnvReleaseMs = 10; // the documented migration default
+inline constexpr int kMinBandVelocity = 1;      // velocity bands, inclusive 1..127
+inline constexpr int kMaxBandVelocity = 127;
+inline constexpr int kDefaultBandLow  = 1;      // new layers stack: 1..127 until narrowed
+inline constexpr int kDefaultBandHigh = 127;
+
+// The fixed 64-step filter cutoff table (log-spaced 20 Hz..20 kHz; the loader
+// and the commands only persist the STEP, so the Hz values are literals — no
+// transcendental ever runs in the derivation, AD-7/AD-8).
+inline constexpr int   kFilterCutoffStepCount = 64;
+inline constexpr float kFilterCutoffHz[kFilterCutoffStepCount] =
+{
+    20.00000000f,     22.31767985f,     24.90394169f,     27.78990989f,
+    31.01031560f,     34.60391478f,     38.61395458f,     43.08869380f,
+    48.08198367f,     53.65391591f,     59.87154589f,     66.80969967f,
+    74.55187441f,     83.19124326f,     92.83177667f,    103.58949358f,
+   115.59385768f,    128.98933542f,    143.93713460f,    160.61714443f,
+   179.23010039f,    200.00000000f,    223.17679850f,    249.03941695f,
+   277.89909887f,    310.10315597f,    346.03914777f,    386.13954578f,
+   430.88693801f,    480.81983670f,    536.53915906f,    598.71545894f,
+   668.09699670f,    745.51874406f,    831.91243261f,    928.31776672f,
+  1035.89493585f,   1155.93857683f,   1289.89335421f,   1439.37134600f,
+  1606.17144428f,   1792.30100389f,   2000.00000000f,   2231.76798502f,
+  2490.39416947f,   2778.99098875f,   3101.03155967f,   3460.39147769f,
+  3861.39545777f,   4308.86938006f,   4808.19836702f,   5365.39159056f,
+  5987.15458944f,   6680.96996703f,   7455.18744063f,   8319.12432614f,
+  9283.17766723f,  10358.94935846f,  11559.38576831f,  12898.93354208f,
+ 14393.71346002f,  16061.71444278f,  17923.01003893f,  20000.00000000f,
+};
+
+// The literal tuning-ratio table: ratio = 2^(tune/12), tune -24..+24 (49
+// entries, index tune + 24). No transcendental ever runs near the audio path
+// (AD-7); the table IS the authority and is identical on every target.
+inline constexpr int   kTuneStepCount = 49;
+inline constexpr double kTuneRatios[kTuneStepCount] =
+{
+    0.25000000000000000, 0.26486577358982383, 0.28061551207734325,
+    0.29730177875068026, 0.31498026247371830, 0.33370996354250859,
+    0.35355339059327379, 0.37457676921917038, 0.39685026299204990,
+    0.42044820762685725, 0.44544935907016964, 0.47193715634084676,
+    0.50000000000000000, 0.52973154717964765, 0.56123102415468651,
+    0.59460355750136051, 0.62996052494743660, 0.66741992708501718,
+    0.70710678118654746, 0.74915353843834076, 0.79370052598409979,
+    0.84089641525371450, 0.89089871814033927, 0.94387431268169353,
+    1.0000000000000000,  1.0594630943592953,  1.1224620483093730,
+    1.1892071150027210,  1.2599210498948732,  1.3348398541700344,
+    1.4142135623730951,  1.4983070768766815,  1.5874010519681994,
+    1.6817928305074290,  1.7817974362806785,  1.8877486253633868,
+    2.0000000000000000,  2.1189261887185906,  2.2449240966187460,
+    2.3784142300054421,  2.5198420997897464,  2.6696797083400687,
+    2.8284271247461903,  2.9966141537533630,  3.1748021039363992,
+    3.3635856610148580,  3.5635948725613571,  3.7754972507267741,
+    4.0000000000000000,
+};
+
+// The filter's bounded mid-band boost (resonance 100 ⇒ g = 2.0, +6.02 dB at
+// the cascade's mid band) and the fixed polynomial sine's half range — the f1
+// derivation's documented clamp (2·fixedSin(ω/2) ≤ 1.4142 at the quarter-rate
+// cutoff; clamped to 1.4 for unconditional stability at every rate).
+// Fidelity note: the 64-step cutoff table spans 20..20000 Hz, but the
+// derivation clamps the cutoff to a quarter of the stream rate before the
+// sine — at 48 kHz every step above ~12.9 kHz (steps 57..63) clamps to the
+// same coefficient, so those persisted steps render identically. Documented
+// here once (the persisted shape stays forward-compatible with a higher rate).
+inline constexpr float kFilterResonanceMaxGain = 2.0f;
+inline constexpr float kFilterF1Clamp         = 1.4f;
+
+// The shared voice cut ramp (AD-18: choke cut / pad mute / mute-group cut all
+// use this one fast path — 64 samples inside the 256-frame sub-block, so the
+// cut is audible and complete within one buffer at every granted rate; the
+// authored envelope release shapes normal playback only).
+inline constexpr int kVoiceCutRampSamples = 64;
 } // namespace gc::core

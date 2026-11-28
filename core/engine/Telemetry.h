@@ -61,7 +61,10 @@ struct PadMask
 enum class RefusalCode : std::int32_t
 {
     none = 0,
-    voiceBudgetExhausted,   // numberA: the active voice count (always kMaxVoices)
+    voiceBudgetExhausted,   // numberA: the GLOBAL active voice count (up to kMaxVoices),
+                            // numberB: the hit's pad's active voice count (up to
+                            // kMaxVoicesPerProgram) — the whole-hit refusal names the
+                            // 64/32 budget with these two numbers (story 7)
     hydrationFailed,        // detail: the hash hex the failure names; pool-budget
                             // refusals surface here too, the numbers in the logged reason
     commandRefused,         // detail: the first bytes of the refusing reason
@@ -87,6 +90,48 @@ struct Refusal
         }
         detail[64] = '\0';
     }
+};
+
+// Story 7 (AD-24): mute-group ACTIVITY is ENGINE state — never persisted, never
+// undoable; sequenced target-state commands (setMuteGroup) land here, the RT
+// enforces against this mask (a member layer's hit is dropped, its active
+// voices cut at the next boundary) and the engine telemetry frame publishes the
+// same state to the UI. Trivially copyable; bit g-1 set = group g active.
+struct MuteGroupMask
+{
+    std::uint8_t bits = 0;
+
+    void set (int group) noexcept
+    {
+        if (group >= 1 && group <= kMuteGroups)
+            bits |= (std::uint8_t) (1u << (group - 1));
+    }
+
+    void clear (int group) noexcept
+    {
+        if (group >= 1 && group <= kMuteGroups)
+            bits &= (std::uint8_t) ~ (1u << (group - 1));
+    }
+
+    [[nodiscard]] bool test (int group) const noexcept
+    {
+        if (group < 1 || group > kMuteGroups)
+            return false;
+        return (bits & (std::uint8_t) (1u << (group - 1))) != 0;
+    }
+
+    void clearAll() noexcept { bits = 0; }
+
+    [[nodiscard]] int popcount() const noexcept
+    {
+        int count = 0;
+        for (int g = 1; g <= kMuteGroups; ++g)
+            if (test (g))
+                ++count;
+        return count;
+    }
+
+    bool operator== (const MuteGroupMask&) const = default;
 };
 
 // RT-side frame — written by the audio callback thread only.
@@ -130,6 +175,15 @@ struct EngineTelemetryFrame
     // (command → snapshot → RT enforcement). The UI renders the mute flag from
     // here; the RT enforces against the snapshot's copy of the same state.
     PadMask padMuteMask;
+    // Story 7 (AD-24): mute-group ACTIVITY is engine state — the mask the
+    // engine applies (setMuteGroup → snapshot → RT enforcement). The editor's
+    // ACTIVITY chips render from here (the commanded overlay confirms).
+    MuteGroupMask muteGroupMask;
+    // The doc's tempo, reflected (never mutated) — the transport strip's feed.
+    int tempoMilliBpm = 120000;
+    // The metronome's explicit target state, reflected (AD-22) — the transport
+    // strip's feed.
+    bool metronomeEnabled = false;
 };
 
 // A single-writer seqlock: one producer publishes a frame with two sequence

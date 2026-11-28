@@ -36,7 +36,10 @@
 #include "project/Importer.h"
 #include "project/LibraryIndex.h"
 #include "project/ProjectController.h"
+#include "project/ProjectDoc.h"
+#include "ui/MainView.h"
 #include "ui/PadGrid.h"
+#include "ui/ProgramEditor.h"
 #include "undo/DocCommands.h"
 #include "WasapiAudioPort.h"
 
@@ -536,9 +539,13 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     //==========================================================================
     {
         // 1. Assign bank 0 / pad 0 to the imported sample through the doc
-        //    channel. The engine thread is the single doc mutator while it runs.
-        if (! engine.executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
-                0, 0, juce::String(), imported.hashHex)).ok)
+        //    channel (a one-layer program with the documented defaults — the
+        //    story-7 command). The engine thread is the single doc mutator
+        //    while it runs.
+        if (! engine.executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                0, 0,
+                gc::core::undo::SetPadProgramCommand::Slot {},
+                gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, imported.hashHex) })).ok)
         {
             services.log (LogSeverity::error, "engine smoke: the pad assignment command was refused");
             audioPort.close();
@@ -661,6 +668,8 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
 // never assumed, AD-4).
 //==============================================================================
 class UiSession final : public gc::ui::PadGrid::Listener
+                        , public gc::ui::ProgramEditor::Listener
+                        , public gc::ui::MainView::Listener
 {
 public:
     explicit UiSession (ConsolePlatformServices& servicesIn)
@@ -756,10 +765,10 @@ public:
             return false;
         }
 
-        // Seed the rendered assignments from the doc BEFORE the engine starts:
-        // once the engine thread runs it is the single doc mutator (AD-3), so
-        // this is the one safe full-doc read for the UI.
-        seedAssignmentsFromDoc();
+        // Seed the rendered program copies from the doc BEFORE the engine
+        // starts (story 7): once the engine thread runs it is the single doc
+        // mutator (AD-3), so this is the one safe full-doc read for the UI.
+        seedProgramsFromDoc();
 
         bool assetInDoc = false;
         for (const auto& asset : controller->doc().assets)
@@ -787,8 +796,9 @@ public:
         services.log (LogSeverity::info, "ui: stream open with the engine as client (" + openedStream.info.modeReason + ")");
 
         // Mirror the smoke's wiring: the doc carries the default sample as an
-        // asset, and pad 0 of bank 0 carries the assignment (both through the
-        // engine's doc-command channel — every mutation is a command, AD-10).
+        // asset, and pad 0 of bank 0 carries a one-layer program of it (both
+        // through the engine's doc-command channel — every mutation is a
+        // command, AD-10).
         const juce::String firstHash = index.entries().front().hashHex;
         if (! assetInDoc
             && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
@@ -797,41 +807,49 @@ public:
             services.log (LogSeverity::error, "ui: the asset add command was refused");
             return false;
         }
-        if (assignedHashes[0].isEmpty())
+        if (programs[0].layers.empty())
         {
-            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadAssignmentCommand> (
-                    0, 0, juce::String(), firstHash)).ok)
+            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                    0, 0,
+                    gc::core::undo::SetPadProgramCommand::Slot {},
+                    gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, firstHash) })).ok)
             {
-                services.log (LogSeverity::error, "ui: the pad 0 assignment command was refused");
+                services.log (LogSeverity::error, "ui: the pad 0 program command was refused");
                 return false;
             }
             // The command landed: the shell's rendered copy updates from what
             // it just commanded (the doc itself is engine-thread-owned while
             // running). The store-back happens ONLY for a command this shell
-            // issued — a restored project that already assigns pad 0 keeps
-            // its own hash, or later assignments would carry the wrong
-            // pre-state and be refused.
-            assignedHashes[0] = firstHash;
+            // issued — a restored project that already programs pad 0 keeps
+            // its own program, or later edits would carry the wrong pre-state
+            // and be refused.
+            programs[0] = gc::core::project::migrateLegacyPadProgram (0, 0, firstHash);
         }
-        pushAssignmentsToGrid();
+        pushProgramsToViews();
 
-        // The window hosts the shared grid; the shell implements the listener.
+        // The window hosts the shared MainView shell (AD-1); the session
+        // implements every listener.
         window = std::make_unique<MainWindow> (*this);
-        if (padGrid == nullptr)
+        if (mainView == nullptr)
         {
-            services.log (LogSeverity::error, "ui: the pad grid content was not created");
+            services.log (LogSeverity::error, "ui: the main view content was not created");
             return false;
         }
-        padGrid->setAssignments (assignmentVector());
-        padGrid->setLibraryEntries (libraryEntries());
+        auto& grid = mainView->performGrid();
+        auto& editor = mainView->editor();
+        grid.setPrograms (gridProgramVector());
+        grid.setLibraryEntries (libraryEntries());
+        editor.setLibraryEntries (libraryEntries());
 
         // The shell's UI finally runs the timer that drives
         // ProjectController::tick() (the story-3 deferred-work ledger settle)
         // alongside the telemetry reads and the device poll (AD-12).
         tickTimer.startTimerHz (10);
         latencyLegTimer.start();
-        services.log (LogSeverity::info, "ui: pad grid up - tap pads in Play mode, assign in Assign mode, mute in Mute mode; "
-                                          "the automated latency leg taps 16th notes at 180 BPM for 60 s and prints every measured delta");
+        services.log (LogSeverity::info, "ui: seven-tab shell up - tap pads in Perform, edit programs in Program "
+                                          "(drag the layer cells, drag the band edges, cycle the choke/mute cells); "
+                                          "the automated latency leg taps 16th notes at 180 BPM for 60 s and prints "
+                                          "every measured delta");
         return true;
     }
 
@@ -844,13 +862,15 @@ private:
     //==========================================================================
     // gc::ui::PadGrid::Listener — the touch-to-RT path (AD-23): every pad hit
     // enters through the one ingress port, stamped by the ONE input-latency
-    // model (AD-4). The UI never synthesises musical time.
+    // model (AD-4). The UI never synthesises musical time. The shell's
+    // layer-count guard is defence in depth (the component owns the rule).
     //==========================================================================
     void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
     {
         const int padId = bank * gc::core::kPadsPerBank + pad;
-        const juce::String hash = assignedHashes[(std::size_t) padId];
-        if (hash.isEmpty() || engine == nullptr)
+        selectedPadId = padId;   // the last-touched pad drives the editor feed
+        pushProgramsToViews();
+        if (programs[(std::size_t) padId].layers.empty() || engine == nullptr)
             return;   // matrix row: an unassigned pad is silent by design — no ingress event
 
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
@@ -861,8 +881,13 @@ private:
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
 
-        if (auto status = engine->triggerSample (hash, gc::core::kNoTrackId, gc::core::kDefaultVelocity, padId, capture); ! status.ok)
+        // The live hits keep the default 90 (story 8 owns the tier capture).
+        if (auto status = engine->triggerSample (programs[(std::size_t) padId].layers.front().hashHex,
+                                                 gc::core::kNoTrackId, gc::core::kDefaultVelocity, padId, capture); ! status.ok)
             services.log (LogSeverity::warning, "pad hit refused: " + status.reason);
+        // The band strip's marker: the UI knows the velocity it just sent.
+        if (mainView != nullptr)
+            mainView->editor().setMarkerVelocity (gc::core::kDefaultVelocity);
     }
 
     void padGridMuteSet (int padId, bool enable) override
@@ -880,57 +905,296 @@ private:
     {
         if (engine == nullptr)
             return;
+        // The story-6 assign gesture, translated to the program model: the pad
+        // becomes a ONE-LAYER program of the chosen sample (one undoable
+        // command; the ProgramEditor is where layers are added, removed and
+        // edited — and any destroyed layering comes back with undo).
         const int padId = bank * gc::core::kPadsPerBank + pad;
-        const juce::String before = assignedHashes[(std::size_t) padId];
-        auto command = std::make_unique<gc::core::undo::SetPadAssignmentCommand> (bank, pad, before, hashHex);
-        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
-        {
-            services.log (LogSeverity::error, "assignment refused: " + status.reason);
-            return;
-        }
-        assignedHashes[(std::size_t) padId] = hashHex;
-        pushAssignmentsToGrid();
+        auto after = gc::core::project::migrateLegacyPadProgram (bank, pad, hashHex);
+        commitProgram (padId, after);
         services.log (LogSeverity::info, juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
-                                             + " assigned (SetPadAssignmentCommand applied on the engine thread; undoable, AD-10)");
+                                             + " assigned (SetPadProgramCommand applied on the engine thread; undoable, AD-10)");
     }
 
     //==========================================================================
-    // The rendered assignment copy: rebuilt from the doc (before the engine
+    // gc::ui::ProgramEditor::Listener — every gesture routes through the
+    // preview/commit command path (AD-10): non-undoable previews during the
+    // gesture, ONE undoable SetPadProgramCommand per gesture.
+    //==========================================================================
+    void programEditorParamPreview (int layer, int paramId, int value) override
+    {
+        if (engine == nullptr || selectedPadId < 0)
+            return;
+        if (auto status = engine->setPadProgramPreview (selectedPadId, layer, paramId, value); ! status.ok)
+            services.log (LogSeverity::warning, "program preview refused: " + status.reason);
+    }
+
+    void programEditorParamCommit (int layer, int paramId, int value) override
+    {
+        if (selectedPadId < 0)
+            return;
+        auto& padId = selectedPadId;
+        if ((std::size_t) padId >= programs.size() || layer >= (int) programs[(std::size_t) padId].layers.size())
+            return;
+        auto after = programs[(std::size_t) padId];
+        auto& layerRecord = after.layers[(std::size_t) layer];
+        switch (paramId)
+        {
+            case 0:  layerRecord.level = value; break;
+            case 1:  layerRecord.pan = value; break;
+            case 2:  layerRecord.tune = value; break;
+            case 3:  layerRecord.filterType = value; break;
+            case 4:  layerRecord.filterCutoffStep = value; break;
+            case 5:  layerRecord.filterResonance = value; break;
+            case 6:  layerRecord.envAttackMs = value; break;
+            case 7:  layerRecord.envDecayMs = value; break;
+            case 8:  layerRecord.envSustain = value; break;
+            case 9:  layerRecord.envReleaseMs = value; break;
+            case 10: layerRecord.chokeGroup = value; break;
+            case 11: layerRecord.muteGroup = value; break;
+            case 12: layerRecord.bandLow = value; break;
+            case 13: layerRecord.bandHigh = value; break;
+            default: return;
+        }
+        commitProgram (padId, after);
+    }
+
+    void programEditorPreviewCancelled() override
+    {
+        if (engine == nullptr || selectedPadId < 0)
+            return;
+        if (auto status = engine->clearPadProgramPreview (selectedPadId); ! status.ok)
+            services.log (LogSeverity::warning, "preview clear refused: " + status.reason);
+    }
+
+    void programEditorBandCommit (int layer, int low, int high) override
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        if (layer >= (int) programs[(std::size_t) padId].layers.size())
+            return;
+        auto after = programs[(std::size_t) padId];
+        after.layers[(std::size_t) layer].bandLow = low;
+        after.layers[(std::size_t) layer].bandHigh = high;
+        commitProgram (padId, after);
+    }
+
+    void programEditorAudition (int layer, int velocity) override
+    {
+        if (engine == nullptr || selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        const auto& program = programs[(std::size_t) padId];
+        if (layer >= (int) program.layers.size())
+            return;
+        // ONE ingress hit at the band midpoint through the one ingress port;
+        // no doc mutation. The carried hash is the layer's (the hydration
+        // identity for the pending-hit path).
+        const auto streamInfo = audioPort != nullptr ? audioPort->currentInfo() : gc::core::io::AudioStreamInfo {};
+        const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+        gc::core::io::InputLatencyAnchor anchor;
+        anchor.streamPosition = audioPort != nullptr ? audioPort->renderedSamplePosition() : 0;
+        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
+        if (auto status = engine->triggerSample (program.layers[(std::size_t) layer].hashHex, gc::core::kNoTrackId,
+                                                 velocity, padId, capture); ! status.ok)
+        {
+            services.log (LogSeverity::warning, "band audition refused: " + status.reason);
+            return;
+        }
+        if (mainView != nullptr)
+            mainView->editor().setMarkerVelocity (velocity);
+    }
+
+    void programEditorAddLayerChosen (const juce::String& hashHex) override
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId].layers.empty()
+                         ? gc::core::project::PadProgram{}
+                         : programs[(std::size_t) padId];
+        after.bank = padId / gc::core::kPadsPerBank;
+        after.pad = padId % gc::core::kPadsPerBank;
+        if ((int) after.layers.size() >= gc::core::kMaxLayersPerPad)
+            return;   // the editor never offered the add row past four
+        gc::core::project::PadLayer layer;
+        layer.hashHex = hashHex;   // the documented defaults (band 1-127, level 1000, pan 0, tune 0, filter off, 0/0/100/10)
+        after.layers.push_back (layer);
+        commitProgram (padId, after);
+    }
+
+    void programEditorRemoveLayer (int layer) override
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId];
+        if (layer >= (int) after.layers.size())
+            return;
+        after.layers.erase (after.layers.begin() + layer);
+        commitProgram (padId, after);   // the last layer leaves the pad unassigned — the same command
+    }
+
+    void programEditorMuteGroupSet (int group, bool active) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setMuteGroup (group, active); ! status.ok)
+            services.log (LogSeverity::warning, "mute group refused: " + status.reason);
+        else
+            services.log (LogSeverity::info, juce::String ("mute group ") + juce::String (group)
+                                                 + (active ? " enabled" : " disabled")
+                                                 + " (engine state, explicit target end-state, AD-22/AD-24)");
+    }
+
+    //==========================================================================
+    // gc::ui::MainView::Listener — the transport strip's buttons.
+    //==========================================================================
+    void mainViewPlayPressed() override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->transportPlay(); ! status.ok)
+            services.log (LogSeverity::warning, "transport play refused: " + status.reason);
+    }
+
+    void mainViewStopPressed() override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->transportStop(); ! status.ok)
+            services.log (LogSeverity::warning, "transport stop refused: " + status.reason);
+    }
+
+    void mainViewMetronomeSet (bool enabled) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setMetronome (enabled); ! status.ok)
+            services.log (LogSeverity::warning, "metronome refused: " + status.reason);
+    }
+
+    //==========================================================================
+    // The rendered program mirror: rebuilt from the doc (before the engine
     // starts) and from the commands the shell itself issues afterwards.
     //==========================================================================
-    void seedAssignmentsFromDoc()
+    void seedProgramsFromDoc()
     {
-        assignedHashes.fill ({});
+        for (auto& program : programs)
+            program = gc::core::project::PadProgram {};
         for (const auto& pad : controller->doc().pads)
         {
             if (pad.bank < 0 || pad.bank >= gc::core::kPadBanks || pad.pad < 0 || pad.pad >= gc::core::kPadsPerBank)
                 continue;
-            assignedHashes[(std::size_t) (pad.bank * gc::core::kPadsPerBank + pad.pad)] = pad.hashHex;
+            programs[(std::size_t) (pad.bank * gc::core::kPadsPerBank + pad.pad)] = pad;
         }
     }
 
-    void pushAssignmentsToGrid()
+    // One undoable SetPadProgramCommand from the mirror's before to the
+    // candidate after; on success the mirror stores what it commanded.
+    void commitProgram (int padId, const gc::core::project::PadProgram& after)
     {
-        if (padGrid != nullptr)
-            padGrid->setAssignments (assignmentVector());
+        if (engine == nullptr)
+            return;
+        const auto& before = programs[(std::size_t) padId];
+        gc::core::undo::SetPadProgramCommand::Slot beforeSlot;
+        if (! before.layers.empty())
+        {
+            beforeSlot.present = true;
+            beforeSlot.program = before;
+        }
+        gc::core::undo::SetPadProgramCommand::Slot afterSlot;
+        if (! after.layers.empty())
+        {
+            afterSlot.present = true;
+            afterSlot.program = after;
+        }
+        const int bank = padId / gc::core::kPadsPerBank;
+        const int pad = padId % gc::core::kPadsPerBank;
+        auto command = std::make_unique<gc::core::undo::SetPadProgramCommand> (bank, pad, beforeSlot, afterSlot);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "program command refused: " + status.reason);
+            return;
+        }
+        programs[(std::size_t) padId] = after;
+        pushProgramsToViews();
     }
 
-    [[nodiscard]] std::vector<gc::ui::PadGrid::Assignment> assignmentVector() const
+    void pushProgramsToViews()
     {
-        std::vector<gc::ui::PadGrid::Assignment> out;
+        if (mainView == nullptr)
+            return;
+        mainView->performGrid().setPrograms (gridProgramVector());
+        mainView->editor().setProgram (editorSummary());
+    }
+
+    [[nodiscard]] std::vector<gc::ui::PadGrid::ProgramInfo> gridProgramVector() const
+    {
+        std::vector<gc::ui::PadGrid::ProgramInfo> out;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
-            const auto& hash = assignedHashes[(std::size_t) padId];
-            if (hash.isEmpty())
+            const auto& program = programs[(std::size_t) padId];
+            if (program.layers.empty())
                 continue;
-            gc::ui::PadGrid::Assignment assignment;
-            assignment.bank = padId / gc::core::kPadsPerBank;
-            assignment.pad = padId % gc::core::kPadsPerBank;
-            assignment.hashHex = hash;
-            assignment.name = index.nameFor (hash);
-            out.push_back (assignment);
+            gc::ui::PadGrid::ProgramInfo info;
+            info.bank = program.bank;
+            info.pad = program.pad;
+            info.layerCount = (int) program.layers.size();
+            info.name = index.nameFor (program.layers.front().hashHex);
+            std::vector<int> chokes, mutes;
+            for (const auto& layer : program.layers)
+            {
+                if (layer.chokeGroup > 0 && std::find (chokes.begin(), chokes.end(), layer.chokeGroup) == chokes.end())
+                    chokes.push_back (layer.chokeGroup);
+                if (layer.muteGroup > 0 && std::find (mutes.begin(), mutes.end(), layer.muteGroup) == mutes.end())
+                    mutes.push_back (layer.muteGroup);
+            }
+            info.chokeGroups = chokes;
+            info.muteGroups = mutes;
+            out.push_back (info);
         }
         return out;
+    }
+
+    // The selected pad's editor summary (the empty summary drives the editor's
+    // "no pad selected" state). The selection's ONE home is the pad grid (the
+    // last-touched pad, every mode) — the shell reads it here, never a second
+    // owner.
+    [[nodiscard]] gc::ui::ProgramEditor::PadSummary editorSummary() const
+    {
+        gc::ui::ProgramEditor::PadSummary summary;
+        const int selected = selectedPadId;   // the tick-synced mirror (see the tick timer)
+        if (selected < 0)
+            return summary;
+        const auto& program = programs[(std::size_t) selected];
+        summary.bank = program.bank;
+        summary.pad = program.pad;
+        summary.outputTrackId = program.outputTrackId;
+        for (const auto& layer : program.layers)
+        {
+            gc::ui::ProgramEditor::LayerSummary layerSummary;
+            layerSummary.hashHex = layer.hashHex;
+            layerSummary.name = index.nameFor (layer.hashHex);
+            layerSummary.values[gc::ui::ProgramEditor::level] = layer.level;
+            layerSummary.values[gc::ui::ProgramEditor::pan] = layer.pan;
+            layerSummary.values[gc::ui::ProgramEditor::tune] = layer.tune;
+            layerSummary.values[gc::ui::ProgramEditor::filterType] = layer.filterType;
+            layerSummary.values[gc::ui::ProgramEditor::cutoffStep] = layer.filterCutoffStep;
+            layerSummary.values[gc::ui::ProgramEditor::resonance] = layer.filterResonance;
+            layerSummary.values[gc::ui::ProgramEditor::attack] = layer.envAttackMs;
+            layerSummary.values[gc::ui::ProgramEditor::decay] = layer.envDecayMs;
+            layerSummary.values[gc::ui::ProgramEditor::sustain] = layer.envSustain;
+            layerSummary.values[gc::ui::ProgramEditor::release] = layer.envReleaseMs;
+            layerSummary.values[gc::ui::ProgramEditor::chokeGroup] = layer.chokeGroup;
+            layerSummary.values[gc::ui::ProgramEditor::muteGroup] = layer.muteGroup;
+            layerSummary.values[gc::ui::ProgramEditor::bandLow] = layer.bandLow;
+            layerSummary.values[gc::ui::ProgramEditor::bandHigh] = layer.bandHigh;
+            summary.layers.push_back (layerSummary);
+        }
+        return summary;
     }
 
     [[nodiscard]] std::vector<gc::ui::AssignPane::Entry> libraryEntries() const
@@ -951,11 +1215,11 @@ private:
                               allButtons)
         {
             setUsingNativeTitleBar (true);
-            auto* grid = new gc::ui::PadGrid (session);
-            session.padGrid = grid;
-            setContentOwned (grid, true);   // the window owns the grid (destroyed with it)
+            auto* view = new gc::ui::MainView (session, session, session);
+            session.mainView = view;
+            setContentOwned (view, true);   // the window owns the view (destroyed with it)
             setResizable (true, true);
-            centreWithSize (1000, 900);
+            centreWithSize (1180, 900);
             setVisible (true);
         }
 
@@ -980,12 +1244,48 @@ private:
         {
             // Telemetry first: the flags render from their one homes (AD-24).
             gc::core::engine::RtTelemetryFrame rt;
-            if (session.engine != nullptr && session.engine->readRtTelemetry (rt) && session.padGrid != nullptr)
-                session.padGrid->setPlayingMask (rt.padActiveMask);
-
             gc::core::engine::EngineTelemetryFrame engineFrame;
-            if (session.engine != nullptr && session.engine->readEngineTelemetry (engineFrame) && session.padGrid != nullptr)
-                session.padGrid->setMutedMask (engineFrame.padMuteMask);
+            const bool hasRt = session.engine != nullptr && session.engine->readRtTelemetry (rt);
+            const bool hasEngine = session.engine != nullptr && session.engine->readEngineTelemetry (engineFrame);
+            if (session.mainView != nullptr)
+            {
+                if (hasRt)
+                    session.mainView->performGrid().setPlayingMask (rt.padActiveMask);
+                if (hasEngine)
+                    session.mainView->performGrid().setMutedMask (engineFrame.padMuteMask);
+
+                // The selection's one home is the grid; the shell's editor feed
+                // mirrors it every tick (an Assign/Mute-mode tap moves the
+                // editor's feed exactly when the grid's highlight moves).
+                if (session.mainView != nullptr)
+                    session.selectedPadId = session.mainView->performGrid().getSelectedPadId();
+
+                // The transport strip's feed - everything from telemetry (AD-4).
+                gc::ui::MainView::TransportState state;
+                if (hasRt)
+                {
+                    state.playheadSamples = rt.playheadSamples;
+                    state.playing = rt.playing;
+                    state.activeVoices = rt.activeVoices;
+                    state.maxVoices = gc::core::kMaxVoices;
+                    state.rateHz = session.currentRateHz();   // the strip's one device-rate source
+                    state.hasTouchDelta = rt.lastTriggerPadId >= 0;
+                    state.lastTouchDeltaMs = (double) rt.lastTriggerDeltaSamples * 1000.0
+                                                 / (double) session.currentRateHz();
+                    if (rt.refusal.code != gc::core::engine::RefusalCode::none)
+                        state.refusalText = session.refusalTextFor (rt.refusal);
+                }
+                if (hasEngine)
+                {
+                    state.tempoBpm = (double) engineFrame.tempoMilliBpm / 1000.0;
+                    state.metronome = engineFrame.metronomeEnabled;   // the engine's reflected target state
+                }
+                session.mainView->setTransportState (state);
+
+                // The editor's engine-state feed: the ACTIVITY chips (AD-24).
+                if (hasEngine)
+                    session.mainView->editor().setMuteGroupActivity (engineFrame.muteGroupMask);
+            }
 
             // The autosave interval finally runs in real time (story-3 ledger
             // settle); the gate defers serialization mid-command (AD-17).
@@ -1109,11 +1409,11 @@ private:
             // delta has been observed — and hold while the grid is not in
             // Play mode (a Mute/Assign mode tap would command mutes or pane
             // selections instead of hits).
-            if (pendingDeltas == 0 && session.padGrid != nullptr
-                && session.padGrid->getMode() == gc::ui::PadGrid::Mode::play)
+            if (pendingDeltas == 0 && session.mainView != nullptr
+                && session.mainView->performGrid().getMode() == gc::ui::PadGrid::Mode::play)
             {
                 // The component's real touch entry point — never a bypass.
-                session.padGrid->touchDown (legPadId / gc::core::kPadsPerBank, legPadId % gc::core::kPadsPerBank, nowMs);
+                session.mainView->performGrid().touchDown (legPadId / gc::core::kPadsPerBank, legPadId % gc::core::kPadsPerBank, nowMs);
                 ++hitsIssued;
                 ++pendingDeltas;
                 pendingSinceMs = nowMs;
@@ -1139,6 +1439,40 @@ private:
         double deltaSumMs = 0.0;
     };
 
+    //==========================================================================
+    // Helpers the timers and listeners share.
+    //==========================================================================
+    [[nodiscard]] int currentRateHz() const
+    {
+        if (audioPort == nullptr)
+            return (int) gc::core::kDefaultSampleRateHz;
+        const auto info = audioPort->currentInfo();
+        return info.sampleRate > 0.0 ? (int) info.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+    }
+
+    // The refusal readout the transport strip shows (the UI materialises the
+    // string from telemetry — never on RT). The code names the budget; the
+    // numbers carry the 64/32 story-7 pair for the voice budget.
+    [[nodiscard]] juce::String refusalTextFor (const gc::core::engine::Refusal& refusal) const
+    {
+        switch (refusal.code)
+        {
+            case gc::core::engine::RefusalCode::voiceBudgetExhausted:
+                return juce::String::formatted ("voice budget: %d active of %d (pad at %d of %d) - hit refused",
+                                                (int) refusal.numberA, (int) gc::core::kMaxVoices,
+                                                (int) refusal.numberB, (int) gc::core::kMaxVoicesPerProgram);
+            case gc::core::engine::RefusalCode::hydrationFailed:
+                return juce::String ("hydration failed: ") + juce::String (refusal.detail);
+            case gc::core::engine::RefusalCode::ingressQueueFull:
+                return juce::String::formatted ("ingress ring full: %d dropped hits", (int) refusal.numberA);
+            case gc::core::engine::RefusalCode::commandRefused:
+                return juce::String ("refused: ") + juce::String (refusal.detail);
+            case gc::core::engine::RefusalCode::none:
+            default:
+                return {};
+        }
+    }
+
     ConsolePlatformServices& services;
     gc::shell::windows::PlainFsAdapter fs;
     gc::core::project::LibraryIndex index;
@@ -1146,9 +1480,14 @@ private:
     std::unique_ptr<gc::core::engine::Engine> engine;
     std::unique_ptr<gc::shell::windows::WasapiAudioPort> audioPort;
     juce::String projectPath;
-    std::array<juce::String, gc::core::kPadCount> assignedHashes {};
 
-    gc::ui::PadGrid* padGrid = nullptr;   // owned by the window's content
+    // The rendered program mirror (story 7): seeded from the doc before the
+    // engine starts, then updated from the commands this shell issues. An
+    // empty layers list = the pad is unassigned.
+    std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
+    int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
+
+    gc::ui::MainView* mainView = nullptr;   // owned by the window's content
     std::unique_ptr<MainWindow> window;
     TickTimer tickTimer { *this };
     LatencyLegTimer latencyLegTimer { *this };
@@ -1176,7 +1515,7 @@ int main (int argc, char* argv[])
         juce::ScopedJuceInitialiser_GUI guiInitialiser;
         ConsolePlatformServices services;
         services.log (gc::core::io::LogSeverity::info,
-                      "grid-controller windows test bed - story 6 (--ui: pad grid and performance ingress)");
+                      "grid-controller windows test bed - story 7 (--ui: the seven-tab shell, the drum program editor)");
 
         UiSession session (services);
         if (session.setup())
@@ -1189,7 +1528,7 @@ int main (int argc, char* argv[])
     {
         ConsolePlatformServices services;
         services.log (gc::core::io::LogSeverity::info,
-                      "grid-controller windows test bed - story 6 (engine core, pad ingress; pass --ui for the pad grid window)");
+                      "grid-controller windows test bed - story 7 (engine core, pad ingress, drum programs; pass --ui for the seven-tab window)");
 
         // Story 3 substrate smoke first: create -> edit -> undo/redo -> save ->
         // reopen -> autosave restore. Any refusal prints a visible reason and

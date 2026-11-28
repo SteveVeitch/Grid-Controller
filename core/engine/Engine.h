@@ -22,6 +22,7 @@
 #include "io/IPlatformServicesPort.h"
 #include "io/ThreadRoles.h"
 #include "project/ProjectController.h"
+#include "project/ProjectDoc.h"
 
 namespace gc::core::engine
 {
@@ -94,6 +95,22 @@ public:
     // pad's active voices at the next buffer), and rendered by the UI from the
     // engine telemetry frame. `padId` = bank * kPadsPerBank + pad.
     [[nodiscard]] io::PortStatus setPadMute (int padId, bool enable);
+    // Story 7 (AD-22/AD-24): mute-group ACTIVITY is ENGINE state with an
+    // explicit target end-state and a sequence number, exactly like pad mute.
+    // Enabling drops member-layer hits and cuts their active voices at the
+    // next buffer; disabling never resurrects them (they are simply gone).
+    // `group` is 1..kMuteGroups.
+    [[nodiscard]] io::PortStatus setMuteGroup (int group, bool enable);
+    // Story 7 (AD-10): the editor's non-undoable gesture preview — ONE live
+    // drag per pad (the bounded kMaxLayerPreviews slot table), applied into
+    // the STAGING snapshot at publish with the playback data re-derived on the
+    // engine thread; cleared by the committing doc revision or an explicit
+    // clear. The single field's range is validated through the loader's one
+    // per-field rule (project::isLayerFieldInRange); the band pair's low<=high
+    // invariant is enforced at the COMMIT (isValidPadProgram), while an
+    // inverted intermediate previews nothing.
+    [[nodiscard]] io::PortStatus setPadProgramPreview (int padId, int layerIndex, int paramId, int value);
+    [[nodiscard]] io::PortStatus clearPadProgramPreview (int padId);
     // A project mutation applied through the undo stack ON the engine thread.
     [[nodiscard]] io::PortStatus executeDocCommand (std::unique_ptr<undo::UndoCommand> command);
 
@@ -143,6 +160,9 @@ private:
     static constexpr std::size_t kHydrateQueueCapacity = 64;    // power of two
     static constexpr int kMaxPreviews = kMaxTracks;
     static constexpr int kMaxPendingHits = 16;                  // hits waiting for hydration
+    // Story 7 (AD-10): ONE live drag per pad, in a bounded slot table — a 9th
+    // concurrent drag refuses visibly (AD-5: never a silent drop).
+    static constexpr int kMaxLayerPreviews = 8;
 
     // AD-23 ingress event: the full hex hash (hydration failures name it), the
     // routing track and the velocity. Fixed layout — no strings on the RT side.
@@ -157,10 +177,15 @@ private:
         std::int64_t captureStreamPosition = 0;
     };
 
-    // RT-only retry slot: a hit whose hash the pool has not hydrated yet waits
+    // RT-only retry slot: a hit whose data the pool has not hydrated yet waits
     // here (fixed capacity) and is re-resolved against each fresh snapshot, so
     // the voice starts at the first boundary after hydration publishes (the
-    // matrix's not-hydrated row). A hydration failure for its hash drops it.
+    // matrix's not-hydrated row). A hydration failure for its data drops it.
+    // Story 7: a PROGRAM hit pends whole when a SOUNDING candidate layer's
+    // entry is missing, and re-resolves against the CURRENT snapshot (the
+    // program may have changed mid-wait; a program that vanished drops the
+    // hit). A plain pending hit whose pad's program ARRIVED resolves as a
+    // program hit, never a plain one.
     struct PendingHit
     {
         char hashHex[65] {};
@@ -168,6 +193,7 @@ private:
         int velocity = 0;
         int padId = -1;
         std::int64_t captureStreamPosition = 0;
+        bool fromProgram = false;      // pended by triggerPadProgram (whole-hit)
     };
 
     struct HydrateRequest
@@ -183,6 +209,19 @@ private:
         int pan = 0;
     };
 
+    // Story 7 (AD-10): one live editor drag — the pad, the layer, the single
+    // parameter and its persisted integer value. Applied into the STAGING
+    // snapshot at publish (the playback data re-derived on the engine thread);
+    // cleared by the committing doc revision or an explicit clear.
+    struct LayerPreview
+    {
+        bool active = false;
+        int padId = -1;
+        int layerIndex = 0;
+        int paramId = 0;
+        int value = 0;
+    };
+
     // The engine thread's desired state, copied into the staging snapshot on
     // publish (the staging slot is a recycled old snapshot — never read from it).
     struct DesiredState
@@ -191,12 +230,14 @@ private:
         int streamRateHz = (int) kDefaultSampleRateHz;
         bool metronomeEnabled = false;
         PadMask padMuteMask;                    // story 6: engine state (AD-24)
+        MuteGroupMask muteGroupMask;            // story 7: engine state (AD-24)
         std::uint64_t opPlaySeq = 0;
         std::uint64_t opStopSeq = 0;
         std::uint64_t opLocateSeq = 0;
         std::int64_t locateTargetSamples = 0;
         SnapshotStrip strips[kMaxTracks] {};
         int stripCount = 0;
+        PadProgramSnapshot programs[kPadCount] {};   // story 7: rebuilt from the doc on revision
     };
 
     void engineLoop();
@@ -209,13 +250,34 @@ private:
     void publishEngineTelemetry();
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
-    void pendHit (const NoteEvent& event);
-    void triggerHit (const char* hashHex, std::int64_t trackId, int velocity, int padId,
-                     std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary);
+    void pendHit (const NoteEvent& event, bool fromProgram);
+    // Story 6 (the plain path): the story-5 hash-level trigger, extended by the
+    // pad identity. Bit-identical to the pre-story-7 render (identity playback
+    // parameters) — the program-absent fallback and the golden scenario ride it.
+    void triggerPlainHit (const char* hashHex, std::int64_t trackId, int velocity, int padId,
+                          std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary);
+    // Story 7 (AD-18/AD-5): the ONE layered enforcement point — pad mute, then
+    // velocity-band selection, then mute-group silence, then the whole-hit
+    // hydration pend (bounded retry, re-resolved against the current
+    // snapshot), then the 64/32 whole-hit budget refusal (never a partial
+    // layer set), then the choke cuts, then one voice per sounding layer in
+    // doc order.
+    void triggerPadProgram (const char* hashHex, int velocity, int padId,
+                            std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary);
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
     void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
     void rebuildStripsFromDoc();
+    void rebuildProgramsFromDoc();
+    // The engine thread's one derivation of a layer's precomputed playback data
+    // (gains, the literal-table ratio, filter coefficients through the fixed
+    // polynomial sine, envelope increments in samples) — deterministic core
+    // math, no libm transcendentals (AD-7), re-run by the preview overlay at
+    // publish.
+    static void computeLayerDerived (const project::PadLayer& layer, int rateHz, SnapshotLayer& out);
+    // The fixed polynomial sine (pure +−×÷ — no libm near the audio path, AD-7);
+    // the argument domain is [0, π/2] (ω ≤ π/2 at the quarter-rate cutoff).
+    [[nodiscard]] static float fixedSin (float x) noexcept;
     [[nodiscard]] static float panGainL (int pan) noexcept;
     [[nodiscard]] static float panGainR (int pan) noexcept;
     [[nodiscard]] static int findStripIndex (const EngineSnapshot& snapshot, std::int64_t trackId) noexcept;
@@ -246,6 +308,7 @@ private:
     // ---- engine-thread-only state ----
     DesiredState desired_;
     MixerPreview previews_[kMaxPreviews] {};
+    LayerPreview layerPreviews_[kMaxLayerPreviews] {};   // story 7: one live drag per pad slot
     std::uint64_t appliedSequence_ = 0;
     std::int64_t lastRevision_ = -1;
     std::uint32_t generation_ = 0;

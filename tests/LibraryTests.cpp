@@ -289,7 +289,7 @@ TEST_CASE ("import: AIFF and MP3 sources land with their own metadata")
     dir.deleteRecursively();
 }
 
-TEST_CASE ("re-import through a different logical path is idempotent: one blob, one entry, name updated, tags preserved")
+TEST_CASE ("re-import through a different logical path is idempotent: one blob - one entry - name updated - tags preserved")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("import-idempotent");
@@ -390,7 +390,7 @@ TEST_CASE ("a malformed or corrupt source is refused visibly and leaves nothing 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("oversize sources are refused with the numbers, no partial write")
+TEST_CASE ("oversize sources are refused with the numbers - no partial write")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("import-oversize");
@@ -568,7 +568,7 @@ TEST_CASE ("a v1 index migrates to v2 in place; an unknown newer version refuses
     dir.deleteRecursively();
 }
 
-TEST_CASE ("tags and search: set, remove, case-insensitive queries, visible refusals")
+TEST_CASE ("tags and search: set - remove - case-insensitive queries - visible refusals")
 {
     gc::core::project::LibraryIndex index;
     const auto hashA = juce::String::repeatedString ("a", 64);
@@ -634,7 +634,7 @@ TEST_CASE ("audition: a missing blob refuses visibly and nothing plays")
     dir.deleteRecursively();
 }
 
-TEST_CASE ("audition: plays preallocated PCM to completion, mono into both channels, stops cleanly")
+TEST_CASE ("audition: plays preallocated PCM to completion - mono into both channels - stops cleanly")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("audition-play");
@@ -717,7 +717,7 @@ TEST_CASE ("audition: one-time linear rate conversion when the decoded rate diff
     dir.deleteRecursively();
 }
 
-TEST_CASE ("audition: one voice — a second load while playing refuses, stop then load restarts")
+TEST_CASE ("audition: one voice — a second load while playing refuses - stop then load restarts")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("audition-restart");
@@ -765,7 +765,7 @@ TEST_CASE ("audition: one voice — a second load while playing refuses, stop th
 // AD-10: the asset add/remove command pair and the persisted-history factory.
 //==============================================================================
 
-TEST_CASE ("asset commands: inverse diffs, duplicate-add and remove-missing refused visibly")
+TEST_CASE ("asset commands: inverse diffs - duplicate-add and remove-missing refused visibly")
 {
     const auto hash = juce::String::repeatedString ("e", 64);
 
@@ -855,7 +855,7 @@ TEST_CASE ("asset command records round trip through the persisted-history facto
     CHECK (loadedDoc.assets[0].hashHex == hash);
 }
 
-TEST_CASE ("hostile containers: channel counts and truncation are refused with the numbers, both decode paths")
+TEST_CASE ("hostile containers: channel counts and truncation are refused with the numbers - both decode paths")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("import-hostile");

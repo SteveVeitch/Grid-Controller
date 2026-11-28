@@ -19,14 +19,19 @@ namespace gc::ui
 // The four pad flags each render from their ONE named home (AD-24) — no flag
 // has a second home anywhere:
 //
-//   assigned = project doc    (the shell pushes it via setAssignments; the
-//                              mutations are SetPadAssignmentCommands, AD-10)
+//   assigned = project doc    (the shell pushes it via setPrograms; the
+//                              mutations are SetPadProgramCommands, AD-10)
 //   playing  = RT telemetry   (the shell pushes the frame's mask each poll)
 //   muted    = engine state   (the shell pushes the engine frame's mask)
 //   selected = UI-transient   (owned here; the last-touched pad becomes
 //                              selected — owner decision, 2026-11-27)
 //
 // Bank and mode are UI-transient too: never persisted, never engine state.
+//
+// Story 7: the assignment feed is now a PROGRAM feed (layer count + the
+// choke/mute group memberships — the badge's data), so the grid shows what a
+// pad will sound: how many layers stack and which groups they belong to. The
+// single touch entry and the last-touched selection are unchanged.
 //
 // Touches: mouseDown routes through touchDown() — THE one touch entry point.
 // The shells' automated latency legs drive exactly this method (never a bypass
@@ -61,19 +66,24 @@ public:
         // mute design — see the comment at touchDown's mute branch).
         virtual void padGridMuteSet (int padId, bool enable) = 0;
         // Assign mode: the owner picked a library entry for the pad. The shell
-        // applies the command and feeds the doc's state back via
-        // setAssignments.
+        // applies the SetPadProgramCommand (one layer with the documented
+        // defaults) and feeds the doc's state back via setPrograms.
         virtual void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) = 0;
     };
 
-    // The doc's assignment state with its display name (the index's name —
-    // AD-26: the name lives in the index, the assignment in the doc).
-    struct Assignment
+    // The doc's program state for one pad, with its display name (the index's
+    // name for the first layer — AD-26: the name lives in the index, the
+    // program in the doc).
+    struct ProgramInfo
     {
         int bank = 0;
         int pad = 0;
-        juce::String hashHex;
+        int layerCount = 0;      // 0 = the pad carries no program (unassigned)
         juce::String name;
+        // The distinct choke/mute memberships across the pad's layers (the
+        // badge's data; each value is 0..kChokeGroups/kMuteGroups, 0 excluded).
+        std::vector<int> chokeGroups;
+        std::vector<int> muteGroups;
     };
 
     explicit PadGrid (Listener& listenerIn)
@@ -89,20 +99,50 @@ public:
     // One-home feeds (all message-thread; each repaints only on real change).
     //==========================================================================
 
-    // From the project doc: clears every pad, then applies each assignment.
-    void setAssignments (const std::vector<Assignment>& assignments)
+    // From the project doc: clears every pad, then applies each program. The
+    // copy is guarded: an unchanged feed repaints nothing (the 10 Hz tick
+    // pushes the same state).
+    void setPrograms (const std::vector<ProgramInfo>& programs)
     {
-        assignedHash.fill ({});
+        // The guarded-repaint contract: compare the incoming shape against a
+        // snapshot of the CURRENT arrays BEFORE clearing them - otherwise the
+        // one push that actually changes the display (the full clear after the
+        // last layer is removed) would compare against cleared arrays, set no
+        // `changed`, and leave the grid painting stale state.
+        const std::array<int, gc::core::kPadCount> previousLayerCount = assignedLayerCount;
+        const std::array<juce::String, gc::core::kPadCount> previousName = assignedName;
+        const std::array<juce::String, gc::core::kPadCount> previousChoke = assignedChokeGroups;
+        const std::array<juce::String, gc::core::kPadCount> previousMute = assignedMuteGroups;
+
+        bool changed = false;
+        assignedLayerCount.fill (0);
         assignedName.fill ({});
-        for (const auto& assignment : assignments)
+        assignedChokeGroups.fill ({});
+        assignedMuteGroups.fill ({});
+        for (const auto& program : programs)
         {
-            if (assignment.bank < 0 || assignment.bank >= gc::core::kPadBanks || assignment.pad < 0 || assignment.pad >= gc::core::kPadsPerBank)
+            if (program.bank < 0 || program.bank >= gc::core::kPadBanks || program.pad < 0 || program.pad >= gc::core::kPadsPerBank)
                 continue;
-            const int padId = assignment.bank * gc::core::kPadsPerBank + assignment.pad;
-            assignedHash[(std::size_t) padId] = assignment.hashHex;
-            assignedName[(std::size_t) padId] = assignment.name;
+            const int padId = program.bank * gc::core::kPadsPerBank + program.pad;
+            const juce::String chokeJoined = joinedGroups (program.chokeGroups, gc::core::kChokeGroups);
+            const juce::String muteJoined = joinedGroups (program.muteGroups, gc::core::kMuteGroups);
+            assignedLayerCount[(std::size_t) padId] = program.layerCount;
+            assignedName[(std::size_t) padId] = program.name;
+            assignedChokeGroups[(std::size_t) padId] = chokeJoined;
+            assignedMuteGroups[(std::size_t) padId] = muteJoined;
         }
-        repaint();
+        // The repaint decision: EVERY pad's previous shape against its final
+        // one (the snapshot taken before the clear) — a pad that persisted,
+        // appeared or vanished all read as changes here, so a full clear
+        // repaints too.
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+            if (previousLayerCount[(std::size_t) padId] != assignedLayerCount[(std::size_t) padId]
+                || previousName[(std::size_t) padId] != assignedName[(std::size_t) padId]
+                || previousChoke[(std::size_t) padId] != assignedChokeGroups[(std::size_t) padId]
+                || previousMute[(std::size_t) padId] != assignedMuteGroups[(std::size_t) padId])
+                changed = true;
+        if (changed)
+            repaint();
     }
 
     void setLibraryEntries (const std::vector<AssignPane::Entry>& entries)
@@ -146,9 +186,9 @@ public:
             case Mode::play:
                 // Matrix row: an unassigned pad is silent by design — no
                 // ingress event, no sound. The component owns the rule (its
-                // assignment copy is the one the rule reads); the shells keep
-                // their own hash guard as defence in depth.
-                if (assignedHash[(std::size_t) padId].isNotEmpty())
+                // program copy is the one the rule reads); the shells keep
+                // their own layer-count guard as defence in depth.
+                if (assignedLayerCount[(std::size_t) padId] > 0)
                     listener.padGridPlayHit (bankIn, padIn, eventWallMs);
                 break;
 
@@ -178,7 +218,7 @@ public:
 
             case Mode::assign:
                 assignPane.setCaption ("Assign bank " + juce::String (bankIn) + " pad " + juce::String (padIn)
-                                           + (assignedHash[(std::size_t) padId].isNotEmpty()
+                                           + (assignedLayerCount[(std::size_t) padId] > 0
                                                  ? " (now: " + assignedName[(std::size_t) padId] + ")"
                                                  : " (unassigned)"));
                 assignPane.setVisible (true);
@@ -236,6 +276,9 @@ public:
 
     //==========================================================================
     Mode getMode() const noexcept { return mode; }
+    // The last-touched pad's id (UI-transient, owner decision 2026-11-27) —
+    // the shells' editor feed mirrors it. -1: nothing touched yet.
+    [[nodiscard]] int getSelectedPadId() const noexcept { return selectedPadId; }
 
 private:
     void setMode (Mode newMode)
@@ -246,6 +289,24 @@ private:
         if (mode != Mode::assign)
             assignPane.setVisible (false);
         repaint();
+    }
+
+    // The badge's group tag: the distinct memberships, comma-joined ("C1,3" /
+    // "M2"), reading the persisted range constants (AD-8: no hand-written
+    // bound — a value outside 1..kMax can never appear because the loader and
+    // the commands enforce the ranges).
+    [[nodiscard]] static juce::String joinedGroups (const std::vector<int>& groups, int maxGroup)
+    {
+        juce::String text;
+        for (int group : groups)
+        {
+            if (group <= 0 || group > maxGroup)   // the persisted 1..kMax range (0 = none)
+                continue;
+            if (text.isNotEmpty())
+                text << ",";
+            text << juce::String (group);
+        }
+        return text;
     }
 
     // AssignPane::Listener (the pane lives inside the grid — AD-1: the shared
@@ -276,8 +337,10 @@ private:
     gc::core::engine::PadMask commandedMask;
 
     // ---- the flags' one homes ----
-    std::array<juce::String, gc::core::kPadCount> assignedHash {};   // empty = unassigned (doc)
+    std::array<int, gc::core::kPadCount> assignedLayerCount {};        // 0 = unassigned (doc)
     std::array<juce::String, gc::core::kPadCount> assignedName {};
+    std::array<juce::String, gc::core::kPadCount> assignedChokeGroups {};
+    std::array<juce::String, gc::core::kPadCount> assignedMuteGroups {};
     gc::core::engine::PadMask playingMask;   // RT telemetry
     gc::core::engine::PadMask mutedMask;     // engine state
 

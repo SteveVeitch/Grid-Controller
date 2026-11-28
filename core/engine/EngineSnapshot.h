@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <type_traits>
 
 #include "Constants.h"
 #include "engine/SamplePool.h"
@@ -41,6 +42,48 @@ struct SnapshotPoolEntry
     const SamplePool::Entry* entry = nullptr;
 };
 
+//==============================================================================
+// Story 7 (AD-3/AD-24): the immutable per-layer playback data the RT path
+// reads. Everything velocity-independent (level/pan gains, the literal-table
+// tuning ratio, filter coefficients, envelope increments in samples) is
+// precomputed on the ENGINE thread; the RT path performs only multiplies/adds
+// and fixed-order accumulation (AD-7). Trivially copyable — it travels inside
+// the snapshot.
+//==============================================================================
+struct SnapshotLayer
+{
+    char hashHex[65] {};                        // the layer's hydration identity (fixed slot, no strings on RT)
+    std::uint64_t hashKey = 0;
+    const SamplePool::Entry* entry = nullptr;   // nullptr until the engine hydrates it (the hit pends)
+
+    int bandLow = gc::core::kDefaultBandLow;    // inclusive velocity band 1..127
+    int bandHigh = gc::core::kDefaultBandHigh;
+    int chokeGroup = 0;                         // 0..8 (0 = none); the voice inherits both
+    int muteGroup = 0;                          // from its layer
+
+    // Precomputed playback data (the engine's one derivation, documented in
+    // Engine.cpp's computeLayerDerived):
+    float gainL = 0.0f;                 // (level/1000) × panL — velocity multiplies at trigger
+    float gainR = 0.0f;
+    double ratio = 1.0;                 // the literal kTuneRatios entry (the read position advances by it)
+    int filterType = 0;                 // 0 off, 1 LP, 2 HP
+    float filterF1 = 0.0f;              // the cascade coefficient (2·fixedSin(ω/2), clamped 1.4)
+    float filterG = 0.0f;               // the bounded mid-band resonance boost
+    float envAttackInc = 0.0f;          // per-output-frame envelope increments (a tuned layer's
+    float envDecayInc = 0.0f;           // envelope stays real-time)
+    float envSustainLevel = 1.0f;
+    int releaseFrames = 0;              // releaseMs at the stream rate; 0 = the voice ends at the data's end
+};
+
+struct PadProgramSnapshot
+{
+    int layerCount = 0;                 // 0 = the pad carries no program in this snapshot
+    SnapshotLayer layers[gc::core::kMaxLayersPerPad] {};
+};
+
+static_assert (std::is_trivially_copyable_v<PadProgramSnapshot>,
+               "the program snapshot rows travel inside the triple buffer (must be trivially copyable)");
+
 // The immutable engine snapshot: everything the RT side reads, published by the
 // engine thread and swapped in at buffer boundaries (AD-3). Plain data only —
 // the ownership-swap exchange provides the synchronisation.
@@ -67,6 +110,17 @@ struct EngineSnapshot
     // triggers on muted pads, cuts their active voices at the next buffer) and
     // the engine telemetry frame publishes the same state to the UI.
     PadMask padMuteMask;
+
+    // Story 7 (AD-24): mute-group ACTIVITY is ENGINE state (never persisted,
+    // never undoable) — the RT drops member-layer hits and cuts their voices
+    // against this mask.
+    MuteGroupMask muteGroupMask;
+
+    // Story 7 (AD-3/AD-24): the pad programs — layer count, bands, groups and
+    // the precomputed per-layer playback data, rebuilt from the doc on every
+    // revision (after the hydration walk) with the preview overlay re-derived
+    // at publish.
+    PadProgramSnapshot programs[kPadCount] {};
 
     SnapshotStrip strips[kMaxTracks] {};
     int stripCount = 0;                         // doc tracks with a strip (extras are refused visibly)

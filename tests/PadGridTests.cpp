@@ -19,7 +19,9 @@
 
 #include "Constants.h"
 #include "engine/Telemetry.h"
+#include "ui/MainView.h"
 #include "ui/PadGrid.h"
+#include "ui/ProgramEditor.h"
 
 namespace
 {
@@ -137,11 +139,10 @@ TEST_CASE ("the pad grid: a touch-down on an unassigned pad raises no ingress hi
 // the event's own stamp; repeats are distinct hits, never deduplicated.
 //==============================================================================
 
-TEST_CASE ("the pad grid: an assigned pad's touch-down raises one hit per touch, with the event's own stamp")
+TEST_CASE ("the pad grid: an assigned pad's touch-down raises one hit per touch - with the event's own stamp")
 {
     GridFixture f;
-    const auto hashA = juce::String::repeatedString ("a", 64);
-    f.grid.setAssignments ({ { 0, 0, hashA, "kick" } });
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" } });
 
     f.grid.touchDown (0, 0, 12345);
     REQUIRE (f.listener.hits.size() == 1);
@@ -155,7 +156,8 @@ TEST_CASE ("the pad grid: an assigned pad's touch-down raises one hit per touch,
     CHECK (f.listener.hits[1].eventMs == 12399);
 
     // A different assigned pad of the same bank hits with its own identity.
-    f.grid.setAssignments ({ { 0, 0, hashA, "kick" }, { 0, 15, hashA, "hat" } });
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" },
+                          gc::ui::PadGrid::ProgramInfo { 0, 15, 1, "hat" } });
     f.grid.touchDown (0, 15, 12400);
     REQUIRE (f.listener.hits.size() == 3);
     CHECK (f.listener.hits[2].pad == 15);
@@ -170,7 +172,7 @@ TEST_CASE ("the pad grid: an assigned pad's touch-down raises one hit per touch,
 // re-send the first one). Explicit true/false, never a blind toggle (AD-22).
 //==============================================================================
 
-TEST_CASE ("the pad grid: mute mode derives the explicit target state from the commanded overlay, not the rendered mask")
+TEST_CASE ("the pad grid: mute mode derives the explicit target state from the commanded overlay - not the rendered mask")
 {
     GridFixture f;
     f.mouseDownAt (f.geometry.modeCellCentre (2));   // the Mute cell
@@ -226,8 +228,7 @@ TEST_CASE ("the pad grid: mute mode derives the explicit target state from the c
 TEST_CASE ("the pad grid: a bank cell tap re-maps subsequent pad touches to that bank")
 {
     GridFixture f;
-    const auto hash = juce::String::repeatedString ("c", 64);
-    f.grid.setAssignments ({ { 2, 7, hash, "snare" } });
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 2, 7, 1, "snare" } });
 
     f.mouseDownAt (f.geometry.bankCellCentre (2));
     f.grid.touchDown (2, 7, 3000);
@@ -244,8 +245,7 @@ TEST_CASE ("the pad grid: a bank cell tap re-maps subsequent pad touches to that
 TEST_CASE ("the pad grid: a non-left-button mouseDown raises nothing")
 {
     GridFixture f;
-    const auto hash = juce::String::repeatedString ("e", 64);
-    f.grid.setAssignments ({ { 0, 0, hash, "kick" } });
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" } });
 
     // A right-button down over the ASSIGNED pad (bank 0 / pad 0's cell), in
     // play mode: silent.
@@ -364,8 +364,7 @@ TEST_CASE ("the pad grid: a bank cell tap closes the open assign pane")
 TEST_CASE ("the pad grid: assign mode selects without hitting; the play mode restores hits")
 {
     GridFixture f;
-    const auto hash = juce::String::repeatedString ("d", 64);
-    f.grid.setAssignments ({ { 0, 0, hash, "kick" } });
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" } });
 
     f.mouseDownAt (f.geometry.modeCellCentre (1));   // the Assign cell
     CHECK (f.grid.getMode() == gc::ui::PadGrid::Mode::assign);
@@ -385,4 +384,404 @@ TEST_CASE ("the pad grid: assign mode selects without hitting; the play mode res
     // And an unassigned pad stays silent in play mode (row 2 again).
     f.grid.touchDown (0, 9, 4002);
     CHECK (f.listener.hits.size() == 1);
+}
+
+//==============================================================================
+// Story 7: the program feed (the assignment⇔asset invariant's UI face), the
+// seven-tab shell (the UI framework's navigation model) and the program
+// editor's gesture semantics — driven through the components' real entry
+// surfaces, headless (no message loop, no peer).
+//==============================================================================
+
+TEST_CASE ("the pad grid: the program feed drives the assigned flag — layers present hits - layers absent stays silent")
+{
+    GridFixture f;
+
+    // No feed: every pad unassigned, silent by design.
+    f.grid.touchDown (0, 0, 1000);
+    CHECK (f.listener.hits.empty());
+
+    // A one-layer program makes the pad live; the touch carries the event stamp.
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 1, 2, 1, "kick" } });
+    f.grid.touchDown (1, 2, 1001);
+    REQUIRE (f.listener.hits.size() == 1);
+    CHECK (f.listener.hits[0].bank == 1);
+    CHECK (f.listener.hits[0].pad == 2);
+
+    // A layer-count change is the feed's shape: two layers still hit; zero
+    // (the pad unassigned by removing its last layer) silences it again.
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 1, 2, 2, "kick" } });
+    f.grid.touchDown (1, 2, 1002);
+    CHECK (f.listener.hits.size() == 2);
+    f.grid.setPrograms ({});
+    f.grid.touchDown (1, 2, 1003);
+    CHECK (f.listener.hits.size() == 2);
+}
+
+//==============================================================================
+// The editor's recorder + fixture: every listener call the component hands
+// its shell, recorded — never a bypass of the gesture API.
+//==============================================================================
+
+namespace
+{
+struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
+{
+    struct Event { int layer; int param; int value; };
+    struct Band { int layer; int low; int high; };
+    struct Audition { int layer; int velocity; };
+
+    std::vector<Event> previews;
+    std::vector<Event> commits;
+    int previewCancels = 0;
+    std::vector<Band> bandCommits;
+    std::vector<Audition> auditions;
+    std::vector<juce::String> layerAdds;
+    std::vector<int> layerRemoves;
+    std::vector<std::pair<int, bool>> groupSets;
+
+    void programEditorParamPreview (int layer, int paramId, int value) override
+    {
+        previews.push_back ({ layer, paramId, value });
+    }
+    void programEditorParamCommit (int layer, int paramId, int value) override
+    {
+        commits.push_back ({ layer, paramId, value });
+    }
+    void programEditorPreviewCancelled() override { ++previewCancels; }
+    void programEditorBandCommit (int layer, int low, int high) override
+    {
+        bandCommits.push_back ({ layer, low, high });
+    }
+    void programEditorAudition (int layer, int velocity) override
+    {
+        auditions.push_back ({ layer, velocity });
+    }
+    void programEditorAddLayerChosen (const juce::String& hashHex) override
+    {
+        layerAdds.push_back (hashHex);
+    }
+    void programEditorRemoveLayer (int layer) override { layerRemoves.push_back (layer); }
+    void programEditorMuteGroupSet (int group, bool active) override
+    {
+        groupSets.push_back ({ group, active });
+    }
+};
+
+// One layer with the documented defaults; the tests override individual
+// values through the summary.
+gc::ui::ProgramEditor::LayerSummary makeLayerSummary (const char* name)
+{
+    gc::ui::ProgramEditor::LayerSummary layer;
+    layer.hashHex = juce::String::repeatedString ("a", 64);
+    layer.name = name;
+    layer.values[gc::ui::ProgramEditor::level] = 500;
+    layer.values[gc::ui::ProgramEditor::bandLow] = 1;
+    layer.values[gc::ui::ProgramEditor::bandHigh] = 60;
+    return layer;
+}
+
+gc::ui::ProgramEditor::PadSummary makePadSummary (int layers)
+{
+    gc::ui::ProgramEditor::PadSummary summary;
+    summary.bank = 0;
+    summary.pad = 0;
+    for (int i = 0; i < layers; ++i)
+        summary.layers.push_back (makeLayerSummary ("kick"));
+    return summary;
+}
+
+struct EditorFixture
+{
+    EditorRecorder listener;
+    gc::ui::ProgramEditor editor { listener };
+
+    EditorFixture()
+    {
+        editor.setBounds (0, 0, 900, 640);
+        editor.setProgram (makePadSummary (1));
+        editor.resized();
+    }
+
+    void down (juce::Point<int> position, juce::int64 eventMs = 1000)
+    {
+        editor.mouseDown (makeMouseEvent (editor, position.toFloat(), eventMs));
+    }
+    void dragTo (juce::Point<int> position, juce::int64 eventMs = 1001)
+    {
+        editor.mouseDrag (makeMouseEvent (editor, position.toFloat(), eventMs));
+    }
+    void up (juce::Point<int> position, juce::int64 eventMs = 1002)
+    {
+        editor.mouseUp (makeMouseEvent (editor, position.toFloat(), eventMs));
+    }
+};
+} // namespace
+
+TEST_CASE ("the program editor: a value drag previews non-undoably and commits ONCE on release")
+{
+    EditorFixture f;
+
+    // Drag the level cell upward 50 px: step 4/px → 500 + 200 = 700.
+    const auto cell = f.editor.editorGeometry().paramCell (0, gc::ui::ProgramEditor::level);
+    const auto centre = cell.getCentre();
+    f.down (centre);
+    f.dragTo ({ centre.x, centre.y - 50 });
+    REQUIRE (f.listener.previews.size() == 1);      // the intermediate value (non-undoable)
+    CHECK (f.listener.previews[0].layer == 0);
+    CHECK (f.listener.previews[0].param == (int) gc::ui::ProgramEditor::level);
+    CHECK (f.listener.previews[0].value == 700);
+    CHECK (f.listener.commits.empty());             // nothing committed mid-gesture
+
+    f.up ({ centre.x, centre.y - 50 });
+    REQUIRE (f.listener.commits.size() == 1);       // one command per gesture (AD-10)
+    CHECK (f.listener.commits[0].value == 700);
+    CHECK (f.listener.previewCancels == 0);
+
+    // A tap without drag commits nothing (the value cells are drag-only).
+    f.down (cell.getCentre());
+    f.up (cell.getCentre());
+    CHECK (f.listener.commits.size() == 1);
+}
+
+TEST_CASE ("the program editor: a membership tap cycles the persisted group through the same preview/commit path")
+{
+    EditorFixture f;
+
+    // Tap the choke cell: the next value (0 → 1) previews at down...
+    const auto cell = f.editor.editorGeometry().chokeCell (0);
+    f.down (cell.getCentre());
+    REQUIRE (f.listener.previews.size() == 1);
+    CHECK (f.listener.previews[0].param == (int) gc::ui::ProgramEditor::chokeGroup);
+    CHECK (f.listener.previews[0].value == 1);
+    // ...and ONE commit lands on release.
+    f.up (cell.getCentre());
+    REQUIRE (f.listener.commits.size() == 1);
+    CHECK (f.listener.commits[0].param == (int) gc::ui::ProgramEditor::chokeGroup);
+    CHECK (f.listener.commits[0].value == 1);
+
+    // The mute membership cell behaves the same way.
+    const auto muteCell = f.editor.editorGeometry().muteCell (0);
+    f.down (muteCell.getCentre());
+    f.up (muteCell.getCentre());
+    REQUIRE (f.listener.commits.size() == 2);
+    CHECK (f.listener.commits[1].param == (int) gc::ui::ProgramEditor::muteGroup);
+    CHECK (f.listener.commits[1].value == 1);
+    CHECK (f.listener.groupSets.empty());           // membership ≠ the ACTIVITY chips
+}
+
+TEST_CASE ("the program editor: a band-edge drag edits that edge and commits once; an inverted release restores")
+{
+    EditorFixture f;
+
+    // Grab the LOW edge (within edgeGrabPx) and drag it right to velocity 40.
+    const auto row = f.editor.editorGeometry().bandRow (0);
+    const int lowX = f.editor.editorGeometry().velocityToX (0, 1);
+    const auto grab = juce::Point<int> (lowX + 4, row.getCentre().y);
+    f.down (grab);
+    const auto target = juce::Point<int> (f.editor.editorGeometry().velocityToX (0, 40), row.getCentre().y);
+    f.dragTo (target);
+    REQUIRE (f.listener.previews.size() == 1);      // the edge's live value
+    CHECK (f.listener.previews[0].param == (int) gc::ui::ProgramEditor::bandLow);
+    CHECK (f.listener.previews[0].value == 40);
+    f.up (target);
+    REQUIRE (f.listener.bandCommits.size() == 1);   // the two edges as they now stand
+    CHECK (f.listener.bandCommits[0].layer == 0);
+    CHECK (f.listener.bandCommits[0].low == 40);
+    CHECK (f.listener.bandCommits[0].high == 60);
+
+    // An INVERTED drag (the low edge past the high edge) previews nothing and
+    // the release restores: no commit, the live preview cancelled. The shell
+    // re-feeds the committed program first (the display truth).
+    auto committed = makePadSummary (1);
+    committed.layers[0].values[gc::ui::ProgramEditor::bandLow] = 40;
+    f.editor.setProgram (committed);
+    f.down (target);
+    const auto past = juce::Point<int> (f.editor.editorGeometry().velocityToX (0, 90), row.getCentre().y);
+    f.dragTo (past);
+    CHECK (f.listener.previews.size() == 1);        // nothing new previewed while inverted
+    f.up (past);
+    CHECK (f.listener.bandCommits.size() == 1);
+    CHECK (f.listener.previewCancels == 1);
+    CHECK (f.listener.auditions.empty());           // moved: no audition either
+}
+
+TEST_CASE ("the program editor: a plain band tap auditions at the band's midpoint")
+{
+    EditorFixture f;
+
+    const auto row = f.editor.editorGeometry().bandRow (0);
+    const auto mid = juce::Point<int> (f.editor.editorGeometry().velocityToX (0, 30), row.getCentre().y);
+    f.down (mid);
+    f.up (mid);
+    REQUIRE (f.listener.auditions.size() == 1);     // one ingress hit, no doc mutation
+    CHECK (f.listener.auditions[0].layer == 0);
+    CHECK (f.listener.auditions[0].velocity == 30); // (1 + 60) / 2 — the midpoint, not the tap x
+    CHECK (f.listener.commits.empty());
+}
+
+TEST_CASE ("the program editor: the mute ACTIVITY chips derive the explicit target from the commanded overlay")
+{
+    EditorFixture f;
+
+    const auto chip = f.editor.editorGeometry().muteChip (2);
+    f.down (chip.getCentre());
+    f.up (chip.getCentre());
+    REQUIRE (f.listener.groupSets.size() == 1);
+    CHECK (f.listener.groupSets[0].first == 2);
+    CHECK (f.listener.groupSets[0].second == true);   // the overlay was clear
+
+    // A second tap inside the in-flight window derives the OPPOSITE target
+    // from what THIS component last commanded (loopback-1, triage #26) —
+    // never from the possibly-stale rendered mask.
+    f.editor.setMuteGroupActivity (gc::core::engine::MuteGroupMask {});
+    f.down (chip.getCentre());
+    f.up (chip.getCentre());
+    REQUIRE (f.listener.groupSets.size() == 2);
+    CHECK (f.listener.groupSets[1].second == false);
+}
+
+TEST_CASE ("the program editor: add layer through the shared picker; remove hands the layer index over")
+{
+    EditorFixture f;
+    f.editor.setLibraryEntries ({ { "snare one-shot", juce::String::repeatedString ("b", 64) } });
+
+    // The add row opens the SHARED picker (no second picker anywhere).
+    const auto addRow = f.editor.editorGeometry().addRow();
+    f.down (addRow.getCentre());
+    REQUIRE (f.editor.getNumChildComponents() > 0);
+    gc::ui::AssignPane* picker = nullptr;
+    for (int i = 0; i < f.editor.getNumChildComponents(); ++i)
+        if ((picker = dynamic_cast<gc::ui::AssignPane*> (f.editor.getChildComponent (i))) != nullptr)
+            break;
+    REQUIRE (picker != nullptr);
+    CHECK (picker->isVisible());
+
+    // The picker's real choice path: a left click on row 0 (the same JUCE
+    // hierarchy descent the pad grid's assign test pins).
+    auto* list = dynamic_cast<juce::ListBox*> (picker->getChildComponent (0));
+    REQUIRE (list != nullptr);
+    auto* viewport = list->getChildComponent (0);
+    REQUIRE (viewport != nullptr);
+    auto* viewed = viewport->getChildComponent (0);
+    REQUIRE (viewed != nullptr);
+    auto* rowsContainer = viewed->getChildComponent (0);
+    REQUIRE (rowsContainer != nullptr);
+    REQUIRE (rowsContainer->getNumChildComponents() > 0);
+    auto* row = rowsContainer->getChildComponent (0);
+    REQUIRE (row != nullptr);
+    row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 2000));
+    row->mouseUp (makeMouseEvent (*row, { 10.0f, 16.0f }, 2001));
+    REQUIRE (f.listener.layerAdds.size() == 1);
+    CHECK (f.listener.layerAdds[0] == juce::String::repeatedString ("b", 64));
+    CHECK_FALSE (picker->isVisible());
+
+    // An explicit remove hands the index over (the last layer's removal
+    // unassigns the pad in the shell's same command).
+    const auto removeCell = f.editor.editorGeometry().removeCell (0);
+    f.down (removeCell.getCentre());
+    f.up (removeCell.getCentre());
+    REQUIRE (f.listener.layerRemoves.size() == 1);
+    CHECK (f.listener.layerRemoves[0] == 0);
+}
+
+//==============================================================================
+// The seven-tab shell: fixed order, exclusive selection, honest placeholders,
+// transport buttons issuing explicit target states — and the panes SURVIVE
+// tab switches (visibility only, no restart).
+//==============================================================================
+
+namespace
+{
+struct ShellListener final : public gc::ui::MainView::Listener
+{
+    std::vector<bool> plays;
+    std::vector<bool> stops;
+    std::vector<bool> metronomes;
+    void mainViewPlayPressed() override { plays.push_back (true); }
+    void mainViewStopPressed() override { stops.push_back (true); }
+    void mainViewMetronomeSet (bool enabled) override { metronomes.push_back (enabled); }
+};
+} // namespace
+
+TEST_CASE ("the main view: the seven tabs are fixed order and switching never destroys the panes")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    gc::ui::MainView view (gridListener, editorListener, mainListener);
+    view.setBounds (0, 0, 1100, 900);
+    view.resized();
+
+    // The tab order is the framework's fixed contract.
+    const juce::StringArray fixedTabNames ({ "Perform", "Steps", "Mix", "Program", "Session", "Arrange", "Library" });
+    for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
+    {
+        const juce::String expected = fixedTabNames[(std::size_t) t];
+        CHECK (juce::String (gc::ui::MainView::tabName (t)) == expected);
+    }
+
+    CHECK (view.getTab() == gc::ui::MainView::Tab::perform);
+    auto* grid = &view.performGrid();
+    auto* editor = &view.editor();
+    CHECK (grid->isVisible());                          // wide Perform: the inspector rides along
+    CHECK (editor->isVisible());
+
+    // The Program tab: the editor alone. Steps: neither (an honest
+    // placeholder names its owning story; no controls exist there).
+    view.setTab (gc::ui::MainView::Tab::program);
+    CHECK (view.getTab() == gc::ui::MainView::Tab::program);
+    CHECK_FALSE (grid->isVisible());
+    CHECK (editor->isVisible());
+    view.setTab (gc::ui::MainView::Tab::steps);
+    CHECK_FALSE (grid->isVisible());
+    CHECK_FALSE (editor->isVisible());
+
+    // Back to Perform (wide), the panes return holding their state — the
+    // SAME components, never rebuilt (a tab switch restarts nothing).
+    view.setTab (gc::ui::MainView::Tab::perform);
+    CHECK (grid->isVisible());
+    CHECK (editor->isVisible());
+    CHECK (&view.performGrid() == grid);
+    CHECK (&view.editor() == editor);
+
+    // The narrow Perform layout: the grid alone (the cover screen reaches the
+    // editor through the Program tab).
+    view.setBounds (0, 0, 700, 900);
+    view.resized();
+    CHECK (grid->isVisible());
+    CHECK_FALSE (editor->isVisible());
+}
+
+TEST_CASE ("the main view: the transport strip issues explicit target end-states")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    gc::ui::MainView view (gridListener, editorListener, mainListener);
+    view.setBounds (0, 0, 1100, 900);
+    view.resized();
+
+    // The button cells sit at the transport strip's right end (the layout's
+    // own formula: the strip is the 72 px band above the 48 px tab bar; three
+    // 72 px cells — these literals mirror MainView's private layout
+    // constants; if the layout moves, both sides change together).
+    const auto playCell = view.getLocalBounds().withTrimmedBottom (48)
+                              .removeFromBottom (72)
+                              .removeFromRight (3 * 72 + 8).removeFromLeft (72);
+    view.mouseDown (makeMouseEvent (view, playCell.getCentre().toFloat(), 3000));
+    REQUIRE (mainListener.plays.size() == 1);          // an explicit PLAY target
+
+    const auto stopCell = playCell.translated (72, 0);
+    view.mouseDown (makeMouseEvent (view, stopCell.getCentre().toFloat(), 3001));
+    REQUIRE (mainListener.stops.size() == 1);          // an explicit STOP target
+
+    const auto metroCell = playCell.translated (2 * 72, 0);
+    view.mouseDown (makeMouseEvent (view, metroCell.getCentre().toFloat(), 3002));
+    REQUIRE (mainListener.metronomes.size() == 1);
+    CHECK (mainListener.metronomes[0] == true);        // the strip's metronome starts false
+
+    view.mouseDown (makeMouseEvent (view, metroCell.getCentre().toFloat(), 3003));
+    REQUIRE (mainListener.metronomes.size() == 2);
+    CHECK (mainListener.metronomes[1] == false);       // the next tap targets the opposite state
 }

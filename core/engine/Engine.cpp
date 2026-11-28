@@ -138,6 +138,63 @@ io::PortStatus Engine::setPadMute (int padId, bool enable)
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::setMuteGroup (int group, bool enable)
+{
+    // The same constant the loader and the editor read (AD-8): group ids are
+    // 1..kMuteGroups — 0 is "no group" and is never a command target.
+    if (group < 1 || group > kMuteGroups)
+        return io::PortStatus::failure (juce::String ("mute group refused: group ")
+                                            + juce::String (group) + " is outside 1.."
+                                            + juce::String (kMuteGroups));
+    EngineCommand command;
+    command.kind = CommandKind::setMuteGroup;
+    command.group = group;
+    command.enable = enable;   // explicit target end-state, never a toggle (AD-22)
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setPadProgramPreview (int padId, int layerIndex, int paramId, int value)
+{
+    // The doc's persisted ranges through the ONE per-field rule (AD-8/AD-10):
+    // a value outside the field's range refuses visibly. The band pair's
+    // low<=high invariant is deliberately NOT checked here — it is enforced at
+    // the COMMIT (isValidPadProgram); an inverted intermediate previews
+    // nothing (the editor skips it), so nothing here can flow unchecked into
+    // the derivation.
+    if (padId < 0 || padId >= kPadCount)
+        return io::PortStatus::failure (juce::String ("program preview refused: pad id ")
+                                            + juce::String (padId) + " is outside 0.."
+                                            + juce::String (kPadCount - 1));
+    if (layerIndex < 0 || layerIndex >= kMaxLayersPerPad)
+        return io::PortStatus::failure (juce::String ("program preview refused: layer index ")
+                                            + juce::String (layerIndex) + " is outside 0.."
+                                            + juce::String (kMaxLayersPerPad - 1));
+    if (! project::isLayerFieldInRange (paramId, value))
+        return io::PortStatus::failure (juce::String ("program preview refused: parameter ")
+                                            + juce::String (paramId) + " value " + juce::String (value)
+                                            + " is outside its persisted range");
+
+    EngineCommand command;
+    command.kind = CommandKind::padProgramPreviewSet;
+    command.padId = padId;
+    command.layerIndex = layerIndex;
+    command.paramId = paramId;
+    command.value = value;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::clearPadProgramPreview (int padId)
+{
+    if (padId < 0 || padId >= kPadCount)
+        return io::PortStatus::failure (juce::String ("program preview clear refused: pad id ")
+                                            + juce::String (padId) + " is outside 0.."
+                                            + juce::String (kPadCount - 1));
+    EngineCommand command;
+    command.kind = CommandKind::padProgramPreviewClear;
+    command.padId = padId;
+    return pushCommand (std::move (command));
+}
+
 io::PortStatus Engine::executeDocCommand (std::unique_ptr<undo::UndoCommand> command)
 {
     if (command == nullptr)
@@ -290,6 +347,86 @@ void Engine::applyCommand (EngineCommand& command)
                 desired_.padMuteMask.clear (command.padId);
             break;
 
+        case CommandKind::setMuteGroup:
+            // Story 7 (AD-22/AD-24): mute-group ACTIVITY is ENGINE state — an
+            // explicit target end-state, never persisted, never undoable. The
+            // RT drops member-layer hits and cuts their active voices against
+            // the published mask; disabling never resurrects a cut voice.
+            if (command.group < 1 || command.group > kMuteGroups)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: refused mute group ")
+                                       + juce::String (command.group) + ": outside 1.."
+                                       + juce::String (kMuteGroups));
+                break;
+            }
+            if (command.enable)
+                desired_.muteGroupMask.set (command.group);
+            else
+                desired_.muteGroupMask.clear (command.group);
+            break;
+
+        case CommandKind::padProgramPreviewSet:
+        {
+            // Story 7 (AD-10): ONE live drag per pad, in the bounded slot
+            // table. The port validated the field's range already; the engine
+            // side re-checks through the same shared rule (defence in depth,
+            // AD-5) and refuses the 9th concurrent drag visibly — never a
+            // silent drop.
+            if (command.padId < 0 || command.padId >= kPadCount
+                || command.layerIndex < 0 || command.layerIndex >= kMaxLayersPerPad
+                || ! project::isLayerFieldInRange (command.paramId, command.value))
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: refused program preview for pad ")
+                                       + juce::String (command.padId) + " layer "
+                                       + juce::String (command.layerIndex) + " parameter "
+                                       + juce::String (command.paramId) + " value "
+                                       + juce::String (command.value));
+                break;
+            }
+            bool stored = false;
+            for (auto& preview : layerPreviews_)
+                if (preview.active && preview.padId == command.padId)
+                {
+                    // One live drag per pad: the drag's newest value replaces
+                    // its slot.
+                    preview.active = false;
+                    break;
+                }
+            for (auto& preview : layerPreviews_)
+                if (! preview.active)
+                {
+                    preview.active = true;
+                    preview.padId = command.padId;
+                    preview.layerIndex = command.layerIndex;
+                    preview.paramId = command.paramId;
+                    preview.value = command.value;
+                    stored = true;
+                    break;
+                }
+            if (! stored)
+            {
+                // AD-5: a full table refuses visibly — never a silent drop.
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: program preview refused for pad ")
+                                       + juce::String (command.padId) + ": all "
+                                       + juce::String (kMaxLayerPreviews) + " preview slots are in use");
+            }
+            dirty_ = true;
+            break;
+        }
+
+        case CommandKind::padProgramPreviewClear:
+            for (auto& preview : layerPreviews_)
+                if (preview.active && preview.padId == command.padId)
+                    preview.active = false;
+            // The clear must mark the publish dirty: a no-commit restore
+            // otherwise leaves the last preview live in the snapshot until an
+            // unrelated publish (review loop 1, finding 15).
+            dirty_ = true;
+            break;
+
         case CommandKind::mixerPreviewSet:
         {
             bool stored = false;
@@ -384,6 +521,120 @@ void Engine::rebuildStripsFromDoc()
     }
 }
 
+//==============================================================================
+// Story 7: the program snapshots (AD-3/AD-24). The doc's sparse PadProgram
+// entries reduce to per-layer precomputed playback data — everything
+// velocity-independent is derived ONCE here, on the engine thread, with
+// deterministic core math or fixed literal tables (AD-7); the RT path performs
+// only multiplies/adds. A layer whose pool entry is not yet hydrated carries
+// entry == nullptr; its hash stays the hydration identity, and a hit needing
+// it pends through the existing channel.
+//
+// Mute-group ACTIVITY is ENGINE state (AD-24) — the doc carries the layer's
+// membership, never the activity, so the mask is untouched here.
+//==============================================================================
+void Engine::rebuildProgramsFromDoc()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+
+    for (int padId = 0; padId < kPadCount; ++padId)
+        desired_.programs[padId] = PadProgramSnapshot {};
+
+    for (const auto& program : doc.pads)
+    {
+        if (program.bank < 0 || program.bank >= kPadBanks || program.pad < 0 || program.pad >= kPadsPerBank)
+            continue;   // the loader and the commands refuse these; belt and braces
+        const int padId = program.bank * kPadsPerBank + program.pad;
+        auto& row = desired_.programs[padId];
+        const int layerCount = (int) std::min<std::size_t> (program.layers.size(), (std::size_t) kMaxLayersPerPad);
+        if (layerCount == 0)
+            continue;   // no empty program ever persists (the loader's rule)
+        row.layerCount = layerCount;
+        for (int i = 0; i < layerCount; ++i)
+        {
+            computeLayerDerived (program.layers[(std::size_t) i], desired_.streamRateHz, row.layers[i]);
+            // The pool pointer: the entry the hydration walk hydrated (nullptr
+            // until then — hits needing it pend through the existing channel).
+            row.layers[i].entry = pool_.entryFor (row.layers[i].hashKey);
+        }
+    }
+}
+
+void Engine::computeLayerDerived (const project::PadLayer& layer, int rateHz, SnapshotLayer& out)
+{
+    // The persisted hash, canonicalised lowercase (the loader and the command
+    // both enforce it; the derivation defends too). The CALLER resolves the
+    // pool entry from this key (rebuildProgramsFromDoc after the hydration
+    // walk; the preview overlay reuses the desired row's pointer — a preview
+    // never changes the hash, so the key is unchanged).
+    const juce::String canonical = layer.hashHex.toLowerCase();
+    copyHashHex (out.hashHex, canonical.toRawUTF8());
+    out.hashKey = fnv1a64 (out.hashHex);
+
+    out.bandLow = layer.bandLow;
+    out.bandHigh = layer.bandHigh;
+    out.chokeGroup = layer.chokeGroup;
+    out.muteGroup = layer.muteGroup;
+
+    // Level/pan gains — the strip formulas' per-layer form (documented once:
+    // equal-power pan, IEEE sqrt exactly rounded, bit-identical on every
+    // target, AD-7). Velocity multiplies at trigger.
+    const float levelGain = (float) layer.level / 1000.0f;   // level 1000 = unity
+    out.gainL = levelGain * panGainL (layer.pan);
+    out.gainR = levelGain * panGainR (layer.pan);
+
+    // The tuning ratio: the literal table IS the authority (no transcendental,
+    // AD-7); the index is the loader/command-validated -24..+24.
+    out.ratio = kTuneRatios[layer.tune + 24];
+
+    // The filter coefficients: the fixed 64-step cutoff table through the
+    // fixed polynomial sine — the cutoff clamped to a quarter of the stream
+    // rate and f1 (2·fixedSin(ω/2)) clamped to 1.4 for unconditional stability
+    // at every rate/resonance. Resonance is the bounded mid-band boost.
+    out.filterType = layer.filterType;
+    out.filterF1 = 0.0f;
+    out.filterG = 0.0f;
+    if (layer.filterType != 0)
+    {
+        float cutoffHz = kFilterCutoffHz[layer.filterCutoffStep];
+        const float quarterRate = (float) rateHz * 0.25f;
+        if (cutoffHz > quarterRate)
+            cutoffHz = quarterRate;
+        const float omega = juce::MathConstants<float>::twoPi * cutoffHz / (float) rateHz;
+        float f1 = 2.0f * fixedSin (omega * 0.5f);
+        if (f1 > kFilterF1Clamp)
+            f1 = kFilterF1Clamp;
+        out.filterF1 = f1;
+        out.filterG = (float) layer.filterResonance / 100.0f * kFilterResonanceMaxGain;
+    }
+
+    // The envelope increments, per OUTPUT frame (a tuned layer's envelope
+    // stays real-time). A zero authored duration contributes a zero increment
+    // (the stage is skipped by construction in the voice's ladder).
+    const float framesPerMs = (float) rateHz / 1000.0f;
+    out.envAttackInc = layer.envAttackMs > 0 ? 1.0f / ((float) layer.envAttackMs * framesPerMs) : 0.0f;
+    const float sustainLevel = (float) layer.envSustain / 100.0f;
+    out.envSustainLevel = sustainLevel;
+    out.envDecayInc = (layer.envDecayMs > 0 && sustainLevel < 1.0f)
+                          ? (1.0f - sustainLevel) / ((float) layer.envDecayMs * framesPerMs)
+                          : 0.0f;
+    out.releaseFrames = (int) ((float) layer.envReleaseMs * framesPerMs + 0.5f);
+}
+
+float Engine::fixedSin (float x) noexcept
+{
+    // The fixed polynomial sine (pure +−×÷ — no libm near the audio path, AD-7).
+    // Domain: [0, π/4] — every call passes ω/2 where ω ≤ π/2 at the quarter-rate
+    // cutoff; the Taylor series through x^9 is the one fixed evaluation,
+    // identical on every target.
+    const float x2 = x * x;
+    return x * (1.0f
+                + x2 * (-0.16666666666666666f          // -1/6
+                        + x2 * (0.008333333333333333f  // +1/120
+                                + x2 * (-0.0001984126984126984f   // -1/5040
+                                        + x2 * 2.7557319223985893e-6f))));   // +1/362880
+}
+
 bool Engine::noticeDocRevision()
 {
     const auto revision = controller_.undo().revision();
@@ -398,12 +649,22 @@ bool Engine::noticeDocRevision()
     // hash IS a doc asset, so this keep-set/hydration walk covers the pads with
     // no extra coupling — the pool entry a pad references is never reclaimed
     // while its assignment stands.
+    //
+    // Story 7: the invariant extends to LAYERS, so the same walk covers every
+    // layer hash too — and rebuildProgramsFromDoc runs AFTER it (the KEEP
+    // order), so a layer row whose entry hydrated this revision carries its
+    // pointer immediately.
 
     rebuildStripsFromDoc();
 
     // Committed mixer values landed: gesture previews are cleared (AD-10 — no
     // state the user ever heard exists outside the command record).
     for (auto& preview : previews_)
+        preview.active = false;
+    // The committed program landed: the editor's live drags clear too (the
+    // preview's one live-drag-per-pad slot is moot once the doc revision
+    // carries the value).
+    for (auto& preview : layerPreviews_)
         preview.active = false;
 
     // AD-6: hydration at first use, off-RT, once. Doc assets are pre-hydrated on
@@ -434,6 +695,12 @@ bool Engine::noticeDocRevision()
     // at the next publish's generation and become reclaimable once the RT has
     // rendered past it and the refcount is zero (AD-19).
     pool_.retainOnly (keepKeys, keepCount, generation_ + 1);
+
+    // Story 7: the program snapshots rebuild AFTER the hydration walk (the
+    // KEEP order), so a layer row whose entry hydrated this revision carries
+    // its pool pointer immediately; rows whose entry is still missing pend on
+    // the RT side through the existing hydrate channel.
+    rebuildProgramsFromDoc();
 
     dirty_ = true;
     return true;
@@ -490,6 +757,9 @@ void Engine::publishSnapshot()
     for (int i = 0; i < desired_.stripCount; ++i)
         snapshot.strips[i] = desired_.strips[i];
     snapshot.padMuteMask = desired_.padMuteMask;   // story 6: the RT enforces against this mask
+    snapshot.muteGroupMask = desired_.muteGroupMask;   // story 7: the RT enforces against this mask
+    for (int padId = 0; padId < kPadCount; ++padId)
+        snapshot.programs[padId] = desired_.programs[padId];
 
     // Live gesture previews sit on top of the doc's values until the committed
     // command lands (the revision clears them — AD-10).
@@ -505,6 +775,54 @@ void Engine::publishSnapshot()
             snapshot.strips[i].gainL = levelGain * panGainL (preview.pan);
             snapshot.strips[i].gainR = levelGain * panGainR (preview.pan);
         }
+    }
+
+    // Story 7 (AD-10): the editor's live drags re-derive their layer's
+    // playback data ON the engine thread at publish — the preview carries the
+    // persisted integer value, the doc's layer record is the base, and the ONE
+    // derivation fills the staging row. The preview's slot is moot if the pad
+    // carries no doc program (the drag's target vanished).
+    for (const auto& preview : layerPreviews_)
+    {
+        if (! preview.active)
+            continue;
+        const auto& doc = controller_.doc();
+        const project::PadProgram* docProgram = nullptr;
+        for (const auto& program : doc.pads)
+            if (program.bank == preview.padId / kPadsPerBank && program.pad == preview.padId % kPadsPerBank)
+            {
+                docProgram = &program;
+                break;
+            }
+        if (docProgram == nullptr
+            || preview.layerIndex >= (int) docProgram->layers.size()
+            || preview.layerIndex >= kMaxLayersPerPad)
+            continue;
+        project::PadLayer previewLayer = docProgram->layers[(std::size_t) preview.layerIndex];
+        switch (preview.paramId)
+        {
+            case 0:  previewLayer.level = preview.value; break;
+            case 1:  previewLayer.pan = preview.value; break;
+            case 2:  previewLayer.tune = preview.value; break;
+            case 3:  previewLayer.filterType = preview.value; break;
+            case 4:  previewLayer.filterCutoffStep = preview.value; break;
+            case 5:  previewLayer.filterResonance = preview.value; break;
+            case 6:  previewLayer.envAttackMs = preview.value; break;
+            case 7:  previewLayer.envDecayMs = preview.value; break;
+            case 8:  previewLayer.envSustain = preview.value; break;
+            case 9:  previewLayer.envReleaseMs = preview.value; break;
+            case 10: previewLayer.chokeGroup = preview.value; break;
+            case 11: previewLayer.muteGroup = preview.value; break;
+            case 12: previewLayer.bandLow = preview.value; break;
+            case 13: previewLayer.bandHigh = preview.value; break;
+            default: continue;   // an unknown parameter previews nothing
+        }
+        computeLayerDerived (previewLayer, snapshot.streamRateHz, snapshot.programs[preview.padId].layers[preview.layerIndex]);
+        // A preview never changes the layer's hash, so the pool pointer is the
+        // desired row's — restored after the derivation (the derivation only
+        // fills the derived data).
+        snapshot.programs[preview.padId].layers[preview.layerIndex].entry
+            = desired_.programs[preview.padId].layers[preview.layerIndex].entry;
     }
 
     snapshot.appliedSequence = appliedSequence_;
@@ -525,6 +843,9 @@ void Engine::publishEngineTelemetry()
     frame.poolEntriesHydrated = pool_.hydratedCount();
     frame.refusal = lastRefusal_;
     frame.padMuteMask = desired_.padMuteMask;   // story 6: the mute flag's UI home (AD-24)
+    frame.muteGroupMask = desired_.muteGroupMask;   // story 7: the activity chips' UI home (AD-24)
+    frame.tempoMilliBpm = desired_.tempoMilliBpm;   // reflected doc tempo (the transport's feed)
+    frame.metronomeEnabled = desired_.metronomeEnabled;   // the metronome's target state (AD-22)
     engineTelemetry_.publish (frame);
 }
 
@@ -548,8 +869,8 @@ const SamplePool::Entry* Engine::findPoolEntry (const EngineSnapshot& snapshot, 
     return nullptr;
 }
 
-void Engine::triggerHit (const char* hashHex, std::int64_t trackId, int velocity, int padId,
-                         std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary)
+void Engine::triggerPlainHit (const char* hashHex, std::int64_t trackId, int velocity, int padId,
+                              std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary)
 {
     const auto hashKey = fnv1a64 (hashHex);
     const auto* entry = findPoolEntry (snapshot, hashKey);
@@ -569,7 +890,7 @@ void Engine::triggerHit (const char* hashHex, std::int64_t trackId, int velocity
         rtRefusal_.code = RefusalCode::voiceBudgetExhausted;
         rtRefusal_.stamp = ++rtRefusalStamp_;
         rtRefusal_.numberA = voices_.activeCount();
-        rtRefusal_.numberB = 0;
+        rtRefusal_.numberB = padId >= 0 ? voices_.padVoiceCount (padId) : 0;
         rtRefusal_.setDetail ("");
         return;
     }
@@ -594,7 +915,159 @@ void Engine::triggerHit (const char* hashHex, std::int64_t trackId, int velocity
     }
 }
 
-void Engine::pendHit (const NoteEvent& event)
+//==============================================================================
+// Story 7 (AD-18/AD-5): the ONE layered enforcement point. Order of record:
+// pad mute → velocity-band selection → mute-group silence → the whole-hit
+// hydration pend (bounded retry, re-resolved against the current snapshot) →
+// the 64/32 whole-hit budget refusal (never a partial layer set, never a
+// steal) → the choke cuts (before any new voice starts; a budget-refused hit
+// cuts nothing) → one voice per sounding layer in doc order. Live and
+// sequenced hits share this point (AD-18); an authored choke cut lands within
+// one audio buffer.
+//==============================================================================
+void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
+                                std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary)
+{
+    juce::ignoreUnused (hashHex);   // the ingress-carried hash stays the hydration identity for the pend path
+
+    // Story 6's drop-by-design rule, shared with the plain path: a muted pad's
+    // hit is dropped, no refusal stamp — the mute flag is the visible reason.
+    if (snapshot.padMuteMask.test (padId))
+        return;
+
+    const auto& program = snapshot.programs[padId];
+
+    // Velocity-band selection: inclusive integer ranges; overlapping bands
+    // layer. Layers whose band excludes the velocity stay silent.
+    int candidateCount = 0;
+    for (int i = 0; i < program.layerCount; ++i)
+        if (velocity >= program.layers[i].bandLow && velocity <= program.layers[i].bandHigh)
+            ++candidateCount;
+    if (candidateCount == 0)
+        return;   // silent by design: the band gap is the visible reason in the editor
+
+    // Mute-group silence: a hit's layer whose mute group is active is silent;
+    // a hit whose every candidate is silent is consumed silently (the mask is
+    // the visible reason — no refusal stamp, like the pad-mute drop).
+    int soundingCount = 0;
+    for (int i = 0; i < program.layerCount; ++i)
+    {
+        const auto& layer = program.layers[i];
+        if (velocity < layer.bandLow || velocity > layer.bandHigh)
+            continue;
+        if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
+            continue;   // silenced by the active mute group
+        ++soundingCount;
+    }
+    if (soundingCount == 0)
+        return;
+
+    // Hydration: a sounding candidate layer whose pool entry is not yet
+    // hydrated pends the WHOLE hit and requests hydration through the existing
+    // channel — the voice starts at the first boundary after the publish.
+    for (int i = 0; i < program.layerCount; ++i)
+    {
+        const auto& layer = program.layers[i];
+        if (velocity < layer.bandLow || velocity > layer.bandHigh)
+            continue;
+        if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
+            continue;
+        if (layer.entry == nullptr)
+        {
+            // The pend is bounded (the fixed retry list) and re-resolves
+            // against the CURRENT snapshot (the program may have changed
+            // mid-wait; a program that vanished drops the hit).
+            if (pendingHitCount_ >= kMaxPendingHits)
+            {
+                // The retry list is bounded too: refuse visibly rather than
+                // dropping silently.
+                rtRefusal_.code = RefusalCode::ingressQueueFull;
+                rtRefusal_.stamp = ++rtRefusalStamp_;
+                rtRefusal_.numberA = ++droppedHydrateRequests_;
+                return;
+            }
+            HydrateRequest request;
+            copyHashHex (request.hashHex, layer.hashHex);
+            if (! hydrateRequests_.push (request))
+            {
+                ++droppedHydrateRequests_;
+                rtRefusal_.code = RefusalCode::ingressQueueFull;
+                rtRefusal_.stamp = ++rtRefusalStamp_;
+                rtRefusal_.numberA = droppedHydrateRequests_;
+            }
+            pendingHits_[pendingHitCount_] = PendingHit {};
+            copyHashHex (pendingHits_[pendingHitCount_].hashHex, hashHex != nullptr ? hashHex : layer.hashHex);
+            pendingHits_[pendingHitCount_].velocity = velocity;
+            pendingHits_[pendingHitCount_].padId = padId;
+            pendingHits_[pendingHitCount_].captureStreamPosition = captureStreamPosition;
+            pendingHits_[pendingHitCount_].fromProgram = true;
+            ++pendingHitCount_;
+            return;
+        }
+    }
+
+    // The 64/32 whole-hit budget: BOTH ceilings are checked before any voice
+    // of the hit starts — the refusal is whole-hit with the numbers in
+    // telemetry (numberA = the global active, numberB = the pad's active);
+    // never a partial layer set, never a steal, and (the ordering of record)
+    // the budget refusal cuts no choke-group voice.
+    const int freeGlobal = voices_.freeCount();
+    const int freePad = kMaxVoicesPerProgram - voices_.padVoiceCount (padId);
+    if (soundingCount > freeGlobal || soundingCount > freePad)
+    {
+        rtRefusal_.code = RefusalCode::voiceBudgetExhausted;
+        rtRefusal_.stamp = ++rtRefusalStamp_;
+        rtRefusal_.numberA = voices_.activeCount();
+        rtRefusal_.numberB = voices_.padVoiceCount (padId);
+        rtRefusal_.setDetail ("");
+        return;
+    }
+
+    // The choke cuts: every active voice sharing a sounding layer's group is
+    // cut BEFORE any new voice starts (the cut's ramp is the shared fast path;
+    // the new layers start after the cut decision, within the same boundary).
+    for (int i = 0; i < program.layerCount; ++i)
+    {
+        const auto& layer = program.layers[i];
+        if (velocity < layer.bandLow || velocity > layer.bandHigh)
+            continue;
+        if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
+            continue;
+        if (layer.chokeGroup > 0)
+            voices_.cutChokeGroup (layer.chokeGroup);
+    }
+
+    // One voice per sounding layer, in doc order (each voice inherits its
+    // layer's choke/mute membership).
+    for (int i = 0; i < program.layerCount; ++i)
+    {
+        const auto& layer = program.layers[i];
+        if (velocity < layer.bandLow || velocity > layer.bandHigh)
+            continue;
+        if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
+            continue;
+        if (! voices_.startLayer (layer.entry, velocity, findStripIndex (snapshot, kNoTrackId),
+                                  padId, i, layer.chokeGroup, layer.muteGroup, layer))
+        {
+            // Unreachable through the whole-hit budget above (belt and braces,
+            // AD-5): refused with the numbers, never a partial layer set.
+            rtRefusal_.code = RefusalCode::voiceBudgetExhausted;
+            rtRefusal_.stamp = ++rtRefusalStamp_;
+            rtRefusal_.numberA = voices_.activeCount();
+            rtRefusal_.numberB = voices_.padVoiceCount (padId);
+            rtRefusal_.setDetail ("");
+            return;
+        }
+    }
+
+    // The measured delta publishes for the pad hit exactly like the plain path.
+    const std::int64_t clampedCapture = std::min (captureStreamPosition, boundary);
+    lastTriggerPadId_ = padId;
+    lastTriggerDeltaSamples_ = boundary - clampedCapture;
+    ++lastTriggerSequence_;
+}
+
+void Engine::pendHit (const NoteEvent& event, bool fromProgram)
 {
     if (pendingHitCount_ >= kMaxPendingHits)
     {
@@ -612,28 +1085,86 @@ void Engine::pendHit (const NoteEvent& event)
     pending.velocity = event.velocity;
     pending.padId = event.padId;
     pending.captureStreamPosition = event.captureStreamPosition;
+    pending.fromProgram = fromProgram;
 }
 
 void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary)
 {
     // A hydration failure names its hash: the pending hit for it is dropped (the
-    // matrix's failure row — a visible reason, no voice).
+    // matrix's failure row — a visible reason, no voice). A plain hit drops
+    // when its OWN hash failed; a PROGRAM hit drops when the failed hash is one
+    // of its SOUNDING candidates' (band-matching AND not silenced by the
+    // current mask — the exact set the pend condition used), re-derived
+    // against the current snapshot (the program may have changed mid-wait).
     if (snapshot.refusal.code == RefusalCode::hydrationFailed)
         for (int i = pendingHitCount_ - 1; i >= 0; --i)
-            if (std::strncmp (pendingHits_[i].hashHex, snapshot.refusal.detail, sizeof (pendingHits_[i].hashHex)) == 0)
+        {
+            const auto& pending = pendingHits_[i];
+            if (pending.fromProgram)
+            {
+                if (pending.padId < 0 || pending.padId >= kPadCount)
+                    continue;
+                const auto& program = snapshot.programs[pending.padId];
+                bool failedCandidate = false;
+                for (int l = 0; l < program.layerCount; ++l)
+                {
+                    const auto& layer = program.layers[l];
+                    if (pending.velocity < layer.bandLow || pending.velocity > layer.bandHigh)
+                        continue;   // not band-matching: its hydration cannot block this hit
+                    if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
+                        continue;   // silenced by the active mask: it was never a sounding candidate
+                    if (std::strncmp (layer.hashHex, snapshot.refusal.detail, sizeof (pending.hashHex)) == 0)
+                    {
+                        failedCandidate = true;
+                        break;
+                    }
+                }
+                if (failedCandidate)
+                    pendingHits_[i] = pendingHits_[--pendingHitCount_];
+            }
+            else if (std::strncmp (pending.hashHex, snapshot.refusal.detail, sizeof (pending.hashHex)) == 0)
+            {
                 pendingHits_[i] = pendingHits_[--pendingHitCount_];
+            }
+        }
 
     for (int i = pendingHitCount_ - 1; i >= 0; --i)
     {
-        const auto hashKey = fnv1a64 (pendingHits_[i].hashHex);
+        const auto& pending = pendingHits_[i];
+
+        // A pad hit re-resolves against the CURRENT snapshot's program first:
+        // a plain pending hit whose pad's program ARRIVED resolves as a program
+        // hit (never a plain one), and a program hit whose program VANISHED
+        // while waiting drops (the doc no longer sounds it).
+        if (pending.padId >= 0)
+        {
+            const auto& program = snapshot.programs[pending.padId];
+            if (program.layerCount > 0)
+            {
+                const PendingHit hit = pendingHits_[i];
+                pendingHits_[i] = pendingHits_[--pendingHitCount_];
+                triggerPadProgram (hit.hashHex, hit.velocity, hit.padId,
+                                   hit.captureStreamPosition, snapshot, boundary);
+                continue;
+            }
+            if (pending.fromProgram)
+            {
+                // The program vanished while waiting: the hit is dropped (the
+                // pad no longer sounds it).
+                pendingHits_[i] = pendingHits_[--pendingHitCount_];
+                continue;
+            }
+        }
+
+        // The plain path: the hit's own hash must be hydrated before it can
+        // start (the story-5 retry; still unresolved hashes re-push the
+        // bounded hydrate request so the hit either triggers when hydrated or
+        // keeps surfacing its failure visibly — never sticks silently).
+        const auto hashKey = fnv1a64 (pending.hashHex);
         if (findPoolEntry (snapshot, hashKey) == nullptr)
         {
-            // Still unresolved (never hydrated, or unmapped again by a revision):
-            // re-push the bounded hydrate request so the hit either triggers when
-            // hydrated or keeps surfacing its failure visibly — never sticks
-            // silently. A full request ring is refused visibly below.
             HydrateRequest request;
-            copyHashHex (request.hashHex, pendingHits_[i].hashHex);
+            copyHashHex (request.hashHex, pending.hashHex);
             if (! hydrateRequests_.push (request))
             {
                 ++droppedHydrateRequests_;
@@ -646,7 +1177,7 @@ void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t bo
 
         const PendingHit hit = pendingHits_[i];
         pendingHits_[i] = pendingHits_[--pendingHitCount_];
-        triggerHit (hit.hashHex, hit.trackId, hit.velocity, hit.padId, hit.captureStreamPosition, snapshot, boundary);
+        triggerPlainHit (hit.hashHex, hit.trackId, hit.velocity, hit.padId, hit.captureStreamPosition, snapshot, boundary);
     }
 }
 
@@ -655,6 +1186,19 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
     NoteEvent event;
     while (ingress_.pop (event))
     {
+        // Story 7: a pad hit resolves LAYERS from the program snapshot at
+        // trigger time; the ingress-carried hash remains the hydration
+        // identity for hash-level hits and the pending-hit path. A pad hit
+        // whose snapshot program is absent (snapshot lag before the first
+        // revision publish) plays the carried hash as a PLAIN voice — the
+        // story-6 fallback, bit-identical to the pre-story-7 render.
+        if (event.padId >= 0 && snapshot.programs[event.padId].layerCount > 0)
+        {
+            triggerPadProgram (event.hashHex, event.velocity, event.padId,
+                               event.captureStreamPosition, snapshot, boundary);
+            continue;
+        }
+
         const auto* entry = findPoolEntry (snapshot, fnv1a64 (event.hashHex));
         if (entry == nullptr)
         {
@@ -671,12 +1215,12 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
                 rtRefusal_.stamp = ++rtRefusalStamp_;
                 rtRefusal_.numberA = droppedHydrateRequests_;
             }
-            pendHit (event);
+            pendHit (event, /* fromProgram */ false);
             continue;
         }
 
-        triggerHit (event.hashHex, event.trackId, event.velocity, event.padId,
-                    event.captureStreamPosition, snapshot, boundary);
+        triggerPlainHit (event.hashHex, event.trackId, event.velocity, event.padId,
+                         event.captureStreamPosition, snapshot, boundary);
     }
 }
 
@@ -734,8 +1278,11 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
     // Story 6 (AD-22/AD-24): the mute cut is an RT-side decision reading the
     // snapshot mask — the pad's active voices cut at the next buffer boundary
     // (AD-18: voice lifetime is decided only on the RT side). Unmute never
-    // resurrects a cut voice.
+    // resurrects a cut voice. Story 7: mute-group ACTIVITY uses the same RT
+    // decision and the same shared fast cut ramp — an enabled group's member
+    // voices cut at the next boundary; disabling never resurrects them.
     voices_.cutPads (snapshot.padMuteMask);
+    voices_.cutMuteGroups (snapshot.muteGroupMask);
 
     // AD-23: the ingress ring drains FIRST (the design note's RT order), with
     // hits that waited for hydration resolved against the fresh snapshot.

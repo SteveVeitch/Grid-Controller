@@ -8,6 +8,8 @@ class MixerGraph;
 struct EngineSnapshot;
 struct SnapshotPoolEntry;
 struct PadMask;
+struct MuteGroupMask;
+struct SnapshotLayer;
 } // namespace gc::core::engine
 
 #include "engine/SamplePool.h"
@@ -18,9 +20,8 @@ namespace gc::core::engine
 // steal decisions happen ONLY here, on the RT side, against immutable snapshot
 // data — the single enforcement point for live hits (AD-23 ingress) and, from
 // story 9, sequenced hits alike. A voice is a stereo one-shot with a
-// velocity-derived gain; there is no pitch handling, no choke groups, no
-// stealing: a trigger past the budget is refused with a visible telemetry reason
-// and every active voice is unaffected.
+// velocity-derived gain; there is no stealing: a trigger past the budget is
+// refused with a visible telemetry reason and every active voice is unaffected.
 //
 // Voice gain (documented once, AD-8): gain = velocity / kMaxVelocity — a linear
 // mapping over the convention's integer 1..127 domain; values outside it clamp
@@ -33,15 +34,46 @@ namespace gc::core::engine
 // voice-lifetime decision (AD-18); unmute never resurrects cut voices — and
 // (b) the per-buffer active-mask walk publishes pad PLAYING as RT telemetry.
 // A voice triggered with padId -1 is not a pad hit: no mask bit, no mute cut.
+//
+// Story 7: one voice per SOUNDING layer. A voice inherits its layer's
+// choke/mute group membership, pan gains, tuning ratio, filter and authored
+// envelope from the snapshot's precomputed layer row:
+//
+//   * the authored ADSR multiplies the sample; attack/decay/sustain advance
+//     per OUTPUT frame while the sample plays (a tuned layer's envelope stays
+//     real-time); when the sample's data is exhausted the authored release
+//     fades to zero over `releaseFrames` while the read holds the sample's
+//     FINAL frame (a one-shot has no more data to play); releaseMs = 0 ends
+//     the voice at the data's end;
+//   * choke/mute cuts never route through the release — the shared
+//     kVoiceCutRampSamples fast ramp is the cut path for pad mute, choke
+//     groups and mute groups alike; the cut's last rendered frame lands at
+//     exactly zero and the story-6 state semantics (drop new triggers, cut at
+//     the next boundary, unmute never resurrects) are unchanged.
+//
+// The PLAIN path (hash-level hits and program-absent pad hits) keeps identity
+// playback parameters — ratio 1, no filter, no envelope, ending exactly at the
+// data's end — so its render is bit-identical to the pre-story-7 voice and the
+// golden scenario hash holds (AD-7).
 class VoicePool
 {
 public:
     // RT. Trigger a one-shot from a pool entry into a strip (-1: straight to
-    // master). `padId` is the hit's pad (-1: not a pad hit). False when all
-    // kMaxVoices voices are active — the caller (the engine's RT path)
-    // publishes the voiceBudgetExhausted telemetry refusal. Acquires the
-    // entry's RT refcount (AD-19) before the first render.
+    // master) with PLAIN playback parameters. `padId` is the hit's pad (-1: not
+    // a pad hit). False when all kMaxVoices voices are active — the caller (the
+    // engine's RT path) publishes the voiceBudgetExhausted telemetry refusal.
+    // Acquires the entry's RT refcount (AD-19) before the first render.
     bool trigger (const SamplePool::Entry* entry, int velocity, int stripIndex, int padId) noexcept;
+
+    // RT. Start ONE program layer's voice: the precomputed SnapshotLayer
+    // supplies the pan gains / tuning ratio / filter / envelope; the caller has
+    // already run the whole-hit band, mute-group, hydration and budget
+    // decisions (the whole-hit refusal happens before any voice starts — never
+    // a partial layer set). False only if the pool is somehow full (the
+    // caller's whole-hit budget check makes this unreachable; belt and braces).
+    bool startLayer (const SamplePool::Entry* entry, int velocity, int stripIndex, int padId,
+                     int layerIndex, int chokeGroup, int muteGroup,
+                     const SnapshotLayer& layer) noexcept;
 
     // RT. Renders every active voice into the mixer in voice-index order — the
     // fixed accumulation order (AD-7) — and releases each finished voice's pool
@@ -52,33 +84,80 @@ public:
     // audible and the accumulation order stays deterministic.
     void render (MixerGraph& mixer, const EngineSnapshot& snapshot, int frames) noexcept;
 
-    // RT (buffer boundary, story 6): mute cut — releases every active voice
-    // whose pad is set in the snapshot's mute mask. Unmute never resurrects a
-    // cut voice (the one documented semantics).
+    // RT (buffer boundary): the cut paths. Pad mute, choke groups and mute
+    // groups all enter the ONE kVoiceCutRampSamples fast ramp (the authored
+    // release shapes normal playback only); the ramp's last rendered frame
+    // lands at exactly zero and unmute never resurrects a cut voice (the slot
+    // is simply free again). A voice already cutting is never restarted.
     void cutPads (const PadMask& muteMask) noexcept;
+    void cutChokeGroup (int chokeGroup) noexcept;
+    void cutMuteGroups (const MuteGroupMask& activeMask) noexcept;
 
     // RT (end of buffer, story 6): the playing mask — pads with an active
     // voice at this instant. The caller publishes it as RT telemetry (AD-24).
     void buildActivePadMask (PadMask& out) const noexcept;
 
+    // RT: the pad's active voice count — the 32-per-program budget's input
+    // (AD-5: both ceilings are checked before any voice of a hit starts).
+    [[nodiscard]] int padVoiceCount (int padId) const noexcept;
+    [[nodiscard]] int freeCount() const noexcept { return kMaxVoices - activeCount_; }
     [[nodiscard]] int activeCount() const noexcept { return activeCount_; }
     [[nodiscard]] int maxVoicesSeen() const noexcept { return maxVoicesSeen_; }
 
 private:
+    // Envelope stages. kEnvPlain is the story-6 identity path: level 1.0 for
+    // the whole one-shot, no authored release (the voice ends at data's end).
+    static constexpr int kEnvPlain = 0;
+    static constexpr int kEnvAttack = 1;
+    static constexpr int kEnvDecay = 2;
+    static constexpr int kEnvSustain = 3;
+    static constexpr int kEnvRelease = 4;
+
     struct Voice
     {
         const SamplePool::Entry* entry = nullptr;
         const float* channelData[2] = { nullptr, nullptr };
-        std::int64_t position = 0;
-        std::int64_t remaining = 0;
-        float gain = 0.0f;
+        double readPos = 0.0;               // fractional read position, advanced by `ratio`
+        std::int64_t length = 0;            // the entry's PCM length in samples
+        float gainL = 0.0f;                 // (velocity mapping ×) level × pan gains
+        float gainR = 0.0f;
+        double ratio = 1.0;                 // the literal tuning table's entry
         int stripIndex = -1;
         int padId = -1;
+        int layerIndex = -1;                // the doc layer order index (-1: the plain path)
+        int chokeGroup = 0;                 // inherited from the layer (0 = none)
+        int muteGroup = 0;
+        // Filter state (the two-one-pole cascade; bypassed when filterType == 0):
+        // one state per output channel — a stereo blob's channels filter
+        // independently, in the same fixed per-frame order.
+        int filterType = 0;
+        float filterF1 = 0.0f;
+        float filterG = 0.0f;
+        float lp1[2] = { 0.0f, 0.0f };
+        float lp2[2] = { 0.0f, 0.0f };
+        // Envelope state (the authored ADSR):
+        int envStage = kEnvPlain;
+        float envLevel = 1.0f;
+        float envAttackInc = 0.0f;
+        float envDecayInc = 0.0f;
+        float envSustainLevel = 1.0f;
+        int releaseFrames = 0;              // 0 = the voice ends at the data's end
+        int releaseRemaining = 0;
+        float releaseStartLevel = 0.0f;
+        // The one fast cut ramp (pad mute / choke / mute-group alike):
+        int cutRemaining = 0;               // > 0: cutting; counts down, the voice releases after
         bool active = false;
     };
 
     // Releases one voice back to the pool: entry refcount, bookkeeping, slot.
     void releaseVoice (Voice& voice) noexcept;
+    // Starts the shared fast cut ramp on one voice (a no-op when already cutting).
+    static void beginCut (Voice& voice) noexcept;
+    // The layer filter's per-frame step for one channel: the two-one-pole
+    // cascade with the bounded mid-band boost as resonance (`low = lp2 +
+    // g·(lp1−lp2)`), LP the low band, HP the complement `in − low`, and OFF a
+    // pass-through. Fixed accumulation order (AD-7).
+    static float filterSample (Voice& voice, float raw, int channel) noexcept;
 
     Voice voices_[kMaxVoices] {};
     int activeCount_ = 0;

@@ -106,7 +106,7 @@ void PadGrid::paint (juce::Graphics& g)
     {
         const int padId = bank * gc::core::kPadsPerBank + p;
         const auto& cell = padCells[(std::size_t) p];
-        const bool assigned = assignedHash[(std::size_t) padId].isNotEmpty();
+        const bool assigned = assignedLayerCount[(std::size_t) padId] > 0;
         const bool playing = playingMask.test (padId);
         const bool muted = mutedMask.test (padId);
         const bool selected = padId == selectedPadId;
@@ -140,9 +140,28 @@ void PadGrid::paint (juce::Graphics& g)
         g.setFont (12.0f);
         g.drawText (juce::String (padId), cell.reduced (5), juce::Justification::topLeft);
 
+        // The program badge: the layer count and the distinct choke/mute
+        // memberships (the program feed's data) — the grid shows what the pad
+        // will sound, never just a hash.
+        juce::String badge;
+        if (assigned)
+        {
+            badge << juce::String (assignedLayerCount[(std::size_t) padId]) << "L";
+            if (assignedChokeGroups[(std::size_t) padId].isNotEmpty())
+                badge << " C" << assignedChokeGroups[(std::size_t) padId];
+            if (assignedMuteGroups[(std::size_t) padId].isNotEmpty())
+                badge << " M" << assignedMuteGroups[(std::size_t) padId];
+        }
+
         g.setFont (13.0f);
         g.drawText (assigned ? assignedName[(std::size_t) padId] : juce::String ("unassigned"),
                     cell.reduced (5, 3), juce::Justification::bottomLeft);
+        if (badge.isNotEmpty())
+        {
+            g.setFont (11.0f);
+            g.setColour (juce::Colour (Pad::detailText));
+            g.drawText (badge, cell.reduced (5, 3), juce::Justification::bottomRight);
+        }
     }
 }
 } // namespace gc::ui

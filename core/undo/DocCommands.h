@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -202,30 +203,58 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
 // diff, the pre-state is verified on apply, and duplicates / missing targets are
 // refused visibly (the doc is the single source of truth, never guessed).
 //
-// Story 6 (AD-10): RemoveAssetCommand CASCADES — removing an asset also clears
-// every pad entry referencing its hash, in one command whose single inverse
-// restores both. No orphaned doc references can ever render. The inverse-diff
-// pair carries the pad entries on both sides; the persisted record grows an
-// { asset, pads } shape (legacy bare-asset records still rebuild — see the
-// factory below).
+// Story 7 (AD-10): RemoveAssetCommand's cascade extends to LAYERS — removing an
+// asset clears every layer referencing its hash, in one command whose single
+// inverse restores both. A pad program whose EVERY layer referenced the hash is
+// removed whole (restored by sorted re-insert); one whose SOME layers
+// referenced it survives with the rest (restored as an exact from/to patch with
+// the pre-state verified). No orphaned layer hash can ever persist. The
+// persisted record grows an { asset, whole, patches } shape; the legacy
+// { asset, pads } shape still rebuilds through the factory (translated to
+// one-layer documented-default programs — see makeCommandPairFromRecord).
 //==============================================================================
+
+// One partial-cascade restore: the pad's program before the layer removal
+// (`from`) and the reduced program after it (`to`). The undo verifies the doc's
+// current entry still equals `to` (the patched shape) before restoring `from`.
+struct ProgramPatch
+{
+    int bank = 0;
+    int pad = 0;
+    project::PadProgram from;
+    project::PadProgram to;
+
+    bool operator== (const ProgramPatch&) const = default;
+};
 
 class AddAssetCommand final : public UndoCommand
 {
 public:
-    explicit AddAssetCommand (project::AssetRef assetIn, std::vector<project::PadAssignment> padEntriesIn = {})
-        : asset (std::move (assetIn)), padEntries (std::move (padEntriesIn))
+    explicit AddAssetCommand (project::AssetRef assetIn,
+                              std::vector<project::PadProgram> wholeProgramsIn = {},
+                              std::vector<ProgramPatch> patchesIn = {})
+        : asset (std::move (assetIn)),
+          wholePrograms (std::move (wholeProgramsIn)),
+          patches (std::move (patchesIn))
     {
         asset.hashHex = asset.hashHex.toLowerCase(); // AD-9 canonical form at the mutation boundary
-        for (auto& entry : padEntries)
-            entry.hashHex = entry.hashHex.toLowerCase();
+        for (auto& program : wholePrograms)
+            for (auto& layer : program.layers)
+                layer.hashHex = layer.hashHex.toLowerCase();
+        // The patch sides carry layer hashes too: the same canonical form —
+        // an uppercase patch hash would fail the pre-state compares below.
+        for (auto& patch : patches)
+            for (auto* side : { &patch.from, &patch.to })
+                for (auto& layer : side->layers)
+                    layer.hashHex = layer.hashHex.toLowerCase();
     }
 
     [[nodiscard]] juce::String label() const override
     {
         juce::String text = "add asset '" + asset.hashHex + "'";
-        if (! padEntries.empty())
-            text << " (restores " << (int) padEntries.size() << " pad entries)";
+        if (! wholePrograms.empty() || ! patches.empty())
+            text << " (restores " << (int) wholePrograms.size() << " whole pad programs and "
+                 << (int) patches.size() << " layer patches)";
         return text;
     }
 
@@ -233,23 +262,45 @@ public:
 
     [[nodiscard]] juce::var record() const override
     {
-        if (padEntries.empty())
+        if (wholePrograms.empty() && patches.empty())
             return project::assetToVar (asset);   // the story-4 shape, unchanged
 
         auto* object = new juce::DynamicObject();
         object->setProperty ("asset", project::assetToVar (asset));
-        juce::Array<juce::var> pads;
-        for (const auto& entry : padEntries)
-            pads.add (project::padToVar (entry));
-        object->setProperty ("pads", pads);
+        juce::Array<juce::var> whole;
+        for (const auto& program : wholePrograms)
+            whole.add (project::programToVar (program));
+        object->setProperty ("whole", whole);
+        juce::Array<juce::var> patchArray;
+        for (const auto& patch : patches)
+        {
+            auto* patchObject = new juce::DynamicObject();
+            patchObject->setProperty ("bank", patch.bank);
+            patchObject->setProperty ("pad", patch.pad);
+            patchObject->setProperty ("from", project::programToVar (patch.from));
+            patchObject->setProperty ("to", project::programToVar (patch.to));
+            patchArray.add (juce::var (patchObject));
+        }
+        object->setProperty ("patches", patchArray);
         return juce::var (object);
     }
 
+    // Defined out-of-line below: it mints a RemoveAssetCommand, which must be
+    // a complete type there (the derived-to-base unique_ptr conversion needs it).
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override;
 
 private:
+    static project::PadProgram* findPad (project::ProjectDoc& doc, int bank, int pad)
+    {
+        for (auto& existing : doc.pads)
+            if (existing.bank == bank && existing.pad == pad)
+                return &existing;
+        return nullptr;
+    }
+
     project::AssetRef asset;
-    std::vector<project::PadAssignment> padEntries;   // empty for a plain asset add
+    std::vector<project::PadProgram> wholePrograms;   // empty for a plain asset add
+    std::vector<ProgramPatch> patches;
 };
 
 class RemoveAssetCommand final : public UndoCommand
@@ -264,8 +315,9 @@ public:
     [[nodiscard]] juce::String label() const override
     {
         juce::String text = "remove asset '" + asset.hashHex + "'";
-        if (! padEntriesCleared.empty())
-            text << " (clears " << (int) padEntriesCleared.size() << " pad entries)";
+        if (! wholeProgramsCleared.empty() || ! patchesCleared.empty())
+            text << " (clears " << (int) wholeProgramsCleared.size() << " whole pad programs and "
+                 << (int) patchesCleared.size() << " layer patches)";
         return text;
     }
 
@@ -275,15 +327,26 @@ public:
     // entries apply() cleared are what gets persisted and restored.
     [[nodiscard]] juce::var record() const override
     {
-        if (padEntriesCleared.empty())
+        if (wholeProgramsCleared.empty() && patchesCleared.empty())
             return project::assetToVar (asset);   // the story-4 shape, unchanged
 
         auto* object = new juce::DynamicObject();
         object->setProperty ("asset", project::assetToVar (asset));
-        juce::Array<juce::var> pads;
-        for (const auto& entry : padEntriesCleared)
-            pads.add (project::padToVar (entry));
-        object->setProperty ("pads", pads);
+        juce::Array<juce::var> whole;
+        for (const auto& program : wholeProgramsCleared)
+            whole.add (project::programToVar (program));
+        object->setProperty ("whole", whole);
+        juce::Array<juce::var> patchArray;
+        for (const auto& patch : patchesCleared)
+        {
+            auto* patchObject = new juce::DynamicObject();
+            patchObject->setProperty ("bank", patch.bank);
+            patchObject->setProperty ("pad", patch.pad);
+            patchObject->setProperty ("from", project::programToVar (patch.from));
+            patchObject->setProperty ("to", project::programToVar (patch.to));
+            patchArray.add (juce::var (patchObject));
+        }
+        object->setProperty ("patches", patchArray);
         return juce::var (object);
     }
 
@@ -309,27 +372,52 @@ public:
             return nullptr;
         }
 
-        // The cascade: every pad entry referencing the hash clears in the SAME
-        // command, and the one inverse restores asset + assignments together.
-        padEntriesCleared.clear();
+        // The layer cascade: every layer referencing the hash clears in the
+        // SAME command. A program whose every layer referenced the hash is
+        // removed whole; one whose some layers did survives with the rest (an
+        // exact from/to patch). The one inverse restores asset + programs
+        // together — layer indices and parameters come back exactly.
+        wholeProgramsCleared.clear();
+        patchesCleared.clear();
         for (auto it = doc.pads.begin(); it != doc.pads.end();)
         {
-            if (it->hashHex == asset.hashHex)
+            std::size_t referenced = 0;
+            for (const auto& layer : it->layers)
+                if (layer.hashHex == asset.hashHex)
+                    ++referenced;
+            if (referenced == 0)
             {
-                padEntriesCleared.push_back (*it);
+                ++it;
+                continue;
+            }
+            if (referenced == it->layers.size())
+            {
+                wholeProgramsCleared.push_back (*it);
                 it = doc.pads.erase (it);
             }
             else
             {
+                ProgramPatch patch;
+                patch.bank = it->bank;
+                patch.pad = it->pad;
+                patch.from = *it;                 // the exact pre-state (the patched shape restores from it)
+                patch.to = *it;
+                patch.to.layers.erase (
+                    std::remove_if (patch.to.layers.begin(), patch.to.layers.end(),
+                                    [this] (const project::PadLayer& layer) { return layer.hashHex == asset.hashHex; }),
+                    patch.to.layers.end());
+                patchesCleared.push_back (patch);
+                *it = patch.to;
                 ++it;
             }
         }
-        return std::make_unique<AddAssetCommand> (asset, padEntriesCleared);
+        return std::make_unique<AddAssetCommand> (asset, wholeProgramsCleared, patchesCleared);
     }
 
 private:
     project::AssetRef asset;
-    std::vector<project::PadAssignment> padEntriesCleared;   // filled by apply; persisted through record()
+    std::vector<project::PadProgram> wholeProgramsCleared;   // filled by apply; persisted through record()
+    std::vector<ProgramPatch> patchesCleared;
 };
 
 inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
@@ -341,9 +429,19 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
             return nullptr;
         }
 
-    // Pre-state for the restored pad entries: each (bank, pad) must still be
-    // free — a doc diverged from the recorded pre-state is refused, never guessed.
-    for (const auto& entry : padEntries)
+    // Pre-state for the restored WHOLE entries: each (bank, pad) must still be
+    // free — a doc diverged from the recorded pre-state is refused, never
+    // guessed. Duplicates within the record itself are malformed too.
+    for (std::size_t i = 0; i < wholePrograms.size(); ++i)
+    {
+        const auto& entry = wholePrograms[i];
+        for (std::size_t j = 0; j < i; ++j)
+            if (wholePrograms[j].bank == entry.bank && wholePrograms[j].pad == entry.pad)
+            {
+                outReason = juce::String ("the asset record carries duplicate whole programs for bank ")
+                                + juce::String (entry.bank) + " pad " + juce::String (entry.pad);
+                return nullptr;
+            }
         for (const auto& existing : doc.pads)
             if (existing.bank == entry.bank && existing.pad == entry.pad)
             {
@@ -351,12 +449,28 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
                                 + " is occupied; the doc no longer matches the recorded pre-state";
                 return nullptr;
             }
+    }
+
+    // Pre-state for the restored PATCHES: the pad's current program must equal
+    // the patch's `to` (the exact post-removal shape the record captured)
+    // before `from` is restored over it.
+    for (const auto& patch : patches)
+    {
+        const project::PadProgram* current = findPad (doc, patch.bank, patch.pad);
+        if (current == nullptr || ! (*current == patch.to))
+        {
+            outReason = juce::String ("pad ") + juce::String (patch.bank) + "/" + juce::String (patch.pad)
+                            + " no longer matches the recorded post-removal shape; the doc diverged from the recorded pre-state";
+            return nullptr;
+        }
+    }
 
     doc.assets.push_back (asset);
-    // The restored pad entries insert in (bank, pad) order, so a cascade undo
-    // restores not just the entries but the doc's sparse order — a removal's
-    // undo is state-identical, not just entry-identical.
-    for (const auto& entry : padEntries)
+
+    // The restored whole entries insert in (bank, pad) order, so a cascade
+    // undo restores not just the entries but the doc's sparse order — a
+    // removal's undo is state-identical, not just entry-identical.
+    for (const auto& entry : wholePrograms)
     {
         auto insertionPoint = doc.pads.begin();
         while (insertionPoint != doc.pads.end()
@@ -365,71 +479,97 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
             ++insertionPoint;
         doc.pads.insert (insertionPoint, entry);
     }
+
+    // The patches restore the exact pre-removal programs (layer indices and
+    // parameters come back exactly).
+    for (const auto& patch : patches)
+        if (auto* current = findPad (doc, patch.bank, patch.pad); current != nullptr)
+            *current = patch.from;
+
     return std::make_unique<RemoveAssetCommand> (asset);
 }
 
 //==============================================================================
-// Story 6 pad assignment (AD-10/AD-24): assigning a sample to a pad is a
-// project mutation through the stack — inverse diffs, pre-state verification,
-// the hash canonicalised lowercase at the boundary, and the same bank/pad and
-// hash ranges the loader enforces (the constants in Constants.h). An empty
-// hash means unassigned.
+// Story 7 pad program (AD-10/AD-24): authoring a pad's program is a project
+// mutation through the stack — inverse diffs, pre-state verification, the
+// hashes canonicalised lowercase at the boundary, and the ONE whole-record rule
+// (isValidPadProgram) the loader also enforces. The command carries the pad's
+// full before/after programs; an absent program slot means the pad carries no
+// doc entry (unassigned). A program edit never removes assets — removal is the
+// explicit RemoveAssetCommand.
 //
-// The assignment⇔asset invariant (loopback-1 design, triage #4/#27): a pad's
-// assigned hash is ALWAYS a project asset, because the engine's pool keep-set
-// is the doc's asset list — an asset-less pad entry would be reclaimed on every
-// doc revision and re-hydrate (decode+resample) on its first hit after each
-// edit. So apply() adds the AssetRef when absent, IN THE SAME COMMAND, and the
-// single inverse restores the prior pad hash and removes the asset ONLY IF this
-// command added it (an asset that existed before — added by AddAssetCommand or
-// an earlier assignment — survives the undo). The inverse-role bit and the
-// remove-if-added fact travel through the inverse construction AND the
-// persisted record, so the factory rebuilds both directions faithfully.
+// The assignment⇔asset invariant EXTENDS to layers: every layer hash is ALWAYS
+// a project asset (the engine's pool keep-set is the doc's asset list — an
+// asset-less layer would be reclaimed on every doc revision and re-hydrate on
+// its first hit). So apply() adds each missing AssetRef IN THE SAME COMMAND,
+// and the single inverse removes exactly the assets THIS command added — and
+// only those, only after verifying no other pad's layer still references them
+// and that they are still present. The inverse-role bit and the added-asset
+// list travel through the inverse construction AND the persisted record, so
+// the factory rebuilds both directions faithfully.
 //==============================================================================
-class SetPadAssignmentCommand final : public UndoCommand
+class SetPadProgramCommand final : public UndoCommand
 {
 public:
+    // One pad-program slot: present + program, or absent (the pad carries no
+    // doc entry — unassigned).
+    struct Slot
+    {
+        bool present = false;
+        project::PadProgram program;
+
+        bool operator== (const Slot& other) const
+        {
+            return present == other.present && (! present || program == other.program);
+        }
+    };
+
     // Forward role (what shells and tests construct): move the pad from
-    // beforeHash to afterHash (empty = unassigned); apply() ensures the
-    // assigned hash is a project asset.
-    SetPadAssignmentCommand (int bankIn, int padIn, juce::String beforeHashIn, juce::String afterHashIn)
-        : bank (bankIn), pad (padIn),
-          beforeHash (beforeHashIn.toLowerCase()), afterHash (afterHashIn.toLowerCase()) {}
+    // `beforeSlot` to `afterSlot` (absent = unassigned); apply() ensures every
+    // assigned layer hash is a project asset.
+    SetPadProgramCommand (int bankIn, int padIn, Slot beforeSlotIn, Slot afterSlotIn)
+        : bank (bankIn), pad (padIn), before (normalise (std::move (beforeSlotIn))),
+          after (normalise (std::move (afterSlotIn))) {}
 
     // Inverse role (what apply() constructs): same pad motion, plus the
-    // remove-if-added fact. `removeAssetIfAddedIn` = the forward added the
-    // asset it assigned, so undoing must remove it.
-    static std::unique_ptr<SetPadAssignmentCommand> inverseOf (int bankIn, int padIn,
-                                                               juce::String fromHashIn, juce::String toHashIn,
-                                                               bool removeAssetIfAddedIn)
+    // remove-if-added list = the assets the forward added, so undoing removes
+    // exactly those (and only when the doc still matches the recorded history).
+    static std::unique_ptr<SetPadProgramCommand> inverseOf (int bankIn, int padIn,
+                                                            Slot fromSlotIn, Slot toSlotIn,
+                                                            std::vector<juce::String> addedAssetsIn)
     {
-        auto command = std::make_unique<SetPadAssignmentCommand> (bankIn, padIn, std::move (fromHashIn), std::move (toHashIn));
+        auto command = std::make_unique<SetPadProgramCommand> (bankIn, padIn, std::move (fromSlotIn), std::move (toSlotIn));
         command->inverseRole = true;
-        command->removeAssetIfAdded = removeAssetIfAddedIn;
+        command->removeAssetsIfAdded = std::move (addedAssetsIn);
         return command;
     }
 
     [[nodiscard]] juce::String label() const override
     {
-        return juce::String ("assign pad ") + juce::String (bank) + "/" + juce::String (pad) + ": '"
-             + (beforeHash.isEmpty() ? juce::String ("unassigned") : beforeHash) + "' -> '"
-             + (afterHash.isEmpty() ? juce::String ("unassigned") : afterHash) + "'";
+        return juce::String ("set pad program ") + juce::String (bank) + "/" + juce::String (pad)
+             + " (" + juce::String ((int) after.program.layers.size()) + " layers)";
     }
 
-    [[nodiscard]] juce::String op() const override { return "setPadAssignment"; }
+    [[nodiscard]] juce::String op() const override { return "setPadProgram"; }
 
     [[nodiscard]] juce::var record() const override
     {
         auto* object = new juce::DynamicObject();
         object->setProperty ("bank", bank);
         object->setProperty ("pad", pad);
-        object->setProperty ("before", beforeHash);
-        object->setProperty ("after", afterHash);
-        // The remove-if-added fact, persisted so the factory's inverse removes
-        // the asset on undo exactly when the runtime forward added it. Absent
-        // in legacy (pre-loopback) records — read as false there, which matches
-        // what those commands did (they never added assets).
-        object->setProperty ("addedAsset", removeAssetIfAdded ? 1 : 0);
+        // Absent slots write NO key (the legacy "unassigned" reading); present
+        // slots carry the full program record.
+        if (before.present)
+            object->setProperty ("before", project::programToVar (before.program));
+        if (after.present)
+            object->setProperty ("after", project::programToVar (after.program));
+        // The assets the forward added (the invariant's remove-if-added fact),
+        // persisted so the factory's inverse removes them on undo exactly when
+        // the runtime forward added them.
+        juce::Array<juce::var> added;
+        for (const auto& hash : removeAssetsIfAdded)
+            added.add (hash);
+        object->setProperty ("addedAssets", added);
         return juce::var (object);
     }
 
@@ -437,152 +577,176 @@ public:
     {
         if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank)
         {
-            outReason = juce::String ("refused pad assignment: bank/pad ") + juce::String (bank) + "/" + juce::String (pad)
+            outReason = juce::String ("refused pad program: bank/pad ") + juce::String (bank) + "/" + juce::String (pad)
                             + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
                             + "/0.." + juce::String (gc::core::kPadsPerBank - 1);
             return nullptr;
         }
-        if (! afterHash.isEmpty() && ! project::detail::isContentHash64 (afterHash))
+        if (after.present && ! project::isValidPadProgram (after.program, outReason))
         {
-            outReason = "refused pad assignment: '" + afterHash
-                            + "' is not a 64-digit lowercase hex content hash";
+            outReason = "refused pad program: " + outReason;
             return nullptr;
         }
-        // An identity command (before == after, including empty == empty) is
-        // refused before anything moves: re-picking the assigned entry must
+        // An identity command (before == after, including absent == absent) is
+        // refused before anything moves: re-picking the assigned program must
         // not push a no-op undo entry or persist a no-op record — and a
-        // corrupt identity record carrying the remove-if-added fact would
-        // otherwise let the inverse remove an asset the pad still references.
-        if (beforeHash == afterHash)
+        // corrupt identity record carrying an added-asset list would otherwise
+        // let the inverse remove assets the pad still references.
+        if (before == after)
         {
-            outReason = juce::String ("refused pad assignment: bank ") + juce::String (bank) + " pad " + juce::String (pad)
-                            + ": the before and after hashes are identical (a no-op is not a command)";
+            outReason = juce::String ("refused pad program: bank ") + juce::String (bank) + " pad " + juce::String (pad)
+                            + ": the before and after programs are identical (a no-op is not a command)";
             return nullptr;
         }
 
-        // Pre-state verification: the pad's current assignment must equal the
-        // recorded one (both empty = unassigned).
-        project::PadAssignment* current = nullptr;
-        for (auto& existing : doc.pads)
-            if (existing.bank == bank && existing.pad == pad)
+        // Pre-state verification: the pad's current program must equal the
+        // recorded one (both absent = unassigned).
+        int currentIndex = -1;
+        for (std::size_t i = 0; i < doc.pads.size(); ++i)
+            if (doc.pads[i].bank == bank && doc.pads[i].pad == pad)
             {
-                current = &existing;
+                currentIndex = (int) i;
                 break;
             }
-        const juce::String currentHash = current != nullptr ? current->hashHex : juce::String();
-        if (currentHash != beforeHash)
+        const bool currentPresent = currentIndex >= 0;
+        if (currentPresent != before.present
+            || (currentPresent && ! (doc.pads[(std::size_t) currentIndex] == before.program)))
         {
-            const juce::String currentLabel = currentHash.isEmpty() ? juce::String ("unassigned") : currentHash;
-            const juce::String recordedLabel = beforeHash.isEmpty() ? juce::String ("unassigned") : beforeHash;
             outReason = juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
-                            + " no longer matches the recorded pre-state (found '"
-                            + currentLabel + "', recorded '" + recordedLabel + "')";
+                            + " no longer matches the recorded pre-state";
             return nullptr;
         }
 
-        // The asset that a REMOVE must drop: what the forward role assigned =
-        // this object's beforeHash (only meaningful in the inverse role).
-        const bool mustRemoveForwardAsset = inverseRole && removeAssetIfAdded && ! beforeHash.isEmpty();
-        if (mustRemoveForwardAsset)
+        // The assets a REMOVE must drop: what the forward added (only
+        // meaningful in the inverse role). The reference/asset-presence scans
+        // run BEFORE the pad mutation and the asset adds — a refused undo in a
+        // drift scenario must leave the doc untouched (no half-applied pad
+        // mutation with no reverse entry).
+        if (inverseRole && ! removeAssetsIfAdded.empty())
         {
-            // The removal must never orphan a reference: if another pad still
-            // carries the hash, the doc diverged from the linear history this
-            // inverse encodes — refuse visibly, never guess.
-            for (const auto& existing : doc.pads)
-                if (existing.hashHex == beforeHash && !(existing.bank == bank && existing.pad == pad))
+            for (const auto& hash : removeAssetsIfAdded)
+            {
+                // The removal must never orphan a reference: if another pad's
+                // layer still carries the hash, the doc diverged from the
+                // linear history this inverse encodes — refuse visibly, never
+                // guess.
+                for (const auto& existing : doc.pads)
                 {
-                    outReason = juce::String ("cannot undo: pad ") + juce::String (existing.bank) + "/"
-                                    + juce::String (existing.pad) + " still references '" + beforeHash
-                                    + "'; the doc no longer matches the recorded history";
+                    if (existing.bank == bank && existing.pad == pad)
+                        continue;
+                    for (const auto& layer : existing.layers)
+                        if (layer.hashHex == hash)
+                        {
+                            outReason = juce::String ("cannot undo: pad ") + juce::String (existing.bank) + "/"
+                                            + juce::String (existing.pad) + " still references '" + hash
+                                            + "'; the doc no longer matches the recorded history";
+                            return nullptr;
+                        }
+                }
+                bool assetPresent = false;
+                for (const auto& existing : doc.assets)
+                    if (existing.hashHex == hash)
+                    {
+                        assetPresent = true;
+                        break;
+                    }
+                if (! assetPresent)
+                {
+                    outReason = "cannot undo: asset '" + hash
+                                    + "' the command added is no longer in the doc";
                     return nullptr;
                 }
-            bool assetPresent = false;
-            for (const auto& existing : doc.assets)
-                if (existing.hashHex == beforeHash)
-                {
-                    assetPresent = true;
-                    break;
-                }
-            if (! assetPresent)
-            {
-                outReason = "cannot undo: asset '" + beforeHash
-                                + "' the command added is no longer in the doc";
-                return nullptr;
             }
         }
 
-        // Pad mutation (the exact inverse pair).
-        if (afterHash.isEmpty())
+        // Pad mutation (the exact inverse pair): erase / replace / insert in
+        // the doc's sparse (bank, pad) order.
+        if (! after.present)
         {
-            if (current != nullptr)
-                for (auto it = doc.pads.begin(); it != doc.pads.end(); ++it)
-                    if (it->bank == bank && it->pad == pad)
-                    {
-                        doc.pads.erase (it);
-                        break;
-                    }
+            if (currentPresent)
+                doc.pads.erase (doc.pads.begin() + currentIndex);
         }
-        else if (current != nullptr)
+        else if (currentPresent)
         {
-            current->hashHex = afterHash;
+            doc.pads[(std::size_t) currentIndex] = after.program;
         }
         else
         {
-            doc.pads.push_back ({ bank, pad, afterHash });
+            auto insertionPoint = doc.pads.begin();
+            while (insertionPoint != doc.pads.end()
+                   && (insertionPoint->bank < bank
+                       || (insertionPoint->bank == bank && insertionPoint->pad < pad)))
+                ++insertionPoint;
+            doc.pads.insert (insertionPoint, after.program);
         }
 
-        // The assignment⇔asset invariant: the assigned hash is a project asset.
-        // Forward role: absent → added by THIS command (the inverse removes it
-        // on undo). Inverse role: normally a no-op (the invariant already held
-        // for the revert target); if the doc somehow diverged, this restores
-        // the invariant instead of persisting a violation.
-        bool addedAssetThisApply = false;
-        if (! afterHash.isEmpty())
+        // The assignment⇔asset invariant, extended to layers: every assigned
+        // layer hash is a project asset. Forward role: absent → added by THIS
+        // command (the inverse removes it on undo). Inverse role: normally a
+        // no-op (the invariant already held for the revert target); if the doc
+        // somehow diverged, this restores the invariant instead of persisting
+        // a violation.
+        std::vector<juce::String> addedAssetsThisApply;
+        if (after.present)
         {
-            bool assetPresent = false;
-            for (const auto& existing : doc.assets)
-                if (existing.hashHex == afterHash)
-                {
-                    assetPresent = true;
-                    break;
-                }
-            if (! assetPresent)
+            for (const auto& layer : after.program.layers)
             {
-                doc.assets.push_back ({ afterHash });
-                addedAssetThisApply = true;
+                bool assetPresent = false;
+                for (const auto& existing : doc.assets)
+                    if (existing.hashHex == layer.hashHex)
+                    {
+                        assetPresent = true;
+                        break;
+                    }
+                if (! assetPresent)
+                {
+                    doc.assets.push_back ({ layer.hashHex });
+                    addedAssetsThisApply.push_back (layer.hashHex);
+                }
             }
         }
 
-        if (mustRemoveForwardAsset)
-            for (auto it = doc.assets.begin(); it != doc.assets.end(); ++it)
-                if (it->hashHex == beforeHash)
-                {
-                    doc.assets.erase (it);
-                    break;
-                }
+        if (inverseRole && ! removeAssetsIfAdded.empty())
+            for (const auto& hash : removeAssetsIfAdded)
+                for (auto it = doc.assets.begin(); it != doc.assets.end(); ++it)
+                    if (it->hashHex == hash)
+                    {
+                        doc.assets.erase (it);
+                        break;
+                    }
 
         // The exact opposite-direction command. Forward → the inverse carries
-        // whether THIS apply added the asset; inverse → the forward carries the
-        // fact through for record() (it recomputes it on its own apply).
-        // The stack serialises THIS object's record() across undo/redo cycles
-        // (it keeps the pushed pair, not the apply-returned diffs), so the
-        // forward role also remembers the fact on itself — otherwise the
-        // persisted history would lose the remove-if-added fact.
+        // the assets THIS apply added; inverse → the forward carries the fact
+        // through for record() (it recomputes it on its own apply). The stack
+        // serialises THIS object's record() across undo/redo cycles (it keeps
+        // the pushed pair, not the apply-returned diffs), so the forward role
+        // also remembers the fact on itself — otherwise the persisted history
+        // would lose the remove-if-added fact.
         if (! inverseRole)
-            removeAssetIfAdded = addedAssetThisApply;
-        auto opposite = std::make_unique<SetPadAssignmentCommand> (bank, pad, afterHash, beforeHash);
+            removeAssetsIfAdded = addedAssetsThisApply;
+        auto opposite = std::make_unique<SetPadProgramCommand> (bank, pad, after, before);
         opposite->inverseRole = ! inverseRole;
-        opposite->removeAssetIfAdded = inverseRole ? removeAssetIfAdded : addedAssetThisApply;
+        opposite->removeAssetsIfAdded = inverseRole ? removeAssetsIfAdded : addedAssetsThisApply;
         return opposite;
     }
 
 private:
+    static Slot normalise (Slot slot)
+    {
+        // AD-9's canonical form at the mutation boundary: every layer hash is
+        // lowercase hex before anything compares or persists it.
+        if (slot.present)
+            for (auto& layer : slot.program.layers)
+                layer.hashHex = layer.hashHex.toLowerCase();
+        return slot;
+    }
+
     int bank;
     int pad;
-    juce::String beforeHash;    // the verified pre-state (empty = unassigned)
-    juce::String afterHash;     // the target end-state (empty = unassigned)
-    bool inverseRole = false;         // set only on apply()-constructed inverses
-    bool removeAssetIfAdded = false;  // the forward added the asset it assigned
+    Slot before;    // the verified pre-state (absent = unassigned)
+    Slot after;     // the target end-state (absent = unassigned)
+    bool inverseRole = false;                 // set only on apply()-constructed inverses
+    std::vector<juce::String> removeAssetsIfAdded;   // the assets the forward added
 };
 
 //==============================================================================
@@ -659,13 +823,119 @@ struct CommandPair
     if (op == "addAsset" || op == "removeAsset")
     {
         project::AssetRef asset;
-        std::vector<project::PadAssignment> pads;
+        std::vector<project::PadProgram> wholePrograms;
+        std::vector<ProgramPatch> patches;
 
         auto* object = record.getDynamicObject();
-        if (object != nullptr && object->hasProperty ("asset"))
+        if (object != nullptr && (object->hasProperty ("whole") || object->hasProperty ("patches")))
         {
-            // Story-6 cascade shape: the record carries the asset and the pad
-            // entries the (re)move restores or clears.
+            // Story-7 layer-cascade shape: whole programs and/or from/to
+            // patches (a partial cascade with no fully-removed pad carries
+            // patches only). The legacy `pads` key and this shape are mutually
+            // exclusive — a record carrying BOTH would silently drop one
+            // side's restores.
+            if (object->hasProperty ("pads"))
+            {
+                outReason = "the asset record carries both the legacy 'pads' shape and the story-7 'whole'/'patches' shape; such a record is ambiguous";
+                return false;
+            }
+            if (! project::assetFromVar (object->getProperty ("asset"), asset, outReason))
+            {
+                outReason = "bad asset record: " + outReason;
+                return false;
+            }
+            // The two story-7 payload keys are each optional (a cascade may
+            // carry only whole entries, only patches, or both — the dispatch
+            // above guaranteed at least one); a PRESENT key must be an array.
+            const auto wholeVar = object->getProperty ("whole");
+            if (! wholeVar.isVoid() && ! wholeVar.isArray())
+            {
+                outReason = "the asset record's 'whole' is not an array";
+                return false;
+            }
+            for (const auto& programVar : (wholeVar.isVoid() ? juce::Array<juce::var>() : *wholeVar.getArray()))
+            {
+                project::PadProgram program;
+                if (! project::programFromVar (programVar, program, outReason))
+                {
+                    outReason = "bad whole program record: " + outReason;
+                    return false;
+                }
+                // The restored programs reference the record's OWN asset (the
+                // cascade that produced the record cleared entries naming it).
+                for (const auto& layer : program.layers)
+                    if (layer.hashHex != asset.hashHex)
+                    {
+                        outReason = juce::String ("the asset record's whole program (bank ")
+                                        + juce::String (program.bank) + " pad " + juce::String (program.pad)
+                                        + ") names hash '" + layer.hashHex + "' but the record's asset is '"
+                                        + asset.hashHex + "'";
+                        return false;
+                    }
+                wholePrograms.push_back (std::move (program));
+            }
+            const auto patchesVar = object->getProperty ("patches");
+            if (! patchesVar.isVoid() && ! patchesVar.isArray())
+            {
+                outReason = "the asset record's 'patches' is not an array";
+                return false;
+            }
+            for (const auto& patchVar : (patchesVar.isVoid() ? juce::Array<juce::var>() : *patchesVar.getArray()))
+            {
+                auto* patchObject = patchVar.getDynamicObject();
+                ProgramPatch patch;
+                if (patchObject == nullptr || ! project::detail::varToInt (patchObject->getProperty ("bank"), patch.bank)
+                    || ! project::detail::varToInt (patchObject->getProperty ("pad"), patch.pad)
+                    || ! project::programFromVar (patchObject->getProperty ("from"), patch.from, outReason)
+                    || ! project::programFromVar (patchObject->getProperty ("to"), patch.to, outReason))
+                {
+                    outReason = "bad patch record (" + outReason + ")";
+                    return false;
+                }
+                // Two patches for one (bank, pad) is malformed (the same
+                // loader rule the whole entries mirror): the second restore
+                // would overwrite the first's.
+                for (const auto& existing : patches)
+                    if (existing.bank == patch.bank && existing.pad == patch.pad)
+                    {
+                        outReason = juce::String ("the asset record carries a duplicate patch for bank ")
+                                        + juce::String (patch.bank) + " pad " + juce::String (patch.pad);
+                        return false;
+                    }
+                if (patch.bank < 0 || patch.bank >= gc::core::kPadBanks || patch.pad < 0 || patch.pad >= gc::core::kPadsPerBank)
+                {
+                    outReason = juce::String ("the asset record's patch carries a bank/pad outside 0..")
+                                    + juce::String (gc::core::kPadBanks - 1) + "/0.."
+                                    + juce::String (gc::core::kPadsPerBank - 1);
+                    return false;
+                }
+                // The PATCHED side lost the removed hash by construction;
+                // carrying it would poison the doc — refused, naming it. The
+                // FROM side is the pre-cascade state and may legitimately carry
+                // OTHER hashes (the surviving layers reference their own
+                // assets, which the real doc already carried — the record
+                // cannot and must not re-verify them against the cascade's
+                // single asset).
+                const auto& to = patch.to;
+                for (const auto& layer : to.layers)
+                    if (layer.hashHex == asset.hashHex)
+                    {
+                        outReason = juce::String ("the asset record's patched program (bank ")
+                                        + juce::String (patch.bank) + " pad " + juce::String (patch.pad)
+                                        + ") still references the removed hash '" + asset.hashHex + "'";
+                        return false;
+                    }
+                patches.push_back (std::move (patch));
+            }
+        }
+        else if (object != nullptr && object->hasProperty ("asset"))
+        {
+            // Story-6 legacy cascade shape: the record carries the asset and
+            // the single-hash pad entries the (re)move restores or clears.
+            // Each entry translates to a one-layer program with the documented
+            // migration defaults — exactly the shape the v2→v3 doc migration
+            // produces, so a restored story-6 removal lands on a v3 doc
+            // consistently.
             if (! project::assetFromVar (object->getProperty ("asset"), asset, outReason))
             {
                 outReason = "bad asset record: " + outReason;
@@ -679,21 +949,30 @@ struct CommandPair
             }
             for (const auto& padVar : *padsVar.getArray())
             {
-                project::PadAssignment pad;
-                if (! project::padFromVar (padVar, pad, outReason))
+                auto* padObject = padVar.getDynamicObject();
+                int bank = 0, pad = 0;
+                if (padObject == nullptr || ! project::detail::varToInt (padObject->getProperty ("bank"), bank)
+                    || ! project::detail::varToInt (padObject->getProperty ("pad"), pad))
                 {
-                    outReason = "bad pad record: " + outReason;
+                    outReason = "bad legacy pad record: missing integer bank/pad";
+                    return false;
+                }
+                if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank)
+                {
+                    outReason = juce::String ("the asset record carries a bank/pad outside 0..")
+                                    + juce::String (gc::core::kPadBanks - 1) + "/0.."
+                                    + juce::String (gc::core::kPadsPerBank - 1);
                     return false;
                 }
                 // The loader's duplicate-(bank, pad) refusal, mirrored (triage
                 // #28): a record with two entries for one pad would poison the
                 // doc — the next save writes the duplicate and the next load
                 // refuses, leaving the project unloadable.
-                for (const auto& existing : pads)
-                    if (existing.bank == pad.bank && existing.pad == pad.pad)
+                for (const auto& existing : wholePrograms)
+                    if (existing.bank == bank && existing.pad == pad)
                     {
                         outReason = juce::String ("the asset record carries a duplicate pad assignment for bank ")
-                                        + juce::String (pad.bank) + " pad " + juce::String (pad.pad);
+                                        + juce::String (bank) + " pad " + juce::String (pad);
                         return false;
                     }
                 // The restored entries reference the record's OWN asset (the
@@ -702,14 +981,15 @@ struct CommandPair
                 // inverse removes one asset while a pad still references
                 // another — the assignment⇔asset invariant would break on the
                 // first undo. Refused, naming both.
-                if (pad.hashHex != asset.hashHex)
+                const auto hash = padObject->getProperty ("hash").toString().toLowerCase();
+                if (hash != asset.hashHex)
                 {
-                    outReason = juce::String ("the asset record's pad entry (bank ") + juce::String (pad.bank)
-                                    + " pad " + juce::String (pad.pad) + ") names hash '" + pad.hashHex
+                    outReason = juce::String ("the asset record's pad entry (bank ") + juce::String (bank)
+                                    + " pad " + juce::String (pad) + ") names hash '" + hash
                                     + "' but the record's asset is '" + asset.hashHex + "'";
                     return false;
                 }
-                pads.push_back (std::move (pad));
+                wholePrograms.push_back (project::migrateLegacyPadProgram (bank, pad, hash));
             }
         }
         else
@@ -721,15 +1001,102 @@ struct CommandPair
                 return false;
             }
         }
-        outPair.forward = std::make_unique<AddAssetCommand> (asset, pads);
+        outPair.forward = std::make_unique<AddAssetCommand> (asset, wholePrograms, patches);
         outPair.inverse = std::make_unique<RemoveAssetCommand> (asset);
         if (op == "removeAsset")
             std::swap (outPair.forward, outPair.inverse);
         return true;
     }
 
+    if (op == "setPadProgram")
+    {
+        auto* object = record.getDynamicObject();
+        int bank = 0, pad = 0;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
+            || ! project::detail::varToInt (object->getProperty ("pad"), pad))
+        {
+            outReason = "setPadProgram record lacks its integer bank/pad";
+            return false;
+        }
+        if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank)
+        {
+            outReason = juce::String ("setPadProgram record carries a bank/pad outside 0..")
+                            + juce::String (gc::core::kPadBanks - 1) + "/0.."
+                            + juce::String (gc::core::kPadsPerBank - 1);
+            return false;
+        }
+        SetPadProgramCommand::Slot before, after;
+        if (object->hasProperty ("before"))
+        {
+            before.present = true;
+            if (! project::programFromVar (object->getProperty ("before"), before.program, outReason))
+            {
+                outReason = "bad before program record: " + outReason;
+                return false;
+            }
+        }
+        if (object->hasProperty ("after"))
+        {
+            after.present = true;
+            if (! project::programFromVar (object->getProperty ("after"), after.program, outReason))
+            {
+                outReason = "bad after program record: " + outReason;
+                return false;
+            }
+        }
+        // The records must carry the command's OWN bank/pad — a slot naming a
+        // different pad would apply a foreign program to this pad (unreachable
+        // except through corrupt or hand-edited history; refused loudly).
+        for (const auto* slot : { &before, &after })
+            if (slot->present
+                && (slot->program.bank != bank || slot->program.pad != pad))
+            {
+                outReason = juce::String ("the setPadProgram record's program names bank ")
+                                + juce::String (slot->program.bank) + " pad " + juce::String (slot->program.pad)
+                                + " but the command targets bank " + juce::String (bank) + " pad " + juce::String (pad);
+                return false;
+            }
+        // An identity record (before == after) that claims to have added
+        // assets would rebuild an inverse that removes assets the pad still
+        // references — refused here, loudly, instead of at undo time.
+        std::vector<juce::String> addedAssets;
+        const juce::var addedVar = object->getProperty ("addedAssets");
+        // A PRESENT addedAssets key must be an array — a silently-skipped
+        // non-array would drop the remove-if-added facts and the rebuilt
+        // inverse would never remove the assets the forward added.
+        if (! addedVar.isVoid() && addedVar.getArray() == nullptr)
+        {
+            outReason = "the setPadProgram record's addedAssets is not an array";
+            return false;
+        }
+        if (auto* addedArray = addedVar.getArray())
+            for (const auto& hashVar : *addedArray)
+            {
+                const auto hash = hashVar.toString().toLowerCase();
+                if (! project::detail::isContentHash64 (hash))
+                {
+                    outReason = "the setPadProgram record's addedAssets entry is not a 64-digit lowercase hex content hash";
+                    return false;
+                }
+                addedAssets.push_back (hash);
+            }
+        if (before == after && ! addedAssets.empty())
+        {
+            outReason = juce::String ("the setPadProgram record is an identity (before == after) yet claims it added assets; such a record would remove assets the pad still references");
+            return false;
+        }
+        outPair.forward = std::make_unique<SetPadProgramCommand> (bank, pad, before, after);
+        outPair.inverse = SetPadProgramCommand::inverseOf (bank, pad, after, before, addedAssets);
+        return true;
+    }
+
     if (op == "setPadAssignment")
     {
+        // The legacy (story-6) runtime op, persisted by v2-era builds. Both
+        // directions translate to the program model: a bare single-hash
+        // assignment rebuilds as a one-layer documented-default program — the
+        // exact shape the v2→v3 doc migration produced for the same record —
+        // so the restored pair stays consistent with the loaded doc.
         auto* object = record.getDynamicObject();
         int bank = 0, pad = 0;
         if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
@@ -745,31 +1112,44 @@ struct CommandPair
                             + juce::String (gc::core::kPadsPerBank - 1);
             return false;
         }
-        const auto before = object->getProperty ("before").toString().toLowerCase();
-        const auto after = object->getProperty ("after").toString().toLowerCase();
-        if (! (before.isEmpty() || project::detail::isContentHash64 (before))
-            || ! (after.isEmpty() || project::detail::isContentHash64 (after)))
+        const auto beforeHash = object->getProperty ("before").toString().toLowerCase();
+        const auto afterHash = object->getProperty ("after").toString().toLowerCase();
+        if (! (beforeHash.isEmpty() || project::detail::isContentHash64 (beforeHash))
+            || ! (afterHash.isEmpty() || project::detail::isContentHash64 (afterHash)))
         {
             outReason = "setPadAssignment record carries a hash that is not a 64-digit lowercase hex content hash";
             return false;
         }
         // The remove-if-added fact (the assignment⇔asset invariant): the
         // reconstructed inverse removes the asset on undo exactly when the
-        // runtime forward added it. Legacy records (pre-loopback) lack the key
-        // — read as false, matching what those commands did.
+        // runtime forward added it.
         int addedAsset = 0;
         project::detail::varToInt (object->getProperty ("addedAsset"), addedAsset);   // absent (legacy) → 0
         // An identity record (before == after) that claims to have added the
         // asset would rebuild an inverse that removes an asset the pad still
         // references — refused here, loudly, instead of at undo time.
-        if (before == after && addedAsset != 0)
+        if (beforeHash == afterHash && addedAsset != 0)
         {
-            outReason = juce::String ("setPadAssignment record is an identity (before == after '") + after
+            outReason = juce::String ("setPadAssignment record is an identity (before == after '") + afterHash
                             + "') yet claims it added the asset; such a record would remove an asset the pad still references";
             return false;
         }
-        outPair.forward = std::make_unique<SetPadAssignmentCommand> (bank, pad, before, after);
-        outPair.inverse = SetPadAssignmentCommand::inverseOf (bank, pad, after, before, addedAsset != 0);
+        SetPadProgramCommand::Slot before, after;
+        if (beforeHash.isNotEmpty())
+        {
+            before.present = true;
+            before.program = project::migrateLegacyPadProgram (bank, pad, beforeHash);
+        }
+        if (afterHash.isNotEmpty())
+        {
+            after.present = true;
+            after.program = project::migrateLegacyPadProgram (bank, pad, afterHash);
+        }
+        std::vector<juce::String> addedAssets;
+        if (addedAsset != 0 && afterHash.isNotEmpty())
+            addedAssets.push_back (afterHash);
+        outPair.forward = std::make_unique<SetPadProgramCommand> (bank, pad, before, after);
+        outPair.inverse = SetPadProgramCommand::inverseOf (bank, pad, after, before, addedAssets);
         return true;
     }
 
