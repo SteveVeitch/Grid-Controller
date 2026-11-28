@@ -7,6 +7,7 @@ add_library (gc_core STATIC
     Constants.h
     io/PortStatus.h
     io/IAudioIoPort.h
+    io/IAudioCapturePort.h
     io/IFileAccessPort.h
     io/IPlatformServicesPort.h
     io/ThreadRoles.h
@@ -14,6 +15,8 @@ add_library (gc_core STATIC
     io/TestToneSource.cpp
     io/AuditionSource.h
     io/AuditionSource.cpp
+    io/CaptureRecorder.h
+    io/CaptureRecorder.cpp
     project/ProjectDoc.h
     project/AtomicFile.h
     project/GuardedDecode.h

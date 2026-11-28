@@ -266,6 +266,12 @@ struct EngineTelemetryFrame
     // this copy on a doc-revision change (the undo surface's settle path).
     std::int64_t docRevision = 0;
     PatternFeed patternFeed;
+    // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate's reflected state —
+    // the flag and its gate generation (the shells' observation channel; the
+    // watermark pattern of AD-22 applied to the gate: a shell never acts on
+    // stale state, and a generation it has already seen never re-finalises).
+    bool micCaptureAllowed = true;
+    std::uint32_t micCaptureGateGeneration = 0;
 };
 
 // A single-writer seqlock: one producer publishes a frame with two sequence

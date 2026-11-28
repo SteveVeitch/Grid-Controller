@@ -1,0 +1,405 @@
+// Headless tests for the shared Library pane + sample editor (story 11): the
+// feeds and gestures both shells ride, driven through the components' real
+// entry points — no message loop, no peer, no rendering. The rows/search/
+// origin-chip feeds, the capture card's record tap and its disabled refusal,
+// the editor's commit-once-on-TRIM (and unchanged-commits-nothing, and the
+// inverted-bounds refusal), the assign gesture's one command, the audition
+// toggle's flip, and the 44 dp geometry floor (ui-framework §5).
+
+#include <doctest/doctest.h>
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "Constants.h"
+#include "ui/LibraryPane.h"
+#include "ui/SampleEditor.h"
+
+namespace
+{
+// A synthetic left-button mouse event at a component-local position (the
+// PadGrid/Sequencer tests' shape).
+[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, juce::int64 eventMs,
+                                               juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+{
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    return juce::MouseEvent (source, position, mods, 1.0f,
+                             0.0f, 0.0f, 0.0f, 0.0f,
+                             &component, &component, juce::Time (eventMs), position, juce::Time (eventMs), 1, false);
+}
+
+// Records what the pane hands its shell — never calls the engine.
+struct PaneListener final : public gc::ui::LibraryPane::Listener
+{
+    std::vector<bool> recordSets;
+    std::vector<juce::String> rowOpens;
+    struct Trim { juce::String hashHex; std::int64_t inFrame; std::int64_t outFrame; };
+    std::vector<Trim> trims;
+    std::vector<juce::String> normalises;
+    struct Assign { juce::String hashHex; int bank; int pad; };
+    std::vector<Assign> assigns;
+    struct Audition { juce::String hashHex; bool play; };
+    std::vector<Audition> auditions;
+
+    void libraryRecordSet (bool recording) override { recordSets.push_back (recording); }
+    void libraryRowOpened (const juce::String& hashHex) override { rowOpens.push_back (hashHex); }
+    void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
+    {
+        trims.push_back ({ hashHex, inFrame, outFrame });
+    }
+    void libraryNormaliseRequested (const juce::String& hashHex) override { normalises.push_back (hashHex); }
+    void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) override
+    {
+        assigns.push_back ({ hashHex, bank, pad });
+    }
+    void libraryAuditionSet (const juce::String& hashHex, bool play) override
+    {
+        auditions.push_back ({ hashHex, play });
+    }
+};
+
+gc::ui::LibraryPane::Row makeRow (const juce::String& name, const juce::String& hash, bool recorded, int rate, std::int64_t frames)
+{
+    gc::ui::LibraryPane::Row row;
+    row.name = name;
+    row.hashHex = hash;
+    row.recorded = recorded;
+    row.sampleRate = rate;
+    row.lengthSamples = frames;
+    row.tags = recorded ? juce::StringArray { "take" } : juce::StringArray { "imported" };
+    return row;
+}
+
+//==============================================================================
+// The feeds: rows, search, the recorded-origin chip.
+//==============================================================================
+
+TEST_CASE ("the library rows feed, the search filter, and the recorded-origin chip")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+
+    std::vector<gc::ui::LibraryPane::Row> rows;
+    rows.push_back (makeRow ("kick one-shot", juce::String::repeatedString ("a", 64), false, 48000, 24000));
+    rows.push_back (makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600));
+    rows.push_back (makeRow ("snare one-shot", juce::String::repeatedString ("c", 64), false, 44100, 12000));
+    pane.setEntries (rows);
+    CHECK (pane.numVisibleRows() == 3);
+    CHECK (pane.visibleRowHash (1) == juce::String::repeatedString ("b", 64));
+    CHECK (pane.visibleRowRecorded (1));   // the MIC chip's marking
+    CHECK_FALSE (pane.visibleRowRecorded (0));
+
+    // The search filter narrows by name (case-insensitive); clearing restores.
+    // The field is a real TextEditor — the tests program it and drive the
+    // pane's text-change entry (the onTextChange callback's own body; the
+    // command message it rides needs a peer to dispatch).
+    pane.searchEditor().setText ("kick", true);
+    pane.searchTextChanged();
+    CHECK (pane.searchQuery().equalsIgnoreCase ("kick"));
+    CHECK (pane.numVisibleRows() == 1);
+    CHECK (pane.visibleRowHash (0) == juce::String::repeatedString ("a", 64));
+
+    pane.searchEditor().setText ("", true);
+    pane.searchTextChanged();
+    CHECK (pane.searchQuery().isEmpty());
+    CHECK (pane.numVisibleRows() == 3);
+
+    // The feed guard: the same push repaints nothing (the rows compare equal).
+    pane.setEntries (rows);
+    CHECK (pane.numVisibleRows() == 3);
+}
+
+//==============================================================================
+// The capture card: the record tap's target states and the disabled refusal.
+//==============================================================================
+
+TEST_CASE ("the capture card: the record tap re-syncs from the feed's phase; the disabled refusal holds except the commit retry")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+    const auto cell = pane.recordCell();
+
+    // The idle feed: the tap commands START.
+    gc::ui::LibraryPane::CaptureFeed idle;
+    pane.setCaptureFeed (idle);
+    pane.mouseDown (makeMouseEvent (pane, cell.getCentre().toFloat(), 1000));
+    REQUIRE (listener.recordSets.size() == 1);
+    CHECK (listener.recordSets[0]);
+
+    // The shell's capturing feed (the recorder state, pushed by the tick —
+    // the UI thread reads it, no RT lag): the next tap commands STOP. The
+    // target derives from the FEED, so a shell-initiated finalise (which
+    // updates the feed) can never leave the card desynced into a
+    // stop-on-idle.
+    gc::ui::LibraryPane::CaptureFeed capturing;
+    capturing.phase = gc::ui::LibraryPane::CaptureFeed::Phase::capturing;
+    pane.setCaptureFeed (capturing);
+    pane.mouseDown (makeMouseEvent (pane, cell.getCentre().toFloat(), 1100));
+    REQUIRE (listener.recordSets.size() == 2);
+    CHECK_FALSE (listener.recordSets[1]);
+
+    // Back to idle: the tap commands start again (the feed is the overlay).
+    pane.setCaptureFeed (idle);
+    pane.mouseDown (makeMouseEvent (pane, cell.getCentre().toFloat(), 1200));
+    REQUIRE (listener.recordSets.size() == 3);
+    CHECK (listener.recordSets[2]);
+
+    // The disabled state refuses locally: the visible reason IS the state.
+    gc::ui::LibraryPane::CaptureFeed disabled;
+    disabled.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
+    disabled.disabledReason = "the mic permission is refused";
+    pane.setCaptureFeed (disabled);
+    pane.mouseDown (makeMouseEvent (pane, cell.getCentre().toFloat(), 1300));
+    CHECK (listener.recordSets.size() == 3);   // unchanged
+
+    // The ONE disabled state whose tap goes through: the kept-PCM commit
+    // retry (the retry IS the gesture — the shell consumes it as such).
+    disabled.commitRetryPending = true;
+    pane.setCaptureFeed (disabled);
+    pane.mouseDown (makeMouseEvent (pane, cell.getCentre().toFloat(), 1400));
+    REQUIRE (listener.recordSets.size() == 4);
+    CHECK (listener.recordSets[3]);
+}
+
+//==============================================================================
+// The row taps: open + the audition toggle.
+//==============================================================================
+
+TEST_CASE ("a row tap opens the entry; the audition cell toggles its target")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+
+    std::vector<gc::ui::LibraryPane::Row> rows;
+    rows.push_back (makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600));
+    pane.setEntries (rows);
+
+    // The audition cell: TRIG then STOP (the overlay flips — loopback-1).
+    const auto audition = pane.rowAuditionCell (0);
+    pane.mouseDown (makeMouseEvent (pane, audition.getCentre().toFloat(), 1000));
+    REQUIRE (listener.auditions.size() == 1);
+    CHECK (listener.auditions[0].play);
+    CHECK (pane.isAuditioning (juce::String::repeatedString ("b", 64)));
+    pane.mouseDown (makeMouseEvent (pane, audition.getCentre().toFloat(), 1100));
+    REQUIRE (listener.auditions.size() == 2);
+    CHECK_FALSE (listener.auditions[1].play);
+    CHECK_FALSE (pane.isAuditioning (juce::String::repeatedString ("b", 64)));
+
+    // A tap on the row's body opens the entry (the shell feeds the editor).
+    const auto row = pane.rowRect (0);
+    pane.mouseDown (makeMouseEvent (pane, row.getCentre().toFloat(), 1200));
+    pane.mouseUp (makeMouseEvent (pane, row.getCentre().toFloat(), 1250));   // the tap gesture (sub-threshold)
+    REQUIRE (listener.rowOpens.size() == 1);
+    CHECK (listener.rowOpens[0] == juce::String::repeatedString ("b", 64));
+}
+
+//==============================================================================
+// The editor's mint gestures: commit-once-on-TRIM, unchanged-commits-nothing,
+// the inverted-bounds refusal, NORMALISE, the assign gesture, the audition.
+//==============================================================================
+
+struct EditorListener final : public gc::ui::SampleEditor::Listener
+{
+    std::vector<std::pair<std::int64_t, std::int64_t>> trims;
+    int normalises = 0;
+    int backs = 0;
+    std::vector<std::pair<int, int>> assigns;
+    std::vector<bool> auditions;
+
+    void editorTrimRequested (std::int64_t inFrame, std::int64_t outFrame) override { trims.push_back ({ inFrame, outFrame }); }
+    void editorNormaliseRequested() override { ++normalises; }
+    void editorBackRequested() override { ++backs; }
+    void editorAssignChosen (int bank, int pad) override { assigns.push_back ({ bank, pad }); }
+    void editorAuditionSet (bool play) override { auditions.push_back (play); }
+};
+
+gc::ui::SampleEditor::EntryFeed makeEntryFeed (const char* name)
+{
+    gc::ui::SampleEditor::EntryFeed feed;
+    feed.open = true;
+    feed.hashHex = juce::String::repeatedString ("b", 64);
+    feed.name = name;
+    feed.sampleRate = 48000;
+    feed.channels = 1;
+    feed.lengthSamples = 9600;
+    feed.peaks = std::vector<gc::ui::SampleEditor::Peak> (64, { -0.5f, 0.5f });
+    return feed;
+}
+
+TEST_CASE ("the editor: an unchanged (full-range) TRIM commits nothing; a dragged range commits once")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+
+    // Full range: nothing to trim — no command, a visible reason.
+    const auto trim = editor.trimCell();
+    editor.mouseDown (makeMouseEvent (editor, trim.getCentre().toFloat(), 1000));
+    CHECK (listener.trims.empty());
+    CHECK (editor.lastRefusal().contains ("nothing to trim"));
+
+    // Drag the IN handle to 1/4 of the take (a tap grabs the nearest handle).
+    const auto wave = editor.waveBounds();
+    const int quarterX = wave.getX() + wave.getWidth() / 4;
+    editor.mouseDown (makeMouseEvent (editor, juce::Point<float> ((float) quarterX, (float) wave.getCentreY()), 1100));
+    editor.mouseUp (makeMouseEvent (editor, juce::Point<float> ((float) quarterX, (float) wave.getCentreY()), 1150));
+    CHECK (editor.getInFrame() == 9600 / 4);
+    CHECK (editor.getOutFrame() == 9600);
+
+    // The TRIM tap commits EXACTLY ONCE with the dragged frames.
+    editor.mouseDown (makeMouseEvent (editor, trim.getCentre().toFloat(), 1200));
+    REQUIRE (listener.trims.size() == 1);
+    CHECK (listener.trims[0].first == 9600 / 4);
+    CHECK (listener.trims[0].second == 9600);
+
+    // The inverted bounds refuse naming the bounds (no command).
+    editor.setHandles (9600 / 2, 9600 / 4);   // in > out
+    editor.mouseDown (makeMouseEvent (editor, trim.getCentre().toFloat(), 1300));
+    CHECK (listener.trims.size() == 1);
+    CHECK (editor.lastRefusal().contains (">="));
+    CHECK (editor.lastRefusal().contains ("4800"));   // the in bound, named
+}
+
+TEST_CASE ("the editor: NORMALISE, BACK, the assign chooser and the audition toggle commit one gesture each")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+
+    editor.mouseDown (makeMouseEvent (editor, editor.normCell().getCentre().toFloat(), 1000));
+    CHECK (listener.normalises == 1);
+
+    editor.mouseDown (makeMouseEvent (editor, editor.backCell().getCentre().toFloat(), 1100));
+    CHECK (listener.backs == 1);
+
+    // The audition toggle flips (the commanded overlay).
+    editor.mouseDown (makeMouseEvent (editor, editor.auditionCell().getCentre().toFloat(), 1200));
+    REQUIRE (listener.auditions.size() == 1);
+    CHECK (listener.auditions[0]);
+    CHECK (editor.isAuditioning());
+    editor.mouseDown (makeMouseEvent (editor, editor.auditionCell().getCentre().toFloat(), 1300));
+    REQUIRE (listener.auditions.size() == 2);
+    CHECK_FALSE (listener.auditions[1]);
+
+    // The assign chooser: open, pick a bank, tap a pad — ONE command.
+    CHECK_FALSE (editor.chooserOpen());
+    editor.mouseDown (makeMouseEvent (editor, editor.assignToggleCell().getCentre().toFloat(), 1400));
+    CHECK (editor.chooserOpen());
+    editor.mouseDown (makeMouseEvent (editor, editor.chooserBankCell (2).getCentre().toFloat(), 1500));
+    CHECK (editor.selectedChooserBank() == 2);
+    editor.mouseDown (makeMouseEvent (editor, editor.chooserPadCell (2, 5).getCentre().toFloat(), 1600));
+    REQUIRE (listener.assigns.size() == 1);
+    CHECK (listener.assigns[0].first == 2);
+    CHECK (listener.assigns[0].second == 5);
+}
+
+//==============================================================================
+// The 44 dp geometry floor (ui-framework §2/§5) at the 6.5" cover width.
+//==============================================================================
+
+TEST_CASE ("the library pane and the editor clear the 44 dp touch target at every width")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    EditorListener editorListener;
+    gc::ui::SampleEditor editor (editorListener);
+
+    for (const int width : { 360, 640, 800, 1180 })
+    {
+        pane.setSize (width, 900);
+        CHECK (pane.searchCell().getHeight() >= 44);
+        CHECK (pane.recordCell().getHeight() >= 44);
+        CHECK (pane.rowHeight() >= 44);
+        CHECK (pane.rowAuditionCell (0).getHeight() >= 44);
+        CHECK (pane.rowAuditionCell (0).getWidth() >= 44);
+
+        editor.setSize (width, 700);
+        CHECK (editor.trimCell().getHeight() >= 44);
+        CHECK (editor.normCell().getHeight() >= 44);
+        CHECK (editor.backCell().getHeight() >= 44);
+        CHECK (editor.auditionCell().getHeight() >= 44);
+        CHECK (editor.assignToggleCell().getHeight() >= 44);
+        CHECK (editor.chooserBankCell (0).getHeight() >= 44);
+        CHECK (editor.chooserBankCell (0).getWidth() >= 44);
+        CHECK (editor.chooserPadCell (0, 0).getHeight() >= 44);
+        CHECK (editor.chooserPadCell (0, 0).getWidth() >= 44);
+    }
+}
+
+//==============================================================================
+// The pane's BACK chain: the mint chain's stack re-points (the editor feed
+// drives the stack; BACK pops it and asks the shell to re-feed).
+//==============================================================================
+
+TEST_CASE ("the pane's back stack: a mint's re-feed pushes; BACK re-points at the previous entry")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+    pane.setEntries ({ makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600) });
+
+    // Open the raw take.
+    gc::ui::SampleEditor::EntryFeed raw = makeEntryFeed ("Take 1");
+    pane.setEditorEntry (raw);
+    CHECK (pane.editorIsOpen());
+
+    // The mint's re-feed (a NEW hash) pushes the raw take onto the stack.
+    gc::ui::SampleEditor::EntryFeed mint = makeEntryFeed ("Take 1 (trimmed)");
+    mint.hashHex = juce::String::repeatedString ("c", 64);
+    mint.lengthSamples = 4800;
+    pane.setEditorEntry (mint);
+    CHECK (pane.backStackSize() == 1);
+
+    // BACK re-points at the raw take: the shell is asked to re-feed it.
+    pane.sampleEditor().mouseDown (makeMouseEvent (pane.sampleEditor(), pane.sampleEditor().backCell().getCentre().toFloat(), 1000));
+    REQUIRE (listener.rowOpens.size() == 1);
+    CHECK (listener.rowOpens[0] == juce::String::repeatedString ("b", 64));
+    CHECK (pane.backStackSize() == 0);
+
+    // The re-feed of the re-pointed entry arrives; the editor keeps showing.
+    pane.setEditorEntry (raw);
+    CHECK (pane.editorIsOpen());
+
+    // BACK at the stack's bottom closes the editor (back to the list).
+    pane.sampleEditor().mouseDown (makeMouseEvent (pane.sampleEditor(), pane.sampleEditor().backCell().getCentre().toFloat(), 1100));
+    CHECK_FALSE (pane.editorIsOpen());
+}
+
+//==============================================================================
+// The audition overlay's ONE home: the row's toggle re-appears in the
+// editor's toggle on feed (the pane pushes; a setEntry alone must not reset
+// the editor's side into a diverged state).
+//==============================================================================
+
+TEST_CASE ("the audition overlay's one home: the row's toggle re-appears in the editor on feed")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+    pane.setEntries ({ makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600) });
+
+    // The row's toggle sets the pane's overlay (the editor is closed).
+    pane.mouseDown (makeMouseEvent (pane, pane.rowAuditionCell (0).getCentre().toFloat(), 1000));
+    CHECK (pane.isAuditioning (juce::String::repeatedString ("b", 64)));
+
+    // Opening the entry pushes the overlay into the editor.
+    pane.mouseDown (makeMouseEvent (pane, pane.rowRect (0).getCentre().toFloat(), 1100));
+    pane.mouseUp (makeMouseEvent (pane, pane.rowRect (0).getCentre().toFloat(), 1150));
+    REQUIRE (listener.rowOpens.size() == 1);
+    pane.setEditorEntry (makeEntryFeed ("Take 1"));
+    CHECK (pane.editorIsOpen());
+    CHECK (pane.sampleEditor().isAuditioning());
+
+    // A re-feed re-pushes the SAME overlay (the feed's setEntry resets the
+    // editor's side; the pane's push is what keeps one home).
+    pane.setEditorEntry (makeEntryFeed ("Take 1"));
+    CHECK (pane.sampleEditor().isAuditioning());
+}
+} // namespace

@@ -47,6 +47,21 @@ enum class CommandKind : std::uint8_t
     recordArmSet,
     noteRepeatSet,
     padHeldSet,
+    // Story 11 (AD-21/AD-22): the mic-capture gate is ONE engine-owned flag —
+    // a target-state command (the padMuteSet pattern), evaluated per buffer
+    // (the RT acquires the snapshot carrying it every buffer), published in
+    // telemetry with a gate generation so the shells never act on stale state.
+    // Commanded state, never telemetry-derived; the shells execute the
+    // finalise but never own the gate truth. NOT a seqDirty_ op: the gate
+    // touches no musical time. Dormant (allowed) until story 18's route
+    // detection drives it.
+    micCaptureGateSet,
+    // Story 11 (AD-18/AD-22): the audition-stop request — the sanctioned
+    // non-RT termination path. The RT applies the cut at its next buffer
+    // (the pad-mute cut mechanism class: the shared fast ramp, voices for
+    // that hash only); the non-RT side never models or mutates voice state.
+    // A stop with nothing playing is a silent no-op.
+    stopHashVoices,
     // Story 10 (AD-10): the undo/redo ops — applied ON the engine thread (the
     // same single-doc-mutator discipline as docCommand); the revision notice
     // re-syncs the sequencer feed and the shells' pattern mirror from the
@@ -83,6 +98,10 @@ struct EngineCommand
     // padHeldSet target: the velocity a held pad re-fires at (1..127, the pad's
     // hit velocity at hold time):
     int velocity = 0;
+    // stopHashVoices target (story 11): the audition-stop request's 64-digit
+    // hex hash, in a fixed 65-byte slot — never a heap string on the RT side
+    // (the same fixed-buffer discipline as the ingress NoteEvent).
+    char hashHex[65] {};
     // docCommand payload (applied through the undo stack on the engine thread):
     std::unique_ptr<undo::UndoCommand> doc;
 };

@@ -4208,6 +4208,109 @@ TEST_CASE ("story 10: a full recorded-hit ring refuses visibly and counts the dr
 }
 
 //==============================================================================
+// Story 11 (CAP-3/AD-21/AD-22): the mic-capture gate command and the audition
+// stop (stopHashVoices) — commanded engine state, the padMuteSet pattern.
+//==============================================================================
+
+TEST_CASE ("the mic-capture gate command applies idempotently, publishes flag + generation, and defaults allowed")
+{
+    EngineHarness harness;
+    EngineTelemetryFrame frame;
+
+    // The default: allowed, generation 0 (dormant until story 18 drives it).
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 0);
+
+    // The close applies and publishes the flag with generation 1.
+    REQUIRE (harness.engine->setMicCaptureAllowed (false).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 1);
+
+    // The idempotent re-apply: the same target changes nothing (no generation
+    // bump — a shell never re-finalises on a stale frame).
+    REQUIRE (harness.engine->setMicCaptureAllowed (false).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 1);
+
+    // The reopen: generation 2. The render path stays healthy throughout (the
+    // gate touches no musical time — the buffer renders identically).
+    REQUIRE (harness.engine->setMicCaptureAllowed (true).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 2);
+
+    // A stale duplicate (a sequence at/below the watermark) applies at most
+    // once (AD-22's channel rule — the drain drops it).
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.micCaptureGateGeneration == 2);
+
+    juce::ignoreUnused (harness.pull (0));   // the RT path renders with the gate flag in the snapshot
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.streamPosition == kPullFrames);
+}
+
+TEST_CASE ("stopHashVoices cuts only that hash's voices at the next buffer; other hashes ring on")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashA = harness.writeBlob (wavBytes);
+    auto secondBytes = wavBytes;
+    secondBytes[100] ^= 0xFF;
+    const auto hashB = harness.writeBlob (secondBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashB })).ok);
+    harness.runEngine();
+
+    // Two hash-level audition triggers (padId -1 — the LibraryPane's form).
+    REQUIRE (harness.engine->triggerSample (hashA, gc::core::kNoTrackId, 100, -1, 0).ok);
+    REQUIRE (harness.engine->triggerSample (hashB, gc::core::kNoTrackId, 100, -1, 0).ok);
+    juce::ignoreUnused (harness.pull (0));
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 2);
+
+    // The stop request lands in the snapshot; the RT applies the cut at its
+    // next buffer (AD-18) — hash A's voices only.
+    REQUIRE (harness.engine->stopHashVoices (hashA).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (kPullFrames));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 1);   // hash B rings on
+
+    // Hash B's own stop clears it too.
+    REQUIRE (harness.engine->stopHashVoices (hashB).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (2 * kPullFrames));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+
+    // A stop with nothing playing is a silent no-op — no refusal, no change.
+    REQUIRE (harness.engine->stopHashVoices (hashB).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (3 * kPullFrames));
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+    CHECK (rt.refusal.code == gc::core::engine::RefusalCode::none);
+
+    // A malformed hash is refused at the port (the same validation the ingress
+    // runs) — nothing enters the command channel.
+    auto refused = harness.engine->stopHashVoices ("not-a-hash");
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("64-digit hex"));
+}
+
+//==============================================================================
 // The cross-platform determinism golden (AD-7).
 //==============================================================================
 

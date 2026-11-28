@@ -323,4 +323,58 @@ static_assert (kMaxCountInClicks >= kMetronomeBeatsPerBar,
 // ui-framework §2/§5 checklist).
 inline constexpr int kTransportStripButtonWidth = 48;
 static_assert (kTransportStripButtonWidth >= 44, "the transport strip's buttons clear the 44 dp touch target");
+
+//==============================================================================
+// Story 11: microphone sampling (CAP-3) — AD-8: every capture budget/constant
+// lives exactly once, here, and the capture recorder, the importer's capture
+// commit/mints and both shells' capture flows all read the same values.
+//==============================================================================
+// The take cap: a capture longer than this auto-stops and commits what fit,
+// stated with the numbers — never a silent truncation.
+inline constexpr int kMaxCaptureSeconds = 300;   // 5 minutes
+
+// The bounded PCM store's per-channel sample cap, derived from the PINNED RATE
+// CEILING (kDefaultSampleRateHz — "nothing above 48 kHz in v1", AD-8), not from
+// the wall clock: a capture at exactly the ceiling runs 300 s inside this cap;
+// a device that granted a lower rate simply takes longer to fill it. The
+// recorder stops on whichever bound arrives first (frames ≥ rate·300 s or the
+// store cap) — both stated with the numbers.
+inline constexpr std::int64_t kMaxCaptureSamplesPerChannel =
+    (std::int64_t) kDefaultSampleRateHz * (std::int64_t) kMaxCaptureSeconds;
+
+// The RT appends into a preallocated lock-free SPSC ring of this many frames
+// (per channel); the non-RT drain rides the shells' existing 10 Hz UI tick, so
+// the ring only needs to absorb one tick's cadence — seconds of headroom over
+// the 100 ms cadence, at the pinned rate ceiling ≈ 5.5 s (and more at any lower
+// granted rate). Power of two so the ring arithmetic is a mask (no division on
+// the RT path). An overflow (the drain falling behind even this headroom) is a
+// counted, visible loss — never a silent drop.
+inline constexpr std::size_t kCaptureRingFrames = std::size_t { 1 } << 18;   // 262144 frames
+
+// The normalise target: exactly −1 dBFS, pinned as the literal 10^(−1/20)
+// (computed once here in the comment, never at runtime — no libm, AD-7/AD-8):
+// 10^(−1/20) = 0.89125094413319820… The normalise mint scales every sample by
+// ONE straight IEEE multiply of this constant; nothing else in the take moves.
+inline constexpr float kNormaliseTargetLinear = 0.89125094413319820f;
+
+// The audition's fixed velocity (story 11): the LibraryPane's hash-level
+// one-shot trigger has no tier context (the capture tiers are the
+// PERFORMANCE-hit convention, not an audition gain control) — one pinned
+// value both shells' audition triggers ride, sitting inside every velocity
+// band so any assigned program sounds.
+inline constexpr int kAuditionVelocity = 100;
+
+// The story-11 pins: the ring's power-of-two shape, the store cap inside a
+// 32-bit-float RIFF container's per-channel reach, and the normalise target
+// strictly inside (0, 1) — a value ≥ 1 would clip instead of peak, and a value
+// ≤ 0 has no gain meaning.
+static_assert ((kCaptureRingFrames & (kCaptureRingFrames - 1)) == 0 && kCaptureRingFrames > 0,
+               "the capture ring's frame count must be a power of two (mask arithmetic on the RT path)");
+static_assert (kMaxCaptureSamplesPerChannel > 0
+                   && kMaxCaptureSamplesPerChannel <= 2147483647,
+               "the capture sample cap must stay inside the canonical WAV container's 32-bit reach");
+static_assert (kNormaliseTargetLinear > 0.0f && kNormaliseTargetLinear < 1.0f,
+               "the −1 dBFS normalise target must be a strict peak scale inside (0, 1)");
+static_assert (kAuditionVelocity >= 1 && kAuditionVelocity <= kMaxVelocity,
+               "the audition velocity is a velocity inside the 1..kMaxVelocity convention");
 } // namespace gc::core

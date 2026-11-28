@@ -67,6 +67,7 @@ target_compile_definitions (grid_controller_android PRIVATE
 target_sources (grid_controller_android PRIVATE
     AppFsAdapter.cpp
     AudioPort.cpp
+    AaudioCapturePort.cpp
     PlatformServices.cpp
     SafReadAdapter.cpp
     SpikeUi.cpp)

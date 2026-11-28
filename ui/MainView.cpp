@@ -28,9 +28,11 @@ void MainView::paint (juce::Graphics& g)
     auto paneArea = bounds.withTrimmedBottom (transportH + tabBarH);
 
     // ---- the pane (the placeholders are honest labels; no fake controls) ----
-    // The Steps pane hosts the shared Sequencer child (story 9); the other
-    // placeholder panes are painted here.
-    if (tabIndex != Tab::perform && tabIndex != Tab::program && tabIndex != Tab::steps)
+    // The Steps pane hosts the shared Sequencer child (story 9) and the Library
+    // pane hosts the shared LibraryPane child (story 11); the other placeholder
+    // panes are painted here.
+    if (tabIndex != Tab::perform && tabIndex != Tab::program && tabIndex != Tab::steps
+        && tabIndex != Tab::library)
     {
         g.setColour (juce::Colour (Pad::paneBackground));
         g.fillRect (paneArea.reduced (6));
@@ -51,10 +53,6 @@ void MainView::paint (juce::Graphics& g)
             case Tab::arrange:
                 owner = "Arrange — owned by stories 15-16";
                 note = "the timeline, regions and the Export card arrive with stories 15-16";
-                break;
-            case Tab::library:
-                owner = "Library — not yet scheduled";
-                note = "story 4 built the core index; the AssignPane list is its only current surface";
                 break;
             default:
                 break;

@@ -891,6 +891,14 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void mainViewQuantiseStrengthSet (int strength) override { strengths.push_back (strength); }
     void mainViewNoteRepeatSet (bool enabled) override { noteRepeats.push_back (enabled); }
     void mainViewQuantiseNow() override { ++quantiseNows; }
+    // Story 11: the Library pane's routed callbacks (the tests drive the pane
+    // itself; the shell-side recorder is inert for these).
+    void libraryRecordSet (bool) override {}
+    void libraryRowOpened (const juce::String&) override {}
+    void libraryTrimRequested (const juce::String&, std::int64_t, std::int64_t) override {}
+    void libraryNormaliseRequested (const juce::String&) override {}
+    void libraryAssignChosen (const juce::String&, int, int) override {}
+    void libraryAuditionSet (const juce::String&, bool) override {}
 };
 
 // Story 9: the MainView constructor also takes the Steps pane's listener — the

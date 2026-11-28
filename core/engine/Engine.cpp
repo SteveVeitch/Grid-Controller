@@ -189,6 +189,32 @@ io::PortStatus Engine::setPadHeld (int padId, bool held, int velocity)
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::setMicCaptureAllowed (bool allowed)
+{
+    EngineCommand command;
+    command.kind = CommandKind::micCaptureGateSet;
+    command.enable = allowed;   // explicit target end-state, never a toggle (AD-22)
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::stopHashVoices (const juce::String& hashHex)
+{
+    // The same validation the ingress port runs (the hash is the identity;
+    // canonicalised lowercase — AD-9).
+    const juce::String canonical = hashHex.toLowerCase();
+    if (canonical.length() != 64)
+        return io::PortStatus::failure ("stop-voices refused: '" + canonical
+                                            + "' is not a 64-digit hex content hash (AD-9)");
+    for (const auto character : canonical)
+        if (! ((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')))
+            return io::PortStatus::failure ("stop-voices refused: '" + canonical + "' is not lowercase hex");
+
+    EngineCommand command;
+    command.kind = CommandKind::stopHashVoices;
+    copyHashHex (command.hashHex, canonical.toRawUTF8());
+    return pushCommand (std::move (command));
+}
+
 io::PortStatus Engine::undoLastDocCommand()
 {
     EngineCommand command;
@@ -549,6 +575,38 @@ void Engine::applyCommand (EngineCommand& command)
             else
                 desired_.padHeldMask.clear (command.padId);
             repeatDirty_ = true;
+            dirty_ = true;
+            break;
+
+        case CommandKind::micCaptureGateSet:
+            // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate — commanded
+            // ENGINE state, the padMuteSet pattern. Idempotent: a re-apply of
+            // the current target bumps no generation (the gate generation
+            // counts CHANGES, so a shell never re-finalises on a stale frame).
+            // NOT a seqDirty_ op: the gate touches no musical time — the
+            // sequencer's grid never re-scopes for it.
+            if (desired_.micCaptureAllowed != command.enable)
+            {
+                desired_.micCaptureAllowed = command.enable;
+                ++desired_.micCaptureGateGeneration;
+                services_.log (io::LogSeverity::info,
+                               juce::String ("mic capture gate ")
+                                   + (command.enable ? "opened (capture allowed)" : "closed (capture disabled)")
+                                   + " (engine state, explicit target end-state, generation "
+                                   + juce::String (desired_.micCaptureGateGeneration) + ")");
+            }
+            dirty_ = true;
+            break;
+
+        case CommandKind::stopHashVoices:
+            // Story 11 (AD-18/AD-22): the audition-stop request lands in the
+            // desired state; the RT applies the cut at its next buffer by its
+            // own sequence watermark (applied at most once). Only the LATEST
+            // request is carried — an earlier in-flight stop collapses into
+            // it (each request's cut is idempotent against an already-cut
+            // voice, and the one-shots end by themselves).
+            copyHashHex (desired_.stopHashHex, command.hashHex);
+            desired_.stopHashSeq = command.sequence;
             dirty_ = true;
             break;
 
@@ -1576,6 +1634,13 @@ void Engine::publishSnapshot()
         snapshot.countInClicks[i] = countInClicks_[i];
     snapshot.repeatWindow = desired_.repeatWindow;
     snapshot.patternFeed = desired_.patternFeed;
+    // Story 11 (AD-21/AD-22/AD-24): the gate the RT evaluates per buffer (and
+    // the shells observe through telemetry), plus the pending audition-stop
+    // request's watermark + hash.
+    snapshot.micCaptureAllowed = desired_.micCaptureAllowed;
+    snapshot.micCaptureGateGeneration = desired_.micCaptureGateGeneration;
+    snapshot.stopHashSeq = desired_.stopHashSeq;
+    copyHashHex (snapshot.stopHashHex, desired_.stopHashHex);
 
     // Live gesture previews sit on top of the doc's values until the committed
     // command lands (the revision clears them — AD-10).
@@ -1670,6 +1735,11 @@ void Engine::publishEngineTelemetry()
     frame.padHeldMask = desired_.padHeldMask;
     frame.docRevision = desired_.patternFeed.docRevision;
     frame.patternFeed = desired_.patternFeed;
+    // Story 11 (AD-21/AD-22/AD-24): the gate's reflected state + generation —
+    // the shells' observation channel (a closing gate observed while a capture
+    // runs finalises it; a generation already seen never re-finalises).
+    frame.micCaptureAllowed = desired_.micCaptureAllowed;
+    frame.micCaptureGateGeneration = desired_.micCaptureGateGeneration;
     engineTelemetry_.publish (frame);
 }
 
@@ -2204,6 +2274,17 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
     // voices cut at the next boundary; disabling never resurrects them.
     voices_.cutPads (snapshot.padMuteMask);
     voices_.cutMuteGroups (snapshot.muteGroupMask);
+
+    // Story 11 (AD-18/AD-22): the audition-stop request — the RT applies the
+    // cut at its next buffer (the pad-mute cut mechanism class, the shared
+    // fast ramp), at most once per request by its sequence watermark, and
+    // only for that hash's voices. A stop with nothing playing is a silent
+    // no-op; an unknown hash resolves to no pool entry and cuts nothing.
+    if (snapshot.stopHashSeq != appliedStopHashSeq_)
+    {
+        appliedStopHashSeq_ = snapshot.stopHashSeq;
+        voices_.cutHash (findPoolEntry (snapshot, fnv1a64 (snapshot.stopHashHex)));
+    }
 
     // Story 10 (AD-24): the RT's capture-open state — once true it holds until
     // the published phase goes idle or the transport stops (the engine's

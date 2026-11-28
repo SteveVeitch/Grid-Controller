@@ -13,6 +13,7 @@
 #include <doctest/doctest.h>
 
 #include <juce_core/juce_core.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_cryptography/juce_cryptography.h>
 
 #include <algorithm>
@@ -28,6 +29,7 @@
 #include "io/PortStatus.h"
 #include "project/AtomicFile.h"
 #include "project/Container.h"
+#include "project/GuardedDecode.h"
 #include "project/Importer.h"
 #include "project/LibraryIndex.h"
 #include "project/ProjectController.h"
@@ -512,7 +514,7 @@ TEST_CASE ("a truncated AIFF is refused visibly: the truncation guard fires wher
     dir.deleteRecursively();
 }
 
-TEST_CASE ("a v1 index migrates to v2 in place; an unknown newer version refuses visibly")
+TEST_CASE ("a v1 index migrates to v3 in place; an unknown newer version refuses visibly")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("index-migration");
@@ -529,7 +531,8 @@ TEST_CASE ("a v1 index migrates to v2 in place; an unknown newer version refuses
     CHECK (index.lookup (juce::String::repeatedString ("a", 64)));
     CHECK (index.nameFor (juce::String::repeatedString ("a", 64)) == "kick one-shot");
 
-    // Migration: entries kept, tags empty, metadata defaulted.
+    // Migration: entries kept, tags empty, metadata defaulted, origin the
+    // v3 default ("import" — the recorded-source marking did not exist yet).
     const auto entries = index.entries();
     REQUIRE (entries.size() == 1);
     CHECK (entries[0].tags.isEmpty());
@@ -537,16 +540,19 @@ TEST_CASE ("a v1 index migrates to v2 in place; an unknown newer version refuses
     CHECK (entries[0].meta.format.isEmpty());
     CHECK (entries[0].meta.sampleRate == 0);
     CHECK (entries[0].meta.lengthSamples == 0);
+    CHECK (entries[0].origin == "import");
 
-    // The migrated index saves as v2 (tags present, no meta key — the omitted
-    // key is what keeps the migration marker alive) and reloads.
+    // The migrated index saves as v3 (tags present, no meta key — the omitted
+    // key is what keeps the migration marker alive; the origin marks every
+    // entry) and reloads.
     REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
     const auto savedBytes = gc::testsupport::readFileBytes (fs, indexFile.getFullPathName());
     const auto text = juce::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
     const auto parsed = juce::JSON::parse (text);
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 2);
+    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 3);
     CHECK (text.contains ("\"tags\""));
     CHECK_FALSE (text.contains ("\"meta\""));
+    CHECK (text.contains ("\"origin\""));
     gc::core::project::LibraryIndex reloaded;
     REQUIRE (reloaded.load (fs, indexFile.getFullPathName()).ok);
     CHECK (reloaded.size() == 1);
@@ -555,14 +561,15 @@ TEST_CASE ("a v1 index migrates to v2 in place; an unknown newer version refuses
     CHECK_FALSE (reloadedEntries[0].hasMeta);   // the migration marker survives the round trip
     CHECK (reloadedEntries[0].tags.isEmpty());
     CHECK (reloadedEntries[0].meta.sampleRate == 0);
+    CHECK (reloadedEntries[0].origin == "import");
 
     // An unknown newer version refuses visibly, naming found vs supported.
-    const auto newer = R"({ "format_version": 3, "entries": [] })";
+    const auto newer = R"({ "format_version": 4, "entries": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), newer).ok);
     gc::core::project::LibraryIndex refused;
     auto status = refused.load (fs, indexFile.getFullPathName());
     CHECK_FALSE (status.ok);
-    CHECK (status.reason.contains ("3"));
+    CHECK (status.reason.contains ("4"));
     CHECK (status.reason.contains ("supported"));
 
     dir.deleteRecursively();
@@ -976,6 +983,263 @@ TEST_CASE ("import then asset command through the controller: the asset set and 
         CHECK (reopened.relinkReport().missingHashes.empty());
         CHECK (reopened.relinkReport().resolvedHashes.size() == 1);
     }
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// Story 11 (CAP-3): the captured-audio entry points — the ONE importer's
+// capture commit (the AD-9 canonical WAV hash, idempotent re-commit), the
+// AD-19 trim/normalise mints (never in place; the source blob intact; the
+// silence refusal), and the v3 recorded-origin marking.
+//==============================================================================
+
+TEST_CASE ("the capture commit hashes the CORE-PRODUCED canonical WAV and is idempotent")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("capture-commit");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+
+    // The synthetic take: 480 frames of 48 kHz mono float — a marked ramp.
+    constexpr std::int64_t takeFrames = 480;
+    std::vector<float> pcm ((std::size_t) takeFrames, 0.0f);
+    for (std::int64_t i = 0; i < takeFrames; ++i)
+        pcm[(std::size_t) i] = (float) i / (float) takeFrames * 0.25f;
+    const float* planar[1] = { pcm.data() };
+
+    gc::core::project::Importer::Result committed;
+    auto status = importer.importCapturedAudio (planar, takeFrames, 1, 48000, "Take 1", index, committed);
+    INFO (status.reason);
+    REQUIRE (status.ok);
+
+    // The hash is the SHA-256 of the canonical container the writer produced —
+    // verify the container bytes directly (32-bit float RIFF/WAVE, no metadata).
+    std::vector<char> container;
+    REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar, takeFrames, 1, 48000, container).ok);
+    const auto expectedHash = juce::SHA256 (container.data(), container.size()).toHexString();
+    CHECK (committed.hashHex == expectedHash);
+    CHECK (committed.hashHex.length() == 64);
+    CHECK (committed.meta.format == "wav");
+    CHECK (committed.meta.sampleRate == 48000);
+    CHECK (committed.meta.channels == 1);
+    CHECK (committed.meta.bits == 32);
+    CHECK (committed.meta.lengthSamples == takeFrames);
+    CHECK (index.nameFor (committed.hashHex) == "Take 1");
+    CHECK (index.originFor (committed.hashHex) == "capture");
+    CHECK (gc::testsupport::fileExists (fs, importer.blobPathFor (committed.hashHex)));
+
+    // The blob decodes back to the SAME samples (sample-exact round trip).
+    auto blobBytes = gc::testsupport::readFileBytes (fs, importer.blobPathFor (committed.hashHex));
+    {
+        // Decode through the guarded reader over the blob bytes.
+        gc::core::project::GuardedReader guarded;
+        juce::String guardReason;
+        REQUIRE (gc::core::project::openGuardedReader (blobBytes, gc::core::kMaxDecodedSamples, guarded, guardReason).ok);
+        REQUIRE (guarded.lengthSamples == takeFrames);
+        juce::AudioBuffer<float> window (1, (int) takeFrames);
+        float* pointers[1] = { window.getWritePointer (0) };
+        REQUIRE (guarded.reader->read (pointers, 1, 0, (int) takeFrames));
+        for (std::int64_t i = 0; i < takeFrames; ++i)
+            CHECK (window.getSample (0, (int) i) == pcm[(std::size_t) i]);
+    }
+
+    // The idempotent re-commit: byte-identical PCM -> the SAME hash, the same
+    // blob, ONE entry (the rename semantics update the display name).
+    gc::core::project::Importer::Result recommitted;
+    REQUIRE (importer.importCapturedAudio (planar, takeFrames, 1, 48000, "Take 2", index, recommitted).ok);
+    CHECK (recommitted.hashHex == committed.hashHex);
+    CHECK (recommitted.alreadyInStore);
+    CHECK (recommitted.alreadyInIndex);
+    CHECK (index.size() == 1);
+    CHECK (index.nameFor (committed.hashHex) == "Take 2");
+    CHECK (index.originFor (committed.hashHex) == "capture");   // the birth record never rewrites
+
+    // An empty take has nothing to store — refused naming the reason.
+    std::vector<float> empty (8, 0.0f);
+    const float* emptyPlanar[1] = { empty.data() };
+    gc::core::project::Importer::Result emptyResult;
+    auto refused = importer.importCapturedAudio (emptyPlanar, 0, 1, 48000, "Take 0", index, emptyResult);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("no frames"));
+    CHECK (index.size() == 1);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the trim mint honors the range sample-exactly and leaves the source blob intact")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("capture-trim");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+
+    constexpr std::int64_t takeFrames = 960;
+    std::vector<float> pcm ((std::size_t) takeFrames, 0.0f);
+    for (std::int64_t i = 0; i < takeFrames; ++i)
+        pcm[(std::size_t) i] = (float) ((i % 240) + 1) / 240.0f * 0.5f;   // never silent, marked
+    const float* planar[1] = { pcm.data() };
+    gc::core::project::Importer::Result committed;
+    REQUIRE (importer.importCapturedAudio (planar, takeFrames, 1, 48000, "Take 1", index, committed).ok);
+    const auto sourceBlobBefore = gc::testsupport::readFileBytes (fs, importer.blobPathFor (committed.hashHex));
+
+    // The mint: [240, 720) — 480 frames at the stored (granted) rate.
+    gc::core::project::Importer::Result minted;
+    auto status = importer.trimMint (committed.hashHex, 240, 720, "Take 1 (trimmed)", index, minted);
+    INFO (status.reason);
+    REQUIRE (status.ok);
+    CHECK (minted.hashHex != committed.hashHex);            // a NEW hash (AD-19)
+    CHECK (minted.meta.lengthSamples == 480);               // sample-exact
+    CHECK (index.lookup (minted.hashHex));
+    CHECK (index.nameFor (minted.hashHex) == "Take 1 (trimmed)");
+    CHECK (index.originFor (minted.hashHex) == "capture");   // the mint inherits the source's marking
+
+    // The mint's content is exactly the source's [240, 720) window.
+    const auto mintedBytes = gc::testsupport::readFileBytes (fs, importer.blobPathFor (minted.hashHex));
+    gc::core::project::GuardedReader guarded;
+    juce::String guardReason;
+    REQUIRE (gc::core::project::openGuardedReader (mintedBytes, gc::core::kMaxDecodedSamples, guarded, guardReason).ok);
+    REQUIRE (guarded.lengthSamples == 480);
+    juce::AudioBuffer<float> window (1, 480);
+    float* pointers[1] = { window.getWritePointer (0) };
+    REQUIRE (guarded.reader->read (pointers, 1, 0, 480));
+    for (int i = 0; i < 480; ++i)
+        CHECK (window.getSample (0, i) == pcm[(std::size_t) (240 + i)]);
+
+    // The source blob is BYTE-IDENTICAL (never an in-place edit, AD-19).
+    const auto sourceBlobAfter = gc::testsupport::readFileBytes (fs, importer.blobPathFor (committed.hashHex));
+    REQUIRE (sourceBlobAfter.size() == sourceBlobBefore.size());
+    CHECK (std::memcmp (sourceBlobAfter.data(), sourceBlobBefore.data(), sourceBlobAfter.size()) == 0);
+    CHECK (index.lookup (committed.hashHex));   // the source entry stays
+
+    // The inverted bounds refuse naming the bounds; nothing is created.
+    gc::core::project::Importer::Result inverted;
+    auto refused = importer.trimMint (committed.hashHex, 720, 240, "nope", index, inverted);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("720"));
+    CHECK (refused.reason.contains ("240"));
+    refused = importer.trimMint (committed.hashHex, 100, 100, "nope", index, inverted);
+    CHECK_FALSE (refused.ok);
+    CHECK (index.size() == 2);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the normalise mint lands the peak at the fixed -1 dBFS target; a silent take refuses")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("capture-normalise");
+    const auto store = dir.getChildFile ("library");
+    REQUIRE (store.createDirectory().wasOk());
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, store.getFullPathName());
+
+    // A quiet take peaking at 0.1 (well below the -1 dBFS target).
+    constexpr std::int64_t takeFrames = 480;
+    std::vector<float> pcm ((std::size_t) takeFrames, 0.0f);
+    for (std::int64_t i = 0; i < takeFrames; ++i)
+        pcm[(std::size_t) i] = (i % 2 == 0 ? 0.1f : -0.05f);
+    const float* planar[1] = { pcm.data() };
+    gc::core::project::Importer::Result committed;
+    REQUIRE (importer.importCapturedAudio (planar, takeFrames, 1, 48000, "Take 1", index, committed).ok);
+    const auto sourceBlobBefore = gc::testsupport::readFileBytes (fs, importer.blobPathFor (committed.hashHex));
+
+    gc::core::project::Importer::Result minted;
+    auto status = importer.normaliseMint (committed.hashHex, "Take 1 (normalised)", index, minted);
+    INFO (status.reason);
+    REQUIRE (status.ok);
+    CHECK (minted.hashHex != committed.hashHex);
+    CHECK (minted.meta.lengthSamples == takeFrames);
+    CHECK (index.nameFor (minted.hashHex) == "Take 1 (normalised)");
+
+    // The minted peak sits at the pinned -1 dBFS target (a straight multiply:
+    // every scaled sample is the source times the ONE constant, exactly).
+    std::vector<gc::core::project::Importer::PeakBucket> peaks;
+    REQUIRE (importer.readPeaks (minted.hashHex, 1, peaks).ok);
+    REQUIRE (peaks.size() == 1);
+    CHECK (peaks[0].maxValue == doctest::Approx (gc::core::kNormaliseTargetLinear).epsilon (1.0e-6));
+    CHECK (peaks[0].minValue == doctest::Approx (-0.05f * (gc::core::kNormaliseTargetLinear / 0.1f)).epsilon (1.0e-6));
+
+    // The source blob is byte-identical; the source entry stays (AD-19).
+    const auto sourceBlobAfter = gc::testsupport::readFileBytes (fs, importer.blobPathFor (committed.hashHex));
+    REQUIRE (sourceBlobAfter.size() == sourceBlobBefore.size());
+    CHECK (std::memcmp (sourceBlobAfter.data(), sourceBlobBefore.data(), sourceBlobAfter.size()) == 0);
+
+    // A silent take (peak 0) refuses naming the reason — no gain exists.
+    std::vector<float> silence ((std::size_t) takeFrames, 0.0f);
+    const float* silencePlanar[1] = { silence.data() };
+    gc::core::project::Importer::Result silentTake;
+    REQUIRE (importer.importCapturedAudio (silencePlanar, takeFrames, 1, 48000, "Take silent", index, silentTake).ok);
+    gc::core::project::Importer::Result notMinted;
+    auto refused = importer.normaliseMint (silentTake.hashHex, "Take silent (normalised)", index, notMinted);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("silent"));
+    CHECK_FALSE (index.nameFor (silentTake.hashHex).contains ("normalised"));
+    CHECK (index.size() == 3);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v2 index migrates to v3 with the origin defaulted; a v3 origin round-trips exactly")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("index-v3");
+    const auto indexFile = dir.getChildFile ("library-index.json");
+
+    // A story-4 v2 file: entries carry hash+name+tags+meta (no origin field).
+    const auto v2 = juce::String (R"({ "format_version": 2, "entries": [ { "hash": ")")
+                    + juce::String::repeatedString ("b", 64)
+                    + R"(", "name": "snare one-shot", "tags": ["drums"],
+                        "meta": { "format": "wav", "sample_rate": 48000, "channels": 1, "bits": 16, "length_samples": 24000 } } ] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), v2).ok);
+
+    gc::core::project::LibraryIndex index;
+    REQUIRE (index.load (fs, indexFile.getFullPathName()).ok);
+    CHECK (index.size() == 1);
+    // The v2->v3 migration: the origin defaults to "import" (the marking did
+    // not exist yet); tags/meta survive.
+    const auto migrated = index.entries();
+    REQUIRE (migrated.size() == 1);
+    CHECK (migrated[0].origin == "import");
+    CHECK (migrated[0].hasMeta);
+    CHECK (migrated[0].meta.sampleRate == 48000);
+    CHECK (migrated[0].tags.size() == 1);
+
+    // The next save stamps 3 and the origin round-trips exactly.
+    REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
+    const auto saved = gc::testsupport::readFileBytes (fs, indexFile.getFullPathName());
+    const auto parsed = juce::JSON::parse (juce::String::fromUTF8 (saved.data(), (int) saved.size()));
+    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 3);
+
+    // A capture-marked entry round-trips its "capture" origin exactly.
+    gc::core::project::LibraryIndex::FormatMeta captureMeta;
+    captureMeta.format = "wav";
+    captureMeta.sampleRate = 48000;
+    captureMeta.channels = 1;
+    captureMeta.bits = 32;
+    captureMeta.lengthSamples = 480;
+    REQUIRE (index.registerImported (juce::String::repeatedString ("c", 64), "Take 1", captureMeta, "capture").ok);
+    REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
+    gc::core::project::LibraryIndex reloaded;
+    REQUIRE (reloaded.load (fs, indexFile.getFullPathName()).ok);
+    CHECK (reloaded.originFor (juce::String::repeatedString ("c", 64)) == "capture");
+    CHECK (reloaded.originFor (juce::String::repeatedString ("b", 64)) == "import");
+
+    // A v3 file whose entry carries an unknown origin refuses naming the field.
+    const auto badOrigin = R"({ "format_version": 3, "entries": [ { "hash": ")"
+                           + juce::String::repeatedString ("d", 64) + R"(", "name": "x", "origin": "live" } ] })";
+    REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), badOrigin).ok);
+    gc::core::project::LibraryIndex refused;
+    auto status = refused.load (fs, indexFile.getFullPathName());
+    CHECK_FALSE (status.ok);
+    CHECK (status.reason.contains ("origin"));
 
     dir.deleteRecursively();
 }

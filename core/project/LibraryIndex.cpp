@@ -110,11 +110,19 @@ io::PortStatus LibraryIndex::registerHash (const juce::String& hashHex, const ju
     return io::PortStatus::success();
 }
 
-io::PortStatus LibraryIndex::registerImported (const juce::String& hashHex, const juce::String& name, const FormatMeta& meta)
+io::PortStatus LibraryIndex::registerImported (const juce::String& hashHex, const juce::String& name,
+                                               const FormatMeta& meta, const juce::String& origin)
 {
     const juce::String canonical = canonicalHash (hashHex);
     if (! detail::isHexString (canonical))
         return io::PortStatus::failure ("library index: refused non-hex or empty hash (assets are hex content hashes)");
+
+    // The origin marking must be one of the two named markings (AD-26) — a
+    // typo'd origin is refused naming the field, never stored.
+    if (origin != juce::String (kOriginImport) && origin != juce::String (kOriginCapture))
+        return io::PortStatus::failure ("library index: refused origin '" + origin
+                                            + "' (the marking is '" + juce::String (kOriginImport)
+                                            + "' or '" + juce::String (kOriginCapture) + "')");
 
     const auto it = entries_.find (canonical);
     if (it != entries_.end())
@@ -122,10 +130,19 @@ io::PortStatus LibraryIndex::registerImported (const juce::String& hashHex, cons
         it->second.name = name; // tags preserved (the user's data)
         it->second.meta = meta;
         it->second.hasMeta = true;
+        // The origin is the entry's birth record: set at first registration,
+        // never rewritten (an identical hash re-registered through another
+        // route keeps its original marking).
     }
     else
     {
-        entries_[canonical] = Entry { canonical, name, {}, meta, true };
+        Entry entry;
+        entry.hashHex = canonical;
+        entry.name = name;
+        entry.meta = meta;
+        entry.hasMeta = true;
+        entry.origin = origin;
+        entries_[canonical] = std::move (entry);
     }
     return io::PortStatus::success();
 }
@@ -139,6 +156,15 @@ juce::String LibraryIndex::nameFor (const juce::String& hashHex) const
 {
     const auto it = entries_.find (canonicalHash (hashHex));
     return it != entries_.end() ? it->second.name : juce::String();
+}
+
+juce::String LibraryIndex::originFor (const juce::String& hashHex) const
+{
+    const auto it = entries_.find (canonicalHash (hashHex));
+    // An absent entry reads as the migration default ("import"): the shells
+    // only render indexed entries, so this is a defensive default, never a
+    // silent rewrite.
+    return it != entries_.end() ? it->second.origin : juce::String (kOriginImport);
 }
 
 io::PortStatus LibraryIndex::setTags (const juce::String& hashHex, const juce::StringArray& tags)
@@ -227,6 +253,9 @@ io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const juce::String& 
         // (metaFromVar reads an absent meta as defaulted).
         if (entry.hasMeta)
             entryObject->setProperty ("meta", metaToVar (entry.meta));
+
+        // v3 (story 11): the recorded-origin marking — every entry carries it.
+        entryObject->setProperty ("origin", entry.origin);
         entries.add (juce::var (entryObject));
     }
     object->setProperty ("entries", entries);
@@ -266,6 +295,10 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': 'entries' is not an array");
 
     std::map<juce::String, Entry> loaded;
+    // The v1→v2→v3 migration rule (AD-26): a pre-v3 file's entries default to
+    // the "import" origin (the recorded-source marking did not exist yet); a
+    // v3 file's entries parse their origin strictly.
+    const bool migrateOriginToV3 = version < 3;
     for (const auto& entryVar : *entriesVar.getArray())
     {
         auto* entryObject = entryVar.getDynamicObject();
@@ -276,9 +309,24 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
             return io::PortStatus::failure ("library index load from '" + logicalPath + "': an entry has an empty or non-hex hash");
 
         // v1 entries carry no tags/meta: the migration keeps the entry, with
-        // empty tags and defaulted metadata. v2 entries parse both arrays.
+        // empty tags and defaulted metadata. v2+ entries parse both arrays.
         entry.tags = canonicalTags (tagsFromVar (entryObject != nullptr ? entryObject->getProperty ("tags") : juce::var()));
         entry.meta = metaFromVar (entryObject != nullptr ? entryObject->getProperty ("meta") : juce::var(), entry.hasMeta);
+
+        if (migrateOriginToV3)
+        {
+            entry.origin = juce::String (kOriginImport);
+        }
+        else
+        {
+            entry.origin = entryObject != nullptr ? entryObject->getProperty ("origin").toString() : juce::String();
+            if (entry.origin != juce::String (kOriginImport) && entry.origin != juce::String (kOriginCapture))
+                return io::PortStatus::failure ("library index load from '" + logicalPath
+                                                    + "': an entry's origin field is missing or not one of '"
+                                                    + juce::String (kOriginImport) + "'/'"
+                                                    + juce::String (kOriginCapture) + "' (found '"
+                                                    + entry.origin + "')");
+        }
 
         loaded[entry.hashHex] = std::move (entry);
     }

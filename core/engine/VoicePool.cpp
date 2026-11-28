@@ -185,6 +185,15 @@ void VoicePool::cutMuteGroups (const MuteGroupMask& activeMask) noexcept
             beginCut (voice);
 }
 
+void VoicePool::cutHash (const SamplePool::Entry* entry) noexcept
+{
+    if (entry == nullptr)
+        return;
+    for (auto& voice : voices_)
+        if (voice.active && voice.entry == entry)
+            beginCut (voice);
+}
+
 void VoicePool::buildActivePadMask (PadMask& out) const noexcept
 {
     out.clearAll();

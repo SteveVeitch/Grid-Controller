@@ -14,6 +14,14 @@
 
     <uses-feature android:name="android.hardware.audio.output" android:required="true"/>
 
+    <!-- Story 11 (CAP-3): the microphone capture path. The mic is an OPTIONAL
+         hardware feature (the app is usable without one; the capture card
+         names the refusal when no input exists) — required=false. The
+         RECORD_AUDIO permission is requested at runtime (MainActivity glue);
+         the C++ side only ever sees the capture open's failure reason. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+
     <application
         android:name="com.rmsl.juce.JuceApp"
         android:label="Grid Controller"

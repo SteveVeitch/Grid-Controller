@@ -1,6 +1,8 @@
 package uk.steveveitch.gridcontroller;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Rect;
@@ -48,6 +50,15 @@ public class MainActivity extends Activity
         getWindow().setDecorFitsSystemWindows (false);
         getWindow().setNavigationBarContrastEnforced (false);
 
+        // Story 11 (CAP-3): the runtime RECORD_AUDIO request. The manifest
+        // declares the permission; the grant is the runtime's. The C++ capture
+        // side never asks — it only ever sees the capture open's failure
+        // reason (AaudioCapturePort names it when the grant is absent), so the
+        // request happens here, at launch, and the result is logged under the
+        // GridController tag. A refusal keeps the app fully usable except the
+        // mic capture card, which shows the disabled state naming it.
+        ensureMicPermission();
+
         logDisplaySnapshot ("onCreate");
         logInsetSnapshot ("onCreate");
     }
@@ -87,6 +98,38 @@ public class MainActivity extends Activity
 
         logDisplaySnapshot ("onConfigurationChanged");
         logInsetSnapshot ("onConfigurationChanged");
+    }
+
+    //==============================================================================
+    // Story 11 (CAP-3): the mic permission's runtime request + result logging.
+    // One request at launch; a follow-up request (the owner re-opens the card
+    // after refusing) is the Library card's disabled state naming the reason —
+    // never a silent retry loop.
+    //==============================================================================
+    private static final int MIC_PERMISSION_REQUEST_CODE = 1103;
+
+    private void ensureMicPermission ()
+    {
+        if (checkSelfPermission (Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+        {
+            Log.i (TAG, "mic permission: granted");
+            return;
+        }
+        Log.i (TAG, "mic permission: requesting at runtime (the capture card shows the disabled state until granted)");
+        requestPermissions (new String[] { Manifest.permission.RECORD_AUDIO }, MIC_PERMISSION_REQUEST_CODE);
+    }
+
+    @Override
+    public void onRequestPermissionsResult (int requestCode, String[] permissions, int[] grantResults)
+    {
+        super.onRequestPermissionsResult (requestCode, permissions, grantResults);
+        if (requestCode != MIC_PERMISSION_REQUEST_CODE)
+            return;
+        boolean granted = grantResults.length > 0
+                       && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        Log.i (TAG, "mic permission: " + (granted
+                    ? "GRANTED (the capture card's record gesture opens the input stream)"
+                    : "REFUSED (the capture card shows the disabled state naming it; no stream opens)"));
     }
 
     //==============================================================================

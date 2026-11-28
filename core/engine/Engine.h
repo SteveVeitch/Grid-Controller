@@ -121,6 +121,20 @@ public:
     // shells report the touch-down/release pair; `velocity` is the velocity
     // the held pad re-fires at (the tier value at hold time, 1..127).
     [[nodiscard]] io::PortStatus setPadHeld (int padId, bool held, int velocity);
+    // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate — ONE engine-owned
+    // flag with an explicit target end-state (the padMuteSet pattern:
+    // commanded state, never telemetry-derived). Evaluated per buffer (the RT
+    // acquires the snapshot carrying it), published in telemetry with a gate
+    // generation, and applied idempotently (a re-apply of the same target
+    // bumps no generation). NOT a seqDirty_ op: the gate touches no musical
+    // time. Default allowed; story 18's route detection drives it for real.
+    [[nodiscard]] io::PortStatus setMicCaptureAllowed (bool allowed);
+    // Story 11 (AD-18/AD-22): the audition-stop request — the sanctioned
+    // non-RT termination path. The RT applies the cut at its next buffer
+    // boundary (the pad-mute cut mechanism class) and only for that hash's
+    // voices; a stop with nothing playing is a silent no-op. The hash is the
+    // 64-digit hex content hash (case-insensitive; canonicalised here).
+    [[nodiscard]] io::PortStatus stopHashVoices (const juce::String& hashHex);
     // Story 10 (AD-10): the undo/redo ops — applied ON the engine thread (the
     // same single-doc-mutator discipline as executeDocCommand); an empty side
     // refuses visibly (telemetry). The revision notice re-scopes the
@@ -302,6 +316,15 @@ private:
         bool noteRepeatEnabled = false;
         PadMask padHeldMask;
         int padHeldVelocity[kPadCount] {};      // the velocity a held pad re-fires at
+        // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate — commanded
+        // ENGINE state with a gate generation (bumped only on a target
+        // change, so telemetry never fabricates a change); and the pending
+        // audition-stop request (the latest one wins; every request applies
+        // at most once on the RT side by its own sequence watermark).
+        bool micCaptureAllowed = true;
+        std::uint32_t micCaptureGateGeneration = 0;
+        std::uint64_t stopHashSeq = 0;
+        char stopHashHex[65] {};
         std::uint64_t opPlaySeq = 0;
         std::uint64_t opStopSeq = 0;
         std::uint64_t opLocateSeq = 0;
@@ -487,6 +510,9 @@ private:
     // dropped-recorded-hit counter (the full ring's visible refusal number).
     bool rtCaptureOpen_ = false;
     std::int32_t droppedRecordedHits_ = 0;
+    // Story 11 RT state: the audition-stop request's applied watermark (the
+    // RT applies each stop at most once, at its next buffer — AD-18/AD-22).
+    std::uint64_t appliedStopHashSeq_ = 0;
     // Story 6 RT state: the last PAD-TRIGGERED hit's pad + measured delta
     // (published in the frame every buffer — hash-level hits never publish,
     // triage #9, so the value persists until the next pad hit), the per-hit

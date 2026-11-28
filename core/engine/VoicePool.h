@@ -102,6 +102,14 @@ public:
     void cutChokeGroup (int chokeGroup) noexcept;
     void cutMuteGroups (const MuteGroupMask& activeMask) noexcept;
 
+    // RT (buffer boundary, story 11): the audition-stop cut (AD-18 — the
+    // non-RT stopHashVoices request's RT decision, the pad-mute mechanism
+    // class). Every active voice of exactly this pool entry (the entry the
+    // snapshot's pool map resolves the hash to) enters the ONE shared fast
+    // ramp; other hashes' voices are untouched. A null entry (the hash is not
+    // in this buffer's pool map) cuts nothing — no voice of it can be active.
+    void cutHash (const SamplePool::Entry* entry) noexcept;
+
     // RT (end of buffer, story 6): the playing mask — pads with an active
     // voice at this instant. The caller publishes it as RT telemetry (AD-24).
     void buildActivePadMask (PadMask& out) const noexcept;

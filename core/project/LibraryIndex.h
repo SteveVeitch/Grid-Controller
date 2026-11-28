@@ -23,9 +23,21 @@ namespace gc::core::project
 // format metadata. A v1 file (name-only entries, story 3) migrates in place on
 // load — entries kept, tags empty, metadata defaulted; an unknown newer version
 // refuses visibly.
+//
+// Format v3 (story 11): every entry carries a recorded-origin marking ("import"
+// for a file import, "capture" for a microphone take) — the CAP-2/CAP-3 rows'
+// recorded-source chip's one home. A v1 file (name-only entries, story 3) and a
+// v2 file (tags + metadata, story 4) migrate in place on load — entries kept,
+// tags empty / metadata defaulted per vintage, origin defaulted "import"; an
+// unknown newer version refuses visibly.
 class LibraryIndex
 {
 public:
+    // The recorded-origin markings (AD-26/AD-9): the entry's birth record,
+    // set at first registration and never rewritten — a mint (trim/normalise)
+    // inherits its source's marking.
+    static constexpr const char* kOriginImport = "import";
+    static constexpr const char* kOriginCapture = "capture";
     // Decoded format metadata the importer extracts (bounded defensive decode).
     // A defaulted meta (all zeros) marks an entry migrated from a v1 index.
     struct FormatMeta
@@ -46,6 +58,7 @@ public:
         juce::StringArray tags;   // search metadata (AD-26); never in project files
         FormatMeta meta;
         bool hasMeta = false;         // false for entries migrated from a v1 index
+        juce::String origin = "import";   // v3 recorded-origin marking (import | capture)
 
         bool operator== (const Entry&) const = default;
     };
@@ -58,11 +71,20 @@ public:
     // Registers an imported entry with its decoded metadata. Same rename
     // semantics as registerHash: the display name and metadata update, the tags
     // are preserved (they are the user's data, not the importer's).
-    [[nodiscard]] io::PortStatus registerImported (const juce::String& hashHex, const juce::String& name, const FormatMeta& meta);
+    // `origin` is the v3 recorded-origin marking ("import" default; the
+    // capture commit passes "capture"; a mint passes its source's origin).
+    // The marking is set at FIRST registration and never rewritten.
+    [[nodiscard]] io::PortStatus registerImported (const juce::String& hashHex, const juce::String& name,
+                                                   const FormatMeta& meta,
+                                                   const juce::String& origin = juce::String (kOriginImport));
 
     [[nodiscard]] bool lookup (const juce::String& hashHex) const;
 
     [[nodiscard]] juce::String nameFor (const juce::String& hashHex) const;
+
+    // The entry's recorded-origin marking ("import" when the entry is absent —
+    // the migration default; the shells only render indexed entries).
+    [[nodiscard]] juce::String originFor (const juce::String& hashHex) const;
 
     [[nodiscard]] std::size_t size() const { return entries_.size(); }
 
@@ -84,19 +106,22 @@ public:
 
     // Versioned persistence through the file port; saved atomically like the
     // container (AD-9). The index has its own format_version field, versioned
-    // like the container per AD-26 (its own count, starting at 1; story 4 is 2).
+    // like the container per AD-26 (its own count, starting at 1; story 4 is
+    // 2; story 11's recorded-origin marking is 3).
     [[nodiscard]] io::PortStatus save (io::IFileAccessPort& fs, const juce::String& logicalPath) const;
 
     // Version-gated load; a missing file is a visible refusal (the caller — the
     // controller — decides what an absent index means for its open path). A v1
-    // file migrates to v2 in place; an unknown newer version refuses visibly.
+    // file migrates to v2 and a v2 file to v3 in place (origin defaulted
+    // "import"); an unknown newer version refuses visibly.
     [[nodiscard]] io::PortStatus load (io::IFileAccessPort& fs, const juce::String& logicalPath);
 
 private:
     // The index is versioned like the container (AD-26); its version counts its
     // own format independently. Story 3 wrote v1 (name-only entries); story 4
-    // reads v1 (migration) and writes v2.
-    static constexpr int kIndexFormatVersion = 2;
+    // reads v1 (migration) and wrote v2; story 11 reads v1/v2 (origin
+    // defaulted) and writes v3.
+    static constexpr int kIndexFormatVersion = 3;
 
     // AD-26 convention: hex content hashes are lowercase canonical — a hash's
     // case is never identity.

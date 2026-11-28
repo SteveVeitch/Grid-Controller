@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Constants.h"
+#include "io/CaptureRecorder.h"
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
 #include "io/TestToneSource.h"
@@ -254,4 +255,160 @@ TEST_CASE ("FS port refuses readWrite with a visible reason and no exception")
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
     CHECK (handle == gc::core::io::kInvalidFileHandle);
+}
+
+//==============================================================================
+// Story 11 (CAP-3): the capture recorder — the ONE capture accumulator's
+// headless legs (AD-3's ring discipline, the AD-8 take cap, the counted
+// refusals).
+//==============================================================================
+
+TEST_CASE ("capture recorder: start refusals name their stage")
+{
+    gc::core::io::CaptureRecorder recorder;
+
+    auto refused = recorder.startCapture (48000.0, 4);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("channels"));
+    refused = recorder.startCapture (0.0, 1);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("rate"));
+
+    // A double start (while capturing) refuses; stop/reset restore.
+    REQUIRE (recorder.startCapture (48000.0, 1).ok);
+    refused = recorder.startCapture (48000.0, 1);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("already"));
+    recorder.stopCapture();
+    recorder.reset();
+    CHECK (recorder.startCapture (48000.0, 1).ok);
+    recorder.stopCapture();
+    recorder.reset();
+}
+
+TEST_CASE ("capture recorder: the RT append and the non-RT drain round-trip exactly")
+{
+    gc::core::io::CaptureRecorder recorder;
+    REQUIRE (recorder.startCapture (48000.0, 2).ok);
+
+    // Append 5 blocks of 256 stereo frames (the RT cadence), values marked.
+    constexpr int kBlocks = 5;
+    std::vector<float> left ((std::size_t) 256, 0.0f);
+    std::vector<float> right ((std::size_t) 256, 0.0f);
+    for (int block = 0; block < kBlocks; ++block)
+    {
+        for (int i = 0; i < 256; ++i)
+        {
+            left[(std::size_t) i] = (float) (block * 256 + i) / 1280.0f;
+            right[(std::size_t) i] = -left[(std::size_t) i];
+        }
+        const float* planar[2] = { left.data(), right.data() };
+        recorder.processInput (planar, 256, block * 256);
+        CHECK (recorder.drain() == 256);   // the 10 Hz cadence drains every block
+    }
+
+    CHECK (recorder.capturedFrames() == kBlocks * 256);
+    CHECK (recorder.droppedFrames() == 0);
+    CHECK_FALSE (recorder.capReached());
+
+    // The store carries exactly what went in (sample-exact, both channels).
+    for (int i = 0; i < kBlocks * 256; ++i)
+    {
+        CHECK (recorder.channelData (0)[i] == (float) i / 1280.0f);
+        CHECK (recorder.channelData (1)[i] == -(float) i / 1280.0f);
+    }
+
+    // Stop keeps the PCM for the commit; reset clears it.
+    recorder.stopCapture();
+    CHECK (recorder.capturedFrames() == kBlocks * 256);
+    recorder.reset();
+    CHECK (recorder.capturedFrames() == 0);
+}
+
+TEST_CASE ("capture recorder: the ring-full refusal is counted, never silent")
+{
+    gc::core::io::CaptureRecorder recorder;
+    REQUIRE (recorder.startCapture (48000.0, 1).ok);
+
+    // Fill the ring (262144 frames) with no drain, then push one more block.
+    std::vector<float> block ((std::size_t) 4096, 0.25f);
+    const float* planar[1] = { block.data() };
+    const std::size_t ring = gc::core::kCaptureRingFrames;
+    std::size_t pushed = 0;
+    while (pushed + 4096 <= ring)
+    {
+        recorder.processInput (planar, 4096, (std::int64_t) pushed);
+        pushed += 4096;
+    }
+    CHECK (recorder.droppedFrames() == 0);
+    CHECK (pushed == ring);
+
+    // The next block does not fit: COUNTED, nothing partial enters.
+    recorder.processInput (planar, 4096, (std::int64_t) pushed);
+    CHECK (recorder.droppedFrames() == 4096);
+
+    // Draining frees exactly the ring's content; a later append is accepted again.
+    recorder.drain();
+    CHECK (recorder.capturedFrames() == (std::int64_t) ring);
+    recorder.processInput (planar, 4096, (std::int64_t) pushed);
+    CHECK (recorder.droppedFrames() == 4096);   // the drop count never shrinks
+    CHECK (recorder.drain() == 4096);
+    recorder.reset();
+}
+
+TEST_CASE ("capture recorder: the take cap auto-stops and keeps what fit, stated with the numbers")
+{
+    gc::core::io::CaptureRecorder recorder;
+    // The cap override exists for the tests (the header's documented injection
+    // point); 1000 frames keeps the fixture tiny.
+    REQUIRE (recorder.startCapture (48000.0, 1, /*capFramesOverride=*/1000).ok);
+    CHECK (recorder.capFrames() == 1000);
+
+    std::vector<float> block ((std::size_t) 600, 0.5f);
+    const float* planar[1] = { block.data() };
+    recorder.processInput (planar, 600, 0);
+    recorder.drain();
+    CHECK_FALSE (recorder.capReached());
+
+    recorder.processInput (planar, 600, 600);   // crosses the cap
+    recorder.drain();
+    CHECK (recorder.capReached());
+    CHECK (recorder.capturedFrames() == 1000);   // what fit
+    CHECK (recorder.droppedFrames() == 200);     // the beyond-cap tail, counted
+
+    // The sample-exact boundary: frame 1000 is exactly the cap edge.
+    CHECK (recorder.channelData (0)[999] == 0.5f);
+
+    // The seconds cap derives from the pinned constants at the default rate.
+    recorder.stopCapture();
+    recorder.reset();
+    REQUIRE (recorder.startCapture (gc::core::kDefaultSampleRateHz, 1).ok);
+    CHECK (recorder.capFrames() == (std::int64_t) gc::core::kDefaultSampleRateHz * gc::core::kMaxCaptureSeconds);
+    recorder.stopCapture();
+    recorder.reset();
+}
+
+TEST_CASE ("capture recorder: the drain cadence absorbs the UI tick with headroom")
+{
+    gc::core::io::CaptureRecorder recorder;
+    REQUIRE (recorder.startCapture (48000.0, 2).ok);
+
+    // The RT appends 256-frame blocks continuously while the non-RT side
+    // drains only every 10th block (the 10 Hz tick against the RT cadence) —
+    // the ring absorbs the cadence with seconds of headroom: no drops.
+    std::vector<float> left ((std::size_t) 256, 0.1f);
+    std::vector<float> right ((std::size_t) 256, 0.1f);
+    const float* planar[2] = { left.data(), right.data() };
+    for (int block = 0; block < 2000; ++block)
+    {
+        recorder.processInput (planar, 256, (std::int64_t) block * 256);
+        if (block % 10 == 9)
+            recorder.drain();
+    }
+    recorder.drain();
+
+    CHECK (recorder.droppedFrames() == 0);
+    CHECK (recorder.capturedFrames() == 2000 * 256);
+    recorder.stopCapture();
+    recorder.reset();
 }

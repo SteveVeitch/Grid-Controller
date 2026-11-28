@@ -27,6 +27,7 @@
 #include "Constants.h"
 #include "engine/Engine.h"
 #include "io/AuditionSource.h"
+#include "io/CaptureRecorder.h"
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
 #include "io/InputLatency.h"
@@ -43,6 +44,7 @@
 #include "ui/Sequencer.h"
 #include "undo/DocCommands.h"
 #include "WasapiAudioPort.h"
+#include "WasapiCapturePort.h"
 
 namespace
 {
@@ -1029,10 +1031,184 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         }
     }
 
+    //==========================================================================
+    // Story 11: the synthetic capture + gate leg (beside the note-repeat leg).
+    // No microphone is required here: the capture commit, the mints and the
+    // gate ride the CORE with synthetic PCM — the exact import path a real
+    // take takes (the AD-9 canonical hash, the idempotent re-commit, the
+    // AD-19 mints, the AD-21/22 gate + the AD-18 audition stop).
+    //==========================================================================
+    {
+        gc::core::project::Importer captureImporter (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+
+        // 1. The synthetic take: 240000 frames (5 s) of 48 kHz mono float —
+        //    long enough that the audition-stop check below can only be
+        //    explained by the cut, never by the one-shot ending naturally.
+        constexpr std::int64_t takeFrames = 240000;
+        std::vector<float> takePcm ((std::size_t) takeFrames, 0.0f);
+        for (std::int64_t i = 0; i < takeFrames; ++i)
+            takePcm[(std::size_t) i] = (float) (i % 480) / 480.0f * 0.5f;   // a quiet ramp, never silent
+        const float* takePlanar[1] = { takePcm.data() };
+
+        gc::core::project::Importer::Result captured;
+        if (! captureImporter.importCapturedAudio (takePlanar, takeFrames, 1, (int) gc::core::kDefaultSampleRateHz,
+                                                   "Take 1", index, captured).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the synthetic capture commit was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the synthetic capture committed (hash "
+                                             + captured.hashHex.substring (0, 12) + "..., origin capture)");
+
+        // 2. The idempotent re-commit: byte-identical PCM, the SAME hash, one
+        //    entry (the index carries the earlier import leg's entry too — the
+        //    capture adds exactly ONE more).
+        const std::size_t entriesBeforeRecapture = index.size();
+        gc::core::project::Importer::Result recaptured;
+        if (! captureImporter.importCapturedAudio (takePlanar, takeFrames, 1, (int) gc::core::kDefaultSampleRateHz,
+                                                   "Take 2", index, recaptured).ok
+            || recaptured.hashHex != captured.hashHex || ! recaptured.alreadyInStore || ! recaptured.alreadyInIndex
+            || index.size() != entriesBeforeRecapture)
+        {
+            services.log (LogSeverity::error, "engine smoke: the re-commit was not idempotent (AD-9)");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the identical re-commit landed on the same hash and one entry (AD-9)");
+
+        // 3. The trim mint: the range honored sample-exact; the source intact.
+        gc::core::project::Importer::Result trimmed;
+        if (! captureImporter.trimMint (captured.hashHex, 960, 4800, "Take 1 (trimmed)", index, trimmed).ok
+            || trimmed.meta.lengthSamples != 3840 || ! index.lookup (captured.hashHex))
+        {
+            services.log (LogSeverity::error, "engine smoke: the trim mint failed (or the source did not survive it)");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the trim minted a new entry (3840 frames sample-exact; the source blob intact)");
+
+        // 4. The normalise mint: the peak at the fixed −1 dBFS target.
+        gc::core::project::Importer::Result normalised;
+        if (! captureImporter.normaliseMint (trimmed.hashHex, "Take 1 (trimmed) (normalised)", index, normalised).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the normalise mint was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        std::vector<gc::core::project::Importer::PeakBucket> mintedPeaks;
+        if (! captureImporter.readPeaks (normalised.hashHex, 1, mintedPeaks).ok || mintedPeaks.empty()
+            || std::abs (mintedPeaks[0].maxValue - gc::core::kNormaliseTargetLinear) > 1.0e-4f)
+        {
+            services.log (LogSeverity::error, "engine smoke: the normalise mint's peak is not at the −1 dBFS target");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the normalise mint's peak sits at the fixed -1 dBFS target");
+
+        // 5. The silence refusal: normalising a silent take refuses naming the reason.
+        std::vector<float> silentPcm ((std::size_t) takeFrames, 0.0f);
+        const float* silentPlanar[1] = { silentPcm.data() };
+        gc::core::project::Importer::Result silent;
+        if (! captureImporter.importCapturedAudio (silentPlanar, takeFrames, 1, (int) gc::core::kDefaultSampleRateHz,
+                                                   "Take silent", index, silent).ok
+            || captureImporter.normaliseMint (silent.hashHex, "Take silent (normalised)", index, silent).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the silent take's normalise was not refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the silent take's normalise was refused naming the reason");
+
+        // 6. The gate (AD-21/AD-22): close → the telemetry publishes the flag
+        //    + generation; a re-apply of the same target is idempotent (no
+        //    generation bump); open → generation 2.
+        const auto waitForGate = [&] (bool allowed, std::uint32_t generation, gc::core::engine::EngineTelemetryFrame& frame)
+        {
+            for (int attempt = 0; attempt < 100; ++attempt)
+            {
+                if (engine->readEngineTelemetry (frame) && frame.micCaptureAllowed == allowed
+                    && frame.micCaptureGateGeneration >= generation)
+                    return true;
+                std::this_thread::sleep_for (std::chrono::milliseconds { 50 });
+            }
+            return false;
+        };
+        gc::core::engine::EngineTelemetryFrame gateFrame;
+        if (! engine->setMicCaptureAllowed (false).ok || ! waitForGate (false, 1, gateFrame))
+        {
+            services.log (LogSeverity::error, "engine smoke: the gate close never reached the telemetry");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the gate closed (flag false, generation "
+                                             + juce::String (gateFrame.micCaptureGateGeneration) + " published)");
+        if (! engine->setMicCaptureAllowed (false).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the idempotent gate re-apply was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds { 300 });
+        if (! engine->readEngineTelemetry (gateFrame) || gateFrame.micCaptureGateGeneration != 1)
+        {
+            services.log (LogSeverity::error, "engine smoke: the gate re-apply bumped the generation (not idempotent)");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        if (! engine->setMicCaptureAllowed (true).ok || ! waitForGate (true, 2, gateFrame))
+        {
+            services.log (LogSeverity::error, "engine smoke: the gate open never reached the telemetry");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the gate reopened (generation "
+                                             + juce::String (gateFrame.micCaptureGateGeneration)
+                                             + "; the default stays allowed, story 18 drives it for real)");
+
+        // 7. The audition stop (AD-18): the hash-level trigger rings, the
+        //    stopHashVoices request cuts it at the next buffer.
+        if (! engine->triggerSample (captured.hashHex, gc::core::kNoTrackId, gc::core::kAuditionVelocity, -1, 0).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the audition trigger was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds { 100 });
+        if (! engine->stopHashVoices (captured.hashHex).ok)
+        {
+            services.log (LogSeverity::error, "engine smoke: the audition stop was refused");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds { 300 });
+        gc::core::engine::RtTelemetryFrame auditionRt;
+        if (! engine->readRtTelemetry (auditionRt) || auditionRt.activeVoices != 0)
+        {
+            services.log (LogSeverity::error, "engine smoke: the audition stop never cut the voice");
+            audioPort.close();
+            engine->stop();
+            return false;
+        }
+        services.log (LogSeverity::info, "engine smoke: the audition stop cut the hash's voices at the next buffer (AD-18)");
+    }
+
     audioPort.close();
     engine->stop();
     smokeDir.deleteRecursively();
-    services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress, the sequenced step, the count-in record/quantise/undo leg and note repeat all exercised");
+    services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress, the sequenced step, the count-in record/quantise/undo leg, note repeat, and the story-11 synthetic capture/mints/gate/audition-stop legs all exercised");
     return true;
 }
 //==============================================================================
@@ -1056,11 +1232,16 @@ public:
     ~UiSession() override
     {
         // Teardown order matters: the timers stop first (their callbacks touch
-        // everything below), then the window, then the stream, then the engine
-        // thread, then the controller.
+        // everything below), then an open take finalises through the ONE
+        // commit (while the views are still alive — never a silent discard),
+        // then the window, then the streams, then the engine thread, then the
+        // controller.
         tickTimer.stopTimer();
         latencyLegTimer.stopTimer();
+        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+            commitMicCapture ("the app quit with a capture open");
         window.reset();
+        capturePort.close();   // story 11: the capture pump joins before anything below tears down
         if (audioPort != nullptr)
             audioPort->close();
         audioPort.reset();
@@ -1220,6 +1401,14 @@ public:
         grid.setLibraryEntries (libraryEntries());
         editor.setLibraryEntries (libraryEntries());
         pushPatternToViews();   // story 9: the Steps pane's pattern mirror (seeded pre-start)
+
+        // Story 11: the Library pane's feeds, and the take auto-name's seed —
+        // a restored index's "Take N" entries continue their numbering.
+        for (const auto& entry : index.entries())
+            if (entry.name.startsWith ("Take "))
+                takeCounter_ = juce::jmax (takeCounter_,
+                                           entry.name.fromFirstOccurrenceOf ("Take ", false, false).getIntValue() + 1);
+        pushLibraryFeeds();
 
         // The shell's UI finally runs the timer that drives
         // ProjectController::tick() (the story-3 deferred-work ledger settle)
@@ -1758,6 +1947,422 @@ private:
     }
 
     //==========================================================================
+    // gc::ui::MainView::Listener — story 11: the Library pane's capture/
+    // editor/audition callbacks. The capture card reads the RECORDER (never
+    // the engine); the mints route through the ONE importer; the assign
+    // gesture is the padGridAssignChosen template (ONE undoable program
+    // command); the audition is the hash-level ingress (AD-23) and the
+    // stopHashVoices stop (AD-18).
+    //==========================================================================
+    void libraryRecordSet (bool recording) override
+    {
+        if (recording)
+            startMicCapture();
+        else
+            commitMicCapture ("stop pressed");
+    }
+
+    void libraryRowOpened (const juce::String& hashHex) override
+    {
+        if (mainView == nullptr)
+            return;
+        // The editor's feed: the peaks are the shell's read (off-RT, the
+        // guarded decode + bucketed min/max — the Importer's read path).
+        std::vector<gc::core::project::Importer::PeakBucket> peaks;
+        if (auto status = captureImporter().readPeaks (hashHex, 256, peaks); ! status.ok)
+        {
+            services.log (LogSeverity::error, "the editor could not read the entry's waveform: " + status.reason);
+            return;
+        }
+        gc::ui::SampleEditor::EntryFeed feed;
+        feed.open = true;
+        feed.hashHex = hashHex;
+        feed.name = index.nameFor (hashHex);
+        if (const auto* row = findLibraryRow (hashHex); row != nullptr)
+        {
+            feed.sampleRate = row->meta.sampleRate;
+            feed.channels = row->meta.channels;
+            feed.lengthSamples = row->meta.lengthSamples;
+        }
+        feed.peaks.reserve (peaks.size());
+        for (const auto& bucket : peaks)
+            feed.peaks.push_back ({ bucket.minValue, bucket.maxValue });
+        mainView->library().setEditorEntry (feed);
+    }
+
+    void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
+    {
+        // ONE mint: a NEW hash, a NEW blob, a NEW index row — never an in-place
+        // edit (AD-19); the name "<parent> (trimmed)".
+        gc::core::project::Importer::Result minted;
+        if (auto status = captureImporter().trimMint (hashHex, inFrame, outFrame,
+                                                      index.nameFor (hashHex) + " (trimmed)", index, minted); ! status.ok)
+        {
+            services.log (LogSeverity::error, "trim refused: " + status.reason);
+            return;
+        }
+        services.log (LogSeverity::info, juce::String ("trim minted a new entry: ") + minted.hashHex
+                                             + " (" + juce::String ((juce::int64) minted.meta.lengthSamples)
+                                             + " frames; the source blob is intact)");
+        persistIndex();
+        libraryRowOpened (minted.hashHex);   // the editor re-points at the mint
+    }
+
+    void libraryNormaliseRequested (const juce::String& hashHex) override
+    {
+        // ONE mint to the fixed −1 dBFS target (the core's pinned constant).
+        gc::core::project::Importer::Result minted;
+        if (auto status = captureImporter().normaliseMint (hashHex, index.nameFor (hashHex) + " (normalised)",
+                                                           index, minted); ! status.ok)
+        {
+            services.log (LogSeverity::error, "normalise refused: " + status.reason);
+            return;
+        }
+        services.log (LogSeverity::info, juce::String ("normalise minted a new entry: ") + minted.hashHex
+                                             + " (the take scaled to the fixed -1 dBFS peak; the source blob is intact)");
+        persistIndex();
+        libraryRowOpened (minted.hashHex);   // the editor re-points at the mint
+    }
+
+    void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) override
+    {
+        // The padGridAssignChosen template: ONE undoable SetPadProgramCommand
+        // (migrateLegacyPadProgram + commitProgram), one layer.
+        padGridAssignChosen (bank, pad, hashHex);
+    }
+
+    void libraryAuditionSet (const juce::String& hashHex, bool play) override
+    {
+        if (engine == nullptr)
+            return;
+        if (play)
+        {
+            // The hash-level ingress (AD-23): the real playback path, works
+            // while the transport plays; no pad identity, no measured delta.
+            // The velocity is the pinned audition constant (the capture tier
+            // is the performance-hit convention, not an audition gain).
+            gc::core::io::InputLatencyAnchor anchor;
+            anchor.streamPosition = audioPort != nullptr ? audioPort->renderedSamplePosition() : 0;
+            anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+            const auto streamInfo = audioPort != nullptr ? audioPort->currentInfo() : gc::core::io::AudioStreamInfo {};
+            const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+            const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
+            if (auto status = engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kAuditionVelocity, -1, capture); ! status.ok)
+            {
+                services.log (LogSeverity::warning, "audition refused: " + status.reason);
+                return;
+            }
+        }
+        else
+        {
+            // AD-18's sanctioned non-RT termination: the RT cuts the hash's
+            // voices at its next buffer; nothing playing is a silent no-op.
+            if (auto status = engine->stopHashVoices (hashHex); ! status.ok)
+            {
+                services.log (LogSeverity::warning, "audition stop refused: " + status.reason);
+                return;
+            }
+        }
+        services.log (LogSeverity::info, juce::String ("audition ") + (play ? "trigger" : "stop")
+                                             + " for " + hashHex.substring (0, 12) + "...");
+    }
+
+    //==========================================================================
+    // Story 11 (CAP-3): the mic-capture flow — the shell owns the capture
+    // device through the core's capture port (AD-1); the recorder is the ONE
+    // accumulator (the ring on the RT callback, the drain on this tick — no
+    // new thread roles, AD-3); the commit routes through the ONE importer
+    // (AD-9). Every finalise path (user stop, the cap, a gate close, an
+    // interruption) shares ONE commit (AD-21/AD-25: keep + commit truncated,
+    // stated with the numbers, never silent).
+    //==========================================================================
+    [[nodiscard]] gc::core::project::Importer& captureImporter()
+    {
+        if (captureImporter_ == nullptr)
+            captureImporter_ = std::make_unique<gc::core::project::Importer> (
+                fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+        return *captureImporter_;
+    }
+
+    [[nodiscard]] const gc::core::project::LibraryIndex::Entry* findLibraryRow (const juce::String& hashHex) const
+    {
+        for (const auto& entry : index.entries())
+            if (entry.hashHex == hashHex)
+                return &entry;
+        return nullptr;
+    }
+
+    void persistIndex()
+    {
+        if (auto status = index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)); ! status.ok)
+            services.log (LogSeverity::error, "the library index could not be saved: " + status.reason);
+    }
+
+    void startMicCapture()
+    {
+        if (engine == nullptr)
+            return;
+
+        // A failed commit's partial PCM is kept for a retry (the I/O matrix
+        // row) — the record press retries the commit first.
+        if (captureCommitFailed_)
+        {
+            captureCommitFailed_ = false;
+            commitMicCapture ("the commit retry");
+            return;
+        }
+
+        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+            return;   // already capturing (the pane's overlay guards; defence in depth)
+
+        // The gate refusal (AD-21/AD-22): the ENGINE's flag is the gate truth —
+        // a closed gate refuses naming it, no stream opens.
+        gc::core::engine::EngineTelemetryFrame engineFrame;
+        if (engine->readEngineTelemetry (engineFrame) && ! engineFrame.micCaptureAllowed)
+        {
+            captureOpenRefusal_ = juce::String ("the mic-capture gate is closed (engine generation ")
+                                      + juce::String (engineFrame.micCaptureGateGeneration)
+                                      + " - capture is disabled, refusing to open";
+            services.log (LogSeverity::warning, "mic capture refused: " + captureOpenRefusal_);
+            pushLibraryFeeds();
+            return;
+        }
+
+        gc::core::io::AudioCaptureConfig captureConfig;
+        captureConfig.sampleRate = gc::core::kDefaultSampleRateHz;
+        captureConfig.requestedBufferFrames = gc::core::kMaxBufferFrames;
+        captureConfig.inputChannels = 1;   // the mic convention: mono takes (the grant is reported honestly)
+
+        // The recorder starts at the REQUESTED shape (the RT callback may
+        // deliver from the first pump window); a different grant restarts it
+        // at the granted shape honestly (the warm-up window is named, never
+        // silently mixed in at a wrong rate).
+        if (auto started = recorder.startCapture (captureConfig.sampleRate, captureConfig.inputChannels); ! started.ok)
+        {
+            captureOpenRefusal_ = started.reason;
+            services.log (LogSeverity::error, "mic capture refused (recorder stage): " + started.reason);
+            pushLibraryFeeds();
+            return;
+        }
+
+        const auto opened = capturePort.open (captureConfig, recorder);
+        if (! opened.status.ok)
+        {
+            // The permission/open refusal names its stage — the card shows it.
+            captureOpenRefusal_ = opened.status.reason;
+            recorder.reset();
+            services.log (LogSeverity::error, "mic capture refused: " + opened.status.reason);
+            pushLibraryFeeds();
+            return;
+        }
+        captureOpenRefusal_ = juce::String();
+
+        if ((int) opened.info.sampleRate != (int) captureConfig.sampleRate
+            || opened.info.inputChannels != captureConfig.inputChannels)
+        {
+            // The grant moved the shape: close FIRST (the just-opened stream's
+            // RT callback may be inside processInput — closing joins it before
+            // the ring is freed), then restart the recorder and reopen at the
+            // granted shape.
+            capturePort.close();
+            recorder.reset();
+            if (auto restarted = recorder.startCapture (opened.info.sampleRate, opened.info.inputChannels); ! restarted.ok)
+            {
+                captureOpenRefusal_ = restarted.reason;
+                services.log (LogSeverity::error, "mic capture refused (granted-shape stage): " + restarted.reason);
+                pushLibraryFeeds();
+                return;
+            }
+            gc::core::io::AudioCaptureConfig grantedConfig;
+            grantedConfig.sampleRate = opened.info.sampleRate;
+            grantedConfig.requestedBufferFrames = gc::core::kMaxBufferFrames;
+            grantedConfig.inputChannels = opened.info.inputChannels;
+            const auto reopened = capturePort.open (grantedConfig, recorder);
+            if (! reopened.status.ok
+                || (int) reopened.info.sampleRate != (int) opened.info.sampleRate
+                || reopened.info.inputChannels != opened.info.inputChannels)
+            {
+                capturePort.close();
+                recorder.reset();
+                captureOpenRefusal_ = reopened.status.ok
+                                          ? juce::String ("the granted shape did not survive the reopen (")
+                                                + juce::String ((int) reopened.info.sampleRate) + " Hz, "
+                                                + juce::String (reopened.info.inputChannels) + " ch)"
+                                          : reopened.status.reason;
+                services.log (LogSeverity::error, "mic capture refused (granted-shape reopen stage): " + captureOpenRefusal_);
+                pushLibraryFeeds();
+                return;
+            }
+            services.log (LogSeverity::info, "the capture restarted at the granted shape (the pre-grant warm-up, at most "
+                                             "one pump window, is not part of the take)");
+        }
+
+        services.log (LogSeverity::info, "mic capture opened (" + opened.info.modeReason + ") - recording blind "
+                                         "(no live monitoring; review by audition)");
+        pushLibraryFeeds();
+    }
+
+    // THE one commit (user stop / the cap / a gate close / an interruption
+    // share it): close the stream, stop the recorder, drain the tail, commit
+    // through the ONE importer (the canonical WAV hash BEFORE any edit, the
+    // atomic blob, the index row with origin "capture"), persist, state it.
+    void commitMicCapture (const juce::String& why)
+    {
+        capturePort.close();
+        recorder.stopCapture();
+        recorder.drain();   // the tail the last tick had not pulled
+
+        if (recorder.capturedFrames() <= 0)
+        {
+            services.log (LogSeverity::warning, "mic capture abandoned: no frames were captured ("
+                                                    + why + ") - nothing is stored");
+            recorder.reset();
+            pushLibraryFeeds();
+            return;
+        }
+
+        std::vector<const float*> planar ((std::size_t) recorder.channels(), nullptr);
+        for (int ch = 0; ch < recorder.channels(); ++ch)
+            planar[(std::size_t) ch] = recorder.channelData (ch);
+
+        const juce::String name = juce::String ("Take ") + juce::String (++takeCounter_);
+        gc::core::project::Importer::Result committed;
+        if (auto status = captureImporter().importCapturedAudio (planar.data(), recorder.capturedFrames(),
+                                                                 recorder.channels(), (int) recorder.sampleRate(),
+                                                                 name, index, committed); ! status.ok)
+        {
+            // The blob-store/index failure names its stage and the partial PCM
+            // is KEPT so the commit can be retried — nothing partial persists.
+            captureCommitFailed_ = true;
+            services.log (LogSeverity::error, "the capture commit was refused: " + status.reason
+                                                  + " - the take's PCM is kept; press REC to retry the commit");
+            pushLibraryFeeds();
+            return;
+        }
+
+        services.log (LogSeverity::info, juce::String ("the take committed as '") + name + "' ("
+                                             + committed.hashHex.substring (0, 12) + "..., origin capture): "
+                                             + juce::String ((juce::int64) recorder.capturedFrames()) + " frames @ "
+                                             + juce::String ((int) recorder.sampleRate()) + " Hz, "
+                                             + juce::String (recorder.channels()) + " ch, dropped "
+                                             + juce::String ((juce::int64) recorder.droppedFrames())
+                                             + " frames (" + why + ")");
+        recorder.reset();
+        persistIndex();
+        pushLibraryFeeds();
+    }
+
+    // The capture card's feed (the recorder's state; the gate's refusal names
+    // itself — the engine telemetry is the gate's observation channel).
+    void pushLibraryFeeds()
+    {
+        if (mainView == nullptr)
+            return;
+
+        std::vector<gc::ui::LibraryPane::Row> rows;
+        for (const auto& entry : index.entries())
+        {
+            gc::ui::LibraryPane::Row row;
+            row.name = entry.name;
+            row.hashHex = entry.hashHex;
+            row.recorded = entry.origin == juce::String (gc::core::project::LibraryIndex::kOriginCapture);
+            row.sampleRate = entry.meta.sampleRate;
+            row.lengthSamples = entry.meta.lengthSamples;
+            row.tags = entry.tags;
+            rows.push_back (row);
+        }
+        mainView->library().setEntries (rows);
+
+        gc::ui::LibraryPane::CaptureFeed feed;
+        feed.grantedRateHz = capturePort.currentInfo().sampleRate;
+        feed.grantedChannels = capturePort.currentInfo().inputChannels;
+        feed.modeReason = capturePort.currentInfo().modeReason;
+        feed.capSeconds = gc::core::kMaxCaptureSeconds;
+        feed.capturedFrames = recorder.capturedFrames();
+        feed.droppedFrames = recorder.droppedFrames();
+        feed.elapsedSeconds = recorder.sampleRate() > 0.0
+                                  ? (double) recorder.capturedFrames() / recorder.sampleRate()
+                                  : 0.0;
+
+        gc::core::engine::EngineTelemetryFrame engineFrame;
+        const bool hasEngine = engine != nullptr && engine->readEngineTelemetry (engineFrame);
+        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+        {
+            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::capturing;
+        }
+        else if (captureCommitFailed_)
+        {
+            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
+            feed.commitRetryPending = true;   // the record tap goes through: the retry IS the gesture
+            feed.disabledReason = "the commit failed - the take's PCM is kept; press REC to retry";
+        }
+        else if (captureOpenRefusal_.isNotEmpty())
+        {
+            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
+            feed.disabledReason = captureOpenRefusal_;
+        }
+        else if (hasEngine && ! engineFrame.micCaptureAllowed)
+        {
+            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
+            feed.disabledReason = juce::String ("the mic-capture gate is closed (engine generation ")
+                                      + juce::String (engineFrame.micCaptureGateGeneration) + ")";
+        }
+        mainView->library().setCaptureFeed (feed);
+    }
+
+    // The capture flow's tick (the drain rides the shell's existing 10 Hz UI
+    // tick — no new thread roles, AD-3): the drain, the feeds, and the
+    // finalise paths (the cap, a gate close, an adapter failure) — each
+    // finalises through the ONE commit, stated visibly.
+    void tickCapture()
+    {
+        if (mainView == nullptr)
+            return;
+
+        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+        {
+            recorder.drain();
+
+            // The take cap (stated with the numbers, never a silent truncation).
+            if (recorder.capReached())
+            {
+                commitMicCapture (juce::String ("the 5-minute take cap was reached at ")
+                                      + juce::String ((juce::int64) recorder.capturedFrames()) + " frames");
+            }
+            else
+            {
+                // A gate close observed while capturing finalises the take
+                // (stop + commit truncated, stated — AD-21; the engine is the
+                // gate's truth, the shell only executes the finalise).
+                gc::core::engine::EngineTelemetryFrame engineFrame;
+                if (engine != nullptr && engine->readEngineTelemetry (engineFrame) && ! engineFrame.micCaptureAllowed)
+                {
+                    commitMicCapture (juce::String ("the mic-capture gate closed (engine generation ")
+                                          + juce::String (engineFrame.micCaptureGateGeneration)
+                                          + ") - the take was committed truncated");
+                }
+                else
+                {
+                    // Shell-owned device-change/stream-error detection (AD-12):
+                    // a flagged poll finalises with the reason (AD-25's posture
+                    // — no half-open capture stream survives). A poll-reported
+                    // REOPEN finalises too, before the reopened stream's frames
+                    // can meaningfully join the store (the commit's close-first
+                    // discipline bounds the splice window to frames already in
+                    // the ring at close time — at most one pump window).
+                    const auto poll = capturePort.pollDeviceChange();
+                    if (! poll.ok)
+                        commitMicCapture ("the capture stream failed: " + poll.reason);
+                    else if (poll.reason.contains ("reopened capture stream"))
+                        commitMicCapture ("the capture device changed - the take was committed truncated");
+                }
+            }
+        }
+
+        pushLibraryFeeds();
+    }
+
+    //==========================================================================
     // The rendered program mirror: rebuilt from the doc (before the engine
     // starts) and from the commands the shell itself issues afterwards.
     //==========================================================================
@@ -2051,6 +2656,11 @@ private:
                     lastPollReason = poll.reason;
                 }
             }
+
+            // Story 11: the capture flow's tick — the drain, the card feed and
+            // the finalise paths (the cap, a gate close, an adapter failure)
+            // ride the shell's existing 10 Hz tick (no new thread roles, AD-3).
+            session.tickCapture();
         }
 
         UiSession& session;
@@ -2275,6 +2885,18 @@ private:
     std::unique_ptr<gc::core::engine::Engine> engine;
     std::unique_ptr<gc::shell::windows::WasapiAudioPort> audioPort;
     juce::String projectPath;
+
+    // Story 11 (AD-24): the mic-capture flow's homes — the capture DEVICE is
+    // shell-owned (the port below), the recorder (stream, ring, PCM store) is
+    // capture-port/recorder state (never persisted, never engine state), the
+    // open-refusal/retry flags are UI-transient card state, and the auto-name
+    // counter counts this shell's commits.
+    gc::shell::windows::WasapiCapturePort capturePort { services };
+    gc::core::io::CaptureRecorder recorder;
+    std::unique_ptr<gc::core::project::Importer> captureImporter_;
+    juce::String captureOpenRefusal_;
+    bool captureCommitFailed_ = false;
+    int takeCounter_ = 1;
 
     // The rendered program mirror (story 7): seeded from the doc before the
     // engine starts, then updated from the commands this shell issues. An

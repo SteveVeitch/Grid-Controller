@@ -4,6 +4,7 @@
 
 #include "Constants.h"
 #include "engine/Telemetry.h"
+#include "ui/LibraryPane.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
@@ -21,12 +22,13 @@ namespace gc::ui
 // Tabs and transport read TELEMETRY ONLY (AD-4): the shells push the frames at
 // their tick; nothing here runs a competing clock or acts on a deadline.
 //
-// The five placeholders are HONEST labels naming their owning story — no fake
+// The three placeholders are HONEST labels naming their owning story — no fake
 // controls, no commands (Mix: story 13; Session: story 14; Arrange: stories
-// 15–16; Library: not yet scheduled — story 4 built the core index and
-// AssignPane's list is its only current surface). Story 9 replaces the Steps
-// placeholder with the shared Sequencer component (CAP-8 + the step velocity
-// lane).
+// 15–16). Story 9 replaced the Steps placeholder with the shared Sequencer
+// component (CAP-8 + the step velocity lane); story 11 replaced the Library
+// placeholder with the shared LibraryPane + SampleEditor (CAP-3's capture
+// card, the rows with recorded-source marking, and the editor — the §3
+// inventory, on the shared surface).
 //
 // Selection (tab, selected pad) is UI-transient: never persisted, never engine
 // state (AD-24). The fold transition is responsive resized() only — nothing
@@ -37,6 +39,7 @@ namespace gc::ui
 // Sequencer children; the shells wire their listeners through the constructor.
 //==============================================================================
 class MainView final : public juce::Component
+                      , private LibraryPane::Listener
 {
 public:
     enum class Tab : int { perform = 0, steps, mix, program, session, arrange, library };
@@ -70,6 +73,19 @@ public:
         virtual void mainViewQuantiseStrengthSet (int strength) = 0;
         virtual void mainViewNoteRepeatSet (bool enabled) = 0;
         virtual void mainViewQuantiseNow() = 0;
+        // Story 11 (CAP-3): the Library pane's capture/editor/audition
+        // callbacks (the LibraryPane::Listener surface, routed through this
+        // one). The capture card's record/stop is an explicit target state
+        // (the loopback-1 overlay); the editor's trim/normalise are the mint
+        // gestures (one mint each, AD-19); the assign gesture is the ONE
+        // undoable program command (the padGridAssignChosen template); the
+        // audition is the hash-level trigger / the stopHashVoices stop.
+        virtual void libraryRecordSet (bool recording) = 0;
+        virtual void libraryRowOpened (const juce::String& hashHex) = 0;
+        virtual void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) = 0;
+        virtual void libraryNormaliseRequested (const juce::String& hashHex) = 0;
+        virtual void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) = 0;
+        virtual void libraryAuditionSet (const juce::String& hashHex, bool play) = 0;
     };
 
     // The transport strip's feed — everything comes from telemetry (AD-4),
@@ -104,7 +120,8 @@ public:
         : listener (mainListener),
           padGrid (padListener),
           programEditor (editorListener),
-          sequencer (sequencerListener)
+          sequencer (sequencerListener),
+          libraryPane (*this)
     {
         setOpaque (true);
         addAndMakeVisible (padGrid);
@@ -112,6 +129,8 @@ public:
         programEditor.setVisible (false);
         addAndMakeVisible (sequencer);
         sequencer.setVisible (false);
+        addAndMakeVisible (libraryPane);
+        libraryPane.setVisible (false);
     }
 
     //==========================================================================
@@ -148,6 +167,28 @@ public:
     [[nodiscard]] PadGrid& performGrid() noexcept { return padGrid; }
     [[nodiscard]] ProgramEditor& editor() noexcept { return programEditor; }
     [[nodiscard]] Sequencer& stepsPane() noexcept { return sequencer; }   // story 9
+    [[nodiscard]] LibraryPane& library() noexcept { return libraryPane; }   // story 11
+
+    //==========================================================================
+    // LibraryPane::Listener — the pane's callbacks routed verbatim to the
+    // shell's listener (the shapes are the pane's own surface; the shell
+    // implements them once, on MainView::Listener).
+    //==========================================================================
+    void libraryRecordSet (bool recording) override { listener.libraryRecordSet (recording); }
+    void libraryRowOpened (const juce::String& hashHex) override { listener.libraryRowOpened (hashHex); }
+    void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
+    {
+        listener.libraryTrimRequested (hashHex, inFrame, outFrame);
+    }
+    void libraryNormaliseRequested (const juce::String& hashHex) override { listener.libraryNormaliseRequested (hashHex); }
+    void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) override
+    {
+        listener.libraryAssignChosen (hashHex, bank, pad);
+    }
+    void libraryAuditionSet (const juce::String& hashHex, bool play) override
+    {
+        listener.libraryAuditionSet (hashHex, play);
+    }
 
     //==========================================================================
     // juce::Component
@@ -331,6 +372,10 @@ private:
         {
             sequencer.setBounds (pane.reduced (4));   // story 9: the shared Sequencer pane
         }
+        else if (tabIndex == Tab::library)
+        {
+            libraryPane.setBounds (pane.reduced (4));   // story 11: the shared LibraryPane + SampleEditor
+        }
         else
         {
             programEditor.setBounds (pane.reduced (4));
@@ -340,6 +385,7 @@ private:
         padGrid.setVisible (tabIndex == Tab::perform);
         programEditor.setVisible (tabIndex == Tab::program || (tabIndex == Tab::perform && widePerform));
         sequencer.setVisible (tabIndex == Tab::steps);
+        libraryPane.setVisible (tabIndex == Tab::library);
     }
 
     [[nodiscard]] juce::Rectangle<int> tabCell (int index) const
@@ -420,6 +466,7 @@ private:
     PadGrid padGrid;               // the Perform pane
     ProgramEditor programEditor;   // the Program pane (+ the wide inspector)
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
+    LibraryPane libraryPane;       // story 11: the Library pane (CAP-3 + the CAP-2 surface)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

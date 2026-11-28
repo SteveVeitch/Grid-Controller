@@ -155,6 +155,19 @@ struct EngineSnapshot
     ScheduledClick countInClicks[gc::core::kMaxCountInClicks] {};
     int countInClickCount = 0;
 
+    // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate — ONE engine-owned
+    // flag (a target-state command, the padMuteSet pattern), evaluated per
+    // buffer (this snapshot is what each buffer acquires), published in
+    // telemetry with the gate generation. Default allowed; story 18's route
+    // detection drives it for real. Beside it, the pending audition-stop
+    // request (stopHashVoices): the sequence watermark makes the RT apply it
+    // at most once, at its next buffer (AD-18 — the non-RT side requests,
+    // the RT decides).
+    bool micCaptureAllowed = true;
+    std::uint32_t micCaptureGateGeneration = 0;
+    std::uint64_t stopHashSeq = 0;
+    char stopHashHex[65] {};
+
     // Story 10 (AD-4/AD-15): the note-repeat resolved events — the held pads'
     // firings for the SAME two-pass coverage the sequencer window resolved,
     // consumed through the ONE enforcement point beside the sequenced events.

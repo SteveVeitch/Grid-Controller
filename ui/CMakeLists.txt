@@ -11,6 +11,10 @@ add_library (gc_ui STATIC
     ProgramEditor.cpp
     Sequencer.h
     Sequencer.cpp
+    SampleEditor.h
+    SampleEditor.cpp
+    LibraryPane.h
+    LibraryPane.cpp
     MainView.h
     MainView.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)
