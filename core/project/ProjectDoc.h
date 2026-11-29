@@ -86,7 +86,24 @@ namespace gc::core::project
 // (the layer record's strict rule), each step record passes the ONE validator
 // (isValidPatternStep, extended with the offset range) and the count-in /
 // strength sit inside the Constants ranges. The next save stamps 6.
-inline constexpr int kCurrentFormatVersion = 6;
+//
+// Story 12 (AD-9): the version becomes 7 with the melodic instrument (CAP-7)
+// — a pad program gains a KIND discriminator (0 drum, 1 melodic) whose shape
+// is EXCLUSIVE: a drum program carries layers (1..4) and no zones; a melodic
+// program carries zones (1..kMaxInstrumentZones) — each a library hash (the
+// assignment⇔asset invariant extends to zones), an inclusive key range
+// 0..127, a velocity band, per-zone integer tune (±24, the locked range) and
+// per-zone loop points in the pool ENTRY'S STORED-RATE domain (loopEnd 0 = no
+// loop) — plus the program-level SHARED filter and amp envelope (CAP-7's one
+// filter/env; the drum path keeps its per-layer controls). Each pattern step
+// record gains `note` (the drum sentinel −1; 0..127 keys a melodic record —
+// the (bank, pad, step, note) uniqueness invariant). Load accepts 1..7 and
+// migrates: a v6 (or older) program reads as drum kind, a v6 (or older)
+// step's absent note reads −1 (the story-10 migration style); a v7 file
+// REQUIRES the kind on every program and the note on every step as integers
+// (the strict rule — a dropped key is malformed, never defaulted). The next
+// save stamps 7.
+inline constexpr int kCurrentFormatVersion = 7;
 
 // Later stories own sequencer/clip/arrangement content; the container defines
 // only where it lives. The pattern's record (story 9) is the typed Pattern
@@ -171,12 +188,66 @@ struct PadLayer
     bool operator== (const PadLayer&) const = default;
 };
 
+//==============================================================================
+// Story 12 (CAP-7): one zone of a MELODIC program — a multisampled
+// instrument's slice. The zone's sample hash is ALWAYS a doc asset (the
+// assignment⇔asset invariant extends to zones — the loader refuses an
+// asset-less zone, naming the hash). The zone's key range is inclusive
+// 0..127 with low <= high (an INVERTED or out-of-range range is refused
+// naming the bounds — a zero-width range is owner-ruled legal, memlog 104;
+// overlapping ranges are legal — containment ORDER decides, the
+// first zone whose keyLow..keyHigh contains the note and whose band contains
+// the velocity sounds). The zone's root is its keyLow (the chromatic
+// decision: no root-key field — the sample sounds as recorded at keyLow and
+// pitch-shifts across its range; the per-zone tune offsets it through the
+// locked ±24 table). The loop points persist in the pool ENTRY'S STORED-RATE
+// domain (the peaks/source-card's displayed domain — the editor stays honest
+// across save/reload); the engine's derivation converts them to project-rate
+// frames exactly once (one documented round-nearest scale — the RT never
+// converts, AD-6). loopEnd 0 = no loop (the one-shot read).
+//
+// A melodic zone has NO level/pan, NO filter/envelope and NO choke/mute of
+// its own: the program-level SHARED filter/env is CAP-7's THE one, and
+// choke/mute groups are drum-only (the Never list).
+//==============================================================================
+struct InstrumentZone
+{
+    juce::String hashHex;            // lowercase hex content hash — never a path (AD-9)
+    int keyLow = gc::core::kMinNote;             // 0..127, low <= high (the zone's root key)
+    int keyHigh = gc::core::kMaxNote;            // 0..127
+    int bandLow = gc::core::kDefaultBandLow;     // 1..127, low <= high (inclusive)
+    int bandHigh = gc::core::kDefaultBandHigh;   // 1..127
+    int tune = gc::core::kDefaultTune;           // -24..+24 semitones, the literal ratio table
+    std::int64_t loopStart = gc::core::kLoopNone;   // stored-rate sample positions, 0 <= start <= end
+    std::int64_t loopEnd = gc::core::kLoopNone;     // loopEnd 0 = no loop
+
+    bool operator== (const InstrumentZone&) const = default;
+};
+
 struct PadProgram
 {
     int bank = 0;                    // 0..kPadBanks-1
     int pad = 0;                     // 0..kPadsPerBank-1
     std::int64_t outputTrackId = gc::core::kNoTrackId;   // v3: master only (kNoTrackId)
-    std::vector<PadLayer> layers;    // 1..kMaxLayersPerPad — no empty program ever persists
+    // Story 12: the kind discriminator (0 drum, 1 melodic) with an EXCLUSIVE
+    // payload — drum programs carry `layers` (1..kMaxLayersPerPad) and no
+    // zones; melodic programs carry `zones` (1..kMaxInstrumentZones) and no
+    // layers, plus the program-level SHARED filter/env (the melodic card's
+    // one card edits once for all zones). isValidPadProgram enforces the
+    // exclusivity; the v6→v7 migration reads every existing program as drum.
+    int kind = gc::core::kPadProgramKindDrum;
+    std::vector<PadLayer> layers;    // drum kind: 1..kMaxLayersPerPad — no empty program ever persists
+    std::vector<InstrumentZone> zones;   // melodic kind: 1..kMaxInstrumentZones
+    // The shared filter/env (melodic kind only; the ranges are the layer
+    // constants — the shared card edits the SAME persisted ranges once for
+    // all zones).
+    int sharedFilterType = 0;                          // 0 off, 1 LP, 2 HP
+    int sharedFilterCutoffStep = 0;                    // 0..63 into kFilterCutoffHz
+    int sharedFilterResonance = 0;                     // 0..100
+    int sharedEnvAttackMs = gc::core::kDefaultEnvAttackMs;    // 0..2000
+    int sharedEnvDecayMs = gc::core::kDefaultEnvDecayMs;      // 0..2000
+    int sharedEnvSustain = gc::core::kDefaultEnvSustain;      // 0..100 %
+    int sharedEnvReleaseMs = gc::core::kDefaultEnvReleaseMs;  // 0..4000
 
     bool operator== (const PadProgram&) const = default;
 };
@@ -208,6 +279,13 @@ struct PadProgram
 // QuantiseCommand) and the ONE scheduler resolves it (AD-15: the offset is
 // added to the slot's swung step time BEFORE the gate math). A record carries
 // offset 0 until a take records a residual or a quantise moves it.
+//
+// Story 12 (CAP-7): `note` joins the persisted record — the drum sentinel
+// kNoteUnset (−1) or the melodic note 0..127 that qualifies the record.
+// Records are unique per (bank, pad, step, NOTE): a chord on one pad is
+// several note-keyed records on the same slot, and the scheduler resolves
+// each with its note so the RT replays pitch-exact. A drum record keeps −1
+// and renders exactly as before.
 //==============================================================================
 struct PatternStep
 {
@@ -220,6 +298,7 @@ struct PatternStep
     int ratchet = gc::core::kDefaultRatchet;             // 1..4 sub-hits
     int gate = gc::core::kDefaultStepGatePercent;        // the step's gate, 1..100 % (100 = natural decay)
     std::int64_t offset = 0;                             // story 10: signed samples to the slot's swung line
+    int note = gc::core::kNoteUnset;                     // story 12: the drum sentinel or the melodic note 0..127
 
     bool operator== (const PatternStep&) const = default;
 };
@@ -229,7 +308,7 @@ struct Pattern
     int length = gc::core::kDefaultPatternLength;   // 16th slots per pass, 1..64
     int swing = gc::core::kDefaultSwingPercent;     // MPC-style swing, 50..100 %
     std::uint64_t seed = gc::core::kDefaultProjectSeed;   // the ONE project seed (AD-15)
-    std::vector<PatternStep> steps;                 // ≤ kMaxPatternSteps; at most one per (bank, pad, step)
+    std::vector<PatternStep> steps;                 // ≤ kMaxPatternSteps; at most one per (bank, pad, step, note)
 
     bool operator== (const Pattern&) const = default;
 };
@@ -511,7 +590,61 @@ inline bool isContentHash64 (const juce::String& s)
 // validator (isValidPadProgram) — no hand-rolled second copy anywhere. The hash
 // discipline is the ONE content-hash validator (isContentHash64); the input is
 // canonicalised lowercase first, then validated.
+//
+// Story 12 (AD-9): the codec gains the kind discriminator, the zone records
+// and the shared filter/env fields. `formatVersion` threads the v6-lenient /
+// v7-strict split: a v6 (or older) record reads kind drum with the defaults
+// for every new field (the story-10 migration style); a v7 record REQUIRES
+// the kind and every persisted field as integers (the layer record's strict
+// rule — a dropped key is malformed, never defaulted). The default keeps
+// every caller strict (the build's own writer always stamps the current
+// version); the loader passes the loaded file's version.
 //==============================================================================
+
+[[nodiscard]] inline juce::var zoneToVar (const InstrumentZone& zone)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("hash", zone.hashHex);
+    object->setProperty ("keyLow", zone.keyLow);
+    object->setProperty ("keyHigh", zone.keyHigh);
+    object->setProperty ("bandLow", zone.bandLow);
+    object->setProperty ("bandHigh", zone.bandHigh);
+    object->setProperty ("tune", zone.tune);
+    object->setProperty ("loopStart", (juce::int64) zone.loopStart);
+    object->setProperty ("loopEnd", (juce::int64) zone.loopEnd);
+    return juce::var (object);
+}
+
+[[nodiscard]] inline bool zoneFromVar (const juce::var& v, InstrumentZone& outZone, juce::String& outReason)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "zone record is not a JSON object";
+        return false;
+    }
+    // Strict required-field rule (the layer record's rule): every persisted
+    // field must arrive as an integer — a dropped key is malformed, never
+    // defaulted (a silent default would let a hand-edited file drift).
+    if (! detail::requireInt (object, "keyLow", outZone.keyLow, outReason)
+        || ! detail::requireInt (object, "keyHigh", outZone.keyHigh, outReason)
+        || ! detail::requireInt (object, "bandLow", outZone.bandLow, outReason)
+        || ! detail::requireInt (object, "bandHigh", outZone.bandHigh, outReason)
+        || ! detail::requireInt (object, "tune", outZone.tune, outReason)
+        || ! detail::requireInt (object, "loopStart", outZone.loopStart, outReason)
+        || ! detail::requireInt (object, "loopEnd", outZone.loopEnd, outReason))
+    {
+        outReason = "zone record lacks an integer field (" + outReason + ")";
+        return false;
+    }
+    outZone.hashHex = object->getProperty ("hash").toString().toLowerCase();
+    if (! detail::isContentHash64 (outZone.hashHex))
+    {
+        outReason = "zone record has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";
+        return false;
+    }
+    return true;
+}
 
 [[nodiscard]] inline juce::var layerToVar (const PadLayer& layer)
 {
@@ -577,6 +710,15 @@ inline bool isContentHash64 (const juce::String& s)
 // field. The loader, SetPadProgramCommand and the engine's preview path all
 // call THIS (no hand-written second or third copy anywhere). `outReason` names
 // the first refusal, with the persisted ranges spelled out.
+//
+// Story 12 (AD-9): the KIND rules extend it — the kind is exactly 0 (drum) or
+// 1 (melodic); the shape is EXCLUSIVE (a drum program carries layers 1..4 and
+// NO zones; a melodic program carries zones 1..kMaxInstrumentZones and NO
+// layers — a mixed record is refused naming the field); a melodic zone's
+// hash is a 64-digit content hash, its key range is 0..127 with low <= high,
+// its band is the layer band's range with low <= high, its tune the locked
+// ±24, and its loop points satisfy 0 <= loopStart <= loopEnd with loopEnd 0
+// = no loop; the shared filter/env fields carry the layer constants' ranges.
 [[nodiscard]] inline bool isValidPadProgram (const PadProgram& program, juce::String& outReason)
 {
     if (program.bank < 0 || program.bank >= gc::core::kPadBanks || program.pad < 0 || program.pad >= gc::core::kPadsPerBank)
@@ -592,13 +734,97 @@ inline bool isContentHash64 (const juce::String& s)
                         + " requests a track output; story 13 owns pad-to-track routing — v3 carries master only";
         return false;
     }
-    if (program.layers.empty() || program.layers.size() > (std::size_t) gc::core::kMaxLayersPerPad)
+    if (program.kind != gc::core::kPadProgramKindDrum && program.kind != gc::core::kPadProgramKindMelodic)
     {
         outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
-                        + " carries " + juce::String ((int) program.layers.size()) + " layers, outside 1.."
-                        + juce::String (gc::core::kMaxLayersPerPad) + " (no empty program ever persists)";
+                        + " carries kind " + juce::String (program.kind) + ", outside the kinds {0 drum, 1 melodic}";
         return false;
     }
+
+    // The kind's exclusive shape: drum = layers and no zones; melodic = zones
+    // and no layers. A mixed record is refused naming the offending field.
+    if (program.kind == gc::core::kPadProgramKindDrum)
+    {
+        if (! program.zones.empty())
+        {
+            outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                            + " is drum kind but carries " + juce::String ((int) program.zones.size())
+                            + " zones; the kind's shape is exclusive (drum carries layers, never zones)";
+            return false;
+        }
+        if (program.layers.empty() || program.layers.size() > (std::size_t) gc::core::kMaxLayersPerPad)
+        {
+            outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                            + " carries " + juce::String ((int) program.layers.size()) + " layers, outside 1.."
+                            + juce::String (gc::core::kMaxLayersPerPad) + " (no empty program ever persists)";
+            return false;
+        }
+    }
+    else
+    {
+        if (! program.layers.empty())
+        {
+            outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                            + " is melodic kind but carries " + juce::String ((int) program.layers.size())
+                            + " layers; the kind's shape is exclusive (melodic carries zones, never layers)";
+            return false;
+        }
+        if (program.zones.empty() || program.zones.size() > (std::size_t) gc::core::kMaxInstrumentZones)
+        {
+            outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                            + " carries " + juce::String ((int) program.zones.size()) + " zones, outside 1.."
+                            + juce::String (gc::core::kMaxInstrumentZones) + " (no empty program ever persists)";
+            return false;
+        }
+        // The shared filter/env card's ranges (the layer constants — ONE
+        // range set, read here for the melodic kind).
+        const juce::String sharedWhich = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                                             + " shared: ";
+        if (program.sharedFilterType < 0 || program.sharedFilterType > 2)
+        {
+            outReason = sharedWhich + juce::String ("filter type ") + juce::String (program.sharedFilterType) + " is outside 0..2 (off/LP/HP)";
+            return false;
+        }
+        if (program.sharedFilterCutoffStep < gc::core::kMinFilterCutoffStep || program.sharedFilterCutoffStep > gc::core::kMaxFilterCutoffStep)
+        {
+            outReason = sharedWhich + juce::String ("filter cutoff step ") + juce::String (program.sharedFilterCutoffStep)
+                            + " is outside " + juce::String (gc::core::kMinFilterCutoffStep)
+                            + ".." + juce::String (gc::core::kMaxFilterCutoffStep);
+            return false;
+        }
+        if (program.sharedFilterResonance < gc::core::kMinFilterResonance || program.sharedFilterResonance > gc::core::kMaxFilterResonance)
+        {
+            outReason = sharedWhich + juce::String ("filter resonance ") + juce::String (program.sharedFilterResonance)
+                            + " is outside " + juce::String (gc::core::kMinFilterResonance)
+                            + ".." + juce::String (gc::core::kMaxFilterResonance);
+            return false;
+        }
+        if (program.sharedEnvAttackMs < gc::core::kMinEnvAttackMs || program.sharedEnvAttackMs > gc::core::kMaxEnvAttackMs)
+        {
+            outReason = sharedWhich + juce::String ("attack ") + juce::String (program.sharedEnvAttackMs) + " ms is outside "
+                            + juce::String (gc::core::kMinEnvAttackMs) + ".." + juce::String (gc::core::kMaxEnvAttackMs);
+            return false;
+        }
+        if (program.sharedEnvDecayMs < gc::core::kMinEnvDecayMs || program.sharedEnvDecayMs > gc::core::kMaxEnvDecayMs)
+        {
+            outReason = sharedWhich + juce::String ("decay ") + juce::String (program.sharedEnvDecayMs) + " ms is outside "
+                            + juce::String (gc::core::kMinEnvDecayMs) + ".." + juce::String (gc::core::kMaxEnvDecayMs);
+            return false;
+        }
+        if (program.sharedEnvSustain < gc::core::kMinEnvSustain || program.sharedEnvSustain > gc::core::kMaxEnvSustain)
+        {
+            outReason = sharedWhich + juce::String ("sustain ") + juce::String (program.sharedEnvSustain) + "% is outside "
+                            + juce::String (gc::core::kMinEnvSustain) + ".." + juce::String (gc::core::kMaxEnvSustain);
+            return false;
+        }
+        if (program.sharedEnvReleaseMs < gc::core::kMinEnvReleaseMs || program.sharedEnvReleaseMs > gc::core::kMaxEnvReleaseMs)
+        {
+            outReason = sharedWhich + juce::String ("release ") + juce::String (program.sharedEnvReleaseMs) + " ms is outside "
+                            + juce::String (gc::core::kMinEnvReleaseMs) + ".." + juce::String (gc::core::kMaxEnvReleaseMs);
+            return false;
+        }
+    }
+
     for (std::size_t i = 0; i < program.layers.size(); ++i)
     {
         const auto& layer = program.layers[i];
@@ -688,6 +914,50 @@ inline bool isContentHash64 (const juce::String& s)
             return false;
         }
     }
+    // Story 12: the melodic kind's zone rows (drum programs carry none — the
+    // exclusivity above; the loop only runs for a melodic record).
+    for (std::size_t i = 0; i < program.zones.size(); ++i)
+    {
+        const auto& zone = program.zones[i];
+        const juce::String which = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                                       + " zone " + juce::String ((int) i) + ": ";
+        if (! detail::isContentHash64 (zone.hashHex))
+        {
+            outReason = which + "the hash is not a 64-digit lowercase hex content hash";
+            return false;
+        }
+        if (zone.keyLow < gc::core::kMinNote || zone.keyLow > gc::core::kMaxNote
+            || zone.keyHigh < gc::core::kMinNote || zone.keyHigh > gc::core::kMaxNote
+            || zone.keyLow > zone.keyHigh)
+        {
+            outReason = which + juce::String ("key range ") + juce::String (zone.keyLow) + ".." + juce::String (zone.keyHigh)
+                            + " is not inside " + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote)
+                            + " with low <= high (an INVERTED or out-of-range range is refused; zero-width is legal)";
+            return false;
+        }
+        if (zone.bandLow < gc::core::kMinBandVelocity || zone.bandLow > gc::core::kMaxBandVelocity
+            || zone.bandHigh < gc::core::kMinBandVelocity || zone.bandHigh > gc::core::kMaxBandVelocity
+            || zone.bandLow > zone.bandHigh)
+        {
+            outReason = which + juce::String ("band ") + juce::String (zone.bandLow) + ".." + juce::String (zone.bandHigh)
+                            + " is not inside " + juce::String (gc::core::kMinBandVelocity)
+                            + ".." + juce::String (gc::core::kMaxBandVelocity) + " with low <= high";
+            return false;
+        }
+        if (zone.tune < gc::core::kMinTune || zone.tune > gc::core::kMaxTune)
+        {
+            outReason = which + juce::String ("tune ") + juce::String (zone.tune) + " is outside "
+                            + juce::String (gc::core::kMinTune) + ".." + juce::String (gc::core::kMaxTune);
+            return false;
+        }
+        if (zone.loopStart < 0 || zone.loopEnd < 0 || zone.loopEnd < zone.loopStart)
+        {
+            outReason = which + juce::String ("loop points ") + juce::String ((juce::int64) zone.loopStart) + ".."
+                            + juce::String ((juce::int64) zone.loopEnd) + " must satisfy 0 <= loopStart <= loopEnd"
+                            + " (loopEnd 0 = no loop)";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -697,14 +967,31 @@ inline bool isContentHash64 (const juce::String& s)
     object->setProperty ("bank", program.bank);
     object->setProperty ("pad", program.pad);
     object->setProperty ("output", (juce::int64) program.outputTrackId);
+    // Story 12: the kind discriminator + the exclusive payloads + the shared
+    // filter/env. Both payload keys are always written (one empty by kind) so
+    // the record's shape is uniform; the ONE validator's exclusivity rule
+    // refuses a mixed record either way.
+    object->setProperty ("kind", program.kind);
     juce::Array<juce::var> layers;
     for (const auto& layer : program.layers)
         layers.add (layerToVar (layer));
     object->setProperty ("layers", layers);
+    juce::Array<juce::var> zones;
+    for (const auto& zone : program.zones)
+        zones.add (zoneToVar (zone));
+    object->setProperty ("zones", zones);
+    object->setProperty ("sharedFilter", program.sharedFilterType);
+    object->setProperty ("sharedCutoff", program.sharedFilterCutoffStep);
+    object->setProperty ("sharedRes", program.sharedFilterResonance);
+    object->setProperty ("sharedAttack", program.sharedEnvAttackMs);
+    object->setProperty ("sharedDecay", program.sharedEnvDecayMs);
+    object->setProperty ("sharedSustain", program.sharedEnvSustain);
+    object->setProperty ("sharedRelease", program.sharedEnvReleaseMs);
     return juce::var (object);
 }
 
-[[nodiscard]] inline bool programFromVar (const juce::var& v, PadProgram& outProgram, juce::String& outReason)
+[[nodiscard]] inline bool programFromVar (const juce::var& v, PadProgram& outProgram, juce::String& outReason,
+                                          int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -723,6 +1010,62 @@ inline bool isContentHash64 (const juce::String& s)
         outReason = "bad pad program entry (" + outReason + ")";
         return false;
     }
+
+    // The kind: strictly required inside v7 (a dropped key is malformed,
+    // never defaulted); below v7 the note path's precedent applies — an
+    // ABSENT key reads the migrated drum default, a PRESENT key parses (the
+    // persisted-history rebuild's lenient read: a v7-era history record of a
+    // melodic program carries the kind and must rebuild melodic).
+    const auto kindVar = object->getProperty ("kind");
+    if (kindVar.isVoid())
+    {
+        if (formatVersion >= 7)
+        {
+            outReason = "a v7 pad program requires the kind as an integer (a dropped key is malformed, never defaulted)";
+            return false;
+        }
+        outProgram.kind = gc::core::kPadProgramKindDrum;
+    }
+    else if (! detail::varToInt (kindVar, outProgram.kind))
+    {
+        outReason = "the pad program record's 'kind' is not an integer";
+        return false;
+    }
+
+    // The shared filter/env fields: strictly required inside v7 (the layer
+    // record's rule); below v7 the same lenient precedent — an ABSENT key
+    // reads the migrated default, a PRESENT key parses as an integer.
+    struct SharedField { const char* name; int* target; int defaultValue; };
+    const SharedField sharedFields[7] =
+    {
+        { "sharedFilter",   &outProgram.sharedFilterType,      0 },
+        { "sharedCutoff",   &outProgram.sharedFilterCutoffStep, 0 },
+        { "sharedRes",      &outProgram.sharedFilterResonance,  0 },
+        { "sharedAttack",   &outProgram.sharedEnvAttackMs,     gc::core::kDefaultEnvAttackMs },
+        { "sharedDecay",    &outProgram.sharedEnvDecayMs,      gc::core::kDefaultEnvDecayMs },
+        { "sharedSustain",  &outProgram.sharedEnvSustain,      gc::core::kDefaultEnvSustain },
+        { "sharedRelease",  &outProgram.sharedEnvReleaseMs,    gc::core::kDefaultEnvReleaseMs },
+    };
+    for (const auto& field : sharedFields)
+    {
+        const auto fieldVar = object->getProperty (field.name);
+        if (fieldVar.isVoid())
+        {
+            if (formatVersion >= 7)
+            {
+                outReason = juce::String ("a v7 pad program requires the integer '") + field.name
+                                + "' field (a dropped key is malformed, never defaulted)";
+                return false;
+            }
+            *field.target = field.defaultValue;
+        }
+        else if (! detail::varToInt (fieldVar, *field.target))
+        {
+            outReason = juce::String ("the pad program record's '") + field.name + "' is not an integer";
+            return false;
+        }
+    }
+
     outProgram.layers.clear();
     const auto layersVar = object->getProperty ("layers");
     if (! layersVar.isArray())
@@ -740,8 +1083,34 @@ inline bool isContentHash64 (const juce::String& s)
         }
         outProgram.layers.push_back (std::move (layer));
     }
-    // The one whole-record rule (ranges, band pair, layer count, master-only
-    // output) — the same validator the commands and the preview path call.
+
+    // The zones (story 12): strictly parsed for every version (a v6 file
+    // carries no zones key — an empty read; a v7 melodic record's zone
+    // entries are strict from birth). A PRESENT key must be an array.
+    outProgram.zones.clear();
+    const auto zonesVar = object->getProperty ("zones");
+    if (! zonesVar.isVoid())
+    {
+        if (! zonesVar.isArray())
+        {
+            outReason = "the pad program record's 'zones' is not an array";
+            return false;
+        }
+        for (const auto& zoneVar : *zonesVar.getArray())
+        {
+            InstrumentZone zone;
+            if (! zoneFromVar (zoneVar, zone, outReason))
+            {
+                outReason = "bad zone entry: " + outReason;
+                return false;
+            }
+            outProgram.zones.push_back (std::move (zone));
+        }
+    }
+
+    // The one whole-record rule (ranges, band pairs, kind exclusivity, layer/
+    // zone counts, master-only output) — the same validator the commands and
+    // the preview path call.
     if (! isValidPadProgram (outProgram, outReason))
         return false;
     return true;
@@ -753,13 +1122,21 @@ inline bool isContentHash64 (const juce::String& s)
 // preview path but not this rule would be the drift the review loop flagged.
 // The band pair's low<=high invariant is deliberately NOT here: it is enforced
 // at the COMMIT (isValidPadProgram), while an inverted intermediate previews
-// nothing (the editor skips it) and never persists.
+// nothing (the editor skips it) and never persists. The same holds for the
+// story-12 key-range pair and the loop pair.
+//
+// Story 12: the melodic surface's fields join the SAME switch (no second
+// copy) — the shared filter/env card edits the program-level fields, the zone
+// rows edit the zone fields. Field indices:
+// 0 level, 1 pan, 2 tune, 3 filter type, 4 cutoff step, 5 resonance,
+// 6 attack, 7 decay, 8 sustain, 9 release, 10 choke, 11 mute,
+// 12 bandLow, 13 bandHigh,
+// 14 sharedFilter, 15 sharedCutoff, 16 sharedRes, 17 sharedAttack,
+// 18 sharedDecay, 19 sharedSustain, 20 sharedRelease,
+// 21 zoneKeyLow, 22 zoneKeyHigh, 23 zoneBandLow, 24 zoneBandHigh,
+// 25 zoneTune, 26 zoneLoopStart, 27 zoneLoopEnd.
 [[nodiscard]] inline bool isLayerFieldInRange (int fieldIndex, int value)
 {
-    // Field indices are the ProgramEditor's preview/commit parameter ids:
-    // 0 level, 1 pan, 2 tune, 3 filter type, 4 cutoff step, 5 resonance,
-    // 6 attack, 7 decay, 8 sustain, 9 release, 10 choke, 11 mute,
-    // 12 bandLow, 13 bandHigh.
     switch (fieldIndex)
     {
         case 0:  return value >= gc::core::kMinLevel && value <= gc::core::kMaxLevel;
@@ -776,6 +1153,20 @@ inline bool isContentHash64 (const juce::String& s)
         case 11: return value >= 0 && value <= gc::core::kMuteGroups;
         case 12:
         case 13: return value >= gc::core::kMinBandVelocity && value <= gc::core::kMaxBandVelocity;
+        case 14: return value >= 0 && value <= 2;
+        case 15: return value >= gc::core::kMinFilterCutoffStep && value <= gc::core::kMaxFilterCutoffStep;
+        case 16: return value >= gc::core::kMinFilterResonance && value <= gc::core::kMaxFilterResonance;
+        case 17: return value >= gc::core::kMinEnvAttackMs && value <= gc::core::kMaxEnvAttackMs;
+        case 18: return value >= gc::core::kMinEnvDecayMs && value <= gc::core::kMaxEnvDecayMs;
+        case 19: return value >= gc::core::kMinEnvSustain && value <= gc::core::kMaxEnvSustain;
+        case 20: return value >= gc::core::kMinEnvReleaseMs && value <= gc::core::kMaxEnvReleaseMs;
+        case 21:
+        case 22: return value >= gc::core::kMinNote && value <= gc::core::kMaxNote;
+        case 23:
+        case 24: return value >= gc::core::kMinBandVelocity && value <= gc::core::kMaxBandVelocity;
+        case 25: return value >= gc::core::kMinTune && value <= gc::core::kMaxTune;
+        case 26:
+        case 27: return value >= 0 && value <= gc::core::kMaxDecodedSamples;
         default: return false;   // an unknown field never passes
     }
 }
@@ -783,13 +1174,16 @@ inline bool isContentHash64 (const juce::String& s)
 // The documented v1/v2 migration default (story 7): a single-hash pad entry
 // becomes a one-layer program at band 1–127, level 1000, pan 0, tune 0, filter
 // off, attack 0 / decay 0 / sustain 100 / release 10 ms. The command factory's
-// legacy-record translation shares this exact default program.
+// legacy-record translation shares this exact default program. Story 12: the
+// migration default is DRUM kind (the v6→v7 migration reads every existing
+// program as drum — the same rule).
 [[nodiscard]] inline PadProgram migrateLegacyPadProgram (int bank, int pad, const juce::String& hashHex)
 {
     PadProgram program;
     program.bank = bank;
     program.pad = pad;
     program.outputTrackId = gc::core::kNoTrackId;
+    program.kind = gc::core::kPadProgramKindDrum;
     PadLayer layer;
     layer.hashHex = hashHex;
     program.layers.push_back (layer);
@@ -896,11 +1290,24 @@ inline bool isContentHash64 (const juce::String& s)
                         + ".." + juce::String ((juce::int64) gc::core::kMaxStepOffsetAbsSamples);
         return false;
     }
+    // Story 12 (AD-9): the note identity — the drum sentinel kNoteUnset (−1)
+    // or a MIDI key 0..127. Anything else is malformed (the record's note is
+    // the (bank, pad, step, note) uniqueness key's fourth field).
+    if (step.note != gc::core::kNoteUnset
+        && (step.note < gc::core::kMinNote || step.note > gc::core::kMaxNote))
+    {
+        outReason = juce::String ("pattern step note ") + juce::String (step.note)
+                        + " is neither the drum sentinel (" + juce::String (gc::core::kNoteUnset)
+                        + ") nor a key inside " + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote);
+        return false;
+    }
     return true;
 }
 
 // The one whole-pattern rule: length/swing/seed bounds, the step-record
-// budget, per-step rules and the (bank, pad, step) uniqueness invariant.
+// budget, per-step rules and the (bank, pad, step, note) uniqueness invariant
+// (story 12: a chord on one pad is several note-keyed records on the same
+// slot — the note is the uniqueness key's fourth field).
 [[nodiscard]] inline bool isValidPattern (const Pattern& pattern, juce::String& outReason)
 {
     if (pattern.length < gc::core::kMinPatternLength || pattern.length > gc::core::kMaxPatternLength)
@@ -931,10 +1338,11 @@ inline bool isContentHash64 (const juce::String& s)
             return false;
         for (std::size_t j = 0; j < i; ++j)
             if (pattern.steps[j].bank == step.bank && pattern.steps[j].pad == step.pad
-                && pattern.steps[j].step == step.step)
+                && pattern.steps[j].step == step.step && pattern.steps[j].note == step.note)
             {
                 outReason = juce::String ("duplicate pattern step for bank ") + juce::String (step.bank)
-                                + " pad " + juce::String (step.pad) + " step " + juce::String (step.step);
+                                + " pad " + juce::String (step.pad) + " step " + juce::String (step.step)
+                                + " note " + juce::String (step.note);
                 return false;
             }
     }
@@ -954,18 +1362,20 @@ inline bool isContentHash64 (const juce::String& s)
     object->setProperty ("gate", step.gate);
     // Story 10: the recorded timing residual, musical time in int64 samples.
     object->setProperty ("offset", (juce::int64) step.offset);
+    // Story 12: the note identity (the drum sentinel or the melodic key).
+    object->setProperty ("note", step.note);
     return juce::var (object);
 }
 
-// `requireOffset` is the v5-lenient/v6-strict split (story 10): a v6 record
-// REQUIRES the offset key as an integer (the layer record's strict rule — a
-// dropped key is malformed, never defaulted); a v5 (or older) record reads the
-// absent key as 0 (the migration). A PRESENT key must always be an integer,
-// whatever the version. The ranges are the ONE validator's
-// (isValidPatternStep), called by the whole-record rule — a single step codec
-// never hand-rolls a range check.
+// The `requireOffset`/`requireNote` threads are the version splits (stories
+// 10/12): a v6 record REQUIRES the offset key and reads an absent note as the
+// drum sentinel; a v7 record REQUIRES the note key too (the layer record's
+// strict rule — a dropped key is malformed, never defaulted). A PRESENT key
+// must always be an integer, whatever the version. The ranges are the ONE
+// validator's (isValidPatternStep), called by the whole-record rule — a single
+// step codec never hand-rolls a range check.
 [[nodiscard]] inline bool patternStepFromVar (const juce::var& v, PatternStep& outStep, juce::String& outReason,
-                                              bool requireOffset = false)
+                                              int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -988,6 +1398,7 @@ inline bool isContentHash64 (const juce::String& s)
         outReason = "pattern step record lacks an integer field (" + outReason + ")";
         return false;
     }
+    const bool requireOffset = formatVersion >= 6;
     const auto offsetVar = object->getProperty ("offset");
     if (offsetVar.isVoid())
     {
@@ -1001,6 +1412,24 @@ inline bool isContentHash64 (const juce::String& s)
     else if (! detail::varToInt (offsetVar, outStep.offset))
     {
         outReason = "pattern step record's 'offset' is not an integer";
+        return false;
+    }
+    // Story 12: the note — required inside v7 (a dropped key is malformed);
+    // a v6 (or older) record reads the absent note as the drum sentinel.
+    const bool requireNote = formatVersion >= 7;
+    const auto noteVar = object->getProperty ("note");
+    if (noteVar.isVoid())
+    {
+        if (requireNote)
+        {
+            outReason = "pattern step record lacks the integer 'note' field (a v7 record carries the note identity)";
+            return false;
+        }
+        outStep.note = gc::core::kNoteUnset;   // the v6 migration: the absent note reads −1
+    }
+    else if (! detail::varToInt (noteVar, outStep.note))
+    {
+        outReason = "pattern step record's 'note' is not an integer";
         return false;
     }
     return true;
@@ -1020,9 +1449,10 @@ inline bool isContentHash64 (const juce::String& s)
 }
 
 // `formatVersion` threads the v5-lenient/v6-strict offset split (story 10)
-// into the step records; the whole-record rule is unchanged. The default keeps
-// every caller strict (the build's own writer always stamps the current
-// version); the loader passes the loaded file's version.
+// and the v6-lenient/v7-strict note split (story 12) into the step records;
+// the whole-record rule is unchanged. The default keeps every caller strict
+// (the build's own writer always stamps the current version); the loader
+// passes the loaded file's version.
 [[nodiscard]] inline bool patternFromVar (const juce::var& v, Pattern& outPattern, juce::String& outReason,
                                           int formatVersion = kCurrentFormatVersion)
 {
@@ -1052,11 +1482,10 @@ inline bool isContentHash64 (const juce::String& s)
         outReason = "the pattern record's 'steps' is not an array";
         return false;
     }
-    const bool requireOffset = formatVersion >= 6;
     for (const auto& stepVar : *stepsVar.getArray())
     {
         PatternStep step;
-        if (! patternStepFromVar (stepVar, step, outReason, requireOffset))
+        if (! patternStepFromVar (stepVar, step, outReason, formatVersion))
         {
             outReason = "bad pattern step entry: " + outReason;
             return false;
@@ -1312,7 +1741,10 @@ inline bool isContentHash64 (const juce::String& s)
             }
             else
             {
-                if (! programFromVar (padVar, program, outReason))
+                // Story 12: the loaded version threads the v6-lenient/v7-strict
+                // kind split (a v6 record reads drum kind; a v7 record
+                // requires the kind as an integer).
+                if (! programFromVar (padVar, program, outReason, outDoc.formatVersion))
                 {
                     outReason = "bad pad entry: " + outReason;
                     return false;
@@ -1326,25 +1758,30 @@ inline bool isContentHash64 (const juce::String& s)
                                     + " pad " + juce::String (program.pad);
                     return false;
                 }
-            // The assignment⇔asset invariant, extended to layers: every layer
-            // hash must be a doc asset (the loader never hands out an
-            // invariant-violating doc).
-            for (const auto& layer : program.layers)
+            // The assignment⇔asset invariant, extended to layers (story 7)
+            // and zones (story 12): every layer/zone hash must be a doc asset
+            // (the loader never hands out an invariant-violating doc).
+            const auto hashIsAsset = [&] (const juce::String& hash)
             {
-                bool assetFound = false;
                 for (const auto& asset : outDoc.assets)
-                    if (asset.hashHex == layer.hashHex)
-                    {
-                        assetFound = true;
-                        break;
-                    }
-                if (! assetFound)
+                    if (asset.hashHex == hash)
+                        return true;
+                return false;
+            };
+            for (const auto& layer : program.layers)
+                if (! hashIsAsset (layer.hashHex))
                 {
                     outReason = juce::String ("pad entry names hash '") + layer.hashHex
                                     + "' which is not a project asset (the assignment-asset invariant: assign it first or drop the pad entry)";
                     return false;
                 }
-            }
+            for (const auto& zone : program.zones)
+                if (! hashIsAsset (zone.hashHex))
+                {
+                    outReason = juce::String ("pad entry zone names hash '") + zone.hashHex
+                                    + "' which is not a project asset (the assignment-asset invariant: assign it first or drop the zone)";
+                    return false;
+                }
             outDoc.pads.push_back (std::move (program));
         }
     }

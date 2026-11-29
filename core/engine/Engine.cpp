@@ -169,10 +169,11 @@ io::PortStatus Engine::setNoteRepeat (bool enabled)
     return pushCommand (std::move (command));
 }
 
-io::PortStatus Engine::setPadHeld (int padId, bool held, int velocity)
+io::PortStatus Engine::setPadHeld (int padId, bool held, int velocity, int note)
 {
     // The same constants the loader and the UI read (AD-8): the pad id in the
-    // 128-pad space, the velocity inside the 1..127 convention.
+    // 128-pad space, the velocity inside the 1..127 convention, the note the
+    // drum sentinel or a key inside 0..127.
     if (padId < 0 || padId >= kPadCount)
         return io::PortStatus::failure (juce::String ("pad held refused: pad id ")
                                             + juce::String (padId) + " is outside 0.."
@@ -181,11 +182,16 @@ io::PortStatus Engine::setPadHeld (int padId, bool held, int velocity)
         return io::PortStatus::failure (juce::String ("pad held refused: velocity ")
                                             + juce::String (velocity)
                                             + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
+    if (held && note != kNoteUnset && (note < kMinNote || note > kMaxNote))
+        return io::PortStatus::failure (juce::String ("pad held refused: note ")
+                                            + juce::String (note) + " is outside " + juce::String (kMinNote)
+                                            + ".." + juce::String (kMaxNote));
     EngineCommand command;
     command.kind = CommandKind::padHeldSet;
     command.padId = padId;
     command.enable = held;
     command.velocity = velocity;
+    command.note = note;   // story 12: the held note (the repeat's pitch identity)
     return pushCommand (std::move (command));
 }
 
@@ -241,7 +247,25 @@ io::PortStatus Engine::setPadProgramPreview (int padId, int layerIndex, int para
         return io::PortStatus::failure (juce::String ("program preview refused: pad id ")
                                             + juce::String (padId) + " is outside 0.."
                                             + juce::String (kPadCount - 1));
-    if (layerIndex < 0 || layerIndex >= kMaxLayersPerPad)
+    // Story 12: the melodic card's row slots — the zone fields (21..27) carry
+    // a zone index inside kMaxInstrumentZones; the SHARED card's ids (14..20)
+    // carry layerIndex -1 (the program level owns them — no zone row); the
+    // drum ids (0..13) a layer index inside kMaxLayersPerPad.
+    if (layerIndex < 0)
+    {
+        if (paramId < 14 || paramId > 20)
+            return io::PortStatus::failure (juce::String ("program preview refused: layer index ")
+                                                + juce::String (layerIndex) + " carries no row for parameter "
+                                                + juce::String (paramId));
+    }
+    else if (paramId >= 21 && paramId <= 27)
+    {
+        if (layerIndex >= kMaxInstrumentZones)
+            return io::PortStatus::failure (juce::String ("program preview refused: zone index ")
+                                                + juce::String (layerIndex) + " is outside 0.."
+                                                + juce::String (kMaxInstrumentZones - 1));
+    }
+    else if (layerIndex >= kMaxLayersPerPad)
         return io::PortStatus::failure (juce::String ("program preview refused: layer index ")
                                             + juce::String (layerIndex) + " is outside 0.."
                                             + juce::String (kMaxLayersPerPad - 1));
@@ -313,6 +337,63 @@ io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t 
         return io::PortStatus::failure (juce::String ("note ingress ring full (")
                                             + juce::String ((int) kNoteIngressCapacity)
                                             + " hits) - back off and retry (AD-23)");
+    return io::PortStatus::success();
+}
+
+io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity, std::int64_t captureStreamPosition)
+{
+    // Story 12 (AD-23): the note-qualified ingress — the same SPSC channel.
+    // The pad id is the INSTRUMENT pad (0..kPadCount-1; a hash-level hit has
+    // no note, so -1 is refused here), the note a key inside 0..127, the
+    // velocity the capture tier's 1..127.
+    if (padId < 0 || padId >= kPadCount)
+        return io::PortStatus::failure (juce::String ("note ingress refused: instrument pad id ")
+                                            + juce::String (padId) + " is outside 0.."
+                                            + juce::String (kPadCount - 1));
+    if (note < kMinNote || note > kMaxNote)
+        return io::PortStatus::failure (juce::String ("note ingress refused: note ")
+                                            + juce::String (note) + " is outside " + juce::String (kMinNote)
+                                            + ".." + juce::String (kMaxNote));
+    if (velocity < 1 || velocity > kMaxVelocity)
+        return io::PortStatus::failure ("note ingress refused: velocity " + juce::String (velocity)
+                                            + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
+
+    NoteEvent event;
+    event.trackId = kNoTrackId;   // story 13 owns pad→track routing; the program's output field stays master-only
+    event.velocity = velocity;
+    event.padId = padId;
+    event.captureStreamPosition = captureStreamPosition;
+    event.note = (std::int16_t) note;
+    event.release = false;
+
+    if (! ingress_.push (event))
+        return io::PortStatus::failure (juce::String ("note ingress ring full (")
+                                            + juce::String ((int) kNoteIngressCapacity)
+                                            + " hits) - back off and retry (AD-23)");
+    return io::PortStatus::success();
+}
+
+io::PortStatus Engine::releasePadNote (int padId, int note)
+{
+    // Story 12: the note-off — the release half of a NOTE-mode hold through
+    // the same ingress channel (one performance-input port, AD-23).
+    if (padId < 0 || padId >= kPadCount)
+        return io::PortStatus::failure (juce::String ("note release refused: instrument pad id ")
+                                            + juce::String (padId) + " is outside 0.."
+                                            + juce::String (kPadCount - 1));
+    if (note < kMinNote || note > kMaxNote)
+        return io::PortStatus::failure (juce::String ("note release refused: note ")
+                                            + juce::String (note) + " is outside " + juce::String (kMinNote)
+                                            + ".." + juce::String (kMaxNote));
+    NoteEvent event;
+    event.padId = padId;
+    event.note = (std::int16_t) note;
+    event.release = true;
+
+    if (! ingress_.push (event))
+        return io::PortStatus::failure (juce::String ("note ingress ring full (")
+                                            + juce::String ((int) kNoteIngressCapacity)
+                                            + " events) - back off and retry (AD-23)");
     return io::PortStatus::success();
 }
 
@@ -558,19 +639,23 @@ void Engine::applyCommand (EngineCommand& command)
             // Story 10 (AD-22/AD-24): the held-pad mask is ENGINE state (the
             // padMuteSet pattern) — the ports validated the pad id and the
             // velocity; the engine side re-checks (defence in depth, AD-5).
+            // Story 12: the held note rides the mask (the repeat's pitch).
             if (command.padId < 0 || command.padId >= kPadCount
-                || (command.enable && (command.velocity < 1 || command.velocity > kMaxVelocity)))
+                || (command.enable && (command.velocity < 1 || command.velocity > kMaxVelocity))
+                || (command.enable && command.note != kNoteUnset && (command.note < kMinNote || command.note > kMaxNote)))
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("engine: refused pad held for pad id ")
                                        + juce::String (command.padId) + " velocity "
-                                       + juce::String (command.velocity));
+                                       + juce::String (command.velocity) + " note "
+                                       + juce::String (command.note));
                 break;
             }
             if (command.enable)
             {
                 desired_.padHeldMask.set (command.padId);
                 desired_.padHeldVelocity[command.padId] = command.velocity;
+                desired_.padHeldNote[command.padId] = command.note;
             }
             else
                 desired_.padHeldMask.clear (command.padId);
@@ -636,9 +721,27 @@ void Engine::applyCommand (EngineCommand& command)
             // side re-checks through the same shared rule (defence in depth,
             // AD-5) and refuses the 9th concurrent drag visibly — never a
             // silent drop.
+            // Story 12: the melodic card's row slots — the shared ids (14..20)
+            // carry layerIndex -1 (the program level), the zone ids (21..27) a
+            // zone index, the drum ids a layer index; the preview overlay
+            // re-checks the pad's actual kind and row count (defence in
+            // depth, AD-5).
             if (command.padId < 0 || command.padId >= kPadCount
-                || command.layerIndex < 0 || command.layerIndex >= kMaxLayersPerPad
                 || ! project::isLayerFieldInRange (command.paramId, command.value))
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: refused program preview for pad ")
+                                       + juce::String (command.padId) + " layer "
+                                       + juce::String (command.layerIndex) + " parameter "
+                                       + juce::String (command.paramId) + " value "
+                                       + juce::String (command.value));
+                break;
+            }
+            const bool sharedPreview = command.paramId >= 14 && command.paramId <= 20;
+            const bool zonePreview = command.paramId >= 21 && command.paramId <= 27;
+            if (command.layerIndex < 0 ? ! sharedPreview
+                : zonePreview ? command.layerIndex >= kMaxInstrumentZones
+                              : command.layerIndex >= kMaxLayersPerPad)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("engine: refused program preview for pad ")
@@ -809,8 +912,11 @@ void Engine::rebuildProgramsFromDoc()
             continue;   // the loader and the commands refuse these; belt and braces
         const int padId = program.bank * kPadsPerBank + program.pad;
         auto& row = desired_.programs[padId];
+        row.kind = program.kind;   // story 12: the kind discriminator rides the snapshot
+
+        // The drum path: today's layer rows, byte-identical (the golden).
         const int layerCount = (int) std::min<std::size_t> (program.layers.size(), (std::size_t) kMaxLayersPerPad);
-        if (layerCount == 0)
+        if (layerCount == 0 && program.zones.empty())
             continue;   // no empty program ever persists (the loader's rule)
         row.layerCount = layerCount;
         for (int i = 0; i < layerCount; ++i)
@@ -819,6 +925,20 @@ void Engine::rebuildProgramsFromDoc()
             // The pool pointer: the entry the hydration walk hydrated (nullptr
             // until then — hits needing it pend through the existing channel).
             row.layers[i].entry = pool_.entryFor (row.layers[i].hashKey);
+        }
+
+        // Story 12: the melodic zone rows — the shared filter/env precomputed
+        // per row, the loop points converted to project-rate frames here (the
+        // ONE conversion, AD-6). A zone whose pool entry is missing pends its
+        // hit through the existing channel exactly like a drum layer.
+        const int zoneCount = (int) std::min<std::size_t> (program.zones.size(), (std::size_t) kMaxInstrumentZones);
+        row.zoneCount = zoneCount;
+        for (int i = 0; i < zoneCount; ++i)
+        {
+            const auto& zone = program.zones[(std::size_t) i];
+            const SamplePool::Entry* entry = pool_.entryFor (fnv1a64 (zone.hashHex.toLowerCase().toRawUTF8()));
+            computeZoneDerived (zone, program, desired_.streamRateHz, entry, row.zones[i]);
+            row.zones[i].entry = entry;
         }
     }
 }
@@ -882,6 +1002,105 @@ void Engine::computeLayerDerived (const project::PadLayer& layer, int rateHz, Sn
                           ? (1.0f - sustainLevel) / ((float) layer.envDecayMs * framesPerMs)
                           : 0.0f;
     out.releaseFrames = (int) ((float) layer.envReleaseMs * framesPerMs + 0.5f);
+}
+
+//==============================================================================
+// Story 12: the melodic zone row's one derivation (the computeLayerDerived
+// twin). Everything comes from the PROGRAM-level shared filter/env (CAP-7's
+// THE one — the same values precompute into every zone row, so the voice
+// reads its own row) and the zone's own range/band/loop. The loop points
+// persist in the ENTRY'S STORED-RATE domain (the peaks/source-card's
+// displayed domain — the editor stays honest across save/reload); THIS is the
+// ONE conversion to project-rate frames, a round-nearest integer scale:
+//
+//   loopFrames = round(loopSamples · projectRateHz / entryStoredRateHz)
+//              = (loopSamples · rateHz + storedRate/2) / storedRate   (integer, non-negative)
+//
+// bit-identical on every target (pure integer arithmetic, AD-7). The entry's
+// actual length clamps the converted loop end (documented); loopEnd 0 stays
+// no-loop. A not-yet-hydrated entry leaves the loop frames 0 — the rows
+// re-derive when the hydration walk publishes the entry (the drain's rebuild).
+// No level/pan/gain derivation exists: a melodic zone's gain is the velocity
+// mapping only (the zone row's gains stay 0; the voice's startZone ignores
+// them).
+//==============================================================================
+void Engine::computeZoneDerived (const project::InstrumentZone& zone, const project::PadProgram& program,
+                                 int rateHz, const SamplePool::Entry* entry, SnapshotLayer& out)
+{
+    const juce::String canonical = zone.hashHex.toLowerCase();
+    copyHashHex (out.hashHex, canonical.toRawUTF8());
+    out.hashKey = fnv1a64 (out.hashHex);
+
+    out.bandLow = zone.bandLow;
+    out.bandHigh = zone.bandHigh;
+    out.chokeGroup = 0;   // melodic zones have no groups (drum-only — the Never list)
+    out.muteGroup = 0;
+    out.keyLow = zone.keyLow;
+    out.keyHigh = zone.keyHigh;
+
+    // The zone's tune ratio: the literal table IS the authority (the key
+    // distance multiplies at trigger — the voice's two-lookup pitch).
+    out.ratio = kTuneRatios[zone.tune + 24];
+
+    // The SHARED filter coefficients (the program-level card): the same
+    // fixed 64-step cutoff table through the fixed polynomial sine as the
+    // layer path.
+    out.filterType = program.sharedFilterType;
+    out.filterF1 = 0.0f;
+    out.filterG = 0.0f;
+    if (program.sharedFilterType != 0)
+    {
+        float cutoffHz = kFilterCutoffHz[program.sharedFilterCutoffStep];
+        const float quarterRate = (float) rateHz * 0.25f;
+        if (cutoffHz > quarterRate)
+            cutoffHz = quarterRate;
+        const float omega = juce::MathConstants<float>::twoPi * cutoffHz / (float) rateHz;
+        float f1 = 2.0f * fixedSin (omega * 0.5f);
+        if (f1 > kFilterF1Clamp)
+            f1 = kFilterF1Clamp;
+        out.filterF1 = f1;
+        out.filterG = (float) program.sharedFilterResonance / 100.0f * kFilterResonanceMaxGain;
+    }
+
+    // The SHARED amp envelope (the program-level card), the layer formula's
+    // exact twin.
+    const float framesPerMs = (float) rateHz / 1000.0f;
+    out.envAttackInc = program.sharedEnvAttackMs > 0 ? 1.0f / ((float) program.sharedEnvAttackMs * framesPerMs) : 0.0f;
+    const float sustainLevel = (float) program.sharedEnvSustain / 100.0f;
+    out.envSustainLevel = sustainLevel;
+    out.envDecayInc = (program.sharedEnvDecayMs > 0 && sustainLevel < 1.0f)
+                          ? (1.0f - sustainLevel) / ((float) program.sharedEnvDecayMs * framesPerMs)
+                          : 0.0f;
+    out.releaseFrames = (int) ((float) program.sharedEnvReleaseMs * framesPerMs + 0.5f);
+
+    // The loop conversion: defaulted 0, then the one documented scale when the
+    // entry is present (its stored rate is the conversion's denominator).
+    out.loopStartFrames = 0;
+    out.loopEndFrames = 0;
+    if (entry != nullptr && zone.loopEnd > gc::core::kLoopNone && entry->storedRateHz > 0)
+    {
+        const std::int64_t storedRate = (std::int64_t) entry->storedRateHz;
+        const auto scaleRound = [rateHz, storedRate] (std::int64_t samples)
+        {
+            return (samples * (std::int64_t) rateHz + storedRate / 2) / storedRate;   // round-nearest, non-negative domain
+        };
+        out.loopStartFrames = scaleRound (zone.loopStart);
+        out.loopEndFrames = scaleRound (zone.loopEnd);
+        if (out.loopEndFrames > entry->lengthSamples)   // the documented clamp: the loop end never passes the entry
+            out.loopEndFrames = entry->lengthSamples;
+        if (out.loopStartFrames > out.loopEndFrames)
+            out.loopStartFrames = out.loopEndFrames;
+        // The zero-span rule: loopEnd <= loopStart is NO LOOP — a zero-width
+        // (or rounding-collapsed) loop would reset the read to the same frame
+        // every render and buzz (the documented clamp's own class; the
+        // validator's loopStart <= loopEnd allows the degenerate shape, so
+        // the DERIVATION is where it degrades to the honest one-shot).
+        if (out.loopEndFrames <= out.loopStartFrames)
+        {
+            out.loopStartFrames = 0;
+            out.loopEndFrames = 0;
+        }
+    }
 }
 
 float Engine::fixedSin (float x) noexcept
@@ -1104,6 +1323,10 @@ void Engine::rebuildSequencerWindow()
                 event.velocity = (std::int8_t) std::clamp (desired_.padHeldVelocity[padId],
                                                            1, gc::core::kMaxVelocity);
                 event.gateFrames = 0;   // a repeat hit rings naturally (no step gate)
+                // Story 12: the repeat re-fires the held NOTE's pitch through
+                // the same enforcement point (the drum sentinel keeps the
+                // drum semantics).
+                event.note = (std::int16_t) desired_.padHeldNote[padId];
             }
             if (repeat.overflow)
                 break;
@@ -1363,10 +1586,12 @@ void Engine::drainRecordedHits()
         bool stored = false;
         for (int i = 0; i < takeCount_; ++i)
             if (take_[i].used && take_[i].bank == bank && take_[i].pad == pad
-                && take_[i].gridSixteenth == m)
+                && take_[i].gridSixteenth == m && take_[i].note == hit.note)
             {
-                // Last-wins per (bank, pad, absolute grid 16th): the later
-                // hit replaces velocity, capture time, residual and slot.
+                // Last-wins per (bank, pad, absolute grid 16th, NOTE) — the
+                // story-12 chord rule: a re-hit of the same note replaces
+                // velocity and capture time; a DIFFERENT note on the same
+                // slot is a NEW record (a separate key).
                 take_[i].velocity = std::clamp (hit.velocity, 1, gc::core::kMaxVelocity);
                 take_[i].captureTransport = hit.captureTransport;
                 take_[i].slotIndex = slotIndex;
@@ -1377,7 +1602,7 @@ void Engine::drainRecordedHits()
         if (stored)
             continue;
 
-        // A NEW distinct slot: the honest count always grows (the commit's
+        // A NEW distinct key: the honest count always grows (the commit's
         // all-or-nothing budget refusal names it even when the bounded table
         // cannot hold another entry).
         ++takeDistinctCount_;
@@ -1392,6 +1617,7 @@ void Engine::drainRecordedHits()
             slot.velocity = std::clamp (hit.velocity, 1, gc::core::kMaxVelocity);
             slot.captureTransport = hit.captureTransport;
             slot.residual = residual;
+            slot.note = hit.note;
         }
     }
 }
@@ -1427,18 +1653,19 @@ void Engine::commitTake()
         return;
     }
 
-    // The commit folds the take table into ONE undoable command: per slot,
-    // the verified before (the doc's current record, or absent) and the
-    // recorded after (velocity = the tier value at hit time; offset = the
-    // residual the DRAIN computed — the slot's swung line at the tempo/swing
-    // the hit was played against; a re-hit keeps the authored
-    // probability/ratchet/gate and re-arms `on`). Identity entries (a hit
-    // that lands identically) are filtered: they are no-ops by definition,
-    // never commands.
+    // The commit folds the take table into ONE undoable command: per
+    // NOTE-QUALIFIED slot, the verified before (the doc's current record, or
+    // absent) and the recorded after (velocity = the tier value at hit time;
+    // offset = the residual the DRAIN computed — the slot's swung line at the
+    // tempo/swing/length the hit was played against; a re-hit keeps the
+    // authored probability/ratchet/gate and re-arms `on`). A DIFFERENT note
+    // on the same slot is a NEW record (the story-12 chord rule). Identity
+    // entries (a hit that lands identically) are filtered: they are no-ops by
+    // definition, never commands.
     const auto& doc = controller_.doc();   // engine thread only (AD-3)
 
     // Last-wins per COMMIT slot (two absolute grid 16ths can collapse into one
-    // slot when the length shrank mid-take): the later drain wins.
+    // slot when the length shrank mid-take): the later drain wins, per note.
     std::vector<undo::CommitTakeCommand::Entry> entries;
     entries.reserve ((std::size_t) takeCount_);
     for (int i = 0; i < takeCount_; ++i)
@@ -1446,7 +1673,8 @@ void Engine::commitTake()
         const auto& slotHit = take_[i];
         bool merged = false;
         for (auto& entry : entries)
-            if (entry.bank == slotHit.bank && entry.pad == slotHit.pad && entry.stepIndex == slotHit.slotIndex)
+            if (entry.bank == slotHit.bank && entry.pad == slotHit.pad && entry.stepIndex == slotHit.slotIndex
+                && entry.note == slotHit.note)
             {
                 // The later hit replaces velocity + offset, keeps the
                 // authored fields already copied into the entry.
@@ -1462,10 +1690,13 @@ void Engine::commitTake()
         entry.bank = slotHit.bank;
         entry.pad = slotHit.pad;
         entry.stepIndex = slotHit.slotIndex;
-        // The before: the doc's current record for the slot (absent = empty).
+        entry.note = slotHit.note;
+        // The before: the doc's current NOTE-QUALIFIED record for the slot
+        // (absent = empty — a chord sibling's record is never the before).
         const project::PatternStep* current = nullptr;
         for (const auto& step : doc.pattern.steps)
-            if (step.bank == slotHit.bank && step.pad == slotHit.pad && step.step == slotHit.slotIndex)
+            if (step.bank == slotHit.bank && step.pad == slotHit.pad && step.step == slotHit.slotIndex
+                && step.note == slotHit.note)
             {
                 current = &step;
                 break;
@@ -1484,6 +1715,7 @@ void Engine::commitTake()
         entry.after.step.probability = current != nullptr ? current->probability : gc::core::kDefaultStepProbability;
         entry.after.step.ratchet = current != nullptr ? current->ratchet : gc::core::kDefaultRatchet;
         entry.after.step.gate = current != nullptr ? current->gate : gc::core::kDefaultStepGatePercent;
+        entry.after.step.note = slotHit.note;   // the record identity's note (the sentinel for drums)
         // The offset: the drain-time residual (the capture time's residual to
         // the slot's SWUNG line at the tempo the hit was played against) —
         // inside the ONE validator's bound by the slowest-legal-tempo
@@ -1554,6 +1786,93 @@ void Engine::refreshPatternFeed()
     // zeroes (the feed's own invariant, enforced at the source).
     for (int i = feed.stepCount; i < (int) gc::core::kMaxPatternSteps; ++i)
         feed.steps[i] = project::PatternStep {};
+
+    // Story 12: the per-pad PROGRAM digest — kind + layer/zone count + the
+    // first payload hash's key, padId-indexed, PLUS the whole-program key
+    // (FNV-1a over every persisted field — the kind, the counts, the shared
+    // filter/env and every layer/zone's hash + fields, byte-folded in doc
+    // order) so a FIELD-level change re-seeds the shells' mirrors too (an
+    // undone parameter edit lands here). Cleared pads leave zero rows; a
+    // drum program carries layerCount and a melodic one zoneCount (never
+    // both).
+    for (int padId = 0; padId < kPadCount; ++padId)
+        feed.programDigest[padId] = ProgramDigestRow {};
+    for (const auto& program : doc.pads)
+    {
+        if (program.bank < 0 || program.bank >= kPadBanks || program.pad < 0 || program.pad >= kPadsPerBank)
+            continue;
+        ProgramDigestRow row;
+        row.kind = program.kind;
+        row.layerCount = (int) program.layers.size();
+        row.zoneCount = (int) program.zones.size();
+        if (! program.layers.empty())
+            row.firstHashKey = fnv1a64 (program.layers.front().hashHex.toLowerCase().toRawUTF8());
+        else if (! program.zones.empty())
+            row.firstHashKey = fnv1a64 (program.zones.front().hashHex.toLowerCase().toRawUTF8());
+
+        // The whole-program key: FNV-1a byte-folded, doc order — the
+        // discriminators first, then the shared fields, then every layer/
+        // zone record (its hash text, then its fields). Engine-thread cost
+        // per revision is trivial (≤ 128 pads × ≤ 4 + 8 records).
+        std::uint64_t key = 0xcbf29ce484222325ull;
+        auto foldByte = [&key] (std::uint64_t byte)
+        {
+            key ^= byte & 0xFFull;
+            key *= 0x100000001b3ull;
+        };
+        auto foldWord = [&] (std::uint64_t word)
+        {
+            for (int b = 0; b < 8; ++b)
+                foldByte (word >> (8 * b));
+        };
+        auto foldInt = [&] (int value) { foldWord ((std::uint64_t) (std::int64_t) value); };
+        auto foldText = [&] (const juce::String& text)
+        {
+            for (const auto character : text)
+                foldByte ((std::uint64_t) (std::uint8_t) character);
+        };
+        foldInt (program.kind);
+        foldInt (row.layerCount);
+        foldInt (row.zoneCount);
+        foldInt (program.sharedFilterType);
+        foldInt (program.sharedFilterCutoffStep);
+        foldInt (program.sharedFilterResonance);
+        foldInt (program.sharedEnvAttackMs);
+        foldInt (program.sharedEnvDecayMs);
+        foldInt (program.sharedEnvSustain);
+        foldInt (program.sharedEnvReleaseMs);
+        for (const auto& layer : program.layers)
+        {
+            foldText (layer.hashHex);
+            foldInt (layer.level);
+            foldInt (layer.pan);
+            foldInt (layer.tune);
+            foldInt (layer.filterType);
+            foldInt (layer.filterCutoffStep);
+            foldInt (layer.filterResonance);
+            foldInt (layer.envAttackMs);
+            foldInt (layer.envDecayMs);
+            foldInt (layer.envSustain);
+            foldInt (layer.envReleaseMs);
+            foldInt (layer.bandLow);
+            foldInt (layer.bandHigh);
+            foldInt (layer.chokeGroup);
+            foldInt (layer.muteGroup);
+        }
+        for (const auto& zone : program.zones)
+        {
+            foldText (zone.hashHex);
+            foldInt (zone.keyLow);
+            foldInt (zone.keyHigh);
+            foldInt (zone.bandLow);
+            foldInt (zone.bandHigh);
+            foldInt (zone.tune);
+            foldWord ((std::uint64_t) zone.loopStart);
+            foldWord ((std::uint64_t) zone.loopEnd);
+        }
+        row.programKey = key;
+        feed.programDigest[program.bank * kPadsPerBank + program.pad] = row;
+    }
 }
 
 bool Engine::drainHydrateRequests()
@@ -1663,6 +1982,10 @@ void Engine::publishSnapshot()
     // persisted integer value, the doc's layer record is the base, and the ONE
     // derivation fills the staging row. The preview's slot is moot if the pad
     // carries no doc program (the drag's target vanished).
+    // Story 12: the melodic card's drags join the SAME slot table and the
+    // SAME preview path — the shared filter/env fields (param ids 14..20)
+    // and the zone fields (21..27) re-derive the touched ZONE row (the layer
+    // row's twin; a preview never changes the zone's hash).
     for (const auto& preview : layerPreviews_)
     {
         if (! preview.active)
@@ -1675,8 +1998,76 @@ void Engine::publishSnapshot()
                 docProgram = &program;
                 break;
             }
-        if (docProgram == nullptr
-            || preview.layerIndex >= (int) docProgram->layers.size()
+        if (docProgram == nullptr)
+            continue;
+
+        const bool melodicPreview = preview.paramId >= 14 && preview.paramId <= 27;
+        if (melodicPreview)
+        {
+            if (docProgram->kind != gc::core::kPadProgramKindMelodic)
+                continue;   // the drag's target vanished (or the kind changed): nothing to preview
+
+            const bool sharedPreview = preview.paramId >= 14 && preview.paramId <= 20;
+            if (sharedPreview)
+            {
+                // The SHARED card's fields live at the program level: the
+                // preview re-derives EVERY zone row (the shared card edits
+                // once for all zones — the derivation's per-row shape is the
+                // voice's read path; never a zone-indexed write with the
+                // layer slot's -1).
+                project::PadProgram previewProgram = *docProgram;
+                switch (preview.paramId)
+                {
+                    case 14: previewProgram.sharedFilterType = preview.value; break;
+                    case 15: previewProgram.sharedFilterCutoffStep = preview.value; break;
+                    case 16: previewProgram.sharedFilterResonance = preview.value; break;
+                    case 17: previewProgram.sharedEnvAttackMs = preview.value; break;
+                    case 18: previewProgram.sharedEnvDecayMs = preview.value; break;
+                    case 19: previewProgram.sharedEnvSustain = preview.value; break;
+                    case 20: previewProgram.sharedEnvReleaseMs = preview.value; break;
+                    default: continue;   // an unknown parameter previews nothing
+                }
+                const int zoneRows = (int) std::min<std::size_t> (docProgram->zones.size(), (std::size_t) kMaxInstrumentZones);
+                for (int z = 0; z < zoneRows; ++z)
+                {
+                    // The zone rows' pool pointers are the desired rows' (a
+                    // preview never changes a zone's hash).
+                    const SamplePool::Entry* zoneEntry = desired_.programs[preview.padId].zones[(std::size_t) z].entry;
+                    computeZoneDerived (docProgram->zones[(std::size_t) z], previewProgram, snapshot.streamRateHz, zoneEntry,
+                                        snapshot.programs[preview.padId].zones[(std::size_t) z]);
+                    snapshot.programs[preview.padId].zones[(std::size_t) z].entry = zoneEntry;
+                }
+                continue;
+            }
+
+            // The ZONE fields (21..27): the touched zone row only (the layer
+            // slot is the zone index — the existing bounds checks).
+            if (preview.layerIndex >= (int) docProgram->zones.size()
+                || preview.layerIndex >= kMaxInstrumentZones)
+                continue;
+            project::InstrumentZone previewZone = docProgram->zones[(std::size_t) preview.layerIndex];
+            project::PadProgram previewProgram = *docProgram;
+            switch (preview.paramId)
+            {
+                case 21: previewZone.keyLow = preview.value; break;
+                case 22: previewZone.keyHigh = preview.value; break;
+                case 23: previewZone.bandLow = preview.value; break;
+                case 24: previewZone.bandHigh = preview.value; break;
+                case 25: previewZone.tune = preview.value; break;
+                case 26: previewZone.loopStart = preview.value; break;
+                case 27: previewZone.loopEnd = preview.value; break;
+                default: continue;   // an unknown parameter previews nothing
+            }
+            // The zone row's pool pointer is the desired row's (a preview
+            // never changes the zone's hash, so the entry is unchanged).
+            const SamplePool::Entry* zoneEntry = desired_.programs[preview.padId].zones[(std::size_t) preview.layerIndex].entry;
+            computeZoneDerived (previewZone, previewProgram, snapshot.streamRateHz, zoneEntry,
+                                snapshot.programs[preview.padId].zones[(std::size_t) preview.layerIndex]);
+            snapshot.programs[preview.padId].zones[(std::size_t) preview.layerIndex].entry = zoneEntry;
+            continue;
+        }
+
+        if (preview.layerIndex >= (int) docProgram->layers.size()
             || preview.layerIndex >= kMaxLayersPerPad)
             continue;
         project::PadLayer previewLayer = docProgram->layers[(std::size_t) preview.layerIndex];
@@ -1819,9 +2210,20 @@ void Engine::triggerPlainHit (const char* hashHex, std::int64_t trackId, int vel
 // sequenced hits share this point (AD-18); an authored choke cut lands within
 // one audio buffer.
 //==============================================================================
+// Story 12: the ordering is EXTENDED, never reordered — the selection stage
+// (second) becomes kind-dependent. A melodic program (note >= 0) selects the
+// ZONE: key containment + velocity band in doc order (overlapping ranges are
+// legal — the first containing zone sounds), with the deterministic clamp for
+// a note beyond every zone (the nearest boundary key, ties by lowest zone
+// index); a drum program selects the velocity BAND exactly as before (the
+// note is ignored — a drum hit's note is the sentinel). Melodic zones have no
+// choke/mute groups (drum-only): the group stages pass through. One note = ONE
+// voice (the melodic soundingCount is 1), inside the same 64/32 whole-hit
+// budget.
+//==============================================================================
 void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
                                 std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary,
-                                int startOffsetFrames, int gateFrames)
+                                int startOffsetFrames, int gateFrames, int note)
 {
     juce::ignoreUnused (hashHex);   // the ingress-carried hash stays the hydration identity for the pend path
 
@@ -1831,6 +2233,118 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
         return;
 
     const auto& program = snapshot.programs[padId];
+
+    // Story 12 — the melodic path: zone selection by key containment +
+    // velocity band, containment order deciding (documented). A note outside
+    // every zone clamps to the nearest zone's boundary key (minimum boundary
+    // distance, ties by lowest zone index — the documented clamp; it still
+    // sounds). The stages after the selection (hydration pend, budget, one
+    // voice) run through the same mechanisms the drum path uses.
+    if (program.kind == gc::core::kPadProgramKindMelodic && note >= 0)
+    {
+        if (program.zoneCount == 0)
+            return;   // no program in this snapshot yet (snapshot lag): silent, like an unassigned pad
+        int zoneIndex = -1;
+        int clampedNote = note;
+        int bestDistance = 0;
+        for (int i = 0; i < program.zoneCount; ++i)
+        {
+            const auto& zone = program.zones[i];
+            if (velocity < zone.bandLow || velocity > zone.bandHigh)
+                continue;   // the band gap: this zone never sounds at this velocity
+            if (note >= zone.keyLow && note <= zone.keyHigh)
+            {
+                zoneIndex = i;   // containment order: the FIRST containing zone sounds
+                clampedNote = note;
+                break;
+            }
+            // The clamp candidate: the nearest boundary key at this velocity.
+            const int lowDistance = note < zone.keyLow ? zone.keyLow - note : note - zone.keyLow;
+            const int highDistance = note < zone.keyHigh ? zone.keyHigh - note : note - zone.keyHigh;
+            const int distance = lowDistance <= highDistance ? lowDistance : highDistance;
+            const int boundaryKey = lowDistance <= highDistance ? zone.keyLow : zone.keyHigh;
+            if (zoneIndex < 0 || distance < bestDistance)
+            {
+                zoneIndex = i;   // ties by lowest zone index: strictly-closer wins only
+                clampedNote = boundaryKey;
+                bestDistance = distance;
+            }
+        }
+        if (zoneIndex < 0)
+            return;   // silent by design: the band gap is the visible reason in the editor
+
+        const auto& zone = program.zones[zoneIndex];
+        if (zone.entry == nullptr)
+        {
+            // The hydration pend, whole-hit (the drum path's mechanism): the
+            // SELECTED zone's hash is the identity; the re-resolve re-selects
+            // the zone from the CURRENT snapshot (the program may have
+            // changed mid-wait; a program that vanished drops the hit).
+            if (pendingHitCount_ >= kMaxPendingHits)
+            {
+                rtRefusal_.code = RefusalCode::ingressQueueFull;
+                rtRefusal_.stamp = ++rtRefusalStamp_;
+                rtRefusal_.numberA = ++droppedHydrateRequests_;
+                return;
+            }
+            HydrateRequest request;
+            copyHashHex (request.hashHex, zone.hashHex);
+            if (! hydrateRequests_.push (request))
+            {
+                ++droppedHydrateRequests_;
+                rtRefusal_.code = RefusalCode::ingressQueueFull;
+                rtRefusal_.stamp = ++rtRefusalStamp_;
+                rtRefusal_.numberA = droppedHydrateRequests_;
+            }
+            pendingHits_[pendingHitCount_] = PendingHit {};
+            copyHashHex (pendingHits_[pendingHitCount_].hashHex, zone.hashHex);
+            pendingHits_[pendingHitCount_].velocity = velocity;
+            pendingHits_[pendingHitCount_].padId = padId;
+            pendingHits_[pendingHitCount_].captureStreamPosition = captureStreamPosition;
+            pendingHits_[pendingHitCount_].fromProgram = true;
+            pendingHits_[pendingHitCount_].gateFrames = gateFrames;
+            pendingHits_[pendingHitCount_].note = (std::int16_t) note;   // the ORIGINAL note re-selects
+            pendingHits_[pendingHitCount_].refusalStampAtPend = snapshot.refusalStamp;
+            ++pendingHitCount_;
+            return;
+        }
+
+        // The whole-hit budget: one note = one voice on that pad (the same
+        // 64/32 ceilings, the refusal with the numbers).
+        const int freeGlobal = voices_.freeCount();
+        const int freePad = kMaxVoicesPerProgram - voices_.padVoiceCount (padId);
+        if (freeGlobal < 1 || freePad < 1)
+        {
+            rtRefusal_.code = RefusalCode::voiceBudgetExhausted;
+            rtRefusal_.stamp = ++rtRefusalStamp_;
+            rtRefusal_.numberA = voices_.activeCount();
+            rtRefusal_.numberB = voices_.padVoiceCount (padId);
+            rtRefusal_.setDetail ("");
+            return;
+        }
+
+        if (! voices_.startZone (zone.entry, velocity, findStripIndex (snapshot, kNoTrackId), padId,
+                                 clampedNote, note, zone, startOffsetFrames, gateFrames))
+        {
+            // Unreachable through the whole-hit budget above (belt and braces,
+            // AD-5): refused with the numbers, never a steal.
+            rtRefusal_.code = RefusalCode::voiceBudgetExhausted;
+            rtRefusal_.stamp = ++rtRefusalStamp_;
+            rtRefusal_.numberA = voices_.activeCount();
+            rtRefusal_.numberB = voices_.padVoiceCount (padId);
+            rtRefusal_.setDetail ("");
+            return;
+        }
+
+        // The measured delta publishes for the pad hit exactly like the plain path.
+        const std::int64_t clampedCapture = std::min (captureStreamPosition, boundary);
+        lastTriggerPadId_ = padId;
+        lastTriggerDeltaSamples_ = boundary - clampedCapture;
+        ++lastTriggerSequence_;
+        return;
+    }
+
+    // The drum path: velocity-band selection (below) is today's code, byte-identical.
 
     // Velocity-band selection: inclusive integer ranges; overlapping bands
     // layer. Layers whose band excludes the velocity stay silent.
@@ -1987,6 +2501,7 @@ void Engine::pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t re
     pending.padId = event.padId;
     pending.captureStreamPosition = event.captureStreamPosition;
     pending.fromProgram = fromProgram;
+    pending.note = event.note;   // story 12: the note rides the pend (the melodic re-select)
     pending.refusalStampAtPend = refusalStamp;
 }
 
@@ -2017,17 +2532,38 @@ void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t bo
                     continue;
                 const auto& program = snapshot.programs[pending.padId];
                 bool failedCandidate = false;
-                for (int l = 0; l < program.layerCount; ++l)
+                // Story 12: a MELODIC pend's candidates are the ZONES (the
+                // velocity-band rows; the key containment re-selects on
+                // re-resolve, so any band-matching zone's failure can be the
+                // blocking one). The drum scan below is unchanged.
+                if (program.kind == gc::core::kPadProgramKindMelodic && pending.note >= 0)
                 {
-                    const auto& layer = program.layers[l];
-                    if (pending.velocity < layer.bandLow || pending.velocity > layer.bandHigh)
-                        continue;   // not band-matching: its hydration cannot block this hit
-                    if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
-                        continue;   // silenced by the active mask: it was never a sounding candidate
-                    if (std::strncmp (layer.hashHex, snapshot.refusal.detail, sizeof (pending.hashHex)) == 0)
+                    for (int z = 0; z < program.zoneCount; ++z)
                     {
-                        failedCandidate = true;
-                        break;
+                        const auto& zone = program.zones[z];
+                        if (pending.velocity < zone.bandLow || pending.velocity > zone.bandHigh)
+                            continue;   // not band-matching: its hydration cannot block this hit
+                        if (std::strncmp (zone.hashHex, snapshot.refusal.detail, sizeof (pending.hashHex)) == 0)
+                        {
+                            failedCandidate = true;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    for (int l = 0; l < program.layerCount; ++l)
+                    {
+                        const auto& layer = program.layers[l];
+                        if (pending.velocity < layer.bandLow || pending.velocity > layer.bandHigh)
+                            continue;   // not band-matching: its hydration cannot block this hit
+                        if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
+                            continue;   // silenced by the active mask: it was never a sounding candidate
+                        if (std::strncmp (layer.hashHex, snapshot.refusal.detail, sizeof (pending.hashHex)) == 0)
+                        {
+                            failedCandidate = true;
+                            break;
+                        }
                     }
                 }
                 if (failedCandidate)
@@ -2046,17 +2582,22 @@ void Engine::resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t bo
         // A pad hit re-resolves against the CURRENT snapshot's program first:
         // a plain pending hit whose pad's program ARRIVED resolves as a program
         // hit (never a plain one), and a program hit whose program VANISHED
-        // while waiting drops (the doc no longer sounds it).
+        // while waiting drops (the doc no longer sounds it). Story 12: a
+        // melodic pend re-selects the zone from the CURRENT snapshot (the
+        // note rides the re-resolve; a kind change melodic→drum drops the
+        // hit — the note-qualified enforcement path refuses it).
         if (pending.padId >= 0)
         {
             const auto& program = snapshot.programs[pending.padId];
-            if (program.layerCount > 0)
+            const bool programArrived = program.layerCount > 0
+                                            || (program.kind == gc::core::kPadProgramKindMelodic && program.zoneCount > 0);
+            if (programArrived)
             {
                 const PendingHit hit = pendingHits_[i];
                 pendingHits_[i] = pendingHits_[--pendingHitCount_];
                 triggerPadProgram (hit.hashHex, hit.velocity, hit.padId,
                                    hit.captureStreamPosition, snapshot, boundary,
-                                   /* startOffsetFrames */ 0, hit.gateFrames);
+                                   /* startOffsetFrames */ 0, hit.gateFrames, hit.note);
                 continue;
             }
             if (pending.fromProgram)
@@ -2098,6 +2639,17 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
     NoteEvent event;
     while (ingress_.pop (event))
     {
+        // Story 12: the note-off — the release half of a NOTE-mode hold. The
+        // matching melodic voices enter the authored release at this boundary
+        // (the RT owns the voice lifetime, AD-18); a release records nothing
+        // and triggers nothing.
+        if (event.release)
+        {
+            if (event.note >= 0 && event.padId >= 0)
+                voices_.releaseNotesOf (event.padId, event.note);
+            continue;
+        }
+
         // Story 10 (AD-4/AD-23): the recorded hit's timing comes from the
         // event's latency-model stamp (the ONE input-latency model — never a
         // second one), mapped through the transport's own derivation; a stamp
@@ -2107,13 +2659,34 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
         // (hits before the boundary sound but do not record). The hit is
         // audible as played regardless (it triggers below through the ONE
         // enforcement point; the take's pattern effect starts at the commit).
+        // Story 12: the note rides the record (a NOTE-mode hit's records are
+        // note-keyed; drum hits carry the sentinel).
         if (event.padId >= 0)
         {
             const std::int64_t clampedCapture = std::min (event.captureStreamPosition, boundary);
             const std::int64_t captureTransport = transport_.transportPositionAt (clampedCapture);
             if (snapshot.capturePending && transport_.isPlaying()
                 && captureTransport >= snapshot.captureStartTransport)
-                pushRecordedHit (event.padId, event.velocity, captureTransport);
+                pushRecordedHit (event.padId, event.velocity, captureTransport, event.note);
+        }
+
+        // Story 12: a NOTE-qualified hit (note >= 0) fires through the
+        // enforcement point's melodic path against the INSTRUMENT pad — the
+        // touched pad is only the key surface (the masks/recording identity
+        // is the instrument pad, per AD-18/AD-23). A note-qualified hit on a
+        // program that is not melodic in THIS snapshot is dropped silently:
+        // the UI gates NOTE mode on the kind (the disabled segment names why,
+        // never a silent no-op) and the snapshot's kind lands within one
+        // publish of the doc's, so this is defence in depth, not a reachable
+        // degradation.
+        if (event.padId >= 0 && event.note >= 0)
+        {
+            const auto& program = snapshot.programs[event.padId];
+            if (program.kind == gc::core::kPadProgramKindMelodic && program.zoneCount > 0)
+                triggerPadProgram (nullptr, event.velocity, event.padId,
+                                   event.captureStreamPosition, snapshot, boundary,
+                                   /* startOffsetFrames */ 0, /* gateFrames */ 0, event.note);
+            continue;
         }
 
         // Story 7: a pad hit resolves LAYERS from the program snapshot at
@@ -2188,9 +2761,9 @@ void Engine::consumeResolvedEvents (const seq::ResolvedWindow& window, const Eng
         // measures against — the recorded residual is 0).
         if (fromRepeatWindow && snapshot.capturePending
             && event.transportTime >= snapshot.captureStartTransport)
-            pushRecordedHit (event.padId, event.velocity, event.transportTime);
+            pushRecordedHit (event.padId, event.velocity, event.transportTime, event.note);
         triggerPadProgram (nullptr, event.velocity, event.padId, blockStreamStart + offset,
-                           snapshot, blockStreamStart, offset, event.gateFrames);
+                           snapshot, blockStreamStart, offset, event.gateFrames, event.note);
     }
 }
 
@@ -2199,12 +2772,13 @@ void Engine::consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_
     consumeResolvedEvents (snapshot.seqWindow, snapshot, blockStreamStart, frames, /* fromRepeatWindow */ false);
 }
 
-void Engine::pushRecordedHit (int padId, int velocity, std::int64_t captureTransport)
+void Engine::pushRecordedHit (int padId, int velocity, std::int64_t captureTransport, int note)
 {
     RecordedHit hit;
     hit.padId = padId;
     hit.velocity = velocity;
     hit.captureTransport = captureTransport;
+    hit.note = (std::int16_t) note;   // story 12: the record identity's note
     if (! recordedHits_.push (hit))
     {
         // AD-5: the bounded ring refuses visibly — never a silent drop.

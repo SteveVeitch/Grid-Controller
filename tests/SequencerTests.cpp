@@ -20,7 +20,9 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
 {
     struct Tap { int bank; int pad; int stepIndex; };
     struct Lane { int bank; int pad; int stepIndex; int velocity; };
-    struct Edit { int bank; int pad; int stepIndex; int field; int value; };
+    struct Edit { int bank; int pad; int stepIndex; int field; int value; int note; };
+    struct NoteLane { int bank; int pad; int stepIndex; int note; int velocity; };
+    struct NoteMove { int bank; int pad; int stepIndex; int note; int newNote; };
 
     std::vector<Tap> taps;
     std::vector<Lane> lanes;
@@ -31,6 +33,8 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     std::vector<int> strengths;     // story 10
     std::vector<bool> noteRepeats;  // story 10
     int quantiseNows = 0;           // story 10
+    std::vector<NoteLane> noteLanes;   // story 12: the note lane's commits
+    std::vector<NoteMove> noteMoves;   // story 12: the note moves
 
     void sequencerCellTapped (int bank, int pad, int stepIndex) override
     {
@@ -40,9 +44,9 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     {
         lanes.push_back ({ bank, pad, stepIndex, velocity });
     }
-    void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value) override
+    void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value, int note) override
     {
-        edits.push_back ({ bank, pad, stepIndex, field, value });
+        edits.push_back ({ bank, pad, stepIndex, field, value, note });
     }
     void sequencerLengthSet (int length) override { lengths.push_back (length); }
     void sequencerSwingSet (int swing) override { swings.push_back (swing); }
@@ -50,6 +54,14 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     void sequencerQuantiseStrengthSet (int strength) override { strengths.push_back (strength); }
     void sequencerNoteRepeatSet (bool enabled) override { noteRepeats.push_back (enabled); }
     void sequencerQuantiseNow() override { ++quantiseNows; }
+    void sequencerNoteLaneCommitted (int bank, int pad, int stepIndex, int note, int velocity) override
+    {
+        noteLanes.push_back ({ bank, pad, stepIndex, note, velocity });
+    }
+    void sequencerNoteMoved (int bank, int pad, int stepIndex, int note, int newNote) override
+    {
+        noteMoves.push_back ({ bank, pad, stepIndex, note, newNote });
+    }
 };
 
 // The pane's own Geometry at the tests' size — the tests do NOT mirror the
@@ -456,3 +468,176 @@ TEST_CASE ("the feed guard covers the record row's fields - an unchanged push re
     CHECK (f.sequencer.getQuantiseStrength() == 55);
     CHECK (f.sequencer.getNoteRepeatEnabled() == true);
 }
+
+//==============================================================================
+// Story 12: the note editor (CAP-5's note lane) — the melodic row's records
+// surface. The feed shows the note-keyed records; the gestures (the lane's
+// velocity drag and the record cell's note move) issue the ONE command via
+// the listener; an unchanged re-drag commits nothing; the geometry clears
+// the 44 dp floor (vertical scroll only in the note axis).
+//==============================================================================
+
+namespace
+{
+// The melodic feed: a melodic row's NOTE-KEYED records (the chord at slot 4).
+void feedMelodicRecords (SequencerFixture& f, bool melodic = true, int keyBase = 60)
+{
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    gc::ui::Sequencer::StepCell note60;
+    note60.bank = 0;
+    note60.pad = 2;
+    note60.stepIndex = 4;
+    note60.on = 1;
+    note60.velocity = 90;
+    note60.note = 60;
+    summary.steps.push_back (note60);
+    gc::ui::Sequencer::StepCell note72 = note60;
+    note72.note = 72;
+    note72.velocity = 50;
+    summary.steps.push_back (note72);
+    f.sequencer.setPattern (summary);
+    f.sequencer.setNoteEditorFeeds (melodic, keyBase);   // the selected row (pad 2) is melodic; the mapping's base
+}
+} // namespace
+
+TEST_CASE ("story 12: the note editor's feed - the records surface on a melodic row; the record tap selects")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    feedMelodicRecords (f);
+
+    // The geometry: the note strip exists below the editor row; the cells
+    // clear the 44 dp floor (the §5 pin) and scroll vertically ONLY.
+    CHECK (f.geometry.noteTop > f.geometry.editorTop);
+    CHECK (gc::ui::Sequencer::Geometry::noteCellH >= 44);
+    CHECK (f.geometry.noteCell (4, 60, 60, 0).getHeight() == gc::ui::Sequencer::Geometry::noteCellH);
+    CHECK (f.sequencer.rowIsMelodic());
+
+    // Select the record's grid row first (the strip shows the SELECTED
+    // row's records), then scroll the mapped range's window: the note-60
+    // record is the axis's LAST row (keyBase 60 = the mapping's base).
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    const auto cellBounds = f.geometry.noteCell (4, 60, 60, 0);
+    f.sequencer.scrollNoteAxisTo (cellBounds.getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+
+    // A tap on a record's CELL selects that note-qualified record (the
+    // editor row follows) — never a cellTapped (the record exists).
+    const auto scrolled = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (scrolled);
+    CHECK (f.sequencer.getSelectedRow() == 2);
+    CHECK (f.sequencer.getSelectedStep() == 4);
+    CHECK (f.sequencer.selectedNote() == 60);
+    CHECK (f.listener.taps.empty());
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::noteMove);   // the same press arms the move
+
+    // The release WITHOUT a move commits nothing (the identity rule).
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, scrolled));
+    CHECK (f.listener.noteMoves.empty());
+    CHECK (f.listener.noteLanes.empty());
+}
+
+TEST_CASE ("story 12: the note lane's velocity drag commits ONE note-qualified command; an unchanged re-drag commits nothing")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    feedMelodicRecords (f);
+
+    // Select the record's grid row, then scroll the note-60 record into
+    // view.
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 60, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+
+    // Select the note-60 record, then drag the LANE (the selected record's
+    // velocity through the same gesture path, note-qualified).
+    const auto cell60 = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60));   // selection only (no move)
+
+    const auto bar = f.geometry.laneBar (4).toFloat();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, bar.getCentre()));
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::noteLane);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -30.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -30.0f)));
+    REQUIRE (f.listener.noteLanes.size() == 1);   // ONE command per gesture
+    CHECK (f.listener.noteLanes[0].bank == 0);
+    CHECK (f.listener.noteLanes[0].pad == 2);
+    CHECK (f.listener.noteLanes[0].stepIndex == 4);
+    CHECK (f.listener.noteLanes[0].note == 60);   // the note-qualified identity
+    CHECK (f.listener.noteLanes[0].velocity == 120);   // 90 + 30, inside 1..127
+
+    // An UNCHANGED re-drag commits nothing (the story-7 rule, note-qualified).
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, bar.getCentre()));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre()));
+    CHECK (f.listener.noteLanes.size() == 1);
+
+    // The CHORD SIBLING's record (note 72) drags ITS OWN command (the record
+    // identity is note-qualified — one gesture moves one record). Scroll the
+    // sibling into view and tap it.
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 72, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+    const auto cell72 = f.geometry.noteCell (4, 72, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell72);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell72));
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, bar.getCentre()));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -20.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -20.0f)));
+    REQUIRE (f.listener.noteLanes.size() == 2);
+    CHECK (f.listener.noteLanes[1].note == 72);
+    CHECK (f.listener.noteLanes[1].velocity == 70);   // 50 + 20
+}
+
+TEST_CASE ("story 12: the note move - the cell's vertical drag hands the identity and the target note; unchanged commits nothing")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    feedMelodicRecords (f);
+
+    // A vertical drag on the note-60 record's cell raises the note (up = a
+    // higher key, 1 semitone per 8 px). Select the row, then scroll the
+    // record into view.
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 60, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+    const auto cell60 = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    REQUIRE (f.listener.noteMoves.size() == 1);   // ONE command per gesture
+    CHECK (f.listener.noteMoves[0].bank == 0);
+    CHECK (f.listener.noteMoves[0].pad == 2);
+    CHECK (f.listener.noteMoves[0].stepIndex == 4);
+    CHECK (f.listener.noteMoves[0].note == 60);   // the identity
+    CHECK (f.listener.noteMoves[0].newNote == 64);   // 60 + 32/8
+
+    // An UNCHANGED drag (a tap without movement) commits nothing.
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60));
+    CHECK (f.listener.noteMoves.size() == 1);
+
+    // A NON-melodic row renders no note strip and no note gestures (the drum
+    // lane/editor surface is exactly story 10's).
+    SequencerFixture drum;
+    drum.feedPattern();
+    drum.feedStep (0, 2, 4, 60);
+    drum.sequencer.setNoteEditorFeeds (false, 0);
+    const auto drumCell = drum.geometry.gridCell (2, 4).toFloat().getCentre();
+    drum.mouseDownAt (drumCell);
+    drum.sequencer.mouseDown (makeMouseEvent (drum.sequencer, drum.geometry.laneBar (4).toFloat().getCentre()));
+    CHECK (drum.sequencer.dragKind() == gc::ui::Sequencer::Drag::lane);   // the drum lane, unchanged
+    drum.sequencer.mouseDrag (makeMouseEvent (drum.sequencer, drum.geometry.laneBar (4).toFloat().getCentre()
+                                                  + juce::Point<float> (0.0f, -30.0f)));
+    drum.sequencer.mouseUp (makeMouseEvent (drum.sequencer, drum.geometry.laneBar (4).toFloat().getCentre()
+                                                + juce::Point<float> (0.0f, -30.0f)));
+    REQUIRE (drum.listener.lanes.size() == 1);   // the drum lane's ONE command (the story-10 path, unchanged)
+    CHECK (drum.listener.noteLanes.empty());
+    CHECK (drum.listener.noteMoves.empty());
+}
+

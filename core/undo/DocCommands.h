@@ -135,6 +135,12 @@ private:
 // isValidPatternStep/isValidPattern — the same rules the loader enforces, so a
 // command can never produce a doc this build's own loader refuses). An
 // identity edit is refused (the SetPadProgramCommand precedent).
+//
+// Story 12 (CAP-7): the command's record identity is (bank, pad, step, NOTE)
+// — a chord on one pad is several note-keyed records on the same slot, and a
+// note-qualified command moves exactly one of them. A drum record's note is
+// the kNoteUnset sentinel. The canonical insertion order extends with the
+// note (step, bank, pad, note), so a removal's undo is state-identical.
 //==============================================================================
 class SetStepCommand final : public UndoCommand
 {
@@ -152,14 +158,24 @@ public:
         }
     };
 
-    SetStepCommand (int bankIn, int padIn, int stepIndexIn, Slot beforeSlotIn, Slot afterSlotIn)
-        : bank (bankIn), pad (padIn), stepIndex (stepIndexIn),
+    // The factory constructor: the record identity's note. The before/after
+    // records must carry the same note (the command moves ONE note-qualified
+    // record) — the apply verifies it.
+    SetStepCommand (int bankIn, int padIn, int stepIndexIn, int noteIn, Slot beforeSlotIn, Slot afterSlotIn)
+        : bank (bankIn), pad (padIn), stepIndex (stepIndexIn), note (noteIn),
           before (std::move (beforeSlotIn)), after (std::move (afterSlotIn)) {}
+
+    // The drum-path convenience form (the story-9 signature, unchanged call
+    // shape): the note is the kNoteUnset sentinel — the records must then
+    // carry the sentinel too (apply refuses a mismatch, so a drum command can
+    // never move a note-keyed record).
+    SetStepCommand (int bankIn, int padIn, int stepIndexIn, Slot beforeSlotIn, Slot afterSlotIn)
+        : SetStepCommand (bankIn, padIn, stepIndexIn, gc::core::kNoteUnset, std::move (beforeSlotIn), std::move (afterSlotIn)) {}
 
     [[nodiscard]] juce::String label() const override
     {
         return juce::String ("set step ") + juce::String (bank) + "/" + juce::String (pad)
-             + " step " + juce::String (stepIndex)
+             + " step " + juce::String (stepIndex) + " note " + juce::String (note)
              + (after.present ? juce::String (" (velocity ") + juce::String (after.step.velocity) + juce::String (")")
                               : juce::String (" (off)"));
     }
@@ -172,6 +188,7 @@ public:
         object->setProperty ("bank", bank);
         object->setProperty ("pad", pad);
         object->setProperty ("step", stepIndex);
+        object->setProperty ("note", note);
         // Absent slots write NO key (the empty slot's reading); present slots
         // carry the full step record.
         if (before.present)
@@ -193,11 +210,28 @@ public:
                             + "/0.." + juce::String (gc::core::kMaxPatternLength - 1);
             return nullptr;
         }
+        if (note != gc::core::kNoteUnset && (note < gc::core::kMinNote || note > gc::core::kMaxNote))
+        {
+            outReason = juce::String ("refused step: note ") + juce::String (note)
+                            + " is neither the drum sentinel (" + juce::String (gc::core::kNoteUnset)
+                            + ") nor a key inside " + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote);
+            return nullptr;
+        }
         if (after.present && ! project::isValidPatternStep (after.step, outReason))
         {
             outReason = "refused step: " + outReason;
             return nullptr;
         }
+        // The records must carry the command's OWN note (a note-qualified
+        // command moves one note-keyed record; a mismatched record would
+        // apply a foreign note).
+        for (const auto* slot : { &before, &after })
+            if (slot->present && slot->step.note != note)
+            {
+                outReason = juce::String ("refused step: the record's note (") + juce::String (slot->step.note)
+                                + ") does not match the command's note (" + juce::String (note) + ")";
+                return nullptr;
+            }
         // An identity command (before == after, including absent == absent) is
         // refused before anything moves: re-tapping a programmed slot must not
         // push a no-op undo entry or persist a no-op record (the
@@ -205,20 +239,22 @@ public:
         if (before == after)
         {
             outReason = juce::String ("refused step: bank ") + juce::String (bank) + " pad " + juce::String (pad)
-                            + " step " + juce::String (stepIndex)
+                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
                             + ": the before and after steps are identical (a no-op is not a command)";
             return nullptr;
         }
 
-        // Pre-state verification: the slot's record must match the recorded one
-        // (both absent = the slot is empty). A duplicate record for one slot is
-        // malformed too — the doc invariant is at most one record per slot (the
-        // ONE validator maintains it; belt and braces here).
+        // Pre-state verification: the slot's NOTE-QUALIFIED record must match
+        // the recorded one (both absent = the slot carries no record for this
+        // note). A duplicate record for one note-qualified key is malformed
+        // too — the doc invariant is at most one record per (bank, pad, step,
+        // note) (the ONE validator maintains it; belt and braces here).
         int currentIndex = -1;
         int duplicateCount = 0;
         auto& steps = doc.pattern.steps;
         for (std::size_t i = 0; i < steps.size(); ++i)
-            if (steps[i].bank == bank && steps[i].pad == pad && steps[i].step == stepIndex)
+            if (steps[i].bank == bank && steps[i].pad == pad && steps[i].step == stepIndex
+                && steps[i].note == note)
             {
                 if (currentIndex >= 0)
                     ++duplicateCount;
@@ -228,7 +264,8 @@ public:
         if (duplicateCount > 0)
         {
             outReason = juce::String ("the doc carries duplicate step records for bank ") + juce::String (bank)
-                            + " pad " + juce::String (pad) + " step " + juce::String (stepIndex);
+                            + " pad " + juce::String (pad) + " step " + juce::String (stepIndex)
+                            + " note " + juce::String (note);
             return nullptr;
         }
         const bool currentPresent = currentIndex >= 0;
@@ -236,7 +273,7 @@ public:
             || (currentPresent && ! (steps[(std::size_t) currentIndex] == before.step)))
         {
             outReason = juce::String ("step ") + juce::String (bank) + "/" + juce::String (pad)
-                            + " step " + juce::String (stepIndex)
+                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
                             + " no longer matches the recorded pre-state";
             return nullptr;
         }
@@ -252,8 +289,8 @@ public:
         }
 
         // The mutation: erase / replace / insert in the doc's canonical
-        // (step, bank, pad) order — a removal's undo is state-identical, not
-        // just entry-identical.
+        // (step, bank, pad, note) order — a removal's undo is state-identical,
+        // not just entry-identical.
         if (currentPresent)
             steps.erase (steps.begin() + currentIndex);
         if (after.present)
@@ -263,18 +300,21 @@ public:
                    && (insertionPoint->step < stepIndex
                        || (insertionPoint->step == stepIndex
                            && (insertionPoint->bank < bank
-                               || (insertionPoint->bank == bank && insertionPoint->pad < pad)))))
+                               || (insertionPoint->bank == bank
+                                   && (insertionPoint->pad < pad
+                                       || (insertionPoint->pad == pad && insertionPoint->note < note)))))))
                 ++insertionPoint;
             steps.insert (insertionPoint, after.step);
         }
 
-        return std::make_unique<SetStepCommand> (bank, pad, stepIndex, after, before);   // the exact inverse
+        return std::make_unique<SetStepCommand> (bank, pad, stepIndex, note, after, before);   // the exact inverse
     }
 
 private:
     int bank;
     int pad;
     int stepIndex;
+    int note;       // story 12: the record identity's note (kNoteUnset for drums)
     Slot before;    // the verified pre-state (absent = the slot is empty)
     Slot after;     // the target end-state (absent = the slot is empty)
 };
@@ -512,6 +552,7 @@ public:
         int bank = 0;
         int pad = 0;
         int stepIndex = 0;
+        int note = gc::core::kNoteUnset;   // story 12: the record identity's note
         SetStepCommand::Slot before;
         SetStepCommand::Slot after;
     };
@@ -536,6 +577,7 @@ public:
             entryObject->setProperty ("bank", entry.bank);
             entryObject->setProperty ("pad", entry.pad);
             entryObject->setProperty ("step", entry.stepIndex);
+            entryObject->setProperty ("note", entry.note);   // story 12: the record identity's note
             if (entry.before.present)
                 entryObject->setProperty ("before", project::patternStepToVar (entry.before.step));
             if (entry.after.present)
@@ -550,7 +592,8 @@ public:
     {
         // Ranges + the ONE validator + the entries' own slot identities (the
         // setStep record's discipline: a rebuilt command can never produce a
-        // doc this build's loader refuses).
+        // doc this build's loader refuses). Story 12: the note joins the
+        // identity.
         for (std::size_t i = 0; i < entries.size(); ++i)
         {
             const auto& entry = entries[i];
@@ -564,6 +607,13 @@ public:
                                 + "/0.." + juce::String (gc::core::kMaxPatternLength - 1);
                 return nullptr;
             }
+            if (entry.note != gc::core::kNoteUnset && (entry.note < gc::core::kMinNote || entry.note > gc::core::kMaxNote))
+            {
+                outReason = juce::String ("refused take entry: note ") + juce::String (entry.note)
+                                + " is neither the drum sentinel (" + juce::String (gc::core::kNoteUnset)
+                                + ") nor a key inside " + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote);
+                return nullptr;
+            }
             if (! entry.after.present && ! entry.before.present)
             {
                 outReason = juce::String ("refused take entry: bank ") + juce::String (entry.bank)
@@ -573,12 +623,13 @@ public:
             }
             for (const auto* side : { &entry.before, &entry.after })
                 if (side->present && (side->step.bank != entry.bank || side->step.pad != entry.pad
-                                      || side->step.step != entry.stepIndex))
+                                      || side->step.step != entry.stepIndex || side->step.note != entry.note))
                 {
                     outReason = juce::String ("the take entry names bank ") + juce::String (side->step.bank)
                                     + " pad " + juce::String (side->step.pad) + " step " + juce::String (side->step.step)
-                                    + " but targets bank " + juce::String (entry.bank)
-                                    + " pad " + juce::String (entry.pad) + " step " + juce::String (entry.stepIndex);
+                                    + " note " + juce::String (side->step.note) + " but targets bank "
+                                    + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
+                                    + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
                     return nullptr;
                 }
             if (! project::isValidPatternStep (entry.after.step, outReason))
@@ -598,11 +649,11 @@ public:
             }
             for (std::size_t j = 0; j < i; ++j)
                 if (entries[j].bank == entry.bank && entries[j].pad == entry.pad
-                    && entries[j].stepIndex == entry.stepIndex)
+                    && entries[j].stepIndex == entry.stepIndex && entries[j].note == entry.note)
                 {
                     outReason = juce::String ("the take record carries a duplicate entry for bank ")
                                     + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
-                                    + " step " + juce::String (entry.stepIndex);
+                                    + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
                     return nullptr;
                 }
         }
@@ -613,7 +664,7 @@ public:
         int adds = 0;
         for (const auto& entry : entries)
         {
-            const int currentIndex = findSlotIndex (doc, entry.bank, entry.pad, entry.stepIndex);
+            const int currentIndex = findSlotIndex (doc, entry.bank, entry.pad, entry.stepIndex, entry.note);
             const bool currentPresent = currentIndex >= 0;
             if (currentPresent != entry.before.present
                 || (currentPresent && ! (doc.pattern.steps[(std::size_t) currentIndex] == entry.before.step)))
@@ -636,11 +687,11 @@ public:
         }
 
         // The mutation: erase every touched slot's current record, then insert
-        // the afters in the doc's canonical (step, bank, pad) order — the
-        // inverse is state-identical, not just entry-identical.
+        // the afters in the doc's canonical (step, bank, pad, note) order —
+        // the inverse is state-identical, not just entry-identical.
         for (std::size_t i = 0; i < entries.size(); ++i)
         {
-            const int currentIndex = findSlotIndex (doc, entries[i].bank, entries[i].pad, entries[i].stepIndex);
+            const int currentIndex = findSlotIndex (doc, entries[i].bank, entries[i].pad, entries[i].stepIndex, entries[i].note);
             if (currentIndex >= 0)
                 doc.pattern.steps.erase (doc.pattern.steps.begin() + currentIndex);
         }
@@ -655,7 +706,9 @@ public:
                 const Entry* b = ordered[j];
                 if (a->stepIndex < b->stepIndex
                     || (a->stepIndex == b->stepIndex
-                        && (a->bank < b->bank || (a->bank == b->bank && a->pad <= b->pad))))
+                        && (a->bank < b->bank || (a->bank == b->bank
+                                                  && (a->pad < b->pad
+                                                      || (a->pad == b->pad && a->note <= b->note))))))
                     break;
                 std::swap (ordered[j - 1], ordered[j]);
             }
@@ -668,7 +721,9 @@ public:
                    && (insertionPoint->step < entry->stepIndex
                        || (insertionPoint->step == entry->stepIndex
                            && (insertionPoint->bank < entry->bank
-                               || (insertionPoint->bank == entry->bank && insertionPoint->pad < entry->pad)))))
+                               || (insertionPoint->bank == entry->bank
+                                   && (insertionPoint->pad < entry->pad
+                                       || (insertionPoint->pad == entry->pad && insertionPoint->note < entry->note)))))))
                 ++insertionPoint;
             doc.pattern.steps.insert (insertionPoint, entry->after.step);
         }
@@ -682,6 +737,7 @@ public:
             inverseEntry.bank = entry.bank;
             inverseEntry.pad = entry.pad;
             inverseEntry.stepIndex = entry.stepIndex;
+            inverseEntry.note = entry.note;
             inverseEntry.before = entry.after;
             inverseEntry.after = entry.before;
             inverseEntries.push_back (std::move (inverseEntry));
@@ -690,13 +746,13 @@ public:
     }
 
 private:
-    // The doc's current record's index for one slot (-1 = empty). The
-    // erase-by-index keeps the mutation order-agnostic.
-    static int findSlotIndex (project::ProjectDoc& doc, int bank, int pad, int stepIndex)
+    // The doc's current record's index for one note-qualified slot (-1 =
+    // empty). The erase-by-index keeps the mutation order-agnostic.
+    static int findSlotIndex (project::ProjectDoc& doc, int bank, int pad, int stepIndex, int note)
     {
         for (std::size_t i = 0; i < doc.pattern.steps.size(); ++i)
             if (doc.pattern.steps[i].bank == bank && doc.pattern.steps[i].pad == pad
-                && doc.pattern.steps[i].step == stepIndex)
+                && doc.pattern.steps[i].step == stepIndex && doc.pattern.steps[i].note == note)
                 return (int) i;
         return -1;
     }
@@ -1001,14 +1057,22 @@ public:
     {
         asset.hashHex = asset.hashHex.toLowerCase(); // AD-9 canonical form at the mutation boundary
         for (auto& program : wholePrograms)
+        {
             for (auto& layer : program.layers)
                 layer.hashHex = layer.hashHex.toLowerCase();
+            for (auto& zone : program.zones)
+                zone.hashHex = zone.hashHex.toLowerCase();
+        }
         // The patch sides carry layer hashes too: the same canonical form —
         // an uppercase patch hash would fail the pre-state compares below.
         for (auto& patch : patches)
             for (auto* side : { &patch.from, &patch.to })
+            {
                 for (auto& layer : side->layers)
                     layer.hashHex = layer.hashHex.toLowerCase();
+                for (auto& zone : side->zones)
+                    zone.hashHex = zone.hashHex.toLowerCase();
+            }
     }
 
     [[nodiscard]] juce::String label() const override
@@ -1139,6 +1203,12 @@ public:
         // removed whole; one whose some layers did survives with the rest (an
         // exact from/to patch). The one inverse restores asset + programs
         // together — layer indices and parameters come back exactly.
+        //
+        // Story 12: the cascade extends to ZONES — a melodic program whose
+        // every zone referenced the hash is removed whole; one whose some
+        // zones did survives with the rest (the same patch shape; the patch's
+        // sides carry the kind + zones through the program codec). No
+        // orphaned zone hash can ever persist.
         wholeProgramsCleared.clear();
         patchesCleared.clear();
         for (auto it = doc.pads.begin(); it != doc.pads.end();)
@@ -1147,12 +1217,16 @@ public:
             for (const auto& layer : it->layers)
                 if (layer.hashHex == asset.hashHex)
                     ++referenced;
+            for (const auto& zone : it->zones)
+                if (zone.hashHex == asset.hashHex)
+                    ++referenced;
+            const std::size_t payloadCount = it->layers.size() + it->zones.size();
             if (referenced == 0)
             {
                 ++it;
                 continue;
             }
-            if (referenced == it->layers.size())
+            if (referenced == payloadCount)
             {
                 wholeProgramsCleared.push_back (*it);
                 it = doc.pads.erase (it);
@@ -1168,6 +1242,10 @@ public:
                     std::remove_if (patch.to.layers.begin(), patch.to.layers.end(),
                                     [this] (const project::PadLayer& layer) { return layer.hashHex == asset.hashHex; }),
                     patch.to.layers.end());
+                patch.to.zones.erase (
+                    std::remove_if (patch.to.zones.begin(), patch.to.zones.end(),
+                                    [this] (const project::InstrumentZone& zone) { return zone.hashHex == asset.hashHex; }),
+                    patch.to.zones.end());
                 patchesCleared.push_back (patch);
                 *it = patch.to;
                 ++it;
@@ -1308,8 +1386,10 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
+        const bool melodic = after.present && after.program.kind == gc::core::kPadProgramKindMelodic;
         return juce::String ("set pad program ") + juce::String (bank) + "/" + juce::String (pad)
-             + " (" + juce::String ((int) after.program.layers.size()) + " layers)";
+             + (melodic ? juce::String (" (") + juce::String ((int) after.program.zones.size()) + " zones)"
+                        : juce::String (" (") + juce::String ((int) after.program.layers.size()) + " layers)");
     }
 
     [[nodiscard]] juce::String op() const override { return "setPadProgram"; }
@@ -1384,14 +1464,18 @@ public:
         // run BEFORE the pad mutation and the asset adds — a refused undo in a
         // drift scenario must leave the doc untouched (no half-applied pad
         // mutation with no reverse entry).
+        //
+        // Story 12: the scan extends to ZONES (a melodic program's zone hash
+        // references the same asset pool — another pad's zone still carrying
+        // the hash blocks the removal exactly like a layer would).
         if (inverseRole && ! removeAssetsIfAdded.empty())
         {
             for (const auto& hash : removeAssetsIfAdded)
             {
                 // The removal must never orphan a reference: if another pad's
-                // layer still carries the hash, the doc diverged from the
-                // linear history this inverse encodes — refuse visibly, never
-                // guess.
+                // layer (or zone) still carries the hash, the doc diverged
+                // from the linear history this inverse encodes — refuse
+                // visibly, never guess.
                 for (const auto& existing : doc.pads)
                 {
                     if (existing.bank == bank && existing.pad == pad)
@@ -1402,6 +1486,14 @@ public:
                             outReason = juce::String ("cannot undo: pad ") + juce::String (existing.bank) + "/"
                                             + juce::String (existing.pad) + " still references '" + hash
                                             + "'; the doc no longer matches the recorded history";
+                            return nullptr;
+                        }
+                    for (const auto& zone : existing.zones)
+                        if (zone.hashHex == hash)
+                        {
+                            outReason = juce::String ("cannot undo: pad ") + juce::String (existing.bank) + "/"
+                                            + juce::String (existing.pad) + " still references '" + hash
+                                            + "' (a zone); the doc no longer matches the recorded history";
                             return nullptr;
                         }
                 }
@@ -1442,28 +1534,28 @@ public:
             doc.pads.insert (insertionPoint, after.program);
         }
 
-        // The assignment⇔asset invariant, extended to layers: every assigned
-        // layer hash is a project asset. Forward role: absent → added by THIS
-        // command (the inverse removes it on undo). Inverse role: normally a
-        // no-op (the invariant already held for the revert target); if the doc
-        // somehow diverged, this restores the invariant instead of persisting
-        // a violation.
+        // The assignment⇔asset invariant, extended to layers (story 7) and
+        // zones (story 12): every assigned hash is a project asset. Forward
+        // role: absent → added by THIS command (the inverse removes it on
+        // undo). Inverse role: normally a no-op (the invariant already held
+        // for the revert target); if the doc somehow diverged, this restores
+        // the invariant instead of persisting a violation.
         std::vector<juce::String> addedAssetsThisApply;
         if (after.present)
         {
-            for (const auto& layer : after.program.layers)
+            for (const auto& hash : zoneAndLayerHashes (after.program))
             {
                 bool assetPresent = false;
                 for (const auto& existing : doc.assets)
-                    if (existing.hashHex == layer.hashHex)
+                    if (existing.hashHex == hash)
                     {
                         assetPresent = true;
                         break;
                     }
                 if (! assetPresent)
                 {
-                    doc.assets.push_back ({ layer.hashHex });
-                    addedAssetsThisApply.push_back (layer.hashHex);
+                    doc.assets.push_back ({ hash });
+                    addedAssetsThisApply.push_back (hash);
                 }
             }
         }
@@ -1495,12 +1587,32 @@ public:
 private:
     static Slot normalise (Slot slot)
     {
-        // AD-9's canonical form at the mutation boundary: every layer hash is
-        // lowercase hex before anything compares or persists it.
+        // AD-9's canonical form at the mutation boundary: every layer (and
+        // story-12 zone) hash is lowercase hex before anything compares or
+        // persists it.
         if (slot.present)
+        {
             for (auto& layer : slot.program.layers)
                 layer.hashHex = layer.hashHex.toLowerCase();
+            for (auto& zone : slot.program.zones)
+                zone.hashHex = zone.hashHex.toLowerCase();
+        }
         return slot;
+    }
+
+    // The program's hash references in doc order: layers then zones (the
+    // invariant walk's subject — a melodic program carries zones only, a drum
+    // program layers only, but the walk reads both so a kind transition
+    // command can never skip a side).
+    [[nodiscard]] static std::vector<juce::String> zoneAndLayerHashes (const project::PadProgram& program)
+    {
+        std::vector<juce::String> hashes;
+        hashes.reserve (program.layers.size() + program.zones.size());
+        for (const auto& layer : program.layers)
+            hashes.push_back (layer.hashHex);
+        for (const auto& zone : program.zones)
+            hashes.push_back (zone.hashHex);
+        return hashes;
     }
 
     int bank;
@@ -1515,12 +1627,24 @@ private:
 // The persisted-history factory: rebuilds the forward/inverse command pair from
 // an (op, record) pair — construction only, never touching the doc. UndoStack's
 // history restore routes through this; an unknown op is a visible refusal.
+//
+// Story 12: the program/step records rebuild through the LENIENT read (the
+// story-10 precedent): a v6-era container's history records carry no kind and
+// no note keys, and a v6 build's stack must still restore — so the factory
+// reads with format_version 6, where absent keys read the migrated defaults
+// and PRESENT keys always parse as integers. A v7-era record (this build's
+// writer) carries every key, so the rebuild is still exact both directions;
+// the doc's own load path keeps the strict v7 rule.
 //==============================================================================
 struct CommandPair
 {
     std::unique_ptr<UndoCommand> forward;
     std::unique_ptr<UndoCommand> inverse;
 };
+
+// The lenient rebuild version (see the comment above): absent kind/note keys
+// read the migrated defaults; present keys parse strictly.
+constexpr int kHistoryRecordLenientVersion = 6;
 
 [[nodiscard]] inline bool makeCommandPairFromRecord (const juce::String& op, const juce::var& record, CommandPair& outPair, juce::String& outReason)
 {
@@ -1644,19 +1768,29 @@ struct CommandPair
             for (const auto& programVar : (wholeVar.isVoid() ? juce::Array<juce::var>() : *wholeVar.getArray()))
             {
                 project::PadProgram program;
-                if (! project::programFromVar (programVar, program, outReason))
+                if (! project::programFromVar (programVar, program, outReason, kHistoryRecordLenientVersion))
                 {
                     outReason = "bad whole program record: " + outReason;
                     return false;
                 }
                 // The restored programs reference the record's OWN asset (the
                 // cascade that produced the record cleared entries naming it).
+                // Story 12: the check covers the melodic zones too.
                 for (const auto& layer : program.layers)
                     if (layer.hashHex != asset.hashHex)
                     {
                         outReason = juce::String ("the asset record's whole program (bank ")
                                         + juce::String (program.bank) + " pad " + juce::String (program.pad)
                                         + ") names hash '" + layer.hashHex + "' but the record's asset is '"
+                                        + asset.hashHex + "'";
+                        return false;
+                    }
+                for (const auto& zone : program.zones)
+                    if (zone.hashHex != asset.hashHex)
+                    {
+                        outReason = juce::String ("the asset record's whole program (bank ")
+                                        + juce::String (program.bank) + " pad " + juce::String (program.pad)
+                                        + ") names zone hash '" + zone.hashHex + "' but the record's asset is '"
                                         + asset.hashHex + "'";
                         return false;
                     }
@@ -1674,8 +1808,8 @@ struct CommandPair
                 ProgramPatch patch;
                 if (patchObject == nullptr || ! project::detail::varToInt (patchObject->getProperty ("bank"), patch.bank)
                     || ! project::detail::varToInt (patchObject->getProperty ("pad"), patch.pad)
-                    || ! project::programFromVar (patchObject->getProperty ("from"), patch.from, outReason)
-                    || ! project::programFromVar (patchObject->getProperty ("to"), patch.to, outReason))
+                    || ! project::programFromVar (patchObject->getProperty ("from"), patch.from, outReason, kHistoryRecordLenientVersion)
+                    || ! project::programFromVar (patchObject->getProperty ("to"), patch.to, outReason, kHistoryRecordLenientVersion))
                 {
                     outReason = "bad patch record (" + outReason + ")";
                     return false;
@@ -1703,7 +1837,7 @@ struct CommandPair
                 // OTHER hashes (the surviving layers reference their own
                 // assets, which the real doc already carried — the record
                 // cannot and must not re-verify them against the cascade's
-                // single asset).
+                // single asset). Story 12: the check covers the zones too.
                 const auto& to = patch.to;
                 for (const auto& layer : to.layers)
                     if (layer.hashHex == asset.hashHex)
@@ -1711,6 +1845,14 @@ struct CommandPair
                         outReason = juce::String ("the asset record's patched program (bank ")
                                         + juce::String (patch.bank) + " pad " + juce::String (patch.pad)
                                         + ") still references the removed hash '" + asset.hashHex + "'";
+                        return false;
+                    }
+                for (const auto& zone : to.zones)
+                    if (zone.hashHex == asset.hashHex)
+                    {
+                        outReason = juce::String ("the asset record's patched program (bank ")
+                                        + juce::String (patch.bank) + " pad " + juce::String (patch.pad)
+                                        + ") still references the removed hash '" + asset.hashHex + "' (a zone)";
                         return false;
                     }
                 patches.push_back (std::move (patch));
@@ -1817,7 +1959,7 @@ struct CommandPair
         if (object->hasProperty ("before"))
         {
             before.present = true;
-            if (! project::programFromVar (object->getProperty ("before"), before.program, outReason))
+            if (! project::programFromVar (object->getProperty ("before"), before.program, outReason, kHistoryRecordLenientVersion))
             {
                 outReason = "bad before program record: " + outReason;
                 return false;
@@ -1826,7 +1968,7 @@ struct CommandPair
         if (object->hasProperty ("after"))
         {
             after.present = true;
-            if (! project::programFromVar (object->getProperty ("after"), after.program, outReason))
+            if (! project::programFromVar (object->getProperty ("after"), after.program, outReason, kHistoryRecordLenientVersion))
             {
                 outReason = "bad after program record: " + outReason;
                 return false;
@@ -1889,6 +2031,19 @@ struct CommandPair
             outReason = "setStep record lacks its integer bank/pad/step";
             return false;
         }
+        // Story 12: the record identity's note (the lenient read: a legacy
+        // record without the key reads the drum sentinel).
+        int note = gc::core::kNoteUnset;
+        if (object != nullptr && ! project::detail::varToInt (object->getProperty ("note"), note))
+        {
+            // A PRESENT non-integer note is malformed; an ABSENT key is the
+            // legacy drum record (the varToInt default above stands).
+            if (! object->getProperty ("note").isVoid())
+            {
+                outReason = "setStep record carries a non-integer note";
+                return false;
+            }
+        }
         if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
             || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
         {
@@ -1902,7 +2057,7 @@ struct CommandPair
         if (object->hasProperty ("before"))
         {
             before.present = true;
-            if (! project::patternStepFromVar (object->getProperty ("before"), before.step, outReason))
+            if (! project::patternStepFromVar (object->getProperty ("before"), before.step, outReason, kHistoryRecordLenientVersion))
             {
                 outReason = "bad before step record: " + outReason;
                 return false;
@@ -1911,25 +2066,27 @@ struct CommandPair
         if (object->hasProperty ("after"))
         {
             after.present = true;
-            if (! project::patternStepFromVar (object->getProperty ("after"), after.step, outReason))
+            if (! project::patternStepFromVar (object->getProperty ("after"), after.step, outReason, kHistoryRecordLenientVersion))
             {
                 outReason = "bad after step record: " + outReason;
                 return false;
             }
         }
-        // The records must carry the command's OWN slot — a record naming a
-        // different (bank, pad, step) would apply a foreign step (the
-        // setPadProgram discipline; unreachable except through corrupt or
-        // hand-edited history).
+        // The records must carry the command's OWN note-qualified slot — a
+        // record naming a different (bank, pad, step, note) would apply a
+        // foreign step (the setPadProgram discipline; unreachable except
+        // through corrupt or hand-edited history).
         for (const auto* slot : { &before, &after })
             if (slot->present
-                && (slot->step.bank != bank || slot->step.pad != pad || slot->step.step != stepIndex))
+                && (slot->step.bank != bank || slot->step.pad != pad || slot->step.step != stepIndex
+                    || slot->step.note != note))
             {
                 outReason = juce::String ("the setStep record names bank ")
                                 + juce::String (slot->step.bank) + " pad " + juce::String (slot->step.pad)
-                                + " step " + juce::String (slot->step.step)
+                                + " step " + juce::String (slot->step.step) + " note " + juce::String (slot->step.note)
                                 + " but the command targets bank " + juce::String (bank)
-                                + " pad " + juce::String (pad) + " step " + juce::String (stepIndex);
+                                + " pad " + juce::String (pad) + " step " + juce::String (stepIndex)
+                                + " note " + juce::String (note);
                 return false;
             }
         // A rebuilt record must pass the ONE validator's per-step rule — a
@@ -1950,8 +2107,8 @@ struct CommandPair
             outReason = "the setStep record is an identity (before == after); such a record is not a command";
             return false;
         }
-        outPair.forward = std::make_unique<SetStepCommand> (bank, pad, stepIndex, before, after);
-        outPair.inverse = std::make_unique<SetStepCommand> (bank, pad, stepIndex, after, before);
+        outPair.forward = std::make_unique<SetStepCommand> (bank, pad, stepIndex, note, before, after);
+        outPair.inverse = std::make_unique<SetStepCommand> (bank, pad, stepIndex, note, after, before);
         return true;
     }
 
@@ -2068,6 +2225,21 @@ struct CommandPair
                 outReason = "a commitTake entry lacks its integer bank/pad/step";
                 return false;
             }
+            // Story 12: the entry's note (the lenient read: a legacy record
+            // without the key reads the drum sentinel; a PRESENT key must be
+            // an integer inside the sentinel/key range).
+            const auto noteVar = entryObject->getProperty ("note");
+            if (noteVar.isVoid())
+                entry.note = gc::core::kNoteUnset;
+            else if (! project::detail::varToInt (noteVar, entry.note)
+                     || (entry.note != gc::core::kNoteUnset
+                         && (entry.note < gc::core::kMinNote || entry.note > gc::core::kMaxNote)))
+            {
+                outReason = "the commitTake entry carries a note that is neither the drum sentinel ("
+                                + juce::String (gc::core::kNoteUnset) + ") nor a key inside "
+                                + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote);
+                return false;
+            }
             if (entry.bank < 0 || entry.bank >= gc::core::kPadBanks || entry.pad < 0 || entry.pad >= gc::core::kPadsPerBank
                 || entry.stepIndex < 0 || entry.stepIndex >= gc::core::kMaxPatternLength)
             {
@@ -2080,7 +2252,7 @@ struct CommandPair
             if (entryObject->hasProperty ("before"))
             {
                 entry.before.present = true;
-                if (! project::patternStepFromVar (entryObject->getProperty ("before"), entry.before.step, outReason))
+                if (! project::patternStepFromVar (entryObject->getProperty ("before"), entry.before.step, outReason, kHistoryRecordLenientVersion))
                 {
                     outReason = "bad take before record: " + outReason;
                     return false;
@@ -2089,7 +2261,7 @@ struct CommandPair
             if (entryObject->hasProperty ("after"))
             {
                 entry.after.present = true;
-                if (! project::patternStepFromVar (entryObject->getProperty ("after"), entry.after.step, outReason))
+                if (! project::patternStepFromVar (entryObject->getProperty ("after"), entry.after.step, outReason, kHistoryRecordLenientVersion))
                 {
                     outReason = "bad take after record: " + outReason;
                     return false;
@@ -2097,13 +2269,14 @@ struct CommandPair
             }
             for (const auto* side : { &entry.before, &entry.after })
                 if (side->present && (side->step.bank != entry.bank || side->step.pad != entry.pad
-                                      || side->step.step != entry.stepIndex))
+                                      || side->step.step != entry.stepIndex || side->step.note != entry.note))
                 {
                     outReason = juce::String ("the commitTake entry names bank ")
                                     + juce::String (side->step.bank) + " pad " + juce::String (side->step.pad)
-                                    + " step " + juce::String (side->step.step) + " but targets bank "
+                                    + " step " + juce::String (side->step.step) + " note " + juce::String (side->step.note)
+                                    + " but targets bank "
                                     + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
-                                    + " step " + juce::String (entry.stepIndex);
+                                    + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
                     return false;
                 }
             juce::String stepReason;
@@ -2123,11 +2296,12 @@ struct CommandPair
                 return false;
             }
             for (const auto& existing : forwardEntries)
-                if (existing.bank == entry.bank && existing.pad == entry.pad && existing.stepIndex == entry.stepIndex)
+                if (existing.bank == entry.bank && existing.pad == entry.pad && existing.stepIndex == entry.stepIndex
+                    && existing.note == entry.note)
                 {
                     outReason = juce::String ("the commitTake record carries a duplicate entry for bank ")
                                     + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
-                                    + " step " + juce::String (entry.stepIndex);
+                                    + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
                     return false;
                 }
             forwardEntries.push_back (std::move (entry));
@@ -2145,6 +2319,7 @@ struct CommandPair
             inverseEntry.bank = entry.bank;
             inverseEntry.pad = entry.pad;
             inverseEntry.stepIndex = entry.stepIndex;
+            inverseEntry.note = entry.note;
             inverseEntry.before = entry.after;
             inverseEntry.after = entry.before;
             inverseEntries.push_back (std::move (inverseEntry));

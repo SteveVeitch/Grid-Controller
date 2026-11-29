@@ -40,6 +40,13 @@ public:
         const float* channelData[2] = { nullptr, nullptr }; // planar; mono voices duplicate channelData[0]
         std::int64_t lengthSamples = 0;
         int channels = 0;
+        // Story 12 (AD-6): the entry's STORED rate — the decode's own sample
+        // rate before the hydration resample (equal to the project rate when
+        // no resample ran). The melodic zone loop points persist in THIS
+        // domain (the peaks/source-card's displayed domain); the engine's
+        // derivation converts them to project-rate frames exactly once, from
+        // this value — the RT never converts.
+        int storedRateHz = 0;
 
         // ---- RT-visible refcount (AD-19): RT acquires/releases ----
         // mutable: the acquire/release pair is const-correct against the

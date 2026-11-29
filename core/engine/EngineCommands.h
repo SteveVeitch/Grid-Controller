@@ -98,6 +98,10 @@ struct EngineCommand
     // padHeldSet target: the velocity a held pad re-fires at (1..127, the pad's
     // hit velocity at hold time):
     int velocity = 0;
+    // padHeldSet's story-12 extension: the held pad's NOTE (the note-repeat
+    // window re-fires the held note's pitch; kNoteUnset for a drum hold —
+    // an additive field, CommandKind unchanged).
+    int note = -1;
     // stopHashVoices target (story 11): the audition-stop request's 64-digit
     // hex hash, in a fixed 65-byte slot — never a heap string on the RT side
     // (the same fixed-buffer discipline as the ingress NoteEvent).

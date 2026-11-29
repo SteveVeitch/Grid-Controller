@@ -12,7 +12,14 @@
 // the observe-once discipline (triage #8) and the ±5 ms CAP-4 envelope
 // ENFORCED (triage #11: a visible FAIL verdict and the app quitting itself —
 // an APK has no process exit code, so the logcat verdict line plus the
-// self-termination is the fail-fast contract).
+// self-termination is the fail-fast contract). Story 12: the NOTE-mode
+// surfaces (the ModeRow's fourth segment, the melodic card, the note lane)
+// are live on the Fold7 exactly as on the Windows test bed — the digest
+// re-seed's re-seed line ("program mirrors re-seeded from the doc") is the
+// observable leg for an undone program command; the melodic smoke's audible
+// legs (the chromatic mapping, the zone boundary, the loop, the 33rd note's
+// refusal) rehearse through the --ui hands-checks (the Windows test bed's
+// melodic smoke leg carries the automated half).
 //
 // The audio wiring mirrors shells/windows/main.cpp: services -> port -> engine
 // open, then the session's timer (telemetry reads, ProjectController::tick() —
@@ -1297,6 +1304,45 @@ private:
     }
 
     //==========================================================================
+    // gc::ui::PadGrid::Listener - story 12's note-qualified paths (the
+    // Windows session's twin): the touched pad is the KEY surface, the
+    // INSTRUMENT pad owns the voice's mute/mask/recording identity
+    // (AD-18/AD-23); the hit enters through the ONE note-qualified ingress
+    // with the ONE input-latency model's stamp (AD-4).
+    //==========================================================================
+    void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) override
+    {
+        if (engine == nullptr)
+            return;
+        const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
+        gc::core::io::InputLatencyAnchor anchor;
+        anchor.streamPosition = audioPort.renderedSamplePosition();
+        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        const auto streamInfo = audioPort.currentInfo();
+        const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+        const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
+        if (auto status = engine->triggerPadNote (instrumentPadId, note, captureTier, capture); ! status.ok)
+            services.log (LogSeverity::warning, "note hit refused: " + status.reason);
+        else if (mainView != nullptr)
+            mainView->editor().setMarkerVelocity (captureTier);
+    }
+
+    void padGridNoteHeld (int instrumentPadId, int note, bool held) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setPadHeld (instrumentPadId, held, captureTier, note); ! status.ok)
+            services.log (LogSeverity::warning, juce::String ("note held refused: ") + status.reason);
+        // The release half is the note-off (the loop's sustain ends; the
+        // shared amp envelope releases) - the ONE ingress channel, AD-23.
+        if (! held)
+        {
+            if (auto status = engine->releasePadNote (instrumentPadId, note); ! status.ok)
+                services.log (LogSeverity::warning, juce::String ("note release refused: ") + status.reason);
+        }
+    }
+
+    //==========================================================================
     // gc::ui::ProgramEditor::Listener — every gesture routes through the
     // preview/commit command path (AD-10).
     //==========================================================================
@@ -1310,6 +1356,13 @@ private:
 
     void programEditorParamCommit (int layer, int paramId, int value) override
     {
+        // Story 12: the melodic card's fields (the shared card and the zone
+        // rows) route to the melodic commit (the shared param-id space).
+        if (paramId >= 14 && paramId <= 27)
+        {
+            programEditorParamCommitMelodic (layer, paramId, value);
+            return;
+        }
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
@@ -1428,6 +1481,121 @@ private:
     }
 
     //==========================================================================
+    // gc::ui::ProgramEditor::Listener - story 12's melodic card (the Windows
+    // session's twin): every gesture is ONE SetPadProgramCommand over the
+    // whole melodic program (AD-10).
+    //==========================================================================
+    void programEditorParamCommitMelodic (int zone, int paramId, int value)
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId];
+        if (zone >= (int) after.zones.size())
+            return;
+        switch (paramId)
+        {
+            // The shared card (the program level).
+            case 14: after.sharedFilterType = value; break;
+            case 15: after.sharedFilterCutoffStep = value; break;
+            case 16: after.sharedFilterResonance = value; break;
+            case 17: after.sharedEnvAttackMs = value; break;
+            case 18: after.sharedEnvDecayMs = value; break;
+            case 19: after.sharedEnvSustain = value; break;
+            case 20: after.sharedEnvReleaseMs = value; break;
+            // The zone rows.
+            case 21: after.zones[(std::size_t) zone].keyLow = value; break;
+            case 22: after.zones[(std::size_t) zone].keyHigh = value; break;
+            case 23: after.zones[(std::size_t) zone].bandLow = value; break;
+            case 24: after.zones[(std::size_t) zone].bandHigh = value; break;
+            case 25: after.zones[(std::size_t) zone].tune = value; break;
+            case 26: after.zones[(std::size_t) zone].loopStart = value; break;
+            case 27: after.zones[(std::size_t) zone].loopEnd = value; break;
+            default: return;
+        }
+        commitProgram (padId, after);
+    }
+
+    void programEditorAddZoneChosen (const juce::String& hashHex) override
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId];
+        if ((int) after.zones.size() >= gc::core::kMaxInstrumentZones)
+            return;   // the editor never offered the add row past eight
+        gc::core::project::InstrumentZone zone;
+        zone.hashHex = hashHex;   // the documented defaults (keys 0..127, band 1-127, tune 0, no loop)
+        if (! after.zones.empty())
+            zone.keyLow = (after.zones.back().keyHigh < gc::core::kMaxNote) ? after.zones.back().keyHigh : gc::core::kMinNote;
+        zone.keyHigh = gc::core::kMaxNote;
+        after.kind = gc::core::kPadProgramKindMelodic;
+        after.zones.push_back (zone);
+        // The kind transition clears a drum payload (the loader's exclusivity
+        // rule refuses a mixed record; the undo restores the layers exactly).
+        after.layers.clear();
+        commitProgram (padId, after);
+        services.log (LogSeverity::info, "zone added (SetPadProgramCommand on the engine thread; undoable, AD-10)");
+    }
+
+    void programEditorRemoveZone (int zone) override
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId];
+        if (zone >= (int) after.zones.size())
+            return;
+        after.zones.erase (after.zones.begin() + zone);
+        if (after.zones.empty())
+            after.kind = gc::core::kPadProgramKindDrum;   // the last zone leaves the pad unassigned - the same command
+        commitProgram (padId, after);
+    }
+
+    void programEditorKeyRangeCommit (int zone, int low, int high) override
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId];
+        if (zone >= (int) after.zones.size())
+            return;
+        after.zones[(std::size_t) zone].keyLow = low;
+        after.zones[(std::size_t) zone].keyHigh = high;
+        commitProgram (padId, after);
+    }
+
+    void programEditorKeyAudition (int zone, int note) override
+    {
+        // The audition targets the SELECTED pad (the instrument); the zone's
+        // middle key is the pitch (the containment decides on the RT side).
+        juce::ignoreUnused (zone);
+        if (engine == nullptr || selectedPadId < 0)
+            return;
+        gc::core::io::InputLatencyAnchor anchor;
+        anchor.streamPosition = audioPort.renderedSamplePosition();
+        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        const auto streamInfo = audioPort.currentInfo();
+        const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+        const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
+        if (auto status = engine->triggerPadNote (selectedPadId, note, gc::core::kAuditionVelocity, capture); ! status.ok)
+            services.log (LogSeverity::warning, "key audition refused: " + status.reason);
+    }
+
+    void programEditorLoopCommit (int zone, int loopStart, int loopEnd) override
+    {
+        if (selectedPadId < 0)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId];
+        if (zone >= (int) after.zones.size())
+            return;
+        after.zones[(std::size_t) zone].loopStart = loopStart;
+        after.zones[(std::size_t) zone].loopEnd = loopEnd;   // 0 = no loop (the one-shot read)
+        commitProgram (padId, after);
+    }
+
+    //==========================================================================
     // gc::ui::Sequencer::Listener (story 9) — every gesture is ONE undoable
     // command through the engine's doc channel (AD-10/AD-22), with the mirror
     // storing back ONLY on success (the commitProgram discipline).
@@ -1465,9 +1633,14 @@ private:
         commitStep (bank, pad, stepIndex, after);
     }
 
-    void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value) override
+    void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value, int note) override
     {
-        const auto* current = findStep (patternMirror, bank, pad, stepIndex);
+        // Story 12: a note-qualified edit (a melodic row's selected record)
+        // moves that record through the note-qualified commit; the sentinel
+        // moves the slot's drum record.
+        const auto* current = note == gc::core::kNoteUnset
+                                  ? findStep (patternMirror, bank, pad, stepIndex)
+                                  : findNoteRecord (patternMirror, bank, pad, stepIndex, note);
         if (current == nullptr)
             return;
         auto after = *current;
@@ -1480,7 +1653,10 @@ private:
             case (int) gc::ui::Sequencer::StepField::on:           after.on = value != 0 ? 1 : 0; break;
             default: return;
         }
-        commitStep (bank, pad, stepIndex, after);
+        if (note == gc::core::kNoteUnset)
+            commitStep (bank, pad, stepIndex, after);
+        else
+            commitNoteStep (bank, pad, stepIndex, note, after);
     }
 
     void sequencerLengthSet (int length) override
@@ -1572,6 +1748,40 @@ private:
             services.log (LogSeverity::info, "quantise applied (QuantiseCommand on the engine thread; undoable, AD-10)");
     }
 
+    //==========================================================================
+    // gc::ui::Sequencer::Listener - story 12's note lane (CAP-5; the Windows
+    // session's twin): ONE note-qualified SetStepCommand per gesture.
+    //==========================================================================
+    void sequencerNoteLaneCommitted (int bank, int pad, int stepIndex, int note, int velocity) override
+    {
+        const auto* current = findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        if (current == nullptr)
+            return;   // the record vanished from the mirror (the feed lags): nothing to edit
+        auto after = *current;
+        after.velocity = velocity;
+        commitNoteStep (bank, pad, stepIndex, note, after);
+    }
+
+    void sequencerNoteMoved (int bank, int pad, int stepIndex, int note, int newNote) override
+    {
+        const auto* current = findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        if (current == nullptr)
+            return;
+        if (findNoteRecord (patternMirror, bank, pad, stepIndex, newNote) != nullptr)
+        {
+            // The target key is occupied: the visible refusal (a second
+            // note-keyed record on one key is not a command - the story's
+            // collision rule covers velocity overwrites, not note moves).
+            services.log (LogSeverity::warning, juce::String ("note move refused: the key ")
+                             + juce::String (newNote) + " already carries a record at step "
+                             + juce::String (stepIndex));
+            return;
+        }
+        auto after = *current;
+        after.note = newNote;
+        commitNoteStep (bank, pad, stepIndex, note, after);
+    }
+
     // One undoable SetStepCommand from the mirror's before to the candidate
     // after; on success the mirror stores what it commanded (and the optional
     // success line logs — never on a refusal).
@@ -1596,6 +1806,36 @@ private:
             return;
         }
         eraseStep (patternMirror, bank, pad, stepIndex);
+        patternMirror.steps.push_back (after);
+        pushProgramsToViews();
+        if (successLog.isNotEmpty())
+            services.log (LogSeverity::info, successLog);
+    }
+
+    // Story 12: the note-qualified twin (the Windows session's twin) - ONE
+    // undoable SetStepCommand over the record identity (bank, pad, step,
+    // note); the mirror stores back only on success.
+    void commitNoteStep (int bank, int pad, int stepIndex, int note, const gc::core::project::PatternStep& after,
+                         const juce::String& successLog = {})
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetStepCommand::Slot beforeSlot;
+        if (const auto* current = findNoteRecord (patternMirror, bank, pad, stepIndex, note); current != nullptr)
+        {
+            beforeSlot.present = true;
+            beforeSlot.step = *current;
+        }
+        gc::core::undo::SetStepCommand::Slot afterSlot;
+        afterSlot.present = true;
+        afterSlot.step = after;
+        auto command = std::make_unique<gc::core::undo::SetStepCommand> (bank, pad, stepIndex, note, beforeSlot, afterSlot);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "step command refused: " + status.reason);
+            return;
+        }
+        eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
         patternMirror.steps.push_back (after);
         pushProgramsToViews();
         if (successLog.isNotEmpty())
@@ -2148,13 +2388,13 @@ private:
             return;
         const auto& before = programs[(std::size_t) padId];
         gc::core::undo::SetPadProgramCommand::Slot beforeSlot;
-        if (! before.layers.empty())
+        if (! before.layers.empty() || ! before.zones.empty())   // story 12: a melodic slot is present too
         {
             beforeSlot.present = true;
             beforeSlot.program = before;
         }
         gc::core::undo::SetPadProgramCommand::Slot afterSlot;
-        if (! after.layers.empty())
+        if (! after.layers.empty() || ! after.zones.empty())
         {
             afterSlot.present = true;
             afterSlot.program = after;
@@ -2198,8 +2438,23 @@ private:
         summary.steps.reserve (patternMirror.steps.size());
         for (const auto& step : patternMirror.steps)
             summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
-                                       step.probability, step.ratchet, step.gate });
+                                       step.probability, step.ratchet, step.gate, step.note });
         mainView->stepsPane().setPattern (summary);
+
+        // Story 12: the note editor's feeds - the selected row's melodic truth
+        // and the instrument's chromatic base (the program mirror's feed).
+        const int row = mainView->stepsPane().getSelectedRow();
+        const int rowPadId = mainView->stepsPane().getBank() * gc::core::kPadsPerBank + row;
+        const auto& rowProgram = programs[(std::size_t) rowPadId];
+        const bool rowIsMelodic = rowProgram.kind == gc::core::kPadProgramKindMelodic && ! rowProgram.zones.empty();
+        int keyBase = 0;
+        if (rowIsMelodic)
+        {
+            keyBase = gc::core::kMaxNote;
+            for (const auto& zone : rowProgram.zones)
+                keyBase = juce::jmin (keyBase, zone.keyLow);
+        }
+        mainView->stepsPane().setNoteEditorFeeds (rowIsMelodic, keyBase);
     }
 
     // Story 9: the pattern mirror's slot lookup/clear (at most one record per
@@ -2223,26 +2478,60 @@ private:
             }
     }
 
+    // Story 12: the NOTE-QUALIFIED lookup/clear (the record identity's
+    // fourth field - a chord on one pad is several note-keyed records).
+    static const gc::core::project::PatternStep* findNoteRecord (const gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex, int note)
+    {
+        for (const auto& step : pattern.steps)
+            if (step.bank == bank && step.pad == pad && step.step == stepIndex && step.note == note)
+                return &step;
+        return nullptr;
+    }
+
+    static void eraseNoteRecord (gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex, int note)
+    {
+        for (auto it = pattern.steps.begin(); it != pattern.steps.end(); ++it)
+            if (it->bank == bank && it->pad == pad && it->step == stepIndex && it->note == note)
+            {
+                pattern.steps.erase (it);
+                return;
+            }
+    }
+
     [[nodiscard]] std::vector<gc::ui::PadGrid::ProgramInfo> gridProgramVector() const
     {
         std::vector<gc::ui::PadGrid::ProgramInfo> out;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
             const auto& program = programs[(std::size_t) padId];
-            if (program.layers.empty())
+            if (program.layers.empty() && program.zones.empty())
                 continue;
             gc::ui::PadGrid::ProgramInfo info;
             info.bank = program.bank;
             info.pad = program.pad;
-            info.layerCount = (int) program.layers.size();
-            info.name = index.nameFor (program.layers.front().hashHex);
+            info.kind = program.kind;   // story 12: the NOTE segment's enable truth + the badge
             std::vector<int> chokes, mutes;
-            for (const auto& layer : program.layers)
+            if (program.kind == gc::core::kPadProgramKindMelodic)
             {
-                if (layer.chokeGroup > 0 && std::find (chokes.begin(), chokes.end(), layer.chokeGroup) == chokes.end())
-                    chokes.push_back (layer.chokeGroup);
-                if (layer.muteGroup > 0 && std::find (mutes.begin(), mutes.end(), layer.muteGroup) == mutes.end())
-                    mutes.push_back (layer.muteGroup);
+                // The melodic badge: the zone count + the chromatic base (the
+                // lowest zone's keyLow - the mapping decision).
+                info.zoneCount = (int) program.zones.size();
+                info.keyBase = program.zones.front().keyLow;
+                for (const auto& zone : program.zones)
+                    info.keyBase = juce::jmin (info.keyBase, zone.keyLow);
+                info.name = index.nameFor (program.zones.front().hashHex);
+            }
+            else
+            {
+                info.layerCount = (int) program.layers.size();
+                info.name = index.nameFor (program.layers.front().hashHex);
+                for (const auto& layer : program.layers)
+                {
+                    if (layer.chokeGroup > 0 && std::find (chokes.begin(), chokes.end(), layer.chokeGroup) == chokes.end())
+                        chokes.push_back (layer.chokeGroup);
+                    if (layer.muteGroup > 0 && std::find (mutes.begin(), mutes.end(), layer.muteGroup) == mutes.end())
+                        mutes.push_back (layer.muteGroup);
+                }
             }
             info.chokeGroups = chokes;
             info.muteGroups = mutes;
@@ -2260,6 +2549,14 @@ private:
         summary.bank = program.bank;
         summary.pad = program.pad;
         summary.outputTrackId = program.outputTrackId;
+        summary.kind = program.kind;   // story 12: the kind drives the card's branch
+        summary.sharedValues[0] = program.sharedFilterType;
+        summary.sharedValues[1] = program.sharedFilterCutoffStep;
+        summary.sharedValues[2] = program.sharedFilterResonance;
+        summary.sharedValues[3] = program.sharedEnvAttackMs;
+        summary.sharedValues[4] = program.sharedEnvDecayMs;
+        summary.sharedValues[5] = program.sharedEnvSustain;
+        summary.sharedValues[6] = program.sharedEnvReleaseMs;
         for (const auto& layer : program.layers)
         {
             gc::ui::ProgramEditor::LayerSummary layerSummary;
@@ -2280,6 +2577,22 @@ private:
             layerSummary.values[gc::ui::ProgramEditor::bandLow] = layer.bandLow;
             layerSummary.values[gc::ui::ProgramEditor::bandHigh] = layer.bandHigh;
             summary.layers.push_back (layerSummary);
+        }
+        // Story 12: the melodic zones (the zone rows' fields through the
+        // shared param-id space).
+        for (const auto& zone : program.zones)
+        {
+            gc::ui::ProgramEditor::LayerSummary zoneSummary;
+            zoneSummary.hashHex = zone.hashHex;
+            zoneSummary.name = index.nameFor (zone.hashHex);
+            zoneSummary.values[gc::ui::ProgramEditor::zoneKeyLow] = zone.keyLow;
+            zoneSummary.values[gc::ui::ProgramEditor::zoneKeyHigh] = zone.keyHigh;
+            zoneSummary.values[gc::ui::ProgramEditor::zoneBandLow] = zone.bandLow;
+            zoneSummary.values[gc::ui::ProgramEditor::zoneBandHigh] = zone.bandHigh;
+            zoneSummary.values[gc::ui::ProgramEditor::zoneTune] = zone.tune;
+            zoneSummary.values[gc::ui::ProgramEditor::zoneLoopStart] = (int) zone.loopStart;
+            zoneSummary.values[gc::ui::ProgramEditor::zoneLoopEnd] = (int) zone.loopEnd;
+            summary.zones.push_back (zoneSummary);
         }
         return summary;
     }
@@ -2365,8 +2678,18 @@ private:
                     session.resyncMirrorsFromFeed (engineFrame.patternFeed);
                 }
 
+                // Story 12: the stale program mirrors' reseed retry (the
+                // Windows session's twin) - a digest change whose gate-checked
+                // doc read was skipped retries on every tick.
+                session.reseedStaleProgramMirrors();
+
                 if (hasEngine)
                     session.mainView->editor().setMuteGroupActivity (engineFrame.muteGroupMask);
+
+                // Story 12: the source card's peaks feed (the Windows
+                // session's twin) - the selected zone's blob read through
+                // the Importer's peaks path, cached by (pad, zone, hash).
+                session.feedSourceCardPeaks();
 
                 // Story 9 (AD-4): the Steps pane's playhead column tracks
                 // telemetry only — the shell materialises the core's own grid
@@ -2591,6 +2914,19 @@ private:
     TickTimer tickTimer { *this };
     LatencyLegTimer latencyLegTimer { *this };
 
+    // Story 12: the program digest mirror + the stale flags (the Windows
+    // session's twin) - the pattern feed's per-pad digest compared on every
+    // revision change; a flagged pad's full copy re-seeds through the
+    // gate-checked doc read.
+    std::array<gc::core::engine::ProgramDigestRow, gc::core::kPadCount> programDigestMirror {};
+    std::array<bool, gc::core::kPadCount> programMirrorStale {};
+
+    // Story 12: the source card's peaks-feed cache (the selected zone's
+    // identity - the entry is immutable, so the cache is exact).
+    int peaksFeedPad = -1;
+    int peaksFeedZone = -1;
+    juce::String peaksFeedHash;
+
     //==========================================================================
     // Helpers the timers and listeners share.
     //==========================================================================
@@ -2601,6 +2937,11 @@ private:
     }
 
     // Story 10 (AD-24): the mirror re-sync — the Windows session's twin.
+    // Story 12: the PROGRAM digest re-seed (the story-10 ledger item's
+    // settle): a digest change flags the pad's full mirror copy stale, and
+    // the gate-checked re-seed (retried every tick until the gate allows the
+    // doc read) replaces it — the grid's badges AND the editor's feed follow
+    // the undo.
     void resyncMirrorsFromFeed (const gc::core::engine::PatternFeed& feed)
     {
         patternMirror.length = feed.length;
@@ -2610,7 +2951,102 @@ private:
         quantiseStrengthMirror = feed.quantiseStrength;
         if (gc::ui::PadGrid::isTierVelocity (feed.captureVelocity))
             captureTier = feed.captureVelocity;
+
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+        {
+            const auto& row = feed.programDigest[padId];
+            auto& mirrored = programDigestMirror[(std::size_t) padId];
+            if (mirrored.kind == row.kind && mirrored.layerCount == row.layerCount
+                && mirrored.zoneCount == row.zoneCount && mirrored.firstHashKey == row.firstHashKey
+                && mirrored.programKey == row.programKey)
+                continue;
+            mirrored = row;
+            programMirrorStale[(std::size_t) padId] = true;
+        }
+        reseedStaleProgramMirrors();
         pushProgramsToViews();
+    }
+
+    // The stale program mirrors' re-seed (the Windows session's twin): a
+    // GATE-CHECKED doc read (the autosave save path's quiescence discipline —
+    // the ledgered plain-counter race class applies and is accepted there). A
+    // busy gate retries on the next tick.
+    void reseedStaleProgramMirrors()
+    {
+        bool anyStale = false;
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+            if (programMirrorStale[(std::size_t) padId])
+            {
+                anyStale = true;
+                break;
+            }
+        if (! anyStale || controller == nullptr || ! controller->isOpen())
+            return;
+        if (! controller->undo().gate().isQuiescent())
+            return;   // a command is mid-application: the next tick retries
+        const auto& doc = controller->doc();
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+        {
+            if (! programMirrorStale[(std::size_t) padId])
+                continue;
+            const int bank = padId / gc::core::kPadsPerBank;
+            const int pad = padId % gc::core::kPadsPerBank;
+            bool found = false;
+            for (const auto& program : doc.pads)
+                if (program.bank == bank && program.pad == pad)
+                {
+                    programs[(std::size_t) padId] = program;
+                    found = true;
+                    break;
+                }
+            if (! found)
+                programs[(std::size_t) padId] = gc::core::project::PadProgram {};
+            programMirrorStale[(std::size_t) padId] = false;
+        }
+        services.log (LogSeverity::info,
+                      "program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; "
+                      "undone program edits surface here)");
+    }
+
+    // Story 12: the source card's peaks feed (the Windows session's twin) -
+    // the SELECTED ZONE's blob read through the Importer's peaks path (the
+    // guarded decode, off-RT), cached by (pad, zone, hash) so the 10 Hz tick
+    // re-reads nothing while the selection stands. The domain is the index
+    // row's decoded length in the STORED-RATE domain - the loop points' own
+    // persisted domain.
+    void feedSourceCardPeaks()
+    {
+        if (mainView == nullptr || selectedPadId < 0)
+            return;
+        auto& editor = mainView->editor();
+        if (! editor.isMelodic() || selectedPadId >= (int) programs.size())
+            return;
+        const int zone = editor.selectedZoneIndex();
+        const auto& program = programs[(std::size_t) selectedPadId];
+        if (zone < 0 || zone >= (int) program.zones.size())
+            return;
+        const auto& zoneRecord = program.zones[(std::size_t) zone];
+        if (peaksFeedPad == selectedPadId && peaksFeedZone == zone && peaksFeedHash == zoneRecord.hashHex)
+            return;   // the cached feed stands (the entry is immutable - AD-6)
+
+        std::vector<gc::core::project::Importer::PeakBucket> buckets;
+        std::int64_t domainLength = 0;
+        if (const auto* row = findLibraryRow (zoneRecord.hashHex); row != nullptr)
+            domainLength = row->meta.lengthSamples;
+        if (captureImporter().readPeaks (zoneRecord.hashHex, 256, buckets).ok)
+        {
+            std::vector<float> peaks;
+            peaks.reserve (buckets.size());
+            for (const auto& bucket : buckets)
+                peaks.push_back (bucket.maxValue);   // the max envelope (the wave's paint reads one line per bucket)
+            editor.setSourceWaveform (peaks, domainLength);
+        }
+        // The failure memoizes too: a failing readPeaks must never re-run the
+        // guarded decode at 10 Hz forever — the card stays honestly empty and
+        // a later selection change retriggers the read.
+        peaksFeedPad = selectedPadId;
+        peaksFeedZone = zone;
+        peaksFeedHash = zoneRecord.hashHex;
     }
 
     // The refusal readout the transport strip shows (the UI materialises the

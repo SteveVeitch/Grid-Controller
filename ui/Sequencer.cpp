@@ -184,7 +184,11 @@ void Sequencer::paint (juce::Graphics& g)
 
     // ---- the step editor row: the selected step's fields ----
     static const char* editorNames[Geometry::editorCells] = { "VEL", "PROB", "RATCH", "GATE", "STEP" };
-    const auto* selected = findStep (bank, selectedRow, selectedStep);
+    // Story 12: a melodic row's selected RECORD (note-qualified) drives the
+    // editor row; the drum selection reads the slot's drum record.
+    const auto* selected = (rowMelodic && selectedNote_ != gc::core::kNoteUnset)
+                               ? findNoteRecord (bank, selectedRow, selectedStep, selectedNote_)
+                               : findStep (bank, selectedRow, selectedStep);
     for (int i = 0; i < Geometry::editorCells; ++i)
     {
         const auto cell = geometry.editorCell (i);
@@ -210,6 +214,64 @@ void Sequencer::paint (juce::Graphics& g)
             g.setColour (juce::Colour (selected->on != 0 ? Pad::buttonActive : Pad::buttonIdle));
         }
         g.drawText (text, cell, juce::Justification::centred);
+    }
+
+    // ---- Story 12: the note editor (CAP-5's note lane) — the melodic row's
+    // records surface. The records are cells in the step × note grid
+    // (horizontal = the steps, vertical = the note axis over the mapped
+    // range, the highest key on top); the selected record drives the editor
+    // row above and the velocity lane. Vertical scroll only (the §5 rule).
+    // A drum row renders no note strip at all (the drum lane/editor surface
+    // is exactly story 10's).
+    if (rowMelodic)
+    {
+        auto strip = juce::Rectangle<int> (6, geometry.noteTop, getWidth() - 12, geometry.noteH);
+        g.saveState();
+        g.reduceClipRegion (strip);   // the axis scrolls within the strip (vertical only)
+        g.setColour (juce::Colour (Pad::background));
+        g.fillRect (strip);
+
+        // The record cells: every note-keyed record of the selected row.
+        // Story 12: the live NOTE-MOVE drag renders the dragged record at its
+        // PREVIEWED note row (the non-undoable preview — the owner never
+        // drags blind); its old row draws empty until the commit lands.
+        for (const auto& record : pattern.steps)
+        {
+            if (record.bank != bank || record.pad != selectedRow || record.note == gc::core::kNoteUnset)
+                continue;
+            const bool beingMoved = drag == Drag::noteMove && record.stepIndex == dragTargetStep
+                                        && record.note == dragTargetNote;
+            const int renderedNote = beingMoved ? dragPreview : record.note;   // the previewed note while dragging
+            const auto cell = geometry.noteCell (record.stepIndex, renderedNote, noteKeyBase, noteScrollY);
+            if (! strip.intersects (cell))
+                continue;
+            const bool isSelected = record.stepIndex == selectedStep && record.note == selectedNote_;
+            const int velocity = (drag == Drag::noteLane && record.stepIndex == dragTargetStep
+                                       && record.note == dragTargetNote)
+                                     ? dragPreview
+                                     : record.velocity;
+            // The cell's fill = the velocity (the lane's value IS the fill).
+            const int barHeight = juce::jlimit (0, cell.getHeight(), velocity * cell.getHeight() / gc::core::kMaxVelocity);
+            auto fill = cell.withTop (cell.getBottom() - barHeight).reduced (1, 0);
+            g.setColour (juce::Colour (beingMoved ? Pad::tierActive : record.on != 0 ? Pad::padAssigned : Pad::detailText));
+            g.fillRect (fill);
+            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.drawRect (cell.toFloat(), 1.0f);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (monoFont (11.0f));
+            g.drawText (juce::String (renderedNote), cell.reduced (2), juce::Justification::topLeft);
+            if (isSelected && ! beingMoved)
+            {
+                g.setColour (juce::Colour (Pad::tierActive));
+                g.drawRect (cell.toFloat().reduced (1.0f), 2.0f);
+            }
+        }
+        g.restoreState();
+
+        g.setColour (juce::Colour (Pad::detailText));
+        g.setFont (monoFont (11.0f));
+        g.drawText ("NOTE", juce::Rectangle<int> (6, geometry.noteTop, Geometry::nameCellW, geometry.noteH),
+                    juce::Justification::centred);
     }
 
     // ---- the playhead column (RT telemetry; the padPlaying token is reserved
@@ -300,25 +362,70 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
             }
 
     // The velocity lane: a vertical drag on a programmed slot's bar.
+    // Story 12: a MELODIC row with a selected note record drags the lane
+    // NOTE-qualified (the record's velocity through the one command path).
     for (int col = 0; col < pattern.length; ++col)
         if (geometry.laneBar (col).contains (position))
         {
+            if (rowMelodic && selectedNote_ != gc::core::kNoteUnset)
+            {
+                const auto* record = findNoteRecord (bank, selectedRow, selectedStep, selectedNote_);
+                if (record == nullptr)
+                    return;   // the selected record vanished from the mirror (the feed lags): nothing to drag
+                dragTargetPad = selectedRow;
+                dragTargetStep = record->stepIndex;
+                dragTargetNote = selectedNote_;
+                armDrag (Drag::noteLane, event.position, record->velocity);
+                return;
+            }
             if (findStep (bank, selectedRow, col) == nullptr)
                 return;   // an empty slot's lane stub does not drag (documented)
             dragTargetPad = selectedRow;
             dragTargetStep = col;
+            dragTargetNote = gc::core::kNoteUnset;
             armDrag (Drag::lane, event.position, findStep (bank, selectedRow, col)->velocity);
             return;
         }
 
+    // Story 12: the note editor strip (a melodic row only) — a record cell's
+    // tap selects it (the editor row + lane follow); the SAME drag arms the
+    // note MOVE (the cell's vertical drag previews the target note and
+    // commits ONE note-qualified command on release).
+    if (rowMelodic)
+    {
+        auto strip = juce::Rectangle<int> (6, geometry.noteTop, getWidth() - 12, geometry.noteH);
+        if (strip.contains (position))
+        {
+            for (const auto& record : pattern.steps)
+            {
+                if (record.bank != bank || record.pad != selectedRow || record.note == gc::core::kNoteUnset)
+                    continue;
+                if (geometry.noteCell (record.stepIndex, record.note, noteKeyBase, noteScrollY).contains (position))
+                {
+                    selectedStep = record.stepIndex;
+                    selectedNote_ = record.note;
+                    dragTargetPad = selectedRow;
+                    dragTargetStep = record.stepIndex;
+                    dragTargetNote = record.note;
+                    armDrag (Drag::noteMove, event.position, record.note);
+                    return;
+                }
+            }
+            return;   // a tap on the strip's empty space: nothing (honest — records are the targets)
+        }
+    }
+
     // The step editor: the ON/OFF toggle is a tap; the value cells arm drags.
-    const auto* selected = findStep (bank, selectedRow, selectedStep);
+    const auto* selected = (rowMelodic && selectedNote_ != gc::core::kNoteUnset)
+                               ? findNoteRecord (bank, selectedRow, selectedStep, selectedNote_)
+                               : findStep (bank, selectedRow, selectedStep);
     if (selected == nullptr)
         return;
+    const int editNote = selected->note;   // the selected record's note (the sentinel for drums)
     if (geometry.editorCell (4).contains (position))
     {
         listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::on,
-                                      selected->on != 0 ? 0 : 1);
+                                      selected->on != 0 ? 0 : 1, editNote);
         return;
     }
     if (geometry.editorCell (0).contains (position))
@@ -374,6 +481,17 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
         case Drag::settingsStrength:
             dragPreview = juce::jlimit (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
                                         dragStartValue + (int) (dy / 2.0f + 0.5f));
+            break;
+        case Drag::noteLane:
+            // Story 12: the selected note record's velocity (the lane's value).
+            dragPreview = juce::jlimit (gc::core::kMinStepVelocity, gc::core::kMaxVelocity,
+                                        dragStartValue + (int) (dy + 0.5f));
+            break;
+        case Drag::noteMove:
+            // Story 12: the record's NOTE (the cell's vertical drag — up
+            // raises the key over the mapped range, 1 semitone per 8 px).
+            dragPreview = juce::jlimit (noteKeyBase, gc::core::kMaxNote,
+                                        dragStartValue + (int) (dy / 8.0f + 0.5f));
             break;
         case Drag::none:
             break;
@@ -437,6 +555,22 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
             if (value != pattern.quantiseStrength)
                 listener.sequencerQuantiseStrengthSet (value);
             break;
+        case Drag::noteLane:
+            // Story 12: ONE note-qualified command per gesture; an unchanged
+            // re-drag commits nothing (the story-7 rule, note-qualified).
+            if (value != dragStartValue)
+                listener.sequencerNoteLaneCommitted (bank, dragTargetPad, dragTargetStep, dragTargetNote, value);
+            break;
+        case Drag::noteMove:
+            // Story 12: the record's note MOVE — the identity + the target
+            // note (an unchanged drag commits nothing). The selection follows
+            // the moved record (the cell lands at the new key).
+            if (value != dragStartValue)
+            {
+                listener.sequencerNoteMoved (bank, dragTargetPad, dragTargetStep, dragTargetNote, value);
+                selectedNote_ = value;
+            }
+            break;
         case Drag::none:
             break;
     }
@@ -451,5 +585,18 @@ bool Sequencer::armDrag (Drag kind, juce::Point<float> position, int startValue)
     dragPreview = startValue;
     repaint();
     return true;
+}
+
+//==============================================================================
+// Story 12: the note axis's scroll — VERTICAL only (the §5 rule); the wheel
+// moves the mapped range's visible window through the ONE scroll path
+// (scrollNoteAxisTo's clamp).
+//==============================================================================
+void Sequencer::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+    if (! rowMelodic)
+        return;
+    scrollNoteAxisTo (noteScrollY + (int) (-wheel.deltaY * 240.0f));
+    juce::ignoreUnused (event);
 }
 } // namespace gc::ui

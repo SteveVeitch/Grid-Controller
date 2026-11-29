@@ -31,12 +31,16 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     struct Hit { int bank; int pad; juce::int64 eventMs; };
     struct Mute { int padId; bool enable; };
     struct Choice { int bank; int pad; juce::String hashHex; };
+    struct NoteHit { int padId; int note; juce::int64 eventMs; };
+    struct NoteHold { int padId; int note; bool held; };
 
     std::vector<Hit> hits;
     std::vector<Mute> mutes;
     std::vector<Choice> choices;
     std::vector<int> tierChoices;   // story 8: the tier segment taps
     std::vector<std::pair<int, bool>> holds;   // story 10: the hold/release pair
+    std::vector<NoteHit> noteHits;             // story 12: the note-qualified hits
+    std::vector<NoteHold> noteHolds;           // story 12: the note hold/release pairs
 
     void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
     {
@@ -49,6 +53,14 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     }
     void padGridTierChosen (int velocity) override { tierChoices.push_back (velocity); }
     void padGridPadHeld (int padId, bool held) override { holds.push_back ({ padId, held }); }
+    void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) override
+    {
+        noteHits.push_back ({ instrumentPadId, note, eventWallMs });
+    }
+    void padGridNoteHeld (int instrumentPadId, int note, bool held) override
+    {
+        noteHolds.push_back ({ instrumentPadId, note, held });
+    }
 };
 
 // Mirrors PadGrid::resized()'s formulas for a 1000x900 grid, so the tests can
@@ -70,7 +82,7 @@ struct GridGeometry
     {
         GridGeometry g;
         g.rowHeight = juce::jmin (32, height / 8);
-        g.modeCellWidth = juce::jmin (120, (width - 16) / 3);
+        g.modeCellWidth = juce::jmin (120, (width - 16) / 4);   // story 12: FOUR segments
         g.bankCellWidth = juce::jmin (72, (width - 8 * 6) / gc::core::kPadBanks);
         g.tierRowHeight = 44;                               // the TierRow's fixed band (story 8)
         g.tierCellWidth = juce::jmin (140, (width - 16) / 3);
@@ -611,6 +623,30 @@ struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
     {
         groupSets.push_back ({ group, active });
     }
+    // Story 12: the melodic card's listeners (recorded, never applied).
+    std::vector<juce::String> zoneAdds;
+    std::vector<int> zoneRemoves;
+    struct Range { int zone; int low; int high; };
+    std::vector<Range> keyRangeCommits;
+    struct LoopRange { int zone; int loopStart; int loopEnd; };
+    std::vector<LoopRange> loopCommits;
+    struct KeyAudition { int zone; int note; };
+    std::vector<KeyAudition> keyAuditions;
+
+    void programEditorAddZoneChosen (const juce::String& hashHex) override { zoneAdds.push_back (hashHex); }
+    void programEditorRemoveZone (int zone) override { zoneRemoves.push_back (zone); }
+    void programEditorKeyRangeCommit (int zone, int low, int high) override
+    {
+        keyRangeCommits.push_back ({ zone, low, high });
+    }
+    void programEditorKeyAudition (int zone, int note) override
+    {
+        keyAuditions.push_back ({ zone, note });
+    }
+    void programEditorLoopCommit (int zone, int loopStart, int loopEnd) override
+    {
+        loopCommits.push_back ({ zone, loopStart, loopEnd });
+    }
 };
 
 // One layer with the documented defaults; the tests override individual
@@ -907,13 +943,15 @@ struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener
 {
     void sequencerCellTapped (int, int, int) override {}
     void sequencerLaneCommitted (int, int, int, int) override {}
-    void sequencerStepEdited (int, int, int, int, int) override {}
+    void sequencerStepEdited (int, int, int, int, int, int = gc::core::kNoteUnset) override {}
     void sequencerLengthSet (int) override {}
     void sequencerSwingSet (int) override {}
     void sequencerCountInSet (int) override {}
     void sequencerQuantiseStrengthSet (int) override {}
     void sequencerNoteRepeatSet (bool) override {}
     void sequencerQuantiseNow() override {}
+    void sequencerNoteLaneCommitted (int, int, int, int, int) override {}
+    void sequencerNoteMoved (int, int, int, int, int) override {}
 };
 } // namespace
 
@@ -1111,4 +1149,504 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     view.mouseDown (makeMouseEvent (view, qCell.getCentre().toFloat(), 4015));
     view.mouseDown (makeMouseEvent (view, drawerCell (2).getCentre().toFloat(), 4016));
     CHECK (mainListener.noteRepeats.size() == 2);
+}
+
+//==============================================================================
+// Story 12: NOTE mode (the ModeRow's fourth segment) — the chromatic mapping,
+// the kind gate's honest disabled state, the touched key's local pressed echo
+// with the release's same-instrument/note hold pair, and PLAY mode's
+// note-qualified twin. The I/O matrix's "NOTE mode live play" row's
+// component-level legs (the ingress/engine legs live in EngineTests).
+//==============================================================================
+
+namespace
+{
+// A melodic program feed for the grid: the instrument on pad 0 (bank 0),
+// two zones, the chromatic base at key 60 (C4).
+gc::ui::PadGrid::ProgramInfo melodicProgramInfo (int bank, int pad, int keyBase, int zoneCount = 2)
+{
+    gc::ui::PadGrid::ProgramInfo info;
+    info.bank = bank;
+    info.pad = pad;
+    info.layerCount = 0;
+    info.name = "piano";
+    info.kind = gc::core::kPadProgramKindMelodic;
+    info.zoneCount = zoneCount;
+    info.keyBase = keyBase;
+    return info;
+}
+} // namespace
+
+TEST_CASE ("story 12 NOTE mode: the chromatic mapping hands the SELECTED pad's instrument and keyBase + bank*16 + padIndex")
+{
+    GridFixture f;
+    f.grid.setPrograms ({ melodicProgramInfo (0, 0, 60) });
+
+    // Select the instrument pad (a play-mode touch fires its own note hit;
+    // cleared below), then enter NOTE mode (the FOURTH segment).
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 8000);
+    REQUIRE (f.listener.noteHits.size() == 1);   // the play-mode selection touch
+    f.mouseDownAt (f.geometry.modeCellCentre (3), 8001);
+    CHECK (f.grid.getMode() == gc::ui::PadGrid::Mode::note);
+    CHECK (f.grid.isNoteModeAvailable());
+    f.listener.noteHits.clear();
+    f.listener.noteHolds.clear();
+
+    // Bank 0, pad 5: the touched pad is the KEY surface — the note is
+    // keyBase + 0*16 + 5 = 65, the INSTRUMENT pad is the selected pad 0.
+    // (touchDown is the one touch entry point; the mouseDown routing above
+    // it is pinned by the mode/bank/tier tests.)
+    f.grid.touchDown (0, 5, 8003);
+    REQUIRE (f.listener.noteHits.size() == 1);
+    CHECK (f.listener.noteHits[0].padId == 0);          // the SELECTED pad is the instrument
+    CHECK (f.listener.noteHits[0].note == 60 + 0 * 16 + 5);   // keyBase + bank*16 + padIndex
+    CHECK (f.listener.noteHolds.size() == 1);
+    CHECK (f.listener.noteHolds[0].padId == 0);
+    CHECK (f.listener.noteHolds[0].note == 65);
+    CHECK (f.listener.noteHolds[0].held == true);
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 10.0f, 10.0f }, 8004));   // the release lands outside the grid
+    f.listener.noteHits.clear();
+    f.listener.noteHolds.clear();
+
+    // A HIGHER BANK: bank 3, pad 2 — the note is keyBase + 3*16 + 2 = 110;
+    // the instrument pad is STILL the selected pad 0 (the touched pad is
+    // only the key surface).
+    f.mouseDownAt (f.geometry.bankCellCentre (3), 8005);
+    f.grid.touchDown (3, 2, 8006);
+    REQUIRE (f.listener.noteHits.size() == 1);
+    CHECK (f.listener.noteHits[0].padId == 0);                // the instrument, not the touched pad (50)
+    CHECK (f.listener.noteHits[0].note == 60 + 3 * 16 + 2);   // 110, the chromatic mapping across banks
+    CHECK (f.listener.noteHolds[0].padId == 0);
+    CHECK (f.listener.noteHolds[0].note == 110);
+}
+
+TEST_CASE ("story 12 NOTE mode: the kind gate - a drum or unassigned selection disables the segment and the tap names why")
+{
+    GridFixture f;
+    // A DRUM program on pad 0 (the kind defaults to drum).
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" } });
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 8100);   // select pad 0
+    f.listener.hits.clear();   // the selection touch's drum hit is not this test's subject
+    f.listener.holds.clear();
+
+    // The segment renders (never hidden) but is DISABLED: the enable truth
+    // is the selected pad's kind.
+    f.mouseDownAt (f.geometry.modeCellCentre (3), 8101);
+    CHECK (f.grid.getMode() == gc::ui::PadGrid::Mode::note);
+    CHECK_FALSE (f.grid.isNoteModeAvailable());
+    CHECK (f.grid.noteModeDisabledReason().isNotEmpty());   // the disabled STATE names why...
+
+    // ...and a pad TOUCH in this state names why AGAIN and fires NOTHING
+    // (honesty rule: never a silent no-op).
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 8102);
+    CHECK (f.grid.noteModeDisabledReason().contains ("melodic"));
+    CHECK (f.listener.noteHits.empty());
+    CHECK (f.listener.noteHolds.empty());
+    CHECK (f.listener.hits.empty());   // the drum path never fired either
+
+    // An UNASSIGNED pad's selection: the reason names the unassigned truth.
+    f.grid.setPrograms ({});
+    f.mouseDownAt (f.geometry.modeCellCentre (0), 8103);   // back to play
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 8104);   // touch the (now unassigned) pad 0
+    f.mouseDownAt (f.geometry.modeCellCentre (3), 8105);
+    CHECK_FALSE (f.grid.isNoteModeAvailable());
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 8106);
+    CHECK (f.grid.noteModeDisabledReason().contains ("unassigned"));
+
+    // A MELODIC selection re-enables the segment (the reason clears).
+    f.grid.setPrograms ({ melodicProgramInfo (0, 0, 60) });
+    CHECK (f.grid.isNoteModeAvailable());   // the pad stays selected (the last-touched rule)
+    f.mouseDownAt (f.geometry.modeCellCentre (3), 8107);
+    f.grid.touchDown (0, 3, 8108);
+    REQUIRE (f.listener.noteHits.size() == 1);   // NOTE mode now fires the instrument
+    CHECK (f.grid.noteModeDisabledReason().isEmpty());
+}
+
+TEST_CASE ("story 12 NOTE mode: the touched key's pressed echo clears on release - the release reports the SAME instrument pad + note")
+{
+    GridFixture f;
+    f.grid.setPrograms ({ melodicProgramInfo (0, 0, 60) });
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 8200);   // select pad 0 (its play hit records)
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 100.0f, (float) (f.geometry.gridTop + 40) }, 8200));   // the selection TAP completes (the hold pairs off)
+    f.mouseDownAt (f.geometry.modeCellCentre (3), 8201);                   // NOTE mode
+    f.listener.noteHits.clear();
+    f.listener.noteHolds.clear();
+    f.listener.hits.clear();
+    f.listener.holds.clear();
+
+    // The touch on bank 0 pad 2: the KEY pad's pressed echo is LOCAL
+    // (UI-transient); the hold reports the INSTRUMENT pad + the note.
+    f.grid.touchDown (0, 2, 8202);
+    CHECK (f.grid.isNotePressed (2));          // the touched KEY pad's echo
+    CHECK_FALSE (f.grid.isNotePressed (0));    // the INSTRUMENT pad is not the pressed key
+    REQUIRE (f.listener.noteHolds.size() == 1);
+    CHECK (f.listener.noteHolds[0].padId == 0);    // the INSTRUMENT pad owns the hold
+    CHECK (f.listener.noteHolds[0].note == 60 + 2);   // the mapped note (keyBase + padIndex)
+    CHECK (f.listener.noteHolds[0].held == true);
+
+    // The release (landing anywhere — the hold can never stick) clears the
+    // pressed echo and reports the SAME instrument pad + note with held=false.
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 10.0f, 10.0f }, 8203));
+    CHECK_FALSE (f.grid.isNotePressed (2));    // the echo cleared (UI-transient)
+    REQUIRE (f.listener.noteHolds.size() == 2);
+    CHECK (f.listener.noteHolds[1].padId == 0);
+    CHECK (f.listener.noteHolds[1].note == 62);
+    CHECK (f.listener.noteHolds[1].held == false);
+}
+
+TEST_CASE ("story 12: PLAY mode on a melodic pad is note-qualified - the touched pad is its own instrument")
+{
+    GridFixture f;
+    f.grid.setPrograms ({ melodicProgramInfo (0, 0, 60) });
+
+    // PLAY mode (the default), a touch on the melodic pad 0: the hit is
+    // NOTE-QUALIFIED (the touched pad is its own instrument — the same
+    // chromatic mapping NOTE mode plays) and the hold pair carries the note.
+    f.grid.touchDown (0, 0, 8300);
+    REQUIRE (f.listener.noteHits.size() == 1);
+    CHECK (f.listener.noteHits[0].padId == 0);
+    CHECK (f.listener.noteHits[0].note == 60);   // keyBase + 0*16 + 0
+    REQUIRE (f.listener.noteHolds.size() == 1);
+    CHECK (f.listener.noteHolds[0].padId == 0);
+    CHECK (f.listener.noteHolds[0].note == 60);
+    CHECK (f.listener.noteHolds[0].held == true);
+    CHECK (f.listener.hits.empty());   // the drum path never fired
+    CHECK (f.listener.holds.empty());  // the drum hold pair never fired
+
+    // The release hands the SAME instrument pad + note back (the note-off).
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 100.0f, (float) (f.geometry.gridTop + 40) }, 8301));
+    REQUIRE (f.listener.noteHolds.size() == 2);
+    CHECK (f.listener.noteHolds[1].padId == 0);
+    CHECK (f.listener.noteHolds[1].note == 60);
+    CHECK (f.listener.noteHolds[1].held == false);
+
+    // A DRUM pad's play touch in the same feed stays drum-qualified (the
+    // kind decides, per pad).
+    f.grid.setPrograms ({ melodicProgramInfo (0, 0, 60),
+                          gc::ui::PadGrid::ProgramInfo { 0, 1, 1, "kick" } });
+    f.grid.touchDown (0, 1, 8302);
+    CHECK (f.listener.hits.size() == 1);       // the drum hit path
+    CHECK (f.listener.noteHits.size() == 1);   // unchanged (no note hit for the drum pad)
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 10.0f, 10.0f }, 8303));   // the outside release clears the drum hold
+    REQUIRE (f.listener.holds.size() == 2);    // the drum hold PAIR rode the touch pair (true then false)
+    CHECK (f.listener.holds[1].second == false);
+}
+
+//==============================================================================
+// Story 12: the melodic card — the zone rows, the key-zone strip, the shared
+// filter/env card and the source card's loop handles. The I/O matrix's
+// "Build an instrument" row's component legs (the loader/command legs live in
+// ProjectTests). Every gesture previews non-undoably and commits ONCE.
+//==============================================================================
+
+namespace
+{
+// A melodic PadSummary: `zones` zone rows, each spanning 12 keys downward
+// from 60 (zone 0: 60..71, zone 1: 72..83), full bands, loop points on every
+// zone (100..900 in the fed domain), and the shared card's defaults.
+gc::ui::ProgramEditor::PadSummary makeMelodicSummary (int zones, int keyBase = 60)
+{
+    gc::ui::ProgramEditor::PadSummary summary;
+    summary.bank = 0;
+    summary.pad = 0;
+    summary.kind = gc::core::kPadProgramKindMelodic;
+    summary.sharedValues[0] = 0;     // sharedFilter: off
+    summary.sharedValues[1] = 0;     // sharedCutoff
+    summary.sharedValues[2] = 0;     // sharedRes
+    summary.sharedValues[3] = 0;     // sharedAttack
+    summary.sharedValues[4] = 0;     // sharedDecay
+    summary.sharedValues[5] = 100;   // sharedSustain
+    summary.sharedValues[6] = 10;    // sharedRelease
+    for (int i = 0; i < zones; ++i)
+    {
+        gc::ui::ProgramEditor::LayerSummary zone;
+        zone.hashHex = juce::String::repeatedString ("a", 64);
+        zone.name = "zone " + juce::String (i);
+        zone.values[gc::ui::ProgramEditor::zoneKeyLow] = keyBase + i * 12;
+        zone.values[gc::ui::ProgramEditor::zoneKeyHigh] = keyBase + i * 12 + 11;
+        zone.values[gc::ui::ProgramEditor::zoneBandLow] = 1;
+        zone.values[gc::ui::ProgramEditor::zoneBandHigh] = 127;
+        zone.values[gc::ui::ProgramEditor::zoneTune] = 0;
+        zone.values[gc::ui::ProgramEditor::zoneLoopStart] = 100;
+        zone.values[gc::ui::ProgramEditor::zoneLoopEnd] = 900;
+        summary.zones.push_back (zone);
+    }
+    return summary;
+}
+
+// The melodic fixture: the editor bounds, a two-zone summary fed, layout done.
+struct MelodicFixture
+{
+    EditorRecorder listener;
+    gc::ui::ProgramEditor editor { listener };
+
+    MelodicFixture() { editor.setBounds (0, 0, 900, 640); }
+
+    void feed (int zones = 2) { editor.setProgram (makeMelodicSummary (zones)); editor.resized(); }
+
+    void down (juce::Point<int> position, juce::int64 eventMs = 1000)
+    {
+        editor.mouseDown (makeMouseEvent (editor, position.toFloat(), eventMs));
+    }
+    void dragTo (juce::Point<int> position, juce::int64 eventMs = 1001)
+    {
+        editor.mouseDrag (makeMouseEvent (editor, position.toFloat(), eventMs));
+    }
+    void up (juce::Point<int> position, juce::int64 eventMs = 1002)
+    {
+        editor.mouseUp (makeMouseEvent (editor, position.toFloat(), eventMs));
+    }
+};
+} // namespace
+
+TEST_CASE ("story 12: the melodic card routes - the add-zone picker hands AddZoneChosen; remove hands the zone index")
+{
+    MelodicFixture f;
+    f.feed (2);
+    f.editor.setLibraryEntries ({ { "piano C4", juce::String::repeatedString ("b", 64) } });
+    CHECK (f.editor.isMelodic());
+
+    // The add row opens the SHARED picker (no second picker anywhere).
+    const auto addRow = f.editor.editorGeometry().zoneAddRow();
+    f.down (addRow.getCentre());
+    gc::ui::AssignPane* picker = nullptr;
+    for (int i = 0; i < f.editor.getNumChildComponents(); ++i)
+        if ((picker = dynamic_cast<gc::ui::AssignPane*> (f.editor.getChildComponent (i))) != nullptr)
+            break;
+    REQUIRE (picker != nullptr);
+    CHECK (picker->isVisible());
+
+    // The picker's real choice path routes to the ZONE add (the melodic
+    // card's armed flag — never the layer add).
+    auto* list = dynamic_cast<juce::ListBox*> (picker->getChildComponent (0));
+    REQUIRE (list != nullptr);
+    auto* viewport = list->getChildComponent (0);
+    REQUIRE (viewport != nullptr);
+    auto* viewed = viewport->getChildComponent (0);
+    REQUIRE (viewed != nullptr);
+    auto* rowsContainer = viewed->getChildComponent (0);
+    REQUIRE (rowsContainer != nullptr);
+    REQUIRE (rowsContainer->getNumChildComponents() > 0);
+    auto* row = rowsContainer->getChildComponent (0);
+    REQUIRE (row != nullptr);
+    row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 2000));
+    row->mouseUp (makeMouseEvent (*row, { 10.0f, 16.0f }, 2001));
+    REQUIRE (f.listener.zoneAdds.size() == 1);
+    CHECK (f.listener.zoneAdds[0] == juce::String::repeatedString ("b", 64));
+    CHECK (f.listener.layerAdds.empty());   // the layer add never fired (the kind's routing)
+    CHECK_FALSE (picker->isVisible());
+
+    // An explicit remove hands the ZONE index over.
+    const auto removeCell = f.editor.editorGeometry().zoneRemoveCell (0);
+    f.down (removeCell.getCentre());
+    f.up (removeCell.getCentre());
+    REQUIRE (f.listener.zoneRemoves.size() == 1);
+    CHECK (f.listener.zoneRemoves[0] == 0);
+    CHECK (f.listener.layerRemoves.empty());
+}
+
+TEST_CASE ("story 12: the key-zone strip - the edge drags preview 21/22 and commit BOTH edges once; the tap auditions at the MIDDLE key")
+{
+    MelodicFixture f;
+    f.feed (2);
+    const auto& geometry = f.editor.editorGeometry();
+
+    // The LOW edge of zone 0 (keyLow 60): a grab within edgeGrabPx of its x.
+    const auto row = geometry.keyRow (0);
+    const int lowX = geometry.keyToX (60);
+    const auto lowGrab = juce::Point<int> (lowX + 4, row.getCentre().y);
+    f.down (lowGrab);
+    f.dragTo ({ geometry.keyToX (62), row.getCentre().y });   // drag the edge to key 62
+    REQUIRE (f.listener.previews.size() == 1);                // the intermediate (non-undoable)
+    CHECK (f.listener.previews[0].layer == 0);
+    CHECK (f.listener.previews[0].param == (int) gc::ui::ProgramEditor::zoneKeyLow);
+    CHECK (f.listener.previews[0].value == 62);
+    CHECK (f.listener.keyRangeCommits.empty());               // nothing committed mid-gesture
+
+    // The release commits BOTH edges as they stand (the low<=high invariant
+    // is the COMMIT's rule) — ONE command per gesture.
+    f.up ({ geometry.keyToX (62), row.getCentre().y });
+    REQUIRE (f.listener.keyRangeCommits.size() == 1);
+    CHECK (f.listener.keyRangeCommits[0].zone == 0);
+    CHECK (f.listener.keyRangeCommits[0].low == 62);
+    CHECK (f.listener.keyRangeCommits[0].high == 71);          // the fed keyHigh, unchanged
+
+    // The shell re-feeds the committed program (the commitProgram store-back
+    // discipline): zone 0 now keys 62..71. The HIGH edge drags from there.
+    {
+        auto committed = makeMelodicSummary (2);
+        committed.zones[0].values[gc::ui::ProgramEditor::zoneKeyLow] = 62;
+        f.editor.setProgram (committed);
+    }
+    const int highX = geometry.keyToX (71);
+    f.down ({ highX - 4, row.getCentre().y });
+    f.dragTo ({ geometry.keyToX (69), row.getCentre().y });
+    REQUIRE (f.listener.previews.size() == 2);
+    CHECK (f.listener.previews[1].param == (int) gc::ui::ProgramEditor::zoneKeyHigh);
+    CHECK (f.listener.previews[1].value == 69);
+    f.up ({ geometry.keyToX (69), row.getCentre().y });
+    REQUIRE (f.listener.keyRangeCommits.size() == 2);
+    CHECK (f.listener.keyRangeCommits[1].low == 62);           // the fed low (the re-fed commit)
+    CHECK (f.listener.keyRangeCommits[1].high == 69);
+
+    // A plain tap (not near an edge) auditions the zone at its MIDDLE key —
+    // the FED range's middle (the re-fed 62..71).
+    f.listener.keyAuditions.clear();
+    f.down (row.getCentre());
+    f.up (row.getCentre());
+    REQUIRE (f.listener.keyAuditions.size() == 1);
+    CHECK (f.listener.keyAuditions[0].zone == 0);
+    CHECK (f.listener.keyAuditions[0].note == 66);             // (62 + 71) / 2 — the fed range's middle key
+
+    // An INVERTED release (the low edge dragged past the high): the live
+    // preview is cancelled and NOTHING commits (the low<=high invariant is
+    // the commit's rule; the restore is the fed pre-state).
+    f.down ({ geometry.keyToX (62) + 4, row.getCentre().y });   // the FED low's handle (62)
+    f.dragTo ({ geometry.keyToX (80), row.getCentre().y });     // past keyHigh 71
+    CHECK (f.listener.previews.size() == 2);                    // an inverted intermediate previews NOTHING
+    f.up ({ geometry.keyToX (80), row.getCentre().y });
+    CHECK (f.listener.keyRangeCommits.size() == 2);             // no commit
+    CHECK (f.listener.previewCancels == 1);                     // the restore path
+}
+
+TEST_CASE ("story 12: the source card's loop handles - the drag previews 26/27 and commits LoopCommit once; the out handle dragged to the left edge commits loopEnd 0 (no loop)")
+{
+    MelodicFixture f;
+    f.feed (2);
+    const auto& geometry = f.editor.editorGeometry();
+
+    // The source card feeds the selected zone's peaks (the stored-rate
+    // domain the loop points persist in). The guard: an unchanged push lands
+    // nothing (the peaks-feed discipline).
+    std::vector<float> peaks (64, 0.5f);
+    f.editor.setSourceWaveform (peaks, 1000);
+
+    // Select zone 0 (a tap on its ROW's name cell — the value cells are
+    // elsewhere).
+    const auto nameCell = geometry.zoneNameCell (0);
+    f.down (nameCell.getCentre());
+    f.up (nameCell.getCentre());
+    CHECK (f.editor.selectedZoneIndex() == 0);
+
+    // The loop-IN handle (loopStart 100 in a 1000-sample domain = 10 % across
+    // the strip): a grab within edgeGrabPx, dragged to the x whose
+    // xToLoop round trip the component itself computes (the geometry mirror).
+    const auto strip = geometry.sourceLoopStrip();
+    const int inX = geometry.loopToX (100, 1000);
+    const int dragTargetX = geometry.loopToX (300, 1000);
+    const int expectedDragged = (int) geometry.xToLoop (dragTargetX, 1000);   // the round-tripped value
+    f.down ({ inX + 4, strip.getCentre().y });
+    f.dragTo ({ dragTargetX, strip.getCentre().y });
+    REQUIRE (f.listener.previews.size() == 1);
+    CHECK (f.listener.previews[0].layer == 0);
+    CHECK (f.listener.previews[0].param == (int) gc::ui::ProgramEditor::zoneLoopStart);
+    CHECK (f.listener.previews[0].value == expectedDragged);
+    CHECK (f.listener.loopCommits.empty());   // nothing committed mid-gesture
+
+    f.up ({ dragTargetX, strip.getCentre().y });
+    REQUIRE (f.listener.loopCommits.size() == 1);   // ONE command per gesture
+    CHECK (f.listener.loopCommits[0].zone == 0);
+    CHECK (f.listener.loopCommits[0].loopStart == expectedDragged);
+    CHECK (f.listener.loopCommits[0].loopEnd == 900);   // the fed loopEnd, unchanged
+
+    // The loop-OUT handle dragged to the strip's LEFT edge: the commit reads
+    // loopEnd 0 — the no-loop sentinel (the honest end state the one-shot
+    // read renders). The shell re-feeds the first commit first (the
+    // commitProgram store-back discipline).
+    {
+        auto committed = makeMelodicSummary (2);
+        committed.zones[0].values[gc::ui::ProgramEditor::zoneLoopStart] = expectedDragged;
+        f.editor.setProgram (committed);
+    }
+    const int outX = geometry.loopToX (900, 1000);
+    f.down ({ outX - 4, strip.getCentre().y });
+    f.dragTo ({ strip.getX() + 2, strip.getCentre().y });
+    f.up ({ strip.getX() + 2, strip.getCentre().y });
+    REQUIRE (f.listener.loopCommits.size() == 2);
+    CHECK (f.listener.loopCommits[1].loopStart == 0);   // the COLLAPSE: the one validator-legal cleared state
+    CHECK (f.listener.loopCommits[1].loopEnd == 0);     // loopEnd 0 = no loop (today's one-shot read)
+
+    // An inverted intermediate (the IN handle dragged PAST the out) previews
+    // nothing and restores on release (the band-edge rule — the ambiguous
+    // direction never persists). The shell re-feeds the cleared state first
+    // (the commitProgram store-back discipline) and the test re-feeds a
+    // looped state to stage the gesture.
+    {
+        auto committed = makeMelodicSummary (2);
+        f.editor.setProgram (committed);   // the loop 100..900 again (the cleared state above was the gesture's end)
+    }
+    const int inHandleX = geometry.loopToX (100, 1000);
+    f.down ({ inHandleX + 4, strip.getCentre().y });
+    f.dragTo ({ geometry.loopToX (950, 1000), strip.getCentre().y });   // past the out handle at 900
+    CHECK (f.listener.previews.size() == 1);                            // an inverted intermediate previews NOTHING
+    f.up ({ geometry.loopToX (950, 1000), strip.getCentre().y });
+    CHECK (f.listener.loopCommits.size() == 2);                         // no commit
+    CHECK (f.listener.previewCancels == 1);                             // the restore path
+}
+
+TEST_CASE ("story 12: the shared card - the cell drag previews and commits the program-level ids once for all zones")
+{
+    MelodicFixture f;
+    f.feed (2);
+
+    // The shared ATTACK cell (id 17): the drag is the shared envelope's one
+    // gesture — the layer slot carries -1 (the program level owns it).
+    const auto cell = f.editor.editorGeometry().sharedCell (gc::ui::ProgramEditor::sharedAttack);
+    const auto centre = cell.getCentre();
+    f.down (centre);
+    f.dragTo ({ centre.x, centre.y - 50 });
+    REQUIRE (f.listener.previews.size() == 1);
+    CHECK (f.listener.previews[0].layer == -1);   // the program level, not a zone row
+    CHECK (f.listener.previews[0].param == (int) gc::ui::ProgramEditor::sharedAttack);
+    CHECK (f.listener.previews[0].value == 50);   // 0 + 50 px at 1/px
+    f.up ({ centre.x, centre.y - 50 });
+    REQUIRE (f.listener.commits.size() == 1);     // ONE command per gesture
+    CHECK (f.listener.commits[0].layer == -1);
+    CHECK (f.listener.commits[0].param == (int) gc::ui::ProgramEditor::sharedAttack);
+    CHECK (f.listener.commits[0].value == 50);
+
+    // The shared FILTER cell (id 14): the drag steps the persisted 0..2.
+    const auto filterCell = f.editor.editorGeometry().sharedCell (gc::ui::ProgramEditor::sharedFilter);
+    f.down (filterCell.getCentre());
+    f.dragTo ({ filterCell.getCentre().x, filterCell.getCentre().y - 10 });
+    f.up ({ filterCell.getCentre().x, filterCell.getCentre().y - 10 });
+    REQUIRE (f.listener.commits.size() == 2);
+    CHECK (f.listener.commits[1].param == (int) gc::ui::ProgramEditor::sharedFilter);
+    CHECK (f.listener.commits[1].value == 2);     // 0 + 10 clamped into 0..2
+}
+
+TEST_CASE ("story 12: the melodic card's geometry clears 44 dp on its interactive rows; the 9th zone offers no add row")
+{
+    MelodicFixture f;
+    f.feed (2);
+    const auto& geometry = f.editor.editorGeometry();
+
+    // The interactive rows clear the 44 dp touch target (ui-framework §2/§5):
+    // the zone rows, the shared card, the source loop strip, the add row.
+    CHECK (geometry.zoneRowArea (0).getHeight() >= 44);
+    CHECK (geometry.zoneRowArea (1).getHeight() >= 44);
+    CHECK (geometry.sharedCard().getHeight() >= 44);
+    CHECK (geometry.sourceLoopStrip().getHeight() >= 44);
+    CHECK (geometry.zoneAddRow().getHeight() >= 44);
+    CHECK (geometry.zoneRemoveCell (0).getHeight() >= 44);
+    // The shared card's value cells clear 44 dp wide.
+    CHECK (geometry.sharedCell (gc::ui::ProgramEditor::sharedAttack).getWidth() >= 44);
+    // No horizontal scroll: everything stays inside the pane.
+    CHECK (geometry.zoneRowArea (0).getRight() <= 900);
+    CHECK (geometry.sourceLoopStrip().getRight() <= 900);
+
+    // The 8-ZONE BUDGET: an 8-zone program offers NO add row (the tap arms
+    // nothing — the loader refuses the 9th naming the budget; the editor
+    // never offers what the loader refuses).
+    f.feed (gc::core::kMaxInstrumentZones);
+    const auto addRow = f.editor.editorGeometry().zoneAddRow();
+    f.down (addRow.getCentre());
+    gc::ui::AssignPane* picker = nullptr;
+    for (int i = 0; i < f.editor.getNumChildComponents(); ++i)
+        if ((picker = dynamic_cast<gc::ui::AssignPane*> (f.editor.getChildComponent (i))) != nullptr)
+            break;
+    REQUIRE (picker != nullptr);
+    CHECK_FALSE (picker->isVisible());   // the 8-zone program: the add tap is honestly inert
+    f.up (addRow.getCentre());
+    CHECK (f.listener.zoneAdds.empty());
 }

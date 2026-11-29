@@ -51,6 +51,13 @@ struct SnapshotPoolEntry
 // precomputed on the ENGINE thread; the RT path performs only multiplies/adds
 // and fixed-order accumulation (AD-7). Trivially copyable — it travels inside
 // the snapshot.
+//
+// Story 12: the same row shape serves the melodic zones — keyLow/keyHigh name
+// the zone's range (the voice's key-ratio lookup and the strip's paint), and
+// loopStartFrames/loopEndFrames are the persisted loop points converted to
+// PROJECT-rate frames exactly once in the engine's derivation (0 = no loop).
+// A drum row's extension fields stay defaulted and untouched (the drum
+// derivation is today's code path, byte-identical — the golden).
 //==============================================================================
 struct SnapshotLayer
 {
@@ -62,6 +69,13 @@ struct SnapshotLayer
     int bandHigh = gc::core::kDefaultBandHigh;
     int chokeGroup = 0;                         // 0..8 (0 = none); the voice inherits both
     int muteGroup = 0;                          // from its layer
+
+    // Story 12: the melodic zone's range + loop (drum rows leave these
+    // defaulted; keyLow/keyHigh 0..127, the loop frames in project rate).
+    int keyLow = 0;
+    int keyHigh = 0;
+    std::int64_t loopStartFrames = 0;           // project-rate frames; loopEndFrames 0 = no loop
+    std::int64_t loopEndFrames = 0;
 
     // Precomputed playback data (the engine's one derivation, documented in
     // Engine.cpp's computeLayerDerived):
@@ -79,12 +93,18 @@ struct SnapshotLayer
 
 struct PadProgramSnapshot
 {
+    int kind = gc::core::kPadProgramKindDrum;   // story 12: the kind discriminator (0 drum, 1 melodic)
     int layerCount = 0;                 // 0 = the pad carries no program in this snapshot
+    int zoneCount = 0;                  // melodic kind: 1..kMaxInstrumentZones (the row budget below)
     SnapshotLayer layers[gc::core::kMaxLayersPerPad] {};
+    SnapshotLayer zones[gc::core::kMaxInstrumentZones] {};
 };
 
 static_assert (std::is_trivially_copyable_v<PadProgramSnapshot>,
                "the program snapshot rows travel inside the triple buffer (must be trivially copyable)");
+static_assert (PadProgramSnapshot().zones[gc::core::kMaxInstrumentZones - 1].loopEndFrames == 0
+                   && gc::core::kMaxInstrumentZones >= 3,
+               "the zone-row budget is kMaxInstrumentZones (capacity-reserved in the snapshot, never per hit — AD-5)");
 
 // The immutable engine snapshot: everything the RT side reads, published by the
 // engine thread and swapped in at buffer boundaries (AD-3). Plain data only —

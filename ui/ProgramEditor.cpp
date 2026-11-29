@@ -18,7 +18,7 @@ void ProgramEditor::resized()
     if (bounds.isEmpty())
         return;
 
-    geometry = Geometry::compute (bounds.getWidth(), bounds.getHeight(), (int) program.layers.size());
+    geometry = Geometry::compute (bounds.getWidth(), bounds.getHeight(), (int) program.layers.size(), (int) program.zones.size());
 
     // The shared picker's territory while shown (laid out even while hidden, so
     // its first show is already positioned and sized).
@@ -35,6 +35,15 @@ void ProgramEditor::resized()
 void ProgramEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (Pad::background));
+
+    // Story 12: a melodic summary paints the melodic card (the zone rows, the
+    // key-zone strip, the shared card, the source card); the drum surface
+    // below is unchanged when kind = drum.
+    if (isMelodic())
+    {
+        paintMelodic (g);
+        return;
+    }
 
     // ---- header: the pad + the master output chip (display only — story 13
     // owns routing; the loader/command refuse any non-master value) ----
@@ -196,6 +205,222 @@ void ProgramEditor::paint (juce::Graphics& g)
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText ("G" + juce::String (group), chip, juce::Justification::centred);
+        }
+    }
+}
+
+//==============================================================================
+// Story 12: the melodic card's paint — the zone rows (name + key/band/tune/
+// loop cells + remove), the add-zone row, the key-zone strip (each zone's
+// range painted on the 0..127 axis — the mapped extent is visible BEFORE the
+// touch, the velocity-model §3 visibility posture), the shared filter/env
+// card and the source card (the peaks waveform + the loop handles of the
+// selected zone).
+//==============================================================================
+void ProgramEditor::paintMelodic (juce::Graphics& g)
+{
+    // ---- header: the pad + the kind badge ----
+    {
+        auto header = geometry.header();
+        g.setColour (juce::Colour (Pad::paneBackground));
+        g.fillRect (header);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (16.0f);
+        g.drawText ((int) program.zones.size() == 0
+                        ? "Program - no melodic pad selected"
+                        : "Program bank " + juce::String (program.bank) + " pad " + juce::String (program.pad)
+                              + " - melodic (" + juce::String ((int) program.zones.size()) + " zones)",
+                    header.removeFromLeft (header.getWidth() / 2).reduced (8, 0),
+                    juce::Justification::centredLeft);
+
+        auto chip = header.removeFromRight (110).reduced (4, 6);
+        g.setColour (juce::Colour (Pad::buttonActive));
+        g.fillRect (chip);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (13.0f);
+        g.drawText ("Master", chip, juce::Justification::centred);   // the program's output field stays master-only (story 13)
+    }
+
+    static const char* zoneCellNames[7] =
+    { "KEY LO", "KEY HI", "BAND LO", "BAND HI", "TUNE", "LOOP IN", "LOOP OUT" };
+    for (int zone = 0; zone < (int) program.zones.size(); ++zone)
+    {
+        const auto& summary = program.zones[(std::size_t) zone];
+        const bool selectedRow = zone == selectedZone;
+
+        auto nameCell = geometry.zoneNameCell (zone);
+        g.setColour (juce::Colour (selectedRow ? Pad::buttonActive : Pad::rowStripe));
+        g.fillRect (nameCell);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (14.0f);
+        g.drawText ("Z" + juce::String (zone + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft);
+        g.setFont (12.0f);
+        g.setColour (juce::Colour (Pad::detailText));
+        g.drawText (summary.name.isNotEmpty() ? summary.name : summary.hashHex,
+                    nameCell.reduced (2, 0), juce::Justification::centredLeft);
+
+        for (int p = (int) Param::zoneKeyLow; p <= (int) Param::zoneLoopEnd; ++p)
+        {
+            const auto param = (Param) p;
+            auto cell = geometry.zoneValueCell (zone, p);
+            const bool draggingHere = dragging && dragLayer == zone && dragParam == param
+                                          && (dragKind == GestureKind::value || dragKind == GestureKind::keyRange
+                                              || dragKind == GestureKind::loopRange);
+            g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
+            g.fillRect (cell);
+            g.setColour (juce::Colour (Pad::detailText));
+            g.setFont (9.0f);
+            g.drawText (zoneCellNames[p - (int) Param::zoneKeyLow], cell.removeFromTop (12), juce::Justification::centred);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (13.0f);
+            g.drawText (draggingHere ? valueText (param, dragValue) : valueText (param, summary.values[p]),
+                        cell, juce::Justification::centred);
+        }
+
+        auto removeCell = geometry.zoneRemoveCell (zone);
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (removeCell);
+        g.setColour (juce::Colour (0xffff6f61));
+        g.setFont (14.0f);
+        g.drawText ("x", removeCell, juce::Justification::centred);
+    }
+
+    // ---- the add-zone row ----
+    if ((int) program.zones.size() < gc::core::kMaxInstrumentZones)
+    {
+        auto addRow = geometry.zoneAddRow();
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (addRow);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (14.0f);
+        g.drawText ("+ Add zone (up to " + juce::String (gc::core::kMaxInstrumentZones) + ")",
+                    addRow.reduced (8, 0), juce::Justification::centredLeft);
+    }
+
+    // ---- the key-zone strip: each zone's key range on the 0..127 axis ----
+    {
+        auto strip = geometry.keyStrip();
+        g.setColour (juce::Colour (Pad::paneBackground));
+        g.fillRect (strip);
+
+        for (int zone = 0; zone < (int) program.zones.size(); ++zone)
+        {
+            auto row = geometry.keyRow (zone);
+            const int low = program.zones[(std::size_t) zone].values[Param::zoneKeyLow];
+            const int high = program.zones[(std::size_t) zone].values[Param::zoneKeyHigh];
+            const int lowX = geometry.keyToX (low);
+            const int highX = geometry.keyToX (high);
+            const auto keyRect = juce::Rectangle<int> (lowX, row.getY(), juce::jmax (1, highX - lowX), row.getHeight());
+            g.setColour (juce::Colour (zone == selectedZone ? Pad::tierActive : Pad::buttonActive));
+            g.fillRect (keyRect);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (10.0f);
+            g.drawText (juce::String (low) + "-" + juce::String (high), keyRect.reduced (4, 0),
+                        juce::Justification::centredLeft);
+        }
+
+        // The key axis (mono numbers): 0 / 127.
+        auto axis = strip;
+        g.setColour (juce::Colour (Pad::detailText));
+        g.setFont (10.0f);
+        g.drawText ("0", axis.removeFromLeft (12), juce::Justification::centredLeft);
+        g.drawText ("127", axis.removeFromRight (24), juce::Justification::centredRight);
+    }
+
+    // ---- the shared filter/env card (the ONE filter/env for all zones) ----
+    {
+        auto card = geometry.sharedCard();
+        g.setColour (juce::Colour (Pad::paneBackground));
+        g.fillRect (card);
+        static const char* names[7] = { "FLT", "CUT", "RES", "ATK", "DEC", "SUS", "REL" };
+        for (int p = (int) Param::sharedFilter; p <= (int) Param::sharedRelease; ++p)
+        {
+            const auto param = (Param) p;
+            auto cell = geometry.sharedCell (p);
+            const bool draggingHere = dragging && dragKind == GestureKind::value && dragLayer == -1 && dragParam == param;
+            g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
+            g.fillRect (cell);
+            g.setColour (juce::Colour (Pad::detailText));
+            g.setFont (9.0f);
+            g.drawText (names[p - (int) Param::sharedFilter], cell.removeFromTop (12), juce::Justification::centred);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (13.0f);
+            g.drawText (draggingHere ? valueText (param, dragValue)
+                                     : valueText (param, program.sharedValue (p)),
+                        cell, juce::Justification::centred);
+        }
+    }
+
+    // ---- the source card: the selected zone's peaks + loop handles ----
+    {
+        auto wave = geometry.sourceWave();
+        g.setColour (juce::Colour (Pad::paneBackground));
+        g.fillRect (wave);
+        g.setColour (juce::Colour (Pad::rowStripe));
+        g.drawRect (wave);
+
+        if (waveform.empty() || waveDomainLength <= 0)
+        {
+            g.setColour (juce::Colour (Pad::detailText));
+            g.setFont (12.0f);
+            g.drawText (selectedZone < 0 ? "Source - select a zone row"
+                                         : "Source - no peaks fed (the zone's entry is not hydrated yet)",
+                        wave.reduced (8, 0), juce::Justification::centredLeft);
+        }
+        else
+        {
+            // The min/max peaks, drawn as vertical lines over the stored-rate
+            // domain (the same display domain the loop points persist in).
+            const int innerX = wave.getX() + 2;
+            const int innerW = wave.getWidth() - 4;
+            const int midY = wave.getY() + wave.getHeight() / 2;
+            const int amplitude = wave.getHeight() / 2 - 2;
+            for (int x = 0; x < innerW; ++x)
+            {
+                const std::size_t bin = (std::size_t) ((double) x / (double) innerW * (double) (waveform.size() - 1));
+                const float peak = waveform[bin];
+                const int extent = (int) (peak * (float) amplitude);
+                g.drawVerticalLine (innerX + x, (float) (midY - extent), (float) (midY + extent));
+            }
+        }
+
+        // The loop strip: the handles (in/out) of the selected zone; loopEnd
+        // 0 renders "no loop" honestly.
+        auto loopStrip = geometry.sourceLoopStrip();
+        g.setColour (juce::Colour (Pad::paneBackground));
+        g.fillRect (loopStrip);
+        g.setColour (juce::Colour (Pad::rowStripe));
+        g.drawRect (loopStrip);
+        if (selectedZone >= 0 && selectedZone < (int) program.zones.size())
+        {
+            const auto& zone = program.zones[(std::size_t) selectedZone];
+            const std::int64_t loopStart = zone.values[Param::zoneLoopStart];
+            const std::int64_t loopEnd = zone.values[Param::zoneLoopEnd];
+            if (loopEnd > 0)
+            {
+                const int startX = geometry.loopToX (loopStart, waveDomainLength);
+                const int endX = geometry.loopToX (loopEnd, waveDomainLength);
+                const bool dragIn = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopStart;
+                const bool dragOut = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopEnd;
+                auto region = juce::Rectangle<int> (startX, loopStrip.getY(), juce::jmax (1, endX - startX), loopStrip.getHeight());
+                g.setColour (juce::Colour (0x40ffb454));
+                g.fillRect (region);
+                g.setColour (juce::Colour (Pad::tierActive));
+                g.drawVerticalLine (startX, (float) loopStrip.getY(), (float) loopStrip.getBottom());
+                g.drawVerticalLine (endX, (float) loopStrip.getY(), (float) loopStrip.getBottom());
+                g.setColour (juce::Colour (dragIn ? Pad::buttonActive : Pad::text));
+                g.setFont (10.0f);
+                g.drawText ("in", juce::Rectangle<int> (startX - 8, loopStrip.getY(), 16, 12), juce::Justification::centred);
+                g.setColour (juce::Colour (dragOut ? Pad::buttonActive : Pad::text));
+                g.drawText ("out", juce::Rectangle<int> (endX - 10, loopStrip.getBottom() - 12, 20, 12), juce::Justification::centred);
+            }
+            else
+            {
+                g.setColour (juce::Colour (Pad::detailText));
+                g.setFont (10.0f);
+                g.drawText ("no loop (loop end 0 - the one-shot read)", loopStrip.reduced (8, 0),
+                            juce::Justification::centredLeft);
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 #include "engine/VoicePool.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "engine/EngineSnapshot.h"
 #include "engine/MixerGraph.h"
@@ -136,6 +137,12 @@ bool VoicePool::startLayer (const SamplePool::Entry* entry, int velocity, int st
         // the live/identity path) and the step gate (0 = natural decay).
         voice.startDelay = startOffsetSamples > 0 ? startOffsetSamples : 0;
         voice.gateRemaining = gateFrames > 0 ? gateFrames : 0;
+        // Story 12: the drum path's melodic extras stay defaulted (the
+        // truncated non-interpolated read, no loop, no note identity).
+        voice.interpolate = false;
+        voice.loopStart = 0;
+        voice.loopEnd = 0;
+        voice.note = -1;
         voice.active = true;
 
         juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
@@ -146,6 +153,116 @@ bool VoicePool::startLayer (const SamplePool::Entry* entry, int velocity, int st
     }
 
     return false;
+}
+
+bool VoicePool::startZone (const SamplePool::Entry* entry, int velocity, int stripIndex, int padId,
+                           int note, int offNote, const SnapshotLayer& zone,
+                           int startOffsetSamples, int gateFrames) noexcept
+{
+    if (entry == nullptr || entry->lengthSamples <= 0)
+        return false;
+
+    for (auto& voice : voices_)
+    {
+        if (voice.active)
+            continue;
+
+        const int clamped = std::clamp (velocity, 1, kMaxVelocity);
+        const float velocityGain = (float) clamped / (float) kMaxVelocity;   // the documented linear mapping
+        voice.entry = entry;
+        voice.channelData[0] = entry->channelData[0];
+        voice.channelData[1] = entry->channels > 1 ? entry->channelData[1] : entry->channelData[0];
+        voice.readPos = 0.0;
+        voice.length = entry->lengthSamples;
+        // A melodic zone has no level/pan of its own (CAP-7: the shared
+        // filter/env is THE one) — the gain is the velocity mapping only.
+        voice.gainL = velocityGain;
+        voice.gainR = velocityGain;
+        // The pitch: TWO pinned-table lookups and one IEEE multiply — the
+        // key-distance ratio × the zone's tune ratio (no libm, AD-7). The
+        // note is inside the zone's key range here (the enforcement point's
+        // containment/clamp decided), so the index is inside the table.
+        const int distance = note - zone.keyLow;
+        voice.ratio = kKeyRatios[distance + kKeyRatioHalfRange] * zone.ratio;
+        voice.stripIndex = stripIndex;
+        voice.padId = padId;
+        voice.layerIndex = -1;   // a zone voice is not a drum layer
+        voice.chokeGroup = 0;    // melodic zones have no groups (drum-only)
+        voice.muteGroup = 0;
+        voice.filterType = zone.filterType;
+        voice.filterF1 = zone.filterF1;
+        voice.filterG = zone.filterG;
+        voice.lp1[0] = 0.0f;
+        voice.lp1[1] = 0.0f;
+        voice.lp2[0] = 0.0f;
+        voice.lp2[1] = 0.0f;
+        // The SHARED amp envelope (the program-level card, precomputed per
+        // zone row) — the same ADSR ladder the drum path runs.
+        voice.envAttackInc = zone.envAttackInc;
+        voice.envDecayInc = zone.envDecayInc;
+        voice.envSustainLevel = zone.envSustainLevel;
+        voice.releaseFrames = zone.releaseFrames;
+        voice.releaseRemaining = 0;
+        voice.releaseStartLevel = 0.0f;
+        if (zone.envAttackInc > 0.0f)
+        {
+            voice.envStage = kEnvAttack;
+            voice.envLevel = 0.0f;
+        }
+        else if (zone.envDecayInc > 0.0f)
+        {
+            voice.envStage = kEnvDecay;
+            voice.envLevel = 1.0f;
+        }
+        else
+        {
+            voice.envStage = kEnvSustain;
+            voice.envLevel = zone.envSustainLevel;
+        }
+        voice.cutRemaining = 0;
+        voice.startDelay = startOffsetSamples > 0 ? startOffsetSamples : 0;
+        voice.gateRemaining = gateFrames > 0 ? gateFrames : 0;
+        // The melodic read: the pinned linear interpolation + the loop.
+        voice.interpolate = true;
+        voice.loopStart = zone.loopStartFrames;
+        voice.loopEnd = zone.loopEndFrames;
+        voice.note = offNote;   // the note-off identity: the ORIGINAL note (the pitch rode the clamped key)
+        voice.active = true;
+
+        juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
+        ++activeCount_;
+        if (activeCount_ > maxVoicesSeen_)
+            maxVoicesSeen_ = activeCount_;
+        return true;
+    }
+
+    return false;
+}
+
+void VoicePool::releaseNotesOf (int padId, int note) noexcept
+{
+    for (auto& voice : voices_)
+    {
+        if (! voice.active || voice.padId != padId || ! voice.interpolate || voice.note != note)
+            continue;
+        if (voice.envStage == kEnvRelease)
+            continue;   // already releasing: never restarted
+        if (voice.releaseFrames == 0)
+        {
+            // A 0 ms authored release is a stop: the shared fast ramp ends
+            // the voice within the buffer (the documented 0-release rule).
+            beginCut (voice);
+        }
+        else
+        {
+            // The authored release: fades to exactly zero over releaseFrames
+            // from the CURRENT envelope level (the same ladder the data-end
+            // release runs).
+            voice.envStage = kEnvRelease;
+            voice.releaseRemaining = voice.releaseFrames;
+            voice.releaseStartLevel = voice.envLevel;
+        }
+    }
 }
 
 void VoicePool::beginCut (Voice& voice) noexcept
@@ -225,6 +342,13 @@ void VoicePool::releaseVoice (Voice& voice) noexcept
     voice.muteGroup = 0;
     voice.startDelay = 0;
     voice.gateRemaining = 0;
+    // Story 12: the melodic extras reset with the slot (the next start writes
+    // them; the reset keeps a plain re-use of the slot from inheriting a
+    // loop/interpolation).
+    voice.interpolate = false;
+    voice.loopStart = 0;
+    voice.loopEnd = 0;
+    voice.note = -1;
 }
 
 float VoicePool::filterSample (Voice& voice, float raw, int channel) noexcept
@@ -307,7 +431,66 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
             }
 
             // 4. The read position / the authored release.
+            //    Story 12: the MELODIC path branches here (the voice's
+            //    interpolate flag, decided at trigger time) — the loop wraps
+            //    the read while the voice is active and the read is the
+            //    pinned linear interpolation. The drum/plain path below is
+            //    byte-identical to the pre-story-12 render (the golden).
             int index = 0;
+            float melodicFrac = 0.0f;   // the interpolated read's fraction (the melodic path only)
+            if (voice.interpolate)
+            {
+                if (voice.envStage != kEnvRelease)
+                {
+                    // The loop wrap (first): a marked loop keeps the read
+                    // inside [loopStart, loopEnd) while the note sustains —
+                    // the loop IS the sustain. The wrap is the exact
+                    // floor-remainder into the loop span (pure +−×÷ with
+                    // std::floor, an exactly-rounded IEEE operation like the
+                    // pan sqrt — bit-identical on every target).
+                    if (voice.loopEnd > 0 && voice.readPos >= (double) voice.loopEnd)
+                    {
+                        const double span = (double) (voice.loopEnd - voice.loopStart);
+                        if (span > 0.0)
+                        {
+                            const double rel = voice.readPos - (double) voice.loopStart;
+                            voice.readPos = (double) voice.loopStart + (rel - span * std::floor (rel / span));
+                        }
+                        else
+                            voice.readPos = (double) voice.loopStart;
+                    }
+                    if (voice.readPos >= (double) length)
+                    {
+                        // No loop (or the data's end reached): the same
+                        // release semantics as the drum path — releaseMs 0
+                        // ends the voice, otherwise the release holds the
+                        // FINAL frame.
+                        if (voice.releaseFrames == 0)
+                        {
+                            releaseVoice (voice);
+                            break;
+                        }
+                        voice.envStage = kEnvRelease;
+                        voice.releaseRemaining = voice.releaseFrames;
+                        voice.releaseStartLevel = voice.envLevel;
+                        index = (int) (length - 1);   // the read holds the FINAL frame
+                    }
+                    else
+                    {
+                        const double pos = voice.readPos;
+                        index = (int) pos;   // the floor read position (pos >= 0 always)
+                        melodicFrac = (float) (pos - std::floor (pos));
+                        voice.readPos += ratio;
+                    }
+                }
+                else
+                {
+                    index = (int) (length - 1);   // the release holds the FINAL frame
+                }
+            }
+            else
+            {
+                // The drum/plain read — UNCHANGED (the golden).
             if (voice.envStage != kEnvRelease)
             {
                 index = (int) voice.readPos;
@@ -336,6 +519,7 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
             {
                 index = (int) (length - 1);   // the read holds the sample's FINAL frame
             }
+            }   // end the drum/plain read branch
 
             // 5. The envelope multiplier for this frame (per-output-frame advances;
             //    a tuned layer's envelope stays real-time). The authored release
@@ -377,11 +561,40 @@ void VoicePool::render (MixerGraph& mixer, const EngineSnapshot& snapshot, int f
             //    fixed per-frame order) → envelope → cut ramp → pan/level gains:
             //    one documented accumulation order (AD-7). A mono blob reads its
             //    one channel once; both accumulators receive the identical value.
-            const float raw0 = data0[index];
-            float out0 = filterSample (voice, raw0, 0) * env * cutScale;
+            //    Story 12: the melodic path's read is the pinned linear
+            //    interpolation — floor/ceil lerp of the fractional read position
+            //    (pure +−×÷; the final frame clamps the ceil index). The
+            //    drum/plain path's truncated read is unchanged.
+            float raw0 = 0.0f;
+            float raw1 = 0.0f;
+            if (voice.interpolate)
+            {
+                const std::int64_t i0 = index;
+                const std::int64_t i1 = i0 + 1 < length ? i0 + 1 : length - 1;   // the final frame clamps the ceil index
+                const float s0 = data0[i0];
+                const float s1 = data0[i1];
+                raw0 = s0 + (s1 - s0) * melodicFrac;
+                if (mono)
+                    raw1 = raw0;
+                else
+                {
+                    const float t0 = data1[i0];
+                    const float t1 = data1[i1];
+                    raw1 = t0 + (t1 - t0) * melodicFrac;
+                }
+            }
+            else
+            {
+                raw0 = data0[index];
+                raw1 = raw0;
+                if (! mono)
+                    raw1 = data1[index];
+            }
+
+            const float out0 = filterSample (voice, raw0, 0) * env * cutScale;
             float out1 = out0;
             if (! mono)
-                out1 = filterSample (voice, data1[index], 1) * env * cutScale;
+                out1 = filterSample (voice, raw1, 1) * env * cutScale;
 
             mixer.addToStrip (stripIndex, 0, f, out0 * gainL);
             mixer.addToStrip (stripIndex, 1, f, out1 * gainR);

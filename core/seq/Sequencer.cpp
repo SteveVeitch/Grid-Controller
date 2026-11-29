@@ -54,6 +54,7 @@ struct Candidate
     int probability = 0;
     int ratchet = 0;
     int gate = 0;
+    int note = gc::core::kNoteUnset;   // story 12: the record's note (copied, never evaluated here)
 };
 } // namespace
 
@@ -167,6 +168,7 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept
         candidate.probability = step.probability;
         candidate.ratchet = step.ratchet;
         candidate.gate = step.gate;
+        candidate.note = step.note;        // story 12: the note identity rides the candidate (AD-15)
         candidate.offset = step.offset;    // story 10: the recorded residual rides the candidate (AD-15)
     }
 
@@ -259,6 +261,7 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept
                 // int8 event slot into a negative value.
                 event.velocity = (std::int8_t) std::clamp (candidate.velocity, kMinStepVelocity, kMaxVelocity);
                 event.gateFrames = gateFrames;
+                event.note = (std::int16_t) candidate.note;   // story 12: the pitch identity, copied through
             }
         }
 

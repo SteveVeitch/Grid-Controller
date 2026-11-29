@@ -67,13 +67,18 @@ namespace gc::core::seq
 
 // The resolved event: one fired (sub-)hit, in TRANSPORT time (the playhead
 // time it fires at). The RT maps it to the stream time through the transport
-// anchor at consumption. Packed to 16 bytes — the window travels inside the
-// engine snapshot's three triple-buffer slots (fixed snapshot budgets, AD-5).
+// anchor at consumption. Story 12: the record's NOTE rides the event (the
+// drum sentinel kNoteUnset, or the melodic key 0..127 the RT maps through the
+// enforcement point's zone select — the scheduler stays a pure function of
+// step semantics, AD-15; the note is copied, never evaluated here).
+// Trivially copyable — the window travels inside the engine snapshot's three
+// triple-buffer slots (fixed snapshot budgets, AD-5).
 struct ResolvedEvent
 {
     std::int64_t transportTime = 0;   // the transport samples the event fires at
     std::int32_t gateFrames = 0;      // 0 = natural decay; > 0: the voice self-cuts after this many output frames
     std::int16_t padId = -1;          // bank * kPadsPerBank + pad
+    std::int16_t note = (std::int16_t) gc::core::kNoteUnset;   // story 12: the drum sentinel or the melodic key
     std::int8_t velocity = 0;         // 1..127 (the step's lane value)
 };
 

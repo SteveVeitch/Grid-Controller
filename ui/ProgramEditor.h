@@ -46,19 +46,26 @@ class ProgramEditor final : public juce::Component
 public:
     // The ProgramEditor's parameter ids — the SAME indices project::isLayerFieldInRange
     // validates (the one shared per-field rule) and the engine's preview path
-    // switches on.
+    // switches on. Story 12: the melodic card's fields join the same numbering
+    // (the shared filter/env card edits the PROGRAM-level fields once for all
+    // zones; the zone rows edit the zone fields).
     enum Param : int
     {
         level = 0, pan, tune, filterType, cutoffStep, resonance,
         attack, decay, sustain, release,
         chokeGroup, muteGroup,
         bandLow, bandHigh,
+        sharedFilter = 14, sharedCutoff, sharedRes,
+        sharedAttack, sharedDecay, sharedSustain, sharedRelease,
+        zoneKeyLow = 21, zoneKeyHigh, zoneBandLow, zoneBandHigh, zoneTune,
+        zoneLoopStart, zoneLoopEnd,
         paramCount
     };
 
     // The live gesture's kind (the drag param disambiguates the band edges;
-    // the kind routes the release).
-    enum class GestureKind { none, value, band, membership };
+    // the kind routes the release). Story 12: the key-zone strip's edge drags
+    // and the source card's loop-handle drags are the zone-row twins.
+    enum class GestureKind { none, value, band, membership, keyRange, loopRange };
 
     class Listener
     {
@@ -86,6 +93,23 @@ public:
         virtual void programEditorRemoveLayer (int layer) = 0;
         // Mute-group ACTIVITY (engine state, explicit target end-state).
         virtual void programEditorMuteGroupSet (int group, bool active) = 0;
+
+        // Story 12 (the melodic card): the zone twins. `zone` is the zone row
+        // index; the shell builds the SetPadProgramCommand over the whole
+        // melodic program (one undoable command per gesture, AD-10).
+        virtual void programEditorAddZoneChosen (const juce::String& hashHex) = 0;
+        virtual void programEditorRemoveZone (int zone) = 0;
+        // The key-zone strip's edge release: the two key edges as they stand
+        // (the low<=high invariant is the COMMIT's rule — an inverted release
+        // restores the fed state through programEditorPreviewCancelled).
+        virtual void programEditorKeyRangeCommit (int zone, int low, int high) = 0;
+        // The key audition: ONE note-qualified ingress hit at the zone's
+        // middle key (the strip's tap — the zone sounds as recorded there).
+        virtual void programEditorKeyAudition (int zone, int note) = 0;
+        // The source card's loop-handle release: the two stored-rate positions
+        // as they stand (loopEnd 0 = no loop — dragging both handles to the
+        // left edge clears the loop; the start<=end invariant is the COMMIT's).
+        virtual void programEditorLoopCommit (int zone, int loopStart, int loopEnd) = 0;
     };
 
     // One layer's persisted values + its display name (the index's — AD-26).
@@ -93,22 +117,38 @@ public:
     {
         juce::String hashHex;
         juce::String name;
-        int values[16] {};   // indexed by Param
+        int values[28] {};   // indexed by Param (the story-12 ids included)
     };
 
     // The selected pad's program copy (the shell's mirror, fed every tick).
+    // Story 12: the melodic kind's zones + the shared filter/env values ride
+    // the same summary (kind discriminates which vector is the payload).
     struct PadSummary
     {
         int bank = 0;
         int pad = 0;
         std::int64_t outputTrackId = gc::core::kNoTrackId;
+        int kind = gc::core::kPadProgramKindDrum;
         std::vector<LayerSummary> layers;
+        std::vector<LayerSummary> zones;
+        int sharedValues[7] {};   // indexed sharedFilter..sharedRelease (14..20)
+
+        [[nodiscard]] int sharedValue (int paramId) const
+        {
+            return sharedValues[juce::jlimit (0, 6, paramId - (int) sharedFilter)];
+        }
     };
 
     //==========================================================================
     // Layout geometry, computed once per resize — shared with the headless
     // tests (the same pattern the pad grid's GridGeometry established: if the
     // layout changes, both sides change together and the tests say so).
+    //
+    // Story 12: the melodic card's geometry joins the same struct — the zone
+    // rows (the layer-row shape), the KEY-Zone strip (the band-strip pattern
+    // over a 0..127 key axis), the shared filter/env card and the source card
+    // (waveform + loop handles). The drum surface is unchanged when kind =
+    // drum (the melodic methods are only consulted for a melodic summary).
     //==========================================================================
     struct Geometry
     {
@@ -116,6 +156,11 @@ public:
         static constexpr int rowH = 52;         // layer rows clear 44 dp
         static constexpr int bandRowH = 26;
         static constexpr int bandAxisH = 20;
+        static constexpr int keyRowH = 26;      // the key-zone strip's per-zone row
+        static constexpr int keyAxisH = 20;
+        static constexpr int sharedRowH = 52;   // the shared filter/env card clears 44 dp
+        static constexpr int sourceWaveH = 56;  // the source card's waveform
+        static constexpr int sourceLoopH = 44;  // the loop-handle strip clears 44 dp (the story-12 §5 pin)
         static constexpr int muteRowH = 48;     // the ACTIVITY chips clear 44 dp
         static constexpr int addRowH = 44;
         static constexpr int gap = 4;
@@ -127,13 +172,15 @@ public:
         int height = 0;
         int paramCellW = 0;
         int layerCount = 0;
+        int zoneCount = 0;
 
-        [[nodiscard]] static Geometry compute (int widthIn, int heightIn, int layers)
+        [[nodiscard]] static Geometry compute (int widthIn, int heightIn, int layers, int zones = 0)
         {
             Geometry g;
             g.width = widthIn;
             g.height = heightIn;
             g.layerCount = layers;
+            g.zoneCount = zones;
             // Six value-cell columns share the middle region (the name cell
             // and the choke/mute/remove cells are fixed).
             const int middle = widthIn - 12 - nameCellW - rightCellsW;
@@ -254,6 +301,142 @@ public:
             }
             return chip.reduced (1, 1);
         }
+
+        //======================================================================
+        // Story 12: the melodic card's geometry (consulted only for a melodic
+        // summary): the zone rows (7 cells + remove), the add-zone row, the
+        // KEY-ZONE strip (the 0..127 key axis), the shared filter/env card
+        // and the source card (waveform + loop handles).
+        //======================================================================
+        [[nodiscard]] juce::Rectangle<int> zoneRowArea (int zone) const
+        {
+            const int top = headerH + gap + zone * (rowH + gap);
+            return { 6, top, width - 12, rowH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> zoneNameCell (int zone) const
+        {
+            return zoneRowArea (zone).removeFromLeft (nameCellW).reduced (2, 2);
+        }
+
+        // The seven zone cells: keyLow/keyHigh, bandLow/bandHigh (the upper
+        // half), tune + the loop pair (the lower half).
+        [[nodiscard]] juce::Rectangle<int> zoneValueCell (int zone, int param) const
+        {
+            auto row = zoneRowArea (zone);
+            row.removeFromLeft (nameCellW);
+            row.removeFromRight (56);   // the remove cell
+            const bool upper = param <= (int) zoneBandHigh;
+            const int column = upper ? param - (int) zoneKeyLow : param - (int) zoneTune;
+            const int half = rowH / 2 - 2;
+            const int cellW = juce::jmax (36, (row.getWidth() - 3 * 2) / 4);
+            auto cell = upper ? row.removeFromTop (half) : row.removeFromBottom (half);
+            for (int i = 0; i < column; ++i)
+                cell.translate (cellW + 2, 0);
+            cell.setWidth (cellW);
+            return cell.reduced (1, 1);
+        }
+
+        [[nodiscard]] juce::Rectangle<int> zoneRemoveCell (int zone) const
+        {
+            return zoneRowArea (zone).removeFromRight (56).reduced (4, 4);
+        }
+
+        [[nodiscard]] juce::Rectangle<int> zoneAddRow() const
+        {
+            const int top = headerH + gap + gc::core::kMaxInstrumentZones * (rowH + gap);
+            return { 6, top, width - 12, addRowH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> keyStrip() const
+        {
+            const int top = zoneAddRow().getBottom() + gap;
+            return { 6, top, width - 12, zoneCount * keyRowH + keyAxisH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> keyRow (int zone) const
+        {
+            auto strip = keyStrip();
+            return strip.removeFromTop (zoneCount * keyRowH)
+                        .withTrimmedTop (zone * keyRowH)
+                        .removeFromTop (keyRowH)
+                        .reduced (2, 1);
+        }
+
+        // The key axis: 0..127 mapped across the strip's width.
+        [[nodiscard]] int keyToX (int key) const
+        {
+            const auto strip = keyStrip();
+            const float fraction = (float) key / 127.0f;
+            return (int) ((float) strip.getX() + fraction * (float) strip.getWidth());
+        }
+
+        [[nodiscard]] int xToKey (int x) const
+        {
+            const auto strip = keyStrip();
+            const float fraction = (float) (x - strip.getX()) / (float) strip.getWidth();
+            return juce::jlimit (gc::core::kMinNote, gc::core::kMaxNote,
+                                 (int) ((float) fraction * 127.0f + 0.5f));
+        }
+
+        [[nodiscard]] juce::Rectangle<int> sharedCard() const
+        {
+            const int top = keyStrip().getBottom() + gap;
+            return { 6, top, width - 12, sharedRowH };
+        }
+
+        // The seven shared cells across the card (FLT/CUT/RES upper,
+        // ATK/DEC/SUS/REL lower).
+        [[nodiscard]] juce::Rectangle<int> sharedCell (int param) const
+        {
+            auto row = sharedCard();
+            const bool upper = param <= (int) sharedRes;
+            const int column = upper ? param - (int) sharedFilter : param - (int) sharedAttack;
+            const int half = sharedRowH / 2 - 2;
+            const int cellW = juce::jmax (44, (row.getWidth() - 6 * 2) / 4);
+            auto cell = upper ? row.removeFromTop (half) : row.removeFromBottom (half);
+            for (int i = 0; i < column; ++i)
+                cell.translate (cellW + 2, 0);
+            cell.setWidth (cellW);
+            return cell.reduced (1, 1);
+        }
+
+        [[nodiscard]] juce::Rectangle<int> sourceCard() const
+        {
+            const int top = sharedCard().getBottom() + gap;
+            return { 6, top, width - 12, sourceWaveH + gap + sourceLoopH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> sourceWave() const
+        {
+            return sourceCard().removeFromTop (sourceWaveH);
+        }
+
+        [[nodiscard]] juce::Rectangle<int> sourceLoopStrip() const
+        {
+            return sourceCard().removeFromBottom (sourceLoopH);
+        }
+
+        // The loop axis: the selected zone's STORED-RATE sample domain mapped
+        // across the strip's width (the handles sit where the peaks' domain
+        // puts them — the persisted domain, the editor stays honest).
+        [[nodiscard]] int loopToX (std::int64_t sample, std::int64_t domainLength) const
+        {
+            const auto strip = sourceLoopStrip();
+            if (domainLength <= 0)
+                return strip.getX();
+            const double fraction = juce::jlimit (0.0, 1.0, (double) sample / (double) domainLength);
+            return (int) ((float) strip.getX() + (float) fraction * (float) strip.getWidth());
+        }
+
+        [[nodiscard]] std::int64_t xToLoop (int x, std::int64_t domainLength) const
+        {
+            const auto strip = sourceLoopStrip();
+            if (domainLength <= 0)
+                return 0;
+            const double fraction = juce::jlimit (0.0, 1.0, (double) (x - strip.getX()) / (double) strip.getWidth());
+            return (std::int64_t) (fraction * (double) domainLength);
+        }
     };
 
     explicit ProgramEditor (Listener& listenerIn)
@@ -271,8 +454,17 @@ public:
     void setProgram (const PadSummary& summary)
     {
         if (summary.bank == program.bank && summary.pad == program.pad && summary.outputTrackId == program.outputTrackId
+            && summary.kind == program.kind
             && summary.layers.size() == program.layers.size()
+            && summary.zones.size() == program.zones.size()
+            && std::equal (std::begin (summary.sharedValues), std::end (summary.sharedValues), std::begin (program.sharedValues))
             && std::equal (summary.layers.begin(), summary.layers.end(), program.layers.begin(),
+                           [] (const LayerSummary& a, const LayerSummary& b)
+                           {
+                               return a.hashHex == b.hashHex && a.name == b.name
+                                   && std::equal (std::begin (a.values), std::end (a.values), std::begin (b.values));
+                           })
+            && std::equal (summary.zones.begin(), summary.zones.end(), program.zones.begin(),
                            [] (const LayerSummary& a, const LayerSummary& b)
                            {
                                return a.hashHex == b.hashHex && a.name == b.name
@@ -280,7 +472,8 @@ public:
                            }))
             return;
         program = summary;
-        geometry = Geometry::compute (getWidth(), getHeight(), (int) program.layers.size());
+        selectedZone = juce::jlimit (-1, (int) program.zones.size() - 1, selectedZone);
+        geometry = Geometry::compute (getWidth(), getHeight(), (int) program.layers.size(), (int) program.zones.size());
         repaint();
     }
 
@@ -308,6 +501,19 @@ public:
         repaint();
     }
 
+    // Story 12 (UI-transient): the SELECTED ZONE's peaks — the source card's
+    // waveform + the loop handles' domain (the pool entry's stored-rate
+    // domain the doc's loop points live in). Empty = no peaks fed (the card
+    // renders its frame and the honest "no peaks" state).
+    void setSourceWaveform (const std::vector<float>& peaks, std::int64_t domainLengthSamples)
+    {
+        if (waveform == peaks && waveDomainLength == domainLengthSamples)
+            return;
+        waveform = peaks;
+        waveDomainLength = domainLengthSamples;
+        repaint();
+    }
+
     // The drag's live value mirrors the shell's preview (the fed program copy
     // is authoritative; the drag's own value paints the cell).
     [[nodiscard]] int draggedValue (int layer, int param) const
@@ -321,6 +527,10 @@ public:
 
     [[nodiscard]] int layerCount() const noexcept { return (int) program.layers.size(); }
     [[nodiscard]] const Geometry& editorGeometry() const noexcept { return geometry; }
+    // Story 12: the selected zone row (UI-transient; -1 = none) and the
+    // melodic kind truth — the headless tests pin the surfaces.
+    [[nodiscard]] int selectedZoneIndex() const noexcept { return selectedZone; }
+    [[nodiscard]] bool isMelodic() const noexcept { return program.kind == gc::core::kPadProgramKindMelodic; }
 
     //==========================================================================
     // juce::Component
@@ -328,11 +538,25 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
 
+private:
+    // Story 12: the melodic card's paint (the kind's branch — the drum
+    // surface is the body of paint()).
+    void paintMelodic (juce::Graphics& g);
+
+public:
     void mouseDown (const juce::MouseEvent& event) override
     {
         if (! event.mods.isLeftButtonDown())
             return;
         const auto position = event.position.toInt();
+
+        // Story 12: the melodic card handles its own surface (the drum
+        // surface below is unchanged when kind = drum).
+        if (isMelodic())
+        {
+            mouseDownMelodic (position);
+            return;
+        }
 
         // The mute-group ACTIVITY chips (engine state, commanded overlay).
         for (int group = 1; group <= gc::core::kMuteGroups; ++group)
@@ -402,6 +626,56 @@ public:
         if (! dragging)
             return;
         const auto position = event.position.toInt();
+
+        // Story 12: the key-zone strip's edge drags (the zone's keyLow/keyHigh
+        // — the band-edge mechanism's twin over the 0..127 key axis; an
+        // INVERTED intermediate previews nothing and TRACKS the live position
+        // — an out-and-back returns to non-inverted and commits nothing).
+        if (dragKind == GestureKind::keyRange)
+        {
+            if (dragParam != zoneKeyLow && dragParam != zoneKeyHigh)
+                return;
+            const int key = geometry.xToKey (position.x);
+            const int otherEdge = dragParam == zoneKeyLow
+                                      ? currentZoneValue (dragLayer, zoneKeyHigh)
+                                      : currentZoneValue (dragLayer, zoneKeyLow);
+            const bool inverted = dragParam == zoneKeyLow ? key > otherEdge : key < otherEdge;
+            dragInverted = inverted;   // tracks the LIVE position (never latches)
+            if (! inverted && key != dragValue)
+            {
+                dragValue = key;
+                listener.programEditorParamPreview (dragLayer, (int) dragParam, dragValue);
+                repaint();
+            }
+            dragMoved = true;
+            return;
+        }
+
+        // Story 12: the source card's loop-handle drags (the persisted
+        // stored-rate domain; 0 <= start <= end previews only at non-inverted
+        // intermediates — the inverted state tracks the live position).
+        if (dragKind == GestureKind::loopRange)
+        {
+            if (dragParam != zoneLoopStart && dragParam != zoneLoopEnd)
+                return;
+            const std::int64_t sample = geometry.xToLoop (position.x, waveDomainLength);
+            const int sampleInt = (int) juce::jlimit ((std::int64_t) 0,
+                                                      juce::jmin (waveDomainLength, (std::int64_t) gc::core::kMaxDecodedSamples),
+                                                      sample);
+            const int otherEdge = dragParam == zoneLoopStart
+                                      ? currentZoneLoop (dragLayer, zoneLoopEnd)
+                                      : currentZoneLoop (dragLayer, zoneLoopStart);
+            const bool inverted = dragParam == zoneLoopStart ? sampleInt > otherEdge : sampleInt < otherEdge;
+            dragInverted = inverted;   // tracks the LIVE position (never latches)
+            if (! inverted && sampleInt != dragValue)
+            {
+                dragValue = sampleInt;
+                listener.programEditorParamPreview (dragLayer, (int) dragParam, sampleInt);
+                repaint();
+            }
+            dragMoved = true;
+            return;
+        }
 
         if (dragKind == GestureKind::band)
         {
@@ -481,6 +755,62 @@ public:
             case GestureKind::membership:
                 // One tap = one gesture = one command (previewed at down).
                 listener.programEditorParamCommit (layer, (int) param, value);
+                return;
+
+            case GestureKind::keyRange:
+                // Story 12: the key-range commit — the two edges as they now
+                // stand (one command; the low<=high invariant is the COMMIT's
+                // rule). An out-and-back drag ends where it started: it
+                // commits nothing (the value path's unchanged rule — an
+                // identity is not a command). An inverted release restores
+                // the fed pre-state; a plain tap auditions the zone at its
+                // MIDDLE key.
+                if (! moved)
+                {
+                    listener.programEditorKeyAudition (layer, keyMiddle (layer));
+                    return;
+                }
+                if (inverted)
+                {
+                    listener.programEditorPreviewCancelled();
+                    repaint();
+                    return;
+                }
+                if (value != dragStartValue)
+                    listener.programEditorKeyRangeCommit (layer,
+                                                          param == zoneKeyLow ? value : currentZoneValue (layer, zoneKeyLow),
+                                                          param == zoneKeyHigh ? value : currentZoneValue (layer, zoneKeyHigh));
+                return;
+
+            case GestureKind::loopRange:
+                // Story 12: the loop-handle commit — the two stored-rate
+                // positions as they stand (one command; loopEnd 0 = no loop).
+                // An INVERTED release splits by the handle: the OUT handle
+                // dragged onto/past the IN handle COLLAPSES the loop to the
+                // no-loop sentinel (0, 0) — the ONE validator-legal cleared
+                // state (loopStart <= loopEnd) and the one gesture that can
+                // reach it; the IN handle dragged past the OUT is ambiguous —
+                // the live preview is cancelled and the fed state restores
+                // (the band-edge rule). A tap on the strip is nothing (the
+                // handles are drag-only — no fake half-presses).
+                if (inverted)
+                {
+                    if (param == zoneLoopEnd)
+                    {
+                        listener.programEditorLoopCommit (layer, 0, 0);   // the loop CLEAR
+                        return;
+                    }
+                    listener.programEditorPreviewCancelled();
+                    repaint();
+                    return;
+                }
+                // An out-and-back drag ends where it started: it commits
+                // nothing (the value path's unchanged rule — an identity is
+                // not a command).
+                if (moved && value != dragStartValue)
+                    listener.programEditorLoopCommit (layer,
+                                                      param == zoneLoopStart ? value : currentZoneLoop (layer, zoneLoopStart),
+                                                      param == zoneLoopEnd ? value : currentZoneLoop (layer, zoneLoopEnd));
                 return;
 
             case GestureKind::band:
@@ -649,6 +979,20 @@ private:
             case muteGroup:   return juce::jlimit (0, gc::core::kMuteGroups, value);
             case bandLow:
             case bandHigh:    return juce::jlimit (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity, value);
+            case sharedFilter:  return juce::jlimit (0, 2, value);
+            case sharedCutoff:  return juce::jlimit (gc::core::kMinFilterCutoffStep, gc::core::kMaxFilterCutoffStep, value);
+            case sharedRes:     return juce::jlimit (gc::core::kMinFilterResonance, gc::core::kMaxFilterResonance, value);
+            case sharedAttack:  return juce::jlimit (gc::core::kMinEnvAttackMs, gc::core::kMaxEnvAttackMs, value);
+            case sharedDecay:   return juce::jlimit (gc::core::kMinEnvDecayMs, gc::core::kMaxEnvDecayMs, value);
+            case sharedSustain: return juce::jlimit (gc::core::kMinEnvSustain, gc::core::kMaxEnvSustain, value);
+            case sharedRelease: return juce::jlimit (gc::core::kMinEnvReleaseMs, gc::core::kMaxEnvReleaseMs, value);
+            case zoneKeyLow:
+            case zoneKeyHigh:   return juce::jlimit (gc::core::kMinNote, gc::core::kMaxNote, value);
+            case zoneBandLow:
+            case zoneBandHigh:  return juce::jlimit (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity, value);
+            case zoneTune:      return juce::jlimit (gc::core::kMinTune, gc::core::kMaxTune, value);
+            case zoneLoopStart:
+            case zoneLoopEnd:   return juce::jlimit (0, (int) gc::core::kMaxDecodedSamples, value);
             default:          return value;
         }
     }
@@ -724,6 +1068,26 @@ private:
             case muteGroup:   return value == 0 ? juce::String ("-") : "M" + juce::String (value);
             case bandLow:
             case bandHigh:    return juce::String (value);
+            // Story 12: the melodic card's fields (the same mono-number face).
+            case sharedFilter:  return value == 1 ? "LP" : value == 2 ? "HP" : "off";
+            case sharedCutoff:
+            {
+                const float hz = gc::core::kFilterCutoffHz[juce::jlimit (0, gc::core::kMaxFilterCutoffStep, value)];
+                return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + "k" : juce::String ((int) hz);
+            }
+            case sharedRes:     return juce::String (value);
+            case sharedAttack:  return juce::String (value) + "ms";
+            case sharedDecay:   return juce::String (value) + "ms";
+            case sharedSustain: return juce::String (value) + "%";
+            case sharedRelease: return juce::String (value) + "ms";
+            case zoneKeyLow:
+            case zoneKeyHigh:   return juce::String (value);
+            case zoneBandLow:
+            case zoneBandHigh:  return juce::String (value);
+            case zoneTune:      return (value >= 0 ? "+" : "") + juce::String (value) + "st";
+            case zoneLoopStart:
+            case zoneLoopEnd:   return value == 0 && param == zoneLoopEnd ? juce::String ("none")
+                                                                          : juce::String (value);
             default:          return {};
         }
     }
@@ -733,12 +1097,241 @@ private:
     void assignPaneChosen (const juce::String& hashHex) override
     {
         picker.setVisible (false);
-        listener.programEditorAddLayerChosen (hashHex);
+        // Story 12: the picker serves BOTH add rows — the caption names which
+        // gesture opened it (the add-zone state rides the caption flag).
+        if (zoneAddArmed)
+        {
+            zoneAddArmed = false;
+            listener.programEditorAddZoneChosen (hashHex);
+        }
+        else
+            listener.programEditorAddLayerChosen (hashHex);
     }
 
     void assignPaneCancelled() override
     {
         picker.setVisible (false);
+        zoneAddArmed = false;
+    }
+
+private:
+    //==========================================================================
+    // Story 12: the melodic card's gesture surface — the zone rows (the layer
+    // row's twin), the key-zone strip's edge drags, the shared card's value
+    // drags and the source card's loop handles. Every gesture previews
+    // non-undoably and commits exactly ONE command (AD-10); the drums' rows
+    // and gestures are untouched (a melodic summary routes here, a drum one
+    // to the original surface).
+    //==========================================================================
+    void mouseDownMelodic (const juce::Point<int>& position)
+    {
+        // The add-zone row (the shared picker, the add-zone flag armed).
+        if (geometry.zoneAddRow().contains (position) && (int) program.zones.size() < gc::core::kMaxInstrumentZones)
+        {
+            picker.setCaption ("Add zone bank " + juce::String (program.bank) + " pad " + juce::String (program.pad));
+            zoneAddArmed = true;
+            picker.setVisible (true);
+            picker.toFront (false);
+            return;
+        }
+        for (int zone = 0; zone < (int) program.zones.size(); ++zone)
+            if (geometry.zoneRemoveCell (zone).contains (position))
+            {
+                listener.programEditorRemoveZone (zone);
+                return;
+            }
+
+        // The source card's loop handles (before the zone rows: the strips
+        // sit below them, no overlap — but a hit on the strip must never
+        // fall through to a row hit).
+        if (geometry.sourceLoopStrip().contains (position))
+        {
+            beginLoopGesture (position);
+            return;
+        }
+        if (geometry.sourceWave().contains (position))
+        {
+            // A wave tap selects the zone (no other semantics — the loop
+            // handles live on the strip below).
+            return;
+        }
+
+        // The key-zone strip: the edge drags + the middle-key audition.
+        for (int zone = 0; zone < (int) program.zones.size(); ++zone)
+            if (geometry.keyRow (zone).contains (position))
+            {
+                beginKeyGesture (zone, position);
+                return;
+            }
+
+        // The shared card's value cells (the layer index is meaningless for
+        // the program-level fields — the shell keys on the param id).
+        if (geometry.sharedCard().contains (position))
+        {
+            for (int p = (int) sharedFilter; p <= (int) sharedRelease; ++p)
+                if (geometry.sharedCell (p).contains (position))
+                {
+                    beginSharedGesture ((Param) p, position);
+                    return;
+                }
+            return;
+        }
+
+        // The zone rows: the value cells (7 per row) — the layer-row twin.
+        for (int zone = 0; zone < (int) program.zones.size(); ++zone)
+        {
+            if (zoneParamAt (zone, position) != paramCount)
+            {
+                beginZoneValueGesture (zone, position);
+                return;
+            }
+            if (geometry.zoneRowArea (zone).contains (position))
+            {
+                selectedZone = zone;   // a row tap selects (the source card's feed follows)
+                repaint();
+                return;
+            }
+        }
+    }
+
+    // The fed zone copy's value for one zone/param (the display truth while
+    // no drag is live; the drag's own value paints the cell).
+    [[nodiscard]] int currentZoneValue (int zone, Param param) const
+    {
+        if (zone < 0 || zone >= (int) program.zones.size())
+            return 0;
+        return program.zones[(std::size_t) zone].values[(int) param];
+    }
+
+    // The fed zone's loop value (the loop pair rides the same values array —
+    // ints, the persisted int64 domain fits the kMaxDecodedSamples bound).
+    [[nodiscard]] int currentZoneLoop (int zone, Param param) const
+    {
+        return currentZoneValue (zone, param);
+    }
+
+    // The zone's middle key — the strip's tap audition's pitch (the key the
+    // zone sounds as recorded at its root with).
+    [[nodiscard]] int keyMiddle (int zone) const
+    {
+        return (currentZoneValue (zone, zoneKeyLow) + currentZoneValue (zone, zoneKeyHigh)) / 2;
+    }
+
+    // Which zone cell sits under the position (the name cell maps to
+    // paramCount — nothing draggable).
+    [[nodiscard]] Param zoneParamAt (int zone, const juce::Point<int>& position) const
+    {
+        for (int p = (int) zoneKeyLow; p <= (int) zoneLoopEnd; ++p)
+            if (geometry.zoneValueCell (zone, p).contains (position))
+                return (Param) p;
+        return paramCount;
+    }
+
+    void beginZoneValueGesture (int zone, const juce::Point<int>& position)
+    {
+        dragging = true;
+        dragKind = GestureKind::value;
+        dragLayer = zone;   // the zone index rides the layer slot (the param id disambiguates)
+        dragMoved = false;
+        dragInverted = false;
+        downPosition_ = position;
+        dragParam = zoneParamAt (zone, position);
+        if (dragParam == paramCount)
+        {
+            dragging = false;
+            dragKind = GestureKind::none;
+            return;
+        }
+        dragStartY = (float) position.y;
+        dragStartValue = currentZoneValue (zone, dragParam);
+        dragValue = dragStartValue;
+    }
+
+    void beginSharedGesture (Param param, const juce::Point<int>& position)
+    {
+        dragging = true;
+        dragKind = GestureKind::value;
+        dragLayer = -1;   // the program-level fields have no layer
+        dragMoved = false;
+        dragInverted = false;
+        downPosition_ = position;
+        dragParam = param;
+        dragStartY = (float) position.y;
+        dragStartValue = program.sharedValue ((int) param);
+        dragValue = dragStartValue;
+    }
+
+    void beginKeyGesture (int zone, const juce::Point<int>& position)
+    {
+        // Edge grab (the band strip's mechanism): within edgeGrabPx of the
+        // zone's keyLow/keyHigh edge the drag edits that edge; elsewhere the
+        // gesture is a candidate audition.
+        const int lowX = geometry.keyToX (currentZoneValue (zone, zoneKeyLow));
+        const int highX = geometry.keyToX (currentZoneValue (zone, zoneKeyHigh));
+        dragging = true;
+        dragKind = GestureKind::keyRange;
+        dragLayer = zone;
+        dragMoved = false;
+        dragInverted = false;
+        downPosition_ = position;
+        dragStartY = (float) position.y;
+        selectedZone = zone;   // the strip's touch selects the zone (the source card follows)
+        if (std::abs (position.x - lowX) <= Geometry::edgeGrabPx)
+        {
+            dragParam = zoneKeyLow;
+            dragValue = currentZoneValue (zone, zoneKeyLow);
+        }
+        else if (std::abs (position.x - highX) <= Geometry::edgeGrabPx)
+        {
+            dragParam = zoneKeyHigh;
+            dragValue = currentZoneValue (zone, zoneKeyHigh);
+        }
+        else
+        {
+            dragParam = paramCount;   // a plain tap: auditions at the middle key on release
+            dragValue = currentZoneValue (zone, zoneKeyLow);
+        }
+        dragStartValue = dragValue;
+    }
+
+    void beginLoopGesture (const juce::Point<int>& position)
+    {
+        // The handle grab: within edgeGrabPx of the loopStart/loopEnd handle
+        // the drag edits that handle (the SELECTED zone's loop — the card
+        // feeds the selected zone; -1 selects nothing and the strip renders
+        // honestly empty). A drag with NO domain fed would collapse every
+        // position to loopStart 0 — refused by the early return (the strip
+        // renders the honest "no peaks" state; no gesture against it).
+        const int zone = selectedZone;
+        if (zone < 0 || zone >= (int) program.zones.size() || waveDomainLength <= 0)
+            return;
+        dragging = true;
+        dragKind = GestureKind::loopRange;
+        dragLayer = zone;
+        dragMoved = false;
+        dragInverted = false;
+        downPosition_ = position;
+        dragStartY = (float) position.y;
+        const int startX = geometry.loopToX (currentZoneLoop (zone, zoneLoopStart), waveDomainLength);
+        const int endX = geometry.loopToX (currentZoneLoop (zone, zoneLoopEnd), waveDomainLength);
+        if (std::abs (position.x - startX) <= Geometry::edgeGrabPx)
+        {
+            dragParam = zoneLoopStart;
+            dragValue = currentZoneLoop (zone, zoneLoopStart);
+        }
+        else if (std::abs (position.x - endX) <= Geometry::edgeGrabPx)
+        {
+            dragParam = zoneLoopEnd;
+            dragValue = currentZoneLoop (zone, zoneLoopEnd);
+        }
+        else
+        {
+            dragging = false;
+            dragKind = GestureKind::none;   // a strip tap without a handle: nothing (honest drag-only surface)
+            return;
+        }
+        dragStartValue = dragValue;
+        dragValue = dragStartValue;
     }
 
     Listener& listener;
@@ -761,6 +1354,14 @@ private:
     bool dragMoved = false;
     bool dragInverted = false;
     juce::Point<int> downPosition_ {};
+
+    // Story 12: the melodic card's UI-transient state — the selected zone
+    // row (the source card's feed follows), the add-zone picker's armed flag
+    // and the fed peaks (the waveform + the loop handles' domain).
+    int selectedZone = -1;
+    bool zoneAddArmed = false;
+    std::vector<float> waveform;
+    std::int64_t waveDomainLength = 0;
 
     AssignPane picker;   // the shared library row model, reused as the add-layer chooser
 

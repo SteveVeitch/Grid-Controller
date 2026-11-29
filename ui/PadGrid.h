@@ -42,6 +42,20 @@ namespace gc::ui
 // pad will sound: how many layers stack and which groups they belong to. The
 // single touch entry and the last-touched selection are unchanged.
 //
+// Story 12 (CAP-7): the ModeRow's FOURTH segment — NOTE mode (ui-framework
+// §3). The segment is enabled only against a MELODIC pad's selection (a
+// non-melodic selection renders it disabled and a tap names why — honesty
+// rule, never a silent no-op). NOTE mode plays the SELECTED pad's instrument
+// polyphonically: the touched pad is the KEY surface (its note =
+// keyBase + bank×16 + padIndex, the chromatic mapping across banks — the
+// owner decision, no scale quantisation), the INSTRUMENT pad owns the
+// voice's mute/mask/recording identity (AD-18/AD-23). The touched pad's
+// pressed state is local/UI-transient (the four-owners rule); the playing
+// mask lights the INSTRUMENT pad (RT telemetry, unchanged). PLAY mode on a
+// melodic pad sounds the same chromatic mapping (the touched pad is then
+// also the instrument pad). Touches leave through the listener's
+// note-qualified hit/hold pair — the shell applies the ONE ingress port.
+//
 // Touches: mouseDown routes through touchDown() — THE one touch entry point.
 // The shells' automated latency legs drive exactly this method (never a bypass
 // of the component), and every pad hit leaves through the listener's
@@ -60,7 +74,7 @@ class PadGrid final : public juce::Component
                        , private AssignPane::Listener
 {
 public:
-    enum class Mode { play, assign, mute };
+    enum class Mode { play, assign, mute, note };   // story 12: the ModeRow's fourth segment (ui-framework §3)
 
     // Story 8: the TierRow's three segments, their values the LOCKED tier
     // constants (AD-8 — the component invents no numbers; the loader and the
@@ -102,6 +116,18 @@ public:
         // the note-repeat scheduler's input, an engine command of the
         // padMuteSet pattern). The shell fills the refire velocity.
         virtual void padGridPadHeld (int padId, bool held) = 0;
+        // Story 12: the note-qualified hit — PLAY mode on a melodic pad (the
+        // touched pad is its own instrument) and NOTE mode's every touch (the
+        // SELECTED pad is the instrument; the touched pad only the key
+        // surface). `instrumentPadId` owns the voice's mute/mask/recording
+        // identity; `note` is the chromatic key the touch maps to. The shell
+        // converts the stamp with the ONE input-latency model (AD-4) and
+        // enters through the note-qualified ingress (AD-23).
+        virtual void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) = 0;
+        // Story 12: the note hold/release pair — the note-repeat scheduler's
+        // note-qualified input, and the release half is the note-off (the
+        // loop's sustain ends; the shared amp envelope releases).
+        virtual void padGridNoteHeld (int instrumentPadId, int note, bool held) = 0;
     };
 
     // The doc's program state for one pad, with its display name (the index's
@@ -117,6 +143,14 @@ public:
         // badge's data; each value is 0..kChokeGroups/kMuteGroups, 0 excluded).
         std::vector<int> chokeGroups;
         std::vector<int> muteGroups;
+        // Story 12 (appended: the positional aggregate initialisers above
+        // keep their shape) — the kind discriminator + the melodic
+        // instrument's facts: the NOTE segment's enable truth, the melodic
+        // badge and the chromatic mapping's base (the lowest zone's keyLow;
+        // 0 for drums).
+        int kind = gc::core::kPadProgramKindDrum;
+        int zoneCount = 0;
+        int keyBase = 0;
     };
 
     explicit PadGrid (Listener& listenerIn)
@@ -146,12 +180,17 @@ public:
         const std::array<juce::String, gc::core::kPadCount> previousName = assignedName;
         const std::array<juce::String, gc::core::kPadCount> previousChoke = assignedChokeGroups;
         const std::array<juce::String, gc::core::kPadCount> previousMute = assignedMuteGroups;
+        const std::array<int, gc::core::kPadCount> previousPayload = assignedPayloadCount;   // layers XOR zones
+        const std::array<int, gc::core::kPadCount> previousKeyBase = assignedKeyBase;
 
         bool changed = false;
         assignedLayerCount.fill (0);
         assignedName.fill ({});
         assignedChokeGroups.fill ({});
         assignedMuteGroups.fill ({});
+        assignedPayloadCount.fill (0);
+        assignedKeyBase.fill (0);
+        assignedKind.fill (gc::core::kPadProgramKindDrum);
         for (const auto& program : programs)
         {
             if (program.bank < 0 || program.bank >= gc::core::kPadBanks || program.pad < 0 || program.pad >= gc::core::kPadsPerBank)
@@ -163,6 +202,10 @@ public:
             assignedName[(std::size_t) padId] = program.name;
             assignedChokeGroups[(std::size_t) padId] = chokeJoined;
             assignedMuteGroups[(std::size_t) padId] = muteJoined;
+            assignedKind[(std::size_t) padId] = program.kind;
+            assignedPayloadCount[(std::size_t) padId] = program.kind == gc::core::kPadProgramKindMelodic
+                                                            ? program.zoneCount : program.layerCount;
+            assignedKeyBase[(std::size_t) padId] = program.keyBase;
         }
         // The repaint decision: EVERY pad's previous shape against its final
         // one (the snapshot taken before the clear) — a pad that persisted,
@@ -172,7 +215,9 @@ public:
             if (previousLayerCount[(std::size_t) padId] != assignedLayerCount[(std::size_t) padId]
                 || previousName[(std::size_t) padId] != assignedName[(std::size_t) padId]
                 || previousChoke[(std::size_t) padId] != assignedChokeGroups[(std::size_t) padId]
-                || previousMute[(std::size_t) padId] != assignedMuteGroups[(std::size_t) padId])
+                || previousMute[(std::size_t) padId] != assignedMuteGroups[(std::size_t) padId]
+                || previousPayload[(std::size_t) padId] != assignedPayloadCount[(std::size_t) padId]
+                || previousKeyBase[(std::size_t) padId] != assignedKeyBase[(std::size_t) padId])
                 changed = true;
         if (changed)
             repaint();
@@ -224,7 +269,14 @@ public:
             return;
 
         const int padId = bankIn * gc::core::kPadsPerBank + padIn;
-        selectedPadId = padId;   // the last-touched pad becomes selected (owner decision, 2026-11-27)
+        // The last-touched pad becomes selected (owner decision, 2026-11-27)
+        // — EXCEPT a NOTE-mode key touch: the touched pad there is the KEY
+        // surface, never a selection (the story-12 touch identity — the
+        // instrument pad owns the hit; the selection must keep pointing at
+        // the instrument or the second key touch would play a different,
+        // unassigned pad). Restored before the note branch's gate reads it.
+        const int selectedBefore = selectedPadId;
+        selectedPadId = padId;
 
         switch (mode)
         {
@@ -233,7 +285,24 @@ public:
                 // ingress event, no sound. The component owns the rule (its
                 // program copy is the one the rule reads); the shells keep
                 // their own layer-count guard as defence in depth.
-                if (assignedLayerCount[(std::size_t) padId] > 0)
+                if (isMelodicPad (padId))
+                {
+                    // Story 12: a melodic pad's play hit is NOTE-QUALIFIED —
+                    // the touched pad is its own instrument, the note is the
+                    // pad's chromatic key (keyBase + padId — the same mapping
+                    // NOTE mode plays). The hold rides the note (the repeat's
+                    // pitch identity + the note-off release).
+                    const int note = mappedNote (bankIn, padIn);
+                    listener.padGridNoteHit (padId, note, eventWallMs);
+                    if (! heldMask.test (padId))
+                    {
+                        heldMask.set (padId);
+                        heldNoteForPad[(std::size_t) padId] = note;
+                        heldInstrumentForPad[(std::size_t) padId] = padId;
+                        listener.padGridNoteHeld (padId, note, true);
+                    }
+                }
+                else if (assignedLayerCount[(std::size_t) padId] > 0)
                 {
                     listener.padGridPlayHit (bankIn, padIn, eventWallMs);
                     // Story 10: the hold rides the hit (an assigned pad in
@@ -241,13 +310,46 @@ public:
                     // harmless while note repeat is off (the mask is the
                     // repeat scheduler's input; the repeats consume only
                     // when the transport plays AND note repeat is enabled).
+                    // The drum hold's note sentinel: the release reports the
+                    // drum pair, never the note-qualified one.
                     if (! heldMask.test (padId))
                     {
                         heldMask.set (padId);
+                        heldNoteForPad[(std::size_t) padId] = -1;
                         listener.padGridPadHeld (padId, true);
                     }
                 }
                 break;
+
+            case Mode::note:
+            {
+                // Story 12: NOTE mode plays the SELECTED pad's instrument
+                // polyphonically; the touched pad is the KEY surface — the
+                // selection RETAINS the instrument pad (the touch identity
+                // above). The segment's enable truth is the selected pad's
+                // kind — a touch against a non-melodic selection names why
+                // (honesty rule), never a silent no-op.
+                selectedPadId = selectedBefore;
+                if (! isMelodicPad (selectedPadId))
+                {
+                    noteDisabledReason = noteDisabledReasonFor (selectedPadId);
+                    repaint();
+                    break;
+                }
+                noteDisabledReason = {};
+                const int note = mappedNote (bankIn, padIn);
+                notePressedMask.set (padId);   // the touched pad's pressed state: local/UI-transient
+                lastNoteKeyPadId = padId;      // the release's fallback target (the key surface)
+                listener.padGridNoteHit (selectedPadId, note, eventWallMs);
+                if (! heldMask.test (padId))
+                {
+                    heldMask.set (padId);
+                    heldNoteForPad[(std::size_t) padId] = note;
+                    heldInstrumentForPad[(std::size_t) padId] = selectedPadId;
+                    listener.padGridNoteHeld (selectedPadId, note, true);
+                }
+                break;
+            }
 
             case Mode::mute:
             {
@@ -302,7 +404,7 @@ public:
 
         const auto position = event.position.toInt();
 
-        for (int m = 0; m < 3; ++m)
+        for (int m = 0; m < 4; ++m)
             if (modeCells[(std::size_t) m].contains (position))
             {
                 setMode ((Mode) m);
@@ -363,6 +465,16 @@ public:
                 releasePadHeld (bank * gc::core::kPadsPerBank + p);
                 return;
             }
+        // The release outside the grid releases the LAST-TOUCHED pad. Story
+        // 12: in NOTE mode that is the touched KEY pad (the selection
+        // retains the instrument — the key surface is not a selection), so
+        // the fallback prefers the last note key when the selection itself
+        // holds nothing.
+        if (! heldMask.test (selectedPadId) && lastNoteKeyPadId >= 0)
+        {
+            releasePadHeld (lastNoteKeyPadId);
+            return;
+        }
         releasePadHeld (selectedPadId);
     }
 
@@ -374,6 +486,34 @@ public:
     // Story 8: the fed capture tier — the ACTIVE segment's value (the
     // doc-mirror tier the shells push; Medium until fed).
     [[nodiscard]] int getCaptureTier() const noexcept { return captureTierVelocity; }
+    // Story 12: the NOTE segment's enable truth (the selected pad's kind) —
+    // the headless tests pin the gate and the chromatic mapping.
+    [[nodiscard]] bool isNoteModeAvailable() const noexcept
+    {
+        return selectedPadId >= 0 && isMelodicPad (selectedPadId);
+    }
+    // The chromatic mapping (documented once): the instrument's lowest mapped
+    // key sits on bank-0 pad 0, +1 semitone per pad, banks extending upward —
+    // no scale quantisation, no root-key dialog (the zone's keyLow is the
+    // root; the mapping is derivable from the zones alone). Upper banks'
+    // keys clamp into the 0..127 MIDI domain at the mapping (the documented
+    // clamp pattern's own class — the zone-select's nearest-boundary clamp
+    // composes with it), so a mapped key is never a dead note the port
+    // refuses.
+    [[nodiscard]] int mappedNote (int bankIn, int padIn) const noexcept
+    {
+        const int instrument = mode == Mode::note ? selectedPadId : bankIn * gc::core::kPadsPerBank + padIn;
+        const int keyBase = instrument >= 0 && instrument < gc::core::kPadCount
+                                ? assignedKeyBase[(std::size_t) instrument] : 0;
+        return juce::jlimit (gc::core::kMinNote, gc::core::kMaxNote,
+                             keyBase + bankIn * gc::core::kPadsPerBank + padIn);
+    }
+    // The disabled tap's reason (the honesty rule's surface; empty when none).
+    [[nodiscard]] const juce::String& noteModeDisabledReason() const noexcept { return noteDisabledReason; }
+    // Story 12: the touched KEY pad's local pressed echo (the notePressedMask's
+    // observer — UI-transient, cleared on the release; the headless tests'
+    // seam, the getSelectedPadId precedent).
+    [[nodiscard]] bool isNotePressed (int padId) const noexcept { return notePressedMask.test (padId); }
 
 private:
     void setMode (Mode newMode)
@@ -383,18 +523,65 @@ private:
         mode = newMode;
         if (mode != Mode::assign)
             assignPane.setVisible (false);
+        // The NOTE segment's tap: entering against a non-melodic selection
+        // NAMES why right on the tap (the honesty rule — the disabled
+        // segment's tap is never a silent no-op); any other transition clears.
+        noteDisabledReason = (mode == Mode::note && ! isNoteModeAvailable())
+                                 ? noteDisabledReasonFor (selectedPadId) : juce::String();
         repaint();
     }
 
+    // The disabled NOTE state's reason (built once — the touch path and the
+    // mode-entry gate share it).
+    [[nodiscard]] juce::String noteDisabledReasonFor (int padId) const
+    {
+        return juce::String ("NOTE: pad ") + juce::String (padId)
+                   + " has no melodic program ("
+                   + (padId >= 0 && padId < gc::core::kPadCount
+                          && assignedPayloadCount[(std::size_t) padId] > 0
+                              ? juce::String ("drum program") : juce::String ("unassigned"))
+                   + ") - assign zones in the Program pane first";
+    }
+
+    // Story 12: the pad's melodic truth — kind melodic AND a zone payload
+    // (the payload counts are the feed's; an empty melodic record never
+    // persists, the loader refuses it).
+    [[nodiscard]] bool isMelodicPad (int padId) const noexcept
+    {
+        return padId >= 0 && padId < gc::core::kPadCount
+                    && assignedKind[(std::size_t) padId] == gc::core::kPadProgramKindMelodic
+                    && assignedPayloadCount[(std::size_t) padId] > 0;
+    }
+
+    // Story 12: the NOTE mode's touched key's last pad id — the release's
+    // fallback target (the mouseUp outside the grid releases the KEY pad,
+    // never the instrument pad the selection retains).
+    int lastNoteKeyPadId = -1;
+
+    // Story 12: the NOTE mode's held touch's instrument pad (the release
+    // reports the SAME instrument pad the hold reported — the touched pad is
+    // only the key surface; -1 = the drum pair).
+    std::array<int, gc::core::kPadCount> heldInstrumentForPad {};
+
     // Story 10: the hold's release half — a locally-held pad's release hands
     // the shell the explicit held=false target (the engine command clears the
-    // mask; the repeats stop with it).
+    // mask; the repeats stop with it). Story 12: a NOTE hold's release also
+    // carries the note + the instrument pad (the shell sends the note-off —
+    // the loop's sustain ends and the shared amp envelope releases).
     void releasePadHeld (int padId)
     {
         if (padId < 0 || padId >= gc::core::kPadCount || ! heldMask.test (padId))
             return;
         heldMask.clear (padId);
-        listener.padGridPadHeld (padId, false);
+        const int note = heldNoteForPad[(std::size_t) padId];
+        const int instrumentPadId = heldInstrumentForPad[(std::size_t) padId];
+        heldNoteForPad[(std::size_t) padId] = -1;
+        heldInstrumentForPad[(std::size_t) padId] = -1;
+        if (note >= 0)
+            listener.padGridNoteHeld (instrumentPadId, note, false);
+        else
+            listener.padGridPadHeld (padId, false);
+        notePressedMask.clear (padId);
         repaint();
     }
 
@@ -445,14 +632,30 @@ private:
 
     // Story 10: the locally-tracked held pads (the release path's source) —
     // the engine's held mask is the repeat scheduler's state; this is the
-    // component's own bookkeeping of what it reported.
+    // component's own bookkeeping of what it reported. Story 12:
+    // heldNoteForPad remembers the held touch's NOTE (-1 = a drum hold — the
+    // release reports the drum pair; >= 0 the note-qualified pair).
     gc::core::engine::PadMask heldMask;
+    std::array<int, gc::core::kPadCount> heldNoteForPad {};
 
-    // ---- the flags' one homes ----
+    // Story 12: the NOTE mode's touched-key pressed state — UI-transient
+    // (AD-24: the four-owners rule; the playing mask lights the INSTRUMENT
+    // pad from RT telemetry, this mask is the touched KEY pad's local echo).
+    gc::core::engine::PadMask notePressedMask;
+    // The disabled NOTE segment's tap reason (the honesty rule's visible
+    // surface; cleared on a mode change or an enabled entry).
+    juce::String noteDisabledReason;
+
+    // The flags' one homes ----
     std::array<int, gc::core::kPadCount> assignedLayerCount {};        // 0 = unassigned (doc)
     std::array<juce::String, gc::core::kPadCount> assignedName {};
     std::array<juce::String, gc::core::kPadCount> assignedChokeGroups {};
     std::array<juce::String, gc::core::kPadCount> assignedMuteGroups {};
+    // Story 12: the kind/payload/key-base columns of the program feed — the
+    // NOTE segment's enable truth, the melodic badge and the chromatic base.
+    std::array<int, gc::core::kPadCount> assignedKind {};
+    std::array<int, gc::core::kPadCount> assignedPayloadCount {};
+    std::array<int, gc::core::kPadCount> assignedKeyBase {};
     gc::core::engine::PadMask playingMask;   // RT telemetry
     gc::core::engine::PadMask mutedMask;     // engine state
 
@@ -461,7 +664,7 @@ private:
     int captureTierVelocity = gc::core::kDefaultCaptureVelocity;
 
     // Geometry, computed once per resize (paint and hit-testing share it).
-    juce::Rectangle<int> modeCells[3] {};
+    juce::Rectangle<int> modeCells[4] {};   // story 12: the ModeRow's four segments
     juce::Rectangle<int> bankCells[gc::core::kPadBanks] {};
     juce::Rectangle<int> tierCells[3] {};
     juce::Rectangle<int> padCells[gc::core::kPadsPerBank] {};

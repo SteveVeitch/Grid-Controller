@@ -301,17 +301,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 10: the current format is 6, and the gate accepts 1..6 (AD-9, the
-    // LibraryIndex pattern); v7 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 12: the current format is 7, and the gate accepts 1..7 (AD-9, the
+    // LibraryIndex pattern); v8 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("7"));
+    CHECK (reason.contains ("8"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("6"));
+    CHECK (reason.contains ("7"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -2104,15 +2104,17 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
         CHECK (reason.contains (corrupt.names));
     }
 
-    // A newer version refuses, naming found vs supported.
-    const auto v7 = R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    // A newer version refuses, naming found vs supported. Story 12: the
+    // ceiling is 7 — a v7 container loads (its own strict rule set), so the
+    // refusing fixture is v8.
+    const auto v8 = R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                          "count_in_bars": 1, "quantise_strength": 100,
                          "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v7).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v8).ok);
     ProjectDoc refused;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
-    CHECK (reason.contains ("7"));
-    CHECK (reason.contains ("supported 1..6"));
+    CHECK (reason.contains ("8"));
+    CHECK (reason.contains ("supported 1..7"));
 
     dir.deleteRecursively();
 }
@@ -2963,4 +2965,672 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     CHECK (reason.contains ("outside"));
 
     dir.deleteRecursively();
+}
+//==============================================================================
+// Story 12: the melodic instrument's container (v7) — the kind discriminator's
+// exclusive shape, the zone records (key/band/tune/loop + the asset
+// invariant), the step's note identity (the chord rule) and the v6→v7
+// migration both ways.
+//==============================================================================
+
+TEST_CASE ("a v7 container round-trips the melodic program: kind, zones, the shared filter/env and every step note")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v7-melodic");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hashA = juce::String::repeatedString ("a", 64);
+    const juce::String hashB = juce::String::repeatedString ("b", 64);
+
+    ProjectDoc doc;
+    doc.assets.push_back ({ hashA });
+    doc.assets.push_back ({ hashB });
+
+    // The melodic program: two zones (distinct key ranges, a velocity band
+    // each, one with loop points) + the shared filter/env.
+    gc::core::project::PadProgram melodic;
+    melodic.bank = 1;
+    melodic.pad = 2;
+    melodic.kind = gc::core::kPadProgramKindMelodic;
+    gc::core::project::InstrumentZone zone0;
+    zone0.hashHex = hashA;
+    zone0.keyLow = 48;
+    zone0.keyHigh = 59;
+    zone0.bandLow = 1;
+    zone0.bandHigh = 64;
+    gc::core::project::InstrumentZone zone1;
+    zone1.hashHex = hashB;
+    zone1.keyLow = 60;
+    zone1.keyHigh = 71;
+    zone1.bandLow = 1;
+    zone1.bandHigh = 127;
+    zone1.tune = -12;
+    zone1.loopStart = 4800;
+    zone1.loopEnd = 19200;
+    melodic.zones.push_back (zone0);
+    melodic.zones.push_back (zone1);
+    melodic.sharedFilterType = 1;
+    melodic.sharedFilterCutoffStep = 40;
+    melodic.sharedFilterResonance = 25;
+    melodic.sharedEnvAttackMs = 12;
+    melodic.sharedEnvDecayMs = 300;
+    melodic.sharedEnvSustain = 70;
+    melodic.sharedEnvReleaseMs = 250;
+    doc.pads.push_back (melodic);
+
+    // A note-keyed chord on one slot: two records, the same (bank, pad, step),
+    // different notes (the uniqueness invariant is NOTE-qualified).
+    gc::core::project::PatternStep noteRecord;
+    noteRecord.bank = 1;
+    noteRecord.pad = 2;
+    noteRecord.step = 4;
+    noteRecord.on = 1;
+    noteRecord.velocity = 90;
+    noteRecord.note = 60;
+    doc.pattern.steps.push_back (noteRecord);
+    gc::core::project::PatternStep chordRecord = noteRecord;
+    chordRecord.note = 67;
+    chordRecord.velocity = 50;
+    doc.pattern.steps.push_back (chordRecord);
+
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc loaded;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    CHECK (loaded == doc);
+    CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
+    REQUIRE (loaded.pads.size() == 1);
+    CHECK (loaded.pads[0].kind == gc::core::kPadProgramKindMelodic);
+    REQUIRE (loaded.pads[0].zones.size() == 2);
+    CHECK (loaded.pads[0].zones[0].keyLow == 48);
+    CHECK (loaded.pads[0].zones[0].keyHigh == 59);
+    CHECK (loaded.pads[0].zones[1].loopStart == 4800);
+    CHECK (loaded.pads[0].zones[1].loopEnd == 19200);
+    CHECK (loaded.pads[0].zones[1].tune == -12);
+    CHECK (loaded.pads[0].sharedFilterType == 1);
+    CHECK (loaded.pads[0].sharedFilterCutoffStep == 40);
+    CHECK (loaded.pads[0].sharedFilterResonance == 25);
+    CHECK (loaded.pads[0].sharedEnvAttackMs == 12);
+    CHECK (loaded.pads[0].sharedEnvDecayMs == 300);
+    CHECK (loaded.pads[0].sharedEnvSustain == 70);
+    CHECK (loaded.pads[0].sharedEnvReleaseMs == 250);
+    CHECK (loaded.pads[0].layers.empty());   // the exclusivity: a melodic program carries no layers
+    REQUIRE (loaded.pattern.steps.size() == 2);
+    CHECK (loaded.pattern.steps[0].note == 60);
+    CHECK (loaded.pattern.steps[1].note == 67);   // the chord's second record survives
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v6 container migrates: every program reads drum kind, every step note -1; the next save stamps 7")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v6-to-v7");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+
+    // A story-10 v6 file: layered drum programs, note-less steps (no kind, no
+    // note, no zones, no shared keys).
+    juce::String v6 = juce::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                       "count_in_bars": 1, "quantise_strength": 100,
+                                       "tracks": [],
+                                       "assets": [ { "hash": "HASH" } ],
+                                       "pads": [ { "bank": 0, "pad": 1, "output": -1,
+                                                   "layers": [ { "hash": "HASH",
+                                                                 "level": 800, "pan": 0, "tune": 0, "filter": 0, "cutoff": 0, "res": 0,
+                                                                 "attack": 0, "decay": 0, "sustain": 100, "release": 10,
+                                                                 "bandLow": 1, "bandHigh": 127, "choke": 0, "mute": 0 } ] } ],
+                                       "patterns": { "length": 16, "swing": 50, "seed": 1,
+                                                     "steps": [ { "bank": 0, "pad": 1, "step": 0, "on": 1, "velocity": 90,
+                                                                  "probability": 100, "ratchet": 1, "gate": 100, "offset": -123 } ] } })");
+    v6 = v6.replace ("HASH", hash);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v6).ok);
+
+    ProjectDoc doc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (doc.formatVersion == 6);   // the loaded file's provenance
+    REQUIRE (doc.pads.size() == 1);
+    CHECK (doc.pads[0].kind == gc::core::kPadProgramKindDrum);   // the v6→v7 migration's drum default
+    REQUIRE (doc.pads[0].layers.size() == 1);
+    CHECK (doc.pads[0].layers[0].level == 800);   // the layer record intact
+    CHECK (doc.pads[0].zones.empty());
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].note == gc::core::kNoteUnset);   // the absent note reads the sentinel
+    CHECK (doc.pattern.steps[0].offset == -123);   // the v6 offset still round-trips
+
+    // The next save stamps 7 — and a v7 record REQUIRES the kind and the
+    // note (the writer wrote them, so the reload is exact).
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc reloaded;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    CHECK (reloaded == doc);
+    CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the v7 kind rules: a dropped kind, a mixed payload and a bad kind value refuse naming the field")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v7-kind-rules");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+
+    // The pad-record fragments (escaped literals — no lone-quote raw strings).
+    const juce::String layerJson =
+        "\"layers\": [ { \"hash\": \"HASH\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0, \"cutoff\": 0, \"res\": 0,"
+        " \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10, \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ]";
+    const juce::String zoneJson =
+        "\"zones\": [ { \"hash\": \"HASH\", \"keyLow\": 48, \"keyHigh\": 59, \"bandLow\": 1, \"bandHigh\": 127,"
+        " \"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0 } ]";
+    const juce::String sharedJson =
+        "\"sharedFilter\": 0, \"sharedCutoff\": 0, \"sharedRes\": 0, \"sharedAttack\": 0, \"sharedDecay\": 0,"
+        " \"sharedSustain\": 100, \"sharedRelease\": 10";
+
+    struct Case { juce::String pads; juce::String names; };
+    std::vector<Case> cases;
+    auto padsRecord = [] (const juce::String& inner)
+    {
+        return juce::String ("[ { \"bank\": 0, \"pad\": 0, \"output\": -1, ") + inner + " } ]";
+    };
+    // The kind key DROPPED from a v7 record: malformed, never defaulted.
+    cases.push_back ({ padsRecord (layerJson + ", " + sharedJson), "requires the kind" });
+    // A MIXED record: both payloads — refused naming the offending field.
+    cases.push_back ({ padsRecord ("\"kind\": 0, " + layerJson + ", " + zoneJson + ", " + sharedJson),
+                       "is drum kind but carries 1 zones" });
+    cases.push_back ({ padsRecord ("\"kind\": 1, " + layerJson + ", " + zoneJson + ", " + sharedJson),
+                       "is melodic kind but carries 1 layers" });
+    // A NEITHER record: an empty drum payload — no empty program persists.
+    cases.push_back ({ padsRecord ("\"kind\": 0, \"layers\": [], " + sharedJson),
+                       "carries 0 layers" });
+    // A bad kind value.
+    cases.push_back ({ padsRecord ("\"kind\": 5, \"layers\": [], " + sharedJson),
+                       "kind 5" });
+    // A melodic record missing the shared keys.
+    cases.push_back ({ padsRecord ("\"kind\": 1, \"layers\": [], " + zoneJson),
+                       "requires the integer 'sharedFilter'" });
+
+    for (const auto& corrupt : cases)
+    {
+        juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": PADS,
+                                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+        json = json.replace ("PADS", corrupt.pads).replace ("HASH", hash);   // PADS first: its fragments carry HASH placeholders too
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+        ProjectDoc refused;
+        juce::String reason;
+        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        INFO ("the kind-rules case's refusal was: " << reason);
+        CHECK (reason.contains (corrupt.names));
+    }
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invariant refuse naming the bounds")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v7-zone-rules");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+
+    // The zone record (escaped literals, the fields parameterized).
+    const auto zoneJson = [] (const juce::String& hashValue, const juce::String& fields)
+    {
+        return juce::String ("\"zones\": [ { \"hash\": \"") + hashValue + "\", " + fields + " } ]";
+    };
+    const juce::String keys48_59 = "\"keyLow\": 48, \"keyHigh\": 59";
+    const juce::String bandFull = "\"bandLow\": 1, \"bandHigh\": 127";
+    const juce::String noLoop = "\"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0";
+
+    struct Case { juce::String zones; juce::String names; };
+    std::vector<Case> cases;
+    cases.push_back ({ zoneJson (hash, keys48_59 + ", \"bandLow\": 1, \"bandHigh\": 127, " + noLoop),
+                       "is not inside 0..127" });   // replaced below with the inverted range
+    cases[0] = { zoneJson (hash, "\"keyLow\": 60, \"keyHigh\": 48, " + bandFull + ", " + noLoop),
+                 "is not inside 0..127" };       // the INVERTED key range
+    cases.push_back ({ zoneJson (hash, "\"keyLow\": -1, \"keyHigh\": 59, " + bandFull + ", " + noLoop),
+                       "is not inside 0..127" });   // a key outside the 0..127 domain
+    cases.push_back ({ zoneJson (hash, keys48_59 + ", \"bandLow\": 90, \"bandHigh\": 60, " + noLoop),
+                       "is not inside 1..127" });   // an inverted velocity band
+    cases.push_back ({ zoneJson (hash, keys48_59 + ", " + bandFull + ", \"tune\": 25, \"loopStart\": 0, \"loopEnd\": 0"),
+                       "tune 25" });                // a tune outside the locked ±24
+    cases.push_back ({ zoneJson (hash, keys48_59 + ", " + bandFull + ", \"tune\": 0, \"loopStart\": 100, \"loopEnd\": 50"),
+                       "loop points" });            // an inverted loop pair
+    cases.push_back ({ zoneJson (hash, keys48_59 + ", " + bandFull + ", \"tune\": 0, \"loopStart\": -5, \"loopEnd\": 0"),
+                       "loop points" });            // a negative loop position
+    // THE ASSET INVARIANT: an asset-less zone is refused naming the hash —
+    // a WELL-FORMED hash that is not an asset (the format check passes; the
+    // membership check refuses).
+    cases.push_back ({ zoneJson (juce::String::repeatedString ("c", 64), keys48_59 + ", " + bandFull + ", " + noLoop),
+                       "not a project asset" });
+
+    for (const auto& corrupt : cases)
+    {
+        juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [], "assets": [ { "hash": "HASH" } ],
+                                              "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [], ZONES, SHARED } ],
+                                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+        json = json.replace ("ZONES", corrupt.zones)
+                       .replace ("SHARED", "\"sharedFilter\": 0, \"sharedCutoff\": 0, \"sharedRes\": 0, \"sharedAttack\": 0,"
+                                           " \"sharedDecay\": 0, \"sharedSustain\": 100, \"sharedRelease\": 10")
+                       .replace ("HASH", hash);
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+        ProjectDoc refused;
+        juce::String reason;
+        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        INFO ("the zone-rules case's refusal was: " << reason);
+        CHECK (reason.contains (corrupt.names));
+    }
+
+    // Overlapping key ranges are LEGAL (containment order decides) and
+    // zero-width (low == high) is legal too.
+    juce::String legal = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                          "count_in_bars": 1, "quantise_strength": 100,
+                                          "tracks": [], "assets": [ { "hash": "HASH" } ],
+                                          "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [],
+                                                      "zones": [ { "hash": "HASH", "keyLow": 60, "keyHigh": 60, "bandLow": 1, "bandHigh": 127, "tune": 0, "loopStart": 0, "loopEnd": 0 },
+                                                                  { "hash": "HASH", "keyLow": 48, "keyHigh": 71, "bandLow": 1, "bandHigh": 127, "tune": 0, "loopStart": 0, "loopEnd": 0 } ],
+                                                      "sharedFilter": 0, "sharedCutoff": 0, "sharedRes": 0, "sharedAttack": 0, "sharedDecay": 0, "sharedSustain": 100, "sharedRelease": 10 } ],
+                                          "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+    legal = legal.replace ("HASH", hash);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), legal).ok);
+    ProjectDoc legalDoc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), legalDoc, nullptr, reason).ok);
+    REQUIRE (legalDoc.pads.size() == 1);
+    REQUIRE (legalDoc.pads[0].zones.size() == 2);
+    CHECK (legalDoc.pads[0].zones[0].keyLow == 60);   // the containment order: the FIRST containing zone sounds
+    CHECK (legalDoc.pads[0].zones[1].keyLow == 48);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the strict v7 key and the v6 leniency")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v7-note-rules");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+
+    // The note range: −1 (the drum sentinel) and 0..127 are legal; −2 and
+    // 128 are not.
+    const auto noteFixture = [&] (const juce::String& noteValue, int version)
+    {
+        juce::String json = juce::String (R"({ "format_version": VERSION, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": [],
+                                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1,
+                                                              "velocity": 90, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": NOTE } ] } })");
+        return json.replace ("VERSION", juce::String (version)).replace ("HASH", hash).replace ("NOTE", noteValue);
+    };
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noteFixture ("-1", 7)).ok);
+    ProjectDoc doc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].note == gc::core::kNoteUnset);
+
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noteFixture ("127", 7)).ok);
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (doc.pattern.steps[0].note == 127);
+
+    for (const auto* bad : { "-2", "128" })
+    {
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noteFixture (bad, 7)).ok);
+        ProjectDoc refused;
+        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        CHECK (reason.contains ("note"));
+    }
+
+    // The STRICT v7 rule: a step record missing the note key refuses (a
+    // dropped key is malformed, never defaulted).
+    juce::String v7NoNote = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": [],
+                                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1,
+                                                              "velocity": 90, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0 } ] } })");
+    v7NoNote = v7NoNote.replace ("HASH", hash);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v7NoNote).ok);
+    ProjectDoc refusedStrict;
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refusedStrict, nullptr, reason).ok);
+    CHECK (reason.contains ("note"));
+
+    // The v6 LENIENCY: the same record without the note key reads the
+    // sentinel (the migration).
+    juce::String v6NoNote = v7NoNote.replace ("\"format_version\": 7", "\"format_version\": 6");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v6NoNote).ok);
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (doc.formatVersion == 6);
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].note == gc::core::kNoteUnset);
+
+    // The NOTE-QUALIFIED uniqueness: two records on one slot with DIFFERENT
+    // notes are legal; the same note twice refuses.
+    auto chord = [&] (int note0, int note1)
+    {
+        juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": [],
+                                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [
+                                                              { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 90, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": N0 },
+                                                              { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 50, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": N1 } ] } })");
+        return json.replace ("HASH", hash).replace ("N0", juce::String (note0)).replace ("N1", juce::String (note1));
+    };
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), chord (60, 67)).ok);
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (doc.pattern.steps.size() == 2);
+    CHECK (doc.pattern.steps[0].note == 60);   // the canonical order: the lower note first
+    CHECK (doc.pattern.steps[1].note == 67);
+
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), chord (60, 60)).ok);
+    ProjectDoc refusedDuplicate;
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refusedDuplicate, nullptr, reason).ok);
+    CHECK (reason.contains ("duplicate pattern step"));
+    CHECK (reason.contains ("note 60"));
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the story-12 commands: the note-qualified SetStepCommand and the note-keyed take commit round-trip")
+{
+    ProjectDoc doc;
+    doc.assets.push_back ({ juce::String::repeatedString ("a", 64) });
+    gc::core::undo::UndoStack stack (doc);
+
+    // A chord: TWO note-keyed records on the same slot, each ONE command.
+    gc::core::project::PatternStep note60;
+    note60.bank = 0; note60.pad = 3; note60.step = 2; note60.on = 1;
+    note60.velocity = 90; note60.note = 60;
+    gc::core::project::PatternStep note67 = note60;
+    note67.note = 67; note67.velocity = 50;
+
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (0, 3, 2, 60,
+                gc::core::undo::SetStepCommand::Slot {},
+                gc::core::undo::SetStepCommand::Slot { true, note60 })).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (0, 3, 2, 67,
+                gc::core::undo::SetStepCommand::Slot {},
+                gc::core::undo::SetStepCommand::Slot { true, note67 })).ok);
+    REQUIRE (doc.pattern.steps.size() == 2);
+    CHECK (doc.pattern.steps[0].note == 60);   // the canonical (step, bank, pad, note) order
+    CHECK (doc.pattern.steps[1].note == 67);
+
+    // The note-lane velocity edit: ONE note-qualified command; the chord
+    // sibling's record is untouched.
+    auto edited = note60;
+    edited.velocity = 111;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (0, 3, 2, 60,
+                gc::core::undo::SetStepCommand::Slot { true, note60 },
+                gc::core::undo::SetStepCommand::Slot { true, edited })).ok);
+    CHECK (doc.pattern.steps[0].velocity == 111);
+    CHECK (doc.pattern.steps[1].velocity == 50);   // the sibling untouched
+
+    // Undo restores the exact prior velocity (the lane's rule).
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.pattern.steps[0].velocity == 90);
+
+    // The note-qualified identity is refused (an unchanged re-drag commits
+    // nothing — the story-7 rule, note-qualified).
+    auto identity = stack.push (std::make_unique<gc::core::undo::SetStepCommand> (0, 3, 2, 60,
+                                     gc::core::undo::SetStepCommand::Slot { true, note60 },
+                                     gc::core::undo::SetStepCommand::Slot { true, note60 }));
+    CHECK_FALSE (identity.ok);
+    CHECK (identity.reason.contains ("identical"));
+
+    // The note-qualified take commit: two note-keyed entries fold as ONE
+    // command; the exact inverse restores both (the chord rule).
+    std::vector<gc::core::undo::CommitTakeCommand::Entry> takeEntries;
+    gc::core::undo::CommitTakeCommand::Entry takeEntry0;
+    takeEntry0.bank = 0; takeEntry0.pad = 3; takeEntry0.stepIndex = 5; takeEntry0.note = 60;
+    takeEntry0.after = gc::core::undo::SetStepCommand::Slot { true, note60 };
+    takeEntry0.after.step.step = 5;
+    gc::core::undo::CommitTakeCommand::Entry takeEntry1 = takeEntry0;
+    takeEntry1.note = 67;
+    takeEntry1.after = gc::core::undo::SetStepCommand::Slot { true, note67 };
+    takeEntry1.after.step.step = 5;
+    takeEntries.push_back (takeEntry0);
+    takeEntries.push_back (takeEntry1);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitTakeCommand> (takeEntries)).ok);
+    REQUIRE (doc.pattern.steps.size() == 4);   // the two slot-2 chord records + the two slot-5 takes
+
+    // The undo removes exactly the take's records (the chord at slot 2 stays).
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.pattern.steps.size() == 2);
+    CHECK (doc.pattern.steps[0].step == 2);
+    CHECK (doc.pattern.steps[0].note == 60);
+
+    // The persisted history round-trips: the note-qualified records rebuild
+    // through the factory (the strict round-trip).
+    juce::String reason;
+    gc::core::undo::CommandPair pair;
+    auto* recordObject = new juce::DynamicObject();
+    recordObject->setProperty ("bank", 0);
+    recordObject->setProperty ("pad", 3);
+    recordObject->setProperty ("step", 2);
+    recordObject->setProperty ("note", 60);
+    recordObject->setProperty ("after", gc::core::project::patternStepToVar (edited));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (recordObject), pair, reason));
+    CHECK (reason.isEmpty());
+}
+
+TEST_CASE ("the v7 zone budget: a 9-zone melodic program refuses naming the 8-zone budget (all-or-nothing, the loader)")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v7-zone-budget");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+
+    // NINE zones: one past the budget — the refusal names the 8-zone cap
+    // (AD-5: the numbers, never a silent truncation).
+    juce::String zones;
+    for (int i = 0; i < 9; ++i)
+    {
+        const int keyLow = 12 + i * 10;   // well-formed, distinct, non-overlapping ranges
+        zones += juce::String ("{ \"hash\": \"HASH\", \"keyLow\": ") + juce::String (keyLow)
+                     + ", \"keyHigh\": " + juce::String (keyLow + 9)
+                     + ", \"bandLow\": 1, \"bandHigh\": 127, \"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0 }";
+        if (i < 8)
+            zones += ", ";
+    }
+    juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                          "count_in_bars": 1, "quantise_strength": 100,
+                                          "tracks": [], "assets": [ { "hash": "HASH" } ],
+                                          "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [], "zones": [ ZONES ],
+                                                      "sharedFilter": 0, "sharedCutoff": 0, "sharedRes": 0, "sharedAttack": 0,
+                                                      "sharedDecay": 0, "sharedSustain": 100, "sharedRelease": 10 } ],
+                                          "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+    json = json.replace ("ZONES", zones).replace ("HASH", hash);
+
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+    ProjectDoc refused;
+    juce::String reason;
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    INFO ("the 9-zone refusal was: " << reason);
+    CHECK (reason.contains ("carries 9 zones"));
+    CHECK (reason.contains ("1..8"));
+
+    // EIGHT zones load (the budget's own edge is legal): the same fixture
+    // generator over 8 records (keys 12..91).
+    juce::String eightZones;
+    for (int i = 0; i < 8; ++i)
+    {
+        const int keyLow = 12 + i * 10;
+        eightZones += juce::String ("{ \"hash\": \"HASH\", \"keyLow\": ") + juce::String (keyLow)
+                          + ", \"keyHigh\": " + juce::String (keyLow + 9)
+                          + ", \"bandLow\": 1, \"bandHigh\": 127, \"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0 }";
+        if (i < 7)
+            eightZones += ", ";
+    }
+    json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                             "count_in_bars": 1, "quantise_strength": 100,
+                             "tracks": [], "assets": [ { "hash": "HASH" } ],
+                             "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [], "zones": [ ZONES ],
+                                         "sharedFilter": 0, "sharedCutoff": 0, "sharedRes": 0, "sharedAttack": 0,
+                                         "sharedDecay": 0, "sharedSustain": 100, "sharedRelease": 10 } ],
+                             "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+    json = json.replace ("ZONES", eightZones).replace ("HASH", hash);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+    ProjectDoc accepted;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), accepted, nullptr, reason).ok);
+    REQUIRE (accepted.pads.size() == 1);
+    CHECK (accepted.pads[0].zones.size() == 8);   // the budget's edge
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a melodic program's undo history survives save/load/restore: the lenient rebuild parses the PRESENT kind and shared keys")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v7-melodic-history");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hashA = juce::String::repeatedString ("a", 64);
+
+    // A melodic program (the shared filter/env values NON-default — they
+    // must survive the history round trip) + a note-keyed take commit.
+    ProjectDoc doc;
+    doc.assets.push_back ({ hashA });
+    gc::core::project::PadProgram melodic;
+    melodic.bank = 0;
+    melodic.pad = 0;
+    melodic.kind = gc::core::kPadProgramKindMelodic;
+    gc::core::project::InstrumentZone zone;
+    zone.hashHex = hashA;
+    zone.keyLow = 60;
+    zone.keyHigh = 71;
+    zone.bandLow = 1;
+    zone.bandHigh = 127;
+    zone.tune = -5;
+    zone.loopStart = 480;
+    zone.loopEnd = 1920;
+    melodic.zones.push_back (zone);
+    melodic.sharedFilterType = 2;
+    melodic.sharedFilterCutoffStep = 33;
+    melodic.sharedFilterResonance = 41;
+    melodic.sharedEnvAttackMs = 17;
+    melodic.sharedEnvDecayMs = 240;
+    melodic.sharedEnvSustain = 65;
+    melodic.sharedEnvReleaseMs = 220;
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodic })).ok);
+
+    gc::core::project::PatternStep noteRecord;
+    noteRecord.bank = 0; noteRecord.pad = 0; noteRecord.step = 3; noteRecord.on = 1;
+    noteRecord.velocity = 90; noteRecord.note = 67; noteRecord.offset = -222;
+    std::vector<gc::core::undo::CommitTakeCommand::Entry> takeEntries;
+    gc::core::undo::CommitTakeCommand::Entry takeEntry;
+    takeEntry.bank = 0; takeEntry.pad = 0; takeEntry.stepIndex = 3; takeEntry.note = 67;
+    takeEntry.after = gc::core::undo::SetStepCommand::Slot { true, noteRecord };
+    takeEntries.push_back (takeEntry);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitTakeCommand> (takeEntries)).ok);
+
+    // Save with the history; load in a fresh stack; the history RESTORES.
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    ProjectDoc loadedDoc;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    gc::core::undo::UndoStack restored (loadedDoc);
+    REQUIRE (restored.restoreHistory (history, reason).ok);
+    CHECK (restored.depth() == 2);   // both commands rebuilt (the lenient read parsed the PRESENT kind/shared keys)
+
+    // The rebuilt pair replays: undo the take (the note-keyed record leaves;
+    // the melodic program stays melodic with its shared values).
+    REQUIRE (restored.undo().ok);
+    CHECK (loadedDoc.pattern.steps.empty());
+    REQUIRE (loadedDoc.pads.size() == 1);
+    CHECK (loadedDoc.pads[0].kind == gc::core::kPadProgramKindMelodic);
+    CHECK (loadedDoc.pads[0].sharedFilterType == 2);
+    CHECK (loadedDoc.pads[0].sharedFilterCutoffStep == 33);
+    CHECK (loadedDoc.pads[0].sharedFilterResonance == 41);
+    CHECK (loadedDoc.pads[0].sharedEnvAttackMs == 17);
+    CHECK (loadedDoc.pads[0].sharedEnvDecayMs == 240);
+    CHECK (loadedDoc.pads[0].sharedEnvSustain == 65);
+    CHECK (loadedDoc.pads[0].sharedEnvReleaseMs == 220);
+    REQUIRE (loadedDoc.pads[0].zones.size() == 1);
+    CHECK (loadedDoc.pads[0].zones[0].tune == -5);
+    CHECK (loadedDoc.pads[0].zones[0].loopStart == 480);
+    CHECK (loadedDoc.pads[0].zones[0].loopEnd == 1920);
+
+    // Undo the program command: the pad is unassigned (the exact inverse);
+    // redo rebuilds it melodic, note intact.
+    REQUIRE (restored.undo().ok);
+    CHECK (loadedDoc.pads.empty());
+    REQUIRE (restored.redo().ok);
+    REQUIRE (loadedDoc.pads.size() == 1);
+    CHECK (loadedDoc.pads[0].kind == gc::core::kPadProgramKindMelodic);
+    REQUIRE (restored.redo().ok);
+    REQUIRE (loadedDoc.pattern.steps.size() == 1);
+    CHECK (loadedDoc.pattern.steps[0].note == 67);
+    CHECK (loadedDoc.pattern.steps[0].offset == -222);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the asset cascade extends to melodic zones: the partial patch and the whole removal restore exactly")
+{
+    ProjectDoc doc;
+    const juce::String hashA = juce::String::repeatedString ("a", 64);
+    const juce::String hashB = juce::String::repeatedString ("b", 64);
+    doc.assets.push_back ({ hashA });
+    doc.assets.push_back ({ hashB });
+
+    // The melodic program: zone 0 names hash A, zone 1 hash B.
+    gc::core::project::PadProgram melodic;
+    melodic.bank = 1;
+    melodic.pad = 4;
+    melodic.kind = gc::core::kPadProgramKindMelodic;
+    gc::core::project::InstrumentZone zone0;
+    zone0.hashHex = hashA;
+    zone0.keyLow = 60;
+    zone0.keyHigh = 71;
+    gc::core::project::InstrumentZone zone1;
+    zone1.hashHex = hashB;
+    zone1.keyLow = 72;
+    zone1.keyHigh = 83;
+    melodic.zones.push_back (zone0);
+    melodic.zones.push_back (zone1);
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        1, 4, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodic })).ok);
+
+    // Removing hash A: the PARTIAL cascade — zone 0 leaves, zone 1 survives,
+    // the pad survives (the program patch).
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
+    REQUIRE (doc.pads.size() == 1);
+    REQUIRE (doc.pads[0].zones.size() == 1);
+    CHECK (doc.pads[0].zones[0].hashHex == hashB);
+    CHECK (doc.pads[0].kind == gc::core::kPadProgramKindMelodic);
+    CHECK (doc.assets.size() == 1);   // hash A left the doc (no other reference)
+
+    // The exact inverse restores zone 0 in place (indices and parameters).
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.pads.size() == 1);
+    REQUIRE (doc.pads[0].zones.size() == 2);
+    CHECK (doc.pads[0].zones[0].hashHex == hashA);
+    CHECK (doc.pads[0].zones[0].keyLow == 60);
+    CHECK (doc.pads[0].zones[1].hashHex == hashB);
+    CHECK (doc.assets.size() == 2);
+
+    // Removing hash B now (the re-applied removal first: the same partial
+    // cascade) — then hash A: the WHOLE removal (every zone referenced it).
+    REQUIRE (stack.redo().ok);   // hash A removed again (zone 0 gone)
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hashB })).ok);
+    CHECK (doc.pads.empty());    // the last zone left: the whole program removed
+    CHECK (doc.assets.empty());
+
+    // The exact inverse restores the whole program + BOTH assets.
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.pads.size() == 1);
+    REQUIRE (doc.pads[0].zones.size() == 1);
+    CHECK (doc.pads[0].zones[0].hashHex == hashB);
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.pads[0].zones.size() == 2);
+    CHECK (doc.pads[0].zones[0].hashHex == hashA);
+    CHECK (doc.pads[0].zones[1].hashHex == hashB);
+    CHECK (doc.assets.size() == 2);
 }

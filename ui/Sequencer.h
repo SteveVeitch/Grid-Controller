@@ -65,7 +65,13 @@ public:
         // template — one undoable command per gesture, unchanged commits
         // nothing).
         settingsCountIn,
-        settingsStrength
+        settingsStrength,
+        // Story 12 (CAP-5's note lane): the note editor's gestures over the
+        // melodic row's records — the selected record's velocity (the lane)
+        // and its note move (the cell's vertical drag). The SAME one-command
+        // gesture path, note-qualified.
+        noteLane,
+        noteMove
     };
 
     class Listener
@@ -83,7 +89,9 @@ public:
         virtual void sequencerLaneCommitted (int bank, int pad, int stepIndex, int velocity) = 0;
         // The step editor's drag/toggle commit: ONE command per gesture.
         // `field` is a StepField id; `value` is the persisted integer.
-        virtual void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value) = 0;
+        // Story 12: `note` qualifies the record (the drum sentinel for the
+        // drum rows — a melodic row's selected record's note).
+        virtual void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value, int note = gc::core::kNoteUnset) = 0;
         // The pattern settings' drag commits: ONE command per gesture.
         virtual void sequencerLengthSet (int length) = 0;
         virtual void sequencerSwingSet (int swing) = 0;
@@ -94,9 +102,21 @@ public:
         virtual void sequencerQuantiseStrengthSet (int strength) = 0;
         virtual void sequencerNoteRepeatSet (bool enabled) = 0;
         virtual void sequencerQuantiseNow() = 0;
+        // Story 12 (the note lane): the selected note record's velocity drag
+        // commit — ONE note-qualified command per gesture (1..127). The
+        // record's identity is (bank, pad, stepIndex, note).
+        virtual void sequencerNoteLaneCommitted (int bank, int pad, int stepIndex, int note, int velocity) = 0;
+        // The selected note record's note MOVE (the cell's vertical drag):
+        // ONE note-qualified command per gesture — the record leaves the
+        // old note key for the new one (the shell builds the pair of
+        // SetStepCommands or the one move command; the component hands the
+        // identity and the target).
+        virtual void sequencerNoteMoved (int bank, int pad, int stepIndex, int note, int newNote) = 0;
     };
 
-    // The doc mirror's step record (the shell's feed shape).
+    // The doc mirror's step record (the shell's feed shape). Story 12: the
+    // note identity — a melodic record carries 0..127, a drum one the
+    // sentinel.
     struct StepCell
     {
         int bank = 0;
@@ -107,10 +127,17 @@ public:
         int probability = gc::core::kDefaultStepProbability;
         int ratchet = gc::core::kDefaultRatchet;
         int gate = gc::core::kDefaultStepGatePercent;
+        int note = gc::core::kNoteUnset;
 
         [[nodiscard]] bool sameSlotAs (int bankIn, int padIn, int stepIn) const noexcept
         {
             return bank == bankIn && pad == padIn && stepIndex == stepIn;
+        }
+
+        // Story 12: the note-qualified identity (the note lane's key).
+        [[nodiscard]] bool sameRecordAs (int bankIn, int padIn, int stepIn, int noteIn) const noexcept
+        {
+            return sameSlotAs (bankIn, padIn, stepIn) && note == noteIn;
         }
     };
 
@@ -152,6 +179,10 @@ public:
         int laneTop = 0;
         int editorTop = 0;
         int recordTop = 0;
+        int noteTop = 0;      // story 12: the note editor strip's top (the records surface)
+        int noteH = 0;        // ... its height (the note axis scrolls within)
+
+        static constexpr int noteCellH = 44;   // the note editor's row (≥ 44 dp — the §5 pin)
 
         [[nodiscard]] static Geometry compute (int widthIn, int heightIn, int lengthIn)
         {
@@ -166,6 +197,11 @@ public:
             g.gridTop = g.recordTop + settingsRowH + gap;
             g.laneTop = g.gridTop + gc::core::kPadsPerBank * rowHeight (heightIn) + gap;
             g.editorTop = g.laneTop + laneH + gap;
+            // Story 12: the note editor strip — whatever remains below the
+            // editor row, floored at two 44 dp rows (the axis scrolls within;
+            // vertical scroll ONLY — the §5 checklist).
+            g.noteTop = g.editorTop + editorRowH + gap;
+            g.noteH = juce::jmax (2 * noteCellH, heightIn - g.noteTop - 4);
             return g;
         }
 
@@ -238,6 +274,26 @@ public:
             const int cellW = juce::jmax (44, (width - 12 - (editorCells - 1) * gap) / editorCells);
             return { 6 + index * (cellW + gap), editorTop, cellW, editorRowH };
         }
+
+        // Story 12: the note editor's record cell — x by the step column, y by
+        // the note's position in the MAPPED range (top = the highest note),
+        // scrolled by the note axis's offset. Vertical scroll only. A record
+        // authored BELOW the mapped base (a raised keyBase re-mapped under
+        // it) clamps into the axis — visible and selectable, never a lost
+        // record.
+        [[nodiscard]] juce::Rectangle<int> noteCell (int step, int note, int keyBase, int scrollY) const
+        {
+            const int w = colWidth();
+            const int mappedRows = juce::jmax (1, gc::core::kMaxNote - keyBase + 1);   // the mapped range's rows
+            const int rowsFromTop = juce::jlimit (0, mappedRows - 1, mappedRows - 1 - (note - keyBase));   // the highest note on top; below-base clamps in
+            const int y = noteTop + rowsFromTop * noteCellH - scrollY;
+            return { 6 + nameCellW + step * w, y, w, noteCellH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> noteLabel() const
+        {
+            return { 6, noteTop, nameCellW, noteH };
+        }
     };
 
     explicit Sequencer (Listener& listenerIn)
@@ -270,7 +326,7 @@ public:
                 const auto& b = pattern.steps[i];
                 if (a.bank != b.bank || a.pad != b.pad || a.stepIndex != b.stepIndex || a.on != b.on
                     || a.velocity != b.velocity || a.probability != b.probability || a.ratchet != b.ratchet
-                    || a.gate != b.gate)
+                    || a.gate != b.gate || a.note != b.note)
                 {
                     changed = true;
                     break;
@@ -281,6 +337,31 @@ public:
         pattern = summary;
         selectedStep = juce::jlimit (0, juce::jmax (0, pattern.length - 1), selectedStep);
         geometry = Geometry::compute (getWidth(), getHeight(), pattern.length);   // the column width tracks the length
+        repaint();
+    }
+
+    // Story 12 (the note editor's feeds): the melodic truth and the mapping
+    // base — UI-transient state (AD-24).
+    void setNoteEditorFeeds (bool rowIsMelodic, int keyBaseIn)
+    {
+        if (rowMelodic == rowIsMelodic && noteKeyBase == keyBaseIn)
+            return;
+        rowMelodic = rowIsMelodic;
+        noteKeyBase = keyBaseIn;
+        repaint();
+    }
+
+    // The note axis's scroll target (vertical only — the §5 rule). The
+    // wheel's gesture path derives from this; the headless tests and a
+    // shell-side scrollbar set it directly.
+    void scrollNoteAxisTo (int scrollYIn)
+    {
+        const int mappedRows = gc::core::kMaxNote - noteKeyBase + 1;
+        const int maxScroll = juce::jmax (0, mappedRows * Geometry::noteCellH - geometry.noteH);
+        const int clamped = juce::jlimit (0, maxScroll, scrollYIn);
+        if (noteScrollY == clamped)
+            return;
+        noteScrollY = clamped;
         repaint();
     }
 
@@ -317,6 +398,11 @@ public:
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
+    void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+
+    // The note axis's scroll target's observer (the tests' pin — the ONE
+    // scroll path's clamp).
+    [[nodiscard]] int noteScrollYForTests() const noexcept { return noteScrollY; }
 
     //==========================================================================
     // UI-transient state the headless tests observe (the PadGrid precedent).
@@ -331,6 +417,9 @@ public:
     [[nodiscard]] int getCountInBars() const noexcept { return pattern.countInBars; }
     [[nodiscard]] int getQuantiseStrength() const noexcept { return pattern.quantiseStrength; }
     [[nodiscard]] bool getNoteRepeatEnabled() const noexcept { return pattern.noteRepeatEnabled; }
+    // Story 12: the note editor's observed state (the tests' pins).
+    [[nodiscard]] bool rowIsMelodic() const noexcept { return rowMelodic; }
+    [[nodiscard]] int selectedNote() const noexcept { return selectedNote_; }
 
 private:
     // The step record for a slot in the mirror (nullptr: the slot is empty).
@@ -338,6 +427,16 @@ private:
     {
         for (const auto& step : pattern.steps)
             if (step.sameSlotAs (bankIn, padIn, stepIn))
+                return &step;
+        return nullptr;
+    }
+
+    // Story 12: the NOTE-QUALIFIED record for a slot (the melodic row's
+    // records; nullptr when the slot carries no record for that note).
+    [[nodiscard]] const StepCell* findNoteRecord (int bankIn, int padIn, int stepIn, int noteIn) const
+    {
+        for (const auto& step : pattern.steps)
+            if (step.sameRecordAs (bankIn, padIn, stepIn, noteIn))
                 return &step;
         return nullptr;
     }
@@ -363,6 +462,15 @@ private:
     int dragPreview = 0;
     int dragTargetPad = 0;
     int dragTargetStep = 0;
+    int dragTargetNote = gc::core::kNoteUnset;   // story 12: the note-qualified drag's record
+
+    // Story 12: the note editor's feeds + state (AD-24 — the melodic truth
+    // and the mapping base are the shells' program-mirror feeds; the selected
+    // note record, the scroll and the axis are UI-transient).
+    bool rowMelodic = false;
+    int noteKeyBase = 0;              // the instrument's lowest mapped key
+    int selectedNote_ = gc::core::kNoteUnset;   // the selected record's note (-1: a drum selection)
+    int noteScrollY = 0;              // the note axis's scroll offset (vertical only)
 
     // ---- the flags' one homes ----
     PatternSummary pattern {};

@@ -120,7 +120,10 @@ public:
     // Story 10: the held-pad mask (the note-repeat scheduler's input) — the
     // shells report the touch-down/release pair; `velocity` is the velocity
     // the held pad re-fires at (the tier value at hold time, 1..127).
-    [[nodiscard]] io::PortStatus setPadHeld (int padId, bool held, int velocity);
+    // Story 12: `note` is the held NOTE (the NOTE-mode hold's chromatic key —
+    // the repeat re-fires the held note's pitch through the same enforcement
+    // point; kNoteUnset for a drum pad's hold, identity semantics).
+    [[nodiscard]] io::PortStatus setPadHeld (int padId, bool held, int velocity, int note = kNoteUnset);
     // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate — ONE engine-owned
     // flag with an explicit target end-state (the padMuteSet pattern:
     // commanded state, never telemetry-derived). Evaluated per buffer (the RT
@@ -175,6 +178,28 @@ public:
     [[nodiscard]] io::PortStatus triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity,
                                                 int padId, std::int64_t captureStreamPosition);
 
+    // Story 12 (AD-23): the NOTE-QUALIFIED ingress — the same SPSC channel
+    // beside triggerSample. `padId` is the INSTRUMENT pad (the voice's
+    // mute/mask/recording identity; NOTE mode's touched pad is only the key
+    // surface — the grid hands the shell the touched pad and the shell maps
+    // the chromatic note, the shell owns that mapping's feed). `note` is a
+    // MIDI key 0..127; a hit naming a melodic program selects the zone by key
+    // containment + velocity band through the ONE enforcement point. The
+    // port only range-checks (it cannot see the program kind — the doc's
+    // kind lives in the snapshot); the DRAIN's kind gate enforces the
+    // semantics: a note-qualified hit against a drum-kind program is dropped
+    // there (the UI gates NOTE mode on the kind — this is defence in depth,
+    // never the primary rule). A zone whose entry is not hydrated pends
+    // whole (the existing channel) and starts at the boundary after the
+    // publish.
+    [[nodiscard]] io::PortStatus triggerPadNote (int padId, int note, int velocity,
+                                                 std::int64_t captureStreamPosition);
+    // Story 12: the note-off — the release half of a NOTE-mode hold, through
+    // the same ingress channel (one performance-input port, AD-23). Every
+    // active melodic voice of (padId, note) enters the authored release at
+    // the next buffer; a note that is not sounding is a silent no-op.
+    [[nodiscard]] io::PortStatus releasePadNote (int padId, int note);
+
     //==========================================================================
     // Lock-free telemetry reads (AD-3/AD-22). The UI renders time ONLY from here.
     //==========================================================================
@@ -212,6 +237,9 @@ private:
     // routing track and the velocity. Fixed layout — no strings on the RT side.
     // Story 6: the pad identity and the capture stamp (the consuming-boundary
     // clamp happens on the RT side; the ring carries the raw stamp).
+    // Story 12: the note identity (kNoteUnset for the drum/plain hits) and
+    // the release half of a NOTE-mode hold (a release event carries no
+    // velocity — the authored release fades the matching voices).
     struct NoteEvent
     {
         char hashHex[65] {};
@@ -219,6 +247,8 @@ private:
         int velocity = kMaxVelocity;
         int padId = -1;
         std::int64_t captureStreamPosition = 0;
+        std::int16_t note = (std::int16_t) kNoteUnset;
+        bool release = false;
     };
 
     // RT-only retry slot: a hit whose data the pool has not hydrated yet waits
@@ -239,6 +269,8 @@ private:
         std::int64_t captureStreamPosition = 0;
         bool fromProgram = false;      // pended by triggerPadProgram (whole-hit)
         int gateFrames = 0;            // story 9: the step gate survives the hydration wait
+        std::int16_t note = (std::int16_t) kNoteUnset;   // story 12: the melodic pend re-selects the zone
+                                                          // from the CURRENT snapshot on re-resolve
         std::uint64_t refusalStampAtPend = 0;   // the refusal watermark when the hit pended — only a failure
                                                 // NEWER than the pend drops it (an old failure frame persists
                                                 // in the snapshot; it must not kill a later pend of the same hash)
@@ -273,12 +305,14 @@ private:
     // Story 10: one recorded hit the RT hands the engine thread — the pad, the
     // velocity (the tier value at hit time) and the capture TRANSPORT time the
     // hit's latency-model stamp maps to (the RT owns the transport anchor;
-    // the engine never re-derives the timing, AD-4/AD-23).
+    // the engine never re-derives the timing, AD-4/AD-23). Story 12: the note
+    // identity — a NOTE-mode hit's records are note-keyed (the chord rule).
     struct RecordedHit
     {
         int padId = -1;
         int velocity = 0;
         std::int64_t captureTransport = 0;
+        std::int16_t note = (std::int16_t) kNoteUnset;
     };
 
     // Story 10 (AD-24): the take buffer — ENGINE state (never persisted, never
@@ -299,6 +333,7 @@ private:
         int velocity = 0;
         std::int64_t captureTransport = 0;
         std::int64_t residual = 0;        // captureTransport − the slot's swung line at drain time
+        int note = kNoteUnset;            // story 12: the last-wins key's note (drums keep the sentinel)
     };
 
     // The engine thread's desired state, copied into the staging snapshot on
@@ -316,6 +351,7 @@ private:
         bool noteRepeatEnabled = false;
         PadMask padHeldMask;
         int padHeldVelocity[kPadCount] {};      // the velocity a held pad re-fires at
+        int padHeldNote[kPadCount] {};          // story 12: the note a held pad re-fires (kNoteUnset = drum)
         // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate — commanded
         // ENGINE state with a gate generation (bumped only on a target
         // change, so telemetry never fabricates a change); and the pending
@@ -392,9 +428,18 @@ private:
     // frames (0 = natural decay; > 0 the voice self-cuts on the shared fast
     // ramp). The signature gains these two parameters; the ORDERING above is
     // unchanged.
+    //
+    // Story 12: the signature gains the NOTE (−1 = a drum hit, identity
+    // semantics) and the fixed ordering's SECOND step becomes kind-dependent —
+    // a melodic program selects the ZONE (key containment + velocity band,
+    // the clamp for a note beyond every zone), a drum program the velocity
+    // band exactly as before (the note is ignored). The mute check, the
+    // hydration pend, the 64/32 budget, the choke cuts (drums only — melodic
+    // zones have no groups) and the one-voice-per-sounding-note stages are
+    // shared; live and sequenced hits share the point (AD-18).
     void triggerPadProgram (const char* hashHex, int velocity, int padId,
                             std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary,
-                            int startOffsetFrames = 0, int gateFrames = 0);
+                            int startOffsetFrames = 0, int gateFrames = 0, int note = kNoteUnset);
     // Story 9 (AD-15/AD-18): the RT consumes the snapshot's resolved events —
     // the events whose TRANSPORT time falls inside this sub-block's transport
     // window, in order, each through the ONE enforcement point with its
@@ -410,7 +455,8 @@ private:
                                 std::int64_t blockStreamStart, int frames, bool fromRepeatWindow);
     // Story 10 (AD-23): a recorded hit enters the engine through the bounded
     // RT → engine ring; a full ring refuses visibly (never a silent drop).
-    void pushRecordedHit (int padId, int velocity, std::int64_t captureTransport);
+    // Story 12: the note rides the record (the chord rule).
+    void pushRecordedHit (int padId, int velocity, std::int64_t captureTransport, int note = kNoteUnset);
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
     void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
@@ -422,6 +468,16 @@ private:
     // math, no libm transcendentals (AD-7), re-run by the preview overlay at
     // publish.
     static void computeLayerDerived (const project::PadLayer& layer, int rateHz, SnapshotLayer& out);
+    // Story 12: the melodic twin — a zone row's precomputed playback data
+    // from the program-level SHARED filter/env (CAP-7's THE one) and the
+    // zone's own range/band/loop. The stored→project loop-frame conversion
+    // happens HERE, exactly once per program rebuild (one documented
+    // round-nearest integer scale from the entry's stored rate — the RT never
+    // converts, AD-6); the entry's actual length clamps the loop end. A
+    // null entry (not yet hydrated) leaves the loop frames 0 (re-derived when
+    // the hydration walk publishes the entry).
+    static void computeZoneDerived (const project::InstrumentZone& zone, const project::PadProgram& program,
+                                    int rateHz, const SamplePool::Entry* entry, SnapshotLayer& out);
     // The fixed polynomial sine (pure +−×÷ — no libm near the audio path, AD-7);
     // the argument domain is [0, π/2] (ω ≤ π/2 at the quarter-rate cutoff).
     [[nodiscard]] static float fixedSin (float x) noexcept;

@@ -282,6 +282,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
     slot->channelData[1] = guarded.channels > 1 ? slot->storage.get() + outLen : slot->storage.get();
     slot->lengthSamples = outLen;
     slot->channels = guarded.channels;
+    slot->storedRateHz = (int) srcRate;   // story 12: the loop-domain fact (the stored-rate domain)
     slot->hashKey = hashKey;
     copyHashHex (slot->hashHex, hashHex.toRawUTF8());
     slot->pcmBytes = pcmBytes;

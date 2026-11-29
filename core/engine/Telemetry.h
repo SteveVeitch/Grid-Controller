@@ -170,6 +170,28 @@ enum class CapturePhase : std::int32_t
 // read). It rides BOTH exchanges the mute masks ride: the snapshot (zero RT
 // cost — the exchange is an index swap) and the engine telemetry frame (the
 // shells' read channel). Trivially copyable (fixed arrays only).
+//
+// Story 12: the feed gains the per-pad PROGRAM digest (kind + layer/zone
+// count + the first payload hash's 64-bit key, padId-indexed) — the shells'
+// program mirrors re-seed from it on a digest change, settling the story-10
+// deferred item (an undone SetPadProgramCommand updates the grid's badges
+// and the editor's feed).
+struct ProgramDigestRow
+{
+    int kind = gc::core::kPadProgramKindDrum;   // 0 drum, 1 melodic (the doc's discriminator)
+    int layerCount = 0;                          // 0 = the pad carries no program
+    int zoneCount = 0;                           // melodic kind: 1..kMaxInstrumentZones
+    std::uint64_t firstHashKey = 0;              // fnv1a64 of the first layer/zone hash (0 = none)
+    // Story 12 (the mirror re-seed's completeness): a whole-program FNV-1a
+    // key over EVERY persisted field — kind, the payload counts, the shared
+    // filter/env, and every layer/zone's hash + fields — so a FIELD-level
+    // change (an undone parameter edit, a loop-handle move) moves the digest
+    // and the shells' mirrors re-seed, never just a kind/count change.
+    std::uint64_t programKey = 0;
+
+    bool operator== (const ProgramDigestRow&) const = default;
+};
+
 struct PatternFeed
 {
     int length = gc::core::kDefaultPatternLength;
@@ -180,6 +202,7 @@ struct PatternFeed
     std::int64_t docRevision = 0;                              // the undo stack's revision at copy time
     int stepCount = 0;                                         // ≤ kMaxPatternSteps
     project::PatternStep steps[gc::core::kMaxPatternSteps] {};
+    ProgramDigestRow programDigest[gc::core::kPadCount] {};    // story 12: the program mirrors' re-seed digest
 
     bool operator== (const PatternFeed& other) const
     {
@@ -189,6 +212,9 @@ struct PatternFeed
             return false;
         for (int i = 0; i < stepCount; ++i)
             if (! (steps[i] == other.steps[i]))
+                return false;
+        for (int i = 0; i < gc::core::kPadCount; ++i)
+            if (! (programDigest[i] == other.programDigest[i]))
                 return false;
         return true;
     }

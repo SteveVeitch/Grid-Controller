@@ -84,6 +84,32 @@ public:
                      const SnapshotLayer& layer,
                      int startOffsetSamples = 0, int gateFrames = 0) noexcept;
 
+    // Story 12 (CAP-7): start ONE melodic zone's voice — the note-keyed
+    // trigger through the same enforcement point's final stage. The zone's
+    // precomputed SnapshotLayer supplies the shared filter/envelope (the
+    // program-level card's values, derived per zone row); the pitch ratio is
+    // TWO pinned-table lookups and one IEEE multiply: the key-distance entry
+    // kKeyRatios[(note − zone.keyLow) + kKeyRatioHalfRange] × the zone's
+    // kTuneRatios entry (already in `layer.ratio`) — no libm (AD-7). The read
+    // is the pinned linear interpolation (floor/ceil lerp of the fractional
+    // read position — pure +−×÷, bit-identical on every target) and the loop
+    // wraps loopEnd → loopStart while the voice is active (the sustain).
+    // `note` is the PITCH key (the zone-select's clamped boundary key); the
+    // voice's note-off IDENTITY is `offNote` — the ORIGINAL note the hit
+    // carried, so releaseNotesOf matches a clamped note's voice (the clamp
+    // changes the pitch, never the note's identity).
+    bool startZone (const SamplePool::Entry* entry, int velocity, int stripIndex, int padId,
+                    int note, int offNote, const SnapshotLayer& zone,
+                    int startOffsetSamples = 0, int gateFrames = 0) noexcept;
+
+    // RT. The note-off path (story 12): every ACTIVE melodic voice of exactly
+    // this (pad, note) enters the authored release (the shared amp envelope
+    // fades over the program's releaseMs). A voice already releasing is never
+    // restarted; a releaseMs of 0 ends the voice through the shared fast cut
+    // ramp (a 0 ms release is a stop, documented). Drum/plain voices are
+    // untouched — the drum path has no note-off.
+    void releaseNotesOf (int padId, int note) noexcept;
+
     // RT. Renders every active voice into the mixer in voice-index order — the
     // fixed accumulation order (AD-7) — and releases each finished voice's pool
     // entry (AD-19: the release is the RT side's last touch of the entry). Each
@@ -169,6 +195,16 @@ private:
         // that many OUTPUT frames (the scheduled gate cut beside choke/mute).
         int startDelay = 0;
         int gateRemaining = 0;
+        // Story 12: the melodic voice's extras. interpolate selects the pinned
+        // linear-interpolated read (the melodic path ONLY — the drum/plain
+        // read stays bit-identical, the golden); the loop wraps readPos
+        // loopEnd → loopStart while the voice is active (project-rate frames,
+        // loopEnd 0 = none); note matches the note-off (releaseNotesOf; −1 for
+        // the drum/plain paths).
+        bool interpolate = false;
+        std::int64_t loopStart = 0;
+        std::int64_t loopEnd = 0;
+        int note = -1;
         bool active = false;
     };
 

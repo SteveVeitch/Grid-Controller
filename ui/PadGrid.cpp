@@ -33,8 +33,10 @@ void PadGrid::resized()
     // (removeFromLeft per cell, the gap skipped between them). Taking a fresh
     // strip per cell would cascade the buttons diagonally instead of a row.
     auto modeRow = bounds.removeFromTop (rowHeight);
-    const int modeCellWidth = juce::jmin (120, (bounds.getWidth() - 16) / 3);
-    for (int m = 0; m < 3; ++m)
+    // Story 12: FOUR segments (Play / Assign / Mute / Note — ui-framework
+    // §3's ModeRow), the same strip split four ways.
+    const int modeCellWidth = juce::jmin (120, (bounds.getWidth() - 16) / 4);
+    for (int m = 0; m < 4; ++m)
     {
         if (m != 0)
             modeRow.removeFromLeft (8);   // the gap between mode cells
@@ -96,15 +98,32 @@ void PadGrid::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (Pad::background));
 
-    static const char* modeNames[3] = { "Play", "Assign", "Mute" };
-    for (int m = 0; m < 3; ++m)
+    // Story 12: the fourth segment's label and its disabled truth — the
+    // enable derives from the SELECTED pad's kind (the component's own rule;
+    // the disabled tap paints the reason). The segment still renders (never
+    // hidden): dimmed while disabled, the active accent while engaged.
+    static const char* modeNames[4] = { "Play", "Assign", "Mute", "Note" };
+    for (int m = 0; m < 4; ++m)
     {
         const bool active = (int) mode == m;
-        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        const bool disabledSegment = m == 3 && ! isNoteModeAvailable();
+        g.setColour (juce::Colour (active ? Pad::buttonActive
+                                          : disabledSegment ? Pad::padMutedOverlay : Pad::buttonIdle));
         g.fillRect (modeCells[(std::size_t) m]);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (juce::Colour (disabledSegment && ! active ? Pad::detailText : Pad::text));
         g.setFont (16.0f);
         g.drawText (modeNames[m], modeCells[(std::size_t) m], juce::Justification::centred);
+    }
+
+    // Story 12: the disabled NOTE tap's reason (the honesty rule's visible
+    // surface — a disabled tap names why, never a silent no-op). Drawn LAST
+    // (an overlay line at the pane's bottom edge, above the pad bodies).
+    if (noteDisabledReason.isNotEmpty())
+    {
+        g.setColour (juce::Colour (Pad::tierActive));
+        g.setFont (12.0f);
+        g.drawText (noteDisabledReason, getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
+                    juce::Justification::centredLeft);
     }
 
     for (int b = 0; b < gc::core::kPadBanks; ++b)
@@ -136,14 +155,26 @@ void PadGrid::paint (juce::Graphics& g)
         g.drawText (tierNames[t], tierCells[(std::size_t) t], juce::Justification::centred);
     }
 
+    // Story 12: the disabled NOTE tap's reason (the honesty rule's visible
+    // surface — a disabled tap names why, never a silent no-op). Drawn LAST,
+    // as an overlay strip above the pad bodies at the pane's bottom edge.
+    if (noteDisabledReason.isNotEmpty())
+    {
+        g.setColour (juce::Colour (Pad::tierActive));
+        g.setFont (12.0f);
+        g.drawText (noteDisabledReason, getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
+                    juce::Justification::centredLeft);
+    }
+
     for (int p = 0; p < gc::core::kPadsPerBank; ++p)
     {
         const int padId = bank * gc::core::kPadsPerBank + p;
         const auto& cell = padCells[(std::size_t) p];
-        const bool assigned = assignedLayerCount[(std::size_t) padId] > 0;
+        const bool assigned = assignedPayloadCount[(std::size_t) padId] > 0;   // layers XOR zones (story 12)
         const bool playing = playingMask.test (padId);
         const bool muted = mutedMask.test (padId);
         const bool selected = padId == selectedPadId;
+        const bool notePressed = notePressedMask.test (padId);   // the NOTE-mode touched key (UI-transient)
 
         g.setColour (juce::Colour (assigned ? Pad::padAssigned : Pad::padUnassigned));
         g.fillRect (cell);
@@ -164,6 +195,13 @@ void PadGrid::paint (juce::Graphics& g)
             g.setColour (juce::Colour (Pad::padPlaying));
             g.drawRect (cell.toFloat(), 2.5f);
         }
+        if (notePressed)
+        {
+            // The NOTE-mode touched key's LOCAL pressed echo (UI-transient —
+            // the playing mask lights the INSTRUMENT pad, never this one).
+            g.setColour (juce::Colour (Pad::tierActive));
+            g.drawRect (cell.reduced (3).toFloat(), 1.5f);
+        }
         if (selected)
         {
             g.setColour (juce::Colour (Pad::padSelected));
@@ -176,15 +214,21 @@ void PadGrid::paint (juce::Graphics& g)
 
         // The program badge: the layer count and the distinct choke/mute
         // memberships (the program feed's data) — the grid shows what the pad
-        // will sound, never just a hash.
+        // will sound, never just a hash. Story 12: a melodic pad's badge
+        // names the kind and its zone count (the NOTE segment's visible why).
         juce::String badge;
         if (assigned)
         {
-            badge << juce::String (assignedLayerCount[(std::size_t) padId]) << "L";
-            if (assignedChokeGroups[(std::size_t) padId].isNotEmpty())
-                badge << " C" << assignedChokeGroups[(std::size_t) padId];
-            if (assignedMuteGroups[(std::size_t) padId].isNotEmpty())
-                badge << " M" << assignedMuteGroups[(std::size_t) padId];
+            if (assignedKind[(std::size_t) padId] == gc::core::kPadProgramKindMelodic)
+                badge << "MEL " << assignedPayloadCount[(std::size_t) padId] << "Z";
+            else
+            {
+                badge << juce::String (assignedLayerCount[(std::size_t) padId]) << "L";
+                if (assignedChokeGroups[(std::size_t) padId].isNotEmpty())
+                    badge << " C" << assignedChokeGroups[(std::size_t) padId];
+                if (assignedMuteGroups[(std::size_t) padId].isNotEmpty())
+                    badge << " M" << assignedMuteGroups[(std::size_t) padId];
+            }
         }
 
         g.setFont (13.0f);

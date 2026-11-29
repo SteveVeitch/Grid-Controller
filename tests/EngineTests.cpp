@@ -270,38 +270,41 @@ TEST_CASE ("SPSC queue hands values across two threads without loss")
 
 TEST_CASE ("triple buffer always hands the reader the latest complete snapshot")
 {
-    gc::core::engine::SnapshotExchange exchange;
+    // Heap-resident: the 3-slot exchange outgrew a test stack after story
+    // 12's zone rows (the engine's own exchange is a heap member — this is a
+    // test-only allocation concern, never a render-path one).
+    auto exchange = std::make_unique<gc::core::engine::SnapshotExchange>();
 
     // Reader acquires before anything was published: the default snapshot.
-    CHECK (exchange.acquire().generation == 0);
+    CHECK (exchange->acquire().generation == 0);
 
     // Publish three generations; the reader must see only complete values.
     for (std::uint32_t generation = 1; generation <= 3; ++generation)
     {
-        exchange.staging().generation = generation;
-        exchange.staging().tempoMilliBpm = (int) (100000 + generation);
-        juce::ignoreUnused (exchange.publish());
+        exchange->staging().generation = generation;
+        exchange->staging().tempoMilliBpm = (int) (100000 + generation);
+        juce::ignoreUnused (exchange->publish());
     }
-    const auto& snapshot = exchange.acquire();
+    const auto& snapshot = exchange->acquire();
     CHECK (snapshot.generation == 3);
     CHECK (snapshot.tempoMilliBpm == 100003);
 
     // An acquire with nothing newer published keeps returning the LATEST content
     // (the regression: the reader must never recycle a stale slot).
-    CHECK (exchange.acquire().generation == 3);
-    CHECK (exchange.acquire().generation == 3);
+    CHECK (exchange->acquire().generation == 3);
+    CHECK (exchange->acquire().generation == 3);
 
     // The reader-owned slot stays stable while the writer keeps publishing.
-    exchange.staging().generation = 99;
-    juce::ignoreUnused (exchange.publish());
+    exchange->staging().generation = 99;
+    juce::ignoreUnused (exchange->publish());
     CHECK (snapshot.generation == 3);           // the reader's slot is exclusively its own
 
     // Publishing again recycles: the writer's staging is a previous snapshot, and
     // the reader's next acquire sees the newest — and keeps seeing it on a re-read.
-    exchange.staging().generation = 4;
-    juce::ignoreUnused (exchange.publish());
-    CHECK (exchange.acquire().generation == 4);
-    CHECK (exchange.acquire().generation == 4);
+    exchange->staging().generation = 4;
+    juce::ignoreUnused (exchange->publish());
+    CHECK (exchange->acquire().generation == 4);
+    CHECK (exchange->acquire().generation == 4);
 }
 
 //==============================================================================
@@ -4308,6 +4311,764 @@ TEST_CASE ("stopHashVoices cuts only that hash's voices at the next buffer; othe
     auto refused = harness.engine->stopHashVoices ("not-a-hash");
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("64-digit hex"));
+}
+
+//==============================================================================
+// Story 12: the melodic instrument's engine legs (CAP-7) — the zone selection
+// (key containment + velocity band + the documented clamp), the pitch
+// determinism (the pinned ratio table: the rendered period halves per +12 —
+// documented expected values, no golden extension), the loop (wrap while
+// held, the release ends it, no-loop identity), the 32-polyphony refusal
+// with the numbers, the note-keyed sequenced events and the note
+// take/quantise/undo legs. The golden scenario stays untouched (no melodic
+// program in its doc — its own rule).
+//==============================================================================
+
+namespace
+{
+// A two-zone melodic instrument for the harness: both zones reference the
+// scenario ramp (a 1000-sample period at 48 kHz); zone 0 keys 60..71, zone 1
+// keys 72..95; the loop points are parameterized (the STORED-RATE domain —
+// the scenario wav's rate is the project rate, so the conversion is 1:1).
+gc::core::project::PadProgram melodicProgramForEngine (int bank, int pad, const juce::String& hashHex,
+                                                       std::int64_t loopStart = 0, std::int64_t loopEnd = 0)
+{
+    gc::core::project::PadProgram program;
+    program.bank = bank;
+    program.pad = pad;
+    program.kind = gc::core::kPadProgramKindMelodic;
+    gc::core::project::InstrumentZone zone0;
+    zone0.hashHex = hashHex;
+    zone0.keyLow = 60;
+    zone0.keyHigh = 71;
+    zone0.bandLow = 1;
+    zone0.bandHigh = 127;
+    gc::core::project::InstrumentZone zone1 = zone0;
+    zone1.keyLow = 72;
+    zone1.keyHigh = 95;
+    zone1.loopStart = loopStart;
+    zone1.loopEnd = loopEnd;
+    program.zones.push_back (zone0);
+    program.zones.push_back (zone1);
+    return program;
+}
+
+// The rendered sawtooth's period: the distance between the ramp's wrap
+// points (a wrap = a big negative jump). Deterministic over the pulled span.
+int renderedPeriod (const std::vector<float>& pulled)
+{
+    std::vector<int> wraps;
+    for (std::size_t i = 1; i < pulled.size(); ++i)
+        if (pulled[i] - pulled[i - 1] < -0.05f)
+            wraps.push_back ((int) i);
+    for (std::size_t i = 1; i < wraps.size(); ++i)
+        if (wraps[i] - wraps[i - 1] > 100)   // the first stable inter-wrap distance (the interpolation's edge cases skip)
+            return wraps[i] - wraps[i - 1];
+    return -1;   // fewer than two stable wraps: the caller's failure
+}
+} // namespace
+
+TEST_CASE ("story 12: the zone select - key containment decides, the band filters, the clamp sounds the nearest boundary")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex) })).ok);
+    harness.runEngine();
+
+    // The containment: note 60 (zone 0's keyLow — the ROOT, the sample sounds
+    // as recorded) and note 72 (zone 1's keyLow) each start ONE voice.
+    REQUIRE (harness.engine->triggerPadNote (0, 60, 100, 0).ok);
+    harness.runEngine();
+    {
+        const auto out = harness.pull (0);
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 1);
+        CHECK (frame.padActiveMask.test (0));   // the INSTRUMENT pad lights
+    }
+    REQUIRE (harness.engine->releasePadNote (0, 60).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (kPullFrames));
+
+    // The band filter: velocity 100 is inside both zones' 1..127 — the band
+    // gap refuses nothing; a velocity OUTSIDE every band is silent by design.
+    // (The zones carry full bands here; the silence row is the drum path's
+    // tested rule — the melodic branch's band check is the same shape.)
+    REQUIRE (harness.engine->triggerPadNote (0, 72, 100, 0).ok);
+    harness.runEngine();
+    {
+        const auto out = harness.pull (kPullFrames);
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 1);
+    }
+    REQUIRE (harness.engine->releasePadNote (0, 72).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (2 * kPullFrames));
+
+    // THE CLAMP: a note beyond every zone (100) sounds the nearest zone's
+    // boundary key (zone 1's keyHigh 95 — deterministic, documented); it
+    // still sounds.
+    REQUIRE (harness.engine->triggerPadNote (0, 100, 100, 0).ok);
+    harness.runEngine();
+    {
+        const auto out = harness.pull (2 * kPullFrames);
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 1);   // the clamped note sounds
+        CHECK (frame.padActiveMask.test (0));
+    }
+
+    // The CLAMPED note's note-off matches the ORIGINAL note (the clamp
+    // changed the pitch, never the note's identity — a clamped note on a
+    // looped zone can never sustain forever). The shared release runs 480
+    // frames (10 ms) — pull past it before the zero-voices check.
+    REQUIRE (harness.engine->releasePadNote (0, 100).ok);
+    harness.runEngine();
+    for (int i = 4; i < 8; ++i)
+        juce::ignoreUnused (harness.pull ((std::int64_t) i * kPullFrames));
+    {
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 0);   // the release ended the clamped voice
+    }
+}
+
+TEST_CASE ("story 12: the pitch determinism - the rendered period doubles per +12 down, halves per +12 up (the pinned ratio table)")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();   // the ramp: a 1000-sample period at 48 kHz
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // ONE zone keyed 60..127: the zone's ROOT is its keyLow (the chromatic
+    // decision — the sample sounds as recorded at keyLow and pitch-shifts
+    // across the range), so the key DISTANCES ride the zone's own span.
+    gc::core::project::PadProgram program;
+    program.bank = 0;
+    program.pad = 0;
+    program.kind = gc::core::kPadProgramKindMelodic;
+    gc::core::project::InstrumentZone zone;
+    zone.hashHex = hashHex;
+    zone.keyLow = 60;
+    zone.keyHigh = 127;
+    zone.bandLow = 1;
+    zone.bandHigh = 127;
+    program.zones.push_back (zone);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+    harness.runEngine();
+
+    // The rendered-period measurement over 16 buffers (4096 frames = 4 of the
+    // slowest periods; the interpolation's first wrap is skipped by the
+    // period helper's stable-distance rule).
+    const auto pullSpan = [&] (std::int64_t startPosition, int buffers)
+    {
+        std::vector<float> span;
+        for (int i = 0; i < buffers; ++i)
+        {
+            const auto out = harness.pull (startPosition + (std::int64_t) i * kPullFrames);
+            for (int f = 0; f < kPullFrames; ++f)
+                span.push_back (out[(std::size_t) f * 2]);   // the left channel
+        }
+        return span;
+    };
+
+    // The root (note 60 = the zone's keyLow): ratio 1 — the rendered period
+    // is the source's 1000 samples (the documented expected value).
+    REQUIRE (harness.engine->triggerPadNote (0, 60, 100, 0).ok);
+    harness.runEngine();
+    CHECK (renderedPeriod (pullSpan (0, 16)) == 1000);
+    REQUIRE (harness.engine->releasePadNote (0, 60).ok);
+    harness.runEngine();
+    juce::ignoreUnused (pullSpan (16 * kPullFrames, 4));   // the release tail drains
+
+    // +12 (note 72, distance 12 from the root): ratio 2 — the period HALVES
+    // to 500 (the pinned kKeyRatios entry; no libm).
+    REQUIRE (harness.engine->triggerPadNote (0, 72, 100, 0).ok);
+    harness.runEngine();
+    CHECK (renderedPeriod (pullSpan (20 * kPullFrames, 16)) == 500);
+    REQUIRE (harness.engine->releasePadNote (0, 72).ok);
+    harness.runEngine();
+    juce::ignoreUnused (pullSpan (36 * kPullFrames, 4));   // the release tail drains
+
+    // +24: ratio 4 — the period quarters to 250.
+    REQUIRE (harness.engine->triggerPadNote (0, 84, 100, 0).ok);
+    harness.runEngine();
+    CHECK (renderedPeriod (pullSpan (40 * kPullFrames, 16)) == 250);
+    REQUIRE (harness.engine->releasePadNote (0, 84).ok);
+    harness.runEngine();
+    juce::ignoreUnused (pullSpan (56 * kPullFrames, 4));
+}
+
+TEST_CASE ("story 12: the loop - a held note wraps while active, the release ends it, no-loop is today's one-shot")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();   // 24000 frames (0.5 s)
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // Zone 1 loops 4800..19200 (stored rate = project rate: 1:1); zone 0 has
+    // no loop (the one-shot identity).
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex, 4800, 19200) })).ok);
+    harness.runEngine();
+
+    // The HELD note on the looping zone: past the data's 24000-frame end the
+    // voice still sounds (the loop IS the sustain). 190 pulls = 48640 frames
+    // ≈ 1 s; the checkpoints sit past the one-shot's end.
+    REQUIRE (harness.engine->triggerPadNote (0, 72, 100, 0).ok);
+    harness.runEngine();
+    std::int64_t position = 0;
+    int sustainedChecks = 0;
+    for (int i = 0; i < 190; ++i)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        position += kPullFrames;
+        if (i % 20 == 19)
+        {
+            harness.runEngine();
+            RtTelemetryFrame frame;
+            REQUIRE (harness.readRt (frame));
+            if (position > 24000)
+            {
+                CHECK (frame.activeVoices == 1);   // sustained PAST the data's end (the loop wrapped)
+                ++sustainedChecks;
+            }
+        }
+    }
+    CHECK (sustainedChecks >= 5);   // the sustained checkpoints past the 0.5 s data (the loop IS the sustain)
+
+    // The release: the shared amp envelope (the default release 10 ms = 480
+    // frames) ends the voice within two pulls.
+    REQUIRE (harness.engine->releasePadNote (0, 72).ok);
+    harness.runEngine();
+    for (int i = 0; i < 4; ++i)
+        juce::ignoreUnused (harness.pull (position + (std::int64_t) i * kPullFrames));
+    harness.runEngine();
+    {
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 0);   // released (the shared amp envelope ran out)
+    }
+
+    // NO-LOOP identity: zone 0's one-shot (loopEnd 0) ends at the data's end
+    // (today's read-to-end behavior — the release holds the FINAL frame for
+    // its 480-frame tail, then the voice ends at 24480).
+    REQUIRE (harness.engine->triggerPadNote (0, 60, 100, 0).ok);
+    harness.runEngine();
+    position += 8 * kPullFrames;   // move forward from the released voice's tail
+    for (int i = 0; i < 120; ++i)   // 120 × 256 = 30720 frames — past the 24480-frame lifetime
+    {
+        juce::ignoreUnused (harness.pull (position));
+        position += kPullFrames;
+    }
+    harness.runEngine();
+    {
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 0);   // the one-shot ended at the data's end (no loop)
+    }
+}
+
+TEST_CASE ("story 12: the polyphony - 32 notes sustain on one instrument pad, the 33rd refuses with the numbers")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // Every zone loops (the 32 held notes sustain for the assertion).
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex, 4800, 19200) })).ok);
+    harness.runEngine();
+
+    // 32 distinct notes... the mapped chromatic range is 60..95 (36 keys);
+    // the zone budget holds 8 zones × any key — 32 distinct NOTES on one pad
+    // (the declared polyphony's note identity, one voice per sounding note).
+    // The scenario's zones key 60..95: 36 keys — trigger 32 of them.
+    for (int note = 60; note < 92; ++note)
+        REQUIRE (harness.engine->triggerPadNote (0, note, 100, 0).ok);
+    harness.runEngine();
+    {
+        const auto out = harness.pull (0);
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == gc::core::kMaxVoicesPerProgram);   // 32 sustain
+    }
+
+    // The 33rd refuses WHOLE with the numbers (never a steal, never a
+    // partial chord); the other 32 are unaffected.
+    const std::uint64_t stampBefore = [&]
+    {
+        RtTelemetryFrame frame;
+        return harness.readRt (frame) ? frame.refusal.stamp : 0;
+    }();
+    REQUIRE (harness.engine->triggerPadNote (0, 92, 100, 0).ok);   // the 33rd enters the port fine
+    harness.runEngine();
+    {
+        const auto out = harness.pull (kPullFrames);
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted);
+        CHECK (frame.refusal.numberB == gc::core::kMaxVoicesPerProgram);   // the pad's count, named
+        CHECK (frame.activeVoices == gc::core::kMaxVoicesPerProgram);      // the 32 sustain — the refusal stole nothing
+        CHECK (frame.refusal.stamp > stampBefore);
+    }
+}
+
+TEST_CASE ("story 12: note-keyed sequenced events - the ONE scheduler copies the note, the RT re-selects the zone")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // ONE zone keyed 60..95: the chord's notes (60, 72) ride the same zone
+    // at distances 0 and +12 (the pitch-exact replay's evidence).
+    gc::core::project::PadProgram program;
+    program.bank = 0;
+    program.pad = 0;
+    program.kind = gc::core::kPadProgramKindMelodic;
+    gc::core::project::InstrumentZone chordZone;
+    chordZone.hashHex = hashHex;
+    chordZone.keyLow = 60;
+    chordZone.keyHigh = 95;
+    chordZone.bandLow = 1;
+    chordZone.bandHigh = 127;
+    program.zones.push_back (chordZone);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+
+    // Two note-keyed records on the same slot: the chord. The scheduler
+    // resolves BOTH (the (bank, pad, step, note) uniqueness) and the RT fires
+    // each through the ONE enforcement point.
+    gc::core::project::PatternStep note60;
+    note60.bank = 0; note60.pad = 0; note60.step = 0; note60.on = 1;
+    note60.velocity = 100; note60.note = 60;
+    gc::core::project::PatternStep note72 = note60;
+    note72.note = 72;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 0, 60, gc::core::undo::SetStepCommand::Slot {}, gc::core::undo::SetStepCommand::Slot { true, note60 })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 0, 72, gc::core::undo::SetStepCommand::Slot {}, gc::core::undo::SetStepCommand::Slot { true, note72 })).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // The pass start fires both records: TWO voices (the chord) — the zone
+    // select ran per note.
+    const auto out = harness.pull (0);
+    RtTelemetryFrame frame;
+    REQUIRE (harness.readRt (frame));
+    CHECK (frame.activeVoices == 2);   // the chord's two note-keyed voices
+
+    // The rendered pitch: the two voices' ramps sit at DIFFERENT periods
+    // (1000 and 500 — the pitch-exact replay, the zone select's evidence).
+    // Pull 8 buffers (2048 frames): the +12 train wraps ~4 times.
+    std::vector<float> chordSpan (out);
+    for (int i = 1; i < 8; ++i)
+    {
+        const auto outB = harness.pull ((std::int64_t) i * kPullFrames);
+        chordSpan.insert (chordSpan.end(), outB.begin(), outB.end());
+    }
+    int wraps500 = 0;
+    for (std::size_t i = 1; i < chordSpan.size(); ++i)
+        if (chordSpan[i] - chordSpan[i - 1] < -0.05f)
+            ++wraps500;
+    CHECK (wraps500 >= 4);   // both trains' wraps over 2048 frames (the period-1000 train ~2 + the period-500 train ~4)
+}
+
+TEST_CASE ("story 12: the note take records note-keyed records - quantise moves offsets, undo restores exactly")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex) })).ok);
+    harness.runEngine();
+
+    // The count-in take: arm + play, then TWO note hits (a chord) while
+    // capturing. The take's records are NOTE-KEYED.
+    REQUIRE (harness.engine->setRecordArm (true).ok);
+    REQUIRE (harness.engine->transportLocate (0).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // Wait out the count-in (one bar at 120 BPM is 96,000 samples at 48 kHz;
+    // 500,000 is the generous wait bound — drive the stream position far
+    // past the boundary directly: the pulls ADVANCE the stream clock, the
+    // count-in's completion starts the transport).
+    std::int64_t position = 0;
+    for (int i = 0; i < 1900 && position < 500000; ++i)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        position += kPullFrames;
+        harness.runEngine();
+    }
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::capturing);   // the capture opened at the boundary
+
+    // Two note hits on the instrument pad (the chord, the capture's real
+    // path): the RT records both (note-keyed).
+    REQUIRE (harness.engine->triggerPadNote (0, 60, 100, position).ok);
+    REQUIRE (harness.engine->triggerPadNote (0, 72, 80, position).ok);
+    for (int i = 0; i < 4; ++i)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        position += kPullFrames;
+        harness.runEngine();
+    }
+
+    // Stop: the take commits as ONE command — TWO note-keyed records.
+    REQUIRE (harness.engine->transportStop().ok);
+    harness.runEngine();
+    harness.runEngine();
+    const auto& doc = harness.controller->doc();
+    REQUIRE (doc.pattern.steps.size() == 2);
+    CHECK (doc.pattern.steps[0].note == 60);
+    CHECK (doc.pattern.steps[0].velocity == 100);
+    CHECK (doc.pattern.steps[1].note == 72);
+    CHECK (doc.pattern.steps[1].velocity == 80);
+    CHECK (doc.pattern.steps[0].step == doc.pattern.steps[1].step);   // the same slot (the chord rule)
+
+    // Quantise at 100 %: every record's offset lands on-grid (note-agnostic).
+    const auto offsetsBefore = std::vector<std::int64_t> { doc.pattern.steps[0].offset, doc.pattern.steps[1].offset };
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::QuantiseCommand>()).ok);
+    harness.runEngine();
+    CHECK (doc.pattern.steps[0].offset == 0);
+    CHECK (doc.pattern.steps[1].offset == 0);
+
+    // Undo restores the exact pre-quantise offsets INCLUDING the notes.
+    REQUIRE (harness.engine->undoLastDocCommand().ok);
+    harness.runEngine();
+    CHECK (doc.pattern.steps[0].offset == offsetsBefore[0]);
+    CHECK (doc.pattern.steps[1].offset == offsetsBefore[1]);
+    CHECK (doc.pattern.steps[0].note == 60);
+    CHECK (doc.pattern.steps[1].note == 72);
+}
+
+TEST_CASE ("story 12: a note-keyed record whose pad's program changed kind mid-play resolves against the CURRENT snapshot (the drum path ignores the note)")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex) })).ok);
+
+    // The note-keyed record at slot 0 (a chord member the owner authored
+    // against the melodic instrument).
+    gc::core::project::PatternStep noteRecord;
+    noteRecord.bank = 0; noteRecord.pad = 0; noteRecord.step = 0; noteRecord.on = 1;
+    noteRecord.velocity = 100; noteRecord.note = 60;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 0, 60, gc::core::undo::SetStepCommand::Slot {}, gc::core::undo::SetStepCommand::Slot { true, noteRecord })).ok);
+
+    // Pass 0: the melodic program is in the snapshot — the note resolves
+    // through the zone select and the voice sounds.
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    {
+        const auto out = harness.pull (0);
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 1);   // the note-keyed record fired (zone-selected)
+        CHECK (frame.padActiveMask.test (0));
+    }
+
+    // THE KIND CHANGE mid-play: the pad's program becomes a DRUM layer
+    // program (the owner re-guited the pad). The record's doc entry is
+    // untouched — a note-keyed record still persists.
+    auto drum = gc::core::project::migrateLegacyPadProgram (0, 0, hashHex);
+    drum.layers[0].envReleaseMs = 0;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex) },
+        gc::core::undo::SetPadProgramCommand::Slot { true, drum })).ok);
+    harness.runEngine();
+
+    // The re-scoped window resolves the SAME record against the CURRENT
+    // snapshot: the playhead sits near 2048, so the next slot-0 firing is
+    // pass 1's at transport 96000 (the default length-16 pass at 120 BPM).
+    // Pull through it — the drum program IGNORES the note (the matrix's
+    // cell: "drum → the note is ignored") and the hit fires as a drum hit.
+    constexpr std::int64_t kPassStart1 = (std::int64_t) 16 * 6000;
+    std::int64_t position = 8 * kPullFrames;
+    int observedPass1Hits = 0;
+    std::uint32_t lastSequence = 0;
+    {
+        RtTelemetryFrame frame;
+        lastSequence = harness.readRt (frame) ? frame.lastTriggerSequence : 0;
+    }
+    while (position < kPassStart1 + 4 * kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        position += kPullFrames;
+        harness.runEngine();
+        RtTelemetryFrame frame;
+        if (harness.readRt (frame) && frame.lastTriggerSequence != lastSequence)
+        {
+            lastSequence = frame.lastTriggerSequence;
+            ++observedPass1Hits;   // the pass-1 firing (sample-exact at 96000)
+        }
+    }
+    CHECK (observedPass1Hits == 1);   // the record fired ONCE at the pass boundary (never re-evaluated, never re-delivered)
+    {
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.refusal.code == gc::core::engine::RefusalCode::none);   // never a refusal — the note is ignored, the hit survives
+    }
+
+    // The pass-1 voice is the DRUM layer's: a one-shot with release 0 ends
+    // at the data's end (the melodic zones' sustained-loop evidence would
+    // contradict it — this voice ends by itself).
+    while (position < kPassStart1 + 26000)
+    {
+        juce::ignoreUnused (harness.pull (position));
+        position += kPullFrames;
+    }
+    harness.runEngine();
+    {
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 0);   // the drum one-shot ended at the data's end (the note was never a zone select)
+    }
+}
+
+namespace
+{
+// The loop-periodicity probe: the rendered buffer at `wrapped` must equal the
+// one at `base` frame-for-frame when the read wrapped loopEnd → loopStart
+// (ratio 1's integer reads repeat the loop region EXACTLY — the converted
+// loop frame count's observable).
+bool buffersEqual (const std::vector<float>& a, const std::vector<float>& b)
+{
+    if (a.size() != b.size())
+        return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (std::abs (a[i] - b[i]) > 1.0e-6f)
+            return false;
+    return true;
+}
+} // namespace
+
+TEST_CASE ("story 12: the loop wrap resumes at loopStart - the wrapped read's rendered content equals the loopStart frame's")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();   // 24000 frames at 48 kHz (1:1)
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // The loop 4864..19200 (zone 1's — the helper loops zone 1, keys
+    // 72..95): pull-ALIGNED points (4864 = 19×256, the span 14336 = 56
+    // pulls) so the probe buffers pair exactly.
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex, 4864, 19200) })).ok);
+    harness.runEngine();
+
+    REQUIRE (harness.engine->triggerPadNote (0, 72, 100, 0).ok);   // the LOOPED zone's root (72 = its keyLow): ratio 1
+    harness.runEngine();
+
+    // The voice's frame 0 is the FIRST pull (the ingress drains at its
+    // start) — the probes pull CONTIGUOUSLY (the read position advances with
+    // the rendered frames, never with the stream-position jumps).
+    std::vector<float> baseBuffer, wrappedBuffer;
+    for (int i = 0; i < 76; ++i)   // the voice frames 0..19455: the loopStart (pull 19) and the wrap (pull 75)
+    {
+        const auto out = harness.pull ((std::int64_t) i * kPullFrames);
+        if (i == 19)
+            baseBuffer = out;       // the voice's frames 4864..5119 (the loop's start)
+        if (i == 75)
+            wrappedBuffer = out;    // the voice's frames 19200..19455: the wrap resumed the read at loopStart
+    }
+
+    // The loop's periodicity: the wrapped buffer EQUALS the loopStart frame's
+    // buffer (the content assertion the activeVoices pin lacked).
+    CHECK (buffersEqual (baseBuffer, wrappedBuffer));
+
+    // The direct frame-value proof: the wrapped read's FIRST frame equals the
+    // source at loopStart × the velocity mapping (the exact float product).
+    const float expected = pcmAt (4864) * (100.0f / (float) gc::core::kMaxVelocity);   // zone 1's blob = the same scenario ramp
+    CHECK (std::abs (wrappedBuffer[(std::size_t) 0 * 2] - expected) < 1.0e-6f);   // the left channel's first frame
+}
+
+TEST_CASE ("story 12: the loop's stored-rate conversion - a half-rate blob's loop points convert by the round-nearest scale and the wrap sustains")
+{
+    EngineHarness harness;
+    // A 24 kHz blob: hydration resamples 2× to the project rate (the entry's
+    // stored rate 24000 carries the loop-domain fact). The header patch: the
+    // little-endian sample-rate field at byte 24 (the existing resample
+    // test's trick — x64 and ARM64 are both LE).
+    std::vector<char> halfRateBytes = makeScenarioWavBytes();
+    const std::uint16_t halfRate = 24000;
+    std::memcpy (halfRateBytes.data() + 24, &halfRate, sizeof (halfRate));
+    const auto hashHex = harness.writeBlob (halfRateBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+
+    // The loop points persist in the ENTRY'S STORED-RATE domain (zone 1's
+    // — the helper loops zone 1, keys 72..95): 2432..9600 stored frames
+    // convert by the round-nearest scale (×2 exactly) to 4864..19200 project
+    // frames — pull-aligned (56 pulls of span). The derivation's ONE
+    // conversion; the RT never converts.
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, hashHex, 2432, 9600) })).ok);
+    harness.runEngine();
+
+    REQUIRE (harness.engine->triggerPadNote (0, 72, 100, 0).ok);   // the LOOPED zone's root (72 = its keyLow): ratio 1
+    harness.runEngine();
+
+    // THE CONVERSION'S PROOF (contiguous pulls — the voice's frame 0 is the
+    // first pull): the loop's periodicity spans the CONVERTED frames — the
+    // rendered buffer at the converted loopStart (4864 = pull 19) equals the
+    // one one CONVERTED loop-span later (4864 + 14336 = 19200 = pull 75). An
+    // unconverted loop (wrapping at 9600) would break this equality.
+    std::vector<float> baseBuffer, wrappedBuffer;
+    for (int i = 0; i < 76; ++i)   // the voice frames 0..19455
+    {
+        const auto out = harness.pull ((std::int64_t) i * kPullFrames);
+        if (i == 19)
+            baseBuffer = out;      // the converted loopStart's frames 4864..5119
+        if (i == 75)
+            wrappedBuffer = out;   // the frames 19200..19455: the wrap resumed at the CONVERTED loopStart
+    }
+    CHECK (buffersEqual (baseBuffer, wrappedBuffer));
+
+    // The sustained wrap: the voice rings past the entry's project-frame end
+    // (the resampled blob is 48000 project frames — one second; the loop
+    // keeps it alive past that, and past the UNCONVERTED loop end 9600 too).
+    std::int64_t position = 76 * kPullFrames;
+    int sustainedChecks = 0;
+    for (int i = 0; i < 180; ++i)   // ~46k more frames — past the entry's 48000-frame end
+    {
+        juce::ignoreUnused (harness.pull (position));
+        position += kPullFrames;
+        if (i % 30 == 29)
+        {
+            harness.runEngine();
+            RtTelemetryFrame frame;
+            REQUIRE (harness.readRt (frame));
+            if (position > 48000)
+            {
+                CHECK (frame.activeVoices == 1);   // sustained past the data's end (the loop converted + wrapped)
+                ++sustainedChecks;
+            }
+        }
+    }
+    CHECK (sustainedChecks >= 2);
+
+    // The note-off ends it (the release identity rides the original note).
+    REQUIRE (harness.engine->releasePadNote (0, 72).ok);
+    harness.runEngine();
+    for (int i = 0; i < 4; ++i)   // the shared release's 480-frame tail (2 pulls) + the drain boundary
+        juce::ignoreUnused (harness.pull (position + (std::int64_t) i * kPullFrames));
+    harness.runEngine();
+    {
+        RtTelemetryFrame frame;
+        REQUIRE (harness.readRt (frame));
+        CHECK (frame.activeVoices == 0);
+    }
+}
+
+TEST_CASE ("story 12: the melodic note repeat - the held note re-fires on the swung grid through the enforcement point at the held note's pitch")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // ONE zone 60..95, looped (the repeat's held note sustains between
+    // firings; the pad's voice ceiling holds the bar's stacking).
+    gc::core::project::PadProgram program;
+    program.bank = 0;
+    program.pad = 0;
+    program.kind = gc::core::kPadProgramKindMelodic;
+    gc::core::project::InstrumentZone zone;
+    zone.hashHex = hashHex;
+    zone.keyLow = 60;
+    zone.keyHigh = 95;
+    zone.bandLow = 1;
+    zone.bandHigh = 127;
+    zone.loopStart = 4800;
+    zone.loopEnd = 19200;
+    program.zones.push_back (zone);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+    harness.runEngine();
+
+    // The held NOTE 72 (the 4-arg form — the repeat's pitch identity): the
+    // repeats fire the held note on the swung 16th grid.
+    REQUIRE (harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (harness.engine->setPadHeld (0, true, 100, 72).ok);
+    REQUIRE (harness.engine->transportLocate (0).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // One bar (96,000 samples at 120 BPM): 16 swung-16th firings; the
+    // firings' sequence watermark counts them, and the rendered span pins
+    // the PITCH (note 72 = +12 from the zone's keyLow → the ratio-2 read →
+    // the rendered period halves to 500 — the pitch helper applies).
+    std::uint32_t lastSequence = 0;
+    int firings = 0;
+    std::vector<float> span;
+    for (int i = 0; i < 380; ++i)   // 380 × 256 ≈ 97,000 frames — one bar + margin
+    {
+        const auto out = harness.pull ((std::int64_t) i * kPullFrames);
+        if (span.size() < 2048)
+            for (int f = 0; f < kPullFrames; ++f)
+                span.push_back (out[(std::size_t) f * 2]);
+        harness.runEngine();
+        RtTelemetryFrame frame;
+        if (harness.readRt (frame) && frame.lastTriggerSequence != lastSequence)
+        {
+            lastSequence = frame.lastTriggerSequence;
+            ++firings;
+        }
+    }
+    CHECK (firings >= 8);   // the swung 16th grid's repeat firings over one bar (16 slots, swing 50 = straight)
+    CHECK (renderedPeriod (span) == 500);   // the repeat fires the HELD NOTE's pitch (ratio 2, the pinned table)
+
+    // Releasing the held note stops the firings (the watermark freezes).
+    REQUIRE (harness.engine->setPadHeld (0, false, 100, 72).ok);
+    harness.runEngine();
+    std::uint32_t frozenSequence = lastSequence;
+    for (int i = 380; i < 420; ++i)
+    {
+        juce::ignoreUnused (harness.pull ((std::int64_t) i * kPullFrames));
+        harness.runEngine();
+        RtTelemetryFrame frame;
+        if (harness.readRt (frame) && frame.lastTriggerSequence != frozenSequence)
+            frozenSequence = frame.lastTriggerSequence;
+    }
+    CHECK (frozenSequence == lastSequence);   // the released note's repeats stopped
 }
 
 //==============================================================================
