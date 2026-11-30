@@ -84,7 +84,26 @@ public:
     [[nodiscard]] io::PortStatus transportLocate (std::int64_t positionSamples);
     // Explicit target end-state, never a bare toggle (AD-22).
     [[nodiscard]] io::PortStatus setMetronome (bool enabled);
-    // Non-undoable gesture preview (AD-10): live level/pan values applied at
+    // Story 13 (D4/AD-22/AD-24): track mute and solo are ENGINE state — the
+    // padMuteSet pattern with an explicit target end-state (never persisted,
+    // never undoable). Solo derives the mask on the RT side (any soloed track
+    // silences the others; the soloed track's own send returns keep ringing).
+    // `trackId` names a doc track; an unknown id is refused visibly.
+    [[nodiscard]] io::PortStatus setTrackMute (std::int64_t trackId, bool enable);
+    [[nodiscard]] io::PortStatus setTrackSolo (std::int64_t trackId, bool enable);
+    // Story 13 (AD-10): the send drag's non-undoable preview — the live send
+    // amount on one bus (the doc's persisted 0..127 range), cleared by the
+    // committing doc revision or an explicit clear.
+    [[nodiscard]] io::PortStatus setSendPreview (std::int64_t trackId, int bus, int amount);
+    [[nodiscard]] io::PortStatus clearSendPreview (std::int64_t trackId);
+    // Story 13 (AD-10): the insert editor's non-undoable preview — the target
+    // (a track id, or kNoTrackId for master), the slot, and either the type
+    // switch (paramId -1, value = the type) or a parameter drag (paramId
+    // 0..3, value the persisted integer). Cleared by the committing doc
+    // revision or an explicit clear.
+    [[nodiscard]] io::PortStatus setInsertPreview (std::int64_t target, int slot, int paramId, int value);
+    [[nodiscard]] io::PortStatus clearInsertPreview (std::int64_t target);
+    // Story 13 (AD-10): the non-undoable gesture preview — live level/pan values applied at
     // buffer boundaries on top of the doc's strip values; cleared when a doc
     // revision lands the committed command. Ranges as persisted: 0..1000 / -100..100.
     [[nodiscard]] io::PortStatus setMixerPreview (std::int64_t trackId, int level, int pan);
@@ -289,6 +308,27 @@ private:
         int pan = 0;
     };
 
+    // Story 13 (AD-10): the send drag's and the insert editor's non-undoable
+    // previews — ONE live drag per track (the mixer pane's slots, kMaxPreviews
+    // bounded). Applied into the STAGING snapshot at publish; cleared by the
+    // committing doc revision or an explicit clear.
+    struct SendPreview
+    {
+        bool active = false;
+        std::int64_t trackId = 0;
+        int bus = 1;         // 1..kMaxSendBuses
+        int amount = 0;      // 0..127
+    };
+
+    struct InsertPreview
+    {
+        bool active = false;
+        std::int64_t target = 0;   // a track id, or kNoTrackId for the master (D6)
+        int slot = 0;              // 0..kMaxInsertsPerTrack-1 / kMaxMasterInserts-1
+        int paramId = 0;           // -1 = the type switch (value = the type); 0..3 the parameter index
+        int value = 0;
+    };
+
     // Story 7 (AD-10): one live editor drag — the pad, the layer, the single
     // parameter and its persisted integer value. Applied into the STAGING
     // snapshot at publish (the playback data re-derived on the engine thread);
@@ -367,6 +407,11 @@ private:
         std::int64_t locateTargetSamples = 0;
         SnapshotStrip strips[kMaxTracks] {};
         int stripCount = 0;
+        // Story 13 (D4/D6/AD-24): the track mute/solo ENGINE state (keyed by
+        // track id — the padMuteSet pattern) and the master block.
+        TrackEngineFlags trackFlags {};
+        SnapshotMaster master {};
+        MixerFeed mixerFeed {};
         PadProgramSnapshot programs[kPadCount] {};   // story 7: rebuilt from the doc on revision
         seq::ResolvedWindow seqWindow {};            // story 9: the scheduler's resolved events (AD-15)
         seq::ResolvedWindow repeatWindow {};         // story 10: the note-repeat resolved events
@@ -379,6 +424,7 @@ private:
     bool noticeDocRevision();
     [[nodiscard]] bool drainHydrateRequests();
     bool hydrateHash (const char* hashHex);   // false + a visible refusal when the hydration fails
+    void applyTrackFlagsToDesired();           // story 13: the D4 flags onto the desired strips
     void publishSnapshot();
     void publishEngineTelemetry();
     // Story 9 (AD-15): the sequencer feed. The scheduler is a pure function of
@@ -407,6 +453,7 @@ private:
     // application may not have reached the telemetry, its TARGET is it.
     [[nodiscard]] std::int64_t rtEffectivePlayhead (const RtTelemetryFrame& rt) const;
     void refreshPatternFeed();                 // the shells' mirror re-sync source (AD-24)
+    void refreshMixerFeed();                   // story 13: the mixer feed's one copy (AD-24)
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
     void pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp);
@@ -478,8 +525,18 @@ private:
     // the hydration walk publishes the entry).
     static void computeZoneDerived (const project::InstrumentZone& zone, const project::PadProgram& program,
                                     int rateHz, const SamplePool::Entry* entry, SnapshotLayer& out);
-    // The fixed polynomial sine (pure +−×÷ — no libm near the audio path, AD-7);
-    // the argument domain is [0, π/2] (ω ≤ π/2 at the quarter-rate cutoff).
+    // Story 13: the ONE insert-row derivation — the doc's typed slot → the
+    // snapshot row (type, params, the precomputed coefficients through
+    // dsp::deriveEffectParams, and the type-switch stamp: bumped when the row's
+    // TYPE changes against the previous desired row, never on a parameter edit).
+    static void deriveInsertRow (const project::InsertSlot& docInsert, int rateHz,
+                                 const SnapshotInsert& previous, SnapshotInsert& out);
+    // Story 13: the insert preview's ONE-field overlay onto the doc row (the
+    // type switch or the parameter drag) — shared by the strip and master
+    // preview paths.
+    static void applyInsertPreviewField (project::InsertSlot& row, int paramId, int value);
+    // The fixed polynomial sine delegates to dsp's ONE authority (AD-7: one
+    // evaluation, shared by the whole filter family).
     [[nodiscard]] static float fixedSin (float x) noexcept;
     [[nodiscard]] static float panGainL (int pan) noexcept;
     [[nodiscard]] static float panGainR (int pan) noexcept;
@@ -512,6 +569,8 @@ private:
     // ---- engine-thread-only state ----
     DesiredState desired_;
     MixerPreview previews_[kMaxPreviews] {};
+    SendPreview sendPreviews_[kMaxPreviews] {};           // story 13: one send drag per track
+    InsertPreview insertPreviews_[kMaxPreviews] {};       // story 13: one insert drag per track/master
     LayerPreview layerPreviews_[kMaxLayerPreviews] {};   // story 7: one live drag per pad slot
     std::uint64_t appliedSequence_ = 0;
     std::int64_t lastRevision_ = -1;

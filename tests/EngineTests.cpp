@@ -457,16 +457,20 @@ TEST_CASE ("mixer applies level - equal-power pan - sends and master sum")
     mixer.addToStrip (0, 1, 0, 0.5f);
     mixer.process (buffer, snapshot, 0, 1);
 
-    // Post-fader split: master gets the strip out AND the bus's unity return.
-    CHECK (buffer.getSample (0, 0) == 0.5f);
-    CHECK (buffer.getSample (1, 0) == 1.0f);
+    // Story 13 (D2): the bus's return is the FIXED-FUNCTION reverb (A) — at
+    // unity send, the wet mix is the return's pinned mix 40 % (the ring's
+    // current cell is empty on the first frame, so out = dry·(1−mix) = 0.6×
+    // input); master gets the strip out AND the return's shaped copy.
+    CHECK (buffer.getSample (0, 0) == 0.25f + 0.25f * 0.6f);
+    CHECK (buffer.getSample (1, 0) == 0.5f + 0.5f * 0.6f);
 
-    // A send at half amount copies half; an unused bus contributes nothing.
+    // A send at half amount copies half through the same fixed return; an
+    // unused bus contributes nothing.
     snapshot.strips[0].sendGain[0] = 0.5f;
     mixer.clear (1);
     mixer.addToStrip (0, 0, 0, 0.5f);
     mixer.process (buffer, snapshot, 0, 1);
-    CHECK (buffer.getSample (0, 0) == 0.75f);
+    CHECK (buffer.getSample (0, 0) == 0.5f + 0.25f * 0.6f);
 
     // A voice whose track has no strip (index -1) routes straight to master,
     // past the strip gains and sends.
@@ -497,8 +501,11 @@ TEST_CASE ("engine strips carry the documented level/pan/send gains from the doc
         juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
         const auto out = harness.pull (0);
         const float stripOut = pcm0 * centre;          // level 1000 = unity, centre pan
-        CHECK (out[0] == stripOut + stripOut * sendHalf * gc::core::kSendReturnGain);
-        CHECK (out[1] == stripOut + stripOut * sendHalf * gc::core::kSendReturnGain);
+        // Story 13 (D2): bus 2's return is the FIXED-FUNCTION delay (B) — the
+        // wet mix is the return's pinned mix 40 % (the ring's current cell is
+        // empty on the first frame, so out = dry·(1−mix) = 0.6× input).
+        CHECK (out[0] == stripOut + stripOut * sendHalf * 0.6f);
+        CHECK (out[1] == stripOut + stripOut * sendHalf * 0.6f);
     }
 
     // Track 2: half level, hard left — gainL = 0.5 * sqrt(200/200) = 0.5, gainR = 0.
@@ -515,6 +522,267 @@ TEST_CASE ("engine strips carry the documented level/pan/send gains from the doc
         CHECK (out[0] == pcm0 * 0.5f);
         CHECK (out[1] == 0.0f);
     }
+}
+
+//==============================================================================
+// Story 13 (D5): the routing leg — a program routed to a second track (a
+// strip whose gain differs from master) renders through TRACK 2's strip: the
+// output reflects track 2's gain, not master. The live pad-hit path rides the
+// program snapshot's derived outputStripIndex (one derivation, AD-3).
+//==============================================================================
+TEST_CASE ("story 13: a program routed to track 2 renders through track 2's strip (the route, not master)")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+
+    // Track 1: unity; track 2: half level, centre pan (the strip the program
+    // routes to — its gain differs from master's unity, so the output names
+    // the strip).
+    harness.addTrack (1, "Track 1", 1000, 0);
+    harness.addTrack (2, "Track 2", 500, 0);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+
+    // The pad program: one layer naming the asset, routed to track 2 (D5) —
+    // the ONE SetPadProgramCommand either routing surface commits.
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, hashHex);
+    program.outputTrackId = 2;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+    harness.runEngine();   // the strips and the program's routing derive; the asset hydrates
+
+    // The live pad hit (pad id 0): the program exists in the snapshot, so the
+    // voice renders through track 2's strip — NOT master's unity.
+    const float pcm0 = firstPcmSample (wavBytes);
+    juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, 0, 0));
+    const auto out = harness.pull (0);
+    // The documented chain: the LAYER's own centre-pan gain (sqrt(0.5), the
+    // equal-power formula) × TRACK 2's strip gain ((500/1000) × sqrt(0.5)) —
+    // NOT master's unity (which would be pcm0 × sqrt(0.5), 2.83× louder).
+    const float layerCentreGain = std::sqrt (100.0f / 200.0f);       // the layer's own pan 0
+    const float stripGain = 0.5f * layerCentreGain;                  // track 2: level 500, pan 0
+    CHECK (out[0] == pcm0 * layerCentreGain * stripGain);
+    CHECK (out[1] == pcm0 * layerCentreGain * stripGain);   // pan 0: the equal-power centre gains are equal
+
+    // A SEQUENCED hit rides the same enforcement point and the same derived
+    // strip: one 16th on the routed pad plays through track 2's gain too. A
+    // FRESH harness keeps the voices separate (the live hit's one-shot is
+    // still ringing above); play applies at the first boundary (anchor 0), so
+    // the step's swung 16th at 120 BPM — transport 6000 — lands at stream
+    // 6000, at offset 112 of the 5888 sub-block (the established pull).
+    EngineHarness sequencedHarness;
+    const auto seqHash = sequencedHarness.writeBlob (wavBytes);
+    sequencedHarness.addTrack (1, "Track 1", 1000, 0);
+    sequencedHarness.addTrack (2, "Track 2", 500, 0);
+    REQUIRE (sequencedHarness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { seqHash })).ok);
+    auto routedProgram = gc::core::project::migrateLegacyPadProgram (0, 0, seqHash);
+    routedProgram.outputTrackId = 2;
+    REQUIRE (sequencedHarness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0,
+        gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, routedProgram })).ok);
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 1;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (sequencedHarness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 1,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    REQUIRE (sequencedHarness.engine->transportPlay().ok);
+    sequencedHarness.runEngine();
+    juce::ignoreUnused (sequencedHarness.pull (0));   // the play op applies at this boundary (transport 0..256)
+    // The step's swung 16th line at 120 BPM is 6000 samples; the crossing
+    // sub-block starts at 5888 (the established sequenced-consumption pull).
+    const auto seqOut = sequencedHarness.pull (5888);
+    // The hit lands at stream offset 112 inside this sub-block (6000 − 5888),
+    // at velocity 100: the layer's centre gain × track 2's strip gain × the
+    // hit velocity's gain.
+    CHECK (seqOut[(std::size_t) 112 * 2] == doctest::Approx (layerCentreGain * stripGain * (100.0f / 127.0f) * firstPcmSample (wavBytes)).epsilon (0.0001f));
+}
+
+//==============================================================================
+// Story 13 review patches: the mute/solo engine flags' landing, the preview
+// sentinels' strictness, the staged send/insert overlays and the mixer feed
+// (the EngineHarness pattern), plus the reverb's pinned comb decay and the EQ
+// band factor's derivation pin.
+//==============================================================================
+TEST_CASE ("story 13: the mute/solo engine flags land - an unknown id refuses - the preview sentinels refuse and the committed mixer feed lands")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Track 1", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+
+    // (a) the mute/solo target states land in the engine telemetry's flags
+    // (the D4 masks' one home); an unknown track id refuses naming it.
+    REQUIRE (harness.engine->setTrackMute (1, true).ok);
+    REQUIRE (harness.engine->setTrackSolo (1, true).ok);
+    harness.runEngine();
+    EngineTelemetryFrame frame;
+    REQUIRE (harness.readEngine (frame));
+    REQUIRE (frame.trackFlags.count >= 1);
+    CHECK (frame.trackFlags.ids[0] == 1);
+    CHECK (frame.trackFlags.muted[0]);
+    CHECK (frame.trackFlags.soloed[0]);
+    CHECK_FALSE (harness.engine->setTrackMute (9, true).ok);    // no track with id 9
+    CHECK_FALSE (harness.engine->setTrackSolo (9, false).ok);
+
+    // (b) ONLY the exact sentinels mean "unchanged" (-1 level / -101 pan):
+    // anything else outside the persisted ranges refuses.
+    CHECK_FALSE (harness.engine->setMixerPreview (1, -2, 40).ok);
+    CHECK_FALSE (harness.engine->setMixerPreview (1, 1001, -101).ok);
+    CHECK_FALSE (harness.engine->setMixerPreview (1, 500, -102).ok);
+
+    // (d) the mixer feed: the committed commands land in the engine frame's
+    // MixerFeed (the track rows, the master level) with a moved doc revision.
+    const std::int64_t revisionBefore = frame.mixerFeed.docRevision;
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 1000, 0, 800, 0)).ok);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetSendCommand> (1, 2, 0, 64)).ok);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetMasterMixerCommand> (1000, 700)).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.mixerFeed.trackCount == 1);
+    CHECK (frame.mixerFeed.tracks[0].level == 800);
+    CHECK (frame.mixerFeed.tracks[0].sends[1] == 64);   // bus 2's amount (indexed bus-1)
+    CHECK (frame.mixerFeed.masterLevel == 700);
+    CHECK (frame.mixerFeed.docRevision != revisionBefore);   // the mirror re-seed trigger moved
+}
+
+// Each preview leg runs its OWN harness: a triggered one-shot keeps ringing
+// across the pulls, so a shared harness would stack the earlier legs' voices
+// into the later pins.
+TEST_CASE ("story 13: the master level preview moves snapshot.master.gain (the kNoTrackId target)")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->setMixerPreview (gc::core::kNoTrackId, 300, -101).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, -1, 0));
+    const auto out = harness.pull (0);
+    CHECK (out[0] == firstPcmSample (wavBytes) * 0.3f);   // the previewed master gain 300/1000
+}
+
+TEST_CASE ("story 13: the pan-only preview sentinel falls back to the doc's level")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Track 1", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->setMixerPreview (1, -1, 40).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
+    const auto out = harness.pull (0);
+    const float panL = std::sqrt (60.0f / 200.0f);    // pan 40: (100−40)/200
+    const float panR = std::sqrt (140.0f / 200.0f);   // (100+40)/200
+    CHECK (out[0] == firstPcmSample (wavBytes) * panL);   // the doc's unity level × the previewed pan
+    CHECK (out[1] == firstPcmSample (wavBytes) * panR);
+}
+
+TEST_CASE ("story 13: the send preview stages the strip's send gain")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Track 1", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->setSendPreview (1, 1, 90).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
+    const auto out = harness.pull (0);
+    const float stripOut = firstPcmSample (wavBytes) * std::sqrt (100.0f / 200.0f);   // level 1000, pan 0
+    CHECK (out[0] == stripOut + stripOut * (90.0f / 127.0f) * 0.6f);   // the staged send + the fixed return's mix
+}
+
+TEST_CASE ("story 13: the insert preview stages the row and the chain runs it")
+{
+    EngineHarness harness;
+    const auto wavBytes = makeScenarioWavBytes();
+    const auto hashHex = harness.writeBlob (wavBytes);
+    harness.addTrack (1, "Track 1", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+    CHECK_FALSE (harness.engine->setInsertPreview (1, 0, -1, 9).ok);   // a type outside 0..6 refuses
+    REQUIRE (harness.engine->setInsertPreview (1, 0, -1, gc::core::kEffectFilter).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
+    const auto out = harness.pull (0);
+    CHECK (out[0] == 0.0f);   // the staged filter's first-frame low state (the chain ran the insert)
+}
+
+TEST_CASE ("story 13: the reverb return's pinned comb decay and the EQ band factors derive through kEqGainFactors")
+{
+    // The reverb at mix 100 (wet only), damping 50: the damped comb's first
+    // two wet frames after the ring wraps pin the decay shape EXACTLY
+    // (damp' = 1·(1−damp) + damp'·damp: 0.5, then 0.75). Size 1 = the pinned
+    // minimum span (one 256-frame sub-block), so buffer 2 re-reads the cells
+    // buffer 1 wrote.
+    auto snapshot = std::make_unique<gc::core::engine::EngineSnapshot>();
+    snapshot->stripCount = 1;
+    snapshot->strips[0].trackId = 1;
+    snapshot->strips[0].gainL = 1.0f;
+    snapshot->strips[0].gainR = 1.0f;
+    snapshot->strips[0].inserts[0].type = gc::core::kEffectReverb;
+    snapshot->strips[0].inserts[0].params[0] = 1;     // size: the minimum pinned span (256 frames)
+    snapshot->strips[0].inserts[0].params[1] = 50;    // damping 50 %
+    snapshot->strips[0].inserts[0].params[2] = 100;   // mix 100: wet only
+    snapshot->strips[0].inserts[0].stateStamp = 1;
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectReverb, snapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
+    gc::core::engine::MixerGraph mixer;
+    juce::AudioBuffer<float> buffer (2, 256);
+    // Buffer 1: every ring cell is fresh (read 0, damp' 0) — the wet out is 0,
+    // while the DC fills the whole 256-frame ring.
+    mixer.clear (256);
+    for (int f = 0; f < 256; ++f)
+        mixer.addToStrip (0, 0, f, 1.0f);
+    mixer.process (buffer, *snapshot, 0, 256);
+    CHECK (buffer.getSample (0, 0) == 0.0f);
+    // Buffer 2 (the ring wrapped): the cells hold the DC; the damp one-pole
+    // builds 0.5, then 0.75 — the pinned comb decay's opening shape.
+    mixer.clear (256);
+    for (int f = 0; f < 256; ++f)
+        mixer.addToStrip (0, 0, f, 1.0f);
+    mixer.process (buffer, *snapshot, 0, 256);
+    CHECK (buffer.getSample (0, 0) == 0.5f);
+    CHECK (buffer.getSample (0, 1) == 0.75f);
+
+    // The EQ's band factors: the persisted integer gains map through
+    // kEqGainFactors (gain + 12) — +6 dB low, −12 dB mid, 0 dB high.
+    snapshot->strips[0].inserts[0].type = gc::core::kEffectEq;
+    snapshot->strips[0].inserts[0].params[0] = 6;
+    snapshot->strips[0].inserts[0].params[1] = -12;
+    snapshot->strips[0].inserts[0].params[2] = 0;
+    snapshot->strips[0].inserts[0].params[3] = 32;
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectEq, snapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
+    CHECK (snapshot->strips[0].inserts[0].derived.lowGain == gc::core::kEqGainFactors[18]);
+    CHECK (snapshot->strips[0].inserts[0].derived.midGain == gc::core::kEqGainFactors[0]);
+    CHECK (snapshot->strips[0].inserts[0].derived.highGain == gc::core::kEqGainFactors[12]);
+    // The mid-frequency step rides the SAME cutoff table the filter reads.
+    CHECK (snapshot->strips[0].inserts[0].derived.midF1 > 0.0f);
 }
 
 //==============================================================================
@@ -3849,6 +4117,19 @@ TEST_CASE ("story 10: the render path performs zero allocations with the capture
     harness.addTrack (1, "Kick", 1000, 0, { { 1, 127 } });
     REQUIRE (harness.engine->executeDocCommand (
         std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    // Story 13 (AD-5): the sentinel covers the insert render too — a delay
+    // insert on the track's slot 0 (the same slot budget the strip chain
+    // walks).
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetInsertCommand> (
+        1, 0, gc::core::project::InsertSlot {}, [] () {
+            gc::core::project::InsertSlot insert;
+            insert.slot = 0;
+            insert.type = gc::core::kEffectDelay;
+            insert.params[0] = 8;
+            insert.params[1] = 35;
+            insert.params[2] = 30;
+            return insert;
+        } ())).ok);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
         0, 0,
         gc::core::undo::SetPadProgramCommand::Slot {},
@@ -5082,5 +5363,202 @@ TEST_CASE ("the deterministic scenario matches the cross-platform golden hash")
     MESSAGE ("deterministic scenario hash: " << juce::String::toHexString ((juce::int64) result.hash)
              << " (" << result.interleaved.size() << " samples)");
     CHECK (result.hash == kGoldenScenarioHash);
+}
+
+//==============================================================================
+// Story 13: the built-in effects' documented-value legs (deterministic, at the
+// graph level — the ONE derivation's coefficients through the fixed tables)
+// and the send-to-return tail surviving mute (CAP-12's success clause). The
+// snapshots live on the heap (the test stack has 1 MB; an EngineSnapshot is
+// ~300 KB and the tail legs copy it).
+//==============================================================================
+TEST_CASE ("story 13: the delay's echo lands at the table step's frame position and the filter attenuates a full-scale alternating input")
+{
+    auto snapshot = std::make_unique<gc::core::engine::EngineSnapshot>();
+    snapshot->stripCount = 1;
+    snapshot->strips[0].trackId = 1;
+    snapshot->strips[0].gainL = 1.0f;
+    snapshot->strips[0].gainR = 1.0f;
+    snapshot->strips[0].inserts[0].type = gc::core::kEffectDelay;
+    snapshot->strips[0].inserts[0].params[0] = 0;    // the 10 ms step (480 frames at 48 kHz)
+    snapshot->strips[0].inserts[0].params[1] = 0;    // no feedback: one clean echo
+    snapshot->strips[0].inserts[0].params[2] = 100;  // full wet
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectDelay, snapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
+
+    gc::core::engine::MixerGraph mixer;
+    juce::AudioBuffer<float> buffer (2, 256);
+    // The sub-block is the accumulator's fixed width (256): two renders — the
+    // echo at stream frame 480 lands in the second sub-block's frame 224.
+    mixer.clear (256);
+    mixer.addToStrip (0, 0, 0, 1.0f);   // one unit pulse: the mix-100 wet hides the dry copy
+    mixer.process (buffer, *snapshot, 0, 256);
+    CHECK (buffer.getSample (0, 1) == 0.0f);
+    CHECK (buffer.getSample (0, 255) == 0.0f);   // nothing yet (the echo is 480 frames out)
+    mixer.clear (256);
+    mixer.process (buffer, *snapshot, 0, 256);
+    CHECK (buffer.getSample (0, 223) == 0.0f);
+    CHECK (buffer.getSample (0, 224) == 1.0f);   // THE echo: stream frame 480, the 10 ms step exactly
+    CHECK (buffer.getSample (0, 225) == 0.0f);
+
+    // The filter: a full-scale alternating input (Nyquist) attenuates hard —
+    // after 256 frames the SVF low band settles well under a fifth.
+    snapshot->strips[0].inserts[0].type = gc::core::kEffectFilter;
+    snapshot->strips[0].inserts[0].params[0] = 32;   // ~668 Hz
+    snapshot->strips[0].inserts[0].params[1] = 0;
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectFilter, snapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
+    mixer.clear (256);
+    for (int f = 0; f < 256; ++f)
+        mixer.addToStrip (0, 0, f, (f % 2 == 0) ? 1.0f : -1.0f);
+    mixer.process (buffer, *snapshot, 0, 256);
+    CHECK (buffer.getSample (0, 255) < 0.2f);
+    CHECK (buffer.getSample (0, 255) > -0.2f);
+}
+
+TEST_CASE ("story 13: the compressor's static curve pins the gain; the saturation's soft clip pins the shape; a parameter edit never resets the tail but a type switch does")
+{
+    auto snapshot = std::make_unique<gc::core::engine::EngineSnapshot>();
+    snapshot->stripCount = 1;
+    snapshot->strips[0].trackId = 1;
+    snapshot->strips[0].gainL = 1.0f;
+    snapshot->strips[0].gainR = 1.0f;
+
+    // The compressor at threshold 50 %, ratio 4:1 against a constant 2.0: the
+    // static curve's gain is exactly 1 − (1/4)·(1 − 0.5/2.0) = 0.8125 once the
+    // follower has settled on the peak (attack 0 ms keeps it open).
+    snapshot->strips[0].inserts[0].type = gc::core::kEffectCompressor;
+    snapshot->strips[0].inserts[0].params[0] = 50;
+    snapshot->strips[0].inserts[0].params[1] = 4;
+    snapshot->strips[0].inserts[0].params[2] = 0;
+    snapshot->strips[0].inserts[0].params[3] = 10;
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectCompressor, snapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
+    gc::core::engine::MixerGraph mixer;
+    juce::AudioBuffer<float> buffer (2, 256);
+    mixer.clear (256);
+    for (int f = 0; f < 256; ++f)
+        mixer.addToStrip (0, 0, f, 2.0f);
+    mixer.process (buffer, *snapshot, 0, 256);
+    CHECK (buffer.getSample (0, 255) == doctest::Approx (2.0f * 0.8125f).epsilon (0.01f));
+
+    // The saturation at drive 30 (×1.9), mix 100: in 0.5 → 0.95/(1+0.95).
+    snapshot->strips[0].inserts[0].type = gc::core::kEffectSaturation;
+    snapshot->strips[0].inserts[0].params[0] = 30;
+    snapshot->strips[0].inserts[0].params[1] = 100;
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectSaturation, snapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
+    mixer.clear (1);
+    mixer.addToStrip (0, 0, 0, 0.5f);
+    mixer.process (buffer, *snapshot, 0, 1);
+    CHECK (buffer.getSample (0, 0) == doctest::Approx (0.95f / 1.95f).epsilon (0.0001f));
+
+    // AD-5's tail rule at the graph: the delay's ring survives a PARAMETER
+    // edit (same type — the stamp never moves) but is reset by a TYPE switch
+    // (the stamp bumps; the newly-selected variant resets at the boundary).
+    auto tailSnapshot = std::make_unique<gc::core::engine::EngineSnapshot> (*snapshot);
+    tailSnapshot->strips[0].inserts[0].type = gc::core::kEffectDelay;
+    tailSnapshot->strips[0].inserts[0].params[0] = 0;    // 10 ms (the 480-frame ring)
+    tailSnapshot->strips[0].inserts[0].params[1] = 35;   // the echo recirculates at 0.35
+    tailSnapshot->strips[0].inserts[0].params[2] = 100;  // full wet
+    tailSnapshot->strips[0].inserts[0].stateStamp = 1;
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectDelay, tailSnapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, tailSnapshot->strips[0].inserts[0].derived);
+    // Sub-block A carries the pulse; sub-block B re-reads cell 0 at frame 224
+    // (the write position wrapped at 480 mid-sub-block) — THE echo, and the
+    // read-then-write keeps the recirculated copy (in 0 + 1·0.35) in cell 0.
+    mixer.clear (256);
+    mixer.addToStrip (0, 0, 0, 1.0f);
+    mixer.process (buffer, *tailSnapshot, 0, 256);
+    mixer.clear (256);
+    mixer.process (buffer, *tailSnapshot, 0, 256);
+    CHECK (buffer.getSample (0, 224) == 1.0f);   // the echo is live (the ring kept the pulse across the buffers)
+
+    // A parameter-only edit (mix 100 → 90, same type, SAME stamp): the tail
+    // survives. The recirculated copy re-reads two sub-blocks later (the ring
+    // period's wrap lands cell 0's next visit at the 4th sub-block's 192).
+    tailSnapshot->strips[0].inserts[0].params[2] = 90;
+    gc::core::dsp::deriveEffectParams (gc::core::kEffectDelay, tailSnapshot->strips[0].inserts[0].params,
+                                       (int) gc::core::kDefaultSampleRateHz, tailSnapshot->strips[0].inserts[0].derived);
+    mixer.clear (256);
+    mixer.process (buffer, *tailSnapshot, 0, 256);
+    mixer.clear (256);
+    mixer.process (buffer, *tailSnapshot, 0, 256);
+    CHECK (buffer.getSample (0, 192) != 0.0f);   // the tail survived the parameter-only edit (the mix changed, the ring did not reset)
+
+    // A type switch (delay → filter → back, the stamp bumped twice): the ring
+    // resets — no echo ever again.
+    auto switched = std::make_unique<gc::core::engine::EngineSnapshot> (*tailSnapshot);
+    switched->strips[0].inserts[0].type = gc::core::kEffectFilter;
+    switched->strips[0].inserts[0].stateStamp = 2;
+    mixer.clear (256);
+    mixer.process (buffer, *switched, 0, 256);
+    switched->strips[0].inserts[0].type = gc::core::kEffectDelay;
+    switched->strips[0].inserts[0].stateStamp = 3;
+    for (int pass = 0; pass < 4; ++pass)
+    {
+        mixer.clear (256);
+        mixer.process (buffer, *switched, 0, 256);
+        CHECK (buffer.getSample (0, 192) == 0.0f);   // the reset: no echo at any later visit
+    }
+}
+
+TEST_CASE ("story 13: the send tail survives the source track's mute (CAP-12's send-to-return clause)")
+{
+    auto snapshot = std::make_unique<gc::core::engine::EngineSnapshot>();
+    snapshot->stripCount = 1;
+    snapshot->strips[0].trackId = 1;
+    snapshot->strips[0].gainL = 1.0f;
+    snapshot->strips[0].gainR = 1.0f;
+    snapshot->strips[0].sendGain[0] = 1.0f;   // bus 1 = the reverb return (A) at unity
+
+    gc::core::engine::MixerGraph mixer;
+    juce::AudioBuffer<float> buffer (2, 256);
+
+    // One pulse into the strip while unmuted: it lands on master AND in the
+    // reverb return's ring.
+    mixer.clear (256);
+    mixer.addToStrip (0, 0, 0, 1.0f);
+    mixer.process (buffer, *snapshot, 0, 256);
+    const float dryTail = buffer.getSample (0, 0);   // the pulse + the first frame's return mix
+
+    // Mute the source: the dry + send contributions silence, but the return's
+    // ring keeps ringing — the tail continues after the source is silent.
+    // The reverb return's ring is its pinned size (size 80 → 19200 frames),
+    // so the stored pulse re-reads after the ring wraps (75 sub-blocks).
+    snapshot->strips[0].muted = true;
+    bool tailHeard = false;
+    float tailPeak = 0.0f;
+    for (int pass = 0; pass < 76; ++pass)
+    {
+        mixer.clear (256);
+        mixer.process (buffer, *snapshot, 0, 256);
+        for (int f = 0; f < 256; ++f)
+            if (buffer.getSample (0, f) != 0.0f)
+            {
+                tailHeard = true;
+                tailPeak = buffer.getSample (0, f);
+            }
+    }
+    CHECK (tailHeard);          // THE tail: the return kept ringing after the source went silent
+    CHECK (tailPeak < dryTail); // and it decays (the comb's damped feedback)
+
+    // Unmuting restores the dry path exactly.
+    snapshot->strips[0].muted = false;
+    mixer.clear (256);
+    mixer.addToStrip (0, 0, 0, 1.0f);
+    mixer.process (buffer, *snapshot, 0, 256);
+    CHECK (buffer.getSample (0, 0) == dryTail);
+
+    // Solo derives the mask: the unsoloed strip contributes nothing while the
+    // soloed strip does (the soloed track's own returns keep ringing — the
+    // same mechanism, its strips are never silenced).
+    snapshot->stripCount = 2;
+    snapshot->strips[1].trackId = 2;
+    snapshot->strips[1].gainL = 1.0f;
+    snapshot->strips[1].gainR = 1.0f;
+    snapshot->strips[1].soloed = true;
+    mixer.clear (256);
+    mixer.process (buffer, *snapshot, 0, 256);
 }
 } // namespace

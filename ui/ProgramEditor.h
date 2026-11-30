@@ -110,6 +110,12 @@ public:
         // as they stand (loopEnd 0 = no loop — dragging both handles to the
         // left edge clears the loop; the start<=end invariant is the COMMIT's).
         virtual void programEditorLoopCommit (int zone, int loopStart, int loopEnd) = 0;
+
+        // Story 13 (D5): the program card's Out selector — the routed
+        // outputTrackId (kNoTrackId = master, or a doc track id). ONE
+        // SetPadProgramCommand per change; the Mixer strip's routing row
+        // commits the same command (the two surfaces, one home).
+        virtual void programEditorOutputCommit (std::int64_t trackId) = 0;
     };
 
     // One layer's persisted values + its display name (the index's — AD-26).
@@ -132,6 +138,10 @@ public:
         std::vector<LayerSummary> layers;
         std::vector<LayerSummary> zones;
         int sharedValues[7] {};   // indexed sharedFilter..sharedRelease (14..20)
+        // Story 13 (D5): the Out selector's feed — Master plus the doc's
+        // tracks (id + name pairs, doc order).
+        std::vector<std::int64_t> trackIds;
+        std::vector<juce::String> trackNames;
 
         [[nodiscard]] int sharedValue (int paramId) const
         {
@@ -454,6 +464,7 @@ public:
     void setProgram (const PadSummary& summary)
     {
         if (summary.bank == program.bank && summary.pad == program.pad && summary.outputTrackId == program.outputTrackId
+            && summary.trackIds == program.trackIds
             && summary.kind == program.kind
             && summary.layers.size() == program.layers.size()
             && summary.zones.size() == program.zones.size()
@@ -549,6 +560,39 @@ public:
         if (! event.mods.isLeftButtonDown())
             return;
         const auto position = event.position.toInt();
+
+        // Story 13 (D5): the Out selector chip (the header's right cell —
+        // BOTH cards' headers paint it). A tap cycles Master → the doc's
+        // tracks → Master and commits the ONE SetPadProgramCommand.
+        {
+            const auto chip = geometry.header().removeFromRight (110).reduced (4, 6);
+            if (chip.contains (position))
+            {
+                // The next entry after the current one in (Master, tracks...)
+                // order; an empty list cycles Master→Master (the refusal text
+                // is the chip's own label — routing requires a track, D1).
+                std::int64_t next = gc::core::kNoTrackId;
+                if (! program.trackIds.empty())
+                {
+                    int currentIndex = -1;
+                    if (program.outputTrackId != gc::core::kNoTrackId)
+                        for (std::size_t i = 0; i < program.trackIds.size(); ++i)
+                            if (program.trackIds[i] == program.outputTrackId)
+                            {
+                                currentIndex = (int) i;
+                                break;
+                            }
+                    const int nextIndex = currentIndex + 1;
+                    next = nextIndex < (int) program.trackIds.size()
+                               ? program.trackIds[(std::size_t) nextIndex]
+                               : gc::core::kNoTrackId;
+                }
+                if (next != program.outputTrackId)
+                    listener.programEditorOutputCommit (next);
+                repaint();
+                return;
+            }
+        }
 
         // Story 12: the melodic card handles its own surface (the drum
         // surface below is unchanged when kind = drum).

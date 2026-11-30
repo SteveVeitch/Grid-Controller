@@ -39,7 +39,8 @@ add_test (NAME gc_core_tests COMMAND gc_core_tests)
 add_executable (gc_ui_tests
     PadGridTests.cpp
     SequencerTests.cpp
-    LibraryPaneTests.cpp)
+    LibraryPaneTests.cpp
+    MixerTests.cpp)
 
 target_link_libraries (gc_ui_tests
     PRIVATE

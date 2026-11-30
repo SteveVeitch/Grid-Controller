@@ -647,6 +647,9 @@ struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
     {
         loopCommits.push_back ({ zone, loopStart, loopEnd });
     }
+    // Story 13 (D5): the Out selector (recorded, never applied).
+    std::vector<std::int64_t> outputCommits;
+    void programEditorOutputCommit (std::int64_t trackId) override { outputCommits.push_back (trackId); }
 };
 
 // One layer with the documented defaults; the tests override individual
@@ -937,10 +940,29 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void libraryAuditionSet (const juce::String&, bool) override {}
 };
 
+// Story 13: the Mixer pane's listener — the tests' recorder (the MixerTests
+// drive the pane itself; the MainView tests need only an inert listener).
+struct MixerListenerRecorder final : public gc::ui::Mixer::Listener
+{
+    void mixerLevelPanPreview (std::int64_t, int, int) override {}
+    void mixerLevelPanCommit (std::int64_t, int, int) override {}
+    void mixerSendPreview (std::int64_t, int, int) override {}
+    void mixerSendCommit (std::int64_t, int, int) override {}
+    void mixerInsertTypeCommit (std::int64_t, int, int) override {}
+    void mixerInsertParamPreview (std::int64_t, int, int, int) override {}
+    void mixerInsertParamCommit (std::int64_t, int, int, int) override {}
+    void mixerMasterLevelPreview (int) override {}
+    void mixerMasterLevelCommit (int) override {}
+    void mixerMuteSet (std::int64_t, bool) override {}
+    void mixerSoloSet (std::int64_t, bool) override {}
+    void mixerRoutingCommit (int, int, std::int64_t) override {}
+    void mixerAddTrack() override {}
+    void mixerRemoveTrack (std::int64_t) override {}
+};
+
 // Story 9: the MainView constructor also takes the Steps pane's listener — the
 // tests' inert recorder (the SequencerTests drive the pane itself).
-struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener
-{
+struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener{
     void sequencerCellTapped (int, int, int) override {}
     void sequencerLaneCommitted (int, int, int, int) override {}
     void sequencerStepEdited (int, int, int, int, int, int = gc::core::kNoteUnset) override {}
@@ -961,7 +983,8 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     EditorRecorder editorListener;
     RecordingListener gridListener;
     StepsListenerRecorder stepsListener;
-    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener);
+    MixerListenerRecorder mixerListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 
@@ -1014,7 +1037,8 @@ TEST_CASE ("the main view: the transport strip issues explicit target end-states
     EditorRecorder editorListener;
     RecordingListener gridListener;
     StepsListenerRecorder stepsListener;
-    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener);
+    MixerListenerRecorder mixerListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 
@@ -1075,7 +1099,8 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     EditorRecorder editorListener;
     RecordingListener gridListener;
     StepsListenerRecorder stepsListener;
-    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener);
+    MixerListenerRecorder mixerListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 

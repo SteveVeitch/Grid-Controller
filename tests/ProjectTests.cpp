@@ -258,7 +258,16 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     kick.level = 85;
     kick.pan = -30;
     kick.sends.push_back ({ 1, 64 });
-    kick.inserts.push_back ({ 0, "placeholder" });
+    // Story 13: the typed insert row round-trips (a filter slot with its
+    // parameter row; slot order is the chain order).
+    kick.inserts.push_back ([] () {
+        gc::core::project::InsertSlot insert;
+        insert.slot = 0;
+        insert.type = gc::core::kEffectFilter;
+        insert.params[0] = 32;
+        insert.params[1] = 20;
+        return insert;
+    } ());
     doc.tracks.push_back (kick);
     doc.tracks.push_back (makeTrack (2, "Snare"));
 
@@ -301,17 +310,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 12: the current format is 7, and the gate accepts 1..7 (AD-9, the
-    // LibraryIndex pattern); v8 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 13: the current format is 8, and the gate accepts 1..8 (AD-9, the
+    // LibraryIndex pattern); v9 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("8"));
+    CHECK (reason.contains ("9"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("7"));
+    CHECK (reason.contains ("8"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -568,7 +577,7 @@ TEST_CASE ("undo equivalence: n commands restore exactly through the inverse dif
     const ProjectDoc d0 = doc;
     CHECK (stack.push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
     CHECK (stack.push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
-    CHECK (stack.push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 80, -20)).ok);
+    CHECK (stack.push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 1000, 0, 80, -20)).ok);
     CHECK (stack.push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
     CHECK (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (makeTrack (2, "Snare"))).ok);
     // Story 8: the capture tier rides the same inverse-diff discipline.
@@ -870,7 +879,9 @@ TEST_CASE ("program codec: sparse programs round-trip; the one range rule refuse
     refused (bad, "outside");
     bad = program;
     bad.outputTrackId = 7;
-    refused (bad, "story 13");
+    // Story 13: the routing id is validated against the doc's tracks — the
+    // codec's call carries none, so the refusal names the non-track id.
+    refused (bad, "is not a doc track id");
     bad = program;
     bad.layers.clear();
     refused (bad, "outside 1..");   // no empty program ever persists
@@ -1032,7 +1043,9 @@ TEST_CASE ("program commands refuse bad bank/pad - malformed values - identity a
     bad.outputTrackId = 3;
     refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (bad)));
     CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("story 13"));
+    // Story 13: the routing validator reads the doc's tracks (this doc has
+    // none), so a non-track id refuses naming it.
+    CHECK (refused.reason.contains ("is not a doc track id"));
     // An empty AFTER program (present but zero layers) is not the unassign
     // shape: the layer-count rule refuses it — the fresh program carries no
     // routing field, so the reason is the layer budget's.
@@ -1195,11 +1208,12 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("band"));
 
-    // A non-master output refuses, naming story 13 (the field stays master in v3).
+    // A non-master output refuses: story 13's routing validator reads the
+    // doc's tracks (this fixture has none), so the unknown id is named.
     const auto routed = record ("{ \"bank\": 1, \"pad\": 2, \"output\": 4, \"layers\": [] }");
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (routed)).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("story 13"));
+    CHECK (reason.contains ("is not a doc track id"));
 
     // An empty layers list refuses (no empty program ever persists).
     const auto emptyProgram = record ("{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\": [] }");
@@ -1491,7 +1505,7 @@ TEST_CASE ("container round trip restores the doc and the same undo/redo boundar
     gc::core::undo::UndoStack stack (doc);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 80, -20)).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 1000, 0, 80, -20)).ok);
     REQUIRE (stack.undo().ok); // boundary: 2 undo entries, 1 redo entry
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
@@ -2104,17 +2118,17 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
         CHECK (reason.contains (corrupt.names));
     }
 
-    // A newer version refuses, naming found vs supported. Story 12: the
-    // ceiling is 7 — a v7 container loads (its own strict rule set), so the
-    // refusing fixture is v8.
-    const auto v8 = R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    // A newer version refuses, naming found vs supported. Story 13: the
+    // ceiling is 8 — a v8 container loads (its own strict rule set), so the
+    // refusing fixture is v9.
+    const auto v8 = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                          "count_in_bars": 1, "quantise_strength": 100,
                          "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v8).ok);
     ProjectDoc refused;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
-    CHECK (reason.contains ("8"));
-    CHECK (reason.contains ("supported 1..7"));
+    CHECK (reason.contains ("9"));
+    CHECK (reason.contains ("supported 1..8"));
 
     dir.deleteRecursively();
 }
@@ -3634,3 +3648,343 @@ TEST_CASE ("the asset cascade extends to melodic zones: the partial patch and th
     CHECK (doc.pads[0].zones[1].hashHex == hashB);
     CHECK (doc.assets.size() == 2);
 }
+
+//==============================================================================
+// Story 13: the mixer and the built-in effects (CAP-12) — container v8: the
+// typed inserts, the master block, the validated routing and the new
+// commands' round trips (the loader's and the commands' shared ONE validator).
+//==============================================================================
+TEST_CASE ("a v8 container round-trips the typed inserts and the master block; the next save stamps 8")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v8-mixer");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    ProjectDoc doc;
+    Track kick = makeTrack (1, "Kick");
+    // The loader's canonical shape: four slots (a directly-constructed Track
+    // carries an empty vector — the test writes the loaded shape explicitly).
+    for (int i = 0; i < gc::core::kMaxInsertsPerTrack; ++i)
+        kick.inserts.push_back (gc::core::project::InsertSlot {});
+    kick.inserts[0] = [] () {
+        gc::core::project::InsertSlot insert;
+        insert.slot = 0;
+        insert.type = gc::core::kEffectFilter;
+        insert.params[0] = 40;
+        insert.params[1] = 55;
+        return insert;
+    } ();
+    kick.inserts[2] = [] () {
+        gc::core::project::InsertSlot insert;
+        insert.slot = 2;
+        insert.type = gc::core::kEffectDelay;
+        insert.params[0] = 8;
+        insert.params[1] = 35;
+        insert.params[2] = 30;
+        return insert;
+    } ();
+    doc.tracks.push_back (kick);
+    doc.master.level = 850;
+    doc.master.inserts[0] = [] () {
+        gc::core::project::InsertSlot insert;
+        insert.slot = 0;
+        insert.type = gc::core::kEffectEq;
+        insert.params[0] = -3;
+        insert.params[1] = 2;
+        insert.params[2] = 1;
+        insert.params[3] = 40;
+        return insert;
+    } ();
+
+    // The matrix's "Mixer state round-trip" row: the ROUTING survives too — a
+    // pad program routed to the track (outputTrackId = the track id, D5),
+    // persisted through the same container (the assignment⇔asset invariant
+    // holds in fixtures, so the layer's hash rides the asset list).
+    const juce::String routedHash = juce::String::repeatedString ("a", 64);
+    doc.assets.push_back ({ routedHash });
+    gc::core::project::PadProgram routed = gc::core::project::migrateLegacyPadProgram (2, 3, routedHash);
+    routed.outputTrackId = 1;
+    doc.pads.push_back (routed);
+
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc loaded;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    CHECK (loaded == doc);
+    REQUIRE (loaded.tracks.size() == 1);
+    CHECK (loaded.tracks[0].inserts[0].type == gc::core::kEffectFilter);
+    CHECK (loaded.tracks[0].inserts[0].params[1] == 55);
+    CHECK (loaded.tracks[0].inserts[1].type == gc::core::kEffectNone);
+    CHECK (loaded.tracks[0].inserts[2].type == gc::core::kEffectDelay);
+    CHECK (loaded.master.level == 850);
+    CHECK (loaded.master.inserts[0].type == gc::core::kEffectEq);
+    CHECK (loaded.master.inserts[1].type == gc::core::kEffectNone);
+    // The route: save/reload keeps the pad's output track id exactly (D5).
+    REQUIRE (loaded.pads.size() == 1);
+    CHECK (loaded.pads[0].bank == 2);
+    CHECK (loaded.pads[0].pad == 3);
+    CHECK (loaded.pads[0].outputTrackId == 1);
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v7 container migrates: the placeholder inserts read as empty slots and the master defaults; the next save stamps 8")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v7-to-v8-mixer");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    // A v7 file: a placeholder insert string (story 3's free typeName never
+    // named a real effect), no master key, one track.
+    juce::String v7 = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                       "count_in_bars": 1, "quantise_strength": 100,
+                                       "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [],
+                                                     "inserts": [ { "slot": 0, "type": "placeholder" } ] } ],
+                                       "assets": [ { "hash": "HASH" } ],
+                                       "pads": [],
+                                       "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+    v7 = v7.replace ("HASH", hash);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v7).ok);
+    ProjectDoc doc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (doc.formatVersion == 7);
+    REQUIRE (doc.tracks.size() == 1);
+    for (const auto& insert : doc.tracks[0].inserts)
+        CHECK (insert.type == gc::core::kEffectNone);   // the placeholder never named a real effect
+    CHECK (doc.master.level == gc::core::kDefaultMasterLevel);   // the v7 master block mints the default
+    CHECK (doc.master.inserts[0].type == gc::core::kEffectNone);
+
+    // The next save stamps 8 — and a v8 record REQUIRES the master key.
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc reloaded;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
+    CHECK (reloaded == doc);
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-range parameter and a non-track routing refuse naming the field")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v8-strict");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+
+    // A v8 container WITHOUT the master key: malformed, never defaulted.
+    juce::String noMaster = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [], "assets": [],
+                                              "pads": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noMaster).ok);
+    ProjectDoc refused;
+    juce::String reason;
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    CHECK (reason.contains ("master"));
+
+    // An insert with a type outside the built-in set.
+    juce::String badType = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [ { "id": 1, "name": "T", "level": 1000, "pan": 0, "sends": [],
+                                                           "inserts": [ { "slot": 0, "type": 7, "params": [0, 0, 0, 0] } ] } ],
+                                              "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0, 0, 0, 0] }, { "slot": 1, "type": 0, "params": [0, 0, 0, 0] } ] },
+                                              "assets": [], "pads": [],
+                                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), badType).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    CHECK (reason.contains ("outside the built-in set"));
+
+    // An insert parameter outside its type's range (a filter cutoff step 64).
+    juce::String badParam = badType.replace ("\"type\": 7, \"params\": [0, 0, 0, 0]",
+                                             "\"type\": 1, \"params\": [64, 0, 0, 0]");
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), badParam).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    CHECK (reason.contains ("is outside"));
+
+    // A program routed to a track id that is not a doc track (routing needs
+    // the track to exist first, D1).
+    juce::String routed = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                              "count_in_bars": 1, "quantise_strength": 100,
+                                              "tracks": [], "assets": [ { "hash": "HASH" } ],
+                                              "pads": [ { "bank": 0, "pad": 0, "output": 5, "kind": 0,
+                                                          "layers": [ { "hash": "HASH", "level": 1000, "pan": 0, "tune": 0, "filter": 0, "cutoff": 0,
+                                                                       "res": 0, "attack": 0, "decay": 0, "sustain": 100, "release": 10,
+                                                                       "bandLow": 1, "bandHigh": 127, "choke": 0, "mute": 0 } ],
+                                                          "zones": [], "sharedFilter": 0, "sharedCutoff": 0, "sharedRes": 0,
+                                                          "sharedAttack": 0, "sharedDecay": 0, "sharedSustain": 100, "sharedRelease": 10 } ],
+                                              "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0, 0, 0, 0] }, { "slot": 1, "type": 0, "params": [0, 0, 0, 0] } ] },
+                                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })").replace ("HASH", hash);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), routed).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    CHECK (reason.contains ("is not a doc track id"));
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the story-13 commands: insert/master/send undo exactly and the D7 removal re-routes the routed pads in ONE command")
+{
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+
+    // Track + a routed pad program (the route's track id 1).
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Track 1"))).ok);
+    // The loader's canonical four-slot row (a directly-constructed Track
+    // carries an empty vector; the command tests write the loaded shape).
+    for (int i = 0; i < gc::core::kMaxInsertsPerTrack; ++i)
+        doc.tracks[0].inserts.push_back (gc::core::project::InsertSlot {});
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
+                 gc::core::project::AssetRef { juce::String::repeatedString ("a", 64) })).ok);
+    gc::core::project::PadProgram program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    program.outputTrackId = 1;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                 0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+                 gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+
+    // The insert type switch: ONE command; the undo restores the empty slot.
+    gc::core::project::InsertSlot filter;
+    filter.slot = 0;
+    filter.type = gc::core::kEffectFilter;
+    filter.params[0] = 32;
+    filter.params[1] = 20;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetInsertCommand> (
+                 1, 0, gc::core::project::InsertSlot {}, filter)).ok);
+    CHECK (doc.tracks[0].inserts[0].type == gc::core::kEffectFilter);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.tracks[0].inserts[0].type == gc::core::kEffectNone);
+    REQUIRE (stack.redo().ok);
+
+    // The master level + master insert (D6) ride the same discipline.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetMasterMixerCommand> (1000, 700)).ok);
+    CHECK (doc.master.level == 700);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetInsertCommand> (
+                 gc::core::kNoTrackId, 0, gc::core::project::InsertSlot {}, [] () {
+                     gc::core::project::InsertSlot insert;
+                     insert.slot = 0;
+                     insert.type = gc::core::kEffectCompressor;
+                     insert.params[0] = 50;
+                     insert.params[1] = 4;
+                     insert.params[2] = 5;
+                     insert.params[3] = 100;
+                     return insert;
+                 } ())).ok);
+    CHECK (doc.master.inserts[0].type == gc::core::kEffectCompressor);
+
+    // The send amount: ONE command per drag; the doc's send entry appears/disappears.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetSendCommand> (1, 1, 0, 90)).ok);
+    REQUIRE (doc.tracks[0].sends.size() == 1);
+    CHECK (doc.tracks[0].sends[0].bus == 1);
+    CHECK (doc.tracks[0].sends[0].amount == 90);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.tracks[0].sends.empty());   // amount 0 leaves no entry (the canonical shape)
+
+    // The D7 removal: the routed pad falls back to master INSIDE the same
+    // command; one undo restores the track AND its route exactly. (The
+    // removal's pre-state track is the doc's CURRENT record — the redone
+    // filter insert included.)
+    auto removalTrack = doc.tracks[0];
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (removalTrack)).ok);
+    CHECK (doc.tracks.empty());
+    REQUIRE (doc.pads.size() == 1);
+    CHECK (doc.pads[0].outputTrackId == gc::core::kNoTrackId);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.tracks.size() == 1);
+    CHECK (doc.pads[0].outputTrackId == 1);
+    // Redo the removal, then the deeper undo: the route comes back again.
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.pads[0].outputTrackId == gc::core::kNoTrackId);
+}
+
+TEST_CASE ("the story-13 commands refuse out-of-range targets: a 5th track insert, a bad type and an out-of-range send")
+{
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Track 1"))).ok);
+
+    // A 5th track insert slot: refused with the 4-slot budget's numbers.
+    auto refused = stack.push (std::make_unique<gc::core::undo::SetInsertCommand> (
+        1, 4, gc::core::project::InsertSlot {}, [] () {
+            gc::core::project::InsertSlot insert;
+            insert.slot = 4;
+            insert.type = gc::core::kEffectFilter;
+            return insert;
+        } ()));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("4-slot budget"));
+    // The master budget names its own 2 slots.
+    refused = stack.push (std::make_unique<gc::core::undo::SetInsertCommand> (
+        gc::core::kNoTrackId, 2, gc::core::project::InsertSlot {}, [] () {
+            gc::core::project::InsertSlot insert;
+            insert.slot = 2;
+            insert.type = gc::core::kEffectFilter;
+            return insert;
+        } ()));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("2-slot master budget"));
+    // A type outside the six refuses naming the set.
+    refused = stack.push (std::make_unique<gc::core::undo::SetInsertCommand> (
+        1, 0, gc::core::project::InsertSlot {}, [] () {
+            gc::core::project::InsertSlot insert;
+            insert.type = 9;
+            return insert;
+        } ()));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("outside the built-in set"));
+    // A send amount outside 0..127 refuses naming the range.
+    refused = stack.push (std::make_unique<gc::core::undo::SetSendCommand> (1, 1, 0, 128));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("0..127"));
+    // An unknown track target refuses naming the id.
+    refused = stack.push (std::make_unique<gc::core::undo::SetSendCommand> (7, 1, 0, 10));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("no track with id 7"));
+}
+
+TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records rebuild both directions")
+{
+    juce::String reason;
+    gc::core::undo::CommandPair pair;
+
+    auto* insertRecord = new juce::DynamicObject();
+    insertRecord->setProperty ("target", (juce::int64) 1);
+    insertRecord->setProperty ("slot", 0);
+    insertRecord->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
+    gc::core::project::InsertSlot after;
+    after.type = gc::core::kEffectFilter;
+    after.params[0] = 32;
+    insertRecord->setProperty ("after", insertToVar (after));
+    REQUIRE (makeCommandPairFromRecord ("setInsert", juce::var (insertRecord), pair, reason));
+    ProjectDoc replay;
+    replay.tracks.push_back (makeTrack (1, "T"));
+    REQUIRE (pair.forward->apply (replay, reason) != nullptr);
+    CHECK (replay.tracks[0].inserts[0].type == gc::core::kEffectFilter);
+    REQUIRE (pair.inverse->apply (replay, reason) != nullptr);
+    CHECK (replay.tracks[0].inserts[0].type == gc::core::kEffectNone);
+
+    auto* masterRecord = new juce::DynamicObject();
+    masterRecord->setProperty ("before", 1000);
+    masterRecord->setProperty ("after", 700);
+    REQUIRE (makeCommandPairFromRecord ("setMasterMixer", juce::var (masterRecord), pair, reason));
+    ProjectDoc masterReplay;
+    REQUIRE (pair.forward->apply (masterReplay, reason) != nullptr);
+    CHECK (masterReplay.master.level == 700);
+
+    auto* sendRecord = new juce::DynamicObject();
+    sendRecord->setProperty ("id", (juce::int64) 1);
+    sendRecord->setProperty ("bus", 2);
+    sendRecord->setProperty ("before", 0);
+    sendRecord->setProperty ("after", 64);
+    REQUIRE (makeCommandPairFromRecord ("setSend", juce::var (sendRecord), pair, reason));
+    ProjectDoc sendReplay;
+    sendReplay.tracks.push_back (makeTrack (1, "T"));
+    REQUIRE (pair.forward->apply (sendReplay, reason) != nullptr);
+    CHECK (sendReplay.tracks[0].sends[0].bus == 2);
+    CHECK (sendReplay.tracks[0].sends[0].amount == 64);
+
+    // An identity setInsert record is not a command.
+    auto* identityInsert = new juce::DynamicObject();
+    identityInsert->setProperty ("target", (juce::int64) 1);
+    identityInsert->setProperty ("slot", 0);
+    identityInsert->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
+    identityInsert->setProperty ("after", insertToVar (gc::core::project::InsertSlot {}));
+    CHECK_FALSE (makeCommandPairFromRecord ("setInsert", juce::var (identityInsert), pair, reason));
+    CHECK (reason.contains ("identity"));
+}
+

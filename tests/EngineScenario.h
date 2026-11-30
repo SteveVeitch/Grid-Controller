@@ -282,6 +282,10 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     gc::core::project::Track kick;
     kick.id = 1;
     kick.name = "Kick";
+    // Story 13: the level default moved to kDefaultLevel (1000); the golden
+    // scenario's mid-play hit at line ~323 renders at the PRE-COMMIT level
+    // 100 (gain 0.1) exactly as recorded — pinned here, unchanged audio.
+    kick.level = 100;
 
     // The doc mutates through the engine channel (the engine thread is the doc
     // mutator); runEngineLoopOnce applies the batch, rebuilds the strips,
@@ -324,6 +328,10 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     pull (10);                    // the one-shot rings; the metronome clicks under 132000
 
     // Committed mixer move mid-play: lands exactly at the next buffer boundary.
+    // (The pre-state is the scenario's pinned pre-commit level 100 — the
+    // story-13 level default moved to kDefaultLevel, but the golden's recorded
+    // pre-state stays exactly what it was; the committed level 500 renders
+    // identically.)
     if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 500, 0)).ok)
         return result;
     engine->runEngineLoopOnce();

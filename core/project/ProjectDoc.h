@@ -103,7 +103,24 @@ namespace gc::core::project
 // REQUIRES the kind on every program and the note on every step as integers
 // (the strict rule — a dropped key is malformed, never defaulted). The next
 // save stamps 7.
-inline constexpr int kCurrentFormatVersion = 7;
+//
+// Story 13 (AD-9): the version becomes 8 with the mixer and the built-in
+// effects (CAP-12) — an insert slot is now TYPED (integer `type` 0..6 — the
+// six built-in types, 0 = the empty slot — plus the fixed kInsertParamCount
+// integer parameter row; the free `typeName` string retires), the doc's top
+// level gains the `master` block (level + its two insert slots, D6 — no master
+// pan anywhere) and a pad program's `output` field flips from master-only to a
+// VALIDATED track id (a doc track id or kNoTrackId = master). Load accepts
+// 1..8 and migrates: a v7 (or older) file's placeholder insert strings read as
+// EMPTY slots (the placeholder never named a real effect), a v7 (or older)
+// file's absent master block mints the default master (level 1000, both slots
+// empty), and the next save stamps 8. A v8 file REQUIRES every new field as an
+// integer (a dropped key is malformed, never defaulted): each insert entry
+// carries slot/type/params, the master block carries level + inserts, and the
+// whole record passes the ONE validator (isValidInsertSlot / isValidMasterBus)
+// the commands share. A program routing to an id that is not a doc track id is
+// refused, naming the id.
+inline constexpr int kCurrentFormatVersion = 8;
 
 // Later stories own sequencer/clip/arrangement content; the container defines
 // only where it lives. The pattern's record (story 9) is the typed Pattern
@@ -124,18 +141,39 @@ struct Send
 
 struct InsertSlot
 {
-    int slot = 0;               // 0..kMaxInsertsPerTrack-1
-    juce::String typeName;      // placeholder: built-in type names arrive with the engine stories
+    // Story 13 (CAP-12): the slot is TYPED — an integer type id (0 = the empty
+    // slot kEffectNone, 1..6 the six built-in types) and the fixed integer
+    // parameter row (the first kEffectParamCounts[type-1] entries carry the
+    // type's parameters; the untouched entries stay 0). The free `typeName`
+    // placeholder string retired with v8 — a v7 file's placeholder strings
+    // read as EMPTY slots (they never named a real effect).
+    int slot = 0;               // 0..kMaxInsertsPerTrack-1 (track) / kMaxMasterInserts-1 (master)
+    int type = gc::core::kEffectNone;
+    int params[gc::core::kInsertParamCount] {};
 
     bool operator== (const InsertSlot&) const = default;
+};
+
+//==============================================================================
+// Story 13 (AD-24/D6): the master bus is PROJECT state — persisted (container
+// v8), command-mutated (SetMasterMixerCommand / SetInsertCommand's master
+// target), undoable. Level only (no pan field, no master pan control); its two
+// insert slots run AFTER the send returns (the MixerGraph's fixed order).
+//==============================================================================
+struct MasterBus
+{
+    int level = gc::core::kDefaultMasterLevel;   // 0..1000, 1000 = unity
+    InsertSlot inserts[gc::core::kMaxMasterInserts] {};
+
+    bool operator== (const MasterBus&) const = default;
 };
 
 struct Track
 {
     std::int64_t id = 0;        // caller-assigned in story 3 (the core's once-only allocator arrives with the track-owning story); never recycled
     juce::String name;
-    int level = 100;            // integer percentage, 100 = unity gain
-    int pan = 0;                // integer -100..100, 0 = centre
+    int level = gc::core::kDefaultLevel;    // integer 0..1000, 1000 = unity gain (story 13: the default is kDefaultLevel — the engine's /1000 formula is the authority; the literal 100 retired)
+    int pan = gc::core::kDefaultPan;        // integer -100..100, 0 = centre
     std::vector<Send> sends;
     std::vector<InsertSlot> inserts;
 
@@ -326,6 +364,9 @@ struct ProjectDoc
     int countInBars = gc::core::kDefaultCountInBars;             // 0..2 (0 = the capture opens at the play boundary)
     int quantiseStrength = gc::core::kDefaultQuantiseStrength;   // 0..100 %
     std::vector<Track> tracks;
+    // Story 13 (AD-24/D6): the master bus — the doc's one master block (level +
+    // the two insert slots). Persisted beside `tracks` (container v8).
+    MasterBus master;
     std::vector<AssetRef> assets;
     std::vector<PadProgram> pads;     // sparse: at most one program per (bank, pad)
     // Story 9 (AD-24): the pattern — the typed struct is its one home (the
@@ -352,13 +393,52 @@ struct ProjectDoc
             && captureVelocity == other.captureVelocity
             && countInBars == other.countInBars
             && quantiseStrength == other.quantiseStrength
-            && tracks == other.tracks
+            && tracksEqualSemantics (tracks, other.tracks)
+            && master == other.master
             && assets == other.assets
             && pads == other.pads
             && pattern == other.pattern
             && juce::JSON::toString (clips, true) == juce::JSON::toString (other.clips, true)
             && juce::JSON::toString (arrangement, true) == juce::JSON::toString (other.arrangement, true);
     }
+
+private:
+    // Story 13: the insert rows' SEMANTIC equality — a track constructed in
+    // memory carries an EMPTY inserts vector, the loaded record carries the
+    // four-slot fixed row (the loader's canonical shape); both denote the same
+    // four slots, empty by default. The doc equality reads the slots, not the
+    // vector shape (the loaded == its own re-saved form rule, AD-9).
+    [[nodiscard]] static bool sameTrack (const Track& a, const Track& b)
+    {
+        if (! (a.id == b.id && a.name == b.name && a.level == b.level && a.pan == b.pan && a.sends == b.sends))
+            return false;
+        for (int i = 0; i < gc::core::kMaxInsertsPerTrack; ++i)
+        {
+            const InsertSlot& slotA = (std::size_t) i < a.inserts.size() ? a.inserts[(std::size_t) i] : emptyInsertSlot();
+            const InsertSlot& slotB = (std::size_t) i < b.inserts.size() ? b.inserts[(std::size_t) i] : emptyInsertSlot();
+            if (! (slotA == slotB))
+                return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] static bool tracksEqualSemantics (const std::vector<Track>& a, const std::vector<Track>& b)
+    {
+        if (a.size() != b.size())
+            return false;
+        for (std::size_t i = 0; i < a.size(); ++i)
+            if (! sameTrack (a[i], b[i]))
+                return false;
+        return true;
+    }
+
+    [[nodiscard]] static const InsertSlot& emptyInsertSlot()
+    {
+        static const InsertSlot slot {};
+        return slot;
+    }
+
+public:
 };
 
 //==============================================================================
@@ -443,6 +523,178 @@ inline bool isContentHash64 (const juce::String& s)
 }
 } // namespace detail
 
+//==============================================================================
+// Story 13 (AD-9): the ONE insert validator — the loader, the commands and the
+// engine's derivation all call THIS (no second copy anywhere). `masterSlot`
+// selects the slot budget (kMaxMasterInserts for the master's two slots,
+// kMaxInsertsPerTrack for a track's four). The refusal names the budget/type
+// set with the numbers.
+//==============================================================================
+[[nodiscard]] inline bool isValidInsertSlot (const InsertSlot& insert, bool masterSlot, juce::String& outReason)
+{
+    const int slotBudget = masterSlot ? gc::core::kMaxMasterInserts : gc::core::kMaxInsertsPerTrack;
+    if (insert.slot < 0 || insert.slot >= slotBudget)
+    {
+        outReason = juce::String ("insert slot ") + juce::String (insert.slot) + " is outside 0.."
+                        + juce::String (slotBudget - 1) + " (the "
+                        + (masterSlot ? juce::String (gc::core::kMaxMasterInserts) : juce::String (gc::core::kMaxInsertsPerTrack))
+                        + "-slot budget)";
+        return false;
+    }
+    if (insert.type == gc::core::kEffectNone)
+    {
+        // The empty slot: every parameter entry must carry the untouched 0
+        // (a parameter row on an empty slot is malformed — the type owns the
+        // row's meaning).
+        for (int i = 0; i < gc::core::kInsertParamCount; ++i)
+            if (insert.params[i] != 0)
+            {
+                outReason = juce::String ("an empty insert slot (type 0) carries a parameter (")
+                                + juce::String (i) + " = " + juce::String (insert.params[i]) + ")";
+                return false;
+            }
+        return true;
+    }
+    int typeIndex = -1;
+    for (int t = 0; t < gc::core::kEffectTypeCount; ++t)
+        if (gc::core::kEffectTypeIds[t] == insert.type)
+        {
+            typeIndex = t;
+            break;
+        }
+    if (typeIndex < 0)
+    {
+        outReason = juce::String ("insert type ") + juce::String (insert.type)
+                        + " is outside the built-in set {0 none, 1 filter, 2 EQ, 3 compressor, 4 delay, 5 reverb, 6 saturation}";
+        return false;
+    }
+    for (int i = 0; i < gc::core::kEffectParamCounts[typeIndex]; ++i)
+    {
+        const auto& range = gc::core::kEffectParamRanges[typeIndex][i];
+        if (insert.params[i] < range.min || insert.params[i] > range.max)
+        {
+            outReason = juce::String ("insert type ") + juce::String (insert.type) + " parameter "
+                            + juce::String (i) + " value " + juce::String (insert.params[i])
+                            + " is outside " + juce::String (range.min) + ".." + juce::String (range.max);
+            return false;
+        }
+    }
+    // The row's untouched entries stay 0 (the strict rule: a type's parameter
+    // count owns the row; anything past it is malformed, never defaulted).
+    for (int i = gc::core::kEffectParamCounts[typeIndex]; i < gc::core::kInsertParamCount; ++i)
+        if (insert.params[i] != 0)
+        {
+            outReason = juce::String ("insert type ") + juce::String (insert.type) + " parameter "
+                            + juce::String (i) + " is outside the type's "
+                            + juce::String (gc::core::kEffectParamCounts[typeIndex]) + "-parameter row";
+            return false;
+        }
+    return true;
+}
+
+// The insert codec, shared with the undo commands (their inverse diffs carry
+// insert slots) and the master block. Story 13: the typed row — slot/type/
+// params all integers (the strict rule; the ONE validator owns the ranges).
+[[nodiscard]] inline juce::var insertToVar (const InsertSlot& insert)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("slot", insert.slot);
+    object->setProperty ("type", insert.type);
+    juce::Array<juce::var> params;
+    for (int i = 0; i < gc::core::kInsertParamCount; ++i)
+        params.add (insert.params[i]);
+    object->setProperty ("params", params);
+    return juce::var (object);
+}
+
+// `masterSlot` threads the slot budget through the ONE validator
+// (isValidInsertSlot): the master's two slots (D6) or a track's four. The
+// undo factory's rebuilds pass the default (the track budget — the wider
+// check; the setInsert factory branch re-checks the target's own budget).
+[[nodiscard]] inline bool insertFromVar (const juce::var& v, InsertSlot& outInsert, juce::String& outReason,
+                                         bool masterSlot = false)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "insert record is not a JSON object";
+        return false;
+    }
+    if (! detail::requireInt (object, "slot", outInsert.slot, outReason)
+        || ! detail::requireInt (object, "type", outInsert.type, outReason))
+    {
+        outReason = "insert record lacks an integer field (" + outReason + ")";
+        return false;
+    }
+    const auto paramsVar = object->getProperty ("params");
+    if (! paramsVar.isArray() || paramsVar.getArray()->size() != gc::core::kInsertParamCount)
+    {
+        outReason = juce::String ("insert record's 'params' is not a ") + juce::String (gc::core::kInsertParamCount)
+                        + "-entry integer array";
+        return false;
+    }
+    for (int i = 0; i < gc::core::kInsertParamCount; ++i)
+        if (! detail::varToInt ((*paramsVar.getArray())[i], outInsert.params[i]))
+        {
+            outReason = juce::String ("insert record's params entry ") + juce::String (i) + " is not an integer";
+            return false;
+        }
+    if (! isValidInsertSlot (outInsert, masterSlot, outReason))
+        return false;
+    return true;
+}
+
+[[nodiscard]] inline juce::var masterToVar (const MasterBus& master)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("level", master.level);
+    juce::Array<juce::var> inserts;
+    for (int i = 0; i < gc::core::kMaxMasterInserts; ++i)
+        inserts.add (insertToVar (master.inserts[i]));
+    object->setProperty ("inserts", inserts);
+    return juce::var (object);
+}
+
+[[nodiscard]] inline bool masterFromVar (const juce::var& v, MasterBus& outMaster, juce::String& outReason)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "master record is not a JSON object";
+        return false;
+    }
+    if (! detail::requireInt (object, "level", outMaster.level, outReason))
+    {
+        outReason = "the master record requires the integer 'level' (" + outReason + ")";
+        return false;
+    }
+    if (outMaster.level < 0 || outMaster.level > 1000)
+    {
+        outReason = juce::String ("master level ") + juce::String (outMaster.level) + " is outside 0..1000";
+        return false;
+    }
+    const auto insertsVar = object->getProperty ("inserts");
+    if (! insertsVar.isArray() || insertsVar.getArray()->size() != gc::core::kMaxMasterInserts)
+    {
+        outReason = juce::String ("the master record's 'inserts' is not a ") + juce::String (gc::core::kMaxMasterInserts)
+                        + "-entry array";
+        return false;
+    }
+    for (int i = 0; i < gc::core::kMaxMasterInserts; ++i)
+    {
+        outMaster.inserts[i] = InsertSlot {};
+        outMaster.inserts[i].slot = i;
+        // The master's slots validate against the MASTER budget (D6) — the
+        // ONE validator's masterSlot side, not the track budget.
+        if (! insertFromVar ((*insertsVar.getArray())[i], outMaster.inserts[i], outReason, /*masterSlot*/ true))
+        {
+            outReason = juce::String ("bad master insert entry ") + juce::String (i) + ": " + outReason;
+            return false;
+        }
+    }
+    return true;
+}
+
 // Track codec, shared with the undo commands (their inverse diffs carry tracks).
 [[nodiscard]] inline juce::var trackToVar (const Track& track)
 {
@@ -462,20 +714,19 @@ inline bool isContentHash64 (const juce::String& s)
     }
     object->setProperty ("sends", sends);
 
+    // Story 13: only NON-EMPTY slots persist (an empty slot is the
+    // constructor's default — the doc's shape carries the typed row whole).
     juce::Array<juce::var> inserts;
     for (const auto& insert : track.inserts)
-    {
-        auto* insertObject = new juce::DynamicObject();
-        insertObject->setProperty ("slot", insert.slot);
-        insertObject->setProperty ("type", insert.typeName);
-        inserts.add (juce::var (insertObject));
-    }
+        if (insert.type != gc::core::kEffectNone)
+            inserts.add (insertToVar (insert));
     object->setProperty ("inserts", inserts);
 
     return juce::var (object);
 }
 
-[[nodiscard]] inline bool trackFromVar (const juce::var& v, Track& outTrack, juce::String& outReason)
+[[nodiscard]] inline bool trackFromVar (const juce::var& v, Track& outTrack, juce::String& outReason,
+                                        int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -531,17 +782,27 @@ inline bool isContentHash64 (const juce::String& s)
     }
 
     outTrack.inserts.clear();
+    for (int i = 0; i < gc::core::kMaxInsertsPerTrack; ++i)
+        outTrack.inserts.push_back (InsertSlot {});
     const auto insertsVar = object->getProperty ("inserts");
     if (! insertsVar.isArray())
     {
         outReason = juce::String ("track '") + outTrack.name + "': 'inserts' is not an array";
         return false;
     }
+    // Story 13 (AD-9): the version split. A v7 (or older) file's insert
+    // entries carry the placeholder STRING typeName — they never named a real
+    // effect, so they read as EMPTY slots (the whole array is the migration's
+    // no-op). A v8 record is strict: every entry through the ONE validator,
+    // and no two entries may name the same slot (a silent last-wins would
+    // drop the earlier entry's row — refused, naming the slot).
+    if (formatVersion < 8)
+        return true;
+    bool seenSlots[gc::core::kMaxInsertsPerTrack] {};
     for (const auto& insertVar : *insertsVar.getArray())
     {
-        auto* insertObject = insertVar.getDynamicObject();
         InsertSlot insert;
-        if (! detail::requireInt (insertObject, "slot", insert.slot, outReason))
+        if (! insertFromVar (insertVar, insert, outReason))
         {
             outReason = juce::String ("track '") + outTrack.name + "': bad insert entry (" + outReason + ")";
             return false;
@@ -552,8 +813,14 @@ inline bool isContentHash64 (const juce::String& s)
                             + " is outside 0.." + juce::String (gc::core::kMaxInsertsPerTrack - 1);
             return false;
         }
-        insert.typeName = insertObject != nullptr ? insertObject->getProperty ("type").toString() : juce::String();
-        outTrack.inserts.push_back (insert);
+        if (seenSlots[insert.slot])
+        {
+            outReason = juce::String ("track '") + outTrack.name + "': duplicate insert entry for slot "
+                            + juce::String (insert.slot);
+            return false;
+        }
+        seenSlots[insert.slot] = true;
+        outTrack.inserts[(std::size_t) insert.slot] = insert;
     }
 
     return true;
@@ -706,8 +973,8 @@ inline bool isContentHash64 (const juce::String& s)
 }
 
 // The one whole-record rule (declared here, after its helpers): ranges, the
-// band pair's low<=high invariant, the layer count and the master-only output
-// field. The loader, SetPadProgramCommand and the engine's preview path all
+// band pair's low<=high invariant, the layer count and the output routing.
+// The loader, SetPadProgramCommand and the engine's preview path all
 // call THIS (no hand-written second or third copy anywhere). `outReason` names
 // the first refusal, with the persisted ranges spelled out.
 //
@@ -719,7 +986,16 @@ inline bool isContentHash64 (const juce::String& s)
 // its band is the layer band's range with low <= high, its tune the locked
 // ±24, and its loop points satisfy 0 <= loopStart <= loopEnd with loopEnd 0
 // = no loop; the shared filter/env fields carry the layer constants' ranges.
-[[nodiscard]] inline bool isValidPadProgram (const PadProgram& program, juce::String& outReason)
+//
+// Story 13 (D5): `outputTrackId` names a doc track id or kNoTrackId (master).
+// The doc's track ids travel in the `knownTrackIds` array (the loader builds
+// it from the loaded tracks, the commands from the doc — ONE authority). A
+// negative count means membership is NOT checked here (the persisted-history
+// factory's documented leniency: a rebuilt record's route is re-validated by
+// the command's own apply against the live doc); a negative id other than
+// kNoTrackId is refused either way.
+[[nodiscard]] inline bool isValidPadProgram (const PadProgram& program, juce::String& outReason,
+                                             const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
 {
     if (program.bank < 0 || program.bank >= gc::core::kPadBanks || program.pad < 0 || program.pad >= gc::core::kPadsPerBank)
     {
@@ -730,9 +1006,22 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (program.outputTrackId != gc::core::kNoTrackId)
     {
-        outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
-                        + " requests a track output; story 13 owns pad-to-track routing — v3 carries master only";
-        return false;
+        bool known = false;
+        if (knownTrackIds != nullptr && knownTrackIdCount >= 0)
+            for (int i = 0; i < knownTrackIdCount; ++i)
+                if (knownTrackIds[i] == program.outputTrackId)
+                {
+                    known = true;
+                    break;
+                }
+        if (! known)
+        {
+            outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                            + " routes to track id " + juce::String ((juce::int64) program.outputTrackId)
+                            + ", which is not a doc track id (known tracks: " + juce::String (knownTrackIdCount < 0 ? 0 : knownTrackIdCount)
+                            + "; " + juce::String ((juce::int64) gc::core::kNoTrackId) + " = master)";
+            return false;
+        }
     }
     if (program.kind != gc::core::kPadProgramKindDrum && program.kind != gc::core::kPadProgramKindMelodic)
     {
@@ -966,6 +1255,8 @@ inline bool isContentHash64 (const juce::String& s)
     auto* object = new juce::DynamicObject();
     object->setProperty ("bank", program.bank);
     object->setProperty ("pad", program.pad);
+    // Story 13 (D5): the output field is a VALIDATED track id (kNoTrackId =
+    // master; a doc track id otherwise) — the persisted shape is unchanged.
     object->setProperty ("output", (juce::int64) program.outputTrackId);
     // Story 12: the kind discriminator + the exclusive payloads + the shared
     // filter/env. Both payload keys are always written (one empty by kind) so
@@ -991,7 +1282,8 @@ inline bool isContentHash64 (const juce::String& s)
 }
 
 [[nodiscard]] inline bool programFromVar (const juce::var& v, PadProgram& outProgram, juce::String& outReason,
-                                          int formatVersion = kCurrentFormatVersion)
+                                          int formatVersion = kCurrentFormatVersion,
+                                          const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -1109,9 +1401,9 @@ inline bool isContentHash64 (const juce::String& s)
     }
 
     // The one whole-record rule (ranges, band pairs, kind exclusivity, layer/
-    // zone counts, master-only output) — the same validator the commands and
+    // zone counts, the routing id) — the same validator the commands and
     // the preview path call.
-    if (! isValidPadProgram (outProgram, outReason))
+    if (! isValidPadProgram (outProgram, outReason, knownTrackIds, knownTrackIdCount))
         return false;
     return true;
 }
@@ -1521,6 +1813,9 @@ inline bool isContentHash64 (const juce::String& s)
         tracks.add (trackToVar (track));
     object->setProperty ("tracks", tracks);
 
+    // Story 13 (AD-24/D6): the master block — the ONE master state home.
+    object->setProperty ("master", masterToVar (doc.master));
+
     juce::Array<juce::var> assets;
     for (const auto& asset : doc.assets)
     {
@@ -1647,7 +1942,7 @@ inline bool isContentHash64 (const juce::String& s)
     for (const auto& trackVar : *tracksVar.getArray())
     {
         Track track;
-        if (! trackFromVar (trackVar, track, outReason))
+        if (! trackFromVar (trackVar, track, outReason, outDoc.formatVersion))
         {
             outReason = "bad track entry: " + outReason;
             return false;
@@ -1660,6 +1955,35 @@ inline bool isContentHash64 (const juce::String& s)
             }
         outDoc.tracks.push_back (std::move (track));
     }
+
+    // Story 13 (AD-9): the master block — strictly required inside v8 (the
+    // layer record's rule: a dropped key is malformed, never defaulted); a v7
+    // (or older) file carries no key and mints the DEFAULT master (level 1000,
+    // both slots empty — the v3→v4 migration style); the next save stamps 8.
+    if (outDoc.formatVersion >= 8)
+    {
+        if (! masterFromVar (object->getProperty ("master"), outDoc.master, outReason))
+        {
+            outReason = juce::String ("a v8 container requires the master record: ") + outReason;
+            return false;
+        }
+    }
+    else
+    {
+        // The migration: overwrite even a reused outDoc, so a v7 load can never
+        // leak a stale master block from a previous read — the constructor
+        // default is the ONLY source here.
+        outDoc.master = MasterBus {};
+    }
+
+    // Story 13 (AD-9): the track ids are now the routing validator's input —
+    // the pad programs below validate their output field against THIS set
+    // (ONE authority). Built after the tracks load, before the pads parse.
+    std::int64_t trackIds[gc::core::kMaxTracks] {};
+    int trackIdCount = 0;
+    for (const auto& track : outDoc.tracks)
+        if (trackIdCount < gc::core::kMaxTracks)
+            trackIds[trackIdCount++] = track.id;
 
     outDoc.assets.clear();
     const auto assetsVar = object->getProperty ("assets");
@@ -1743,8 +2067,9 @@ inline bool isContentHash64 (const juce::String& s)
             {
                 // Story 12: the loaded version threads the v6-lenient/v7-strict
                 // kind split (a v6 record reads drum kind; a v7 record
-                // requires the kind as an integer).
-                if (! programFromVar (padVar, program, outReason, outDoc.formatVersion))
+                // requires the kind as an integer). Story 13: the routing
+                // validator reads the loaded tracks (ONE authority).
+                if (! programFromVar (padVar, program, outReason, outDoc.formatVersion, trackIds, trackIdCount))
                 {
                     outReason = "bad pad entry: " + outReason;
                     return false;

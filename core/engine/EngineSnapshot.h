@@ -5,6 +5,7 @@
 #include <type_traits>
 
 #include "Constants.h"
+#include "dsp/Effects.h"
 #include "engine/SamplePool.h"
 #include "engine/Telemetry.h"
 #include "engine/Transport.h"
@@ -17,6 +18,19 @@ namespace gc::core::engine
 // SamplePool.h for the collision argument). Defined in SamplePool.cpp.
 [[nodiscard]] std::uint64_t fnv1a64 (const char* text) noexcept;
 
+// Story 13 (AD-5): one insert row — the persisted type + the fixed integer
+// parameter row, plus the ENGINE-THREAD precomputed coefficients (the RT only
+// multiplies; the derivation lives in dsp::deriveEffectParams) and the type
+// switch's stamp (the RT resets the newly-selected instance when it changes).
+// Trivially copyable: it travels inside the snapshot.
+struct SnapshotInsert
+{
+    int type = gc::core::kEffectNone;
+    int params[gc::core::kInsertParamCount] {};
+    std::uint32_t stateStamp = 0;    // bumped once per TYPE change (never on a parameter edit)
+    dsp::EffectDerived derived {};
+};
+
 // One mixer strip: the doc's persisted level/pan/sends reduced to per-buffer
 // gains on the engine thread, so the RT side only multiplies.
 //
@@ -28,12 +42,32 @@ namespace gc::core::engine
 //       panL = sqrt((100 - pan) / 200), panR = sqrt((100 + pan) / 200)
 //   strip gainL  = levelGain * panL,  strip gainR = levelGain * panR
 //   send gain    = amount / 127 per bus; returns sum to master at unity.
+//
+// Story 13 (D4): the ENGINE mute/solo flags ride the strip (engine state —
+// never persisted, never undoable; the padMute target-state pattern). The RT
+// silences muted / non-soloed strips' DRY + SEND contributions while the send
+// RETURNS keep ringing (the CAP-12 tail clause). Story 13 (CAP-12): the strip's
+// four typed insert rows ride here (slot order = chain order, after the fader,
+// before the send split).
 struct SnapshotStrip
 {
     std::int64_t trackId = 0;
     float gainL = 0.0f;
     float gainR = 0.0f;
     float sendGain[kMaxSendBuses] {};   // indexed bus-1; 0.0f when unused
+    bool muted = false;                 // D4: engine state (the mask's reflected flag)
+    bool soloed = false;                // D4: engine state
+    SnapshotInsert inserts[kMaxInsertsPerTrack] {};
+};
+
+// Story 13 (D6/AD-24): the master bus — the level gain and its two insert
+// rows (they run AFTER the send returns; no master pan anywhere). The track
+// mute/solo ENGINE state (D4) lives in Telemetry.h's TrackEngineFlags (the
+// feed's one home; the strips carry the reflected flags).
+struct SnapshotMaster
+{
+    float gain = 1.0f;    // level / 1000
+    SnapshotInsert inserts[kMaxMasterInserts] {};
 };
 
 // One hash→entry row of the RT's pool view. The entry object is a preallocated,
@@ -96,12 +130,16 @@ struct PadProgramSnapshot
     int kind = gc::core::kPadProgramKindDrum;   // story 12: the kind discriminator (0 drum, 1 melodic)
     int layerCount = 0;                 // 0 = the pad carries no program in this snapshot
     int zoneCount = 0;                  // melodic kind: 1..kMaxInstrumentZones (the row budget below)
+    int outputStripIndex = -1;          // story 13 (D5): derived once (-1 = master; kNoTrackId or an unknown id)
     SnapshotLayer layers[gc::core::kMaxLayersPerPad] {};
     SnapshotLayer zones[gc::core::kMaxInstrumentZones] {};
 };
 
 static_assert (std::is_trivially_copyable_v<PadProgramSnapshot>,
                "the program snapshot rows travel inside the triple buffer (must be trivially copyable)");
+static_assert (std::is_trivially_copyable_v<SnapshotStrip> && std::is_trivially_copyable_v<SnapshotMaster>
+                   && std::is_trivially_copyable_v<TrackEngineFlags> && std::is_trivially_copyable_v<SnapshotInsert>,
+               "the story-13 snapshot rows travel inside the triple buffer (must be trivially copyable)");
 static_assert (PadProgramSnapshot().zones[gc::core::kMaxInstrumentZones - 1].loopEndFrames == 0
                    && gc::core::kMaxInstrumentZones >= 3,
                "the zone-row budget is kMaxInstrumentZones (capacity-reserved in the snapshot, never per hit — AD-5)");
@@ -146,6 +184,12 @@ struct EngineSnapshot
 
     SnapshotStrip strips[kMaxTracks] {};
     int stripCount = 0;                         // doc tracks with a strip (extras are refused visibly)
+    // Story 13 (D4): the track mute/solo ENGINE state (keyed by track id,
+    // Telemetry.h's TrackEngineFlags) — the RT silences muted / non-soloed
+    // strips through the strips' flags.
+    TrackEngineFlags trackFlags {};
+    // Story 13 (D6/AD-24): the master bus (level gain + the two insert rows).
+    SnapshotMaster master {};
 
     SnapshotPoolEntry poolMap[kMaxSamplePoolEntries] {};
     int poolMapCount = 0;

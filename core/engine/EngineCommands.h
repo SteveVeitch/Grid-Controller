@@ -29,6 +29,17 @@ enum class CommandKind : std::uint8_t
     metronomeSet,       // target end-state: metronome explicitly on/off
     mixerPreviewSet,    // target end-state: the track's live level/pan (a non-undoable gesture preview, AD-10)
     mixerPreviewClear,  // target end-state: no live preview on the track
+    // Story 13 (AD-10): the send drag's and the insert editor's non-undoable
+    // previews — one live drag per track (the mixer pane's slots), applied
+    // into the STAGING snapshot at publish; cleared by the committing doc
+    // revision or an explicit clear. Send: trackId + `group` (the bus 1..4) +
+    // `value` (the amount 0..127). Insert: trackId (kNoTrackId = master) +
+    // `layerIndex` (the slot) + `paramId` (−1 = the type switch, `value` the
+    // type; 0..3 the parameter index) + `value`.
+    mixerSendPreviewSet,
+    mixerSendPreviewClear,
+    insertPreviewSet,
+    insertPreviewClear,
     padMuteSet,         // target end-state: the pad explicitly muted/unmuted (story 6, AD-22/AD-24)
     // Story 7 (AD-10): the editor's non-undoable layer-parameter previews —
     // one live drag per pad, applied into the STAGING snapshot at publish with
@@ -62,6 +73,13 @@ enum class CommandKind : std::uint8_t
     // that hash only); the non-RT side never models or mutates voice state.
     // A stop with nothing playing is a silent no-op.
     stopHashVoices,
+    // Story 13 (D4/AD-22/AD-24): track MUTE and SOLO are ENGINE state (never
+    // persisted, never undoable) — the padMuteSet pattern with an explicit
+    // target state + sequence. Solo derives a mask on the RT side (any soloed
+    // track silences the others; the soloed track's own send returns keep
+    // ringing). `trackId` carries the target track, `enable` the target state.
+    trackMuteSet,
+    trackSoloSet,
     // Story 10 (AD-10): the undo/redo ops — applied ON the engine thread (the
     // same single-doc-mutator discipline as docCommand); the revision notice
     // re-syncs the sequencer feed and the shells' pattern mirror from the
@@ -85,6 +103,9 @@ struct EngineCommand
     std::int64_t trackId = 0;
     int level = 0;
     int pan = 0;
+    // trackMuteSet / trackSoloSet target (story 13, D4): the target track's id
+    // (the doc's once-only allocator — never recycled) and `enable` the target
+    // state.
     // padMuteSet / padProgramPreview* target (padId = bank * kPadsPerBank + pad, 0..kPadCount-1):
     int padId = -1;
     // setMuteGroup target (1..kMuteGroups):

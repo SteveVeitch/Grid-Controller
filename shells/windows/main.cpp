@@ -200,7 +200,10 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     if (! controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
         || ! controller.undo().push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { imported.hashHex })).ok
         || ! controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok
-        || ! controller.undo().push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 100, 0, 85, -20)).ok)
+        || ! controller.undo().push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 1000, 0, 85, -20)).ok)
+        // Story 13: the level pre-state is kDefaultLevel (the doc's level home
+        // moved from the literal 100; the committed level 85 renders the same
+        // /1000 formula).
     {
         services.log (LogSeverity::error, "smoke: a command was refused");
         return false;
@@ -1407,6 +1410,7 @@ class UiSession final : public gc::ui::PadGrid::Listener
                         , public gc::ui::ProgramEditor::Listener
                         , public gc::ui::Sequencer::Listener
                         , public gc::ui::MainView::Listener
+                        , public gc::ui::Mixer::Listener
 {
 public:
     explicit UiSession (ConsolePlatformServices& servicesIn)
@@ -2005,6 +2009,22 @@ private:
             return;
         after.zones[(std::size_t) zone].loopStart = loopStart;
         after.zones[(std::size_t) zone].loopEnd = loopEnd;   // 0 = no loop (the one-shot read)
+        commitProgram (padId, after);
+    }
+
+    // Story 13 (D5): the program card's Out selector — the SAME
+    // SetPadProgramCommand the Mixer strip's routing row commits (the two
+    // surfaces, one command; the commitProgram discipline stores back only on
+    // success).
+    void programEditorOutputCommit (std::int64_t trackId) override
+    {
+        if (selectedPadId < 0 || engine == nullptr)
+            return;
+        const int padId = selectedPadId;
+        auto after = programs[(std::size_t) padId];
+        if (after.outputTrackId == trackId)
+            return;   // unchanged gesture commits nothing (AD-10)
+        after.outputTrackId = trackId;
         commitProgram (padId, after);
     }
 
@@ -2951,6 +2971,13 @@ private:
         summary.pad = program.pad;
         summary.outputTrackId = program.outputTrackId;
         summary.kind = program.kind;   // story 12: the kind drives the card's branch
+        // Story 13 (D5): the Out selector's feed — Master plus the doc's
+        // tracks (the tracks mirror, doc order).
+        for (const auto& track : tracksMirror)
+        {
+            summary.trackIds.push_back (track.id);
+            summary.trackNames.push_back (track.name);
+        }
         summary.sharedValues[0] = program.sharedFilterType;
         summary.sharedValues[1] = program.sharedFilterCutoffStep;
         summary.sharedValues[2] = program.sharedFilterResonance;
@@ -3006,6 +3033,259 @@ private:
         return out;
     }
 
+    //==========================================================================
+    // gc::ui::Mixer::Listener — story 13 (AD-10): every gesture is ONE command
+    // (the previews travel the engine's non-undoable channels; the commits
+    // build the undoable doc commands against the gate-checked doc mirror).
+    //==========================================================================
+    void mixerLevelPanPreview (std::int64_t trackId, int level, int pan) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->setMixerPreview (trackId, level, pan));
+    }
+
+    void mixerLevelPanCommit (std::int64_t trackId, int level, int pan) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->clearMixerPreview (trackId));
+        // The unchanged field keeps the doc's value (the sentinels -1/-101).
+        int beforeLevel = -1, beforePan = -1;
+        if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
+            for (const auto& track : controller->doc().tracks)
+                if (track.id == trackId)
+                {
+                    beforeLevel = track.level;
+                    beforePan = track.pan;
+                    break;
+                }
+        const int afterLevel = level >= 0 ? level : beforeLevel;
+        const int afterPan = pan >= -100 ? pan : beforePan;
+        if (engine != nullptr && afterLevel >= 0 && afterPan >= -100
+            && ! (afterLevel == beforeLevel && afterPan == beforePan))
+            juce::ignoreUnused (engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetTrackMixerCommand> (trackId, beforeLevel, beforePan, afterLevel, afterPan)));
+    }
+
+    void mixerSendPreview (std::int64_t trackId, int bus, int amount) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->setSendPreview (trackId, bus, amount));
+    }
+
+    void mixerSendCommit (std::int64_t trackId, int bus, int amount) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->clearSendPreview (trackId));
+        int before = 0;
+        if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
+            for (const auto& track : controller->doc().tracks)
+                if (track.id == trackId)
+                {
+                    for (const auto& send : track.sends)
+                        if (send.bus == bus)
+                            before = send.amount;
+                    break;
+                }
+        if (engine != nullptr && amount != before)
+            juce::ignoreUnused (engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetSendCommand> (trackId, bus, before, amount)));
+    }
+
+    void mixerInsertTypeCommit (std::int64_t target, int slot, int type) override
+    {
+        // The typed row: the before slot (the doc's) and the after (the type
+        // switch, its DEFAULT parameter row — the D3 surface). The parameters
+        // carry the new type's defaults (the ONE validator's table).
+        gc::core::project::InsertSlot before, after;
+        if (! insertDocRow (target, slot, before))
+            return;
+        after = before;
+        after.type = type;
+        if (type != gc::core::kEffectNone)
+        {
+            const auto& ranges = gc::core::kEffectParamRanges[type - 1];
+            for (int p = 0; p < gc::core::kEffectParamCounts[type - 1]; ++p)
+                after.params[p] = ranges[p].def;
+            for (int p = gc::core::kEffectParamCounts[type - 1]; p < gc::core::kInsertParamCount; ++p)
+                after.params[p] = 0;
+        }
+        else
+            for (int p = 0; p < gc::core::kInsertParamCount; ++p)
+                after.params[p] = 0;
+        if (engine != nullptr && ! (before == after))
+            juce::ignoreUnused (engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetInsertCommand> (target, slot, before, after)));
+    }
+
+    void mixerInsertParamPreview (std::int64_t target, int slot, int paramId, int value) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->setInsertPreview (target, slot, paramId, value));
+    }
+
+    void mixerInsertParamCommit (std::int64_t target, int slot, int paramId, int value) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->clearInsertPreview (target));
+        gc::core::project::InsertSlot before;
+        if (! insertDocRow (target, slot, before))
+            return;
+        auto after = before;
+        if (paramId >= 0 && paramId < gc::core::kInsertParamCount)
+            after.params[paramId] = value;
+        if (engine != nullptr && ! (before == after))
+            juce::ignoreUnused (engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetInsertCommand> (target, slot, before, after)));
+    }
+
+    void mixerMasterLevelPreview (int level) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->setMixerPreview (gc::core::kNoTrackId, level, -101));   // unused: the master previews ride the dedicated channel
+    }
+
+    void mixerMasterLevelCommit (int level) override
+    {
+        int before = gc::core::kDefaultMasterLevel;
+        if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
+            before = controller->doc().master.level;
+        if (engine != nullptr && level != before)
+            juce::ignoreUnused (engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetMasterMixerCommand> (before, level)));
+    }
+
+    void mixerMuteSet (std::int64_t trackId, bool enable) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->setTrackMute (trackId, enable));   // D4: ENGINE state (never persisted, never undoable)
+    }
+
+    void mixerSoloSet (std::int64_t trackId, bool enable) override
+    {
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->setTrackSolo (trackId, enable));
+    }
+
+    void mixerRoutingCommit (int bank, int pad, std::int64_t trackId) override
+    {
+        // D5: the SAME SetPadProgramCommand either surface commits — the
+        // program's copy with only the output field moved.
+        const int padId = bank * gc::core::kPadsPerBank + pad;
+        if (padId < 0 || padId >= gc::core::kPadCount
+            || programs[(std::size_t) padId].layers.empty())
+            return;   // routing requires the track to exist first AND the pad to be programmed (D1)
+        gc::core::undo::SetPadProgramCommand::Slot before, after;
+        before.present = true;
+        before.program = programs[(std::size_t) padId];
+        after.present = true;
+        after.program = programs[(std::size_t) padId];
+        after.program.outputTrackId = trackId;
+        if (engine != nullptr)
+            juce::ignoreUnused (engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetPadProgramCommand> (bank, pad, before, after)));
+    }
+
+    void mixerAddTrack() override
+    {
+        // D1/D8: the doc's once-only max-id+1 allocator and the automatic
+        // "Track N" name (the lowest free index 1..8) — the shell derives
+        // both; no name prompt, no rename anywhere.
+        if (controller == nullptr || ! controller->isOpen()
+            || ! controller->undo().gate().isQuiescent() || engine == nullptr)
+            return;
+        const auto& doc = controller->doc();
+        if ((int) doc.tracks.size() >= gc::core::kMaxTracks)
+        {
+            services.log (LogSeverity::warning,
+                          juce::String ("add track refused: the doc carries ")
+                              + juce::String ((int) doc.tracks.size()) + " tracks, at the "
+                              + juce::String (gc::core::kMaxTracks) + "-track budget");
+            return;
+        }
+        std::int64_t maxId = 0;
+        bool usedNames[gc::core::kMaxTracks + 1] {};
+        for (const auto& track : doc.tracks)
+        {
+            maxId = std::max (maxId, track.id);
+            for (int n = 1; n <= gc::core::kMaxTracks; ++n)
+                if (track.name == juce::String ("Track ") + juce::String (n))
+                    usedNames[n] = true;
+        }
+        int freeIndex = 1;
+        while (freeIndex <= gc::core::kMaxTracks && usedNames[freeIndex])
+            ++freeIndex;
+        gc::core::project::Track track;
+        track.id = maxId + 1;
+        track.name = juce::String ("Track ") + juce::String (freeIndex);
+        track.level = gc::core::kDefaultLevel;
+        track.pan = gc::core::kDefaultPan;
+        juce::ignoreUnused (engine->executeDocCommand (
+            std::make_unique<gc::core::undo::AddTrackCommand> (track)));
+    }
+
+    void mixerRemoveTrack (std::int64_t trackId) override
+    {
+        // D7: removal always confirms first, naming every pad routed to the
+        // track (or saying none is); cancelling commits nothing.
+        juce::StringArray routed;
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+            if (programs[(std::size_t) padId].outputTrackId == trackId
+                && ! programs[(std::size_t) padId].layers.empty())
+                routed.add (juce::String ("bank ") + juce::String (padId / gc::core::kPadsPerBank)
+                                + " pad " + juce::String (padId % gc::core::kPadsPerBank));
+        juce::String text = "Remove track " + juce::String ((juce::int64) trackId) + "? ";
+        text << (routed.isEmpty() ? juce::String ("No pads are routed to it.")
+                                  : juce::String ("Pads routed to it fall back to Master: ")
+                                        + routed.joinIntoString (", ") + ".");
+        // The async confirmation (D7: cancelled commits nothing; the commit
+        // runs in the dialog's callback — the session outlives its windows'
+        // teardown timers, and the shell's tick timer is stopped first).
+        auto options = juce::MessageBoxOptions()
+                           .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                           .withTitle ("Remove track")
+                           .withMessage (text)
+                           .withButton ("Remove", 1)
+                           .withButton ("Cancel", 0);
+        juce::AlertWindow::showAsync (options, [this, trackId] (int result) {
+            if (result != 1 || engine == nullptr)
+                return;
+            juce::ignoreUnused (engine->executeDocCommand (
+                std::make_unique<gc::core::undo::RemoveTrackCommand> (
+                    [&] () -> gc::core::project::Track {
+                        for (const auto& track : tracksMirror)
+                            if (track.id == trackId)
+                                return track;
+                        return gc::core::project::Track {};
+                    } ())));
+        });
+    }
+
+    // The gate-checked doc insert row for one target (a track id, or
+    // kNoTrackId = master, D6).
+    [[nodiscard]] bool insertDocRow (std::int64_t target, int slot, gc::core::project::InsertSlot& out) const
+    {
+        if (controller == nullptr || ! controller->isOpen()
+            || ! controller->undo().gate().isQuiescent())
+            return false;
+        const auto& doc = controller->doc();
+        if (target == gc::core::kNoTrackId)
+        {
+            if (slot < 0 || slot >= gc::core::kMaxMasterInserts)
+                return false;
+            out = doc.master.inserts[slot];
+            return true;
+        }
+        for (const auto& track : doc.tracks)
+            if (track.id == target)
+            {
+                if (slot < 0 || slot >= gc::core::kMaxInsertsPerTrack)
+                    return false;
+                out = track.inserts[(std::size_t) slot];
+                return true;
+            }
+        return false;
+    }
+
     class MainWindow final : public juce::DocumentWindow
     {
     public:
@@ -3016,7 +3296,7 @@ private:
                               allButtons)
         {
             setUsingNativeTitleBar (true);
-            auto* view = new gc::ui::MainView (session, session, session, session);
+            auto* view = new gc::ui::MainView (session, session, session, session, session, /*compact*/ false);
             session.mainView = view;
             setContentOwned (view, true);   // the window owns the view (destroyed with it)
             setResizable (true, true);
@@ -3115,6 +3395,20 @@ private:
                 // The editor's engine-state feed: the ACTIVITY chips (AD-24).
                 if (hasEngine)
                     session.mainView->editor().setMuteGroupActivity (engineFrame.muteGroupMask);
+
+                // Story 13 (AD-24): the Mixer pane's feed — the strips/master
+                // values, the mute/solo flags and the pads' routing (the
+                // pattern feed's digests), re-seeded from telemetry (the
+                // engine feed is the one copy the shells read).
+                if (hasEngine)
+                {
+                    gc::ui::Mixer::Feed mixerFeed;
+                    mixerFeed.mixer = engineFrame.mixerFeed;
+                    mixerFeed.flags = engineFrame.trackFlags;
+                    for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+                        mixerFeed.digest[padId] = engineFrame.patternFeed.programDigest[padId];
+                    session.mainView->mixerPane().setFeed (mixerFeed);
+                }
 
                 // Story 12: the source card's peaks feed — the SELECTED ZONE's
                 // blob read through the Importer's peaks path (off-RT, the
@@ -3359,6 +3653,12 @@ private:
         if (gc::ui::PadGrid::isTierVelocity (feed.captureVelocity))
             captureTier = feed.captureVelocity;
 
+        // Story 13: the TRACKS mirror re-seed (the tracks mirror feeds the
+        // Out selector and the mixer commands' doc rows) — a gate-checked
+        // read, the same discipline the program mirrors use.
+        if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
+            tracksMirror = controller->doc().tracks;
+
         // Story 12: the PROGRAM digest re-seed - the story-10 ledger item's
         // settle. A doc revision this shell did not command (an undone
         // SetPadProgramCommand) lands here; a digest change (kind + layer/
@@ -3521,6 +3821,9 @@ private:
     // engine starts, then updated from the commands this shell issues. An
     // empty layers list = the pad is unassigned.
     std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
+    // Story 13: the tracks mirror (the Out selector's feed and the mixer
+    // commands' doc rows; re-seeded with the pattern feed's revision).
+    std::vector<gc::core::project::Track> tracksMirror;
     // Story 9 (AD-24): the pattern's doc mirror — PROJECT state, seeded before
     // engine.start() and updated ONLY from the step/length/swing commands this
     // shell issued (the story-7 mirror pattern) plus the story-10 feed

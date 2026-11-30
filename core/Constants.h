@@ -198,6 +198,14 @@ inline constexpr double kTuneRatios[kTuneStepCount] =
 inline constexpr float kFilterResonanceMaxGain = 2.0f;
 inline constexpr float kFilterF1Clamp         = 1.4f;
 
+// Story 13: the filter effect's SVF damping window (the resonance 0..100's
+// mapping span — the 0.05 floor + the window span must reach EXACTLY 1.0 at
+// resonance 100, the self-oscillation cap; pinned so the window's reach can
+// never drift away from the comment's promise, AD-8).
+inline constexpr float kSvfDampingWindowSpan = 0.475f;
+static_assert (0.05f + kFilterResonanceMaxGain * kSvfDampingWindowSpan == 1.0f,
+               "the SVF damping window must reach exactly 1.0 at resonance 100 (0.05 floor + the window span)");
+
 // The shared voice cut ramp (AD-18: choke cut / pad mute / mute-group cut all
 // use this one fast path — 64 samples inside the 256-frame sub-block, so the
 // cut is audible and complete within one buffer at every granted rate; the
@@ -525,4 +533,180 @@ static_assert (kLoopNone == 0, "loopEnd 0 is the documented no-loop sentinel");
 // persisted ranges, once for all zones; no second copy of any bound.
 static_assert (kMaxVoicesPerProgram >= kMaxInstrumentZones,
                "one voice per sounding note: the per-program ceiling must hold every zone sounding at once");
+
+//==============================================================================
+// Story 13: the mixer's built-in effects (CAP-12) — AD-8: every effect type id,
+// per-type parameter range/default and pinned DSP constant lives exactly once,
+// here, and the ONE insert validator (ProjectDoc.h's isValidInsertSlot), the
+// commands, the engine's derivation, the effects and both shells' UIs all read
+// the same values.
+//==============================================================================
+// The six built-in CAP-12 effect types (the Never list: no seventh type, no
+// plugin hosting). kEffectNone (0) is the EMPTY slot — a v7 file's placeholder
+// insert strings read as empty slots, and this id is their one home.
+inline constexpr int kEffectNone       = 0;
+inline constexpr int kEffectFilter     = 1;
+inline constexpr int kEffectEq         = 2;
+inline constexpr int kEffectCompressor = 3;
+inline constexpr int kEffectDelay      = 4;
+inline constexpr int kEffectReverb     = 5;
+inline constexpr int kEffectSaturation = 6;
+inline constexpr int kEffectTypeCount  = 6;   // filter..saturation (the six CAP-12 names)
+
+// The fixed parameter row per insert slot: every type's parameters live in the
+// SAME kInsertParamCount-wide integer row (the loader, the commands and the
+// snapshot rows all carry it whole); each type owns its first
+// kEffectParamCount[type] entries and the rest stay defaulted (the ONE
+// validator refuses a value outside a row field's range — see
+// kEffectParamRanges below).
+inline constexpr int kInsertParamCount = 4;
+
+// Per-type parameter counts (order: filter, EQ, compressor, delay, reverb,
+// saturation — indexed by type-1).
+inline constexpr int kEffectParamCounts[kEffectTypeCount] = { 2, 4, 4, 3, 3, 2 };
+
+// Per-type parameter ranges + defaults (row-indexed; type-1 row order). Every
+// range is [min, max] inclusive with the default inside it — the static_asserts
+// pin that, so the ONE validator can never disagree with a default.
+//
+//   filter    0 cutoff step 0..63 into kFilterCutoffHz (the SAME table the
+//             voice filter reads — one cutoff authority), 1 resonance 0..100.
+//   EQ        0 low gain −12..12, 1 mid gain −12..12, 2 high gain −12..12,
+//             3 mid-frequency step 0..63 into kFilterCutoffHz.
+//   comp      0 threshold 0..100 (% of full scale), 1 ratio 1..20 (:1),
+//             2 attack 0..100 ms, 3 release 10..1000 ms.
+//   delay     0 time step 0..kDelayTimeStepCount-1 into kDelayTimeMs (free ms,
+//             the D3 no-tempo-sync rule), 1 feedback 0..90 %, 2 mix 0..100 %.
+//   reverb    0 size 1..100, 1 damping 0..100 %, 2 mix 0..100 %.
+//   saturate  0 drive 0..100, 1 mix 0..100 %.
+struct EffectParamRange { int min; int max; int def; };
+inline constexpr EffectParamRange kEffectParamRanges[kEffectTypeCount][kInsertParamCount] =
+{
+    // filter
+    { { 0, 63, 32 }, { 0, 100, 20 }, { 0, 0, 0 }, { 0, 0, 0 } },
+    // EQ (the out-of-count entries are placeholders the validator never reads)
+    { { -12, 12, 0 }, { -12, 12, 0 }, { -12, 12, 0 }, { 0, 63, 32 } },
+    // compressor
+    { { 0, 100, 50 }, { 1, 20, 4 }, { 0, 100, 5 }, { 10, 1000, 100 } },
+    // delay
+    { { 0, 31, 8 }, { 0, 90, 35 }, { 0, 100, 30 }, { 0, 0, 0 } },
+    // reverb
+    { { 1, 100, 50 }, { 0, 100, 50 }, { 0, 100, 30 }, { 0, 0, 0 } },
+    // saturation
+    { { 0, 100, 30 }, { 0, 100, 100 }, { 0, 0, 0 }, { 0, 0, 0 } },
+};
+
+inline constexpr int kEffectTypeIds[kEffectTypeCount] =
+{ kEffectFilter, kEffectEq, kEffectCompressor, kEffectDelay, kEffectReverb, kEffectSaturation };
+
+// The delay's free-ms step table (D3: no tempo sync — the time is free ms at
+// every step). 32 steps, 10..1000 ms; literals computed once HERE (linear
+// division in the comment: step i = 10 + i·(990/31) rounded — no libm, AD-7/8).
+inline constexpr int   kDelayTimeStepCount = 32;
+inline constexpr float kDelayTimeMs[kDelayTimeStepCount] =
+{
+    10.0f,   41.93548387f,  73.87096774f, 105.80645161f, 137.74193548f, 169.67741935f,
+    201.61290323f, 233.54838710f, 265.48387097f, 297.41935484f, 329.35483871f, 361.29032258f,
+    393.22580645f, 425.16129032f, 457.09677419f, 489.03225806f, 520.96774194f, 552.90322581f,
+    584.83870968f, 616.77419355f, 648.70967742f, 680.64516129f, 712.58064516f, 744.51612903f,
+    776.45161290f, 808.38709677f, 840.32258065f, 872.25806452f, 904.19354839f, 936.12903226f,
+    968.06451613f, 1000.0f,
+};
+
+// The EQ's integer-gain → linear factor table: index = gain + 12 (25 entries).
+// factor = 10^(gain/20), literals computed once HERE (never at runtime — no
+// libm, AD-7/AD-8); ±12 dB is the capped shelf range.
+inline constexpr int   kEqGainTableCount = 25;
+inline constexpr float kEqGainFactors[kEqGainTableCount] =
+{
+    0.251188643f, 0.281838293f, 0.316227766f, 0.354813389f, 0.398107171f,
+    0.446683592f, 0.501187234f, 0.562341325f, 0.630957344f, 0.707945784f,
+    0.794328235f, 0.891250944f, 1.000000000f, 1.122018454f, 1.258925412f,
+    1.412537545f, 1.584893192f, 1.778279410f, 1.995262315f, 2.238721139f,
+    2.511886432f, 2.818382931f, 3.162277660f, 3.548133892f, 3.981071706f,
+};
+
+// The effects' fixed-size state buffers (AD-5: fixed-size per slot with a
+// pinned worst-case budget). Both are per-channel float rings allocated inside
+// EVERY preallocated effect instance (AD-5: one instance per built-in type per
+// slot, reserved at budget maxima — 8 strips × 4 slots + master 2 + 4 send
+// returns = 38 instances; the delay+reverb pair inside all of them is the
+// pinned worst case: 38 × (2·48000 + 2·24000) floats ≈ 22 MB, reserved once
+// at construction — never allocated in the playback path (AD-5).
+//   delay: the longest table step (1000 ms) at the pinned rate ceiling.
+//   reverb: the 500 ms buffer the size parameter scales down (size 100 = the
+//   full buffer; smaller sizes read a shorter span — the state never grows).
+inline constexpr int kEffectDelayBufferFrames  = (int) kDefaultSampleRateHz;        // 48000
+inline constexpr int kEffectReverbBufferFrames = (int) kDefaultSampleRateHz / 2;    // 24000
+static_assert (kEffectDelayBufferFrames >= (int) (kDelayTimeMs[kDelayTimeStepCount - 1]
+                                                   * kDefaultSampleRateHz / 1000.0f),
+               "the delay ring must hold the longest table step at the pinned rate ceiling");
+static_assert (kEffectDelayBufferFrames >= kEngineSubBlockFrames
+                   && kEffectReverbBufferFrames >= kEngineSubBlockFrames,
+               "both effect rings must hold a full sub-block without wraparound aliasing");
+
+// The master bus (D6): level only, no pan field and no master pan control
+// anywhere. Range/default are the track's own (0..1000, 1000 = unity).
+inline constexpr int kDefaultMasterLevel = kDefaultLevel;
+
+// The four FIXED-FUNCTION send returns (D2): A reverb, B delay, C filter,
+// D saturation — post-fader at kSendReturnGain, no return parameter UI, no bus
+// type assignment, no pre/post toggle. Their pinned internal parameters (the
+// return effect's kEffectParamRanges row defaults, with the tail shapes the
+// send-to-return clause expects — the reverb tail outlives its source).
+inline constexpr int kSendReturnAType = kEffectReverb;
+inline constexpr int kSendReturnBType = kEffectDelay;
+inline constexpr int kSendReturnCType = kEffectFilter;
+inline constexpr int kSendReturnDType = kEffectSaturation;
+// The returns' pinned parameter rows (indexed bus-1; row entries past the
+// type's count are 0 — the validator's untouched-placeholder rule).
+inline constexpr int kSendReturnParams[kMaxSendBuses][kInsertParamCount] =
+{
+    { 80, 50, 40, 0 },   // A reverb: size 80, damping 50, mix 40
+    { 12, 35, 40, 0 },   // B delay: time step 12 (~393 ms, kDelayTimeMs[12]), feedback 35, mix 40
+    { 47, 20, 0, 0 },    // C filter: cutoff step 47 (~4.8 kHz), resonance 20
+    { 40, 100, 0, 0 },   // D saturation: drive 40, mix 100
+};
+
+// The returns' type table (indexed bus-1) — D2's fixed-function assignment.
+inline constexpr int kSendReturnTypes[kMaxSendBuses] =
+{ kSendReturnAType, kSendReturnBType, kSendReturnCType, kSendReturnDType };
+
+// The story-13 pins: the six types are distinct, every range is well-formed
+// with its default inside, the six type ids match their constants, the delay
+// table spans exactly 10..1000 ms, and the EQ table is symmetric about unity.
+static_assert (kEffectTypeCount == 6 && kInsertParamCount == 4, "the insert parameter row is 4 wide over six types");
+static_assert (kEffectTypeIds[0] == kEffectFilter && kEffectTypeIds[1] == kEffectEq
+                   && kEffectTypeIds[2] == kEffectCompressor && kEffectTypeIds[3] == kEffectDelay
+                   && kEffectTypeIds[4] == kEffectReverb && kEffectTypeIds[5] == kEffectSaturation,
+               "the built-in type id table lists exactly the six CAP-12 effect types in order");
+static_assert (kSendReturnAType == kEffectReverb && kSendReturnBType == kEffectDelay
+                   && kSendReturnCType == kEffectFilter && kSendReturnDType == kEffectSaturation,
+               "the four send returns are the fixed-function A reverb / B delay / C filter / D saturation pair (D2)");
+// The per-type parameter table pins itself (evaluated at compile time — a
+// constexpr lambda walk, since namespace scope forbids statements).
+inline constexpr bool kEffectParamTableWellFormed = [] ()
+{
+    for (int type = 0; type < kEffectTypeCount; ++type)
+    {
+        if (kEffectParamCounts[type] < 1 || kEffectParamCounts[type] > kInsertParamCount)
+            return false;
+        for (int p = 0; p < kEffectParamCounts[type]; ++p)
+            if (! (kEffectParamRanges[type][p].min <= kEffectParamRanges[type][p].def
+                   && kEffectParamRanges[type][p].def <= kEffectParamRanges[type][p].max))
+                return false;
+    }
+    return true;
+}();
+static_assert (kEffectParamTableWellFormed,
+               "every built-in type owns 1..4 parameter row entries and every default sits inside its range");
+static_assert (kSendReturnTypes[0] == kEffectReverb && kSendReturnTypes[1] == kEffectDelay
+                   && kSendReturnTypes[2] == kEffectFilter && kSendReturnTypes[3] == kEffectSaturation,
+               "the send-return type table lists the D2 fixed-function assignment in bus order");
+static_assert (kDelayTimeStepCount == 32
+                   && kDelayTimeMs[0] == 10.0f && kDelayTimeMs[kDelayTimeStepCount - 1] == 1000.0f,
+               "the delay time table spans 10..1000 ms over 32 free-ms steps");
+static_assert (kEqGainTableCount == 25 && kEqGainFactors[12] == 1.0f
+                   && kEqGainFactors[11] < 1.0f && kEqGainFactors[13] > 1.0f,
+               "the EQ gain factor table is symmetric about its unity entry (gain 0)");
 } // namespace gc::core

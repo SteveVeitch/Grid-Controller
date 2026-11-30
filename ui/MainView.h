@@ -5,6 +5,7 @@
 #include "Constants.h"
 #include "engine/Telemetry.h"
 #include "ui/LibraryPane.h"
+#include "ui/Mixer.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
@@ -116,12 +117,14 @@ public:
     };
 
     MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener,
-              Sequencer::Listener& sequencerListener, Listener& mainListener)
+              Sequencer::Listener& sequencerListener, Listener& mainListener,
+              Mixer::Listener& mixerListener, bool compact = false)
         : listener (mainListener),
           padGrid (padListener),
           programEditor (editorListener),
           sequencer (sequencerListener),
-          libraryPane (*this)
+          libraryPane (*this),
+          mixer (mixerListener, compact)
     {
         setOpaque (true);
         addAndMakeVisible (padGrid);
@@ -131,6 +134,8 @@ public:
         sequencer.setVisible (false);
         addAndMakeVisible (libraryPane);
         libraryPane.setVisible (false);
+        addAndMakeVisible (mixer);
+        mixer.setVisible (false);
     }
 
     //==========================================================================
@@ -168,6 +173,7 @@ public:
     [[nodiscard]] ProgramEditor& editor() noexcept { return programEditor; }
     [[nodiscard]] Sequencer& stepsPane() noexcept { return sequencer; }   // story 9
     [[nodiscard]] LibraryPane& library() noexcept { return libraryPane; }   // story 11
+    [[nodiscard]] Mixer& mixerPane() noexcept { return mixer; }   // story 13
 
     //==========================================================================
     // LibraryPane::Listener — the pane's callbacks routed verbatim to the
@@ -372,6 +378,10 @@ private:
         {
             sequencer.setBounds (pane.reduced (4));   // story 9: the shared Sequencer pane
         }
+        else if (tabIndex == Tab::mix)
+        {
+            mixer.setBounds (pane.reduced (4));   // story 13: the shared Mixer pane
+        }
         else if (tabIndex == Tab::library)
         {
             libraryPane.setBounds (pane.reduced (4));   // story 11: the shared LibraryPane + SampleEditor
@@ -385,6 +395,7 @@ private:
         padGrid.setVisible (tabIndex == Tab::perform);
         programEditor.setVisible (tabIndex == Tab::program || (tabIndex == Tab::perform && widePerform));
         sequencer.setVisible (tabIndex == Tab::steps);
+        mixer.setVisible (tabIndex == Tab::mix);
         libraryPane.setVisible (tabIndex == Tab::library);
     }
 
@@ -466,6 +477,7 @@ private:
     PadGrid padGrid;               // the Perform pane
     ProgramEditor programEditor;   // the Program pane (+ the wide inspector)
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
+    Mixer mixer;                   // story 13: the Mix pane (CAP-12)
     LibraryPane libraryPane;       // story 11: the Library pane (CAP-3 + the CAP-2 surface)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)

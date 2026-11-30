@@ -949,37 +949,330 @@ private:
     int levelBefore, panBefore, levelAfter, panAfter;
 };
 
+//==============================================================================
+// Story 13 (AD-10/AD-24): the mixer/effect/routing commands — PROJECT state
+// (container v8). Every gesture is exactly ONE undoable command: an explicit
+// target end-state, the pre-state verified on apply, the exact inverse, and
+// the ONE insert validator (isValidInsertSlot) the loader also enforces. The
+// routing change reuses SetPadProgramCommand (the doc's program record IS the
+// route's one home); the track-id allocator and the "Track N" name stay the
+// shell's derivation (D1/D8) — AddTrackCommand carries the finished track.
+//==============================================================================
+
+// The master insert command's target sentinel: the same kNoTrackId the routing
+// model uses (a doc track id is never negative, so the target is total).
+class SetInsertCommand final : public UndoCommand{
+public:
+    // target = a doc track id, or kNoTrackId for the master's slots (D6).
+    SetInsertCommand (std::int64_t target, int slot, project::InsertSlot beforeIn, project::InsertSlot afterIn)
+        : target (target), slot (slot), before (std::move (beforeIn)), after (std::move (afterIn)) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("set insert on ") + (target == gc::core::kNoTrackId ? juce::String ("master") : juce::String ("track ") + juce::String ((juce::int64) target))
+             + " slot " + juce::String (slot) + " to type " + juce::String (after.type);
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setInsert"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("target", (juce::int64) target);
+        object->setProperty ("slot", slot);
+        object->setProperty ("before", project::insertToVar (before));
+        object->setProperty ("after", project::insertToVar (after));
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (slot < 0)
+        {
+            outReason = juce::String ("refused insert: slot ") + juce::String (slot) + " is negative";
+            return nullptr;
+        }
+        project::MasterBus* master = nullptr;
+        project::Track* track = nullptr;
+        if (target == gc::core::kNoTrackId)
+        {
+            master = &doc.master;
+            if (slot >= gc::core::kMaxMasterInserts)
+            {
+                outReason = juce::String ("refused insert: master slot ") + juce::String (slot) + " is outside 0.."
+                                + juce::String (gc::core::kMaxMasterInserts - 1) + " (the "
+                                + juce::String (gc::core::kMaxMasterInserts) + "-slot master budget)";
+                return nullptr;
+            }
+        }
+        else
+        {
+            for (auto& existing : doc.tracks)
+                if (existing.id == target)
+                {
+                    track = &existing;
+                    break;
+                }
+            if (track == nullptr)
+            {
+                outReason = juce::String ("refused insert: no track with id ") + juce::String ((juce::int64) target);
+                return nullptr;
+            }
+            if (slot >= gc::core::kMaxInsertsPerTrack)
+            {
+                outReason = juce::String ("refused insert: track slot ") + juce::String (slot) + " is outside 0.."
+                                + juce::String (gc::core::kMaxInsertsPerTrack - 1) + " (the "
+                                + juce::String (gc::core::kMaxInsertsPerTrack) + "-slot budget)";
+                return nullptr;
+            }
+            // The loader canonicalises the four-slot row; a directly-constructed
+            // doc may carry the empty vector — grow it to the budget (the
+            // empty slots are the row's untouched defaults).
+            while (track->inserts.size() < (std::size_t) gc::core::kMaxInsertsPerTrack)
+                track->inserts.push_back (project::InsertSlot {});
+        }
+        const bool masterSlot = master != nullptr;
+        if (! project::isValidInsertSlot (after, masterSlot, outReason)
+            || ! project::isValidInsertSlot (before, masterSlot, outReason))
+        {
+            outReason = "refused insert: " + outReason;
+            return nullptr;
+        }
+        // An identity command (before == after) is refused before anything
+        // moves: no no-op undo entry, no no-op persisted record (the
+        // SetStepCommand's identity rule).
+        if (before == after)
+        {
+            outReason = "refused insert: the before and after slots are identical (a no-op is not a command)";
+            return nullptr;
+        }
+
+        project::InsertSlot& current = masterSlot ? master->inserts[(std::size_t) slot] : track->inserts[(std::size_t) slot];
+        if (! (current == before))
+        {
+            outReason = juce::String ("the insert slot ") + juce::String (slot) + " no longer matches the recorded pre-state";
+            return nullptr;
+        }
+        current = after;
+        return std::make_unique<SetInsertCommand> (target, slot, after, before);   // the exact inverse
+    }
+
+private:
+    std::int64_t target;
+    int slot;
+    project::InsertSlot before;
+    project::InsertSlot after;
+};
+
+class SetMasterMixerCommand final : public UndoCommand
+{
+public:
+    SetMasterMixerCommand (int beforeLevel, int afterLevel)
+        : before (beforeLevel), after (afterLevel) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("set master level ") + juce::String (before) + " -> " + juce::String (after);
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setMasterMixer"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("before", before);
+        object->setProperty ("after", after);
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (doc.master.level != before)
+        {
+            outReason = juce::String ("the doc's master level (") + juce::String (doc.master.level)
+                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            return nullptr;
+        }
+        if (after < kMinLevelPercent || after > kMaxLevelPercent)
+        {
+            outReason = juce::String ("refused master level ") + juce::String (after) + ": outside "
+                            + juce::String (kMinLevelPercent) + ".." + juce::String (kMaxLevelPercent);
+            return nullptr;
+        }
+        if (before == after)
+        {
+            outReason = "refused master level: the before and after values are identical (a no-op is not a command)";
+            return nullptr;
+        }
+        doc.master.level = after;
+        return std::make_unique<SetMasterMixerCommand> (after, before);   // the exact inverse
+    }
+
+private:
+    int before;
+    int after;
+};
+
+class SetSendCommand final : public UndoCommand
+{
+public:
+    SetSendCommand (std::int64_t trackId, int bus, int beforeAmount, int afterAmount)
+        : id (trackId), bus (bus), before (beforeAmount), after (afterAmount) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("set send ") + juce::String (bus) + " on track " + juce::String ((juce::int64) id)
+             + " " + juce::String (before) + " -> " + juce::String (after);
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setSend"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("id", (juce::int64) id);
+        object->setProperty ("bus", bus);
+        object->setProperty ("before", before);
+        object->setProperty ("after", after);
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (bus < 1 || bus > gc::core::kMaxSendBuses)
+        {
+            outReason = juce::String ("refused send: bus ") + juce::String (bus) + " is outside 1.."
+                            + juce::String (gc::core::kMaxSendBuses);
+            return nullptr;
+        }
+        if (after < 0 || after > 127)
+        {
+            outReason = juce::String ("refused send: amount ") + juce::String (after) + " is outside 0..127";
+            return nullptr;
+        }
+        if (before == after)
+        {
+            outReason = "refused send: the before and after amounts are identical (a no-op is not a command)";
+            return nullptr;
+        }
+        for (auto& track : doc.tracks)
+        {
+            if (track.id != id)
+                continue;
+            // The pre-state: the track's current send entry for this bus must
+            // match the recorded one (absent = amount 0). The bus's entry is
+            // the doc's one send home; the amount is the only send control (D2).
+            int currentAmount = 0;
+            int currentIndex = -1;
+            for (std::size_t i = 0; i < track.sends.size(); ++i)
+                if (track.sends[i].bus == bus)
+                {
+                    currentIndex = (int) i;
+                    currentAmount = track.sends[i].amount;
+                    break;
+                }
+            if (currentAmount != before)
+            {
+                outReason = juce::String ("track ") + juce::String ((juce::int64) id) + " send bus " + juce::String (bus)
+                                + " no longer matches the recorded pre-state";
+                return nullptr;
+            }
+            if (after == 0)
+            {
+                // Amount 0 means "no send": the entry leaves the doc (the
+                // loader's canonical shape — a zero entry never persists).
+                if (currentIndex >= 0)
+                    track.sends.erase (track.sends.begin() + currentIndex);
+            }
+            else if (currentIndex >= 0)
+            {
+                track.sends[(std::size_t) currentIndex].amount = after;
+            }
+            else
+            {
+                // Insert in bus order (the doc's canonical send shape).
+                auto insertionPoint = track.sends.begin();
+                while (insertionPoint != track.sends.end() && insertionPoint->bus < bus)
+                    ++insertionPoint;
+                track.sends.insert (insertionPoint, project::Send { bus, after });
+            }
+            return std::make_unique<SetSendCommand> (id, bus, after, before);   // the exact inverse
+        }
+        outReason = juce::String ("no track with id ") + juce::String ((juce::int64) id);
+        return nullptr;
+    }
+
+private:
+    std::int64_t id;
+    int bus;
+    int before;
+    int after;
+};
+
 // The add/remove pair: each is the other's inverse diff, carrying the whole
 // track (the exact slice that comes back on undo). AddTrackCommand::apply is
 // defined out-of-line below: it mints a RemoveTrackCommand, which must be a
 // complete type there (the derived-to-base unique_ptr conversion needs it).
+//
+// Story 13 (D7): the removal carries the ROUTED pads — every pad whose program
+// names the removed track's id as its output falls back to master INSIDE the
+// same command, and the single undo restores the track AND its routes exactly
+// (removal is never refused for routing reasons). The routes travel as whole
+// program records (the pre-removal, still-routed form); the add side restores
+// them after the track is back. A record without routed programs (a legacy
+// story-3 shape, or a removal with nothing routed) behaves exactly as before.
 class AddTrackCommand final : public UndoCommand
 {
 public:
-    explicit AddTrackCommand (project::Track trackIn)
-        : track (std::move (trackIn)) {}
+    AddTrackCommand (project::Track trackIn, std::vector<project::PadProgram> routedProgramsIn = {})
+        : track (std::move (trackIn)), routedPrograms (std::move (routedProgramsIn)) {}
 
     [[nodiscard]] juce::String label() const override { return "add track '" + track.name + "'"; }
     [[nodiscard]] juce::String op() const override { return "addTrack"; }
 
-    [[nodiscard]] juce::var record() const override { return project::trackToVar (track); }
+    [[nodiscard]] juce::var record() const override
+    {
+        // The story-3 shape when nothing is routed (the legacy reading); the
+        // D7 shape wraps it with the routed programs.
+        if (routedPrograms.empty())
+            return project::trackToVar (track);
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("track", project::trackToVar (track));
+        juce::Array<juce::var> routed;
+        for (const auto& program : routedPrograms)
+            routed.add (project::programToVar (program));
+        object->setProperty ("routedPrograms", routed);
+        return juce::var (object);
+    }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override;
 
 private:
     project::Track track;
+    std::vector<project::PadProgram> routedPrograms;   // the D7 re-route's restored routes
 };
 
 class RemoveTrackCommand final : public UndoCommand
 {
 public:
-    explicit RemoveTrackCommand (project::Track trackIn)
-        : track (std::move (trackIn)) {}
+    RemoveTrackCommand (project::Track trackIn, std::vector<project::PadProgram> routedProgramsIn = {})
+        : track (std::move (trackIn)), routedPrograms (std::move (routedProgramsIn)) {}
 
     [[nodiscard]] juce::String label() const override { return "remove track '" + track.name + "'"; }
     [[nodiscard]] juce::String op() const override { return "removeTrack"; }
 
-    [[nodiscard]] juce::var record() const override { return project::trackToVar (track); }
+    [[nodiscard]] juce::var record() const override
+    {
+        if (routedPrograms.empty())
+            return project::trackToVar (track);
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("track", project::trackToVar (track));
+        juce::Array<juce::var> routed;
+        for (const auto& program : routedPrograms)
+            routed.add (project::programToVar (program));
+        object->setProperty ("routedPrograms", routed);
+        return juce::var (object);
+    }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
     {
@@ -992,8 +1285,19 @@ public:
                 outReason = juce::String ("track ") + juce::String ((juce::int64) track.id) + " no longer matches the recorded pre-state";
                 return nullptr;
             }
+            // D7: the routed pads fall back to master in the SAME command. The
+            // scan is state-agnostic about WHY (removal is never refused for
+            // routing reasons); the pre-removal programs travel with the
+            // inverse so one undo restores track + routes exactly.
+            std::vector<project::PadProgram> routed;
+            for (auto& program : doc.pads)
+                if (program.outputTrackId == track.id)
+                {
+                    routed.push_back (program);
+                    program.outputTrackId = gc::core::kNoTrackId;
+                }
             doc.tracks.erase (it);
-            return std::make_unique<AddTrackCommand> (track);
+            return std::make_unique<AddTrackCommand> (track, std::move (routed));
         }
         outReason = juce::String ("no track with id ") + juce::String ((juce::int64) track.id);
         return nullptr;
@@ -1001,6 +1305,7 @@ public:
 
 private:
     project::Track track;
+    std::vector<project::PadProgram> routedPrograms;   // the D7 re-route's restored routes
 };
 
 inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
@@ -1012,7 +1317,36 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
             return nullptr;
         }
     doc.tracks.push_back (track);
-    return std::make_unique<RemoveTrackCommand> (track);
+    // The D7 routes restore after the track is back (the inverse's pad scans
+    // need the track to exist — routing to it was refused while it did not).
+    // The post-removal shape is the fallback (outputTrackId = kNoTrackId); the
+    // doc must still carry it, then the route comes back.
+    for (const auto& routed : routedPrograms)
+    {
+        auto fallback = routed;
+        fallback.outputTrackId = gc::core::kNoTrackId;
+        bool found = false;
+        for (auto& program : doc.pads)
+            if (program.bank == routed.bank && program.pad == routed.pad)
+            {
+                if (! (program == fallback))
+                {
+                    outReason = juce::String ("pad ") + juce::String (routed.bank) + "/" + juce::String (routed.pad)
+                                    + " no longer matches the recorded post-removal shape; the doc diverged from the recorded pre-state";
+                    return nullptr;
+                }
+                program.outputTrackId = track.id;
+                found = true;
+                break;
+            }
+        if (! found)
+        {
+            outReason = juce::String ("the D7 record names pad ") + juce::String (routed.bank) + "/" + juce::String (routed.pad)
+                            + " which carries no doc program";
+            return nullptr;
+        }
+    }
+    return std::make_unique<RemoveTrackCommand> (track, routedPrograms);
 }
 
 //==============================================================================
@@ -1424,10 +1758,14 @@ public:
                             + "/0.." + juce::String (gc::core::kPadsPerBank - 1);
             return nullptr;
         }
-        if (after.present && ! project::isValidPadProgram (after.program, outReason))
+        if (after.present)
         {
-            outReason = "refused pad program: " + outReason;
-            return nullptr;
+            const std::vector<std::int64_t> knownTrackIds = docTrackIds (doc);
+            if (! project::isValidPadProgram (after.program, outReason, knownTrackIds.data(), (int) knownTrackIds.size()))
+            {
+                outReason = "refused pad program: " + outReason;
+                return nullptr;
+            }
         }
         // An identity command (before == after, including absent == absent) is
         // refused before anything moves: re-picking the assigned program must
@@ -1585,6 +1923,17 @@ public:
     }
 
 private:
+    // The doc's track ids in doc order (the routing validator's input — ONE
+    // authority, built from the live doc on every program command).
+    [[nodiscard]] static std::vector<std::int64_t> docTrackIds (const project::ProjectDoc& doc)
+    {
+        std::vector<std::int64_t> ids;
+        ids.reserve (doc.tracks.size());
+        for (const auto& track : doc.tracks)
+            ids.push_back (track.id);
+        return ids;
+    }
+
     static Slot normalise (Slot slot)
     {
         // AD-9's canonical form at the mutation boundary: every layer (and
@@ -1719,16 +2068,171 @@ constexpr int kHistoryRecordLenientVersion = 6;
 
     if (op == "addTrack" || op == "removeTrack")
     {
+        // Story 13 (D7): the record may carry the wrapped shape
+        // { track, routedPrograms } (a removal with routed pads, or the inverse
+        // add) — or the legacy bare track record. The routed programs rebuild
+        // through the LENIENT read (a rebuilt record's routing re-validates at
+        // the command's own apply against the live doc).
         project::Track track;
-        if (! project::trackFromVar (record, track, outReason))
+        std::vector<project::PadProgram> routedPrograms;
+        auto* object = record.getDynamicObject();
+        const bool wrapped = object != nullptr && object->hasProperty ("track");
+        if (wrapped)
+        {
+            if (! project::trackFromVar (object->getProperty ("track"), track, outReason))
+            {
+                outReason = "bad track record: " + outReason;
+                return false;
+            }
+            const auto routedVar = object->getProperty ("routedPrograms");
+            if (routedVar.isVoid() || ! routedVar.isArray())
+            {
+                outReason = "the wrapped addTrack/removeTrack record's 'routedPrograms' is not an array";
+                return false;
+            }
+            for (const auto& programVar : *routedVar.getArray())
+            {
+                project::PadProgram program;
+                if (! project::programFromVar (programVar, program, outReason, kHistoryRecordLenientVersion,
+                                               nullptr, /* unchecked membership (re-validated at apply) */ -1))
+                {
+                    outReason = "bad routed program record: " + outReason;
+                    return false;
+                }
+                if (program.outputTrackId != track.id)
+                {
+                    outReason = juce::String ("the D7 record's routed program (bank ")
+                                    + juce::String (program.bank) + " pad " + juce::String (program.pad)
+                                    + ") does not name the record's track id";
+                    return false;
+                }
+                routedPrograms.push_back (std::move (program));
+            }
+        }
+        else if (! project::trackFromVar (record, track, outReason))
         {
             outReason = "bad track record: " + outReason;
             return false;
         }
-        outPair.forward = std::make_unique<AddTrackCommand> (track);
-        outPair.inverse = std::make_unique<RemoveTrackCommand> (track);
+        outPair.forward = std::make_unique<AddTrackCommand> (track, routedPrograms);
+        outPair.inverse = std::make_unique<RemoveTrackCommand> (track, routedPrograms);
         if (op == "removeTrack")
             std::swap (outPair.forward, outPair.inverse);
+        return true;
+    }
+
+    if (op == "setInsert")
+    {
+        // Story 13: the insert command's record — target (a track id or
+        // kNoTrackId = master), slot, and the before/after typed slots through
+        // the ONE validator (a rebuilt command can never produce a doc this
+        // build's loader refuses).
+        auto* object = record.getDynamicObject();
+        std::int64_t target = 0;
+        int slot = 0;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("target"), target)
+            || ! project::detail::varToInt (object->getProperty ("slot"), slot))
+        {
+            outReason = "setInsert record lacks its integer target/slot";
+            return false;
+        }
+        project::InsertSlot before, after;
+        if (! project::insertFromVar (object->getProperty ("before"), before, outReason)
+            || ! project::insertFromVar (object->getProperty ("after"), after, outReason))
+        {
+            outReason = "bad setInsert slot record: " + outReason;
+            return false;
+        }
+        const bool masterSlot = target == gc::core::kNoTrackId;
+        const int slotBudget = masterSlot ? gc::core::kMaxMasterInserts : gc::core::kMaxInsertsPerTrack;
+        if (target != gc::core::kNoTrackId && target < 1)
+        {
+            outReason = juce::String ("setInsert record carries a non-track target id ") + juce::String ((juce::int64) target);
+            return false;
+        }
+        if (slot < 0 || slot >= slotBudget)
+        {
+            outReason = juce::String ("setInsert record's slot ") + juce::String (slot) + " is outside 0.."
+                            + juce::String (slotBudget - 1);
+            return false;
+        }
+        if (before == after)
+        {
+            outReason = "the setInsert record is an identity (before == after); such a record is not a command";
+            return false;
+        }
+        outPair.forward = std::make_unique<SetInsertCommand> (target, slot, before, after);
+        outPair.inverse = std::make_unique<SetInsertCommand> (target, slot, after, before);
+        return true;
+    }
+
+    if (op == "setMasterMixer")
+    {
+        // Story 13 (D6): the master level's record — the SetTempo clone over
+        // the ONE persisted level range.
+        auto* object = record.getDynamicObject();
+        int before = 0, after = 0;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("before"), before)
+            || ! project::detail::varToInt (object->getProperty ("after"), after))
+        {
+            outReason = "setMasterMixer record lacks integer before/after";
+            return false;
+        }
+        if (before < kMinLevelPercent || before > kMaxLevelPercent
+            || after < kMinLevelPercent || after > kMaxLevelPercent)
+        {
+            outReason = juce::String ("setMasterMixer record carries a level outside ")
+                            + juce::String (kMinLevelPercent) + ".." + juce::String (kMaxLevelPercent);
+            return false;
+        }
+        if (before == after)
+        {
+            outReason = "the setMasterMixer record is an identity (before == after); such a record is not a command";
+            return false;
+        }
+        outPair.forward = std::make_unique<SetMasterMixerCommand> (before, after);
+        outPair.inverse = std::make_unique<SetMasterMixerCommand> (after, before);
+        return true;
+    }
+
+    if (op == "setSend")
+    {
+        // Story 13 (D2): the send amount's record — a track id, the fixed bus
+        // 1..kMaxSendBuses and the before/after amounts inside 0..127.
+        auto* object = record.getDynamicObject();
+        std::int64_t id = 0;
+        int bus = 0, before = 0, after = 0;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("id"), id)
+            || ! project::detail::varToInt (object->getProperty ("bus"), bus)
+            || ! project::detail::varToInt (object->getProperty ("before"), before)
+            || ! project::detail::varToInt (object->getProperty ("after"), after))
+        {
+            outReason = "setSend record lacks its integer id/bus/before/after";
+            return false;
+        }
+        if (id < 1)
+        {
+            outReason = juce::String ("setSend record carries a non-track id ") + juce::String ((juce::int64) id);
+            return false;
+        }
+        if (bus < 1 || bus > gc::core::kMaxSendBuses)
+        {
+            outReason = juce::String ("setSend record carries a bus outside 1..") + juce::String (gc::core::kMaxSendBuses);
+            return false;
+        }
+        if (before < 0 || before > 127 || after < 0 || after > 127)
+        {
+            outReason = juce::String ("setSend record carries an amount outside 0..127 (")
+                            + juce::String (before) + " / " + juce::String (after) + ")";
+            return false;
+        }
+        if (before == after)
+        {
+            outReason = "the setSend record is an identity (before == after); such a record is not a command";
+            return false;
+        }
+        outPair.forward = std::make_unique<SetSendCommand> (id, bus, before, after);
+        outPair.inverse = std::make_unique<SetSendCommand> (id, bus, after, before);
         return true;
     }
 
@@ -1768,7 +2272,8 @@ constexpr int kHistoryRecordLenientVersion = 6;
             for (const auto& programVar : (wholeVar.isVoid() ? juce::Array<juce::var>() : *wholeVar.getArray()))
             {
                 project::PadProgram program;
-                if (! project::programFromVar (programVar, program, outReason, kHistoryRecordLenientVersion))
+                if (! project::programFromVar (programVar, program, outReason, kHistoryRecordLenientVersion,
+                                               nullptr, -1))
                 {
                     outReason = "bad whole program record: " + outReason;
                     return false;
@@ -1808,8 +2313,8 @@ constexpr int kHistoryRecordLenientVersion = 6;
                 ProgramPatch patch;
                 if (patchObject == nullptr || ! project::detail::varToInt (patchObject->getProperty ("bank"), patch.bank)
                     || ! project::detail::varToInt (patchObject->getProperty ("pad"), patch.pad)
-                    || ! project::programFromVar (patchObject->getProperty ("from"), patch.from, outReason, kHistoryRecordLenientVersion)
-                    || ! project::programFromVar (patchObject->getProperty ("to"), patch.to, outReason, kHistoryRecordLenientVersion))
+                    || ! project::programFromVar (patchObject->getProperty ("from"), patch.from, outReason, kHistoryRecordLenientVersion, nullptr, -1)
+                    || ! project::programFromVar (patchObject->getProperty ("to"), patch.to, outReason, kHistoryRecordLenientVersion, nullptr, -1))
                 {
                     outReason = "bad patch record (" + outReason + ")";
                     return false;
@@ -1959,7 +2464,11 @@ constexpr int kHistoryRecordLenientVersion = 6;
         if (object->hasProperty ("before"))
         {
             before.present = true;
-            if (! project::programFromVar (object->getProperty ("before"), before.program, outReason, kHistoryRecordLenientVersion))
+            // The factory's leniency extends to routing (story 13): the
+            // record's route re-validates at the command's own apply against
+            // the live doc, so membership is unchecked here (-1).
+            if (! project::programFromVar (object->getProperty ("before"), before.program, outReason, kHistoryRecordLenientVersion,
+                                           nullptr, -1))
             {
                 outReason = "bad before program record: " + outReason;
                 return false;
@@ -1968,7 +2477,8 @@ constexpr int kHistoryRecordLenientVersion = 6;
         if (object->hasProperty ("after"))
         {
             after.present = true;
-            if (! project::programFromVar (object->getProperty ("after"), after.program, outReason, kHistoryRecordLenientVersion))
+            if (! project::programFromVar (object->getProperty ("after"), after.program, outReason, kHistoryRecordLenientVersion,
+                                           nullptr, -1))
             {
                 outReason = "bad after program record: " + outReason;
                 return false;

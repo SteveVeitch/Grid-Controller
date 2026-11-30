@@ -2,7 +2,8 @@
 title: 'Story 13 - Mixer and built-in effects (CAP-12)'
 type: 'feature'
 created: '2026-11-29'
-status: 'ready-for-dev'
+status: 'done'
+baseline_commit: f64dbb78012543ac5a83d81f5551e9b021cee5b4
 route: 'dispatch'
 review_loop_iteration: 0
 context:
@@ -89,14 +90,14 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `core/Constants.h` -- story-13 section: effect type ids, per-type parameter ids/ranges, delay/reverb/comp/EQ pins, master defaults; `static_assert`s -- AD-5/AD-7/AD-8
-- [ ] `core/project/ProjectDoc.h` -- format_version 8: typed `InsertSlot`, `MasterBus` + `ProjectDoc::master`, the `Track.level` default fix, the routing validator flip, the codecs and the v7 migration -- AD-9
-- [ ] `core/undo/DocCommands.h` -- `SetInsertCommand`, `SetMasterMixerCommand`, `SetSendCommand`, the routing change through `SetPadProgramCommand`; every factory/history record round-trips -- AD-9/AD-10
-- [ ] `core/dsp/Effects.{h,cpp}` -- the six deterministic zero-latency effects with fixed preallocated state -- AD-5/AD-7
-- [ ] `core/engine/{Engine.h,Engine.cpp,EngineCommands.h,EngineSnapshot.h,MixerGraph.h,MixerGraph.cpp,Telemetry.h}` -- insert/master derivation, the program-output routing, the insert chains in the graph, the fixed send returns, the mute/solo target states, the mixer telemetry feed, the digest fold -- AD-3/AD-5/AD-15/AD-22/AD-24
-- [ ] `ui/Mixer.{h,cpp}` + `ui/ProgramEditor.{h,cpp}` + `ui/MainView.{h,cpp}` -- the Mixer pane (strips/rows, inserts, sends, M/S, master, sends card, add/remove, the strip routing row), the Program card's Out selector, the placeholder replacement -- UI framework §1-§5
-- [ ] `shells/windows/main.cpp` + `shells/android/SpikeUi.cpp` -- mixer feeds/listeners, mirror re-seed, the smoke leg, updated refusal expectations -- AD-1/AD-4
-- [ ] `tests/ProjectTests.cpp` + `tests/EngineTests.cpp` + `tests/MixerTests.cpp` -- the v8/migration cases, the effect/routing/tail/golden/zero-alloc legs, the Mixer pane's gesture/geometry cases -- verification
+- [x] `core/Constants.h` -- story-13 section: effect type ids, per-type parameter ids/ranges, delay/reverb/comp/EQ pins, master defaults; `static_assert`s -- AD-5/AD-7/AD-8
+- [x] `core/project/ProjectDoc.h` -- format_version 8: typed `InsertSlot`, `MasterBus` + `ProjectDoc::master`, the `Track.level` default fix, the routing validator flip, the codecs and the v7 migration -- AD-9
+- [x] `core/undo/DocCommands.h` -- `SetInsertCommand`, `SetMasterMixerCommand`, `SetSendCommand`, the routing change through `SetPadProgramCommand`; every factory/history record round-trips -- AD-9/AD-10
+- [x] `core/dsp/Effects.{h,cpp}` -- the six deterministic zero-latency effects with fixed preallocated state -- AD-5/AD-7
+- [x] `core/engine/{Engine.h,Engine.cpp,EngineCommands.h,EngineSnapshot.h,MixerGraph.h,MixerGraph.cpp,Telemetry.h}` -- insert/master derivation, the program-output routing, the insert chains in the graph, the fixed send returns, the mute/solo target states, the mixer telemetry feed, the digest fold -- AD-3/AD-5/AD-15/AD-22/AD-24
+- [x] `ui/Mixer.{h,cpp}` + `ui/ProgramEditor.{h,cpp}` + `ui/MainView.{h,cpp}` -- the Mixer pane (strips/rows, inserts, sends, M/S, master, sends card, add/remove, the strip routing row), the Program card's Out selector, the placeholder replacement -- UI framework §1-§5
+- [x] `shells/windows/main.cpp` + `shells/android/SpikeUi.cpp` -- mixer feeds/listeners, mirror re-seed, the smoke leg, updated refusal expectations -- AD-1/AD-4
+- [x] `tests/ProjectTests.cpp` + `tests/EngineTests.cpp` + `tests/MixerTests.cpp` -- the v8/migration cases, the effect/routing/tail/golden/zero-alloc legs, the Mixer pane's gesture/geometry cases -- verification
 
 **Acceptance Criteria:**
 - Given 8 tracks each with 4 inserts and a master with 2, when a project plays, then every insert runs inside the voice and latency budget with no dropout, and the existing golden `affb3e0eddf2a747` renders bit-identically when its doc carries no inserts or routing (CAP-12 success, AD-7).
@@ -114,6 +115,30 @@ context:
 ## Spec Change Log
 
 ## Review Triage Log
+
+- `false` — master-level preview goes stale after commit (blind-hunter): disproved — `noticeDocRevision` clears every `previews_` entry (including the `kNoTrackId` master slot) when the committing revision lands (Engine.cpp:1493-1494).
+- `false` — shell remove-track callback building `Track{}` is a silent no-op (edge-case-hunter): the built `RemoveTrackCommand` with id 0 refuses visibly at apply ("no track with id 0") and the refusal surfaces through the command record; nothing changes silently.
+- `false` — commits dropped when the gate is non-quiescent lack a surfaced refusal (edge-case-hunter): this IS the house commit discipline every story uses (the story-10 mirror pattern); the drop is the documented gate behaviour, not a story-13 regression.
+- `false` — no RT `row.type` bounds re-check in `prepareSlot` (blind-hunter/edge-case-hunter): unreachable — the ONE validator (`isValidInsertSlot`) owns every path that builds a doc row, `deriveInsertRow` copies only validated rows, and a check per slot per buffer adds RT cost to guard against a state the pipeline cannot produce.
+- `low` — delay ring reads one stale cell when a parameter edit shortens the span (blind-hunter): real but a single-frame transient inside the pinned ring, never out of bounds; a pos clamp risks touching the AD-5 tail rule for an inaudible effect.
+- `low` — the golden scenario pins `kick.level = 100`, excluding the new default from golden coverage (verification-gap): deliberate and documented in the test comment; default-level (1000) rendering is what every other strip-gain leg already pins.
+- `low` — shell `mixerInsertTypeCommit` lacks a type range guard (edge-case-hunter): unreachable — the only caller (the Mixer's cycle) produces 0..6 by construction, and a guard there would duplicate the ONE validator at the wrong layer.
+- `low` — `setMixerPreview`'s sentinel validation is dead/lenient (`level >= 0 && level < 0` unreachable; pan < −100 accepted) (blind-hunter + edge-case-hunter): out-of-range values silently mean "unchanged" instead of refusing visibly — PATCH: reject anything that is not exactly the −1/−101 sentinel.
+- `low` — insert preview publish reads `track.inserts[preview.slot]` on a possibly un-grown vector (blind-hunter + edge-case-hunter): OOB read on the engine thread for a directly-constructed doc — PATCH: bounds-check/grow before the read.
+- `low` — `applyCommand`'s `insertPreviewSet` comment claims an engine-side re-check that does not exist (edge-case-hunter): PATCH: add the slot/param re-check (mirroring the port) or correct the comment.
+- `low` — send returns derive at `kDefaultSampleRateHz` while strips derive at `streamRateHz` (blind-hunter + edge-case-hunter): a non-48 kHz doc loads (only `<= 0` refused) and mis-tunes the return times — PATCH: derive from `snapshot.streamRateHz`.
+- `low` — `insertFromVar` hardcodes `masterSlot=false`, so `masterFromVar` validates against the 4-slot track budget and no `isValidMasterBus` exists (blind-hunter + edge-case-hunter): unobservable today (slot forced to 0..1) but the validator parameter is wrong on this path and the spec names the master rule — PATCH: thread the master budget through and require `slot == i`.
+- `low` — the SVF damping window comment depends on `kFilterResonanceMaxGain * 0.475 == 0.95`, asserted nowhere (blind-hunter): PATCH: add the `static_assert`.
+- `low` — the routing row's dead `routingOpenIndex` state and "opens the chooser" comments describe a chooser that does not exist (blind-hunter): PATCH: remove the dead state, fix the comments to the actual first-non-matching-pad behaviour.
+- `low` — `Mixer::mouseUp` `Tap::insertType` reads `feed.mixer.tracks[trackIndex]` without the bounds guard mute/solo/remove have (edge-case-hunter): a feed shrink between down and up is an OOB read — PATCH: add the same guard.
+- `low` — the Constants comment says return B's step 12 is "~492 ms"; the table value is 393.2 ms (edge-case-hunter): PATCH: fix the comment.
+- `medium` — track mute/solo ENGINE flags are never pruned when tracks are removed (edge-case-hunter): the keyed slots fill with dead ids; after kMaxTracks distinct ids over a session, every new mute/solo refuses — PATCH: prune flag entries whose id is absent from the doc on rebuild.
+- `medium` — a v8 track record with two insert entries naming the same slot silently overwrites, last-wins (edge-case-hunter): loader leniency on a v8 record is on the Never list — PATCH: refuse a duplicate slot.
+- `medium` — the engine-level mute/solo path (`setTrackMute`/`setTrackSolo` → command → `applyTrackFlagsToDesired` → snapshot flags) has no test; the graph and UI tests inject the flag by hand (verification-gap, pre-verified) — PATCH: an engine test asserting the published strip flags and the unknown-id refusal.
+- `medium` — the mixer preview sentinels (−1 level / −101 pan) and the master-level preview are unverified at the engine port; every existing test passes both fields with real values (verification-gap, pre-verified) — PATCH: one sentinel-field case + one `kNoTrackId` master case.
+- `medium` — the send-drag and insert-drag preview overlays in `publishSnapshot` have no test (verification-gap, pre-verified) — PATCH: engine tests asserting the staged `sendGain` and the re-derived insert row (with the type-switch stamp bump).
+- `medium` — `refreshMixerFeed`'s fill is never observed by any test; the UI tests construct the feed rows by hand (verification-gap, pre-verified) — PATCH: an engine test asserting feed rows, name truncation, and the `docRevision`.
+- `medium` — two of the six effects lack their documented-value legs (reverb's pinned tail shape, EQ's band factor) that the Code Map lists (blind-hunter; the reverb tail is only partially covered via the send-return test) — PATCH: add the two legs.
 
 ## Verification
 

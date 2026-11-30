@@ -5,6 +5,8 @@
 
 add_library (gc_core STATIC
     Constants.h
+    dsp/Effects.h
+    dsp/Effects.cpp
     io/PortStatus.h
     io/IAudioIoPort.h
     io/IAudioCapturePort.h

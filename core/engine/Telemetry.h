@@ -182,6 +182,11 @@ struct ProgramDigestRow
     int layerCount = 0;                          // 0 = the pad carries no program
     int zoneCount = 0;                           // melodic kind: 1..kMaxInstrumentZones
     std::uint64_t firstHashKey = 0;              // fnv1a64 of the first layer/zone hash (0 = none)
+    // Story 13 (D5): the pad's routed OUTPUT — the doc's outputTrackId
+    // (kNoTrackId = master). The strip routing rows and the program card's
+    // Out selector read it; it folds into programKey (the story-12 digest
+    // rule: an undone routing change re-seeds the shells' mirrors).
+    std::int64_t outputTrackId = gc::core::kNoTrackId;
     // Story 12 (the mirror re-seed's completeness): a whole-program FNV-1a
     // key over EVERY persisted field — kind, the payload counts, the shared
     // filter/env, and every layer/zone's hash + fields — so a FIELD-level
@@ -222,6 +227,77 @@ struct PatternFeed
 
 static_assert (std::is_trivially_copyable_v<PatternFeed>,
                "the pattern feed travels inside the snapshot and the telemetry frames");
+
+//==============================================================================
+// Story 13 (AD-24): the mixer's engine-state home for the UI feed — the track
+// mute/solo masks (ENGINE state, keyed by track id: the doc's once-only
+// allocator never recycles ids) and the bounded mixer feed (the strips'
+// level/pan/sends/inserts, the master block, the doc revision). Both are
+// trivially copyable: they travel inside the snapshot and the telemetry
+// frames. Fixed char slots only — never a heap string.
+//==============================================================================
+struct TrackEngineFlags
+{
+    std::int64_t ids[kMaxTracks] {};
+    bool muted[kMaxTracks] {};
+    bool soloed[kMaxTracks] {};
+    int count = 0;
+
+    bool operator== (const TrackEngineFlags&) const = default;
+};
+
+// One feed insert row (the persisted type + parameter row — the ONE row shape
+// the snapshot's SnapshotInsert mirrors; kept value-only here so the feed
+// never depends on the snapshot).
+struct FeedInsert
+{
+    int type = gc::core::kEffectNone;
+    int params[gc::core::kInsertParamCount] {};
+
+    bool operator== (const FeedInsert&) const = default;
+};
+
+// One strip's feed row: the persisted values the Mixer pane renders (the
+// level/pan/sends/inserts), keyed by track id.
+struct MixerFeedRow
+{
+    std::int64_t trackId = 0;
+    char name[24] {};                            // fixed slot (the strip's label)
+    int level = gc::core::kDefaultLevel;
+    int pan = gc::core::kDefaultPan;
+    int sends[kMaxSendBuses] {};                 // indexed bus-1; 0 = no send
+    FeedInsert inserts[kMaxInsertsPerTrack] {};
+
+    bool operator== (const MixerFeedRow&) const = default;
+};
+
+// The bounded mixer feed: the strips, the master block (D6) and the doc
+// revision (the shells' mirror re-seed trigger, the story-10 pattern).
+struct MixerFeed
+{
+    int trackCount = 0;
+    MixerFeedRow tracks[kMaxTracks] {};
+    int masterLevel = gc::core::kDefaultMasterLevel;
+    FeedInsert masterInserts[kMaxMasterInserts] {};
+    std::int64_t docRevision = 0;
+
+    bool operator== (const MixerFeed& other) const
+    {
+        if (trackCount != other.trackCount || masterLevel != other.masterLevel
+            || docRevision != other.docRevision)
+            return false;
+        for (int i = 0; i < trackCount; ++i)
+            if (! (tracks[i] == other.tracks[i]))
+                return false;
+        for (int i = 0; i < kMaxMasterInserts; ++i)
+            if (! (masterInserts[i] == other.masterInserts[i]))
+                return false;
+        return true;
+    }
+};
+
+static_assert (std::is_trivially_copyable_v<TrackEngineFlags> && std::is_trivially_copyable_v<MixerFeed>,
+               "the mixer's engine-state feed travels inside the snapshot and the telemetry frames");
 
 // RT-side frame — written by the audio callback thread only.
 struct RtTelemetryFrame
@@ -287,6 +363,12 @@ struct EngineTelemetryFrame
     bool recordArmed = false;
     bool noteRepeatEnabled = false;
     PadMask padHeldMask;
+    // Story 13 (AD-24/D4): the mixer's engine state + feed — the mute/solo
+    // masks (keyed by track id; the strip flags render from here) and the
+    // bounded MixerFeed (the strips/master/inserts; the Mix pane, the strip
+    // routing rows and the program card's Out selector all read it).
+    TrackEngineFlags trackFlags;
+    MixerFeed mixerFeed;
     // Story 10: the doc's revision at this frame (the mirrors' re-sync trigger)
     // and the pattern feed itself — the shells re-sync their UI mirrors from
     // this copy on a doc-revision change (the undo surface's settle path).

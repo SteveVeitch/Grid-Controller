@@ -15,6 +15,8 @@ add_library (gc_ui STATIC
     SampleEditor.cpp
     LibraryPane.h
     LibraryPane.cpp
+    Mixer.h
+    Mixer.cpp
     MainView.h
     MainView.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)

@@ -99,11 +99,16 @@ io::PortStatus Engine::setMixerPreview (std::int64_t trackId, int level, int pan
 {
     // The doc's persisted ranges, validated at the port like triggerSample: a
     // level past 1000 would scale gain past unity and a pan past ±100 would make
-    // the equal-power sqrt of a negative (NaN into the render).
-    if (level < 0 || level > 1000)
+    // the equal-power sqrt of a negative (NaN into the render). ONLY the exact
+    // sentinels (-1 level / -101 pan) mean "unchanged" — a drag may move ONE
+    // field (the Mixer pane's separate level and pan cells); anything else
+    // outside the persisted ranges refuses visibly, never silently "unchanged".
+    // Story 13 (D6): the master level drag previews through the same channel
+    // with target kNoTrackId.
+    if (level != -1 && (level < 0 || level > 1000))
         return io::PortStatus::failure ("mixer preview refused: level " + juce::String (level)
                                             + " is outside the persisted 0..1000 range");
-    if (pan < -100 || pan > 100)
+    if (pan != -101 && (pan < -100 || pan > 100))
         return io::PortStatus::failure ("mixer preview refused: pan " + juce::String (pan)
                                             + " is outside the persisted -100..100 range");
 
@@ -119,6 +124,76 @@ io::PortStatus Engine::clearMixerPreview (std::int64_t trackId)
 {
     EngineCommand command;
     command.kind = CommandKind::mixerPreviewClear;
+    command.trackId = trackId;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setTrackMute (std::int64_t trackId, bool enable)
+{
+    // D4: track mute is ENGINE state (never persisted, never undoable) — the
+    // padMuteSet pattern. The target must name a doc track (the port reads the
+    // doc's track ids — the SAME list the routing validator owns).
+    bool known = false;
+    for (const auto& track : controller_.doc().tracks)
+        if (track.id == trackId)
+        {
+            known = true;
+            break;
+        }
+    if (! known)
+        return io::PortStatus::failure (juce::String ("track mute refused: no track with id ")
+                                            + juce::String ((juce::int64) trackId));
+    EngineCommand command;
+    command.kind = CommandKind::trackMuteSet;
+    command.trackId = trackId;
+    command.enable = enable;   // explicit target end-state, never a toggle (AD-22)
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setTrackSolo (std::int64_t trackId, bool enable)
+{
+    // D4: track solo is ENGINE state (the mute pattern); the solo mask derives
+    // on the RT side (any soloed track silences the others, its own returns
+    // keep ringing).
+    bool known = false;
+    for (const auto& track : controller_.doc().tracks)
+        if (track.id == trackId)
+        {
+            known = true;
+            break;
+        }
+    if (! known)
+        return io::PortStatus::failure (juce::String ("track solo refused: no track with id ")
+                                            + juce::String ((juce::int64) trackId));
+    EngineCommand command;
+    command.kind = CommandKind::trackSoloSet;
+    command.trackId = trackId;
+    command.enable = enable;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setSendPreview (std::int64_t trackId, int bus, int amount)
+{
+    // Story 13 (AD-10): the send drag's non-undoable preview — the doc's
+    // persisted ranges, validated at the port (a full ring refuses visibly).
+    if (bus < 1 || bus > kMaxSendBuses)
+        return io::PortStatus::failure (juce::String ("send preview refused: bus ") + juce::String (bus)
+                                            + " is outside 1.." + juce::String (kMaxSendBuses));
+    if (amount < 0 || amount > 127)
+        return io::PortStatus::failure (juce::String ("send preview refused: amount ") + juce::String (amount)
+                                            + " is outside the persisted 0..127 range");
+    EngineCommand command;
+    command.kind = CommandKind::mixerSendPreviewSet;
+    command.trackId = trackId;
+    command.group = bus;
+    command.value = amount;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::clearSendPreview (std::int64_t trackId)
+{
+    EngineCommand command;
+    command.kind = CommandKind::mixerSendPreviewClear;
     command.trackId = trackId;
     return pushCommand (std::move (command));
 }
@@ -295,6 +370,62 @@ io::PortStatus Engine::clearPadProgramPreview (int padId)
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::setInsertPreview (std::int64_t target, int slot, int paramId, int value)
+{
+    // Story 13 (AD-10): the insert editor's non-undoable preview — the target
+    // is a doc track id or kNoTrackId (master, D6); the slot is inside the
+    // target's budget; paramId -1 = the type switch (value = the built-in type
+    // 0..6), 0..3 the parameter index (the ONE validator's row range).
+    const bool masterTarget = target == gc::core::kNoTrackId;
+    if (! masterTarget)
+    {
+        bool known = false;
+        for (const auto& track : controller_.doc().tracks)
+            if (track.id == target)
+            {
+                known = true;
+                break;
+            }
+        if (! known)
+            return io::PortStatus::failure (juce::String ("insert preview refused: no track with id ")
+                                                + juce::String ((juce::int64) target));
+    }
+    const int slotBudget = masterTarget ? kMaxMasterInserts : kMaxInsertsPerTrack;
+    if (slot < 0 || slot >= slotBudget)
+        return io::PortStatus::failure (juce::String ("insert preview refused: slot ") + juce::String (slot)
+                                            + " is outside 0.." + juce::String (slotBudget - 1));
+    if (paramId == -1)
+    {
+        if (value < gc::core::kEffectNone
+            || (value != gc::core::kEffectNone
+                && (value < 1 || value > gc::core::kEffectTypeCount)))
+            return io::PortStatus::failure (juce::String ("insert preview refused: type ") + juce::String (value)
+                                                + " is outside the built-in set {0 none, 1..6}");
+    }
+    else
+    {
+        if (paramId < 0 || paramId >= gc::core::kInsertParamCount)
+            return io::PortStatus::failure (juce::String ("insert preview refused: parameter id ")
+                                                + juce::String (paramId) + " is outside 0.."
+                                                + juce::String (gc::core::kInsertParamCount - 1));
+    }
+    EngineCommand command;
+    command.kind = CommandKind::insertPreviewSet;
+    command.trackId = target;
+    command.layerIndex = slot;
+    command.paramId = paramId;
+    command.value = value;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::clearInsertPreview (std::int64_t target)
+{
+    EngineCommand command;
+    command.kind = CommandKind::insertPreviewClear;
+    command.trackId = target;
+    return pushCommand (std::move (command));
+}
+
 io::PortStatus Engine::executeDocCommand (std::unique_ptr<undo::UndoCommand> command)
 {
     if (command == nullptr)
@@ -359,7 +490,7 @@ io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity, std::i
                                             + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
 
     NoteEvent event;
-    event.trackId = kNoTrackId;   // story 13 owns pad→track routing; the program's output field stays master-only
+    event.trackId = kNoTrackId;   // story 13: a NOTE-qualified hit routes through the PROGRAM's strip (the program's output field is the route's one home)
     event.velocity = velocity;
     event.padId = padId;
     event.captureStreamPosition = captureStreamPosition;
@@ -830,6 +961,181 @@ void Engine::applyCommand (EngineCommand& command)
                     preview.active = false;
             break;
 
+        case CommandKind::trackMuteSet:
+        {
+            // Story 13 (D4/AD-22/AD-24): track mute is ENGINE state — the
+            // padMuteSet pattern with an explicit target end-state, keyed by
+            // the track id (the doc's once-only allocator never recycles ids).
+            if (command.trackId <= 0)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: refused track mute for id ")
+                                       + juce::String ((juce::int64) command.trackId));
+                break;
+            }
+            bool found = false;
+            for (int i = 0; i < desired_.trackFlags.count; ++i)
+                if (desired_.trackFlags.ids[i] == command.trackId)
+                {
+                    desired_.trackFlags.muted[i] = command.enable;
+                    found = true;
+                    break;
+                }
+            if (! found && desired_.trackFlags.count < kMaxTracks)
+            {
+                const int slot = desired_.trackFlags.count++;
+                desired_.trackFlags.ids[slot] = command.trackId;
+                desired_.trackFlags.muted[slot] = command.enable;
+                desired_.trackFlags.soloed[slot] = false;
+                found = true;
+            }
+            if (! found)
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: track mute refused: all ")
+                                       + juce::String (kMaxTracks) + " flag slots are in use");
+            dirty_ = true;
+            break;
+        }
+
+        case CommandKind::trackSoloSet:
+        {
+            // Story 13 (D4): track solo is ENGINE state — the mute pattern.
+            // The mask itself derives on the RT side from the snapshot's
+            // per-strip soloed flags.
+            if (command.trackId <= 0)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: refused track solo for id ")
+                                       + juce::String ((juce::int64) command.trackId));
+                break;
+            }
+            {
+                bool found = false;
+                for (int i = 0; i < desired_.trackFlags.count; ++i)
+                    if (desired_.trackFlags.ids[i] == command.trackId)
+                    {
+                        desired_.trackFlags.soloed[i] = command.enable;
+                        found = true;
+                        break;
+                    }
+                if (! found)
+                {
+                    if (desired_.trackFlags.count < kMaxTracks)
+                    {
+                        const int slot = desired_.trackFlags.count++;
+                        desired_.trackFlags.ids[slot] = command.trackId;
+                        desired_.trackFlags.muted[slot] = false;
+                        desired_.trackFlags.soloed[slot] = command.enable;
+                    }
+                    else
+                        noteEngineRefusal (RefusalCode::commandRefused,
+                                           juce::String ("engine: track solo refused: all ")
+                                               + juce::String (kMaxTracks) + " flag slots are in use");
+                }
+                dirty_ = true;
+            }
+            break;
+        }
+
+        case CommandKind::mixerSendPreviewSet:
+        {
+            // Story 13 (AD-10): the send drag's non-undoable preview — ONE
+            // live drag per track (the bounded slot table; a full table
+            // refuses visibly, AD-5).
+            bool stored = false;
+            for (auto& preview : sendPreviews_)
+                if (preview.active && preview.trackId == command.trackId)
+                {
+                    preview.active = false;
+                    break;
+                }
+            for (auto& preview : sendPreviews_)
+                if (! preview.active)
+                {
+                    preview.active = true;
+                    preview.trackId = command.trackId;
+                    preview.bus = command.group;
+                    preview.amount = command.value;
+                    stored = true;
+                    break;
+                }
+            if (! stored)
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: send preview refused for track ")
+                                       + juce::String ((juce::int64) command.trackId) + ": all "
+                                       + juce::String (kMaxPreviews) + " preview slots are in use");
+            dirty_ = true;
+            break;
+        }
+
+        case CommandKind::mixerSendPreviewClear:
+            for (auto& preview : sendPreviews_)
+                if (preview.active && preview.trackId == command.trackId)
+                    preview.active = false;
+            dirty_ = true;
+            break;
+
+        case CommandKind::insertPreviewSet:
+        {
+            // Story 13 (AD-10): the insert editor's non-undoable preview — ONE
+            // live drag per target (track or master). The port validated the
+            // target/slot/param ranges; the engine side re-checks them the same
+            // way (defence in depth, AD-5): the slot inside the target's
+            // budget (kMaxMasterInserts for the master, D6; kMaxInsertsPerTrack
+            // for a track), the paramId the type switch (-1) or a row index,
+            // and a type-switch value inside the built-in set.
+            const bool masterTarget = command.trackId == gc::core::kNoTrackId;
+            const int slotBudget = masterTarget ? kMaxMasterInserts : kMaxInsertsPerTrack;
+            const bool rangeOk = command.layerIndex >= 0 && command.layerIndex < slotBudget
+                                     && (command.paramId == -1
+                                         || (command.paramId >= 0 && command.paramId < kInsertParamCount))
+                                     && (command.paramId != -1
+                                         || (command.value >= gc::core::kEffectNone
+                                             && command.value <= gc::core::kEffectTypeCount));
+            if (! rangeOk)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: refused insert preview for target ")
+                                       + juce::String ((juce::int64) command.trackId) + " slot "
+                                       + juce::String (command.layerIndex) + " parameter "
+                                       + juce::String (command.paramId) + " value "
+                                       + juce::String (command.value));
+                break;
+            }
+            bool stored = false;
+            for (auto& preview : insertPreviews_)
+                if (preview.active && preview.target == command.trackId)
+                {
+                    preview.active = false;
+                    break;
+                }
+            for (auto& preview : insertPreviews_)
+                if (! preview.active)
+                {
+                    preview.active = true;
+                    preview.target = command.trackId;
+                    preview.slot = command.layerIndex;
+                    preview.paramId = command.paramId;
+                    preview.value = command.value;
+                    stored = true;
+                    break;
+                }
+            if (! stored)
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("engine: insert preview refused for target ")
+                                       + juce::String ((juce::int64) command.trackId) + ": all "
+                                       + juce::String (kMaxPreviews) + " preview slots are in use");
+            dirty_ = true;
+            break;
+        }
+
+        case CommandKind::insertPreviewClear:
+            for (auto& preview : insertPreviews_)
+                if (preview.active && preview.target == command.trackId)
+                    preview.active = false;
+            dirty_ = true;
+            break;
+
         case CommandKind::docCommand:
             if (command.doc == nullptr)
             {
@@ -863,6 +1169,28 @@ void Engine::rebuildStripsFromDoc()
     desired_.streamRateHz = doc.sampleRate;
     desired_.stripCount = 0;
 
+    // D4: the mute/solo ENGINE flags are keyed by the doc's once-only track
+    // ids — a REMOVED track's entry prunes here (the doc rebuild is the one
+    // sweep that knows the live id set), so the bounded kMaxTracks slots never
+    // fill with dead ids and refuse every later mute/solo.
+    for (int i = desired_.trackFlags.count - 1; i >= 0; --i)
+    {
+        bool known = false;
+        for (const auto& track : doc.tracks)
+            if (track.id == desired_.trackFlags.ids[i])
+            {
+                known = true;
+                break;
+            }
+        if (! known)
+        {
+            const int last = --desired_.trackFlags.count;
+            desired_.trackFlags.ids[i] = desired_.trackFlags.ids[last];
+            desired_.trackFlags.muted[i] = desired_.trackFlags.muted[last];
+            desired_.trackFlags.soloed[i] = desired_.trackFlags.soloed[last];
+        }
+    }
+
     for (const auto& track : doc.tracks)
     {
         if (desired_.stripCount >= kMaxTracks)
@@ -884,7 +1212,64 @@ void Engine::rebuildStripsFromDoc()
         for (const auto& send : track.sends)
             if (send.bus >= 1 && send.bus <= kMaxSendBuses)
                 strip.sendGain[send.bus - 1] = (float) send.amount / 127.0f;
+
+        static const project::InsertSlot emptySlot {};
+        for (int i = 0; i < kMaxInsertsPerTrack; ++i)
+        {
+            const project::InsertSlot& row = (std::size_t) i < track.inserts.size()
+                                                 ? track.inserts[(std::size_t) i]
+                                                 : emptySlot;
+            deriveInsertRow (row, desired_.streamRateHz, strip.inserts[i], strip.inserts[i]);
+        }
     }
+
+    // Story 13 (D6/AD-24): the master block — level gain + the two insert rows
+    // (no master pan anywhere).
+    desired_.master.gain = (float) doc.master.level / 1000.0f;
+    for (int i = 0; i < kMaxMasterInserts; ++i)
+        deriveInsertRow (doc.master.inserts[i], desired_.streamRateHz,
+                         desired_.master.inserts[i], desired_.master.inserts[i]);
+
+    // D4: the mute/solo ENGINE flags reflect onto the strips (the command path
+    // and the doc rebuild share this one application point).
+    applyTrackFlagsToDesired();
+}
+
+// The flag application point: the desired strips' muted/soloed read the
+// keyed-by-id engine state (D4) — one place, shared by the command and the
+// doc-rebuild paths.
+void Engine::applyTrackFlagsToDesired()
+{
+    for (int s = 0; s < desired_.stripCount; ++s)
+    {
+        desired_.strips[s].muted = false;
+        desired_.strips[s].soloed = false;
+        for (int i = 0; i < desired_.trackFlags.count; ++i)
+            if (desired_.trackFlags.ids[i] == desired_.strips[s].trackId)
+            {
+                desired_.strips[s].muted = desired_.trackFlags.muted[i];
+                desired_.strips[s].soloed = desired_.trackFlags.soloed[i];
+                break;
+            }
+    }
+}
+
+void Engine::deriveInsertRow (const project::InsertSlot& docInsert, int rateHz,
+                              const SnapshotInsert& previous, SnapshotInsert& out)
+{
+    // Note: `previous` and `out` alias the same desired row by design (the
+    // stamp's comparison reads the row's PRIOR type — captured before the
+    // write below).
+    const int previousType = previous.type;
+    out.type = docInsert.type;
+    for (int i = 0; i < kInsertParamCount; ++i)
+        out.params[i] = docInsert.params[i];
+    // The stamp: a TYPE change (against the previous desired row) bumps once —
+    // the RT resets the newly-selected instance at the boundary (AD-5). A
+    // parameter-only edit keeps the stamp: the coefficients re-derive, the
+    // DSP tail is never reset.
+    out.stateStamp = previousType != out.type ? previous.stateStamp + 1 : previous.stateStamp;
+    dsp::deriveEffectParams (out.type, out.params, rateHz, out.derived);
 }
 
 //==============================================================================
@@ -913,6 +1298,15 @@ void Engine::rebuildProgramsFromDoc()
         const int padId = program.bank * kPadsPerBank + program.pad;
         auto& row = desired_.programs[padId];
         row.kind = program.kind;   // story 12: the kind discriminator rides the snapshot
+        // Story 13 (D5): the routing — derived ONCE here against the desired
+        // strips (an unknown/over-budget id falls back to master: index -1).
+        row.outputStripIndex = -1;
+        for (int s = 0; s < desired_.stripCount; ++s)
+            if (desired_.strips[s].trackId == program.outputTrackId)
+            {
+                row.outputStripIndex = s;
+                break;
+            }
 
         // The drum path: today's layer rows, byte-identical (the golden).
         const int layerCount = (int) std::min<std::size_t> (program.layers.size(), (std::size_t) kMaxLayersPerPad);
@@ -1105,16 +1499,17 @@ void Engine::computeZoneDerived (const project::InstrumentZone& zone, const proj
 
 float Engine::fixedSin (float x) noexcept
 {
-    // The fixed polynomial sine (pure +−×÷ — no libm near the audio path, AD-7).
-    // Domain: [0, π/4] — every call passes ω/2 where ω ≤ π/2 at the quarter-rate
-    // cutoff; the Taylor series through x^9 is the one fixed evaluation,
-    // identical on every target.
-    const float x2 = x * x;
-    return x * (1.0f
-                + x2 * (-0.16666666666666666f          // -1/6
-                        + x2 * (0.008333333333333333f  // +1/120
-                                + x2 * (-0.0001984126984126984f   // -1/5040
-                                        + x2 * 2.7557319223985893e-6f))));   // +1/362880
+    // The ONE polynomial sine lives in dsp/Effects (the filter family's shared
+    // authority — AD-7); this static is its engine-side alias.
+    return dsp::fixedSin (x);
+}
+
+void Engine::applyInsertPreviewField (project::InsertSlot& row, int paramId, int value)
+{
+    if (paramId == -1)
+        row.type = value;   // the type switch (the validator's set; the port checked it)
+    else if (paramId >= 0 && paramId < kInsertParamCount)
+        row.params[(std::size_t) paramId] = value;
 }
 
 bool Engine::noticeDocRevision()
@@ -1148,10 +1543,18 @@ bool Engine::noticeDocRevision()
     // carries the value).
     for (auto& preview : layerPreviews_)
         preview.active = false;
+    // Story 13: the mixer pane's committed sends/inserts land — the send and
+    // insert drags clear too (AD-10: no state the user ever heard exists
+    // outside the command record).
+    for (auto& preview : sendPreviews_)
+        preview.active = false;
+    for (auto& preview : insertPreviews_)
+        preview.active = false;
 
     // Story 10 (AD-24): the pattern feed refreshes with the revision — the
     // shells re-sync their mirrors from it (the undo surface's settle path).
     refreshPatternFeed();
+    refreshMixerFeed();   // story 13: the mixer feed rides the same revision notice
 
     // AD-6: hydration at first use, off-RT, once. Doc assets are pre-hydrated on
     // the revision; failures are refused visibly (the hash is named).
@@ -1834,6 +2237,7 @@ void Engine::refreshPatternFeed()
         foldInt (program.kind);
         foldInt (row.layerCount);
         foldInt (row.zoneCount);
+        foldInt ((int) program.outputTrackId);   // story 13: the routing folds into the digest (an undone routing change re-seeds the mirrors)
         foldInt (program.sharedFilterType);
         foldInt (program.sharedFilterCutoffStep);
         foldInt (program.sharedFilterResonance);
@@ -1871,7 +2275,62 @@ void Engine::refreshPatternFeed()
             foldWord ((std::uint64_t) zone.loopEnd);
         }
         row.programKey = key;
+        row.outputTrackId = program.outputTrackId;   // story 13: the routing rides the digest
         feed.programDigest[program.bank * kPadsPerBank + program.pad] = row;
+    }
+}
+
+// Story 13: the mixer feed's one copy on the engine thread (AD-24) — the
+// strips' level/pan/sends/inserts, the master block (D6) and the doc revision
+// (the shells' mirror re-seed trigger). Called beside refreshPatternFeed on
+// every doc revision.
+void Engine::refreshMixerFeed()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    auto& feed = desired_.mixerFeed;
+    feed.docRevision = controller_.undo().revision();
+    feed.trackCount = 0;
+    for (const auto& track : doc.tracks)
+    {
+        if (feed.trackCount >= kMaxTracks)
+            break;
+        auto& row = feed.tracks[(std::size_t) feed.trackCount++];
+        row.trackId = track.id;
+        // The fixed name slot (ASCII-safe copy from the UTF-8 bytes; the strip
+        // label is the doc's automatic "Track N" name, D8).
+        const juce::String name = track.name;
+        const char* utf8 = name.toRawUTF8();
+        int nameLength = 0;
+        while (nameLength < (int) sizeof (row.name) - 1 && utf8[nameLength] != '\0')
+        {
+            row.name[nameLength] = utf8[nameLength];
+            ++nameLength;
+        }
+        row.name[nameLength] = '\0';
+        row.level = track.level;
+        row.pan = track.pan;
+        for (int b = 0; b < kMaxSendBuses; ++b)
+            row.sends[b] = 0;
+        for (const auto& send : track.sends)
+            if (send.bus >= 1 && send.bus <= kMaxSendBuses)
+                row.sends[send.bus - 1] = send.amount;
+        for (int i = 0; i < kMaxInsertsPerTrack; ++i)
+        {
+            static const project::InsertSlot emptyInsert {};
+            const project::InsertSlot& docInsert = (std::size_t) i < track.inserts.size()
+                                                       ? track.inserts[(std::size_t) i]
+                                                       : emptyInsert;
+            row.inserts[i].type = docInsert.type;
+            for (int p = 0; p < kInsertParamCount; ++p)
+                row.inserts[i].params[p] = docInsert.params[p];
+        }
+    }
+    feed.masterLevel = doc.master.level;
+    for (int i = 0; i < kMaxMasterInserts; ++i)
+    {
+        feed.masterInserts[i].type = doc.master.inserts[i].type;
+        for (int p = 0; p < kInsertParamCount; ++p)
+            feed.masterInserts[i].params[p] = doc.master.inserts[i].params[p];
     }
 }
 
@@ -1936,6 +2395,8 @@ void Engine::publishSnapshot()
     snapshot.stripCount = desired_.stripCount;
     for (int i = 0; i < desired_.stripCount; ++i)
         snapshot.strips[i] = desired_.strips[i];
+    snapshot.trackFlags = desired_.trackFlags;   // story 13: the D4 masks' exchanged copy
+    snapshot.master = desired_.master;           // story 13: the D6 master block
     snapshot.padMuteMask = desired_.padMuteMask;   // story 6: the RT enforces against this mask
     snapshot.muteGroupMask = desired_.muteGroupMask;   // story 7: the RT enforces against this mask
     for (int padId = 0; padId < kPadCount; ++padId)
@@ -1971,9 +2432,90 @@ void Engine::publishSnapshot()
         {
             if (snapshot.strips[i].trackId != preview.trackId)
                 continue;
-            const float levelGain = (float) preview.level / 1000.0f;
-            snapshot.strips[i].gainL = levelGain * panGainL (preview.pan);
-            snapshot.strips[i].gainR = levelGain * panGainR (preview.pan);
+            // ONE field per drag cell: the sentinels (-1 level / -101 pan)
+            // leave the other field's doc value live (the doc row is the base).
+            const auto& doc = controller_.doc();
+            for (const auto& track : doc.tracks)
+            {
+                if (track.id != preview.trackId)
+                    continue;
+                const int level = preview.level >= 0 ? preview.level : track.level;
+                const int pan = preview.pan >= -100 ? preview.pan : track.pan;
+                const float levelGain = (float) level / 1000.0f;
+                snapshot.strips[i].gainL = levelGain * panGainL (pan);
+                snapshot.strips[i].gainR = levelGain * panGainR (pan);
+                break;
+            }
+        }
+    }
+
+    // Story 13 (AD-10): the master level drag's preview (target kNoTrackId,
+    // D6) sits on top of the doc's master gain until the command lands.
+    for (const auto& preview : previews_)
+        if (preview.active && preview.trackId == gc::core::kNoTrackId && preview.level >= 0)
+            snapshot.master.gain = (float) preview.level / 1000.0f;
+
+    // Story 13 (AD-10): the send drags preview the live send amounts (the doc
+    // values are the base; the committed command clears the preview).
+    for (const auto& preview : sendPreviews_)
+    {
+        if (! preview.active)
+            continue;
+        for (int i = 0; i < snapshot.stripCount; ++i)
+        {
+            if (snapshot.strips[i].trackId != preview.trackId)
+                continue;
+            for (int b = 0; b < kMaxSendBuses; ++b)
+                snapshot.strips[i].sendGain[b] = b == preview.bus - 1
+                                                    ? (float) preview.amount / 127.0f
+                                                    : snapshot.strips[i].sendGain[b];
+        }
+    }
+
+    // Story 13 (AD-10): the insert drags preview the live row — the doc row
+    // (or the preview's type/parameter change) re-derives in the STAGING row
+    // (the coefficients re-computed here on the engine thread; the preview's
+    // type switch bumps the stamp so the RT resets the instance at the
+    // boundary — never on a parameter drag). The master's slots preview with
+    // the same slots (target kNoTrackId, D6).
+    for (const auto& preview : insertPreviews_)
+    {
+        if (! preview.active)
+            continue;
+        const bool masterPreview = preview.target == gc::core::kNoTrackId;
+        const auto& doc = controller_.doc();
+        for (int i = 0; i < snapshot.stripCount && ! masterPreview; ++i)
+        {
+            if (snapshot.strips[i].trackId != preview.target)
+                continue;
+            // The doc row as the base (the preview carries ONE field's value).
+            // A directly-constructed Track carries an EMPTY inserts vector —
+            // its slots read as the empty default (the same rule
+            // refreshMixerFeed applies; the loader fills the four rows).
+            static const project::InsertSlot emptyInsert {};
+            for (const auto& track : doc.tracks)
+            {
+                if (track.id != preview.target)
+                    continue;
+                SnapshotInsert previewRow = desired_.strips[i].inserts[preview.slot];
+                const project::InsertSlot& docInsert = (std::size_t) preview.slot < track.inserts.size()
+                                                           ? track.inserts[(std::size_t) preview.slot]
+                                                           : emptyInsert;
+                project::InsertSlot docRow = docInsert;
+                applyInsertPreviewField (docRow, preview.paramId, preview.value);
+                const SnapshotInsert stampBase = previewRow;
+                deriveInsertRow (docRow, snapshot.streamRateHz, stampBase, previewRow);
+                snapshot.strips[i].inserts[preview.slot] = previewRow;
+            }
+        }
+        if (masterPreview)
+        {
+            SnapshotInsert previewRow = desired_.master.inserts[preview.slot];
+            project::InsertSlot docRow = doc.master.inserts[preview.slot];
+            applyInsertPreviewField (docRow, preview.paramId, preview.value);
+            const SnapshotInsert stampBase = previewRow;
+            deriveInsertRow (docRow, snapshot.streamRateHz, stampBase, previewRow);
+            snapshot.master.inserts[preview.slot] = previewRow;
         }
     }
 
@@ -2126,6 +2668,13 @@ void Engine::publishEngineTelemetry()
     frame.padHeldMask = desired_.padHeldMask;
     frame.docRevision = desired_.patternFeed.docRevision;
     frame.patternFeed = desired_.patternFeed;
+    // Story 13 (AD-24/D4/D6): the mixer's engine state + feed — the mute/solo
+    // masks and the bounded MixerFeed (the strips/master/inserts; the Mix
+    // pane, the strip routing rows and the program card's Out selector read
+    // it). The feed is the one copy on the engine thread (the doc is the ONE
+    // home; refreshMixerFeed fills it beside the pattern feed).
+    frame.trackFlags = desired_.trackFlags;
+    frame.mixerFeed = desired_.mixerFeed;
     // Story 11 (AD-21/AD-22/AD-24): the gate's reflected state + generation —
     // the shells' observation channel (a closing gate observed while a capture
     // runs finalises it; a generation already seen never re-finalises).
@@ -2323,7 +2872,7 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
             return;
         }
 
-        if (! voices_.startZone (zone.entry, velocity, findStripIndex (snapshot, kNoTrackId), padId,
+        if (! voices_.startZone (zone.entry, velocity, program.outputStripIndex, padId,
                                  clampedNote, note, zone, startOffsetFrames, gateFrames))
         {
             // Unreachable through the whole-hit budget above (belt and braces,
@@ -2460,7 +3009,7 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
             continue;
         if (layer.muteGroup > 0 && snapshot.muteGroupMask.test (layer.muteGroup))
             continue;
-        if (! voices_.startLayer (layer.entry, velocity, findStripIndex (snapshot, kNoTrackId),
+        if (! voices_.startLayer (layer.entry, velocity, program.outputStripIndex,
                                   padId, i, layer.chokeGroup, layer.muteGroup, layer,
                                   startOffsetFrames, gateFrames))
         {

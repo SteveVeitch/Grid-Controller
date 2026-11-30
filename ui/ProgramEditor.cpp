@@ -59,14 +59,20 @@ void ProgramEditor::paint (juce::Graphics& g)
                     header.removeFromLeft (header.getWidth() / 2).reduced (8, 0),
                     juce::Justification::centredLeft);
 
+        // Story 13 (D5): the Out selector (the same chip the melodic card's
+        // header paints — Master + the doc's tracks).
         auto chip = header.removeFromRight (110).reduced (4, 6);
         const bool master = program.outputTrackId == gc::core::kNoTrackId;
-        g.setColour (juce::Colour (master ? Pad::buttonActive : 0xffff6f61));
+        g.setColour (juce::Colour (master ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (chip);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (master ? "Master" : juce::String ("track ") + juce::String ((juce::int64) program.outputTrackId),
-                    chip, juce::Justification::centred);
+        juce::String label = "Out: Master";
+        if (! master)
+            for (std::size_t i = 0; i < program.trackIds.size(); ++i)
+                if (program.trackIds[i] == program.outputTrackId)
+                    label = "Out: " + program.trackNames[i];
+        g.drawText (label, chip, juce::Justification::centred);
     }
 
     // ---- the layer rows ----
@@ -233,12 +239,21 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
                     header.removeFromLeft (header.getWidth() / 2).reduced (8, 0),
                     juce::Justification::centredLeft);
 
+        // Story 13 (D5): the Out selector — Master + the doc's tracks (the
+        // feed's track list); a tap cycles and commits the SAME
+        // SetPadProgramCommand the Mixer strip's routing row commits.
         auto chip = header.removeFromRight (110).reduced (4, 6);
-        g.setColour (juce::Colour (Pad::buttonActive));
+        const bool master = program.outputTrackId == gc::core::kNoTrackId;
+        g.setColour (juce::Colour (master ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (chip);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText ("Master", chip, juce::Justification::centred);   // the program's output field stays master-only (story 13)
+        juce::String label = "Out: Master";
+        if (! master)
+            for (std::size_t i = 0; i < program.trackIds.size(); ++i)
+                if (program.trackIds[i] == program.outputTrackId)
+                    label = "Out: " + program.trackNames[i];
+        g.drawText (label, chip, juce::Justification::centred);
     }
 
     static const char* zoneCellNames[7] =
