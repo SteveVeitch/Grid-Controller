@@ -4,7 +4,7 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 ## Status
 
-**Stories 1–12 of 19 complete.** The repository builds and runs on both targets today:
+**Stories 1–13 of 19 complete.** The repository builds and runs on both targets today:
 
 | Done | Capability |
 |---|---|
@@ -20,10 +20,11 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 | 10 | Real-time record and quantise — count-in, note repeat, exact undo (CAP-9) |
 | 11 | Microphone sampling — record, trim, normalise, assign (CAP-3) |
 | 12 | Melodic instrument — multisampled zones, shared filter/env, NOTE mode, the note lane (CAP-7, CAP-5) |
+| 13 | Mixer and built-in effects — typed insert chains, master bus, send returns, pad→track routing, mute/solo (CAP-12) |
 
-The project container is at **format_version 7** (stories 7/9/10/12 each migrated it; older files load and re-stamp).
+The project container is at **format_version 8** (stories 7/9/10/12/13 each migrated it; older files load and re-stamp).
 
-**Next:** story 13, mixer and built-in effects (CAP-12: per-track level/pan/sends, master bus, the built-in inserts, pad→track routing). The full top-to-bottom list is [`stories.yaml`](_bmad-output/specs/spec-grid-controller/stories.yaml).
+**Next:** story 14, clips and arrangement capture. The full top-to-bottom list is [`stories.yaml`](_bmad-output/specs/spec-grid-controller/stories.yaml).
 
 New session? Start with [`_bmad-output/HANDOFF.md`](_bmad-output/HANDOFF.md).
 
@@ -39,7 +40,7 @@ New session? Start with [`_bmad-output/HANDOFF.md`](_bmad-output/HANDOFF.md).
 
 ## Target state — what the finished app looks like
 
-A browser-viewable UI mockup shows the **target state** of the finished instrument — stories 1–12 as built today, plus everything the spec still holds. Open
+A browser-viewable UI mockup shows the **target state** of the finished instrument — stories 1–13 as built today, plus everything the spec still holds. Open
 [`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server) for the interactive version. Rendered views:
 
 ![Windows 11 test bed — Perform view with bottom tab bar](_bmad-output/ux/target-ui/shots/windows.jpeg)
@@ -51,7 +52,7 @@ A browser-viewable UI mockup shows the **target state** of the finished instrume
 *Fold7: unfolded (8.0″) keeps pads, sequencer and program visible together in the Perform view; folded (6.5″) runs the same seven tabs as one column.*
 
 - **The seven tabs are identical everywhere:** **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange.
-- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–12 only (Perform, Steps, Program and Library are live; Mix, Session and Arrange are honest placeholders naming their owning stories).
+- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–13 only (Perform, Steps, Mix, Program and Library are live; Session and Arrange are honest placeholders naming their owning stories).
 - The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
@@ -103,7 +104,7 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 | Path | Contents |
 |---|---|
 | `core/` | Platform-neutral C++20: `engine/` (RT voices, mixer, transport, telemetry), `project/`, `seq/`, `undo/`, `io/` (ports, latency model, capture, audition) |
-| `ui/` | Shared headless-testable components (`PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `MainView`) — all pane choreography lives here |
+| `ui/` | Shared headless-testable components (`PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `Mixer`, `MainView`) — all pane choreography lives here |
 | `shells/windows/` | WASAPI-exclusive adapter, plain filesystem, console smoke + `--ui` |
 | `shells/android/` | AAudio adapter, SAF/app-scoped files, activity + pad session, on-device tests |
 | `tests/` | doctest suites: `gc_core_tests`, `gc_ui_tests` |
@@ -111,10 +112,10 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 ## Verification today
 
-- 187 core test cases / 17,542 assertions and 56 UI cases / 642 assertions green; release `ctest` 100% pass.
+- 203 core test cases / 17,721 assertions and 62 UI cases / 683 assertions green; release `ctest` 100% pass.
 - Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 mean 0.08 / max 2.00 ms (1536-frame grant); Windows mean 0.21 / max 3.40 ms (3840-frame grant, buffer-grant decision still open).
-- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic legs); the on-device `engine_tests` ARM64 golden re-run remains the owner's adb step.
+- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer legs); the on-device `engine_tests` ARM64 golden re-run remains the owner's adb step.
 
 Owner hands-checks still outstanding: the per-story device passes recorded in [`HANDOFF.md`](_bmad-output/HANDOFF.md)'s owner-residual rows (pad/mute/tier/sequencer/record/capture/NOTE-mode legs by ear, plus the ARM64 test runs).
 
