@@ -5562,3 +5562,897 @@ TEST_CASE ("story 13: the send tail survives the source track's mute (CAP-12's s
     mixer.process (buffer, *snapshot, 0, 256);
 }
 } // namespace
+
+//==============================================================================
+// Story 14: clips and arrangement capture (CAP-10) — the composite (a clip
+// replaces its captured pads' rows; the stop reverts to the base rows), the
+// bar-boundary launch sync (8 tracks, one boundary), the follow fire at
+// lengthBars, the armed capture's commit, the arrangement playback's span
+// walk, and the zero-alloc sentinel over the armed paths. The golden scenario
+// (no clips) stays bit-identical — the existing scenario test pins it.
+//==============================================================================
+
+namespace
+{
+// A larger-buffer pull (the RT loop splits into sub-blocks internally); the
+// story-14 legs advance whole bars per pull.
+struct ClipHarness
+{
+    EngineHarness harness;
+    const std::vector<char> wavBytes = makeScenarioWavBytes();
+    const juce::String hashHex;
+
+    explicit ClipHarness (int trackCount = 1)
+        : hashHex (harness.writeBlob (wavBytes))
+    {
+        for (int i = 1; i <= trackCount; ++i)
+        {
+            harness.addTrack (i, i == 1 ? "Kick" : (juce::String ("T") + juce::String (i)).toRawUTF8());
+            auto program = gc::core::project::migrateLegacyPadProgram (0, i - 1, hashHex);
+            program.outputTrackId = i;
+            REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                0, i - 1,
+                gc::core::undo::SetPadProgramCommand::Slot {},
+                gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+        }
+        harness.runEngine();
+    }
+
+    void pullBig (std::int64_t streamPosition, int frames)
+    {
+        // The pull loop: kPullFrames-sized buffers at the production cadence
+        // (the RT publishes telemetry once per buffer — one huge buffer's
+        // single publish starves the engine's reads in the pull-driver).
+        for (int done = 0; done < frames; done += kPullFrames)
+            juce::ignoreUnused (harness.pull (streamPosition + done));
+    }
+
+    [[nodiscard]] float peakAt (std::int64_t streamPosition, int frames)
+    {
+        float peak = 0.0f;
+        for (int done = 0; done < frames; done += kPullFrames)
+        {
+            const auto chunk = harness.pull (streamPosition + done);
+            const int frames2 = (int) (chunk.size() / 2);
+            for (int f = 0; f < frames2; ++f)
+                peak = juce::jmax (peak, std::abs (chunk[(std::size_t) (f * 2)]));
+        }
+        return peak;
+    }
+
+    [[nodiscard]] std::int64_t captureClip (std::int64_t trackId, const char* name = "Clip 1")
+    {
+        REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddClipCommand> (
+            trackId, juce::String (name))).ok);
+        harness.runEngine();
+        gc::core::engine::EngineTelemetryFrame frame;
+        REQUIRE (harness.engine->readEngineTelemetry (frame));
+        // The track's slots are id-ascending: the NEWEST clip is the LAST
+        // non-empty slot (a second capture's id follows the first's).
+        for (int t = 0; t < frame.sessionFeed.trackCount; ++t)
+        {
+            if (frame.sessionFeed.tracks[(std::size_t) t].trackId != trackId)
+                continue;
+            for (int s = gc::core::kMaxClipsPerTrack - 1; s >= 0; --s)
+                if (frame.sessionFeed.tracks[(std::size_t) t].slots[(std::size_t) s].clipId != 0)
+                    return frame.sessionFeed.tracks[(std::size_t) t].slots[(std::size_t) s].clipId;
+        }
+        return 0;
+    }
+
+    [[nodiscard]] bool readSession (gc::core::engine::EngineTelemetryFrame& frame)
+    {
+        harness.runEngine();
+        return harness.engine->readEngineTelemetry (frame);
+    }
+};
+
+// The peak amplitude of the routed pad's hit (velocity 100 → the deterministic
+// gain through the strip's unity level).
+[[nodiscard]] float expectedHitPeak (const std::vector<char>& wavBytes)
+{
+    short raw = 0;
+    std::memcpy (&raw, wavBytes.data() + 44, sizeof (raw));
+    return std::abs ((float) raw / 32768.0f) * (100.0f / 127.0f) * (100.0f / 1000.0f);
+}
+} // namespace
+
+TEST_CASE ("story 14: the composite - a clip replaces its captured pads' rows; the stop reverts to the base rows")
+{
+    // 120 BPM: a bar is 96000 samples. The global step sits at slot 4 (a
+    // quarter-beat into the bar); the clip is EMPTY (captured before the
+    // step) — with the clip active the captured pad is silent (its rows are
+    // the clip's empty rows); after the stop the global row fires again.
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 4;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 4,
+        gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    h.harness.runEngine();
+
+    // The playhead at 95744 (bar 0); the launch queues for bar 1.
+    REQUIRE (h.harness.engine->transportLocate (95744).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pullBig (95744, 1024);   // crosses 96000 (bar 1's start)
+    h.harness.runEngine();     // the pending applies at the boundary
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    REQUIRE (frame.sessionFeed.trackCount > 0);
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipId);
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 2);
+
+    // The composite: the captured pad's rows are the clip's (empty) — the
+    // global slot-4 hit at 120000 does NOT fire. The next bar's window
+    // [96000, 192000) is silent for this pad.
+    float peak = 0.0f;
+    for (std::int64_t position = 96256; position < 118000; position += 4096)
+        peak = juce::jmax (peak, h.peakAt (position, 4096));
+    CHECK (peak < 0.0005f);
+
+    // The stop: queued at bar 2; the base rows return — the global slot-4 hit
+    // at 216000 (bar 2's slot 4) fires again at the documented amplitude.
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();       // the stop drains: the pending bar = the current bar + 1
+    h.pullBig (118000, 131072);  // through bar 2's start (192000)
+    h.harness.runEngine();       // the stop applies at bar 2
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 0);
+    bool sawHit = false;
+    for (std::int64_t position = 214000; position < 220000; position += 256)
+        if (h.peakAt (position, 256) > expectedHitPeak (h.wavBytes) * 0.5f)
+            sawHit = true;
+    CHECK (sawHit);
+}
+
+TEST_CASE ("story 14: eight same-instant launches apply at ONE bar-boundary switch (CAP-10's sync clause)")
+{
+    ClipHarness h (8);
+    std::vector<std::int64_t> clipIds;
+    for (std::int64_t trackId = 1; trackId <= 8; ++trackId)
+    {
+        auto program = gc::core::project::migrateLegacyPadProgram (1, (int) (trackId - 1), h.hashHex);
+        program.outputTrackId = trackId;
+        REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+            1, (int) (trackId - 1),
+            gc::core::undo::SetPadProgramCommand::Slot {},
+            gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+        clipIds.push_back (h.captureClip (trackId, (juce::String ("C") + juce::String ((int) trackId)).toRawUTF8()));
+    }
+    h.harness.runEngine();
+
+    // Eight launch commands in the same instant (one queue, no engine pass
+    // between): every pending names the SAME boundary bar.
+    REQUIRE (h.harness.engine->transportLocate (95744).ok);
+    for (std::int64_t trackId = 1; trackId <= 8; ++trackId)
+        REQUIRE (h.harness.engine->setClipState (trackId, clipIds[(std::size_t) (trackId - 1)]).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pullBig (95744, 1024);   // crosses bar 1's start
+    h.harness.runEngine();     // ONE pass applies all eight
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    REQUIRE (frame.sessionFeed.trackCount == 8);
+    int playingCount = 0;
+    for (int t = 0; t < 8; ++t)
+    {
+        CHECK (frame.sessionFeed.tracks[(std::size_t) t].activeClipId == clipIds[(std::size_t) t]);
+        if (frame.sessionFeed.tracks[(std::size_t) t].slots[0].state == 2)
+            ++playingCount;
+    }
+    CHECK (playingCount == 8);   // one composite switch, one buffer
+}
+
+TEST_CASE ("story 14: the follow fires at the boundary after lengthBars elapse; a deleted target refuses naming it")
+{
+    // 480 BPM: a bar is 24000 samples (the leg stays pull-cheap). Track 1
+    // carries two clips: A (lengthBars 2, follow nextInTrack) and B.
+    ClipHarness h;
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    h.harness.runEngine();
+    const std::int64_t clipA = h.captureClip (1, "Clip 1");
+    const std::int64_t clipB = h.captureClip (1, "Clip 2");
+    REQUIRE (clipA != 0);
+    REQUIRE (clipB != 0);
+    REQUIRE (clipA != clipB);
+    {
+        // A's edit: lengthBars 2 + follow nextInTrack (ONE SetClipCommand).
+        gc::core::engine::EngineTelemetryFrame frame;
+        REQUIRE (h.readSession (frame));
+        REQUIRE (frame.sessionFeed.trackCount > 0);
+    }
+    // The mirrors: the shell's SetClip needs the doc rows; the test builds the
+    // clip from the captured snapshot (the commands' record identity).
+    // Read the doc clips through the feed's names/ids: the test constructs the
+    // edit via the engine's undo surface with the full clips.
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    std::int64_t aId = 0, bId = 0;
+    for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
+    {
+        const auto& cell = frame.sessionFeed.tracks[0].slots[(std::size_t) s];
+        if (cell.clipId == clipA) aId = clipA;
+        if (cell.clipId == clipB) bId = clipB;
+    }
+    REQUIRE (aId != 0);
+    REQUIRE (bId != 0);
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetClipCommand> (
+        [] () {
+            gc::core::project::Clip c;
+            c.id = 1; c.trackId = 1; c.name = "Clip 1"; c.lengthBars = 1;
+            c.follow = gc::core::kClipFollowNone; c.pads = { 0 };
+            return c;
+        } (),
+        [] () {
+            gc::core::project::Clip c;
+            c.id = 1; c.trackId = 1; c.name = "Clip 1"; c.lengthBars = 2;
+            c.follow = gc::core::kClipFollowNextInTrack; c.pads = { 0 };
+            return c;
+        } ())).ok);
+    h.harness.runEngine();
+
+    // Play; A launches at bar 1; the follow launches B at bar 3 (launchBar
+    // 1 + lengthBars 2). The RT applies the ops at the NEXT PULL after the
+    // draining pass (the pull-driver's cadence): the drain pass first, then
+    // the pulls.
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipA).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();     // the drain pass (the RT telemetry: stopped)
+    h.pullBig (0, 65536);      // the transport plays [0, 65536) — bar 2 reached
+    h.harness.runEngine();     // curBar 2: the launch applies at bar 1
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipA);   // A launched at bar 1
+    h.pullBig (65536, 65536);   // through bars 2..5 — the follow fires at bar 3
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipB);   // the follow launched B
+
+    // A deleted target: remove B while A plays. The follow target was resolved
+    // at A's launch; B is then removed before the fire — the refusal names it
+    // and the playing clip continues (D3). The restart's queued change lands
+    // at the first bar boundary the ENGINE observes after the restart (the
+    // locate's re-anchor: the play already advanced into bar 2 inside the
+    // restart pull, so the boundary is bar 3).
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();     // the stop drains
+    h.pullBig (0, 256);        // the stop applies (the playhead freezes)
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipA).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();     // the drain pass (the pending: bar 1)
+    h.pullBig (0, 65536);      // the transport plays [0, 65536) — bar 2 reached
+    h.harness.runEngine();     // the locate's re-anchor (the target bar 0): the launch applies
+                               // NOW (the boundary passed mid-pull — the edit-latency class);
+                               // the follow waits (fireBar 3)
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipA);
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::RemoveClipCommand> (
+        [] () {
+            gc::core::project::Clip c;
+            c.id = 2; c.trackId = 1; c.name = "Clip 2"; c.lengthBars = 1;
+            c.follow = gc::core::kClipFollowNone; c.pads = { 0 };
+            return c;
+        } ())).ok);
+    h.harness.runEngine();
+    h.pullBig (65536, 24000);   // the playhead 89536 — the fire bar (3) reached
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipA);   // the clip continues
+    CHECK (h.harness.services.hasLine ("was removed; the playing clip"));
+}
+
+TEST_CASE ("story 14: the armed capture commits ONE undoable command with bar-aligned spans; the undo removes them exactly")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    h.harness.runEngine();       // the drain pass (the RT telemetry: stopped)
+
+    // The launch applies at bar 1 (bar = 96000 at 120 BPM); the stop queues
+    // for bar 2; the spans stay bar-aligned [launchBar, stopBar).
+    h.pullBig (0, 131072);       // the transport plays [0, 131072) — bar 1 reached
+    h.harness.runEngine();       // the launch applies at bar 1 (recorded)
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);   // the stop: bar 2
+    h.harness.runEngine();       // the stop pending queues
+    h.pullBig (131072, 65536);   // the transport [131072, 196608) — bar 2 reached
+    h.harness.runEngine();       // the stop applies at bar 2 (the span closes)
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);   // the commit
+    h.harness.runEngine();
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    REQUIRE (frame.arrangeFeed.spanCount == 1);
+    CHECK (frame.arrangeFeed.spans[0].clipId == clipId);
+    CHECK (frame.arrangeFeed.spans[0].startBar == 1);
+    CHECK (frame.arrangeFeed.spans[0].endBar == 2);
+
+    // The undo removes the spans exactly (the undo surface).
+    REQUIRE (h.harness.engine->undoLastDocCommand().ok);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.arrangeFeed.spanCount == 0);
+
+    // The transport stop commits the take too (the armed session's stop
+    // path): one live launch while armed, then the stop — the open launch
+    // closes at the current bar and the span [3, 4) lands; the undo removes
+    // it exactly.
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    h.harness.runEngine();       // the drain: the pending anchors at curBar + 1 = bar 3
+    h.pullBig (196608, 131072);  // the playhead → 327680 — bar 3 reached
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();       // the stop: the take commits (the open closes at the current bar)
+    REQUIRE (h.readSession (frame));
+    REQUIRE (frame.arrangeFeed.spanCount == 1);
+    CHECK (frame.arrangeFeed.spans[0].clipId == clipId);
+    CHECK (frame.arrangeFeed.spans[0].startBar == 3);
+    CHECK (frame.arrangeFeed.spans[0].endBar == 4);
+    REQUIRE (h.harness.engine->undoLastDocCommand().ok);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.arrangeFeed.spanCount == 0);
+
+    // An armed capture over a stop with no events commits nothing — and the
+    // chip stays armed (the story-10 record-arm rule: a stop ends the take,
+    // the ARM survives until the user disarms).
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.arrangeFeed.spanCount == 0);
+    CHECK (frame.sessionFeed.captureArmed);
+}
+
+TEST_CASE ("story 14: the arrangement playback replays the recorded spans at their bars")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    // The spans: the clip plays bars 1..2 (ONE SetSpanCommand place).
+    {
+        gc::core::undo::SetSpanCommand::SpanSlot after;
+        after.present = true;
+        after.span = { clipId, 1, 3 };
+        REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (
+            gc::core::undo::SetSpanCommand::SpanSlot {}, after)).ok);
+    }
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setArrangementPlay (true).ok);
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass (the RT applies the ops at the next pull)
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    h.pullBig (0, 131072);       // the transport plays [0, 131072) — bar 1 reached
+    h.harness.runEngine();       // the walk applies the set at bar 1: the span launches the clip
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipId);   // the span walk launched it
+
+    h.pullBig (131072, 196608);  // through bar 3 (288000): the span ends at bar 3 → the stop
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);   // the span's end stopped it
+
+    // Playback-sourced events are never re-captured (D3): the armed capture
+    // during the walk records nothing.
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass
+    h.pullBig (0, 131072);       // the walk re-launches the clip at bar 1
+    h.harness.runEngine();
+    h.pullBig (131072, 196608);  // the walk stops it at bar 3
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);   // the commit
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    // The placed span persists; the walk's re-launch/stop were never
+    // re-captured (playback-sourced events are never recorded, D3).
+    CHECK (frame.arrangeFeed.spanCount == 1);
+}
+
+TEST_CASE ("story 14: the render path performs zero allocations with the clip and capture paths armed")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    {
+        gc::core::undo::SetSpanCommand::SpanSlot after;
+        after.present = true;
+        after.span = { clipId, 1, 3 };
+        REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (
+            gc::core::undo::SetSpanCommand::SpanSlot {}, after)).ok);
+    }
+    REQUIRE (h.harness.engine->setArrangementPlay (true).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass
+
+    // The armed render: the buffers pre-allocated (the sentinel counts every
+    // operator new) — the transport plays across bar 1's boundary with the
+    // arrangement walk and the armed capture live; the composite switch is
+    // engine-side (the RT consumes the resolved window exactly as before —
+    // zero allocations in the render path, AD-3).
+    juce::AudioBuffer<float> armedBuffer (2, kPullFrames);
+    sentinelAllocations.store (0, std::memory_order_relaxed);
+    sentinelArmed.store (true, std::memory_order_relaxed);
+    for (int done = 0; done < 131072; done += kPullFrames)
+        h.harness.engine->processAudio (armedBuffer, done);
+    sentinelArmed.store (false, std::memory_order_relaxed);
+    CHECK (sentinelAllocations.load() == 0);          // AD-3: zero allocations in the render path
+    h.harness.runEngine();       // the walk applies the set at bar 1
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipId);
+}
+
+//==============================================================================
+// Story 14: the I/O matrix's error-handling cells — the unknown clip id's
+// refusal, the queued-cancel identity, the take table's counted overflow
+// drop, and the AD-17 gate hold while a story-14 take awaits its commit.
+//==============================================================================
+
+TEST_CASE ("story 14: an unknown clip id refuses naming it - the track's clip state is unchanged and nothing queues")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+
+    // The port accepts the command's shape (a non-negative id on a doc track
+    // id); the ENGINE refuses the unknown clip naming it (the clipStateSet
+    // case's refusal, defence in depth).
+    REQUIRE (h.harness.engine->setClipState (1, 999).ok);
+    h.harness.runEngine();
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (h.harness.services.hasLine ("is not a doc clip"));   // the refusal names the clip id's status
+    // The track's clip state is unchanged: nothing active, nothing queued.
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 0);   // the queued outline never lit
+    CHECK (frame.sessionFeed.tracks[0].slots[0].clipId == clipId);   // the slot still holds its clip
+}
+
+TEST_CASE ("story 14: a second clip state targeting the current active clip cancels the queued change (the identity)")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+
+    // The launch queues for bar 1 (bar = 96000 at 120 BPM) while stopped;
+    // the transport then plays and the queued outline shows the wait.
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass
+    h.pullBig (0, 1024);         // the transport plays [0, 1024) — bar 0 still
+    h.harness.runEngine();
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 1);   // the queued outline
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);
+
+    // The cancel: a second clipStateSet targeting the track's CURRENT active
+    // clip (0 = the base rows) is the identity — the pending change cancels.
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 0);   // the queued outline left
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);
+
+    // When the original boundary passes, the cancelled launch never applies:
+    // the track stays on its base rows and the slot keeps its clip.
+    h.pullBig (1024, 131072);    // past bar 1's start (96000)
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 0);
+    CHECK (frame.sessionFeed.tracks[0].slots[0].clipId == clipId);
+}
+
+TEST_CASE ("story 14: the take table overflows honestly - the counted refusal names the numbers and the commit lands the spans that fit")
+{
+    // 480 BPM: a bar is 24000 samples. Eight tracks rotate their six clips in
+    // lockstep: every swap closes each track's previous span and opens the
+    // next — eight spans per bar fill the 256-span table by bar 33; the next
+    // bar's closes drop with the counted refusal, and the disarm commit still
+    // lands the 256 spans that fit (all valid: bars 1..33, eight tracks).
+    ClipHarness h (8);
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    h.harness.runEngine();
+    std::vector<std::int64_t> trackClips[8];
+    for (int trackId = 1; trackId <= 8; ++trackId)
+        for (int c = 0; c < gc::core::kMaxClipsPerTrack; ++c)
+            trackClips[(std::size_t) (trackId - 1)].push_back (
+                h.captureClip (trackId, (juce::String ("T") + juce::String (trackId) + "C" + juce::String (c + 1)).toRawUTF8()));
+    for (int t = 0; t < 8; ++t)
+        REQUIRE (trackClips[(std::size_t) t][(std::size_t) 0] != 0);
+    h.harness.runEngine();
+
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    for (int t = 0; t < 8; ++t)
+        REQUIRE (h.harness.engine->setClipState (t + 1, trackClips[(std::size_t) t][(std::size_t) 0]).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass (the eight pendings: bar 1)
+
+    // The pull-driver cadence: advance to just past bar `bar`'s start, then
+    // one engine pass applies the pendings whose boundary arrived.
+    std::int64_t stream = 0;
+    const std::int64_t kBarSamples = 24000;
+    auto advanceToBar = [&] (std::int64_t bar)
+    {
+        const std::int64_t target = bar * kBarSamples + kPullFrames;
+        while (stream < target)
+        {
+            juce::ignoreUnused (h.harness.pull (stream));
+            stream += kPullFrames;
+        }
+        h.harness.runEngine();
+    };
+    advanceToBar (1);            // the eight launches apply at bar 1 (eight open launches)
+
+    // The 34 swap rounds: the closes at bars 2..33 fill the table (8 × 32 =
+    // 256 spans); the closes at bar 34 drop with the counted refusal.
+    for (int round = 1; round <= 34; ++round)
+    {
+        for (int t = 0; t < 8; ++t)
+        {
+            const auto& clips = trackClips[(std::size_t) t];
+            REQUIRE (h.harness.engine->setClipState (t + 1, clips[(std::size_t) (round % gc::core::kMaxClipsPerTrack)]).ok);
+        }
+        h.harness.runEngine();   // the swap pendings: the next bar's boundary
+        advanceToBar (round + 1);
+    }
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    // The overflow dropped honestly: the counted refusal named the numbers
+    // (logged once at the first drop) and the feed carries the drop count.
+    CHECK (h.harness.services.hasLine ("the capture take is full"));
+    CHECK (frame.sessionFeed.droppedSpanEvents >= 1);
+
+    // The disarm commit lands the spans that fit: the 256 recorded spans
+    // (all valid — bars 1..33 across the eight tracks) append as ONE
+    // undoable command.
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    REQUIRE (frame.arrangeFeed.spanCount == gc::core::kMaxArrangementSpans);
+    CHECK (frame.arrangeFeed.spans[0].startBar == 1);
+    CHECK (frame.arrangeFeed.spans[0].endBar == 2);
+    CHECK (frame.arrangeFeed.spans[(std::size_t) (gc::core::kMaxArrangementSpans - 1)].endBar == 33);
+}
+
+TEST_CASE ("story 14: the AD-17 gate holds while a take awaits its commit - a manual save refuses naming it, and the disarm releases it")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+
+    // The armed capture over a playing transport: the launch applies at bar
+    // 1 (bar = 96000 at 120 BPM) and its open launch gives the take content.
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass
+    h.pullBig (0, 131072);       // bar 1 reached
+    h.harness.runEngine();       // the launch applies (the open launch records)
+
+    // A manual save while the take awaits its commit: REFUSED naming the
+    // reason (the capture-take pattern's gate hold — the same HoldReason the
+    // story-10 capture holds with).
+    auto refused = h.harness.controller->save();
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("capture session is pending commit"));
+    CHECK (h.harness.services.hasLine ("capture session is pending commit"));
+    CHECK_FALSE (h.harness.controller->undo().gate().isQuiescent());
+
+    // The disarm commits the take (the span [1, 2) closes at the current
+    // bar); the gate releases and a save goes through.
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);
+    h.harness.runEngine();
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    REQUIRE (frame.arrangeFeed.spanCount == 1);
+    CHECK (frame.arrangeFeed.spans[0].clipId == clipId);
+    CHECK (frame.arrangeFeed.spans[0].startBar == 1);
+    CHECK (frame.arrangeFeed.spans[0].endBar == 2);
+    CHECK (h.harness.controller->undo().gate().isQuiescent());
+    REQUIRE (h.harness.controller->save().ok);
+}
+
+//==============================================================================
+// Story 14, review round: the ownership/refusal shapes and the conflict/gate
+// legs the matrix audit found uncovered.
+//==============================================================================
+
+TEST_CASE ("story 14: a clip owned by another track refuses the launch naming both ids")
+{
+    ClipHarness h (2);   // track 1 and track 2, each with a routed pad
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    // The port accepts the shape; the ENGINE refuses the ownership (the
+    // clip belongs to track 1; track 2's row cannot launch it).
+    REQUIRE (h.harness.engine->setClipState (2, clipId).ok);
+    h.harness.runEngine();
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (h.harness.services.hasLine ("belongs to track 1, not track 2"));
+    // Track 2's clip state is unchanged: nothing active, nothing queued.
+    REQUIRE (frame.sessionFeed.trackCount > 1);
+    CHECK (frame.sessionFeed.tracks[1].activeClipId == 0);
+    CHECK (frame.sessionFeed.tracks[1].slots[0].state == 0);
+}
+
+TEST_CASE ("story 14: the queued launch anchors at the NEXT bar (never mid-bar)")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass
+    h.pullBig (0, 65536);        // the transport plays [0, 65536) — bar 0 still
+    h.harness.runEngine();       // curBar 0
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    h.harness.runEngine();       // the drain: the pending anchors at curBar + 1 = 1
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 1);   // queued for bar 1's boundary
+    // The queued outline while the playhead is still in bar 0 proves the
+    // anchor is the NEXT boundary (a bar-1-fixed anchor would apply at the
+    // next pass — mid-bar).
+    h.pullBig (65536, 1024);     // the playhead stays in bar 0 (66560 < 96000)
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);   // nothing applied mid-bar
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 1); // still queued for the boundary
+}
+
+TEST_CASE ("story 14: a bogus track id creates no phantom state row (the membership check runs first)")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    // The port accepts a positive track id; the ENGINE refuses the unknown
+    // track naming it — and no phantom row exists (the feed's track count is
+    // the doc's, nothing queued anywhere).
+    REQUIRE (h.harness.engine->setClipState (99, clipId).ok);
+    h.harness.runEngine();
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (h.harness.services.hasLine ("it is not a doc track"));
+    CHECK (frame.sessionFeed.trackCount == 1);   // the doc's tracks only
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 0);   // nothing queued
+}
+
+TEST_CASE ("story 14: the disarm commit drops the doc's identical spans and lands the rest")
+{
+    // B's span [1, 2) is placed in the doc by hand; the armed capture then
+    // re-records B's [1, 2) exactly (launch at bar 1, stop at bar 2) plus A's
+    // NEW [3, 4). The disarm commit drops the state-equivalent B span (the
+    // doc already carries it) and lands A's new span — the whole take does
+    // not refuse all-or-nothing.
+    ClipHarness h;
+    const std::int64_t clipA = h.captureClip (1, "Clip A");
+    const std::int64_t clipB = h.captureClip (1, "Clip B");
+    REQUIRE (clipA != 0);
+    REQUIRE (clipB != 0);
+    {
+        gc::core::undo::SetSpanCommand::SpanSlot after;
+        after.present = true;
+        after.span = { clipB, 1, 2 };
+        REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (
+            gc::core::undo::SetSpanCommand::SpanSlot {}, after)).ok);
+    }
+    h.harness.runEngine();
+
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipB).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass (the pending: bar 1)
+    h.pullBig (0, 131072);       // bar 1: B launches (the open launch records)
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();
+    h.pullBig (131072, 65536);   // bar 2: B stops (the span [1, 2) records — the doc's twin)
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setClipState (1, clipA).ok);
+    h.harness.runEngine();
+    h.pullBig (196608, 131072);  // the playhead → 327680 — bar 3: A launches (the open launch records)
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();
+    h.pullBig (327680, 65536);   // the playhead → 393216 — bar 4: A stops (the span [3, 4) records — NEW)
+    h.harness.runEngine();
+
+    // The disarm: B's [1, 2) is state-equivalent with the doc's placed span
+    // (dropped, logged); A's [3, 4) lands. The whole take does not refuse.
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);
+    h.harness.runEngine();
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (h.harness.services.hasLine ("already in the arrangement (state-equivalent)"));
+    REQUIRE (frame.arrangeFeed.spanCount == 2);   // the placed [1, 2) + A's new [3, 4)
+    CHECK (frame.arrangeFeed.spans[0].clipId == clipB);
+    CHECK (frame.arrangeFeed.spans[0].startBar == 1);
+    CHECK (frame.arrangeFeed.spans[0].endBar == 2);
+    CHECK (frame.arrangeFeed.spans[1].clipId == clipA);
+    CHECK (frame.arrangeFeed.spans[1].startBar == 3);
+    CHECK (frame.arrangeFeed.spans[1].endBar == 4);
+    CHECK (frame.sessionFeed.droppedSpanEvents == 0);   // no table overflow: the honest drop is separate
+}
+
+TEST_CASE ("story 14: the AD-22 conflict guard - the arrangement walk never clobbers a live pending")
+{
+    ClipHarness h;
+    const std::int64_t clipA = h.captureClip (1, "Clip A");
+    const std::int64_t clipB = h.captureClip (1, "Clip B");
+    REQUIRE (clipA != 0);
+    REQUIRE (clipB != 0);
+    // The span set: B covers bars 2..4 (bar 1 is out-of-span).
+    {
+        gc::core::undo::SetSpanCommand::SpanSlot after;
+        after.present = true;
+        after.span = { clipB, 2, 5 };
+        REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (
+            gc::core::undo::SetSpanCommand::SpanSlot {}, after)).ok);
+    }
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setArrangementPlay (true).ok);
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain
+    h.pullBig (0, 131072);       // bar 1
+    h.harness.runEngine();       // the walk's first attempt: no span at bar 1 → nothing
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);
+
+    // The live launch of A queues for bar 2 (the boundary the span set
+    // targets with B).
+    REQUIRE (h.harness.engine->setClipState (1, clipA).ok);
+    h.harness.runEngine();       // the drain: the pending (A at bar 2, live)
+
+    // The locate to bar 3 re-anchors the live pending to bar 4 (the first
+    // boundary after the locate point) and invalidates the walk; the pass
+    // re-applies the span set at the located bar — the walk's queue attempt
+    // (B at bar 3) hits the live pending and the guard skips it.
+    REQUIRE (h.harness.engine->transportLocate (288000).ok);
+    h.harness.runEngine();
+    h.pullBig (288000, 1024);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].slots[0].state == 1);   // the LIVE clip's queued outline survived the walk pass
+    CHECK (frame.sessionFeed.tracks[0].slots[1].state == 0);   // the walk's target did not queue
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);
+
+    // The live pending's boundary: A launches at bar 4; the walk's bar-4
+    // attempt then re-queues B (the spans are the truth once the live launch
+    // applied, D5) and bar 5 stops it (out-of-span).
+    h.pullBig (289024, 100000);  // the playhead 289024..389024 — bar 4 (384000) crossed
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (h.harness.services.hasLine ("launched clip 1 at bar 4"));   // the LIVE clip launched
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipB);   // the spans resumed (D5)
+
+    h.pullBig (389024, 96000);   // the playhead → 485024 — bar 5 (480000) crossed
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);   // out-of-span: stopped
+}
+
+TEST_CASE ("story 14: the locate mid-play re-applies the span set (in-span launches, out-of-span stops)")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    // The span set: the clip plays bars 1..2.
+    {
+        gc::core::undo::SetSpanCommand::SpanSlot after;
+        after.present = true;
+        after.span = { clipId, 1, 3 };
+        REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (
+            gc::core::undo::SetSpanCommand::SpanSlot {}, after)).ok);
+    }
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setArrangementPlay (true).ok);
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain
+    h.pullBig (0, 131072);       // bar 1: the walk launches the clip
+    h.harness.runEngine();
+    h.pullBig (131072, 196608);  // bar 3: the walk stops it
+    h.harness.runEngine();
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);   // the span's end stopped it
+
+    // The locate mid-play (arrangement play still on): the span set at the
+    // located bar re-applies — IN-SPAN clips launch.
+    REQUIRE (h.harness.engine->transportLocate (96000).ok);   // bar 1: inside the span
+    h.harness.runEngine();
+    h.pullBig (96000, 1024);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == clipId);   // in-span: re-launched
+
+    // The locate to an out-of-span bar: the clip stops.
+    REQUIRE (h.harness.engine->transportLocate (480000).ok);   // bar 5: outside the span
+    h.harness.runEngine();
+    h.pullBig (480000, 1024);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.sessionFeed.tracks[0].activeClipId == 0);   // out-of-span: stopped
+}
+
+TEST_CASE ("story 14: a mid-capture clip removal prunes only that clip's records - the commit lands the rest")
+{
+    ClipHarness h;
+    const std::int64_t clipA = h.captureClip (1, "Clip A");
+    const std::int64_t clipB = h.captureClip (1, "Clip B");
+    REQUIRE (clipA != 0);
+    REQUIRE (clipB != 0);
+
+    // The armed capture: A's span [1, 2) records (launch + stop); B's open
+    // launch records at bar 3; then A is REMOVED mid-take — the prune drops
+    // A's taken span and open rows only; the disarm commits B's span.
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipA).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();       // the drain pass
+    h.pullBig (0, 131072);       // bar 1: A launches
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();
+    h.pullBig (131072, 65536);   // bar 2: A stops (the span [1, 2) records)
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setClipState (1, clipB).ok);
+    h.harness.runEngine();
+    h.pullBig (196608, 131072);  // the playhead → 327680 — bar 3: B launches (the open launch records)
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::RemoveClipCommand> (
+        [] () {
+            gc::core::project::Clip c;
+            c.id = 1; c.trackId = 1; c.name = "Clip A"; c.lengthBars = 1;
+            c.follow = gc::core::kClipFollowNone; c.pads = { 0 };
+            return c;
+        } ())).ok);
+    h.harness.runEngine();       // the doc revision: the prune drops A's records
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);
+    h.harness.runEngine();       // the commit: B's open closes at the current bar
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (h.harness.services.hasLine ("committed as ONE undoable command"));   // never the wholesale refusal
+    REQUIRE (frame.arrangeFeed.spanCount == 1);
+    CHECK (frame.arrangeFeed.spans[0].clipId == clipB);
+    CHECK (frame.arrangeFeed.spans[0].startBar == 3);
+    CHECK (frame.arrangeFeed.spans[0].endBar == 4);
+}

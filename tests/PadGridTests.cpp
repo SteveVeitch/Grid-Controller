@@ -975,6 +975,30 @@ struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener{
     void sequencerNoteLaneCommitted (int, int, int, int, int) override {}
     void sequencerNoteMoved (int, int, int, int, int) override {}
 };
+
+// Story 14: the Session/Arrange panes' no-op listener recorders (the pane
+// construction's arguments; the panes' own gesture cases live in
+// SessionTests.cpp).
+struct SessionListenerStub final : public gc::ui::SessionGrid::Listener
+{
+    void sessionSlotTapped (int, int) override {}
+    void sessionSlotCaptureRequested (int) override {}
+    void sessionCaptureArmSet (bool) override {}
+    void sessionClipRenameCommit (std::int64_t, const juce::String&) override {}
+    void sessionClipLengthCommit (std::int64_t, int) override {}
+    void sessionClipFollowCommit (std::int64_t, int) override {}
+    void sessionClipLoadToLive (std::int64_t) override {}
+    void sessionClipRemove (std::int64_t) override {}
+};
+
+struct ArrangeListenerStub final : public gc::ui::ArrangeTimeline::Listener
+{
+    void arrangeSpanPlace (std::int64_t, int, int) override {}
+    void arrangeSpanMove (const gc::core::project::ArrangementSpan&, int, int) override {}
+    void arrangeSpanResize (const gc::core::project::ArrangementSpan&, int) override {}
+    void arrangeSpanRemove (const gc::core::project::ArrangementSpan&) override {}
+    void arrangePlaySet (bool) override {}
+};
 } // namespace
 
 TEST_CASE ("the main view: the seven tabs are fixed order and switching never destroys the panes")
@@ -984,7 +1008,9 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     RecordingListener gridListener;
     StepsListenerRecorder stepsListener;
     MixerListenerRecorder mixerListener;
-    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener);
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener, sessionListener, arrangeListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 
@@ -1038,7 +1064,9 @@ TEST_CASE ("the main view: the transport strip issues explicit target end-states
     RecordingListener gridListener;
     StepsListenerRecorder stepsListener;
     MixerListenerRecorder mixerListener;
-    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener);
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener, sessionListener, arrangeListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 
@@ -1100,7 +1128,9 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     RecordingListener gridListener;
     StepsListenerRecorder stepsListener;
     MixerListenerRecorder mixerListener;
-    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener);
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener, sessionListener, arrangeListener);
     view.setBounds (0, 0, 1100, 900);
     view.resized();
 

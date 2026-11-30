@@ -151,6 +151,19 @@ public:
     // bumps no generation). NOT a seqDirty_ op: the gate touches no musical
     // time. Default allowed; story 18's route detection drives it for real.
     [[nodiscard]] io::PortStatus setMicCaptureAllowed (bool allowed);
+    // Story 14 (AD-22/AD-24): the clip layer's ENGINE target states — the
+    // padMuteSet pattern with explicit target end-states (never persisted,
+    // never undoable). setClipState targets one track's active clip
+    // (`clipId`; 0 = the track's base rows — the stop target, D9); the change
+    // applies at the next bar boundary (D2/D11, engine-scheduled from sample
+    // position), a target equal to the current active clip is an identity
+    // (a tap on the queued slot cancels the pending change), and an unknown
+    // clip id refuses naming it. setCaptureArm arms the arrangement capture
+    // (disarm commits the take as ONE undoable command); setArrangementPlay
+    // toggles the arrangement playback (the span walk).
+    [[nodiscard]] io::PortStatus setClipState (std::int64_t trackId, std::int64_t clipId);
+    [[nodiscard]] io::PortStatus setCaptureArm (bool armed);
+    [[nodiscard]] io::PortStatus setArrangementPlay (bool enabled);
     // Story 11 (AD-18/AD-22): the audition-stop request — the sanctioned
     // non-RT termination path. The RT applies the cut at its next buffer
     // boundary (the pad-mute cut mechanism class) and only for that hash's
@@ -376,6 +389,29 @@ private:
         int note = kNoteUnset;            // story 12: the last-wins key's note (drums keep the sentinel)
     };
 
+    // Story 14 (AD-22/AD-24): one track's clip state — ENGINE state, one row
+    // per doc track (found by track id; the doc rebuild prunes removed
+    // tracks and every pass ensures a row per live track). activeClipId 0 =
+    // the track plays the global pattern's rows for its routed pads (the
+    // base state, D9). A pending change applies at the next bar boundary
+    // (D2/D11): pendingClipId 0 = the stop target; the boundary is the
+    // pending bar's grid line, engine-scheduled from sample position (the
+    // scheduleNextBarLaunch math). The launch bar/flags drive the follow
+    // scheduler and the armed capture's recording (follows only for LIVE
+    // launches; playback-sourced events are never re-captured).
+    struct ClipTrackState
+    {
+        std::int64_t trackId = 0;
+        std::int64_t activeClipId = 0;
+        std::int64_t launchBar = 0;      // the active clip's launch bar (the follow schedule's anchor)
+        bool liveLaunch = false;         // launched live (follows eligible; captured)
+        std::int64_t followTargetId = 0; // the follow target resolved at launch (nextInTrack; 0 = none)
+        bool pending = false;
+        std::int64_t pendingClipId = 0;  // 0 = the stop target (the base rows)
+        std::int64_t pendingBar = 0;     // the boundary's bar index
+        int pendingSource = 0;           // the pending change's source (0 arrangement / 1 follow / 2 live)
+    };
+
     // The engine thread's desired state, copied into the staging snapshot on
     // publish (the staging slot is a recycled old snapshot — never read from it).
     struct DesiredState
@@ -416,6 +452,13 @@ private:
         seq::ResolvedWindow seqWindow {};            // story 9: the scheduler's resolved events (AD-15)
         seq::ResolvedWindow repeatWindow {};         // story 10: the note-repeat resolved events
         PatternFeed patternFeed {};                  // story 10: the mirrors' re-sync feed (AD-24)
+        // Story 14 (AD-24): the Session/Arrange panes' feeds. The per-track
+        // clip table's ONE home is the Engine's own clipStates_ (the live
+        // table); the armed capture and the arrangement-play flags' one home
+        // is the engine-thread state (the reflected feeds carry them to the
+        // shells).
+        SessionFeed sessionFeed {};
+        ArrangeFeed arrangeFeed {};
     };
 
     void engineLoop();
@@ -454,6 +497,29 @@ private:
     [[nodiscard]] std::int64_t rtEffectivePlayhead (const RtTelemetryFrame& rt) const;
     void refreshPatternFeed();                 // the shells' mirror re-sync source (AD-24)
     void refreshMixerFeed();                   // story 13: the mixer feed's one copy (AD-24)
+    // Story 14 (AD-4/AD-22): the clip layer's engine-thread machinery — the
+    // boundary scheduler (the scheduleNextBarLaunch math), the follow
+    // scheduler, the arrangement span walker, the armed capture's take and
+    // its commit (the commitTake pattern), the composite builder and the two
+    // panes' feeds.
+    void updateClipBoundaries();
+    [[nodiscard]] std::int64_t currentBarIndex (const RtTelemetryFrame& rt) const;
+    [[nodiscard]] std::int64_t barIndexAt (std::int64_t transportSamples) const;
+    [[nodiscard]] int findClipStateIndex (std::int64_t trackId) const;
+    int findOrAddClipState (std::int64_t trackId);
+    void queueClipPending (int slotIndex, std::int64_t clipId, std::int64_t bar, int source);
+    void applyClipPending (int slotIndex, std::int64_t currentBar);
+    void resolveFollowTarget (int slotIndex);
+    void scheduleFollowFor (int slotIndex, std::int64_t currentBar);
+    void walkArrangementSpans (std::int64_t curBar);
+    void applySpanSetAt (std::int64_t bar);
+    void recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar);
+    void commitArrangementTake();
+    void syncSessionTakeHold();
+    void rebuildClipStatesFromDoc();
+    [[nodiscard]] bool buildCompositePattern();   // true when any track carries an active clip
+    void refreshSessionFeed();
+    void refreshArrangeFeed();
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
     void pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp);
@@ -609,6 +675,47 @@ private:
     // for the capture schedule's anchors. Cleared when the transport plays
     // off the target (the telemetry has caught up) or a stop re-freezes.
     bool locateAnchorPending_ = false;
+
+    // ---- story-14 engine-thread clip/arrangement state (AD-24: engine state
+    // — never persisted, never undoable) ----
+    ClipTrackState clipStates_[kMaxTracks] {};   // aligned to the strips' indexes
+    int clipStateCount_ = 0;
+    // The captureArmSet / arrangementPlaySet target states (the padMuteSet
+    // pattern; D4/D5).
+    bool sessionCaptureArmed_ = false;
+    bool arrangementPlay_ = false;
+    // The armed capture's take (D4): the open launches and the closed spans,
+    // bounded by the span budget — full = further events dropped with a
+    // counted refusal naming the numbers (the story-10 recorded-hit-ring
+    // pattern).
+    struct OpenSpanLaunch { std::int64_t clipId = 0; std::int64_t launchBar = 0; };
+    OpenSpanLaunch openSpanLaunches_[kMaxClipsTotal] {};
+    int openSpanLaunchCount_ = 0;
+    project::ArrangementSpan takenSpans_[kMaxArrangementSpans] {};
+    int takenSpanCount_ = 0;
+    std::int32_t droppedSpanEvents_ = 0;
+    bool spanTakeDropLogged_ = false;
+    // The arrangement walk's orphan-span skip: the refusal latches once per
+    // doc revision (the same span would re-emit it at every covered bar for
+    // every track row); the doc rebuild resets the latch.
+    bool orphanSpanSkipLogged_ = false;
+    // The arrangement playback's span-walk bookmark (D5): the last bar the
+    // walker applied (a resume/locate re-applies the set at the current bar
+    // first — arrWalkValid_ invalidates on the stop and the locate edges).
+    std::int64_t arrAppliedBar_ = -1;
+    bool arrWalkValid_ = false;
+    // The pending change's source codes (kClipSourceArrangement/Follow/Live;
+    // the conflict resolution is the source-priority rule in
+    // queueClipPending), the locate-edge latch (armed at the locate's drain,
+    // consumed at the next boundary pass — the edge fires whatever the
+    // transport was doing when the locate was commanded), the session take's
+    // own gate hold.
+    bool locateEdgeArmed_ = false;
+    bool sessionHoldActive_ = false;
+    // The composite pattern's scratch (rebuilt per re-scope; engine-thread
+    // only — the resolveWindow input when any clip is active; the global
+    // pattern verbatim otherwise, the golden unchanged).
+    project::Pattern compositePattern_;
 
     // ---- RT-only state ----
     std::uint64_t appliedPlaySeq_ = 0;

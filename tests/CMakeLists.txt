@@ -40,7 +40,8 @@ add_executable (gc_ui_tests
     PadGridTests.cpp
     SequencerTests.cpp
     LibraryPaneTests.cpp
-    MixerTests.cpp)
+    MixerTests.cpp
+    SessionTests.cpp)
 
 target_link_libraries (gc_ui_tests
     PRIVATE

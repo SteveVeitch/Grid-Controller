@@ -27,47 +27,12 @@ void MainView::paint (juce::Graphics& g)
     auto bounds = getLocalBounds();
     auto paneArea = bounds.withTrimmedBottom (transportH + tabBarH);
 
-    // ---- the pane (the placeholders are honest labels; no fake controls) ----
-    // The Steps pane hosts the shared Sequencer child (story 9) and the Library
-    // pane hosts the shared LibraryPane child (story 11); the other placeholder
-    // panes are painted here.
-    if (tabIndex != Tab::perform && tabIndex != Tab::program && tabIndex != Tab::steps
-        && tabIndex != Tab::library)
-    {
-        g.setColour (juce::Colour (Pad::paneBackground));
-        g.fillRect (paneArea.reduced (6));
-        g.setColour (juce::Colour (Pad::text));
-        g.setFont (20.0f);
-        const char* owner = nullptr;
-        const char* note = nullptr;
-        switch (tabIndex)
-        {
-            case Tab::mix:
-                owner = "Mix — owned by story 13";
-                note = "the track strips, master, sends and inserts arrive with story 13 (routing too)";
-                break;
-            case Tab::session:
-                owner = "Session — owned by story 14";
-                note = "the clip launch grid arrives with story 14";
-                break;
-            case Tab::arrange:
-                owner = "Arrange — owned by stories 15-16";
-                note = "the timeline, regions and the Export card arrive with stories 15-16";
-                break;
-            default:
-                break;
-        }
-        g.drawText (owner != nullptr ? owner : "", paneArea.reduced (6).removeFromTop (40), juce::Justification::centred);
-        if (note != nullptr)
-        {
-            // The note stacks UNDER the title's 40 px band — the same top-64
-            // rectangle trimmed past the title, so the two never overlap.
-            g.setColour (juce::Colour (Pad::detailText));
-            g.setFont (13.0f);
-            g.drawText (note, paneArea.reduced (6).removeFromTop (64).withTrimmedTop (40).removeFromTop (24),
-                        juce::Justification::centred);
-        }
-    }
+    // ---- the pane: every tab hosts its shared child (the Steps pane the
+    // Sequencer child (story 9), the Library pane the LibraryPane child
+    // (story 11), the Mix pane the Mixer child (story 13) and the
+    // Session/Arrange panes the SessionGrid/ArrangeTimeline children (story
+    // 14) — no placeholder labels left). The narrow Perform pane's painted
+    // program peek stays. ----
 
     // ---- the narrow Perform pane's painted program peek: a reserved 22 px
     // band under the grid (layoutPanes trims the grid above it), painting the

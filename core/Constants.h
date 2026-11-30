@@ -709,4 +709,56 @@ static_assert (kDelayTimeStepCount == 32
 static_assert (kEqGainTableCount == 25 && kEqGainFactors[12] == 1.0f
                    && kEqGainFactors[11] < 1.0f && kEqGainFactors[13] > 1.0f,
                "the EQ gain factor table is symmetric about its unity entry (gain 0)");
+
+//==============================================================================
+// Story 14: clips and arrangement capture (CAP-10) — AD-8: every budget/
+// follow/default constant lives exactly once, here, and the ONE clip/span
+// validators (ProjectDoc.h's isValidClip/isValidArrangementSpan), the clip
+// commands (DocCommands.h), the engine's clip table/boundary scheduler and
+// both shells' Session/Arrange panes all read the same values.
+//==============================================================================
+// The clip budgets: 6 slots per track (the mock's row), 48 clips total across
+// the 8 tracks. A 7th clip on one track (or the 49th overall) is refused
+// naming the budget — never a silent degradation.
+inline constexpr int kMaxClipsPerTrack = 6;
+inline constexpr int kMaxClipsTotal    = 48;
+
+// The arrangement's shape: 256 bars of timeline (a span's bars stay below it,
+// a clip's lengthBars inside 1..256) and 256 persisted spans. A full take
+// table drops further events with a counted refusal naming the numbers.
+inline constexpr int kMaxArrangementBars  = 256;
+inline constexpr int kMaxArrangementSpans = 256;
+
+// A clip name is 1..32 characters (capture auto-names "Clip N"; a longer
+// rename is refused naming the bound).
+inline constexpr int kMaxClipNameChars = 32;
+
+// The two follow kinds (D12: owner-locked set — no third kind, no probability
+// or named-target follows in v1). 0 = none, 1 = nextInTrack (the next
+// non-empty slot in the track's row, cyclic; a row whose only clip is itself
+// follows to none).
+inline constexpr int kClipFollowNone        = 0;
+inline constexpr int kClipFollowNextInTrack = 1;
+inline constexpr int kClipFollowKindCount   = 2;
+
+// A clip's length: 1..kMaxArrangementBars bars (D1: the clip length is bars,
+// not the pattern's 16ths — the follow fires at the boundary after
+// lengthBars elapse from the launch).
+inline constexpr int kMinClipLengthBars = 1;
+
+// The story-14 pins: the budgets nest, the follow set is exactly the two
+// locked kinds, and a clip's length is always a legal timeline length.
+static_assert (kMaxClipsPerTrack >= 1 && kMaxClipsTotal >= kMaxClipsPerTrack
+                   && kMaxTracks * kMaxClipsPerTrack >= kMaxClipsTotal,
+               "the clip budgets are well-formed (the 8 tracks' slots cover the total budget)");
+static_assert (kMaxArrangementBars >= 1 && kMaxArrangementBars <= 256
+                   && kMaxArrangementSpans >= 1,
+               "the arrangement bounds stay inside the pinned 256-bar/256-span shape");
+static_assert (kMinClipLengthBars >= 1 && kMinClipLengthBars <= kMaxArrangementBars,
+               "a clip's minimum length is a legal timeline length");
+static_assert (kClipFollowNone != kClipFollowNextInTrack
+                   && kClipFollowNextInTrack == kClipFollowKindCount - 1,
+               "the follow kinds are the locked {none, nextInTrack} pair (D12)");
+static_assert (kMaxClipNameChars >= 1 && kMaxClipNameChars <= 64,
+               "a clip name's bound stays inside the fixed feed slots that carry it");
 } // namespace gc::core

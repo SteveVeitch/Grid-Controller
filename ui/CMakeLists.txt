@@ -17,6 +17,10 @@ add_library (gc_ui STATIC
     LibraryPane.cpp
     Mixer.h
     Mixer.cpp
+    SessionGrid.h
+    SessionGrid.cpp
+    ArrangeTimeline.h
+    ArrangeTimeline.cpp
     MainView.h
     MainView.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)

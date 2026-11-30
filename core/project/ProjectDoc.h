@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -120,13 +121,31 @@ namespace gc::core::project
 // whole record passes the ONE validator (isValidInsertSlot / isValidMasterBus)
 // the commands share. A program routing to an id that is not a doc track id is
 // refused, naming the id.
-inline constexpr int kCurrentFormatVersion = 8;
+//
+// Story 14 (AD-9): the version becomes 9 with the clips and the arrangement
+// (CAP-10) — the two placeholder objects retire for TYPED vectors: a clip is
+// { id, trackId, name, lengthBars, follow, pads, steps } (a per-track variant
+// of the routed pads' pattern rows — the pads frozen at capture, the steps the
+// existing PatternStep records for those pads; all clips inherit the ONE
+// pattern's length/swing/seed grid), and an arrangement span is
+// { clipId, startBar, endBar } (bar-aligned [startBar, endBar)). The ONE
+// validator pair (isValidClip / isValidArrangementSpan, plus the doc-level
+// isValidClipsAndArrangement) is shared by the loader, the commands and the
+// persisted-history factory; the budgets are Constants.h's story-14 section
+// (6 per track, 48 total, 256 bars, 256 spans, names <= 32 chars; the follow
+// kinds are the locked {none, nextInTrack} pair). Load accepts 1..9 and
+// migrates: a v8 (or older) file's placeholder clip/arrangement objects read
+// as EMPTY vectors (they never carried content); a v9 file REQUIRES both keys
+// as arrays (a dropped key is malformed, never defaulted), every clip/span
+// record passes the ONE validators (duplicate clip ids refuse; a span naming
+// an unknown clip refuses; an out-of-range value refuses naming the field),
+// and the next save stamps 9.
+inline constexpr int kCurrentFormatVersion = 9;
 
-// Later stories own sequencer/clip/arrangement content; the container defines
-// only where it lives. The pattern's record (story 9) is the typed Pattern
-// below; `clips` (story 14) and `arrangement` (stories 15–16) stay placeholders
-// — they default to empty objects so saved containers carry the sketch's {}
-// shape, not null.
+// Story 14 (AD-9): the clips and the arrangement are TYPED project state —
+// the placeholder objects retired with v9 (a v8 file's placeholders read as
+// empty vectors). Their record shapes are the Clip and ArrangementSpan
+// structs below; the ONE validators and the codecs live beside the pattern's.
 inline constexpr const char* kPatternsKey    = "patterns";
 inline constexpr const char* kClipsKey       = "clips";
 inline constexpr const char* kArrangementKey = "arrangement";
@@ -351,6 +370,46 @@ struct Pattern
     bool operator== (const Pattern&) const = default;
 };
 
+//==============================================================================
+// Story 14 (AD-24): a CLIP is PROJECT state — persisted (container v9),
+// command-mutated (AddClipCommand / SetClipCommand / RemoveClipCommand /
+// LoadClipCommand), undoable. It is a per-track variant of the routed pads'
+// pattern rows: a snapshot captured from the CURRENT pattern rows of the pads
+// routed to that track (D1) — the pad list (padId = bank * kPadsPerBank + pad)
+// is FROZEN at capture and the steps are the existing PatternStep records for
+// those pads, verbatim. All clips inherit the ONE pattern's length/swing/seed
+// grid (no per-clip pattern length/swing/seed anywhere — the engine composes
+// the composite per re-scope and the RT consumes one resolved window as
+// today). A clip's events fire through its pads' CURRENT program routing
+// wherever that now points. The follow kinds are the locked Constants set
+// {none, nextInTrack} (D12).
+//==============================================================================
+struct Clip
+{
+    std::int64_t id = 0;         // unique, nonzero, never recycled (the max+1 allocator is the commands' rule)
+    std::int64_t trackId = 0;    // the owning doc track id
+    juce::String name;           // 1..kMaxClipNameChars (capture auto-names "Clip N", D7)
+    int lengthBars = gc::core::kMinClipLengthBars;   // 1..kMaxArrangementBars
+    int follow = gc::core::kClipFollowNone;          // the locked follow-kind set (D12)
+    std::vector<int> pads;               // the captured pad ids (unique, in range, ≥ 1 — a pad-less clip refuses)
+    std::vector<PatternStep> steps;      // the captured pads' frozen records (each valid, each naming a captured pad)
+
+    bool operator== (const Clip&) const = default;
+};
+
+// One arrangement span (story 14, AD-24): PROJECT state — persisted (v9),
+// command-mutated (CommitArrangementCommand / SetSpanCommand), undoable. The
+// bar-aligned half-open window [startBar, endBar) one clip occupies on the
+// timeline; the lane is the clip's own track (the span carries no track).
+struct ArrangementSpan
+{
+    std::int64_t clipId = 0;   // names a doc clip (an orphan span is refused at load)
+    int startBar = 0;          // 0..kMaxArrangementBars-1
+    int endBar = 0;            // startBar < endBar <= kMaxArrangementBars
+
+    bool operator== (const ArrangementSpan&) const = default;
+};
+
 struct ProjectDoc
 {
     int formatVersion = kCurrentFormatVersion;  // provenance: the loaded file's version (equality ignores it)
@@ -372,10 +431,12 @@ struct ProjectDoc
     // Story 9 (AD-24): the pattern — the typed struct is its one home (the
     // former `patterns` var placeholder retired with v5).
     Pattern pattern;
-    // Placeholder sections (later stories own their content); they default to
-    // empty objects so saved containers carry the sketch's {} shape, not null.
-    juce::var clips { new juce::DynamicObject() };
-    juce::var arrangement { new juce::DynamicObject() };
+    // Story 14 (AD-24): the clips and the arrangement spans — PROJECT state
+    // (persisted with v9), command-mutated (the clip/span commands in
+    // DocCommands.h), undoable. The typed vectors are their one home (the
+    // placeholder objects retired with v9).
+    std::vector<Clip> clips;
+    std::vector<ArrangementSpan> arrangement;
 
     bool operator== (const ProjectDoc& other) const
     {
@@ -398,8 +459,10 @@ struct ProjectDoc
             && assets == other.assets
             && pads == other.pads
             && pattern == other.pattern
-            && juce::JSON::toString (clips, true) == juce::JSON::toString (other.clips, true)
-            && juce::JSON::toString (arrangement, true) == juce::JSON::toString (other.arrangement, true);
+            // Story 14: the typed clip/span vectors compare structurally (the
+            // placeholder JSON::toString compare retired with v9).
+            && clips == other.clips
+            && arrangement == other.arrangement;
     }
 
 private:
@@ -1006,21 +1069,37 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (program.outputTrackId != gc::core::kNoTrackId)
     {
-        bool known = false;
-        if (knownTrackIds != nullptr && knownTrackIdCount >= 0)
+        // A negative id other than kNoTrackId is refused either way.
+        if (program.outputTrackId < 0)
+        {
+            outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                            + " routes to a negative id (" + juce::String ((juce::int64) program.outputTrackId)
+                            + ", only " + juce::String ((juce::int64) gc::core::kNoTrackId) + " = master is legal)";
+            return false;
+        }
+        // The membership check runs when the caller passes a NON-NEGATIVE
+        // count (the loader, the commands — an empty array refuses any track
+        // id, the codec's documented shape). A NEGATIVE COUNT is the
+        // persisted-history factory's documented leniency: the rebuilt
+        // record's route re-validates at the command's own apply against the
+        // live doc.
+        if (knownTrackIdCount >= 0)
+        {
+            bool known = false;
             for (int i = 0; i < knownTrackIdCount; ++i)
-                if (knownTrackIds[i] == program.outputTrackId)
+                if (knownTrackIds != nullptr && knownTrackIds[i] == program.outputTrackId)
                 {
                     known = true;
                     break;
                 }
-        if (! known)
-        {
-            outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
-                            + " routes to track id " + juce::String ((juce::int64) program.outputTrackId)
-                            + ", which is not a doc track id (known tracks: " + juce::String (knownTrackIdCount < 0 ? 0 : knownTrackIdCount)
-                            + "; " + juce::String ((juce::int64) gc::core::kNoTrackId) + " = master)";
-            return false;
+            if (! known)
+            {
+                outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
+                                + " routes to track id " + juce::String ((juce::int64) program.outputTrackId)
+                                + ", which is not a doc track id (known tracks: " + juce::String (knownTrackIdCount)
+                                + "; " + juce::String ((juce::int64) gc::core::kNoTrackId) + " = master)";
+                return false;
+            }
         }
     }
     if (program.kind != gc::core::kPadProgramKindDrum && program.kind != gc::core::kPadProgramKindMelodic)
@@ -1790,6 +1869,369 @@ inline bool isContentHash64 (const juce::String& s)
     return true;
 }
 
+//==============================================================================
+// Story 14 (AD-9): the ONE clip/span validators + codecs, shared by the
+// loader, the clip/arrangement commands and the persisted-history factory —
+// no second copy anywhere. The ranges live in Constants.h's story-14 section;
+// a step record inside a clip re-uses the ONE pattern-step rule
+// (isValidPatternStep) verbatim — a clip's steps ARE pattern steps.
+//==============================================================================
+
+// The one per-clip rule: the id (nonzero — ids are unique and never recycled,
+// the max+1 allocator is the commands' rule), the routing (a doc track id —
+// the lenient unchecked read is the persisted-history factory's, the
+// isValidPadProgram precedent), the name (1..kMaxClipNameChars), the length
+// (1..kMaxArrangementBars bars), the locked follow set, the captured pad
+// identities (unique, in range, at least one) and the frozen step records
+// (each valid through isValidPatternStep, each naming one of the clip's
+// pads, unique per (bank, pad, step, note)).
+[[nodiscard]] inline bool isValidClip (const Clip& clip, juce::String& outReason,
+                                       const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
+{
+    if (clip.id == 0)
+    {
+        outReason = "a clip id must be nonzero (ids are unique and never recycled)";
+        return false;
+    }
+    if (knownTrackIds != nullptr && knownTrackIdCount >= 0)
+    {
+        bool trackKnown = false;
+        for (int i = 0; i < knownTrackIdCount; ++i)
+            if (knownTrackIds[i] == clip.trackId)
+            {
+                trackKnown = true;
+                break;
+            }
+        if (! trackKnown)
+        {
+            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                            + " names track id " + juce::String ((juce::int64) clip.trackId)
+                            + ", which is not a doc track id (known tracks: "
+                            + juce::String (knownTrackIdCount < 0 ? 0 : knownTrackIdCount) + ")";
+            return false;
+        }
+    }
+    if (clip.trackId <= 0)   // the lenient path still refuses a non-id
+    {
+        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                        + " carries track id " + juce::String ((juce::int64) clip.trackId)
+                        + ", which is not a doc track id";
+        return false;
+    }
+    // The name: 1..kMaxClipNameChars UTF-8 BYTES (the feed's fixed name slot
+    // holds the bytes plus the terminator — a multi-byte name at the
+    // CHARACTER bound would truncate at the slot → doc/feed divergence; the
+    // byte bound is the ONE rule and the refusal names it).
+    const int nameBytes = (int) clip.name.getNumBytesAsUTF8();
+    if (clip.name.isEmpty() || nameBytes > gc::core::kMaxClipNameChars)
+    {
+        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                        + " carries a name of " + juce::String (nameBytes)
+                        + " UTF-8 bytes, outside 1.." + juce::String (gc::core::kMaxClipNameChars)
+                        + " (the feed slot's byte bound)";
+        return false;
+    }
+    if (clip.lengthBars < gc::core::kMinClipLengthBars || clip.lengthBars > gc::core::kMaxArrangementBars)
+    {
+        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                        + " carries lengthBars " + juce::String (clip.lengthBars) + ", outside 1.."
+                        + juce::String (gc::core::kMaxArrangementBars);
+        return false;
+    }
+    if (clip.follow != gc::core::kClipFollowNone && clip.follow != gc::core::kClipFollowNextInTrack)
+    {
+        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " carries follow "
+                        + juce::String (clip.follow) + ", outside the locked kinds {"
+                        + juce::String (gc::core::kClipFollowNone) + " none, "
+                        + juce::String (gc::core::kClipFollowNextInTrack) + " nextInTrack}";
+        return false;
+    }
+    if (clip.pads.empty() || clip.pads.size() > (std::size_t) gc::core::kPadCount)
+    {
+        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " captures "
+                        + juce::String ((int) clip.pads.size()) + " pads, outside 1.."
+                        + juce::String (gc::core::kPadCount) + " (a clip with no routed pads is refused at capture)";
+        return false;
+    }
+    for (std::size_t i = 0; i < clip.pads.size(); ++i)
+    {
+        const int padId = clip.pads[i];
+        if (padId < 0 || padId >= gc::core::kPadCount)
+        {
+            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " captures pad "
+                            + juce::String (padId) + ", outside 0.." + juce::String (gc::core::kPadCount - 1);
+            return false;
+        }
+        for (std::size_t j = 0; j < i; ++j)
+            if (clip.pads[j] == padId)
+            {
+                outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                                + " captures pad " + juce::String (padId) + " twice (the pad list is unique)";
+                return false;
+            }
+    }
+    if (clip.steps.size() > (std::size_t) gc::core::kMaxPatternSteps)
+    {
+        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " carries "
+                        + juce::String ((int) clip.steps.size()) + " step records, above the "
+                        + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
+        return false;
+    }
+    for (std::size_t i = 0; i < clip.steps.size(); ++i)
+    {
+        const auto& step = clip.steps[i];
+        if (! isValidPatternStep (step, outReason))
+        {
+            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " step: " + outReason;
+            return false;
+        }
+        const int stepPadId = step.bank * gc::core::kPadsPerBank + step.pad;
+        bool padCaptured = false;
+        for (const int padId : clip.pads)
+            if (padId == stepPadId)
+            {
+                padCaptured = true;
+                break;
+            }
+        if (! padCaptured)
+        {
+            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " carries a step for bank "
+                            + juce::String (step.bank) + " pad " + juce::String (step.pad)
+                            + ", which the clip does not capture (a clip's steps are its captured pads' records)";
+            return false;
+        }
+        for (std::size_t j = 0; j < i; ++j)
+            if (clip.steps[j].bank == step.bank && clip.steps[j].pad == step.pad
+                && clip.steps[j].step == step.step && clip.steps[j].note == step.note)
+            {
+                outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                                + " carries a duplicate step for bank " + juce::String (step.bank)
+                                + " pad " + juce::String (step.pad) + " step " + juce::String (step.step)
+                                + " note " + juce::String (step.note);
+                return false;
+            }
+    }
+    return true;
+}
+
+// The one per-span rule: bar-aligned [startBar, endBar) inside the timeline.
+[[nodiscard]] inline bool isValidArrangementSpan (const ArrangementSpan& span, juce::String& outReason)
+{
+    if (span.startBar < 0 || span.endBar <= span.startBar || span.endBar > gc::core::kMaxArrangementBars)
+    {
+        outReason = juce::String ("arrangement span ") + juce::String ((juce::int64) span.clipId) + ": bars "
+                        + juce::String (span.startBar) + ".." + juce::String (span.endBar)
+                        + " is not a bar-aligned [startBar, endBar) inside 0.."
+                        + juce::String (gc::core::kMaxArrangementBars) + " (endBar > startBar)";
+        return false;
+    }
+    return true;
+}
+
+// The one doc-level rule (the loader AND the commands share it): clip ids are
+// unique, the per-track and total budgets hold, every span names an existing
+// clip, and no two spans are identical.
+[[nodiscard]] inline bool isValidClipsAndArrangement (const std::vector<Clip>& clips,
+                                                      const std::vector<ArrangementSpan>& arrangement,
+                                                      const std::int64_t* knownTrackIds, int knownTrackIdCount,
+                                                      juce::String& outReason)
+{
+    if (clips.size() > (std::size_t) gc::core::kMaxClipsTotal)
+    {
+        outReason = juce::String ("the doc carries ") + juce::String ((int) clips.size())
+                        + " clips, above the " + juce::String (gc::core::kMaxClipsTotal) + "-clip budget";
+        return false;
+    }
+    int perTrack[gc::core::kMaxTracks] {};
+    for (std::size_t i = 0; i < clips.size(); ++i)
+    {
+        const auto& clip = clips[i];
+        if (! isValidClip (clip, outReason, knownTrackIds, knownTrackIdCount))
+            return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (clips[j].id == clip.id)
+            {
+                outReason = juce::String ("duplicate clip id ") + juce::String ((juce::int64) clip.id);
+                return false;
+            }
+        int trackSlot = -1;
+        for (int t = 0; t < knownTrackIdCount && knownTrackIds != nullptr; ++t)
+            if (knownTrackIds[t] == clip.trackId)
+            {
+                trackSlot = t;
+                break;
+            }
+        if (trackSlot >= 0 && trackSlot < gc::core::kMaxTracks)
+        {
+            if (++perTrack[trackSlot] > gc::core::kMaxClipsPerTrack)
+            {
+                outReason = juce::String ("track id ") + juce::String ((juce::int64) clip.trackId) + " carries "
+                                + juce::String (perTrack[trackSlot]) + " clips, above the "
+                                + juce::String (gc::core::kMaxClipsPerTrack) + "-slot budget";
+                return false;
+            }
+        }
+    }
+    if (arrangement.size() > (std::size_t) gc::core::kMaxArrangementSpans)
+    {
+        outReason = juce::String ("the doc carries ") + juce::String ((int) arrangement.size())
+                        + " arrangement spans, above the "
+                        + juce::String (gc::core::kMaxArrangementSpans) + "-span budget";
+        return false;
+    }
+    for (std::size_t i = 0; i < arrangement.size(); ++i)
+    {
+        const auto& span = arrangement[i];
+        if (! isValidArrangementSpan (span, outReason))
+            return false;
+        bool known = false;
+        for (const auto& clip : clips)
+            if (clip.id == span.clipId)
+            {
+                known = true;
+                break;
+            }
+        if (! known)
+        {
+            outReason = juce::String ("arrangement span names clip id ")
+                            + juce::String ((juce::int64) span.clipId) + ", which is not a doc clip";
+            return false;
+        }
+        for (std::size_t j = 0; j < i; ++j)
+            if (arrangement[j] == span)
+            {
+                outReason = juce::String ("duplicate arrangement span for clip id ")
+                                + juce::String ((juce::int64) span.clipId) + " bars "
+                                + juce::String (span.startBar) + ".." + juce::String (span.endBar);
+                return false;
+            }
+    }
+    return true;
+}
+
+[[nodiscard]] inline juce::var clipToVar (const Clip& clip)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("id", (juce::int64) clip.id);
+    object->setProperty ("trackId", (juce::int64) clip.trackId);
+    object->setProperty ("name", clip.name);
+    object->setProperty ("lengthBars", clip.lengthBars);
+    object->setProperty ("follow", clip.follow);
+    juce::Array<juce::var> pads;
+    for (const int padId : clip.pads)
+        pads.add (padId);
+    object->setProperty ("pads", pads);
+    juce::Array<juce::var> steps;
+    for (const auto& step : clip.steps)
+        steps.add (patternStepToVar (step));
+    object->setProperty ("steps", steps);
+    return juce::var (object);
+}
+
+// The strict read (the layer record's rule): every persisted field must
+// arrive — a dropped key is malformed, never defaulted. The track membership
+// threads the ONE validator's knownTrackIds (the loader passes the loaded
+// tracks; the persisted-history factory passes the lenient -1 and the
+// command's own apply re-validates).
+[[nodiscard]] inline bool clipFromVar (const juce::var& v, Clip& outClip, juce::String& outReason,
+                                       const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "clip record is not a JSON object";
+        return false;
+    }
+    std::int64_t id = 0, trackId = 0;
+    if (! detail::requireInt (object, "id", id, outReason)
+        || ! detail::requireInt (object, "trackId", trackId, outReason)
+        || ! detail::requireInt (object, "lengthBars", outClip.lengthBars, outReason)
+        || ! detail::requireInt (object, "follow", outClip.follow, outReason))
+    {
+        outReason = "clip record lacks an integer field (" + outReason + ")";
+        return false;
+    }
+    outClip.id = id;
+    outClip.trackId = trackId;
+    // The name: STRICTLY required (the layer record's rule — a dropped key is
+    // malformed, never defaulted; a silent "" would read as the misleading
+    // "0 characters" refusal downstream).
+    if (! object->hasProperty ("name"))
+    {
+        outReason = "the clip record requires the 'name' key (a dropped key is malformed, never defaulted)";
+        return false;
+    }
+    outClip.name = object->getProperty ("name").toString();
+    outClip.pads.clear();
+    const auto padsVar = object->getProperty ("pads");
+    if (! padsVar.isArray())
+    {
+        outReason = "the clip record's 'pads' is not an array";
+        return false;
+    }
+    for (const auto& padVar : *padsVar.getArray())
+    {
+        int padId = 0;
+        if (! detail::varToInt (padVar, padId))
+        {
+            outReason = "the clip record's 'pads' carries a non-integer pad id";
+            return false;
+        }
+        outClip.pads.push_back (padId);
+    }
+    outClip.steps.clear();
+    const auto stepsVar = object->getProperty ("steps");
+    if (! stepsVar.isArray())
+    {
+        outReason = "the clip record's 'steps' is not an array";
+        return false;
+    }
+    for (const auto& stepVar : *stepsVar.getArray())
+    {
+        PatternStep step;
+        if (! patternStepFromVar (stepVar, step, outReason))
+        {
+            outReason = "bad clip step entry: " + outReason;
+            return false;
+        }
+        outClip.steps.push_back (std::move (step));
+    }
+    if (! isValidClip (outClip, outReason, knownTrackIds, knownTrackIdCount))
+        return false;
+    return true;
+}
+
+[[nodiscard]] inline juce::var arrangementSpanToVar (const ArrangementSpan& span)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("clipId", (juce::int64) span.clipId);
+    object->setProperty ("startBar", span.startBar);
+    object->setProperty ("endBar", span.endBar);
+    return juce::var (object);
+}
+
+[[nodiscard]] inline bool arrangementSpanFromVar (const juce::var& v, ArrangementSpan& outSpan, juce::String& outReason)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "arrangement span record is not a JSON object";
+        return false;
+    }
+    std::int64_t clipId = 0;
+    if (! detail::requireInt (object, "clipId", clipId, outReason)
+        || ! detail::requireInt (object, "startBar", outSpan.startBar, outReason)
+        || ! detail::requireInt (object, "endBar", outSpan.endBar, outReason))
+    {
+        outReason = "arrangement span record lacks an integer field (" + outReason + ")";
+        return false;
+    }
+    outSpan.clipId = clipId;
+    if (! isValidArrangementSpan (outSpan, outReason))
+        return false;
+    return true;
+}
+
 [[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
 {
     auto* object = new juce::DynamicObject();
@@ -1835,8 +2277,16 @@ inline bool isContentHash64 (const juce::String& s)
     // The pattern (story 9, AD-24): the typed record's one home — steps/lane/
     // pattern length/swing persist here, and the scheduler resolves them (AD-15).
     object->setProperty (kPatternsKey, patternToVar (doc.pattern));
-    object->setProperty (kClipsKey, doc.clips);
-    object->setProperty (kArrangementKey, doc.arrangement);
+    // Story 14 (AD-9): the typed clips/arrangement vectors (the placeholder
+    // var writes retired with v9).
+    juce::Array<juce::var> clipsArray;
+    for (const auto& clip : doc.clips)
+        clipsArray.add (clipToVar (clip));
+    object->setProperty (kClipsKey, clipsArray);
+    juce::Array<juce::var> spansArray;
+    for (const auto& span : doc.arrangement)
+        spansArray.add (arrangementSpanToVar (span));
+    object->setProperty (kArrangementKey, spansArray);
 
     return juce::var (object);
 }
@@ -2133,8 +2583,65 @@ inline bool isContentHash64 (const juce::String& s)
         outDoc.pattern = Pattern {};
     }
 
-    outDoc.clips       = object->getProperty (kClipsKey);
-    outDoc.arrangement = object->getProperty (kArrangementKey);
+    // Story 14 (AD-9): the clips and the arrangement. Inside v9 both keys are
+    // REQUIRED arrays (a dropped key is malformed, never defaulted — the
+    // layer-record rule), every record through the ONE validators, and the
+    // whole set through the doc-level rule (ids unique, the budgets, spans
+    // name existing clips). A v8 (or older) file carries the placeholder
+    // objects (or nothing) and reads as EMPTY vectors — the next save stamps 9.
+    outDoc.clips.clear();
+    outDoc.arrangement.clear();
+    if (outDoc.formatVersion >= 9)
+    {
+        const auto clipsVar = object->getProperty (kClipsKey);
+        if (! clipsVar.isArray())
+        {
+            outReason = juce::String ("a v9 container requires '") + kClipsKey
+                            + "' as an array (a dropped key is malformed, never defaulted)";
+            return false;
+        }
+        const auto spansVar = object->getProperty (kArrangementKey);
+        if (! spansVar.isArray())
+        {
+            outReason = juce::String ("a v9 container requires '") + kArrangementKey
+                            + "' as an array (a dropped key is malformed, never defaulted)";
+            return false;
+        }
+        for (const auto& clipVar : *clipsVar.getArray())
+        {
+            Clip clip;
+            if (! clipFromVar (clipVar, clip, outReason, trackIds, trackIdCount))
+            {
+                outReason = "bad clip entry: " + outReason;
+                return false;
+            }
+            outDoc.clips.push_back (std::move (clip));
+        }
+        for (const auto& spanVar : *spansVar.getArray())
+        {
+            ArrangementSpan span;
+            if (! arrangementSpanFromVar (spanVar, span, outReason))
+            {
+                outReason = "bad arrangement entry: " + outReason;
+                return false;
+            }
+            outDoc.arrangement.push_back (std::move (span));
+        }
+        // The canonical order (the commands' insertion discipline): clips
+        // id-ascending, spans (startBar, clipId, endBar)-ascending — a file
+        // that carried any other order loads into the SAME canonical shape
+        // the commands, the follow walk and the feed's slot mapping assume.
+        std::sort (outDoc.clips.begin(), outDoc.clips.end(), [] (const Clip& a, const Clip& b) { return a.id < b.id; });
+        std::sort (outDoc.arrangement.begin(), outDoc.arrangement.end(),
+                   [] (const ArrangementSpan& a, const ArrangementSpan& b)
+                   {
+                       if (a.startBar != b.startBar) return a.startBar < b.startBar;
+                       if (a.clipId != b.clipId) return a.clipId < b.clipId;
+                       return a.endBar < b.endBar;
+                   });
+        if (! isValidClipsAndArrangement (outDoc.clips, outDoc.arrangement, trackIds, trackIdCount, outReason))
+            return false;
+    }
 
     outReason = {};
     return true;

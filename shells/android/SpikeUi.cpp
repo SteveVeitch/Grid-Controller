@@ -57,6 +57,8 @@
 #include "engine/Engine.h"
 #include "ui/MainView.h"
 #include "ui/PadGrid.h"
+
+#include <functional>
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
 #include "undo/DocCommands.h"
@@ -979,9 +981,142 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
             services.log (LogSeverity::info, "engine smoke: the audition stop cut the hash's voices at the next buffer (AD-18)");
         }
 
+        //======================================================================
+        // Story 14: the clips and arrangement capture leg (CAP-10) — the
+        // capture snapshot (the routed pad + its authored step frozen into
+        // "Clip 1"), the launch/stop at the bar boundary, the armed capture's
+        // ONE-command commit (bar-aligned spans) and the undo's exact
+        // restore. Real-time like the Windows smoke's twin leg.
+        //======================================================================
+        {
+            const auto fail14 = [&] (const char* what)
+            {
+                services.log (LogSeverity::error, juce::String ("engine smoke: ") + what);
+                audioPort.close();
+                engine->stop();
+            };
+            const auto waitUntil14 = [&] (auto&& predicate, int timeoutMs = 4500)
+            {
+                const auto deadline = juce::Time::currentTimeMillis() + (std::int64_t) timeoutMs;
+                for (;;)
+                {
+                    if (predicate())
+                        return true;
+                    if (juce::Time::currentTimeMillis() > deadline)
+                        return false;
+                    juce::Thread::sleep (100);
+                }
+            };
+
+            // Route pad 0/0 to the Kick track and author one step at slot 0.
+            auto masterProgram = gc::core::project::migrateLegacyPadProgram (0, 0, imported.hashHex);
+            auto routedProgram = masterProgram;
+            routedProgram.outputTrackId = 1;
+            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                    0, 0,
+                    gc::core::undo::SetPadProgramCommand::Slot { true, masterProgram },
+                    gc::core::undo::SetPadProgramCommand::Slot { true, routedProgram })).ok)
+                return fail14 ("the story-14 leg's routing command was refused");
+            gc::core::project::PatternStep authored;
+            authored.bank = 0;
+            authored.pad = 0;
+            authored.step = 0;
+            authored.on = 1;
+            authored.velocity = 100;
+            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+                    0, 0, 0,
+                    gc::core::undo::SetStepCommand::Slot {},
+                    gc::core::undo::SetStepCommand::Slot { true, authored })).ok)
+                return fail14 ("the story-14 leg's step command was refused");
+
+            // The capture: ONE AddClipCommand (the auto-name "Clip 1").
+            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok)
+                return fail14 ("the story-14 leg's clip capture was refused");
+            std::int64_t clipId = 0;
+            {
+                gc::core::engine::EngineTelemetryFrame frame;
+                const bool appeared = engine->readEngineTelemetry (frame) && frame.sessionFeed.trackCount > 0
+                                          && frame.sessionFeed.tracks[0].slots[0].clipId != 0
+                                          && juce::String::fromUTF8 (frame.sessionFeed.tracks[0].slots[0].name) == "Clip 1";
+                if (! appeared)
+                    return fail14 ("the story-14 leg's captured clip did not appear in the session feed");
+                clipId = frame.sessionFeed.tracks[0].slots[0].clipId;
+            }
+            services.log (LogSeverity::info, juce::String ("engine smoke: the capture froze 'Clip 1' (id ")
+                                                 + juce::String ((juce::int64) clipId) + ")");
+
+            // The launch applies at the bar boundary; the stop reverts to the
+            // base rows.
+            if (! engine->transportStop().ok || ! engine->transportLocate (0).ok)
+                return fail14 ("the story-14 leg's transport reset was refused");
+            if (! engine->setClipState (1, clipId).ok)
+                return fail14 ("the story-14 leg's launch was refused");
+            if (! engine->transportPlay().ok)
+                return fail14 ("the story-14 leg's play was refused");
+            juce::Thread::sleep (2600);   // 120 BPM: the bar boundary passes
+            gc::core::engine::EngineTelemetryFrame frame;
+            const auto slotPlaying = [&] (gc::core::engine::EngineTelemetryFrame& f)
+            {
+                return engine->readEngineTelemetry (f) && f.sessionFeed.trackCount > 0
+                           && f.sessionFeed.tracks[0].activeClipId == clipId
+                           && f.sessionFeed.tracks[0].slots[0].state == 2;
+            };
+            if (! waitUntil14 ([&] { return slotPlaying (frame); }))
+                return fail14 ("the launch never reached the playing outline at a bar boundary");
+            services.log (LogSeverity::info, "engine smoke: the launch applied at the bar boundary");
+
+            if (! engine->setClipState (1, 0).ok)
+                return fail14 ("the story-14 leg's stop was refused");
+            const auto slotStopped = [&] (gc::core::engine::EngineTelemetryFrame& f)
+            {
+                return engine->readEngineTelemetry (f) && f.sessionFeed.trackCount > 0
+                           && f.sessionFeed.tracks[0].activeClipId == 0
+                           && f.sessionFeed.tracks[0].slots[0].state == 0;
+            };
+            if (! waitUntil14 ([&] { return slotStopped (frame); }))
+                return fail14 ("the stop never reverted the track to its base rows");
+            services.log (LogSeverity::info, "engine smoke: the stop reverted the track to its base rows");
+
+            // The armed capture: arm, launch, stop, disarm — the ONE-command
+            // commit with the bar-aligned span, then the undo.
+            if (! engine->setCaptureArm (true).ok)
+                return fail14 ("the story-14 leg's capture arm was refused");
+            if (! engine->setClipState (1, clipId).ok)
+                return fail14 ("the story-14 leg's captured launch was refused");
+            juce::Thread::sleep (4600);
+            if (! engine->setClipState (1, 0).ok)
+                return fail14 ("the story-14 leg's captured stop was refused");
+            juce::Thread::sleep (2400);
+            if (! engine->setCaptureArm (false).ok)
+                return fail14 ("the story-14 leg's disarm was refused");
+            juce::Thread::sleep (300);
+            const auto spanLanded = [&] (gc::core::engine::EngineTelemetryFrame& f)
+            {
+                return engine->readEngineTelemetry (f) && f.arrangeFeed.spanCount == 1
+                           && f.arrangeFeed.spans[0].clipId == clipId
+                           && f.arrangeFeed.spans[0].endBar > f.arrangeFeed.spans[0].startBar;
+            };
+            if (! waitUntil14 ([&] { return spanLanded (frame); }))
+                return fail14 ("the armed capture's commit did not land one bar-aligned span");
+            services.log (LogSeverity::info, juce::String ("engine smoke: the take committed ONE undoable command (bars ")
+                                                 + juce::String (frame.arrangeFeed.spans[0].startBar) + ".."
+                                                 + juce::String (frame.arrangeFeed.spans[0].endBar) + ")");
+            if (! engine->undoLastDocCommand().ok)
+                return fail14 ("the story-14 leg's undo was refused");
+            const auto spansGone = [&] (gc::core::engine::EngineTelemetryFrame& f)
+            {
+                return engine->readEngineTelemetry (f) && f.arrangeFeed.spanCount == 0;
+            };
+            if (! waitUntil14 ([&] { return spansGone (frame); }, 2000))
+                return fail14 ("the undone arrangement's spans did not return to zero");
+            services.log (LogSeverity::info, "engine smoke: the undone take's spans are gone (the exact restore)");
+            if (! engine->transportStop().ok)
+                return fail14 ("the story-14 leg's stop was refused");
+        }
+
         audioPort.close();
         engine->stop();
-        services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress, the sequenced step, the count-in record/quantise/undo leg, note repeat, and the story-11 synthetic capture/mints/gate/audition-stop legs all exercised");
+        services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress, the sequenced step, the count-in record/quantise/undo leg, note repeat, the story-11 synthetic capture/mints/gate/audition-stop legs, and the story-14 clips leg (the capture snapshot, launch/stop at the bar boundary, the armed capture's one-command commit, the undo) all exercised");
     }
 }
 
@@ -999,6 +1134,8 @@ class PadSession final : public gc::ui::PadGrid::Listener
                          , public gc::ui::Sequencer::Listener
                          , public gc::ui::MainView::Listener
                          , public gc::ui::Mixer::Listener
+                         , public gc::ui::SessionGrid::Listener
+                         , public gc::ui::ArrangeTimeline::Listener
 {
 public:
     explicit PadSession (AndroidPlatformServices& servicesIn)
@@ -1154,7 +1291,7 @@ public:
 
         // The window hosts the shared MainView shell (AD-1); the session
         // implements every listener.
-        auto* view = new gc::ui::MainView (*this, *this, *this, *this, *this, /*compact*/ true);
+        auto* view = new gc::ui::MainView (*this, *this, *this, *this, *this, *this, *this, /*compact*/ true);
         mainView = view;
         mainWindow.reset (new MainWindow (view));
         pushProgramsToViews();
@@ -2967,6 +3104,48 @@ private:
                     session.mainView->mixerPane().setFeed (mixerFeed);
                 }
 
+                // Story 14 (AD-24): the Session/Arrange panes' feeds (the
+                // Windows session's twin) — the engine's SessionFeed/
+                // ArrangeFeed are the one copies the shells read; the
+                // selection (the last-touched session slot) is UI-transient.
+                if (hasEngine)
+                {
+                    gc::ui::SessionGrid::Feed sessionFeed;
+                    sessionFeed.session = engineFrame.sessionFeed;
+                    sessionFeed.selectedClipId = session.selectedSessionClipId;
+                    sessionFeed.hint = session.sessionHintText;
+                    session.lastSessionFeed = engineFrame.sessionFeed;   // the taps derive from the fed state (AD-24)
+                    session.mainView->sessionPane().setFeed (sessionFeed);
+
+                    gc::ui::ArrangeTimeline::Feed arrangeFeed;
+                    arrangeFeed.arrange = engineFrame.arrangeFeed;
+                    for (int t = 0; t < engineFrame.sessionFeed.trackCount; ++t)
+                    {
+                        const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
+                        arrangeFeed.trackIds.push_back (row.trackId);
+                        arrangeFeed.trackNames.add (juce::String::fromUTF8 (row.name));
+                    }
+                    for (int t = 0; t < engineFrame.sessionFeed.trackCount; ++t)
+                    {
+                        const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
+                        for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
+                        {
+                            const auto& cell = row.slots[(std::size_t) s];
+                            if (cell.clipId == 0)
+                                continue;
+                            arrangeFeed.clipIds.push_back (cell.clipId);
+                            arrangeFeed.clipNames.add (juce::String::fromUTF8 (cell.name));
+                            arrangeFeed.clipLengths.push_back (cell.lengthBars);
+                            arrangeFeed.clipTracks.push_back (row.trackId);
+                        }
+                    }
+                    arrangeFeed.selectedClipId = session.selectedSessionClipId;
+                    arrangeFeed.captureArmed = engineFrame.sessionFeed.captureArmed;
+                    arrangeFeed.captureActive = engineFrame.sessionFeed.captureActive;
+                    arrangeFeed.hint = session.sessionHintText;
+                    session.mainView->arrangePane().setFeed (arrangeFeed);
+                }
+
                 // Story 12: the source card's peaks feed (the Windows
                 // session's twin) - the selected zone's blob read through
                 // the Importer's peaks path, cached by (pad, zone, hash).
@@ -3174,6 +3353,14 @@ private:
     // Story 13: the tracks mirror (the Out selector's feed and the mixer
     // commands' doc rows; re-seeded with the pattern feed's revision).
     std::vector<gc::core::project::Track> tracksMirror;
+    // Story 14: the clips mirror (the Session pane's edit commands' doc rows;
+    // the same gate-checked re-seed) and the session/arrange panes' shared
+    // state: the last-touched slot's clip (the UI-transient selection, AD-24),
+    // the refusal/hint line and the feed copy the taps derive from.
+    std::vector<gc::core::project::Clip> clipsMirror;
+    std::int64_t selectedSessionClipId = 0;
+    juce::String sessionHintText;
+    gc::core::engine::SessionFeed lastSessionFeed {};
     // Story 9 (AD-24): the pattern's doc mirror — PROJECT state, seeded before
     // engine.start() and updated ONLY from the step/length/swing commands this
     // shell issued (the story-7 mirror pattern) plus the story-10 feed
@@ -3226,6 +3413,269 @@ private:
     // the gate-checked re-seed (retried every tick until the gate allows the
     // doc read) replaces it — the grid's badges AND the editor's feed follow
     // the undo.
+    //==========================================================================
+    // gc::ui::SessionGrid::Listener — the clip gestures (story 14; the Windows
+    // session's twin). Every gesture is exactly ONE command or explicit
+    // engine target state (AD-10/AD-22); a refusal surfaces with its reason
+    // (the hint line rides the panes' feeds).
+    //==========================================================================
+    void sessionSlotTapped (int trackIndex, int slotIndex) override
+    {
+        if (engine == nullptr)
+            return;
+        // The tap derives from the FED state (the commanded overlay, never
+        // stale telemetry — AD-24): the shell keeps the last tick's feed.
+        const auto& row = lastSessionFeed.tracks[(std::size_t) juce::jlimit (0, gc::core::kMaxTracks - 1, trackIndex)];
+        const auto& cell = row.slots[(std::size_t) juce::jlimit (0, gc::core::kMaxClipsPerTrack - 1, slotIndex)];
+        if (cell.clipId != 0)
+            selectedSessionClipId = cell.clipId;   // the last-touched slot (the Arrange pane's place gesture)
+        // The tap → target derivation is the shared helper (AD-1: one home in
+        // the shared tree; the shells stay glue).
+        const auto target = gc::ui::SessionGrid::tapTargetFor (row, cell);
+        if (! target.send)
+        {
+            // D2's honest no-op: an empty slot tap does nothing (the hint
+            // names why).
+            sessionHintText = "the slot is empty: hold it to capture a clip";
+            services.log (LogSeverity::info, "session: tapped an empty slot (nothing to launch; hold it to capture)");
+            return;
+        }
+        if (auto status = engine->setClipState (row.trackId, target.clipId); ! status.ok)
+            sessionHintText = status.reason;
+        else
+            sessionHintText = "";
+    }
+
+    void sessionSlotCaptureRequested (int trackIndex) override
+    {
+        if (engine == nullptr)
+            return;
+        // D7's auto-name: "Clip N" — the lowest free index across ALL tracks
+        // (1..kMaxClipsTotal), the D8 track-naming precedent — the shared
+        // helper's scan (AD-1: one home in the shared tree).
+        const int freeIndex = gc::ui::SessionGrid::freeClipNameIndex (lastSessionFeed);
+        if (freeIndex > gc::core::kMaxClipsTotal)
+        {
+            sessionHintText = "all " + juce::String (gc::core::kMaxClipsTotal) + " clip names are taken";
+            services.log (LogSeverity::warning, sessionHintText);
+            return;
+        }
+        std::int64_t trackId = 0;
+        {
+            gc::core::engine::EngineTelemetryFrame frame;
+            if (engine->readEngineTelemetry (frame) && trackIndex < frame.sessionFeed.trackCount)
+                trackId = frame.sessionFeed.tracks[(std::size_t) trackIndex].trackId;
+        }
+        if (trackId <= 0)
+        {
+            sessionHintText = "the track is not in the feed yet (the capture waits for the next tick)";
+            services.log (LogSeverity::warning, "session: the capture could not resolve the track id: " + sessionHintText);
+            return;
+        }
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::AddClipCommand> (
+                trackId, juce::String ("Clip ") + juce::String (freeIndex))); ! status.ok)
+        {
+            // A track with no routed pads refuses naming the track (D7).
+            sessionHintText = status.reason;
+            services.log (LogSeverity::warning, "session: the clip capture was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void sessionCaptureArmSet (bool armed) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setCaptureArm (armed); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::warning, "session: the capture arm was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    [[nodiscard]] const gc::core::project::Clip* findMirroredClip (std::int64_t clipId) const
+    {
+        for (const auto& clip : clipsMirror)
+            if (clip.id == clipId)
+                return &clip;
+        return nullptr;
+    }
+
+    void sessionClipEditCommit (std::int64_t clipId, const std::function<void (gc::core::project::Clip&)>& edit,
+                                const char* what)
+    {
+        if (engine == nullptr)
+            return;
+        const auto* before = findMirroredClip (clipId);
+        if (before == nullptr)
+        {
+            sessionHintText = "the clip is not in the mirror (a busy gate retried next tick)";
+            return;
+        }
+        auto after = *before;
+        edit (after);
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetClipCommand> (*before, after)); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::warning, juce::String ("session: the ") + what + " was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void sessionClipRenameCommit (std::int64_t clipId, const juce::String& name) override
+    {
+        sessionClipEditCommit (clipId, [name] (gc::core::project::Clip& clip) { clip.name = name; }, "rename");
+    }
+
+    void sessionClipLengthCommit (std::int64_t clipId, int lengthBars) override
+    {
+        sessionClipEditCommit (clipId, [lengthBars] (gc::core::project::Clip& clip) { clip.lengthBars = lengthBars; }, "length edit");
+    }
+
+    void sessionClipFollowCommit (std::int64_t clipId, int follow) override
+    {
+        sessionClipEditCommit (clipId, [follow] (gc::core::project::Clip& clip) { clip.follow = follow; }, "follow edit");
+    }
+
+    void sessionClipLoadToLive (std::int64_t clipId) override
+    {
+        if (engine == nullptr)
+            return;
+        const auto* clip = findMirroredClip (clipId);
+        if (clip == nullptr)
+        {
+            sessionHintText = "the clip is not in the mirror (a busy gate retried next tick)";
+            return;
+        }
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::LoadClipCommand> (*clip)); ! status.ok)
+        {
+            // An identity load (the clip's rows already match) is refused —
+            // unchanged commits nothing (AD-10).
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "session: load-to-live: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void sessionClipRemove (std::int64_t clipId) override
+    {
+        if (engine == nullptr)
+            return;
+        const auto* clip = findMirroredClip (clipId);
+        if (clip == nullptr)
+        {
+            sessionHintText = "the clip is not in the mirror (a busy gate retried next tick)";
+            return;
+        }
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::RemoveClipCommand> (*clip)); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::warning, "session: the remove was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    //==========================================================================
+    // gc::ui::ArrangeTimeline::Listener — the span gestures (story 14, D6;
+    // the Windows session's twin): ONE undoable SetSpanCommand per gesture;
+    // the play toggle is an explicit engine target state (D5).
+    //==========================================================================
+    void arrangeSpanPlace (std::int64_t clipId, int startBar, int endBar) override
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetSpanCommand::SpanSlot after;
+        after.present = true;
+        after.span.clipId = clipId;
+        after.span.startBar = startBar;
+        after.span.endBar = endBar;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (
+                gc::core::undo::SetSpanCommand::SpanSlot {}, after)); ! status.ok)
+        {
+            // Place with no selected clip refuses naming it; bars beyond the
+            // timeline refuse with the bounds.
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "arrange: the place was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void arrangeSpanMove (const gc::core::project::ArrangementSpan& before, int startBar, int endBar) override
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetSpanCommand::SpanSlot beforeSlot, afterSlot;
+        beforeSlot.present = true;
+        beforeSlot.span = before;
+        afterSlot.present = true;
+        afterSlot.span = before;
+        afterSlot.span.startBar = startBar;
+        afterSlot.span.endBar = endBar;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (beforeSlot, afterSlot)); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "arrange: the move was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void arrangeSpanResize (const gc::core::project::ArrangementSpan& before, int endBar) override
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetSpanCommand::SpanSlot beforeSlot, afterSlot;
+        beforeSlot.present = true;
+        beforeSlot.span = before;
+        afterSlot.present = true;
+        afterSlot.span = before;
+        afterSlot.span.endBar = endBar;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (beforeSlot, afterSlot)); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "arrange: the resize was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void arrangeSpanRemove (const gc::core::project::ArrangementSpan& span) override
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetSpanCommand::SpanSlot beforeSlot;
+        beforeSlot.present = true;
+        beforeSlot.span = span;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetSpanCommand> (
+                beforeSlot, gc::core::undo::SetSpanCommand::SpanSlot {})); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "arrange: the remove was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void arrangePlaySet (bool enabled) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->setArrangementPlay (enabled); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::warning, "arrange: the play toggle was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
     void resyncMirrorsFromFeed (const gc::core::engine::PatternFeed& feed)
     {
         patternMirror.length = feed.length;
@@ -3240,7 +3690,13 @@ private:
         // Out selector and the mixer commands' doc rows) — a gate-checked
         // read, the same discipline the program mirrors use.
         if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
+        {
             tracksMirror = controller->doc().tracks;
+            // Story 14: the CLIPS mirror rides the same gate-checked read —
+            // the Session pane's edit gestures build their SetClip /
+            // LoadClip commands' before/after from it (the doc rows).
+            clipsMirror = controller->doc().clips;
+        }
 
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {

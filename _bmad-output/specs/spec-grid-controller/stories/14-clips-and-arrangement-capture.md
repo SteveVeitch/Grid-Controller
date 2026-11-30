@@ -2,7 +2,8 @@
 title: 'Story 14 - Clips and arrangement capture (CAP-10)'
 type: 'feature'
 created: '2026-11-30'
-status: 'ready-for-dev'
+status: 'done'
+baseline_commit: ef1df5b03ee35ade3502c6029c28bc3b090e7d92
 route: 'dispatch'
 review_loop_iteration: 0
 context:
@@ -95,13 +96,13 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `core/Constants.h` -- story-14 section: clip/span budgets, follow ids, defaults; `static_assert`s -- AD-8
-- [ ] `core/project/ProjectDoc.h` -- format_version 9: `Clip`/`ArrangementSpan`, the typed vectors replacing the placeholders, the ONE validator pair, codecs, the v8 migration -- AD-9
-- [ ] `core/undo/DocCommands.h` -- the six clip/span commands + records + factory branches; the `RemoveTrackCommand` cascade -- AD-10
-- [ ] `core/engine/{EngineCommands.h,Engine.h,Engine.cpp,EngineSnapshot.h,Telemetry.h}` -- the target-state commands, the desired clip table + boundary scheduling, the composite pattern in `rebuildSequencerWindow`, the follow scheduler, the capture take + commit, the arrangement span walker, the two feeds -- AD-3/AD-4/AD-15/AD-22/AD-24
-- [ ] `ui/{SessionGrid,ArrangeTimeline}.{h,cpp}` + `ui/MainView.{h,cpp}` -- both panes live, the placeholder retirement, the listener recipe -- UI framework §1-§5
-- [ ] `shells/windows/main.cpp` + `shells/android/SpikeUi.cpp` -- feeds/listeners/wiring, the smoke legs, `--ui` legs -- AD-1/AD-4
-- [ ] `tests/{ProjectTests,EngineTests,SessionTests}.cpp` + the three CMake source lists -- the v9/composite/sync/follow/capture/playback legs and the pane cases -- verification
+- [x] `core/Constants.h` -- story-14 section: clip/span budgets, follow ids, defaults; `static_assert`s -- AD-8
+- [x] `core/project/ProjectDoc.h` -- format_version 9: `Clip`/`ArrangementSpan`, the typed vectors replacing the placeholders, the ONE validator pair, codecs, the v8 migration -- AD-9
+- [x] `core/undo/DocCommands.h` -- the six clip/span commands + records + factory branches; the `RemoveTrackCommand` cascade -- AD-10
+- [x] `core/engine/{EngineCommands.h,Engine.h,Engine.cpp,EngineSnapshot.h,Telemetry.h}` -- the target-state commands, the desired clip table + boundary scheduling, the composite pattern in `rebuildSequencerWindow`, the follow scheduler, the capture take + commit, the arrangement span walker, the two feeds -- AD-3/AD-4/AD-15/AD-22/AD-24
+- [x] `ui/{SessionGrid,ArrangeTimeline}.{h,cpp}` + `ui/MainView.{h,cpp}` -- both panes live, the placeholder retirement, the listener recipe -- UI framework §1-§5
+- [x] `shells/windows/main.cpp` + `shells/android/SpikeUi.cpp` -- feeds/listeners/wiring, the smoke legs, `--ui` legs -- AD-1/AD-4
+- [x] `tests/{ProjectTests,EngineTests,SessionTests}.cpp` + the three CMake source lists -- the v9/composite/sync/follow/capture/playback legs and the pane cases -- verification
 
 **Acceptance Criteria:**
 - Given clips on all 8 tracks, when all 8 are launched in the same instant, then all 8 apply at the same bar-boundary sample position (one composite switch, one buffer) — CAP-10's sync clause.
@@ -118,6 +119,43 @@ context:
 ## Spec Change Log
 
 ## Review Triage Log
+
+**Loop 1 — 2026-11-30, three layers (blind-hunter 15, edge-case-hunter 18, verification-gap 7 = 40 findings).** Verdicts verified against the working tree before routing; carried duplicates share a group. No loopback — all survivors route to patch except one defer and one reject.
+
+| # | Layer | Location | Finding | Verdict + evidence | Route |
+|---|-------|----------|---------|--------------------|-------|
+| 1 | blind+edge | Engine.cpp clipStateSet | Launching another track's clip on the wrong track succeeds (no `clip.trackId == command.trackId` check) | low — real: the case checks track membership and clip existence but never ownership; unreachable through the shells' feeds (targets derive from the same row) but a defence-in-depth hole for any future surface | patch |
+| 2 | edge | Engine.cpp clipStateSet boundary | A failed `rtTelemetry_` read queues the pending anchored at bar 1 → a playing engine applies it immediately, mid-bar | low — real: `juce::ignoreUnused (rtTelemetry_.read (rt))`; torn-read rare, but the guard (skip queuing this pass) is direct | patch |
+| 3 | edge | Engine.cpp commitArrangementTake | A failed telemetry read at the commit instant closes open launches at `launchBar+1` | low, **rejected** — a torn seqlock read at the single commit instant is not met in everyday use, and the retry discipline adds machinery beyond a direct correction | reject |
+| 4 | edge | Engine.cpp findOrAddClipState call | `findOrAddClipState` runs before the membership check → bogus track ids create phantom state rows (table-fill risk until the next revision) | low — real: the add precedes the trackKnown check; the reorder is direct | patch |
+| 5 | blind+edge | ProjectDoc.h docFromVar | The loader never canonicalizes clip/span order; commands, follow-walk and the feed's slot mapping assume id-ascending | low — real: file-order pushes; only non-app-authored files hit it; a sort at load is direct | patch |
+| 6 | edge | DocCommands.h SetSpanCommand::apply | A move/resize landing exactly on an existing identical span creates a duplicate span → the doc is one the build's own loader refuses | medium — real: the already-exists refusal is `after.present && ! before.present` only; reachable by ordinary drags; the next load refuses | patch |
+| 7 | blind+edge | DocCommands.h AddTrackCommand::apply | The track-restore path re-checks id uniqueness but not the clip/span budgets → an undo after refill produces an over-budget doc | medium — real: no aggregate checks; the outcome is a doc the loader refuses | patch |
+| 8 | blind+edge | DocCommands.h AddClipCommand::apply | The spans-restore loop validates per-span but not the aggregate 256-span budget | medium — real: same defect class as #7 | patch |
+| 9 | edge | DocCommands.h CommitArrangementCommand + Engine.cpp recordSpanEvent | One recorded span duplicating a pre-placed doc span refuses the WHOLE take at commit — all captured work discarded | medium — real: reachable by performing over a pre-placed span (normal workflow); the engine-side drop of state-equivalent duplicates at commit is contained and preserves the doc state | patch |
+| 10 | edge | SessionGrid.h mouseUp | A cross-cell release fires `sessionSlotTapped` from the release position (no same-cell/drag guard) → phantom launches from swipes | low — real: the tap loop keys on the release position only | patch |
+| 11 | blind+edge | SessionGrid.h / ArrangeTimeline.h | `commandedCaptureArm`/`commandedPlay` overlays never resync from the feed → after a refused push every later toggle sends the wrong target; contradicts the panes' own AD-24 comment | low — real: assigned at tap, never re-synced; the feeds carry the truth | patch |
+| 12 | edge | shells/windows/main.cpp sessionSlotCaptureRequested | A failed trackId lookup returns silently — no hint, no log | low — real: `if (trackId <= 0) return;` bare | patch |
+| 13 | blind+edge | ProjectDoc.h isValidClip + copyFixedName | A 32-char multi-byte UTF-8 name passes the character-count validator but truncates at the 32-BYTE feed slot → doc/feed divergence; `SessionTrackRow::name[24]` unpinned | low — real: capacity respected (no overflow) but the divergence is silent; byte-bound the validator to the slot capacity | patch |
+| 14 | edge | DocCommands.h AddClipCommand::apply fresh | Two captures inside one feed-tick both derive the same free "Clip N" (the shell scans the stale feed; apply never re-derives) → duplicate names | low — real: two-finger capture race on a 16-touch panel; re-derive at apply | patch |
+| 15 | edge | ArrangeTimeline.h spanRect/hit-test | 1-bar spans at 1–3 px/bar: the remove/resize zones exceed the rect → move/resize unreachable | low — real, but the frozen intent assigns cover/geometry refinement to story 17 (the §5 no-horizontal-scroll rule is frozen); recorded for story 17 | defer |
+| 16 | edge-claim | tests/SessionTests.cpp fit CHECK | The no-horizontal-scroll leg is vacuous (`barToX(256) − barToX(0) = 256·barWidth ≥ 256 > 255` — can never fail) | low — real: tautological; pin the actual barWidth math instead | patch |
+| 17 | edge-claim | AC8's Android half | "Both shells' smokes exit 0" claimed while the Android build never ran | medium — **confirmed worse**: the coordinator ran `gradlew assembleDebug`; it FAILS — two `-Werror` unused-variable errors in `ui/SessionGrid.h:313/395` | patch |
+| 18 | blind+vg | Engine.cpp applySpanSetAt | The orphan-span refusal re-emits on every covered bar for every track row (no once-only latch) → log/refusal churn during playback | low — real: latch it like `spanTakeDropLogged_` | patch |
+| 19 | blind+vg | Engine.h DesiredState + misc | Dead story-14 state: `DesiredState.clipStates/clipStateCount` never written; `pendingSeq`/`clipEventSeq_` never read; `holdPosition`; `placeRefused`; the "aligned to the strips" comment drifts | low — real: verified unread/unwritten; delete and correct the comments to document the source-priority rule as the implemented AD-22 resolution | patch |
+| 20 | blind | DocCommands.h LoadClipCommand | The fresh forward records the FULL pre-load vector as `before`, but the loadClip factory refuses `before` steps not naming captured pads, and the rebuilt forward's verification compares a subset against the full vector (can never pass) → a load-to-live with non-captured steps in the pattern persists a record the factory refuses (history unrestoreable) | medium — real: verified all three sides; the contained fix is a superset-allowing factory + subset comparison, preserving exact undo | patch |
+| 21 | blind | SessionGrid.h mouseUp length branch | A tap (no drag) on the length cell commits `lengthBars 0` (refused downstream) and leaves the card showing `LEN 0b` | medium — real: `value = lengthPreview` = 0; `0 != editorLengthBars` → the refused commit + the stale card display | patch |
+| 22 | blind | ArrangeTimeline.h paint | The paint's `dragPreviewStart > 0` sentinel vs the commit's `> 0 ||` disjunction disagree at bar 0 → a drag to bar 0 paints the old position | low — real: transient visual; align the markers | patch |
+| 23 | blind | Engine.cpp refreshSessionFeed | Rows past `trackCount` never zeroed → a removed track's stale names keep marking auto-name indices taken | low — real: the shells' free-index scan iterates all `kMaxTracks` rows | patch |
+| 24 | blind | shells/windows/main.cpp story-14 leg | The Windows commit check is `sleepMs(300)` + one read (the Android twin waits properly) — violating the leg's own "never a fixed sleep" comment | low — real: use `waitUntil14` | patch |
+| 25 | blind | tests/ProjectTests.cpp | Missing legs: command-level AddClip budget refusals (7th on a track / 49th total), the loadClip factory rebuild (would have caught #20), the removeTrack-cascade record's factory round-trip | low — real: the factory test replays addClip+commitArrangement only | patch |
+| 26 | blind | DocCommands.h diff region + ArrangeTimeline.h | The recovery replay re-emitted the SetPadProgramCommand region byte-identically (verified drift-free — no action); ArrangeTimeline.h carries a duplicated "Layout geometry" comment block | low — real (the comment duplication) | patch |
+| 27 | vg | tests/EngineTests.cpp stop-path leg | The transport-stop commit is only tested with an empty take (unfalsifiable); a regression of the stop-commit clause ships silently, losing recorded spans | medium — pre-verified by the layer's evidence rules; extend the leg with one recorded live launch | patch |
+| 28 | vg | Engine.cpp rebuildClipStatesFromDoc take prune | The mid-capture clip-removal prune (take-table honesty) is unverified; a regression discards the whole take at commit | medium — pre-verified; add the arm→capture→remove→disarm leg | patch |
+| 29 | vg | shells' listener bodies | The shells' gesture→command glue (both shells) is executed by no verification — the only production path from pane gestures to commands | medium — pre-verified; extract the tap-derivation/auto-name into shared pure helpers in `ui/SessionGrid.h` consumed by both shells, with SessionTests legs | patch |
+| 30 | vg | Engine.cpp queueClipPending guard | The AD-22 live-pending-vs-internal conflict guard has no test (a walk/follow must never clobber a live pending) | medium — pre-verified; add the arrangement-play + live-pending leg | patch |
+| 31 | vg | Engine.cpp locateLanded block | Locate during arrangement playback never invalidates the walk bookmark in any test | medium — pre-verified; extend the playback leg with a mid-play locate | patch |
+| 32 | blind | ProjectDoc.h clipFromVar | The `name` field is read via `getProperty ("name").toString()` — a dropped key defaults to "" and fails later with the misleading "name of 0 characters" message instead of the strict "lacks 'name'" rule | low — real: the strictness holds only via the validator's later refusal; require the key explicitly | patch |
 
 ## Verification
 

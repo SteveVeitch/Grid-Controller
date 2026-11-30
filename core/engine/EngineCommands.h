@@ -86,6 +86,16 @@ enum class CommandKind : std::uint8_t
     // snapshot/telemetry feed.
     undoDoc,
     redoDoc,
+    // Story 14 (AD-22/AD-24): clip launch/stop, the armed capture and the
+    // arrangement-play flag are ENGINE state with explicit target end-states
+    // (the padMuteSet pattern — never persisted, never undoable). clipStateSet
+    // carries the target track (`trackId`) and the target clip (`clipId`;
+    // 0 = the track's base rows — the stop target, D9); captureArmSet carries
+    // `enable` (arm/disarm the arrangement capture); arrangementPlaySet
+    // carries `enable`.
+    clipStateSet,
+    captureArmSet,
+    arrangementPlaySet,
     docCommand          // apply the carried project command on the engine thread
 };
 
@@ -123,6 +133,10 @@ struct EngineCommand
     // window re-fires the held note's pitch; kNoteUnset for a drum hold —
     // an additive field, CommandKind unchanged).
     int note = -1;
+    // clipStateSet's story-14 target: the target clip id (0 = the track's base
+    // rows — the stop target, D9). The engine validates it against the doc's
+    // clips (an unknown id refuses naming it).
+    std::int64_t clipId = 0;
     // stopHashVoices target (story 11): the audition-stop request's 64-digit
     // hex hash, in a fixed 65-byte slot — never a heap string on the RT side
     // (the same fixed-buffer discipline as the ingress NoteEvent).

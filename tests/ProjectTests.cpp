@@ -290,7 +290,8 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     // proven, not the constructor default's.
     REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
                  gc::core::kDefaultCaptureVelocity, gc::core::kCaptureTierHardVelocity)).ok);
-    doc.clips = juce::var();                          // placeholder sections survive the round trip
+    doc.clips.clear();                                // the typed sections survive the round trip as empty
+    doc.arrangement.clear();
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
 
@@ -310,17 +311,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 13: the current format is 8, and the gate accepts 1..8 (AD-9, the
-    // LibraryIndex pattern); v9 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 14: the current format is 9, and the gate accepts 1..9 (AD-9, the
+    // LibraryIndex pattern); v10 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 10, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("9"));
+    CHECK (reason.contains ("10"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("8"));
+    CHECK (reason.contains ("9"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -2121,14 +2122,14 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     // A newer version refuses, naming found vs supported. Story 13: the
     // ceiling is 8 — a v8 container loads (its own strict rule set), so the
     // refusing fixture is v9.
-    const auto v8 = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
-                         "count_in_bars": 1, "quantise_strength": 100,
-                         "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v8).ok);
+    const auto v9Refusal = R"({ "format_version": 10, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                          "count_in_bars": 1, "quantise_strength": 100,
+                          "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v9Refusal).ok);
     ProjectDoc refused;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
-    CHECK (reason.contains ("9"));
-    CHECK (reason.contains ("supported 1..8"));
+    CHECK (reason.contains ("10"));
+    CHECK (reason.contains ("supported 1..9"));
 
     dir.deleteRecursively();
 }
@@ -3988,3 +3989,690 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     CHECK (reason.contains ("identity"));
 }
 
+
+
+//==============================================================================
+// Story 14: the clips and the arrangement (CAP-10) — the v9 codec round-trip,
+// the v8 migration, the strict v9 rules, the ONE validators, and the six
+// commands' undo/redo/persisted-records/factory.
+//==============================================================================
+
+namespace
+{
+// A well-formed clip fixture (a routed pad's frozen rows): one captured pad
+// (bank 0 / pad 0), one step at slot 0.
+[[nodiscard]] gc::core::project::Clip makeStory14Clip (std::int64_t id, std::int64_t trackId, const char* name = "Clip 1")
+{
+    gc::core::project::Clip clip;
+    clip.id = id;
+    clip.trackId = trackId;
+    clip.name = name;
+    clip.lengthBars = 2;
+    clip.follow = gc::core::kClipFollowNone;
+    clip.pads = { 0 };
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 0;
+    step.on = 1;
+    step.velocity = 100;
+    clip.steps.push_back (step);
+    return clip;
+}
+} // namespace
+
+TEST_CASE ("a v9 container round-trips the typed clips and the arrangement; the next save stamps 9")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v9-clips");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    ProjectDoc doc;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    doc.tracks.push_back (makeTrack (2, "Snare"));
+    auto clip = makeStory14Clip (1, 1);
+    clip.follow = gc::core::kClipFollowNextInTrack;
+    doc.clips.push_back (clip);
+    doc.clips.push_back (makeStory14Clip (2, 2, "Clip 2"));
+    doc.arrangement.push_back ({ 1, 0, 4 });
+    doc.arrangement.push_back ({ 2, 4, 8 });
+
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc loaded;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    CHECK (loaded == doc);
+    REQUIRE (loaded.clips.size() == 2);
+    CHECK (loaded.clips[0].id == 1);
+    CHECK (loaded.clips[0].trackId == 1);
+    CHECK (loaded.clips[0].name == "Clip 1");
+    CHECK (loaded.clips[0].lengthBars == 2);
+    CHECK (loaded.clips[0].follow == gc::core::kClipFollowNextInTrack);
+    REQUIRE (loaded.clips[0].pads.size() == 1);
+    CHECK (loaded.clips[0].pads[0] == 0);
+    REQUIRE (loaded.clips[0].steps.size() == 1);
+    CHECK (loaded.clips[0].steps[0].bank == 0);
+    CHECK (loaded.clips[0].steps[0].pad == 0);
+    CHECK (loaded.clips[0].steps[0].step == 0);
+    CHECK (loaded.clips[0].steps[0].velocity == 100);
+    REQUIRE (loaded.arrangement.size() == 2);
+    CHECK (loaded.arrangement[0].clipId == 1);
+    CHECK (loaded.arrangement[0].startBar == 0);
+    CHECK (loaded.arrangement[0].endBar == 4);
+    CHECK (loaded.arrangement[1].clipId == 2);
+    CHECK (loaded.arrangement[1].startBar == 4);
+    CHECK (loaded.arrangement[1].endBar == 8);
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects read as empty vectors; the next save stamps 9")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v8-to-v9-clips");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    // A v8 file: the placeholder clip/arrangement OBJECTS (story 3's sketch
+    // shape) — they never carried content.
+    juce::String v8 = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                        "count_in_bars": 1, "quantise_strength": 100,
+                                        "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
+                                        "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0,0,0,0] },
+                                                                                 { "slot": 1, "type": 0, "params": [0,0,0,0] } ] },
+                                        "assets": [ { "hash": "HASH" } ],
+                                        "pads": [],
+                                        "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] },
+                                        "clips": {}, "arrangement": {} })");
+    v8 = v8.replace ("HASH", hash);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v8).ok);
+    ProjectDoc doc;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK (doc.formatVersion == 8);
+    CHECK (doc.clips.empty());
+    CHECK (doc.arrangement.empty());
+    // The next save stamps 9 and the typed keys carry the arrays.
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    ProjectDoc reloaded;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    CHECK (reloaded.formatVersion == 9);
+    CHECK (reloaded.clips.empty());
+    CHECK (reloaded.arrangement.empty());
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the v9 strict rules: a dropped key, an out-of-range value, a duplicate clip id and an orphan span refuse naming the field")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v9-strict-clips");
+    const auto tryLoad = [&] (const juce::String& json, juce::String& reason)
+    {
+        const auto file = dir.getChildFile ("probe.gcp");
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+        ProjectDoc doc;
+        return gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok;
+    };
+    const juce::String prologue = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                                       "count_in_bars": 1, "quantise_strength": 100,
+                                       "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
+                                       "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0,0,0,0] },
+                                                                                { "slot": 1, "type": 0, "params": [0,0,0,0] } ] },
+                                       "assets": [], "pads": [],
+                                       "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] }, )";
+    const juce::String epilogue = " }";
+    const juce::String clipRecord = R"({ "id": 1, "trackId": 1, "name": "Clip 1", "lengthBars": 2, "follow": 0,
+                                       "pads": [0], "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 100,
+                                                                 "probability": 100, "ratchet": 1, "gate": 100, "offset": 0,
+                                                                 "note": -1 } ] })";
+
+    // A dropped clips key (the v9 container requires both arrays).
+    juce::String reason;
+    CHECK_FALSE (tryLoad (prologue + R"("tracks_missing_marker": 0, "arrangement": [])" + epilogue, reason));
+    CHECK (reason.contains ("clips"));
+    // A dropped clip field (the strict layer-record rule).
+    CHECK_FALSE (tryLoad (prologue + R"("clips": [ { "id": 1, "trackId": 1, "name": "C", "follow": 0, "pads": [], "steps": [] } ], "arrangement": [])" + epilogue, reason));
+    CHECK (reason.contains ("integer field"));
+    // An out-of-range value names the field.
+    CHECK_FALSE (tryLoad (prologue + R"("clips": [ { "id": 1, "trackId": 1, "name": "C", "lengthBars": 300, "follow": 0, "pads": [0], "steps": [] } ], "arrangement": [])" + epilogue, reason));
+    CHECK (reason.contains ("lengthBars"));
+    CHECK_FALSE (tryLoad (prologue + R"("clips": [ { "id": 1, "trackId": 1, "name": "C", "lengthBars": 1, "follow": 5, "pads": [0], "steps": [] } ], "arrangement": [])" + epilogue, reason));
+    CHECK (reason.contains ("follow"));
+    // Duplicate clip ids refuse.
+    const juce::String duplicateJson = prologue + juce::String (R"("clips": [)") + clipRecord
+                                           + juce::String (", ") + clipRecord + R"(], "arrangement": [])" + epilogue;
+    CHECK_FALSE (tryLoad (duplicateJson, reason));
+    CHECK (reason.contains ("duplicate clip id"));
+    // An orphan span refuses (it names an unknown clip).
+    const juce::String orphanJson = prologue + juce::String (R"("clips": [)") + clipRecord
+                                        + R"(], "arrangement": [ { "clipId": 99, "startBar": 0, "endBar": 2 } ])" + epilogue;
+    CHECK_FALSE (tryLoad (orphanJson, reason));
+    CHECK (reason.contains ("not a doc clip"));
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("the ONE clip/span validators refuse naming the bound")
+{
+    juce::String reason;
+    const std::int64_t knownIds[2] = { 1, 2 };
+    auto clip = makeStory14Clip (1, 1);
+    REQUIRE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    clip.id = 0;
+    CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    CHECK (reason.contains ("nonzero"));
+    clip = makeStory14Clip (1, 1);
+    clip.trackId = 3;
+    CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    CHECK (reason.contains ("not a doc track id"));
+    clip = makeStory14Clip (1, 1);
+    clip.name = "";
+    CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    CHECK (reason.contains ("name"));
+    clip = makeStory14Clip (1, 1);
+    clip.name = juce::String::repeatedString ("x", gc::core::kMaxClipNameChars + 1);
+    CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    CHECK (reason.contains ("name"));
+    clip = makeStory14Clip (1, 1);
+    clip.pads = { 0, 0 };
+    CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    CHECK (reason.contains ("twice"));
+    clip = makeStory14Clip (1, 1);
+    clip.pads = {};
+    CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    CHECK (reason.contains ("captures 0 pads"));
+    clip = makeStory14Clip (1, 1);
+    clip.steps.push_back ([&] () {
+        gc::core::project::PatternStep s;
+        s.bank = 1; s.pad = 0; s.step = 0; s.on = 1;
+        return s;
+    } ());
+    CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
+    CHECK (reason.contains ("does not capture"));
+
+    gc::core::project::ArrangementSpan span { 1, 3, 9 };
+    REQUIRE (gc::core::project::isValidArrangementSpan (span, reason));
+    span.endBar = span.startBar;
+    CHECK_FALSE (gc::core::project::isValidArrangementSpan (span, reason));
+    CHECK (reason.contains ("bar-aligned"));
+    span = { 1, 5, gc::core::kMaxArrangementBars + 1 };
+    CHECK_FALSE (gc::core::project::isValidArrangementSpan (span, reason));
+    CHECK (reason.contains ("bar-aligned"));
+
+    // The doc-level rule: the per-track budget (the 7th clip on one track)
+    // and the span-reference rule.
+    std::vector<gc::core::project::Clip> clips;
+    for (int i = 1; i <= gc::core::kMaxClipsPerTrack + 1; ++i)
+        clips.push_back (makeStory14Clip (i, 1, ("C" + juce::String (i)).toRawUTF8()));
+    CHECK_FALSE (gc::core::project::isValidClipsAndArrangement (clips, {}, knownIds, 2, reason));
+    CHECK (reason.contains ("-slot budget"));
+    clips.pop_back();
+    CHECK (gc::core::project::isValidClipsAndArrangement (clips, {}, knownIds, 2, reason));
+    std::vector<gc::core::project::ArrangementSpan> spans { { 1, 0, 2 } };
+    CHECK (gc::core::project::isValidClipsAndArrangement (clips, spans, knownIds, 2, reason));
+    spans.push_back ({ 99, 2, 4 });
+    CHECK_FALSE (gc::core::project::isValidClipsAndArrangement (clips, spans, knownIds, 2, reason));
+    CHECK (reason.contains ("not a doc clip"));
+}
+
+TEST_CASE ("the story-14 commands: capture, edit, cascade removal, load-to-live, commit and span gestures round-trip")
+{
+    ProjectDoc doc;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    doc.tracks.push_back (makeTrack (2, "Snare"));
+    // A routed pad with an authored step (the capture snapshot's source).
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    program.outputTrackId = 1;
+    doc.pads.push_back (program);
+    gc::core::project::PatternStep authored;
+    authored.bank = 0;
+    authored.pad = 0;
+    authored.step = 0;
+    authored.on = 1;
+    authored.velocity = 100;
+    doc.pattern.steps.push_back (authored);
+    gc::core::undo::UndoStack stack (doc);
+
+    // The capture: ONE AddClipCommand computes the routed pads' rows at apply.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    REQUIRE (doc.clips.size() == 1);
+    CHECK (doc.clips[0].id == 1);
+    CHECK (doc.clips[0].trackId == 1);
+    CHECK (doc.clips[0].name == "Clip 1");
+    CHECK (doc.clips[0].pads == std::vector<int> { 0 });
+    REQUIRE (doc.clips[0].steps.size() == 1);
+    CHECK (doc.clips[0].steps[0].velocity == 100);
+    CHECK (doc.clips[0].follow == gc::core::kClipFollowNone);
+    // The undo restores the empty clip set exactly; redo re-adds.
+    const auto docWithClip = doc;
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.clips.empty());
+    REQUIRE (stack.redo().ok);
+    CHECK (doc == docWithClip);
+
+    // The edit: ONE SetClipCommand (rename + length + follow); identity refused.
+    auto before = doc.clips[0];
+    auto after = before;
+    after.name = "Break";
+    after.lengthBars = 4;
+    after.follow = gc::core::kClipFollowNextInTrack;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetClipCommand> (before, after)).ok);
+    CHECK (doc.clips[0] == after);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.clips[0] == before);
+    REQUIRE (stack.redo().ok);
+    // The stack refused the identity edit: the depth is unchanged (nothing
+    // commits).
+    const int depthAfterEdit = stack.depth();
+    CHECK_FALSE (stack.push (std::make_unique<gc::core::undo::SetClipCommand> (after, after)).ok);
+    CHECK (stack.depth() == depthAfterEdit);
+
+    // The span gestures (D6): place, move, resize, remove — ONE command each.
+    gc::core::undo::SetSpanCommand::SpanSlot empty;
+    gc::core::undo::SetSpanCommand::SpanSlot placed;
+    placed.present = true;
+    placed.span = { 1, 0, 4 };
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetSpanCommand> (empty, placed)).ok);
+    REQUIRE (doc.arrangement.size() == 1);
+    CHECK (doc.arrangement[0].startBar == 0);
+    CHECK (doc.arrangement[0].endBar == 4);
+    // Move (a drag): the before side is verified.
+    gc::core::undo::SetSpanCommand::SpanSlot moved;
+    moved.present = true;
+    moved.span = { 1, 2, 6 };
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetSpanCommand> (placed, moved)).ok);
+    CHECK (doc.arrangement[0].startBar == 2);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.arrangement[0].startBar == 0);
+    REQUIRE (stack.redo().ok);
+    // Resize (an edge drag).
+    gc::core::undo::SetSpanCommand::SpanSlot resized;
+    resized.present = true;
+    resized.span = { 1, 2, 9 };
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetSpanCommand> (moved, resized)).ok);
+    CHECK (doc.arrangement[0].endBar == 9);
+    // An identity span edit is refused.
+    CHECK_FALSE (stack.push (std::make_unique<gc::core::undo::SetSpanCommand> (resized, resized)).ok);
+    // A place naming an unknown clip refuses.
+    gc::core::undo::SetSpanCommand::SpanSlot orphan;
+    orphan.present = true;
+    orphan.span = { 99, 0, 2 };
+    REQUIRE_FALSE (stack.push (std::make_unique<gc::core::undo::SetSpanCommand> (empty, orphan)).ok);
+    // Remove.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetSpanCommand> (resized, empty)).ok);
+    CHECK (doc.arrangement.empty());
+
+    // The cascade removal (D7): the clip AND its spans go in ONE command; the
+    // undo restores both.
+    doc.arrangement.push_back ({ 1, 0, 4 });
+    doc.arrangement.push_back ({ 1, 4, 8 });
+    doc.arrangement.push_back ({ 2, 8, 10 });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> (makeStory14Clip (2, 2, "Clip 2"))).ok);
+    REQUIRE (doc.clips.size() == 2);
+    auto clipTwo = doc.clips[1];
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveClipCommand> (clipTwo)).ok);
+    REQUIRE (doc.clips.size() == 1);
+    REQUIRE (doc.arrangement.size() == 2);   // clip 1's spans survive; clip 2's cascade away (none here)
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.clips.size() == 2);
+    CHECK (doc.clips[1] == clipTwo);
+
+    // The removal WITH spans: the clip's two spans cascade in the same
+    // command (clip 2's own span survives — it names a live clip).
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveClipCommand> (doc.clips[0])).ok);
+    CHECK (doc.clips.size() == 1);
+    CHECK (doc.arrangement.size() == 1);
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.clips.size() == 2);
+    REQUIRE (doc.arrangement.size() == 3);
+
+    // LoadClipCommand (D10): the clip's frozen rows become the global pattern's
+    // rows for its captured pads; the undo restores the exact prior vector.
+    doc.clips[0].steps.clear();
+    doc.clips[0].steps.push_back ([&] () {
+        gc::core::project::PatternStep s;
+        s.bank = 0; s.pad = 0; s.step = 3; s.on = 1; s.velocity = 55;
+        return s;
+    } ());
+    const auto stepsBefore = doc.pattern.steps;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::LoadClipCommand> (doc.clips[0])).ok);
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].step == 3);
+    CHECK (doc.pattern.steps[0].velocity == 55);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.pattern.steps == stepsBefore);
+    // An identity load (the rows already match) is refused.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::LoadClipCommand> (doc.clips[0])).ok);
+    REQUIRE_FALSE (stack.push (std::make_unique<gc::core::undo::LoadClipCommand> (doc.clips[0])).ok);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.pattern.steps == stepsBefore);
+
+    // CommitArrangementCommand (D4): the take appends as ONE undoable command.
+    std::vector<gc::core::project::ArrangementSpan> take;
+    take.push_back ({ 1, 10, 14 });
+    take.push_back ({ 2, 14, 18 });
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (take)).ok);
+    REQUIRE (doc.arrangement.size() == 5);
+    CHECK (doc.arrangement[3].startBar == 10);
+    CHECK (doc.arrangement[4].endBar == 18);
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.arrangement.size() == 3);
+    CHECK (doc.arrangement[2].endBar == 10);
+    // An empty take commits nothing (refused).
+    const std::vector<gc::core::project::ArrangementSpan> emptyTake;
+    CHECK_FALSE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (emptyTake)).ok);
+    // The all-or-nothing span budget: fill to the budget, then a take is
+    // refused whole.
+    std::vector<gc::core::project::ArrangementSpan> filler;
+    while (doc.arrangement.size() < (std::size_t) gc::core::kMaxArrangementSpans)
+    {
+        const int bar = (int) doc.arrangement.size() * 2;
+        filler.push_back ({ 1, bar, bar + 1 });
+        doc.arrangement.push_back (filler.back());
+    }
+    const std::vector<gc::core::project::ArrangementSpan> overBudgetTake { { 1, 0, 2 } };
+    CHECK_FALSE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (overBudgetTake)).ok);
+}
+
+TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions")
+{
+    ProjectDoc doc;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    program.outputTrackId = 1;
+    doc.pads.push_back (program);
+    gc::core::project::PatternStep authored;
+    authored.bank = 0;
+    authored.pad = 0;
+    authored.step = 0;
+    authored.on = 1;
+    doc.pattern.steps.push_back (authored);
+    gc::core::undo::UndoStack stack (doc);
+
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    const std::vector<gc::core::project::ArrangementSpan> oneSpan { { 1, 0, 3 } };
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (oneSpan)).ok);
+
+    // The persisted history: the LAST TWO entries' records rebuild both
+    // directions through the factory (the UndoStack::restoreHistory shape).
+    juce::var history = stack.historyToVar();
+    auto* historyObject = history.getDynamicObject();
+    REQUIRE (historyObject != nullptr);
+    const auto entries = historyObject->getProperty ("entries").getArray();
+    REQUIRE (entries != nullptr);
+    REQUIRE (entries->size() == 2);
+    // The rebuild replays the stack (the UndoStack::restoreHistory shape):
+    // the INVERSES re-apply last-to-first (the undo walk), then the FORWARDS
+    // first-to-last (the redo walk) — the doc returns to the pre-state
+    // exactly, and each rebuilt command is in its record's moment.
+    std::vector<gc::core::undo::CommandPair> pairs;
+    for (int i = 0; i < (int) entries->size(); ++i)
+    {
+        auto* entryObject = (*entries)[(juce::int64) i].getDynamicObject();
+        REQUIRE (entryObject != nullptr);
+        gc::core::undo::CommandPair pair;
+        juce::String reason;
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
+                                                           entryObject->getProperty ("record"), pair, reason));
+        pairs.push_back (std::move (pair));
+    }
+    const auto pre = doc;
+    juce::String applyReason;
+    for (int i = (int) pairs.size() - 1; i >= 0; --i)
+    {
+        auto inverseBack = pairs[(std::size_t) i].inverse->apply (doc, applyReason);
+        REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
+    }
+    for (std::size_t i = 0; i < pairs.size(); ++i)
+    {
+        auto forwardBack = pairs[i].forward->apply (doc, applyReason);
+        REQUIRE_MESSAGE (forwardBack != nullptr, applyReason);
+    }
+    CHECK (doc == pre);
+
+    // A malformed record refuses: an identity setClip and an unknown op.
+    gc::core::undo::CommandPair pair;
+    juce::String reason;
+    auto* identityClip = new juce::DynamicObject();
+    identityClip->setProperty ("before", gc::core::project::clipToVar (makeStory14Clip (1, 1)));
+    identityClip->setProperty ("after", gc::core::project::clipToVar (makeStory14Clip (1, 1)));
+    CHECK_FALSE (makeCommandPairFromRecord ("setClip", juce::var (identityClip), pair, reason));
+    CHECK (reason.contains ("identity"));
+    CHECK_FALSE (makeCommandPairFromRecord ("notAnOp", juce::var (new juce::DynamicObject()), pair, reason));
+}
+
+TEST_CASE ("the track removal cascades the track's clips and their spans; undo restores all (D8)")
+{
+    ProjectDoc doc;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    doc.tracks.push_back (makeTrack (2, "Snare"));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    program.outputTrackId = 1;
+    doc.pads.push_back (program);
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    const std::vector<gc::core::project::ArrangementSpan> oneSpan { { 1, 0, 4 } };
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (oneSpan)).ok);
+    REQUIRE (doc.clips.size() == 1);
+    REQUIRE (doc.arrangement.size() == 1);
+
+    // The removal: the routed pad falls back to master AND the clip + its
+    // span cascade in the SAME command.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (doc.tracks[0])).ok);
+    REQUIRE (doc.tracks.size() == 1);
+    CHECK (doc.pads[0].outputTrackId == gc::core::kNoTrackId);
+    CHECK (doc.clips.empty());
+    CHECK (doc.arrangement.empty());
+
+    // The undo restores the track, the route, the clip and the span.
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.tracks.size() == 2);
+    CHECK (doc.pads[0].outputTrackId == 1);
+    REQUIRE (doc.clips.size() == 1);
+    REQUIRE (doc.arrangement.size() == 1);
+    CHECK (doc.clips[0].trackId == 1);
+    CHECK (doc.arrangement[0].clipId == doc.clips[0].id);
+}
+
+//==============================================================================
+// Story 14, review round: the command-level legs the audit found missing —
+// the AddClip budget refusals, the loadClip record's factory rebuild (the
+// full pre-state vector), and the removeTrack cascade's wrapped record.
+//==============================================================================
+
+TEST_CASE ("the AddClip budget refusals: a 7th clip on one track and the 49th total refuse naming the numbers")
+{
+    ProjectDoc doc;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    doc.tracks.push_back (makeTrack (2, "Snare"));
+    // The routing: pad 0/0 → track 1 (the fresh capture's snapshot source).
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    program.outputTrackId = 1;
+    doc.pads.push_back (program);
+    gc::core::project::PatternStep authored;
+    authored.bank = 0;
+    authored.pad = 0;
+    authored.step = 0;
+    authored.on = 1;
+    doc.pattern.steps.push_back (authored);
+    gc::core::undo::UndoStack stack (doc);
+
+    // Six clips on track 1 (the fresh capture's per-track maximum).
+    for (int i = 1; i <= gc::core::kMaxClipsPerTrack; ++i)
+        REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1,
+            juce::String ("Clip ") + juce::String (i))).ok);
+    const int depthAtSix = stack.depth();
+
+    // The 7th clip on the track refuses naming the 6-slot budget.
+    const auto perTrackRefused = stack.push (std::make_unique<gc::core::undo::AddClipCommand> (
+        (std::int64_t) 1, juce::String ("Clip 7")));
+    CHECK_FALSE (perTrackRefused.ok);
+    CHECK (perTrackRefused.reason.contains (juce::String (gc::core::kMaxClipsPerTrack) + "-slot budget"));
+    CHECK (stack.depth() == depthAtSix);   // the refusal commits nothing
+
+    // The 49th total: 48 clips spread across the 8 tracks (the rebuilt form
+    // with a valid clip; the target track's own count stays inside the
+    // per-track budget so the TOTAL budget is what refuses).
+    doc.clips.clear();
+    for (int i = 1; i <= gc::core::kMaxClipsTotal; ++i)
+    {
+        const std::int64_t trackId = (std::int64_t) (((i - 1) / gc::core::kMaxClipsPerTrack) + 1);
+        auto clip = makeStory14Clip (i, trackId <= 2 ? trackId : 2, ("C" + juce::String (i)).toRawUTF8());
+        doc.clips.push_back (clip);
+    }
+    // The rebuilt form with a valid clip on track 1 (5 clips there).
+    auto fortyNinth = makeStory14Clip (gc::core::kMaxClipsTotal + 1, 1, "C49");
+    // Track 1 carries 5 clips in the spread above (ids 1..5 → track 1... the
+    // spread maps 6 per track: track 1 = ids 1..6). Rebuild the spread so
+    // track 1 carries only 5 (the total still 48): move one of track 1's
+    // clips to track 2 (the doc is the fixture; the loader is not run here).
+    for (auto& clip : doc.clips)
+        if (clip.trackId == 1 && clip.id != 1)
+        {
+            clip.trackId = 2;
+            break;
+        }
+    const auto totalRefused = stack.push (std::make_unique<gc::core::undo::AddClipCommand> (fortyNinth));
+    CHECK_FALSE (totalRefused.ok);
+    CHECK (totalRefused.reason.contains (juce::String (gc::core::kMaxClipsTotal) + "-clip budget"));
+    CHECK (doc.clips.size() == (std::size_t) gc::core::kMaxClipsTotal);   // nothing landed
+}
+
+TEST_CASE ("the loadClip record rebuilds both directions through the factory (the full pre-state vector)")
+{
+    ProjectDoc doc;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    // The routing: pad 0/0 → track 1 (the capture's source) — plus a
+    // NON-captured pad's step (1/2) the load must not touch.
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    program.outputTrackId = 1;
+    doc.pads.push_back (program);
+    gc::core::project::PatternStep captured;
+    captured.bank = 0;
+    captured.pad = 0;
+    captured.step = 0;
+    captured.on = 1;
+    captured.velocity = 100;
+    doc.pattern.steps.push_back (captured);
+    gc::core::project::PatternStep other;
+    other.bank = 1;
+    other.pad = 2;
+    other.step = 5;
+    other.on = 1;
+    other.velocity = 90;
+    doc.pattern.steps.push_back (other);
+    gc::core::undo::UndoStack stack (doc);
+
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    // The clip's frozen rows differ from the pattern's (the load moves
+    // something): slot 3 / velocity 55.
+    doc.clips[0].steps.clear();
+    gc::core::project::PatternStep clipStep;
+    clipStep.bank = 0;
+    clipStep.pad = 0;
+    clipStep.step = 3;
+    clipStep.on = 1;
+    clipStep.velocity = 55;
+    doc.clips[0].steps.push_back (clipStep);
+
+    const auto pre = doc;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::LoadClipCommand> (doc.clips[0])).ok);
+    // The load: the captured pad's row replaced by the clip's; the
+    // NON-captured step untouched (the full pre-state vector carried it).
+    REQUIRE (doc.pattern.steps.size() == 2);
+    CHECK (doc.pattern.steps[0].bank == 0);
+    CHECK (doc.pattern.steps[0].step == 3);
+    CHECK (doc.pattern.steps[0].velocity == 55);
+    CHECK (doc.pattern.steps[1].bank == 1);
+    CHECK (doc.pattern.steps[1].pad == 2);
+    CHECK (doc.pattern.steps[1].step == 5);
+
+    // The persisted history: the LAST entry's loadClip record rebuilds both
+    // directions through the factory (the record's "before" is the FULL
+    // pre-load vector — the non-captured step rides it).
+    juce::var history = stack.historyToVar();
+    auto* historyObject = history.getDynamicObject();
+    REQUIRE (historyObject != nullptr);
+    const auto entries = historyObject->getProperty ("entries").getArray();
+    REQUIRE (entries != nullptr);
+    REQUIRE (entries->size() == 2);
+    auto* entryObject = (*entries)[1].getDynamicObject();
+    REQUIRE (entryObject != nullptr);
+    CHECK (entryObject->getProperty ("op").toString() == "loadClip");
+    gc::core::undo::CommandPair pair;
+    juce::String reason;
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
+                                                       entryObject->getProperty ("record"), pair, reason));
+    // The rebuilt inverse restores the EXACT prior full vector; the rebuilt
+    // forward re-applies the load.
+    juce::String applyReason;
+    auto inverseBack = pair.inverse->apply (doc, applyReason);
+    REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
+    CHECK (doc == pre);
+    auto forwardBack = pair.forward->apply (doc, applyReason);
+    REQUIRE_MESSAGE (forwardBack != nullptr, applyReason);
+    CHECK (doc.pattern.steps.size() == 2);
+    CHECK (doc.pattern.steps[0].step == 3);
+    CHECK (doc.pattern.steps[1].bank == 1);
+}
+
+TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factory (the clips/spans keys)")
+{
+    ProjectDoc doc;
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    doc.tracks.push_back (makeTrack (2, "Snare"));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    program.outputTrackId = 1;
+    doc.pads.push_back (program);
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    const std::vector<gc::core::project::ArrangementSpan> oneSpan { { 1, 0, 4 } };
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (oneSpan)).ok);
+
+    // The removal: the wrapped record { track, routedPrograms, removedClips,
+    // removedSpans } persists; the factory rebuilds both directions.
+    const auto pre = doc;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (doc.tracks[0])).ok);
+    REQUIRE (doc.tracks.size() == 1);
+    CHECK (doc.clips.empty());
+    CHECK (doc.arrangement.empty());
+
+    juce::var history = stack.historyToVar();
+    auto* historyObject = history.getDynamicObject();
+    REQUIRE (historyObject != nullptr);
+    const auto entries = historyObject->getProperty ("entries").getArray();
+    REQUIRE (entries != nullptr);
+    REQUIRE (entries->size() == 3);
+    auto* entryObject = (*entries)[2].getDynamicObject();
+    REQUIRE (entryObject != nullptr);
+    CHECK (entryObject->getProperty ("op").toString() == "removeTrack");
+    // The wrapped record carries the cascade keys.
+    auto* recordObject = entryObject->getProperty ("record").getDynamicObject();
+    REQUIRE (recordObject != nullptr);
+    CHECK (recordObject->hasProperty ("removedClips"));
+    CHECK (recordObject->hasProperty ("removedSpans"));
+    gc::core::undo::CommandPair pair;
+    juce::String reason;
+    REQUIRE_MESSAGE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
+                              entryObject->getProperty ("record"), pair, reason), reason);
+    // The rebuilt inverse restores the track + routes + clips + spans; the
+    // rebuilt forward re-removes them. (The tracks vector's ORDER differs —
+    // the restore appends the track after its survivors, the story-3
+    // restore's documented shape — so the leg asserts the restored STATE.)
+    juce::String applyReason;
+    auto inverseBack = pair.inverse->apply (doc, applyReason);
+    REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
+    REQUIRE (doc.tracks.size() == 2);
+    CHECK (doc.tracks[0].id == 2);   // the survivor first (the append restore)
+    CHECK (doc.tracks[1].id == 1);
+    CHECK (doc.pads[0].outputTrackId == 1);   // the route restored
+    REQUIRE (doc.clips.size() == 1);
+    CHECK (doc.clips[0].id == 1);
+    CHECK (doc.clips[0].trackId == 1);
+    REQUIRE (doc.arrangement.size() == 1);
+    CHECK (doc.arrangement[0].clipId == 1);
+    CHECK (doc.arrangement[0].startBar == 0);
+    CHECK (doc.arrangement[0].endBar == 4);
+    auto forwardBack = pair.forward->apply (doc, applyReason);
+    REQUIRE_MESSAGE (forwardBack != nullptr, applyReason);
+    CHECK (doc.tracks.size() == 1);
+    CHECK (doc.clips.empty());
+    CHECK (doc.arrangement.empty());
+}

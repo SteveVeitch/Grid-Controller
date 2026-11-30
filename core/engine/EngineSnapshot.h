@@ -243,6 +243,13 @@ struct EngineSnapshot
     // exchange the mute masks ride (the publish is an index swap — no RT cost).
     PatternFeed patternFeed {};
 
+    // Story 14 (AD-24): the Session/Arrange panes' feeds (the doc's clips and
+    // the arrangement, plus the engine's clip states/capture/arrangement-play
+    // flags) — the same one-home exchange (the publish is an index swap — no
+    // RT cost; the RT reads none of it).
+    SessionFeed sessionFeed {};
+    ArrangeFeed arrangeFeed {};
+
     // The engine's last-applied command watermark at publish time (AD-22) and
     // its newest refusal — the RT relays both into telemetry each buffer.
     std::uint64_t appliedSequence = 0;

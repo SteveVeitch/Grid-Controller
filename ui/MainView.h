@@ -4,11 +4,13 @@
 
 #include "Constants.h"
 #include "engine/Telemetry.h"
+#include "ui/ArrangeTimeline.h"
 #include "ui/LibraryPane.h"
 #include "ui/Mixer.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
+#include "ui/SessionGrid.h"
 
 namespace gc::ui
 {
@@ -23,13 +25,12 @@ namespace gc::ui
 // Tabs and transport read TELEMETRY ONLY (AD-4): the shells push the frames at
 // their tick; nothing here runs a competing clock or acts on a deadline.
 //
-// The three placeholders are HONEST labels naming their owning story — no fake
-// controls, no commands (Mix: story 13; Session: story 14; Arrange: stories
-// 15–16). Story 9 replaced the Steps placeholder with the shared Sequencer
-// component (CAP-8 + the step velocity lane); story 11 replaced the Library
-// placeholder with the shared LibraryPane + SampleEditor (CAP-3's capture
-// card, the rows with recorded-source marking, and the editor — the §3
-// inventory, on the shared surface).
+// Every tab hosts its shared child now: the Steps pane hosts the Sequencer
+// component (story 9), the Library pane the LibraryPane + SampleEditor
+// (story 11), the Mix pane the Mixer (story 13) and the Session/Arrange panes
+// the SessionGrid + ArrangeTimeline (story 14) — no fake controls, no
+// placeholder labels left (the Export card arrives with story 16 inside the
+// Arrange pane).
 //
 // Selection (tab, selected pad) is UI-transient: never persisted, never engine
 // state (AD-24). The fold transition is responsive resized() only — nothing
@@ -118,13 +119,16 @@ public:
 
     MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener,
               Sequencer::Listener& sequencerListener, Listener& mainListener,
-              Mixer::Listener& mixerListener, bool compact = false)
+              Mixer::Listener& mixerListener, SessionGrid::Listener& sessionListener,
+              ArrangeTimeline::Listener& arrangeListener, bool compact = false)
         : listener (mainListener),
           padGrid (padListener),
           programEditor (editorListener),
           sequencer (sequencerListener),
+          mixer (mixerListener, compact),
           libraryPane (*this),
-          mixer (mixerListener, compact)
+          sessionGrid (sessionListener),
+          arrangeTimeline (arrangeListener)
     {
         setOpaque (true);
         addAndMakeVisible (padGrid);
@@ -136,6 +140,12 @@ public:
         libraryPane.setVisible (false);
         addAndMakeVisible (mixer);
         mixer.setVisible (false);
+        // Story 14: the Session/Arrange panes are the shared SessionGrid and
+        // ArrangeTimeline children (the placeholder labels retired).
+        addAndMakeVisible (sessionGrid);
+        sessionGrid.setVisible (false);
+        addAndMakeVisible (arrangeTimeline);
+        arrangeTimeline.setVisible (false);
     }
 
     //==========================================================================
@@ -174,6 +184,8 @@ public:
     [[nodiscard]] Sequencer& stepsPane() noexcept { return sequencer; }   // story 9
     [[nodiscard]] LibraryPane& library() noexcept { return libraryPane; }   // story 11
     [[nodiscard]] Mixer& mixerPane() noexcept { return mixer; }   // story 13
+    [[nodiscard]] SessionGrid& sessionPane() noexcept { return sessionGrid; }   // story 14
+    [[nodiscard]] ArrangeTimeline& arrangePane() noexcept { return arrangeTimeline; }   // story 14
 
     //==========================================================================
     // LibraryPane::Listener — the pane's callbacks routed verbatim to the
@@ -382,6 +394,14 @@ private:
         {
             mixer.setBounds (pane.reduced (4));   // story 13: the shared Mixer pane
         }
+        else if (tabIndex == Tab::session)
+        {
+            sessionGrid.setBounds (pane.reduced (4));   // story 14: the shared SessionGrid pane
+        }
+        else if (tabIndex == Tab::arrange)
+        {
+            arrangeTimeline.setBounds (pane.reduced (4));   // story 14: the shared ArrangeTimeline pane
+        }
         else if (tabIndex == Tab::library)
         {
             libraryPane.setBounds (pane.reduced (4));   // story 11: the shared LibraryPane + SampleEditor
@@ -397,6 +417,8 @@ private:
         sequencer.setVisible (tabIndex == Tab::steps);
         mixer.setVisible (tabIndex == Tab::mix);
         libraryPane.setVisible (tabIndex == Tab::library);
+        sessionGrid.setVisible (tabIndex == Tab::session);   // story 14
+        arrangeTimeline.setVisible (tabIndex == Tab::arrange);   // story 14
     }
 
     [[nodiscard]] juce::Rectangle<int> tabCell (int index) const
@@ -479,6 +501,8 @@ private:
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
     Mixer mixer;                   // story 13: the Mix pane (CAP-12)
     LibraryPane libraryPane;       // story 11: the Library pane (CAP-3 + the CAP-2 surface)
+    SessionGrid sessionGrid;       // story 14: the Session pane (CAP-10)
+    ArrangeTimeline arrangeTimeline;   // story 14: the Arrange pane (CAP-10's capture/playback)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

@@ -278,6 +278,40 @@ io::PortStatus Engine::setMicCaptureAllowed (bool allowed)
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::setClipState (std::int64_t trackId, std::int64_t clipId)
+{
+    // Story 14 (AD-22/AD-24): the target-state command — the engine validates
+    // the track/clip ids against the doc (an unknown clip id refuses naming
+    // it) and queues the change for the next bar boundary.
+    if (trackId <= 0)
+        return io::PortStatus::failure (juce::String ("clip state refused: track id ")
+                                            + juce::String ((juce::int64) trackId) + " is not a doc track id");
+    if (clipId < 0)
+        return io::PortStatus::failure (juce::String ("clip state refused: clip id ")
+                                            + juce::String ((juce::int64) clipId) + " is not a doc clip id");
+    EngineCommand command;
+    command.kind = CommandKind::clipStateSet;
+    command.trackId = trackId;
+    command.clipId = clipId;
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setCaptureArm (bool armed)
+{
+    EngineCommand command;
+    command.kind = CommandKind::captureArmSet;
+    command.enable = armed;   // explicit target end-state, never a toggle (AD-22)
+    return pushCommand (std::move (command));
+}
+
+io::PortStatus Engine::setArrangementPlay (bool enabled)
+{
+    EngineCommand command;
+    command.kind = CommandKind::arrangementPlaySet;
+    command.enable = enabled;   // explicit target end-state, never a toggle (AD-22)
+    return pushCommand (std::move (command));
+}
+
 io::PortStatus Engine::stopHashVoices (const juce::String& hashHex)
 {
     // The same validation the ingress port runs (the hash is the identity;
@@ -567,6 +601,10 @@ bool Engine::runEngineLoopOnce()
     // the recorded-hit ring drains into the take table.
     updateCapturePhase();
     drainRecordedHits();
+    // Story 14: the clip layer's boundary scheduler — pendings, follows and
+    // the arrangement walk apply at their bar boundaries from sample position
+    // (each switch re-scopes the composite from the boundary on).
+    updateClipBoundaries();
     // Story 9 (AD-15): the sequencer feed re-scopes from the pass start on
     // every doc/transport revision and whenever the playhead enters the
     // window's second pass — a pure function, so the re-scope is deterministic
@@ -602,6 +640,39 @@ void Engine::drainCommands()
     }
 }
 
+namespace
+{
+// The pending change's source codes: a live command, an engine-internal
+// follow fire, or the arrangement walk (playback-sourced events are never
+// re-captured, D3).
+constexpr int kClipSourceArrangement = 0;
+constexpr int kClipSourceFollow      = 1;
+constexpr int kClipSourceLive        = 2;
+
+// The doc's clip by id (nullptr = none).
+[[nodiscard]] const gc::core::project::Clip* findClipById (const gc::core::project::ProjectDoc& doc,
+                                                           std::int64_t clipId)
+{
+    for (const auto& clip : doc.clips)
+        if (clip.id == clipId)
+            return &clip;
+    return nullptr;
+}
+
+// A fixed-slot name copy (the MixerFeed row's pattern; ASCII-safe UTF-8 bytes,
+// never a heap string on the feed side).
+void copyFixedName (char* out, std::size_t capacity, const juce::String& name)
+{
+    const char* utf8 = name.toRawUTF8();
+    std::size_t length = 0;
+    while (length + 1 < capacity && utf8[length] != '\0')
+    {
+        out[length] = utf8[length];
+        ++length;
+    }
+    out[length] = '\0';
+}
+} // namespace
 void Engine::applyCommand (EngineCommand& command)
 {
     switch (command.kind)
@@ -667,6 +738,11 @@ void Engine::applyCommand (EngineCommand& command)
                 else
                     cancelCaptureSchedule();   // stop during the count: cancelled, nothing accumulates
             }
+            // Story 14 (D4): the armed session capture commits on the stop
+            // too — the open launches close at the current bar; an empty take
+            // commits nothing.
+            if (sessionCaptureArmed_)
+                commitArrangementTake();
             locateAnchorPending_ = false;   // the stop re-freezes at the CURRENT position
             desired_.opStopSeq = command.sequence;
             seqDirty_ = true;   // story 9: the feed re-scopes (the playhead froze; the RT consumes nothing)
@@ -687,6 +763,7 @@ void Engine::applyCommand (EngineCommand& command)
             if (capturePending_ && ! captureWithPlay_ && lastStreamPosition_ < captureStartStream_)
                 cancelCaptureSchedule();
             locateAnchorPending_ = true;   // the schedule anchors use the target until the telemetry confirms
+            locateEdgeArmed_ = true;   // story 14: the clip layer's locate edge (the pendings/walk re-anchor)
             desired_.opLocateSeq = command.sequence;
             desired_.locateTargetSamples = command.positionSamples;
             seqDirty_ = true;   // story 9: the feed re-scopes from the locate TARGET
@@ -823,6 +900,122 @@ void Engine::applyCommand (EngineCommand& command)
             // voice, and the one-shots end by themselves).
             copyHashHex (desired_.stopHashHex, command.hashHex);
             desired_.stopHashSeq = command.sequence;
+            dirty_ = true;
+            break;
+
+        case CommandKind::clipStateSet:
+        {
+            // Story 14 (AD-22/AD-24): the track's target active clip — the
+            // padMuteSet pattern. The launch/stop applies at the NEXT BAR
+            // boundary (D2/D11, engine-scheduled from sample position); a
+            // target equal to the current active clip is an identity (a tap
+            // on the queued slot cancels the pending change); an unknown clip
+            // id refuses naming it; a clip owned by ANOTHER track refuses
+            // naming both ids. A launch of an already-active clip is an
+            // identity (D2).
+            const auto& doc = controller_.doc();   // engine thread only (AD-3)
+            // The membership check runs FIRST: a bogus track id must not
+            // create a phantom state row (the rows exist for live doc tracks
+            // only).
+            const project::Clip* targetClip = nullptr;
+            {
+                bool trackKnown = false;
+                for (const auto& track : doc.tracks)
+                    if (track.id == command.trackId)
+                    {
+                        trackKnown = true;
+                        break;
+                    }
+                if (! trackKnown)
+                {
+                    noteEngineRefusal (RefusalCode::commandRefused,
+                                       juce::String ("engine: refused clip state for track id ")
+                                           + juce::String ((juce::int64) command.trackId)
+                                           + ": it is not a doc track");
+                    break;
+                }
+            }
+            if (command.clipId != 0)
+            {
+                for (const auto& clip : doc.clips)
+                    if (clip.id == command.clipId)
+                    {
+                        targetClip = &clip;
+                        break;
+                    }
+                if (targetClip == nullptr)
+                {
+                    noteEngineRefusal (RefusalCode::commandRefused,
+                                       juce::String ("engine: refused clip launch: clip id ")
+                                           + juce::String ((juce::int64) command.clipId) + " is not a doc clip");
+                    break;
+                }
+                // The ownership: a clip plays on its OWN track — launching it
+                // from another track's row refuses naming both ids.
+                if (targetClip->trackId != command.trackId)
+                {
+                    noteEngineRefusal (RefusalCode::commandRefused,
+                                       juce::String ("engine: refused clip launch: clip id ")
+                                           + juce::String ((juce::int64) command.clipId) + " belongs to track "
+                                           + juce::String ((juce::int64) targetClip->trackId) + ", not track "
+                                           + juce::String ((juce::int64) command.trackId));
+                    break;
+                }
+            }
+            const int slot = findOrAddClipState (command.trackId);
+            if (slot < 0)
+                break;
+            auto& state = clipStates_[slot];
+            if (command.clipId == state.activeClipId)
+            {
+                // The identity: the target already plays — a queued change
+                // (if any) cancels; nothing to schedule.
+                state.pending = false;
+                dirty_ = true;
+                break;
+            }
+            // The boundary: the next bar after the effective playhead (the
+            // capture schedule's locate-anchor rule) — the NEXT BAR boundary,
+            // never mid-bar (D11). While the transport is stopped the change
+            // stays queued and applies at the first bar boundary after play
+            // starts (D2; the locate's re-anchor recomputes it then). A
+            // failed telemetry read skips queuing this pass — a bar-1 anchor
+            // under a playing engine would apply mid-bar; the next tap
+            // retries.
+            RtTelemetryFrame rt;
+            if (! rtTelemetry_.read (rt))
+            {
+                services_.log (io::LogSeverity::info,
+                               juce::String ("session: the clip change for track ")
+                                   + juce::String ((juce::int64) command.trackId)
+                                   + " waits: the RT telemetry read was unstable this pass (the next tap retries)");
+                break;
+            }
+            const std::int64_t bar = currentBarIndex (rt) + 1;
+            queueClipPending (slot, command.clipId, bar, kClipSourceLive);
+            break;
+        }
+
+        case CommandKind::captureArmSet:
+        {
+            // Story 14 (D4/AD-22/AD-24): the armed capture is ENGINE state —
+            // the record-arm pattern. Disarming commits the take as ONE
+            // undoable command (an empty take commits nothing); arming while
+            // the transport plays starts recording immediately.
+            sessionCaptureArmed_ = command.enable;
+            if (! command.enable)
+                commitArrangementTake();
+            dirty_ = true;
+            break;
+        }
+
+        case CommandKind::arrangementPlaySet:
+            // Story 14 (D5/AD-22/AD-24): the arrangement playback is ENGINE
+            // state. The walk's bookmark invalidates so the next play pass
+            // re-applies the span set at the current bar first; turning it
+            // OFF leaves the playing clips as they are (the user stops them).
+            arrangementPlay_ = command.enable;
+            arrWalkValid_ = false;
             dirty_ = true;
             break;
 
@@ -1533,6 +1726,12 @@ bool Engine::noticeDocRevision()
     // pointer immediately.
 
     rebuildStripsFromDoc();
+    // Story 14 (AD-4): the clip layer re-reads the doc on the revision — the
+    // clip states prune removed tracks, a pending/active clip whose doc clip
+    // was removed resolves visibly (the pending drops; the active clip
+    // reverts to the base rows), and pending boundaries recompute (the
+    // capture-schedule discipline).
+    rebuildClipStatesFromDoc();
 
     // Committed mixer values landed: gesture previews are cleared (AD-10 — no
     // state the user ever heard exists outside the command record).
@@ -1555,6 +1754,8 @@ bool Engine::noticeDocRevision()
     // shells re-sync their mirrors from it (the undo surface's settle path).
     refreshPatternFeed();
     refreshMixerFeed();   // story 13: the mixer feed rides the same revision notice
+    refreshSessionFeed();   // story 14: the Session pane's feed (the clips' doc mirror + the engine states)
+    refreshArrangeFeed();   // story 14: the Arrange pane's feed (the spans' doc mirror)
 
     // AD-6: hydration at first use, off-RT, once. Doc assets are pre-hydrated on
     // the revision; failures are refused visibly (the hash is named).
@@ -1640,8 +1841,16 @@ void Engine::rebuildSequencerWindow()
     const auto& doc = controller_.doc();   // engine thread only (AD-3)
     const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
 
+    // Story 14 (D1/AD-15): the composite — when any track carries an active
+    // clip the ONE scheduler resolves the COMPOSITE (the active clips' steps
+    // for their captured pads, the global rows otherwise, through the SAME
+    // seeded draws); with no active clips anywhere the global pattern
+    // resolves verbatim (the golden unchanged).
+    const bool compositeActive = buildCompositePattern();
+    const project::Pattern* resolvePattern = compositeActive ? &compositePattern_ : &doc.pattern;
+
     seq::ResolveInput input;
-    input.pattern = &doc.pattern;
+    input.pattern = resolvePattern;
     input.rateHz = desired_.streamRateHz;
     input.tempoMilliBpm = desired_.tempoMilliBpm;
     input.projectSeed = doc.pattern.seed;
@@ -2334,6 +2543,766 @@ void Engine::refreshMixerFeed()
     }
 }
 
+//==============================================================================
+// Story 14 (AD-4/AD-22/AD-24): the clip layer's engine-thread machinery. The
+// engine SCHEDULES every launch/stop/follow/arrangement boundary from sample
+// position (the story-10 scheduleNextBarLaunch math — the UI never runs a
+// competing clock or acts on a telemetry deadline) and applies each switch on
+// the engine thread at the first loop pass past its boundary — the
+// story-9/10 edit-latency class, documented: sample-grid-aligned events, one
+// composite re-scope per switch, one buffer. The armed capture records
+// applied LIVE/FOLLOW events with their bar index (the stopped transport
+// records nothing; playback-sourced events are never re-captured, D3) and
+// commits the arrangement as ONE undoable command on disarm/stop.
+//==============================================================================
+
+
+std::int64_t Engine::currentBarIndex (const RtTelemetryFrame& rt) const
+{
+    return barIndexAt (rtEffectivePlayhead (rt));
+}
+
+std::int64_t Engine::barIndexAt (std::int64_t transportSamples) const
+{
+    // Bar b starts at floor(4b · rateHz · 60000 / tempoMilliBpm) transport
+    // samples — the 16th grid's bar line (sixteenthTime(16 b)), the
+    // transport's integer bar grid (AD-4).
+    const int rateHz = desired_.streamRateHz;
+    const int tempo = desired_.tempoMilliBpm;
+    if (rateHz <= 0 || tempo <= 0 || transportSamples < 0
+        || transportSamples > seq::maxSafeGridPosition (tempo))
+        return 0;
+    return seq::sixteenthIndexAt (rateHz, tempo, transportSamples) / 16;
+}
+
+int Engine::findClipStateIndex (std::int64_t trackId) const
+{
+    for (int i = 0; i < clipStateCount_; ++i)
+        if (clipStates_[i].trackId == trackId)
+            return i;
+    return -1;
+}
+
+int Engine::findOrAddClipState (std::int64_t trackId)
+{
+    const int existing = findClipStateIndex (trackId);
+    if (existing >= 0)
+        return existing;
+    if (clipStateCount_ >= kMaxTracks)
+    {
+        // AD-5: a full table refuses visibly — never a silent drop.
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("engine: clip state refused for track ")
+                               + juce::String ((juce::int64) trackId) + ": all "
+                               + juce::String (kMaxTracks) + " state slots are in use");
+        return -1;
+    }
+    const int index = clipStateCount_++;
+    clipStates_[index] = ClipTrackState {};
+    clipStates_[index].trackId = trackId;
+    return index;
+}
+
+void Engine::queueClipPending (int slotIndex, std::int64_t clipId, std::int64_t bar, int source)
+{
+    auto& state = clipStates_[slotIndex];
+    // The conflict rule as implemented (the source-priority form of AD-22):
+    // a live command always replaces the pending (the user's latest intent);
+    // an engine-internal walk/follow never clobbers a live pending (the
+    // walker re-derives its diffs from the applied state each bar, so a
+    // skipped diff re-applies at the next bar).
+    if (state.pending && state.pendingSource == kClipSourceLive && source != kClipSourceLive)
+        return;
+    state.pending = true;
+    state.pendingClipId = clipId;
+    state.pendingBar = bar;
+    state.pendingSource = source;
+    dirty_ = true;
+}
+
+void Engine::applyClipPending (int slotIndex, std::int64_t currentBar)
+{
+    auto& state = clipStates_[slotIndex];
+    if (! state.pending)
+        return;
+    const std::int64_t clipId = state.pendingClipId;
+    const int source = state.pendingSource;
+    // The swapped-out clip: whatever was active before this apply — a stop
+    // command (clipId 0) ends it, and a swap (a launch onto a playing track)
+    // ends it too; both are applied stops (D4 records both halves).
+    const std::int64_t stoppedClipId = state.activeClipId;
+    state.pending = false;
+    state.pendingClipId = 0;
+    state.pendingBar = 0;
+    state.pendingSource = 0;
+    state.activeClipId = clipId;
+    state.launchBar = currentBar;
+    state.liveLaunch = source != kClipSourceArrangement;
+    // The follow target resolves AT LAUNCH (D3: the next non-empty slot in
+    // the track's row, cyclic; a row whose only clip is itself follows to
+    // none) — the pinned resolution the fire re-checks (a deleted target
+    // refuses naming it and the playing clip continues).
+    resolveFollowTarget (slotIndex);
+    // The armed capture records applied LIVE/FOLLOW events (D4); the
+    // playback-sourced events are never re-captured (D3). A swap applies
+    // BOTH halves — the swapped-out clip's stop (its span closes at this
+    // boundary) and the swapped-in clip's launch — so both record here; the
+    // open-launch table stays one row per simultaneously-active clip.
+    if (source != kClipSourceArrangement && sessionCaptureArmed_)
+    {
+        if (stoppedClipId != 0)
+            recordSpanEvent (/*launch*/ false, stoppedClipId, currentBar);
+        if (clipId != 0)
+            recordSpanEvent (/*launch*/ true, clipId, currentBar);
+    }
+    seqDirty_ = true;   // the composite re-scopes from the boundary on (D1)
+    dirty_ = true;
+    services_.log (io::LogSeverity::info,
+                   juce::String ("session: track ") + juce::String ((juce::int64) state.trackId)
+                       + (clipId == 0 ? juce::String (" stopped at bar ") : juce::String (" launched clip ")
+                                          + juce::String ((juce::int64) clipId) + juce::String (" at bar "))
+                       + juce::String ((juce::int64) currentBar));
+}
+
+void Engine::resolveFollowTarget (int slotIndex)
+{
+    auto& state = clipStates_[slotIndex];
+    state.followTargetId = 0;
+    if (state.activeClipId == 0)
+        return;
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    const project::Clip* clip = findClipById (doc, state.activeClipId);
+    if (clip == nullptr || clip->follow != gc::core::kClipFollowNextInTrack)
+        return;
+    // The track's clips in id order (the row); the next one AFTER this clip,
+    // cyclic — a row whose only clip is itself follows to none.
+    std::int64_t ordered[kMaxClipsPerTrack] {};
+    int count = 0;
+    for (const auto& candidate : doc.clips)
+        if (candidate.trackId == clip->trackId && count < kMaxClipsPerTrack)
+            ordered[count++] = candidate.id;
+    if (count <= 1)
+        return;   // the only clip in the row follows to none
+    int index = -1;
+    for (int i = 0; i < count; ++i)
+        if (ordered[i] == clip->id)
+        {
+            index = i;
+            break;
+        }
+    if (index < 0)
+        return;
+    state.followTargetId = ordered[(index + 1) % count];
+}
+
+void Engine::scheduleFollowFor (int slotIndex, std::int64_t currentBar)
+{
+    auto& state = clipStates_[slotIndex];
+    if (state.activeClipId == 0 || ! state.liveLaunch)
+        return;   // follows fire only for LIVE launches (D3)
+    if (state.followTargetId == 0 || state.pending)
+        return;   // none resolved at launch, or a pending change owns the slot
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    const project::Clip* clip = findClipById (doc, state.activeClipId);
+    if (clip == nullptr)
+        return;   // the doc rebuild clears such states; defence in depth
+    const std::int64_t fireBar = state.launchBar + (std::int64_t) clip->lengthBars;
+    if (currentBar < fireBar)
+        return;   // lengthBars have not elapsed from the launch yet
+    // The fire: the target's launch through the same engine-internal path
+    // (a minted sequence, recorded by an armed capture). A follow whose
+    // target was deleted resolves to a refusal naming it; the playing clip
+    // continues (D3).
+    if (findClipById (doc, state.followTargetId) == nullptr)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           juce::String ("session: the follow's target (clip id ")
+                               + juce::String ((juce::int64) state.followTargetId)
+                               + ") was removed; the playing clip (id "
+                               + juce::String ((juce::int64) state.activeClipId) + ") continues");
+        state.followTargetId = 0;   // the refusal resolves the follow (no re-fire loop)
+        return;
+    }
+    queueClipPending (slotIndex, state.followTargetId, fireBar, kClipSourceFollow);
+}
+
+void Engine::walkArrangementSpans (std::int64_t curBar)
+{
+    if (! arrWalkValid_)
+    {
+        // On play/resume (or the toggle on) the set at the current bar
+        // applies first (D5), then the walk continues.
+        arrWalkValid_ = true;
+        arrAppliedBar_ = curBar;
+        applySpanSetAt (curBar);
+        return;
+    }
+    while (arrAppliedBar_ < curBar)
+    {
+        ++arrAppliedBar_;
+        applySpanSetAt (arrAppliedBar_);
+    }
+}
+
+void Engine::applySpanSetAt (std::int64_t bar)
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    for (int i = 0; i < clipStateCount_; ++i)
+    {
+        auto& state = clipStates_[i];
+        // The span set's active clip at `bar` for this track: the latest-
+        // starting span covering it wins (the most recent launch; two spans
+        // of the same clip are the same clip). A span naming a removed clip
+        // is skipped, naming it (playback skips it, D5's refusal row).
+        std::int64_t targetClipId = 0;
+        std::int64_t bestStart = -1;
+        for (const auto& span : doc.arrangement)
+        {
+            if (span.startBar > bar || span.endBar <= bar)
+                continue;
+            const project::Clip* clip = findClipById (doc, span.clipId);
+            if (clip == nullptr)
+            {
+                // The orphan skip: refused ONCE per doc revision (the same
+                // span would re-emit the refusal at every covered bar for
+                // every track row — the churn drowns the log).
+                if (! orphanSpanSkipLogged_)
+                {
+                    orphanSpanSkipLogged_ = true;
+                    noteEngineRefusal (RefusalCode::commandRefused,
+                                       juce::String ("session: the arrangement span names clip id ")
+                                           + juce::String ((juce::int64) span.clipId)
+                                           + ", which is not a doc clip; playback skips it");
+                }
+                continue;
+            }
+            if (clip->trackId != state.trackId)
+                continue;
+            if (span.startBar >= bestStart)
+            {
+                bestStart = span.startBar;
+                targetClipId = span.clipId;
+            }
+        }
+        if (targetClipId == state.activeClipId)
+            continue;   // a re-launch of an active clip is an identity (D5)
+        queueClipPending (i, targetClipId, bar, kClipSourceArrangement);
+    }
+}
+
+void Engine::updateClipBoundaries()
+{
+    RtTelemetryFrame rt;
+    if (! rtTelemetry_.read (rt))
+        return;
+    const bool playing = rt.playing;
+    const std::int64_t curBar = currentBarIndex (rt);
+
+    // The locate edge (AD-4's pending-boundary recompute): when a locate's
+    // application reaches the telemetry (the anchor confirms), every queued
+    // change re-anchors to the first bar boundary after the LOCATE POINT and
+    // every active clip's follow schedule re-anchors to it (the musical
+    // timeline jumped; the old bar indexes are stale). A boundary the restart
+    // already passed mid-pull applies at the next engine pass (the
+    // story-9/10 edit-latency class).
+    // The locate edge: latched at the locate's drain (whatever the transport
+    // was doing), consumed here — once. The re-anchor math is TARGET-based
+    // (the locate target's bar + 1), so firing at the drain pass — before
+    // the RT applies the locate — is correct.
+    const bool locateLanded = locateEdgeArmed_;
+    locateEdgeArmed_ = false;
+    std::int64_t locateTargetBar = 0;
+
+    // The per-track state rows exist for every doc track (the walk and the
+    // follow scheduler iterate them; a track the user has not commanded yet
+    // gets its row here — bounded by kMaxTracks, AD-5).
+    {
+        const auto& docTracks = controller_.doc().tracks;   // engine thread only (AD-3)
+        for (const auto& track : docTracks)
+            findOrAddClipState (track.id);
+    }
+    if (locateLanded)
+    {
+        // The timeline jumped (AD-4's pending-boundary recompute): every
+        // queued change re-anchors to the first bar boundary after the
+        // LOCATE POINT and every active clip's follow schedule re-anchors to
+        // it. The walk's bookmark re-bases to the located bar and the
+        // located bar's span set applies NOW (D5's "the set at the current
+        // bar applies first" — the current bar IS the locate point); the
+        // same-pass walk step is suppressed (its curBar is the STALE
+        // playhead's bar — the RT applies the locate at the next buffer).
+        locateTargetBar = barIndexAt (std::max<std::int64_t> (0, desired_.locateTargetSamples));
+        for (int i = 0; i < clipStateCount_; ++i)
+        {
+            if (clipStates_[i].pending)
+                clipStates_[i].pendingBar = locateTargetBar + 1;
+            if (clipStates_[i].activeClipId != 0)
+                clipStates_[i].launchBar = locateTargetBar;
+        }
+        arrWalkValid_ = true;
+        arrAppliedBar_ = locateTargetBar;
+        applySpanSetAt (locateTargetBar);
+    }
+
+    if (! playing)
+    {
+        // While the transport is stopped a queued change stays queued (D2) and
+        // applies at the first bar boundary after play starts: a pending whose
+        // boundary the stopped playhead passed (a mid-stop locate) re-anchors
+        // one bar past the current bar. While PLAYING the pending applies at
+        // its boundary (the apply phase below) — never re-anchored.
+        for (int i = 0; i < clipStateCount_; ++i)
+            if (clipStates_[i].pending && clipStates_[i].pendingBar <= curBar)
+                clipStates_[i].pendingBar = curBar + 1;
+        arrWalkValid_ = false;   // the resume re-applies the set at the current bar first (D5)
+        syncSessionTakeHold();
+        return;
+    }
+
+    // Phase A: the pendings whose boundary has arrived.
+    for (int i = 0; i < clipStateCount_; ++i)
+        if (clipStates_[i].pending && curBar >= clipStates_[i].pendingBar)
+            applyClipPending (i, clipStates_[i].pendingBar);
+
+    // Phase B: the follow scheduler (suppressed during arrangement playback —
+    // the recorded spans are the truth, D3).
+    if (! arrangementPlay_)
+        for (int i = 0; i < clipStateCount_; ++i)
+            scheduleFollowFor (i, curBar);
+
+    // Phase C: the arrangement span walker (D5). Suppressed on the locate
+    // edge's pass — the edge already applied the located bar's set (the
+    // pass's curBar is the STALE playhead's bar; the step loop would walk
+    // the wrong bars).
+    if (arrangementPlay_ && ! locateLanded)
+        walkArrangementSpans (curBar);
+
+    // Phase A again: a same-pass queue lands at the current bar.
+    for (int i = 0; i < clipStateCount_; ++i)
+        if (clipStates_[i].pending && curBar >= clipStates_[i].pendingBar)
+            applyClipPending (i, clipStates_[i].pendingBar);
+
+    syncSessionTakeHold();
+}
+
+void Engine::recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar)
+{
+    // D4: the armed capture records every APPLIED live/follow launch and
+    // stop with its bar index; the take table is bounded — full = further
+    // events dropped with a counted refusal naming the numbers (the
+    // story-10 recorded-hit-ring pattern).
+    if (launch)
+    {
+        if (openSpanLaunchCount_ >= kMaxClipsTotal)
+        {
+            ++droppedSpanEvents_;
+            if (! spanTakeDropLogged_)
+            {
+                spanTakeDropLogged_ = true;
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("session: the capture take is full (")
+                                       + juce::String (kMaxClipsTotal) + " open launches); further events drop ("
+                                       + juce::String (droppedSpanEvents_) + " dropped so far)");
+            }
+            return;
+        }
+        openSpanLaunches_[openSpanLaunchCount_++] = OpenSpanLaunch { clipId, bar };
+        syncSessionTakeHold();
+        return;
+    }
+    // The stop: close the clip's open launch into [launchBar, stopBar). A
+    // launch always occupies at least its launch bar (a same-bar stop closes
+    // at launchBar + 1 — the span stays valid, endBar > startBar).
+    for (int i = 0; i < openSpanLaunchCount_; ++i)
+    {
+        if (openSpanLaunches_[i].clipId != clipId)
+            continue;
+        const std::int64_t startBar = openSpanLaunches_[i].launchBar;
+        const std::int64_t endBar = std::max (bar, startBar + 1);
+        openSpanLaunches_[i] = openSpanLaunches_[openSpanLaunchCount_ - 1];
+        --openSpanLaunchCount_;
+        if (takenSpanCount_ < kMaxArrangementSpans)
+        {
+            takenSpans_[takenSpanCount_] = project::ArrangementSpan { clipId, (int) startBar, (int) endBar };
+            ++takenSpanCount_;
+        }
+        else
+        {
+            ++droppedSpanEvents_;
+            if (! spanTakeDropLogged_)
+            {
+                spanTakeDropLogged_ = true;
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("session: the capture take is full (")
+                                       + juce::String (kMaxArrangementSpans) + " spans); further events drop ("
+                                       + juce::String (droppedSpanEvents_) + " dropped so far)");
+            }
+        }
+        syncSessionTakeHold();
+        return;
+    }
+    // A stop with no open launch: nothing to close (the clip launched before
+    // the arm — its span is not part of this take).
+}
+
+void Engine::commitArrangementTake()
+{
+    // The open launches close at the current bar (the disarm/stop boundary;
+    // an open launch closes at the current bar, D4).
+    RtTelemetryFrame rt;
+    std::int64_t bar = 0;
+    if (rtTelemetry_.read (rt))
+        bar = currentBarIndex (rt);
+    while (openSpanLaunchCount_ > 0)
+    {
+        const OpenSpanLaunch open = openSpanLaunches_[--openSpanLaunchCount_];
+        const std::int64_t endBar = std::max (bar, open.launchBar + 1);
+        if (takenSpanCount_ < kMaxArrangementSpans)
+        {
+            takenSpans_[takenSpanCount_] = project::ArrangementSpan { open.clipId, (int) open.launchBar, (int) endBar };
+            ++takenSpanCount_;
+        }
+        else
+            ++droppedSpanEvents_;
+    }
+
+    // The state-equivalent spans: a span the doc ALREADY carries identically
+    // (an undone take's re-capture) drops from the take — pushing it would
+    // refuse the WHOLE commit all-or-nothing and discard every captured
+    // span. Duplicates BETWEEN take spans stay the command's refusal.
+    std::vector<project::ArrangementSpan> spans;
+    int alreadyCaptured = 0;
+    {
+        const auto& doc = controller_.doc();   // engine thread only (AD-3)
+        for (int i = 0; i < takenSpanCount_; ++i)
+        {
+            bool exists = false;
+            for (const auto& existing : doc.arrangement)
+                if (existing == takenSpans_[i])
+                {
+                    exists = true;
+                    break;
+                }
+            if (exists)
+            {
+                ++alreadyCaptured;
+                continue;
+            }
+            spans.push_back (takenSpans_[i]);
+        }
+    }
+    if (alreadyCaptured > 0)
+        services_.log (io::LogSeverity::info,
+                       juce::String ("session: ") + juce::String (alreadyCaptured)
+                           + " span(s) already in the arrangement (state-equivalent) — dropped from the take");
+    if (spans.empty())
+    {
+        // An empty take: nothing to commit, no undo entry, no refusal — the
+        // capture session simply ends (the commitTake pattern).
+        droppedSpanEvents_ = 0;
+        spanTakeDropLogged_ = false;
+        syncSessionTakeHold();
+        return;
+    }
+
+    const int capturedCount = (int) spans.size();
+    auto command = std::make_unique<undo::CommitArrangementCommand> (std::move (spans));
+    if (auto result = controller_.undo().push (std::move (command)); ! result.ok)
+    {
+        // The all-or-nothing refusal (the span budget, a drifted pre-state)
+        // surfaces with its numbers in telemetry AND the log — the take is
+        // discarded either way: the capture session is over.
+        const juce::String reason = "engine: the arrangement commit was refused: " + result.reason;
+        noteEngineRefusal (RefusalCode::commandRefused, reason, reason.toRawUTF8());
+    }
+    else
+    {
+        services_.log (io::LogSeverity::info,
+                       juce::String ("session: the take committed as ONE undoable command (")
+                           + juce::String (capturedCount) + " span(s) captured"
+                           + (droppedSpanEvents_ > 0
+                                  ? juce::String (", ") + juce::String (droppedSpanEvents_) + " dropped (the table was full)"
+                                  : juce::String(""))
+                           + ")");
+    }
+    takenSpanCount_ = 0;
+    openSpanLaunchCount_ = 0;
+    droppedSpanEvents_ = 0;
+    spanTakeDropLogged_ = false;
+    syncSessionTakeHold();
+}
+
+void Engine::syncSessionTakeHold()
+{
+    // The AD-17 gate: the armed capture holds while it is RECORDING or while
+    // a take with content awaits its commit (the capture-take pattern —
+    // autosave never lands mid-take).
+    const bool shouldBeHeld = takenSpanCount_ > 0 || openSpanLaunchCount_ > 0
+                                  || (sessionCaptureArmed_ && rtPlayingNow());
+    if (shouldBeHeld == sessionHoldActive_)
+        return;
+    auto& gate = controller_.undo().gate();
+    if (shouldBeHeld)
+    {
+        gate.beginHold (undo::QuiescenceGate::HoldReason::capturePending);
+        sessionHoldActive_ = true;
+    }
+    else
+    {
+        gate.endHold();
+        sessionHoldActive_ = false;
+    }
+}
+
+void Engine::rebuildClipStatesFromDoc()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    // The removed tracks' states prune (the doc rebuild is the one sweep that
+    // knows the live id set — the trackFlags pruning pattern).
+    for (int i = clipStateCount_ - 1; i >= 0; --i)
+    {
+        bool known = false;
+        for (const auto& track : doc.tracks)
+            if (track.id == clipStates_[i].trackId)
+            {
+                known = true;
+                break;
+            }
+        if (! known)
+        {
+            const int last = --clipStateCount_;
+            clipStates_[i] = clipStates_[last];
+            clipStates_[last] = ClipTrackState {};
+        }
+    }
+    for (int i = 0; i < clipStateCount_; ++i)
+    {
+        auto& state = clipStates_[i];
+        if (state.pending)
+        {
+            bool known = state.pendingClipId == 0;
+            for (const auto& clip : doc.clips)
+                if (clip.id == state.pendingClipId)
+                {
+                    known = true;
+                    break;
+                }
+            if (! known)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("session: the queued clip change for track ")
+                                       + juce::String ((juce::int64) state.trackId) + " was dropped: clip id "
+                                       + juce::String ((juce::int64) state.pendingClipId)
+                                       + " is no longer a doc clip");
+                state.pending = false;
+                state.pendingClipId = 0;
+                state.pendingBar = 0;
+                state.pendingSource = 0;
+            }
+        }
+        if (state.activeClipId != 0)
+        {
+            bool known = false;
+            for (const auto& clip : doc.clips)
+                if (clip.id == state.activeClipId)
+                {
+                    known = true;
+                    break;
+                }
+            if (! known)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   juce::String ("session: the playing clip (id ")
+                                       + juce::String ((juce::int64) state.activeClipId) + ") on track "
+                                       + juce::String ((juce::int64) state.trackId)
+                                       + " was removed; the track reverts to its base rows");
+                state.activeClipId = 0;
+                state.launchBar = 0;
+                state.liveLaunch = false;
+                state.followTargetId = 0;
+                seqDirty_ = true;   // the composite re-scopes (the base rows return, D9)
+            }
+        }
+    }
+    // The take table stays honest about what it recorded: an open launch or a
+    // taken span naming a removed clip drops (a committed span naming a
+    // removed clip would be refused at the commit anyway).
+    for (int i = openSpanLaunchCount_ - 1; i >= 0; --i)
+    {
+        if (findClipById (doc, openSpanLaunches_[i].clipId) != nullptr)
+            continue;
+        openSpanLaunches_[i] = openSpanLaunches_[openSpanLaunchCount_ - 1];
+        --openSpanLaunchCount_;
+    }
+    for (int i = 0; i < takenSpanCount_;)
+    {
+        if (findClipById (doc, takenSpans_[i].clipId) != nullptr)
+        {
+            ++i;
+            continue;
+        }
+        takenSpans_[i] = takenSpans_[takenSpanCount_ - 1];
+        --takenSpanCount_;
+    }
+    // The orphan-span skip's latch resets with the doc: a revision may have
+    // removed the orphan (the next one re-emits the refusal once).
+    orphanSpanSkipLogged_ = false;
+    dirty_ = true;
+}
+
+bool Engine::buildCompositePattern()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    bool anyActive = false;
+    for (int i = 0; i < clipStateCount_; ++i)
+        if (clipStates_[i].activeClipId != 0)
+        {
+            anyActive = true;
+            break;
+        }
+    if (! anyActive)
+        return false;   // the global pattern resolves verbatim (the golden unchanged)
+
+    compositePattern_ = doc.pattern;   // the ONE pattern's length/swing/seed grid (D1)
+    for (int i = 0; i < clipStateCount_; ++i)
+    {
+        const auto& state = clipStates_[i];
+        if (state.activeClipId == 0)
+            continue;
+        const project::Clip* clip = findClipById (doc, state.activeClipId);
+        if (clip == nullptr)
+            continue;   // the doc rebuild clears such states; defence in depth
+        // The active clip's steps replace its captured pads' rows (later
+        // tracks overwrite shared pads — a pad routes to one track, but
+        // routing changes between captures can share pads).
+        for (std::size_t s = 0; s < compositePattern_.steps.size();)
+        {
+            const int padId = compositePattern_.steps[(std::size_t) s].bank * kPadsPerBank
+                                  + compositePattern_.steps[(std::size_t) s].pad;
+            bool captured = false;
+            for (const int pad : clip->pads)
+                if (pad == padId)
+                {
+                    captured = true;
+                    break;
+                }
+            if (captured)
+                compositePattern_.steps.erase (compositePattern_.steps.begin() + s);
+            else
+                ++s;
+        }
+        for (const auto& step : clip->steps)
+            compositePattern_.steps.push_back (step);
+    }
+    return true;
+}
+
+void Engine::refreshSessionFeed()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    auto& feed = desired_.sessionFeed;
+    feed.docRevision = controller_.undo().revision();
+    feed.captureArmed = sessionCaptureArmed_;
+    feed.captureActive = sessionCaptureArmed_ && rtPlayingNow();
+    feed.droppedSpanEvents = droppedSpanEvents_;
+    feed.trackCount = 0;
+    for (const auto& track : doc.tracks)
+    {
+        if (feed.trackCount >= kMaxTracks)
+            break;
+        auto& row = feed.tracks[(std::size_t) feed.trackCount++];
+        row.trackId = track.id;
+        copyFixedName (row.name, sizeof (row.name), track.name);
+        const int slot = findClipStateIndex (track.id);
+        row.activeClipId = slot >= 0 ? clipStates_[(std::size_t) slot].activeClipId : 0;
+        const bool pendingStop = slot >= 0 && clipStates_[(std::size_t) slot].pending
+                                     && clipStates_[(std::size_t) slot].pendingClipId == 0;
+        const std::int64_t pendingLaunchClipId = slot >= 0 && clipStates_[(std::size_t) slot].pending
+                                                                     && clipStates_[(std::size_t) slot].pendingClipId != 0
+                                                     ? clipStates_[(std::size_t) slot].pendingClipId
+                                                     : 0;
+        // The track's clips in id order → the mock's 6 slots (empty slot =
+        // clip id 0; every slot past the clip count zeroes).
+        int slotIndex = 0;
+        for (const auto& clip : doc.clips)
+        {
+            if (clip.trackId != track.id || slotIndex >= kMaxClipsPerTrack)
+                continue;
+            auto& cell = row.slots[(std::size_t) slotIndex++];
+            cell.clipId = clip.id;
+            copyFixedName (cell.name, sizeof (cell.name), clip.name);
+            cell.lengthBars = clip.lengthBars;
+            cell.follow = clip.follow;
+            // The display's follow target (the next non-empty slot in the
+            // row, cyclic — recomputed per refresh; the SCHEDULE pins its own
+            // resolution at launch).
+            cell.followTargetId = 0;
+            if (clip.follow == gc::core::kClipFollowNextInTrack)
+            {
+                std::int64_t ordered[kMaxClipsPerTrack] {};
+                int count = 0;
+                for (const auto& candidate : doc.clips)
+                    if (candidate.trackId == clip.trackId && count < kMaxClipsPerTrack)
+                        ordered[count++] = candidate.id;
+                if (count > 1)
+                {
+                    int index = -1;
+                    for (int c = 0; c < count; ++c)
+                        if (ordered[c] == clip.id)
+                        {
+                            index = c;
+                            break;
+                        }
+                    if (index >= 0)
+                        cell.followTargetId = ordered[(index + 1) % count];
+                }
+            }
+            // The outlines derive from the commanded overlay (AD-24/D2): the
+            // pending change's affected slot reads queued (the wait shows
+            // honestly); the active clip reads playing (a swap keeps the old
+            // clip reading playing until the boundary).
+            if (pendingLaunchClipId == clip.id || (pendingStop && row.activeClipId == clip.id))
+                cell.state = 1;
+            else if (pendingLaunchClipId != 0 && row.activeClipId == clip.id)
+                cell.state = 2;
+            else if (pendingLaunchClipId == 0 && ! pendingStop && row.activeClipId == clip.id)
+                cell.state = 2;
+            else
+                cell.state = 0;
+        }
+        for (int s = slotIndex; s < kMaxClipsPerTrack; ++s)
+            row.slots[(std::size_t) s] = SessionSlotRow {};
+    }
+    // The tail rows zero with the track count: a removed track's stale row
+    // (its name especially) must not mark the shells' "Clip N" auto-name
+    // indices taken.
+    for (int t = feed.trackCount; t < kMaxTracks; ++t)
+        feed.tracks[(std::size_t) t] = SessionTrackRow {};
+}
+
+void Engine::refreshArrangeFeed()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    auto& feed = desired_.arrangeFeed;
+    feed.docRevision = controller_.undo().revision();
+    feed.arrangementPlay = arrangementPlay_;
+    feed.spanCount = 0;
+    for (const auto& span : doc.arrangement)
+    {
+        if (feed.spanCount >= kMaxArrangementSpans)
+            break;
+        auto& row = feed.spans[(std::size_t) feed.spanCount++];
+        row.clipId = span.clipId;
+        row.startBar = span.startBar;
+        row.endBar = span.endBar;
+    }
+    // The playhead bar (telemetry-derived; the UI never runs a competing
+    // clock — AD-4).
+    RtTelemetryFrame rt;
+    if (rtTelemetry_.read (rt))
+        feed.playheadBar = currentBarIndex (rt);
+}
+
 bool Engine::drainHydrateRequests()
 {
     HydrateRequest request;
@@ -2384,6 +3353,11 @@ void Engine::noteEngineRefusal (RefusalCode code, const juce::String& reason, co
 void Engine::publishSnapshot()
 {
     auto& snapshot = exchange_.staging();
+    // Story 14: the Session/Arrange feeds refresh at every publish — the
+    // engine-state parts (the outlines, the capture/arrangement-play flags)
+    // move with commands and boundaries, not only with doc revisions.
+    refreshSessionFeed();
+    refreshArrangeFeed();
     snapshot.generation = ++generation_;
     snapshot.tempoMilliBpm = desired_.tempoMilliBpm;
     snapshot.streamRateHz = desired_.streamRateHz;
@@ -2414,6 +3388,11 @@ void Engine::publishSnapshot()
         snapshot.countInClicks[i] = countInClicks_[i];
     snapshot.repeatWindow = desired_.repeatWindow;
     snapshot.patternFeed = desired_.patternFeed;
+    // Story 14 (AD-24): the Session/Arrange panes' feeds ride the same
+    // one-home exchange (the publish is an index swap — the RT reads none of
+    // it).
+    snapshot.sessionFeed = desired_.sessionFeed;
+    snapshot.arrangeFeed = desired_.arrangeFeed;
     // Story 11 (AD-21/AD-22/AD-24): the gate the RT evaluates per buffer (and
     // the shells observe through telemetry), plus the pending audition-stop
     // request's watermark + hash.
@@ -2668,6 +3647,10 @@ void Engine::publishEngineTelemetry()
     frame.padHeldMask = desired_.padHeldMask;
     frame.docRevision = desired_.patternFeed.docRevision;
     frame.patternFeed = desired_.patternFeed;
+    // Story 14 (AD-24): the Session/Arrange panes' feeds (the doc mirrors +
+    // the engine's clip/capture/arrangement-play states).
+    frame.sessionFeed = desired_.sessionFeed;
+    frame.arrangeFeed = desired_.arrangeFeed;
     // Story 13 (AD-24/D4/D6): the mixer's engine state + feed — the mute/solo
     // masks and the bounded MixerFeed (the strips/master/inserts; the Mix
     // pane, the strip routing rows and the program card's Out selector read

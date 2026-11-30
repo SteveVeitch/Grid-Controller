@@ -24,6 +24,21 @@ struct PadUiColours
     static constexpr juce::uint32 buttonActive  = 0xff2e8b57;
     static constexpr juce::uint32 tierActive    = 0xffffb454;   // story 8: the Accent amber (ui-framework §2) on the TierRow's active segment
     static constexpr juce::uint32 rtTeal        = 0xff4dd4c6;   // story 10: the ui-framework §2 Playing token — reserved exclusively for RT telemetry (the record button's capturing state)
+    static constexpr juce::uint32 dangerRefusal = 0xffff6f61;   // ui-framework §2: Danger / refusal
+    // Story 14: the eight track colours (ui-framework §2's shared palette —
+    // the sequencer, the session grid, the arrange lanes and the mixer strips
+    // read the same row; indexed by the track's doc position).
+    static constexpr juce::uint32 trackColours[8] =
+    {
+        0xffffb454,   // Kick
+        0xffff8f6b,   // Snare
+        0xffffd27a,   // Hats
+        0xff9be5b4,   // Perc
+        0xff6aa9ff,   // Bass
+        0xffb48cff,   // Chords
+        0xffff9ecb,   // Vox
+        0xff7fe0d8,   // FX
+    };
 };
 
 // CAP-4's assignment chooser (story 6): a minimal library list over the

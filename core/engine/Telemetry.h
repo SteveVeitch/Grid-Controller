@@ -299,6 +299,113 @@ struct MixerFeed
 static_assert (std::is_trivially_copyable_v<TrackEngineFlags> && std::is_trivially_copyable_v<MixerFeed>,
                "the mixer's engine-state feed travels inside the snapshot and the telemetry frames");
 
+//==============================================================================
+// Story 14 (AD-24): the Session/Arrange panes' feeds. The clips/spans are
+// PROJECT state (the doc is the ONE home; these are the engine's exchanged
+// copies, refreshed on every doc revision and publish — the pattern-feed
+// precedent); the active/pending clip states, the armed capture and the
+// arrangement-play flag are ENGINE state (never persisted, never undoable).
+// Fixed slots only — never a heap string.
+//==============================================================================
+// One session slot: the clip it holds (0 = empty), its persisted fields and
+// the resolved follow target (the next non-empty slot's clip id in the
+// track's row, cyclic; 0 = none). `state` is the slot's OUTLINE owner: 0
+// empty, 1 queued (a pending launch/stop at the next bar), 2 playing.
+struct SessionSlotRow
+{
+    std::int64_t clipId = 0;
+    char name[33] {};             // the ≤ 32-char clip name's fixed slot
+    int lengthBars = gc::core::kMinClipLengthBars;
+    int follow = gc::core::kClipFollowNone;        // the locked kind (D12)
+    std::int64_t followTargetId = 0;
+    std::int8_t state = 0;
+
+    bool operator== (const SessionSlotRow&) const = default;
+};
+
+// One track's session row: the track mirror (ids + names, the shells' tracks
+// mirror) and the track's active clip (0 = the base rows play, D9).
+struct SessionTrackRow
+{
+    std::int64_t trackId = 0;
+    char name[24] {};
+    std::int64_t activeClipId = 0;
+    SessionSlotRow slots[gc::core::kMaxClipsPerTrack] {};
+
+    bool operator== (const SessionTrackRow&) const = default;
+};
+
+// The Session pane's feed: the track rows, the armed capture + the capturing
+// readout (the chip's amber/teal states), and the full take table's counted
+// drop number (the honesty rule).
+struct SessionFeed
+{
+    int trackCount = 0;
+    SessionTrackRow tracks[kMaxTracks] {};
+    bool captureArmed = false;
+    bool captureActive = false;
+    std::int32_t droppedSpanEvents = 0;
+    std::int64_t docRevision = 0;
+
+    bool operator== (const SessionFeed& other) const
+    {
+        if (trackCount != other.trackCount || captureArmed != other.captureArmed
+            || captureActive != other.captureActive || droppedSpanEvents != other.droppedSpanEvents
+            || docRevision != other.docRevision)
+            return false;
+        for (int i = 0; i < trackCount; ++i)
+            if (! (tracks[i] == other.tracks[i]))
+                return false;
+        return true;
+    }
+};
+
+// One arrangement span row (the doc's persisted shape, value-only).
+struct ArrangeSpanRow
+{
+    std::int64_t clipId = 0;
+    int startBar = 0;
+    int endBar = 0;
+
+    bool operator== (const ArrangeSpanRow&) const = default;
+};
+
+// The Arrange pane's feed: the persisted spans (≤ kMaxArrangementSpans), the
+// transport bar the playhead is in (telemetry-derived; the UI never runs a
+// competing clock) and the arrangement-play flag (the ENGINE state, D5).
+struct ArrangeFeed
+{
+    int spanCount = 0;
+    ArrangeSpanRow spans[gc::core::kMaxArrangementSpans] {};
+    std::int64_t playheadBar = 0;
+    bool arrangementPlay = false;
+    std::int64_t docRevision = 0;
+
+    bool operator== (const ArrangeFeed& other) const
+    {
+        if (spanCount != other.spanCount || playheadBar != other.playheadBar
+            || arrangementPlay != other.arrangementPlay || docRevision != other.docRevision)
+            return false;
+        for (int i = 0; i < spanCount; ++i)
+            if (! (spans[i] == other.spans[i]))
+                return false;
+        return true;
+    }
+};
+
+// The name slots pin themselves: the slot row's holds the clip name's
+// UTF-8 byte bound plus the terminator (isValidClip's byte rule — a
+// character-bound name would truncate at the slot → doc/feed divergence),
+// and the track row's matches the mixer feed's (the same track names
+// render in both).
+static_assert (sizeof (SessionSlotRow::name) == gc::core::kMaxClipNameChars + 1,
+               "the session slot's name slot holds the clip name's UTF-8 byte bound plus the terminator");
+static_assert (sizeof (SessionTrackRow::name) == sizeof (MixerFeedRow::name),
+               "the session track row's name slot matches the mixer feed's name slot (the same names render)");
+
+static_assert (std::is_trivially_copyable_v<SessionFeed> && std::is_trivially_copyable_v<ArrangeFeed>,
+               "the story-14 feeds travel inside the snapshot and the telemetry frames");
+
 // RT-side frame — written by the audio callback thread only.
 struct RtTelemetryFrame
 {
@@ -374,6 +481,10 @@ struct EngineTelemetryFrame
     // this copy on a doc-revision change (the undo surface's settle path).
     std::int64_t docRevision = 0;
     PatternFeed patternFeed;
+    // Story 14 (AD-24): the Session/Arrange panes' feeds (the same one-home
+    // exchange the pattern/mixer feeds ride).
+    SessionFeed sessionFeed;
+    ArrangeFeed arrangeFeed;
     // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate's reflected state —
     // the flag and its gate generation (the shells' observation channel; the
     // watermark pattern of AD-22 applied to the gate: a shell never acts on
