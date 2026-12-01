@@ -2,7 +2,7 @@
 title: 'Story 15 - Audio tracks (CAP-11)'
 type: 'feature'
 created: '2026-12-01'
-status: 'done'
+status: 'in-progress'
 baseline_commit: 'b561441952becf22a863a15ab727f74761b04e54'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -103,15 +103,15 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `core/Constants.h` -- the story-15 section: region budgets, stream ring/lookahead/seam constants, name/fade caps; `static_assert`s -- AD-8
-- [ ] `core/project/ProjectDoc.h` -- format_version 10: `AudioRegion`, the typed vector, the ONE validator + overlap rule, strict codecs, the v9 migration -- AD-9
-- [ ] `core/io/IFileAccessPort.h` + both store adapters -- `seek` -- AD-11
-- [ ] `core/project/Importer.{h,cpp}` -- the ONE cache mint + the shared conversion rule -- AD-6/AD-9
-- [ ] `core/undo/DocCommands.h` -- the three region commands + records + factory branches; the track/asset cascades -- AD-10
-- [ ] `core/engine/{TrackStreamer.*,Engine.*,EngineSnapshot.h,Telemetry.h,Transport.h}` -- the preallocated rings, the engine-thread service, the RT mix, the bar-grid helper, the feed -- AD-3/AD-4/AD-6/AD-20
-- [ ] `ui/ArrangeTimeline.{h,cpp}` + `ui/LibraryPane.{h,cpp}` -- region lanes + the editor card + the assign-to-track targets -- UI framework §1-§5
-- [ ] `shells/windows/main.cpp` + `shells/android/SpikeUi.cpp` -- listeners, peak cache, prewarm, feeds, smoke legs -- AD-1
-- [ ] `tests/{ProjectTests,EngineTests,SessionTests}.cpp` + the importer legs + the CMake lists -- the v10/stream/edit/assign cases -- verification
+- [x] `core/Constants.h` -- the story-15 section: region budgets, stream ring/lookahead/seam constants, name/fade caps; `static_assert`s -- AD-8
+- [x] `core/project/ProjectDoc.h` -- format_version 10: `AudioRegion`, the typed vector, the ONE validator + overlap rule, strict codecs, the v9 migration -- AD-9
+- [x] `core/io/IFileAccessPort.h` + both store adapters -- `seek` -- AD-11
+- [x] `core/project/Importer.{h,cpp}` -- the ONE cache mint + the shared conversion rule -- AD-6/AD-9
+- [x] `core/undo/DocCommands.h` -- the three region commands + records + factory branches; the track/asset cascades -- AD-10
+- [x] `core/engine/{TrackStreamer.*,Engine.*,EngineSnapshot.h,Telemetry.h,Transport.h}` -- the preallocated rings, the engine-thread service, the RT mix, the bar-grid helper, the feed -- AD-3/AD-4/AD-6/AD-20
+- [x] `ui/ArrangeTimeline.{h,cpp}` + `ui/LibraryPane.{h,cpp}` -- region lanes + the editor card + the assign-to-track targets -- UI framework §1-§5
+- [x] `shells/windows/main.cpp` + `shells/android/SpikeUi.cpp` -- listeners, peak cache, prewarm, feeds, smoke legs -- AD-1
+- [x] `tests/{ProjectTests,EngineTests,SessionTests}.cpp` + the importer legs + the CMake lists -- the v10/stream/edit/assign cases -- verification
 
 **Acceptance Criteria:**
 - Given 8 regions on 8 tracks starting at the same bar, when the transport plays, then all 8 start at the same bar-boundary sample position through their own strips and the voice budget is untouched - CAP-11's dropout clause is the owner's device run.
@@ -143,3 +143,9 @@ context:
 - `ctest` — 2/2 suites green: `gc_core_tests` 243 cases (18,753+ assertions incl. the 12 new story-15 legs), `gc_ui_tests` 71 cases (3 new story-15 legs); the golden `affb3e0eddf2a747` unchanged.
 - `grid-controller-windows.exe` — exit 0, no `[ERROR` lines; the engine smoke's story-15 leg green: the cache mint (24,000 frames at 48 kHz), the assign landing (Region 1, bar 0, 1 bar), the stream state ready during playback, the trim as ONE SetRegionCommand, and the move-by-one-bar sample-aligned across a save/reload (start 120,000 samples re-derived from the bar grid).
 - The on-device Fold7 run (8 stereo regions without dropouts, the §5 cover geometry) remains the owner's device run — not executable in this environment.
+
+**Run 2026-12-01 (verification session, after the review fixes):**
+- `cmake --build build` — zero warnings/errors under `/W4 /WX`; `gradlew assembleDebug` — BUILD SUCCESSFUL (4 s).
+- `ctest` — both suites green in 3.3 s total: `gc_core_tests` passed (245 cases now, incl. the two new legs: adjacent-region boundary transition + loop truncation/source-longer truncation, ~120k assertions; and the locate-into-a-region leg), `gc_ui_tests` passed; the golden `affb3e0eddf2a747` unchanged.
+- Engine fix verified: `TrackStreamer::service`'s row-switch branch split — a regionId TRANSITION now re-activates the next row in place (no re-anchor; the boundary stays sample-exact, D5) and only a same-id bounds/version EDIT re-anchors to the RT cursor (AD-20). The old branch reset the fill on every transition, which ping-ponged forever inside one service call whenever the RT cursor sat behind an adjacent region's boundary (the engine thread spins, the RT starves).
+- `grid-controller-windows.exe` — exit 0, no `[ERROR` lines; the story-15 leg green as above.

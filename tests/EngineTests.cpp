@@ -6849,3 +6849,153 @@ TEST_CASE ("story 15: the region render path performs zero allocations (the sent
     CHECK (sentinelAllocations.load() == 0);   // AD-3: the streaming RT path allocates nothing
     CHECK (armedBuffer.getSample (0, 0) != 0.0f);   // the region was audible
 }
+
+TEST_CASE ("story 15: a looped repetition truncates at the region end; a source longer than the region truncates without refusal")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("9", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    // Region 1: a 10,000-frame source inside a 48,000-frame region (2 bars at
+    // 480 BPM) with loop ON — four FULL repeats (0..40,000) and a TRUNCATED
+    // fifth (40,000..48,000). Region 2: ADJACENT (bars 2..3), a 48,000-frame
+    // source in a 24,000-frame span with loop ON — the source plays once and
+    // truncates at the region's end. Both exist BEFORE playback, so the
+    // producer's ahead-fill crosses the region boundary while the RT cursor
+    // still sits behind it (the transition path, D5 — no re-anchor, no seam).
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 2;
+    region.sourceLengthFrames = 10000;
+    region.loop = 1;
+    REQUIRE (addRegion (harness, region));
+
+    gc::core::project::AudioRegion longSource;
+    longSource.trackId = 1;
+    longSource.name = "Region 2";
+    longSource.hashHex = hashHex;
+    longSource.startBar = 2;   // adjacent to region 1 (no overlap, D6)
+    longSource.lengthBars = 1;
+    longSource.sourceLengthFrames = 48000;
+    longSource.loop = 1;
+    REQUIRE (addRegion (harness, longSource));   // no refusal (the matrix's truncate-not-refuse row)
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    // The honest stream state inside region 1 (the D12 feed): ready, no
+    // underruns, the active region carried.
+    {
+        juce::ignoreUnused (harness.pull (0));
+        harness.runEngine();
+        gc::core::engine::EngineTelemetryFrame diag;
+        REQUIRE (harness.readEngine (diag));
+        CHECK_MESSAGE (diag.trackAudioFeed.tracks[0].state == gc::core::engine::StreamState::ready,
+                       "stream state " << (int) diag.trackAudioFeed.tracks[0].state
+                                       << " activeRegionId " << diag.trackAudioFeed.tracks[0].activeRegionId
+                                       << " underruns " << diag.trackAudioFeed.tracks[0].underruns);
+    }
+
+    const std::int64_t stop = 72000 + kPullFrames;
+    // Contiguous pulls from 0 (the pull-driver's anchor: transport == stream
+    // position). Region 1's interior carries its loop-aware source frame
+    // (including the truncated last repetition); region 2 carries sequential
+    // source frames (the source is longer than the span — the modulo never
+    // wraps); past 72,000 both regions have ended — silence (no internal
+    // fades, D8).
+    for (std::int64_t pos = 0; pos < stop; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames && pos + f < stop; ++f)
+        {
+            const std::int64_t transport = pos + f;
+            const float left = out[(std::size_t) f * 2];
+            if (transport < 48000)
+            {
+                CHECK (std::abs (left - cacheFrameValue (transport % region.sourceLengthFrames) * kPanFactor) < 1.0e-4f);
+            }
+            else if (transport < 72000)
+            {
+                CHECK (std::abs (left - cacheFrameValue (transport - 48000) * kPanFactor) < 1.0e-4f);
+            }
+            else
+            {
+                CHECK (left == 0.0f);   // past both regions: silence
+            }
+        }
+    }
+}
+
+TEST_CASE ("story 15: a locate INSIDE a region starts at the loop-aware source frame; a locate before it stays silent")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("7", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 2;              // 48,000 frames of timeline
+    region.sourceLengthFrames = 12000;  // loop: transport 30,000 sits at source 6,000
+    region.loop = 1;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    // The command mints the doc's max+1 id at apply (the pull-driver drains it
+    // on the next loop pass).
+    for (const auto& minted : harness.controller->doc().regions)
+        if (minted.trackId == 1)
+            region.id = minted.id;
+    REQUIRE (region.id != 0);
+
+    // THE LOCATE MID-REGION: the transport freezes at 30,000 while stopped;
+    // the fill prewarm anchors there; the play starts sample-exact at the
+    // loop-aware source frame 6,000 (D5).
+    REQUIRE (harness.engine->transportLocate (30000).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    {
+        const auto out = harness.pull (30000);
+        harness.runEngine();
+        const float expected = cacheFrameValue (30000 % 12000) * kPanFactor;
+        CHECK (out[(std::size_t) 0 * 2] != 0.0f);   // the first frame is audible...
+        CHECK (std::abs (out[(std::size_t) 0 * 2] - expected) < 1.0e-4f);   // ...at the loop-aware source frame
+        CHECK (std::abs (out[(std::size_t) 1 * 2] - cacheFrameValue (30000 % 12000 + 1) * kPanFactor) < 1.0e-4f);
+    }
+    REQUIRE (harness.engine->transportStop().ok);
+    harness.runEngine();
+
+    // A locate BEFORE the region's start: the track is silent until the
+    // region's bar (the matrix's error clause).
+    gc::core::project::AudioRegion later = region;
+    later.startBar = 1;   // the region begins at 24,000
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetRegionCommand> (region, later)).ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->transportLocate (5000).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    for (int i = 0; i < 5; ++i)   // transport 5,000..6,279 — well before 24,000
+    {
+        const auto out = harness.pull (5000 + (std::int64_t) i * kPullFrames);
+        harness.runEngine();
+        if (i < 2)
+            continue;   // the first two buffers ride the defined AD-20 stale-window (old bounds + the 64-frame seam) after the re-anchor
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            CHECK (out[(std::size_t) f * 2] == 0.0f);
+            CHECK (out[(std::size_t) f * 2 + 1] == 0.0f);
+        }
+    }
+}

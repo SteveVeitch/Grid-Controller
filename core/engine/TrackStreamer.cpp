@@ -207,21 +207,33 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
                 break;
             }
 
-        // An EDIT of the active row (the id/bounds/version changed under the
-        // RT): the reads re-issue from the RT's validated cursor — the ahead
-        // fill of old-bounds frames is dropped, and the RT does the defined
-        // seam at its next buffer boundary (AD-20).
-        if (activeRowValid_ && row != nullptr
-            && (activeRow_.regionId != row->regionId || activeRow_.version != row->version
-                || activeRow_.startSample != row->startSample || activeRow_.endSample != row->endSample
-                || activeRow_.sourceOffsetFrames != row->sourceOffsetFrames
-                || activeRow_.sourceLengthFrames != row->sourceLengthFrames
-                || activeRow_.fadeInFrames != row->fadeInFrames || activeRow_.fadeOutFrames != row->fadeOutFrames
-                || activeRow_.loop != row->loop))
+        // Two distinct cases (D5/AD-20):
+        // - A row TRANSITION (the walk crossed into the next region): the new
+        //   row activates below — NO re-anchor and NO seam (the rows share the
+        //   revision's version; the boundary stays sample-exact). Resetting
+        //   the fill to the RT cursor here would ping-pong forever when the
+        //   RT cursor still sits behind the boundary.
+        // - An EDIT of the active row (the same id's bounds/version changed
+        //   under the RT): the reads re-issue from the RT's validated cursor —
+        //   the ahead fill of old-bounds frames is dropped, and the RT does
+        //   the defined seam at its next buffer boundary (AD-20).
+        if (activeRowValid_ && row != nullptr)
         {
-            fillPos_ = cursor;
-            target = fillPos_ + lookaheadFrames;
-            activeRowValid_ = false;
+            if (activeRow_.regionId != row->regionId)
+            {
+                activeRowValid_ = false;   // the transition: the next pass re-activates the new row
+            }
+            else if (activeRow_.version != row->version
+                     || activeRow_.startSample != row->startSample || activeRow_.endSample != row->endSample
+                     || activeRow_.sourceOffsetFrames != row->sourceOffsetFrames
+                     || activeRow_.sourceLengthFrames != row->sourceLengthFrames
+                     || activeRow_.fadeInFrames != row->fadeInFrames || activeRow_.fadeOutFrames != row->fadeOutFrames
+                     || activeRow_.loop != row->loop)
+            {
+                fillPos_ = cursor;
+                target = fillPos_ + lookaheadFrames;
+                activeRowValid_ = false;
+            }
         }
 
         if (row == nullptr)
@@ -372,18 +384,7 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
             const float left = sourceScratch_[index] * gain;
             const float right = sourceScratch_[index + 1] * gain;
             const float pair[kStreamChannels] = { left, right };
-            if (trackId_ == 0 && position >= 2030 && position < 2034)
-                std::printf ("DBG-SRC pos=%lld src=%lld scratchStart=%lld val=%.6f gain=%.3f\n",
-                             (long long) position, (long long) sourceFrame,
-                             (long long) scratchStartFrame_, (double) sourceScratch_[index], (double) gain);
             writeFrames (pair, position, 1);
-            if (trackId_ == 0 && position >= 2030 && position < 2034)
-            {
-                auto& written = blocks_[(std::size_t) ((position / kEngineSubBlockFrames) % (std::int64_t) kStreamBlockCount)];
-                std::printf ("DBG-WRB pos=%lld slotStart=%lld off=%d val=%.6f\n",
-                             (long long) position, (long long) written.startPos,
-                             (int) (position - written.startPos), (double) written.samples[0][(std::size_t) (position - written.startPos)]);
-            }
         }
         commitBlock (blockStart);
         fillPos_ += frames;
