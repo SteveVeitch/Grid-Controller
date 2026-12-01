@@ -95,6 +95,17 @@ void SampleEditor::paint (juce::Graphics& g)
     // The compact assign chooser (the INVERSE of AssignPane: pad target).
     if (showChooser)
     {
+        // Story 15 (D9): the TRACK targets (the 8 doc tracks) — the CAP-3
+        // ledger leg's assign-to-track targets.
+        for (int index = 0; index < (int) chooserTrackIds.size(); ++index)
+        {
+            const auto cell = chooserTrackCell (index);
+            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.fillRect (cell);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (12.0f);
+            g.drawText (chooserTrackNames[index], cell.reduced (4, 0), juce::Justification::centred, 1);
+        }
         for (int bank = 0; bank < gc::core::kPadBanks; ++bank)
         {
             const auto cell = chooserBankCell (bank);
@@ -154,6 +165,14 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
     // The chooser first (it overlays the pane's lower area when open).
     if (showChooser)
     {
+        // Story 15 (D9): a track tap is ONE assign request (a region at the
+        // playhead's bar).
+        for (int index = 0; index < (int) chooserTrackIds.size(); ++index)
+            if (chooserTrackCell (index).contains (position))
+            {
+                listener.editorAssignTrackChosen (chooserTrackIds[(std::size_t) index]);
+                return;
+            }
         for (int bank = 0; bank < gc::core::kPadBanks; ++bank)
             if (chooserBankCell (bank).contains (position))
             {

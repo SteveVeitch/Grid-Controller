@@ -311,17 +311,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 14: the current format is 9, and the gate accepts 1..9 (AD-9, the
-    // LibraryIndex pattern); v10 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 10, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 15: the current format is 10, and the gate accepts 1..10 (AD-9, the
+    // LibraryIndex pattern); v11 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 11, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("10"));
+    CHECK (reason.contains ("11"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("9"));
+    CHECK (reason.contains ("10"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -2119,17 +2119,17 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
         CHECK (reason.contains (corrupt.names));
     }
 
-    // A newer version refuses, naming found vs supported. Story 13: the
-    // ceiling is 8 — a v8 container loads (its own strict rule set), so the
-    // refusing fixture is v9.
-    const auto v9Refusal = R"({ "format_version": 10, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    // A newer version refuses, naming found vs supported. Story 15: the
+    // ceiling is 10 — a v10 container loads (its own strict rule set), so the
+    // refusing fixture is v11.
+    const auto v9Refusal = R"({ "format_version": 11, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                           "count_in_bars": 1, "quantise_strength": 100,
                           "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v9Refusal).ok);
     ProjectDoc refused;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
-    CHECK (reason.contains ("10"));
-    CHECK (reason.contains ("supported 1..9"));
+    CHECK (reason.contains ("11"));
+    CHECK (reason.contains ("supported 1..10"));
 
     dir.deleteRecursively();
 }
@@ -4065,7 +4065,7 @@ TEST_CASE ("a v9 container round-trips the typed clips and the arrangement; the 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects read as empty vectors; the next save stamps 9")
+TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects read as empty vectors; the next save stamps 10")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-to-v9-clips");
@@ -4090,13 +4090,14 @@ TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects re
     CHECK (doc.formatVersion == 8);
     CHECK (doc.clips.empty());
     CHECK (doc.arrangement.empty());
-    // The next save stamps 9 and the typed keys carry the arrays.
+    // The next save stamps 10 and the typed keys carry the arrays.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
-    CHECK (reloaded.formatVersion == 9);
+    CHECK (reloaded.formatVersion == 10);
     CHECK (reloaded.clips.empty());
     CHECK (reloaded.arrangement.empty());
+    CHECK (reloaded.regions.empty());
     dir.deleteRecursively();
 }
 
@@ -4675,4 +4676,292 @@ TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factor
     CHECK (doc.tracks.size() == 1);
     CHECK (doc.clips.empty());
     CHECK (doc.arrangement.empty());
+}
+
+
+//==============================================================================
+// Story 15 (CAP-11): the v10 region container — the ONE validators, the strict
+// codec, the v9-empty migration, the three commands (undo/redo/identity), the
+// persisted-history factory branches and the track/asset cascades.
+//==============================================================================
+
+namespace
+{
+gc::core::project::AudioRegion makeRegion (std::int64_t id, std::int64_t trackId, const juce::String& hash,
+                                           int startBar = 0, int lengthBars = 1)
+{
+    gc::core::project::AudioRegion region;
+    region.id = id;
+    region.trackId = trackId;
+    region.name = juce::String ("Region ") + juce::String ((int) id);
+    region.hashHex = hash;
+    region.startBar = startBar;
+    region.lengthBars = lengthBars;
+    region.sourceOffsetFrames = 0;
+    region.sourceLengthFrames = 48000;
+    region.fadeInFrames = 0;
+    region.fadeOutFrames = 0;
+    region.loop = 0;
+    return region;
+}
+
+// A minimal doc with one track and one asset — the commands' context.
+void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash)
+{
+    doc.tracks.push_back (makeTrack (1, "Kick"));
+    doc.assets.push_back (gc::core::project::AssetRef { hash });
+}
+} // namespace
+
+TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them empty and the save stamps 10")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v10-regions");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+
+    ProjectDoc doc;
+    seedRegionDoc (doc, hash);
+    doc.regions.push_back (makeRegion (1, 1, hash, 4, 2));
+    doc.regions[0].sourceOffsetFrames = 120;
+    doc.regions[0].fadeInFrames = 240;
+    doc.regions[0].loop = 1;
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+
+    ProjectDoc loaded;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    CHECK (loaded.formatVersion == 10);
+    REQUIRE (loaded.regions.size() == 1);
+    CHECK (loaded.regions[0] == doc.regions[0]);   // structural round-trip
+
+    // A v9 file (no regions key) reads EMPTY and the next save stamps 10.
+    juce::String v9 = juce::String (R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+                              "count_in_bars": 1, "quantise_strength": 100,
+                              "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
+                              "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0,0,0,0] },
+                                                                       { "slot": 1, "type": 0, "params": [0,0,0,0] } ] },
+                              "assets": [ { "hash": "HASH" } ], "pads": [],
+                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] },
+                              "clips": [], "arrangement": [] })");
+    v9 = v9.replace ("HASH", hash);
+    const auto v9File = dir.getChildFile ("v9.gcp");
+    REQUIRE (gc::core::project::writeAtomically (fs, v9File.getFullPathName(), v9).ok);
+    ProjectDoc migrated;
+    REQUIRE (gc::core::project::Container::load (fs, v9File.getFullPathName(), migrated, nullptr, reason).ok);
+    CHECK (migrated.formatVersion == 9);
+    CHECK (migrated.regions.empty());
+    REQUIRE (gc::core::project::Container::save (fs, v9File.getFullPathName(), migrated, nullptr).ok);
+    ProjectDoc restamped;
+    REQUIRE (gc::core::project::Container::load (fs, v9File.getFullPathName(), restamped, nullptr, reason).ok);
+    CHECK (restamped.formatVersion == 10);
+    CHECK (restamped.regions.empty());
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 15: the strict v10 codec and the ONE validators refuse, naming the field")
+{
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const auto region = makeRegion (1, 1, hash);
+    juce::String reason;
+
+    // The strict read: a dropped key is malformed, never defaulted.
+    auto dropped = gc::core::project::regionToVar (region);
+    dropped.getDynamicObject()->removeProperty ("sourceOffsetFrames");
+    gc::core::project::AudioRegion parsed;
+    CHECK_FALSE (gc::core::project::regionFromVar (dropped, parsed, reason));
+    CHECK (reason.contains ("sourceOffsetFrames"));
+
+    // The out-of-range values.
+    auto overLength = region;
+    overLength.startBar = 4;
+    overLength.lengthBars = gc::core::kMaxArrangementBars;   // startBar 4 + 256 > the grid
+    CHECK_FALSE (gc::core::project::isValidRegion (overLength, reason));
+    CHECK (reason.contains ("lengthBars"));
+
+    auto badFade = region;
+    badFade.fadeInFrames = gc::core::kMaxRegionFadeFrames + 1;
+    CHECK_FALSE (gc::core::project::isValidRegion (badFade, reason));
+    CHECK (reason.contains ("fade-in"));
+
+    auto badHash = region;
+    badHash.hashHex = "not-a-hash";
+    CHECK_FALSE (gc::core::project::isValidRegion (badHash, reason));
+    CHECK (reason.contains ("hex"));
+
+    auto zeroId = region;
+    zeroId.id = 0;
+    CHECK_FALSE (gc::core::project::isValidRegion (zeroId, reason));
+    CHECK (reason.contains ("nonzero"));
+
+    // The doc-level rules: duplicate ids, orphan tracks, non-asset hashes,
+    // overlaps and the budgets.
+    const std::int64_t trackIds[1] = { 1 };
+    std::vector<gc::core::project::AssetRef> assets { gc::core::project::AssetRef { hash } };
+
+    auto dup = makeRegion (1, 1, hash, 4, 1);
+    std::vector<gc::core::project::AudioRegion> dupList { dup, dup };
+    CHECK_FALSE (gc::core::project::isValidRegions (dupList, assets, trackIds, 1, reason));
+    CHECK (reason.contains ("duplicate region id"));
+
+    std::vector<gc::core::project::AudioRegion> orphanList { makeRegion (1, 7, hash) };
+    CHECK_FALSE (gc::core::project::isValidRegions (orphanList, assets, trackIds, 1, reason));
+    CHECK (reason.contains ("not a doc track"));
+
+    std::vector<gc::core::project::AudioRegion> orphanHashList { makeRegion (1, 1, juce::String::repeatedString ("b", 64)) };
+    CHECK_FALSE (gc::core::project::isValidRegions (orphanHashList, assets, trackIds, 1, reason));
+    CHECK (reason.contains ("not a project asset"));
+
+    std::vector<gc::core::project::AudioRegion> overlapList { makeRegion (1, 1, hash, 0, 2), makeRegion (2, 1, hash, 1, 1) };
+    CHECK_FALSE (gc::core::project::isValidRegions (overlapList, assets, trackIds, 1, reason));
+    CHECK (reason.contains ("overlap"));
+
+    std::vector<gc::core::project::AudioRegion> full;
+    for (int i = 0; i < gc::core::kMaxRegionsPerTrack; ++i)
+        full.push_back (makeRegion (i + 1, 1, hash, i * 2, 1));
+    full.push_back (makeRegion (gc::core::kMaxRegionsPerTrack + 1, 1, hash, gc::core::kMaxRegionsPerTrack * 2, 1));
+    CHECK_FALSE (gc::core::project::isValidRegions (full, assets, trackIds, 1, reason));
+    CHECK (reason.contains ("16-region budget"));
+}
+
+TEST_CASE ("story 15: the region commands - undo/redo identity, the unchanged edit commits nothing, the budgets and the overlaps refuse")
+{
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    ProjectDoc doc;
+    seedRegionDoc (doc, hash);
+    gc::core::undo::UndoStack stack (doc);
+
+    // ONE AddRegionCommand: the asset already carries the hash (seeded), so
+    // the auto-add is a no-op; the canonical insert rides alone.
+    auto added = std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, hash, 0, 1));
+    REQUIRE (stack.push (std::move (added)).ok);
+    REQUIRE (doc.regions.size() == 1);
+    CHECK (doc.regions[0].id == 1);
+    CHECK (doc.assets.size() == 1);
+
+    // The undo restores the region; the pre-seeded asset stays.
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.regions.empty());
+    CHECK (doc.assets.size() == 1);
+    REQUIRE (stack.redo().ok);
+    REQUIRE (doc.regions.size() == 1);
+    CHECK (doc.regions[0].id == 1);
+    CHECK (doc.assets.size() == 1);
+
+    // The AUTO-ADD path: a region whose hash is NOT yet an asset adds it in
+    // the SAME command, and the single undo removes exactly that asset.
+    const juce::String freshHash = juce::String::repeatedString ("b", 64);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, freshHash, 4, 1))).ok);
+    REQUIRE (doc.assets.size() == 2);
+    CHECK (doc.assets[1].hashHex == freshHash);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.assets.size() == 1);   // the remove-if-added fact
+    REQUIRE (stack.redo().ok);
+    REQUIRE (stack.undo().ok);        // drop it again for the next legs
+    REQUIRE (stack.redo().ok);
+    REQUIRE (stack.undo().ok);
+
+    // An unchanged edit commits nothing.
+    const auto before = doc.regions[0];
+    auto identity = std::make_unique<gc::core::undo::SetRegionCommand> (before, before);
+    juce::String reason;
+    CHECK_FALSE (stack.push (std::move (identity)).ok);
+
+    // The move by one bar: ONE command, the undo restores exactly.
+    auto after = before;
+    after.startBar = 1;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetRegionCommand> (before, after)).ok);
+    CHECK (doc.regions[0].startBar == 1);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.regions[0].startBar == 0);
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.regions[0].startBar == 1);
+    REQUIRE (stack.undo().ok);
+
+    // The D6 overlap refuses naming both regions and the bars.
+    auto second = makeRegion (0, 1, hash, 0, 1);   // overlaps the restored region at bar 0
+    auto secondCmd = std::make_unique<gc::core::undo::AddRegionCommand> (second);
+    const auto overlapStatus = stack.push (std::move (secondCmd));
+    CHECK_FALSE (overlapStatus.ok);
+    CHECK (overlapStatus.reason.contains ("overlap"));
+
+    // The per-track budget refuses (16 regions on one track).
+    for (int i = 0; i < gc::core::kMaxRegionsPerTrack - 1; ++i)
+    {
+        auto filler = makeRegion (0, 1, hash, (i + 1) * 2, 1);
+        REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (filler)).ok);
+    }
+    auto over = makeRegion (0, 1, hash, (gc::core::kMaxRegionsPerTrack + 1) * 2, 1);
+    auto overCmd = std::make_unique<gc::core::undo::AddRegionCommand> (over);
+    const auto overStatus = stack.push (std::move (overCmd));
+    CHECK_FALSE (overStatus.ok);
+    CHECK (overStatus.reason.contains ("16-region budget"));
+}
+
+TEST_CASE ("story 15: the track and asset removals cascade the regions in the SAME command; one undo restores all")
+{
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    ProjectDoc doc;
+    seedRegionDoc (doc, hash);
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, hash, 0, 1))).ok);
+    REQUIRE (doc.regions.size() == 1);
+
+    // The track removal cascades the region; the undo restores both.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (doc.tracks[0])).ok);
+    CHECK (doc.tracks.empty());
+    CHECK (doc.regions.empty());
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.tracks.size() == 1);
+    REQUIRE (doc.regions.size() == 1);
+    CHECK (doc.regions[0].trackId == 1);
+
+    // The asset removal cascades every region referencing it; the undo
+    // restores both.
+    const auto assetStatus = stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hash }));
+    REQUIRE (assetStatus.ok);
+    CHECK (doc.assets.empty());
+    CHECK (doc.regions.empty());
+    REQUIRE (stack.undo().ok);
+    REQUIRE (doc.assets.size() == 1);
+    REQUIRE (doc.regions.size() == 1);
+    CHECK (doc.regions[0].hashHex == hash);
+}
+
+TEST_CASE ("story 15: the region records rebuild through the factory and survive save/reload")
+{
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    ProjectDoc doc;
+    seedRegionDoc (doc, hash);
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, hash, 0, 1))).ok);
+    const auto before = doc.regions[0];
+    auto after = before;
+    after.startBar = 2;
+    after.fadeInFrames = 240;
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetRegionCommand> (before, after)).ok);
+
+    // The records survive save/reload: the restored history replays both ways
+    // (the factory rebuilds every region op).
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("region-history");
+    const auto file = dir.getChildFile ("proj.gcp");
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    ProjectDoc reloaded;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, &history, reason).ok);
+    REQUIRE (reloaded.regions.size() == 1);
+    CHECK (reloaded.regions[0] == after);
+
+    gc::core::undo::UndoStack restoredStack (reloaded);
+    REQUIRE (restoredStack.restoreHistory (history, reason).ok);
+    CHECK (restoredStack.depth() == 2);
+    // The restored history still undoes (the SetRegionCommand inverse).
+    REQUIRE (restoredStack.undo().ok);
+    CHECK (reloaded.regions[0] == before);
+    REQUIRE (restoredStack.redo().ok);
+    CHECK (reloaded.regions[0] == after);
+    dir.deleteRecursively();
 }

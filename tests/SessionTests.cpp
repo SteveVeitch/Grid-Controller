@@ -12,7 +12,9 @@
 
 #include "Constants.h"
 #include "ui/ArrangeTimeline.h"
+#include "ui/LibraryPane.h"
 #include "ui/SessionGrid.h"
+#include "ui/SampleEditor.h"
 
 namespace
 {
@@ -91,6 +93,21 @@ struct ArrangeListenerRecorder final : public gc::ui::ArrangeTimeline::Listener
     }
     void arrangeSpanRemove (const gc::core::project::ArrangementSpan& span) override { removals.push_back (span); }
     void arrangePlaySet (bool enabled) override { playSets.push_back (enabled); }
+    // Story 15: the region gestures.
+    std::vector<std::int64_t> regionSelects;
+    std::vector<std::pair<std::int64_t, int>> regionMoves;
+    std::vector<gc::core::project::AudioRegion> regionRemovals;
+    std::vector<std::pair<gc::core::project::AudioRegion, gc::core::project::AudioRegion>> regionEdits;
+    void arrangeRegionSelected (std::int64_t regionId) override { regionSelects.push_back (regionId); }
+    void arrangeRegionMove (const gc::core::project::AudioRegion& before, int newStartBar) override
+    {
+        regionMoves.push_back ({ before.id, newStartBar });
+    }
+    void arrangeRegionRemove (const gc::core::project::AudioRegion& region) override { regionRemovals.push_back (region); }
+    void arrangeRegionEdit (const gc::core::project::AudioRegion& before, const gc::core::project::AudioRegion& after) override
+    {
+        regionEdits.push_back ({ before, after });
+    }
 };
 
 [[nodiscard]] gc::core::engine::SessionFeed feedWithTwoClips()
@@ -366,4 +383,190 @@ TEST_CASE ("the Session pane: the auto-name's free index scans all tracks and na
         }
     }
     CHECK (gc::ui::SessionGrid::freeClipNameIndex (full) == gc::core::kMaxClipsTotal + 1);
+}
+
+
+//==============================================================================
+// Story 15 (CAP-11/D7): the Arrange pane's region surface — the tap-select/
+// card-open, the whole-bar move, the remove zone, the card's trim/fade/loop
+// gestures (ONE command each; unchanged commits nothing) and the assign-to-
+// track targets (D9).
+//==============================================================================
+
+namespace
+{
+gc::core::project::AudioRegion makeUiRegion (std::int64_t id, std::int64_t trackId)
+{
+    gc::core::project::AudioRegion region;
+    region.id = id;
+    region.trackId = trackId;
+    region.name = juce::String ("Region ") + juce::String ((int) id);
+    region.hashHex = juce::String::repeatedString ("a", 64);
+    region.startBar = 4;
+    region.lengthBars = 40;   // wide enough for the overview's centre taps (the remove zone takes the left edge)
+    region.sourceOffsetFrames = 0;
+    region.sourceLengthFrames = 48000;
+    return region;
+}
+
+// The LibraryPane's listener for the assign-to-track leg (the D9 chooser).
+struct LibraryTrackAssignListener final : public gc::ui::LibraryPane::Listener
+{
+    juce::String lastHash;
+    std::int64_t lastTrackId = 0;
+    std::vector<bool> recordSets;
+    void libraryRecordSet (bool recording) override { recordSets.push_back (recording); }
+    void libraryRowOpened (const juce::String&) override {}
+    void libraryTrimRequested (const juce::String&, std::int64_t, std::int64_t) override {}
+    void libraryNormaliseRequested (const juce::String&) override {}
+    void libraryAssignChosen (const juce::String&, int, int) override {}
+    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    {
+        lastHash = hashHex;
+        lastTrackId = trackId;
+    }
+    void libraryAuditionSet (const juce::String&, bool) override {}
+};
+} // namespace
+
+TEST_CASE ("story 15: the Arrange overview's region gestures - tap selects, a drag moves by whole bars, the remove zone removes")
+{
+    ArrangeListenerRecorder listener;
+    gc::ui::ArrangeTimeline pane (listener);
+    pane.setBounds (0, 0, 1100, 900);
+    pane.resized();
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds = { 1, 2 };
+    feed.trackNames = { "Kick", "Snare" };
+    feed.barFrames = 24000;
+    feed.regionRecords.push_back (makeUiRegion (1, 1));
+    feed.regionPeaks.emplace_back();
+    for (int b = 0; b < 64; ++b)
+        feed.regionPeaks[0][(std::size_t) b] = 0.5f;
+    feed.regionSourceTotals.push_back (48000);
+    feed.regionStreamStates.push_back (2);
+    feed.trackStreamStates = { 2, 0 };
+    pane.setFeed (feed);
+
+    const auto geo = pane.geometry();
+    // The region's rect: track 0, bars 4..44 (wide enough that the centre tap
+    // clears the remove zone).
+    const auto rect = geo.regionRect (0, 4, 40);
+    CHECK (rect.getWidth() > 0);
+
+    // The tap: ONE arrangeRegionSelected (the card opens — the feed's
+    // selectedRegionId drives it).
+    const auto tapZone = geo.regionRect (0, 4, 40).removeFromLeft (gc::ui::ArrangeTimeline::Geometry::removeZonePx);
+    const auto position = rect.getCentre().toFloat();
+    CHECK_FALSE (tapZone.contains (position.toInt()));
+    pane.mouseDown (makeSessionMouseEvent (pane, position));
+    pane.mouseUp (makeSessionMouseEvent (pane, position));
+    REQUIRE (listener.regionSelects.size() == 1);
+    CHECK (listener.regionSelects[0] == 1);
+
+    // The card is visible after the selection feed.
+    feed.selectedRegionId = 1;
+    pane.setFeed (feed);
+    CHECK (pane.card().isVisible());
+
+    // The whole-bar move (D2): ONE arrangeRegionMove.
+    const auto moved = position + juce::Point<float> ((float) geo.barWidth() * 3, 0);
+    pane.mouseDown (makeSessionMouseEvent (pane, position));
+    pane.mouseDrag (makeSessionMouseEvent (pane, moved));
+    pane.mouseUp (makeSessionMouseEvent (pane, moved));
+    REQUIRE (listener.regionMoves.size() == 1);
+    CHECK (listener.regionMoves[0].first == 1);
+    CHECK (listener.regionMoves[0].second == 7);   // 4 + 3 whole bars
+
+    // The remove zone (the selected region's left-edge cross) removes.
+    auto removeZone = geo.regionRect (0, 4, 40).removeFromLeft (gc::ui::ArrangeTimeline::Geometry::removeZonePx);
+    const juce::Point<float> removePosition (removeZone.getCentre().toFloat());
+    pane.mouseDown (makeSessionMouseEvent (pane, removePosition));
+    REQUIRE (listener.regionRemovals.size() == 1);
+    CHECK (listener.regionRemovals[0].id == 1);
+
+    // The unchanged move commits nothing (a tap is the selection, not a move).
+    pane.mouseDown (makeSessionMouseEvent (pane, position));
+    pane.mouseUp (makeSessionMouseEvent (pane, position));
+    CHECK (listener.regionMoves.size() == 1);
+}
+
+TEST_CASE ("story 15: the region card's gestures commit ONE edit each; an unchanged gesture commits nothing")
+{
+    ArrangeListenerRecorder listener;
+    gc::ui::ArrangeTimeline pane (listener);
+    pane.setBounds (0, 0, 1100, 900);
+    pane.resized();
+
+    auto region = makeUiRegion (1, 1);
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds = { 1 };
+    feed.trackNames = { "Kick" };
+    feed.barFrames = 24000;
+    feed.regionRecords.push_back (region);
+    feed.regionPeaks.emplace_back();
+    feed.regionSourceTotals.push_back (48000);
+    feed.regionStreamStates.push_back (2);
+    feed.selectedRegionId = 1;
+    pane.setFeed (feed);
+    REQUIRE (pane.card().isVisible());
+
+    auto& card = pane.card();
+    // The loop toggle: ONE command.
+    card.mouseDown (makeSessionMouseEvent (card, card.loopCell().getCentre().toFloat()));
+    card.mouseUp (makeSessionMouseEvent (card, card.loopCell().getCentre().toFloat()));
+    REQUIRE (listener.regionEdits.size() == 1);
+    CHECK (listener.regionEdits[0].second.loop == 1);
+
+    // The length steppers: ONE command per tap.
+    card.mouseDown (makeSessionMouseEvent (card, card.lengthPlus().getCentre().toFloat()));
+    REQUIRE (listener.regionEdits.size() == 2);
+    CHECK (listener.regionEdits[1].second.lengthBars == region.lengthBars + 1);
+
+    // The trim-out handle drag: ONE command on release, the frame from the
+    // source domain.
+    const auto outHandle = card.trimHandleCell (card.trimOutX());
+    card.mouseDown (makeSessionMouseEvent (card, outHandle.getCentre().toFloat()));
+    card.mouseUp (makeSessionMouseEvent (card, outHandle.getCentre().toFloat()));
+    CHECK (listener.regionEdits.size() == 3);   // the drag's release commits once
+
+    // The ≥ 44 dp floors (§5): the card's rows and the handle cells.
+    CHECK (card.nameRow().getHeight() >= 44);
+    CHECK (card.lengthRow().getHeight() >= 44);
+    CHECK (card.waveStrip().getHeight() >= 44);
+    CHECK (card.trimHandleCell (card.trimInX()).getWidth() >= 44);
+    CHECK (card.trimHandleCell (card.trimInX()).getHeight() >= 44);
+    CHECK (card.loopCell().getWidth() >= 44);
+    CHECK (card.loopCell().getHeight() >= 44);
+}
+
+TEST_CASE ("story 15: the assign chooser gains the TRACK targets (D9) - a track tap is ONE assign request")
+{
+    LibraryTrackAssignListener recorder;
+    gc::ui::LibraryPane pane (recorder);
+    pane.setSize (800, 900);
+
+    pane.setChooserTracks ({ 11, 22 }, { "Kick", "Snare" });
+    gc::ui::SampleEditor::EntryFeed entry;
+    entry.open = true;
+    entry.hashHex = juce::String::repeatedString ("a", 64);
+    entry.name = "take";
+    entry.sampleRate = 48000;
+    entry.channels = 1;
+    entry.lengthSamples = 9600;
+    entry.peaks = std::vector<gc::ui::SampleEditor::Peak> (64, { -0.5f, 0.5f });
+    pane.setEditorEntry (entry);
+    REQUIRE (pane.editorIsOpen());
+    auto& editor = pane.sampleEditor();
+    editor.mouseDown (makeSessionMouseEvent (editor, editor.assignToggleCell().getCentre().toFloat()));
+    CHECK (editor.chooserOpen());
+
+    // The track row sits above the bank row; every cell clears 44 dp.
+    const auto cell = editor.chooserTrackCell (1);
+    CHECK (cell.getHeight() >= 44);
+    CHECK (cell.getWidth() >= 44);
+    editor.mouseDown (makeSessionMouseEvent (editor, cell.getCentre().toFloat()));
+    CHECK (recorder.lastHash == entry.hashHex);
+    CHECK (recorder.lastTrackId == 22);
 }

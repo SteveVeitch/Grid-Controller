@@ -6,10 +6,11 @@ using Pad = PadUiColours;
 
 //==============================================================================
 // Painting: the header (the arrangement-play toggle + the capture state), the
-// numbered bar ruler, the 8 track lanes (track colour + name) with the clip
-// spans (coloured by track colour, the clip name inside), the drag previews
-// and the playhead (telemetry — AD-4). Mono numbers; tokens only; no loop
-// brace (D6).
+// numbered bar ruler, the 8 track lanes (track colour + name + the
+// stream-state chip, D12) with the clip spans (coloured by track colour, the
+// clip name inside) and the audio REGIONS (track-coloured blocks with the
+// name and the bounded peak waveform, D7), the drag previews and the playhead
+// (telemetry — AD-4). Mono numbers; tokens only; no loop brace (D6).
 //==============================================================================
 void ArrangeTimeline::paint (juce::Graphics& g)
 {
@@ -29,7 +30,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         auto readout = geo.header().removeFromLeft (280).removeFromRight (160);
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
         juce::String capture = feed.captureActive ? "CAPTURING"
-                                                   : feed.captureArmed ? "ARMED" : "CAP idle";
+                                                    : feed.captureArmed ? "ARMED" : "CAP idle";
         g.setColour (juce::Colour (feed.captureActive ? Pad::rtTeal : Pad::detailText));
         g.drawText (capture, readout, juce::Justification::centredLeft);
 
@@ -68,14 +69,74 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.setFont (12.0f);
         g.drawText (feed.trackNames[t], nameCell.reduced (4, 0), juce::Justification::centredLeft);
 
+        // The stream-state chip (D12): idle/preparing/ready/missing — teal is
+        // RESERVED for RT playing telemetry (§2), so the chip reads
+        // detailText (idle/ready), the amber (preparing) and the refusal
+        // colour (missing) only.
+        {
+            auto chip = geo.laneStreamChip (t);
+            const int state = t < (int) feed.trackStreamStates.size() ? feed.trackStreamStates[(std::size_t) t] : 0;
+            const char* text = state == (int) gc::core::engine::StreamState::ready ? "RDY"
+                                   : state == (int) gc::core::engine::StreamState::preparing ? "PRE"
+                                   : state == (int) gc::core::engine::StreamState::missing ? "MISS"
+                                   : "IDLE";
+            g.setColour (juce::Colour (state == (int) gc::core::engine::StreamState::missing ? Pad::dangerRefusal
+                                           : state == (int) gc::core::engine::StreamState::preparing ? Pad::tierActive
+                                           : Pad::detailText));
+            g.fillRect (chip);
+            g.setColour (juce::Colour (0xff101418));
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
+            g.drawText (text, chip, juce::Justification::centred);
+        }
+
         auto body = geo.laneBody (t);
         g.setColour (juce::Colour (t % 2 == 0 ? Pad::background : Pad::rowStripe));
         g.fillRect (body);
 
-        // The spans (coloured by track colour, the clip name inside). The
-        // drag's live shape overrides the fed position with the SAME
-        // preview-active disjunction the commit reads (a drag to bar 0 paints
-        // the dragged position, never the stale one).
+        // The audio REGIONS (track-coloured blocks with the name + the
+        // bounded peak waveform; the drag's live shape overrides the fed
+        // position — the same preview-active disjunction the commit reads).
+        for (std::size_t i = 0; i < feed.regionRecords.size(); ++i)
+        {
+            const auto& region = feed.regionRecords[i];
+            if (trackIndexOfRegion (region) != t)
+                continue;
+            const bool isDragged = regionDragActive && dragRegion.id == region.id;
+            const int startBar = isDragged ? dragRegionPreviewBar : region.startBar;
+            auto rect = geo.regionRect (t, startBar, region.lengthBars);
+            g.setColour (juce::Colour (trackColour).withAlpha (0.55f));
+            g.fillRect (rect);
+            g.setColour (juce::Colour (trackColour));
+            g.drawRect (rect, 1);
+            // The bounded 64-bucket waveform (the shells' cache; no decode).
+            if (i < feed.regionPeaks.size())
+            {
+                g.setColour (juce::Colour (0xff101418).withAlpha (0.8f));
+                const int midY = rect.getCentreY();
+                const int bucketW = juce::jmax (1, rect.getWidth() / 64);
+                for (int bucket = 0; bucket < 64; ++bucket)
+                {
+                    const float peak = feed.regionPeaks[i][(std::size_t) bucket];
+                    if (peak <= 0.0f)
+                        continue;
+                    const int h = (int) ((double) (rect.getHeight() / 2 - 2) * (double) juce::jlimit (0.0f, 1.0f, peak));
+                    g.fillRect (rect.getX() + bucket * bucketW, midY - h, bucketW, h * 2);
+                }
+            }
+            g.setColour (juce::Colour (0xff101418));
+            g.setFont (11.0f);
+            g.drawText (region.name, rect.reduced (3, 0), juce::Justification::centred, 1);
+
+            // The selected region's remove zone affordance.
+            if (region.id == feed.selectedRegionId && ! isDragged)
+            {
+                auto zone = rect.removeFromLeft (Geometry::removeZonePx);
+                g.setColour (juce::Colour (Pad::dangerRefusal));
+                g.drawText ("X", zone, juce::Justification::centred);
+            }
+        }
+
+        // The clip spans (coloured by track colour, the clip name inside).
         const bool previewActive = dragPreviewStart > 0 || dragPreviewEnd > 0;
         for (int i = 0; i < feed.arrange.spanCount; ++i)
         {

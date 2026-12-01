@@ -15,12 +15,14 @@
 #include "engine/SamplePool.h"
 #include "engine/SpscQueue.h"
 #include "engine/Telemetry.h"
+#include "engine/TrackStreamer.h"
 #include "engine/Transport.h"
 #include "engine/VoicePool.h"
 #include "io/IAudioIoPort.h"
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
 #include "io/ThreadRoles.h"
+#include "project/Importer.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
 
@@ -459,6 +461,8 @@ private:
         // shells).
         SessionFeed sessionFeed {};
         ArrangeFeed arrangeFeed {};
+        // Story 15 (AD-24/D12): the per-track audio feed's engine-side copy.
+        TrackAudioFeed trackAudioFeed {};
     };
 
     void engineLoop();
@@ -520,6 +524,16 @@ private:
     [[nodiscard]] bool buildCompositePattern();   // true when any track carries an active clip
     void refreshSessionFeed();
     void refreshArrangeFeed();
+    // Story 15 (AD-4/AD-6/AD-20/AD-24): the region streaming layer — the
+    // engine-thread derivation of each track's region rows (the ONE bar-grid
+    // helper's start/end samples, versioned per doc revision), the cache paths
+    // (the ONE importer's streamCachePathFor), the 1 ms service walk that
+    // fills the preallocated rings through the file port, the transport ops'
+    // re-anchor, and the per-track audio feed.
+    void refreshRegionRows();
+    void serviceStreamers();
+    void reanchorStreamers();
+    void refreshTrackAudioFeed();
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
     void pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp);
@@ -716,6 +730,23 @@ private:
     // only — the resolveWindow input when any clip is active; the global
     // pattern verbatim otherwise, the golden unchanged).
     project::Pattern compositePattern_;
+
+    // ---- story-15 engine-thread region/stream state (AD-24: the rings and
+    // their read positions are the TrackStreamers' own; the region rows are
+    // the doc's per-revision derivation; the feed's engine-side copy is
+    // desired_) ----
+    // ONE streamer per doc track (aligned to the strips' doc-order indexes —
+    // AD-6: preallocated rings at construction, never allocated in the
+    // playback path).
+    TrackStreamer streamers_[kMaxTracks] { TrackStreamer (0), TrackStreamer (1), TrackStreamer (2), TrackStreamer (3),
+                                           TrackStreamer (4), TrackStreamer (5), TrackStreamer (6), TrackStreamer (7) };
+    // The per-track region rows (the versioned bounds the streamers walk) and
+    // their cache paths (the ONE importer's streamCachePathFor — parallel
+    // arrays; engine-thread only).
+    TrackStreamer::RegionRow regionRows_[kMaxTracks][kMaxRegionsTotal] {};
+    juce::String regionCachePaths_[kMaxTracks][kMaxRegionsTotal] {};
+    int regionRowCount_[kMaxTracks] {};
+    std::int64_t lastMissingRegion_[kMaxTracks] {};   // the named missing-cache refusal's latch
 
     // ---- RT-only state ----
     std::uint64_t appliedPlaySeq_ = 0;

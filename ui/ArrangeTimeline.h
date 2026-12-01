@@ -2,8 +2,13 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
+#include <cstdint>
+#include <vector>
+
 #include "Constants.h"
 #include "engine/Telemetry.h"
+#include "project/ProjectDoc.h"
 #include "ui/AssignPane.h"   // PadUiColours — the shared tokens (§2)
 
 namespace gc::ui
@@ -15,15 +20,22 @@ namespace gc::ui
 // mirror), the clip spans coloured by track colour with the clip name, the
 // playhead (telemetry — AD-4), the arrangement-play toggle and the capture
 // state. No loop brace and no arrangement loop until the transport loops
-// (D6); no audio regions (story 15) and no Export card (story 16) here.
+// (D6); no Export card here (story 16).
 //
-// Gestures (D6): tap an empty lane position with a selected clip = place (the
-// clip's lengthBars); drag a span = move; drag the right edge = resize; the
-// selected span's remove zone = remove. Each gesture is exactly ONE undoable
-// command (AD-10) with an unchanged gesture committing nothing (the shell
-// filters the identity). The timeline fits ALL kMaxArrangementBars across the
+// Story 15 (CAP-11/D7): the OVERVIEW gains the audio regions — regions draw
+// as track-coloured blocks with the name and a bounded 64-bucket waveform
+// from the shells' peak cache (the story-11 readPeaks path; no decode on the
+// UI thread), plus the per-track stream-state chips (the honest feed, D12).
+// Gestures: tap a region selects it and opens the REGION CARD (the
+// SessionGrid editor-card precedent — the precise editor, because a 1-bar
+// region is 1-3 px wide on the 256-bar overview); drag a region moves it
+// (whole bars); the selected region's remove zone removes. The card owns
+// name, lengthBars, trim in/out handles on a wide waveform strip, fade
+// in/out handles, loop toggle and remove — each gesture is exactly ONE
+// undoable SetRegionCommand (the shell builds it; an unchanged gesture
+// commits nothing). The timeline fits ALL kMaxArrangementBars across the
 // width — no horizontal scroll anywhere (§5; the vertical lane scroll on the
-// cover is the pane's own).
+// cover is the pane host's).
 //==============================================================================
 class ArrangeTimeline final : public juce::Component
 {
@@ -41,6 +53,22 @@ public:
         virtual void arrangeSpanRemove (const gc::core::project::ArrangementSpan& span) = 0;
         // The arrangement-play toggle (an explicit target state, D5).
         virtual void arrangePlaySet (bool enabled) = 0;
+
+        //======================================================================
+        // Story 15 (D7): the region gestures — each is exactly ONE undoable
+        // command in the shell; an unchanged gesture never reaches here
+        // (the pane filters the identity).
+        //======================================================================
+        // A tap on a region: selection + the card opens (UI-transient state).
+        virtual void arrangeRegionSelected (std::int64_t regionId) = 0;
+        // A whole-bar move (D2).
+        virtual void arrangeRegionMove (const gc::core::project::AudioRegion& before, int newStartBar) = 0;
+        // The remove zone (the selected region's left-edge cross).
+        virtual void arrangeRegionRemove (const gc::core::project::AudioRegion& region) = 0;
+        // One card gesture's commit (trim/fade/loop/length/name) — the
+        // before/after whole regions.
+        virtual void arrangeRegionEdit (const gc::core::project::AudioRegion& before,
+                                        const gc::core::project::AudioRegion& after) = 0;
     };
 
     // The one-home feed (message thread; guarded repaints).
@@ -59,14 +87,368 @@ public:
         std::int64_t selectedClipId = 0;   // the last-touched session slot (UI-transient, AD-24)
         bool captureArmed = false;
         bool captureActive = false;
-        juce::String hint;                 // the shell's refusal/hint line (empty = none)
+        // Story 15: the audio regions — the full records (the card's fields),
+        // the bounded peak caches (the shells' readPeaks output), the per-bar
+        // frame scale (the ONE bar grid — the card's domains) and the stream
+        // states (the TrackAudioFeed, by trackId) run parallel.
+        std::vector<gc::core::project::AudioRegion> regionRecords;
+        std::vector<std::array<float, 64>> regionPeaks;
+        std::vector<std::int64_t> regionSourceTotals;   // the source's project-rate length per region (the card's trim bound)
+        std::vector<int> regionStreamStates;   // engine::StreamState per region
+        std::vector<int> trackStreamStates;    // per lane (trackIds order)
+        std::int64_t barFrames = 0;            // Transport::barLengthSamples at the current rate/tempo
+        std::int64_t selectedRegionId = 0;     // UI-transient (AD-24)
+        juce::String hint;                     // the shell's refusal/hint line (empty = none)
+    };
+
+    //==========================================================================
+    // The REGION CARD (D7): the selected region's precise editor — name, the
+    // lengthBars steppers, the trim in/out handles on the source's waveform
+    // strip, the fade in/out handles on the region's edge strip, the loop
+    // toggle and remove. Each gesture is ONE command (the pane forwards to
+    // its shell listener); an unchanged gesture commits nothing.
+    //==========================================================================
+    class RegionCard final : public juce::Component
+    {
+    public:
+        struct Feed
+        {
+            gc::core::project::AudioRegion region {};
+            std::array<float, 64> peaks {};       // the shells' bounded cache
+            std::int64_t sourceFramesTotal = 0;   // the source's project-rate length (the trim domain's bound)
+            std::int64_t regionFramesTotal = 0;   // lengthBars × the bar grid (the fade domain's bound)
+
+            bool operator== (const Feed& other) const
+            {
+                return region == other.region && sourceFramesTotal == other.sourceFramesTotal
+                           && regionFramesTotal == other.regionFramesTotal && peaks == other.peaks;
+            }
+        };
+
+        class CardListener
+        {
+        public:
+            virtual ~CardListener() = default;
+            virtual void arrangeRegionEdit (const gc::core::project::AudioRegion& before,
+                                            const gc::core::project::AudioRegion& after) = 0;
+            virtual void arrangeRegionRemove (const gc::core::project::AudioRegion& region) = 0;
+        };
+
+        explicit RegionCard (CardListener& listenerIn)
+            : listener (listenerIn)
+        {
+            setOpaque (false);
+            setWantsKeyboardFocus (false);
+            addAndMakeVisible (nameField);
+            nameField.setFont (juce::Font (juce::FontOptions (13.0f)));
+            nameField.onReturnKey = [this] { commitName(); };
+            nameField.onFocusLost = [this] { commitName(); };
+        }
+
+        void setFeed (const Feed& newFeed)
+        {
+            if (newFeed == cardFeed)
+                return;
+            cardFeed = newFeed;
+            if (nameField.getText() != cardFeed.region.name)
+                nameField.setText (cardFeed.region.name, juce::dontSendNotification);
+            repaint();
+        }
+
+        [[nodiscard]] const Feed& feed() const noexcept { return cardFeed; }
+
+        //======================================================================
+        // Geometry (the tests drive the gestures by position; ≥ 44 dp rows).
+        //======================================================================
+        [[nodiscard]] juce::Rectangle<int> nameRow() const { return getLocalBounds().removeFromTop (rowH()).reduced (8, 0); }
+        [[nodiscard]] juce::Rectangle<int> lengthRow() const { return getLocalBounds().withTrimmedTop (rowH()).removeFromTop (rowH()).reduced (8, 0); }
+        [[nodiscard]] juce::Rectangle<int> lengthMinus() const { return lengthRow().removeFromLeft (48); }
+        [[nodiscard]] juce::Rectangle<int> lengthPlus() const { return lengthRow().removeFromRight (48); }
+        [[nodiscard]] juce::Rectangle<int> waveStrip() const
+        {
+            return getLocalBounds().withTrimmedTop (2 * rowH()).removeFromTop (waveH()).reduced (8, 6);
+        }
+        // The fade strip: the REGION's outer edges (D8) — its own row, the
+        // fade handles live at their linear positions inside it.
+        [[nodiscard]] juce::Rectangle<int> fadeStrip() const
+        {
+            return getLocalBounds().withTrimmedTop (2 * rowH() + waveH()).removeFromTop (48).reduced (8, 6);
+        }
+        [[nodiscard]] int trimInX() const
+        {
+            const auto strip = waveStrip();
+            const std::int64_t total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
+            return strip.getX() + (int) juce::jlimit (0.0, 1.0, (double) cardFeed.region.sourceOffsetFrames / (double) total)
+                                        * strip.getWidth();
+        }
+        [[nodiscard]] int trimOutX() const
+        {
+            const auto strip = waveStrip();
+            const std::int64_t total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
+            const std::int64_t out = cardFeed.region.sourceOffsetFrames + cardFeed.region.sourceLengthFrames;
+            return strip.getX() + (int) juce::jlimit (0.0, 1.0, (double) out / (double) total) * strip.getWidth();
+        }
+        [[nodiscard]] int fadeInX() const
+        {
+            const auto strip = fadeStrip();
+            const std::int64_t total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
+            return strip.getX() + (int) juce::jlimit (0.0, 1.0,
+                                                      (double) juce::jmin (cardFeed.region.fadeInFrames, total)
+                                                          / (double) total)
+                                        * strip.getWidth();
+        }
+        [[nodiscard]] int fadeOutX() const
+        {
+            const auto strip = fadeStrip();
+            const std::int64_t total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
+            return strip.getRight()
+                       - (int) juce::jlimit (0.0, 1.0,
+                                             (double) juce::jmin (cardFeed.region.fadeOutFrames, total)
+                                                 / (double) total)
+                                 * strip.getWidth();
+        }
+        [[nodiscard]] juce::Rectangle<int> trimHandleCell (int x) const
+        {
+            return { x - 22, waveStrip().getY(), 44, waveStrip().getHeight() };
+        }
+        [[nodiscard]] juce::Rectangle<int> fadeHandleCell (int x) const
+        {
+            return { x - 22, fadeStrip().getY(), 44, fadeStrip().getHeight() };
+        }
+        [[nodiscard]] juce::Rectangle<int> bottomRow() const
+        {
+            // The loop/remove row: the 44 dp cell height (the reduced insets
+            // keep the cells at exactly the card row's height).
+            return getLocalBounds().removeFromBottom (rowH()).reduced (8, 0);
+        }
+        [[nodiscard]] juce::Rectangle<int> loopCell() const { return bottomRow().removeFromLeft (110).reduced (2, 2); }
+        [[nodiscard]] juce::Rectangle<int> removeCell() const { return bottomRow().removeFromRight (110).reduced (2, 2); }
+
+        //======================================================================
+        // juce::Component
+        //======================================================================
+        void paint (juce::Graphics& g) override
+        {
+            using Pad = PadUiColours;
+            g.fillAll (juce::Colour (Pad::paneBackground));
+            g.setColour (juce::Colour (Pad::detailText));
+            g.drawRect (getLocalBounds(), 1);
+
+            // Name row (the touch-typable TextEditor hosts the rename).
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (12.0f);
+            g.drawText ("REGION", nameRow().removeFromLeft (60), juce::Justification::centredLeft);
+
+            // Length row (whole bars, D2 — the −/+ steppers, ONE command per tap).
+            g.drawText ("LENGTH (BARS)", lengthRow().removeFromLeft (110), juce::Justification::centredLeft);
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+            g.drawText (juce::String (cardFeed.region.lengthBars), lengthRow(), juce::Justification::centred);
+            g.drawText (juce::String ((juce::int64) cardFeed.regionFramesTotal) + " f",
+                        lengthRow(), juce::Justification::centredRight);
+
+            // The waveform strip (the peaks cache; no decode here, D7), the
+            // trim bounds (amber grips).
+            auto strip = waveStrip();
+            g.setColour (juce::Colour (Pad::rowStripe));
+            g.fillRect (strip);
+            g.setColour (juce::Colour (Pad::tierActive));
+            for (int bucket = 0; bucket < 64; ++bucket)
+            {
+                const int x = strip.getX() + (strip.getWidth() * bucket) / 64;
+                const int w = juce::jmax (1, strip.getWidth() / 64);
+                const float peak = cardFeed.peaks[(std::size_t) bucket];
+                if (peak <= 0.0f)
+                    continue;
+                const int h = (int) ((double) (strip.getHeight() / 2 - 2) * (double) juce::jlimit (0.0f, 1.0f, peak));
+                const int midY = strip.getCentreY();
+                g.fillRect (x, midY - h, w, h * 2);
+            }
+            g.setColour (juce::Colour (Pad::tierActive));
+            g.drawLine ((float) trimInX(), (float) strip.getY(), (float) trimInX(), (float) strip.getBottom(), 2.0f);
+            g.drawLine ((float) trimOutX(), (float) strip.getY(), (float) trimOutX(), (float) strip.getBottom(), 2.0f);
+            g.setFont (10.0f);
+            g.drawText ("TRIM IN/OUT", strip.removeFromBottom (14), juce::Justification::centredLeft);
+
+            // The fade strip (the region's outer edges; the linear fades).
+            auto fade = fadeStrip();
+            g.setColour (juce::Colour (Pad::rowStripe));
+            g.fillRect (fade);
+            g.setColour (juce::Colour (Pad::tierActive).withAlpha (0.35f));
+            if (fadeOutX() > fadeInX())
+                g.fillRect (fadeInX(), fade.getY(), fadeOutX() - fadeInX(), fade.getHeight());
+            g.setColour (juce::Colour (Pad::tierActive).withAlpha (0.7f));
+            g.fillRect (fadeInX() - 1, fade.getY(), 2, fade.getHeight());
+            g.fillRect (fadeOutX() - 1, fade.getY(), 2, fade.getHeight());
+            g.setFont (10.0f);
+            g.setColour (juce::Colour (Pad::detailText));
+            g.drawText ("FADE IN/OUT", fade.removeFromBottom (14), juce::Justification::centredLeft);
+
+            // Loop + remove.
+            g.setColour (juce::Colour (cardFeed.region.loop != 0 ? Pad::buttonActive : Pad::buttonIdle));
+            g.fillRect (loopCell());
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (12.0f);
+            g.drawText (cardFeed.region.loop != 0 ? "LOOP ON" : "LOOP OFF", loopCell(), juce::Justification::centred);
+            g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.drawText ("REMOVE", removeCell(), juce::Justification::centred);
+        }
+
+        void resized() override
+        {
+            nameField.setBounds (nameRow().withTrimmedLeft (64).reduced (2, 2));
+        }
+
+        void mouseDown (const juce::MouseEvent& event) override
+        {
+            const auto position = event.position.toInt();
+            // The handles: the nearest grip inside its ≥ 44 dp cell wins.
+            Drag candidate = Drag::none;
+            int best = 24;
+            const Drag trims[2] = { Drag::trimIn, Drag::trimOut };
+            const int trimXs[2] = { trimInX(), trimOutX() };
+            for (int i = 0; i < 2; ++i)
+                if (trimHandleCell (trimXs[i]).contains (position))
+                {
+                    const int distance = std::abs (position.x - trimXs[i]);
+                    if (distance < best)
+                    {
+                        best = distance;
+                        candidate = trims[i];
+                    }
+                }
+            const Drag fades[2] = { Drag::fadeIn, Drag::fadeOut };
+            const int fadeXs[2] = { fadeInX(), fadeOutX() };
+            for (int i = 0; i < 2; ++i)
+                if (fadeHandleCell (fadeXs[i]).contains (position))
+                {
+                    const int distance = std::abs (position.x - fadeXs[i]);
+                    if (distance < best)
+                    {
+                        best = distance;
+                        candidate = fades[i];
+                    }
+                }
+            if (candidate != Drag::none)
+            {
+                dragging = candidate;
+                dragBefore = cardFeed.region;
+                return;
+            }
+            if (lengthMinus().contains (position))
+                commitLength (cardFeed.region.lengthBars - 1);
+            else if (lengthPlus().contains (position))
+                commitLength (cardFeed.region.lengthBars + 1);
+            else if (loopCell().contains (position))
+                commitLoop (cardFeed.region.loop == 0 ? 1 : 0);
+            else if (removeCell().contains (position))
+                listener.arrangeRegionRemove (cardFeed.region);
+        }
+
+        void mouseDrag (const juce::MouseEvent& event) override
+        {
+            if (dragging == Drag::none)
+                return;
+            dragFrame = frameAtX ((int) event.position.toInt().x);
+            repaint();
+        }
+
+        void mouseUp (const juce::MouseEvent& event) override
+        {
+            if (dragging == Drag::none)
+                return;
+            const std::int64_t frame = frameAtX ((int) event.position.toInt().x);
+            const auto before = dragBefore;
+            auto after = cardFeed.region;
+            const Drag kind = dragging;
+            dragging = Drag::none;
+            switch (kind)
+            {
+                case Drag::trimIn:
+                    after.sourceOffsetFrames =
+                        juce::jlimit (std::int64_t { 0 },
+                                      after.sourceOffsetFrames + after.sourceLengthFrames - 1, frame);
+                    break;
+                case Drag::trimOut:
+                    after.sourceLengthFrames =
+                        juce::jlimit (std::int64_t { 1 },
+                                      std::max<std::int64_t> (1, cardFeed.sourceFramesTotal - after.sourceOffsetFrames),
+                                      frame - after.sourceOffsetFrames);
+                    break;
+                case Drag::fadeIn:
+                    after.fadeInFrames =
+                        juce::jlimit (std::int64_t { 0 }, gc::core::kMaxRegionFadeFrames, frame);
+                    break;
+                case Drag::fadeOut:
+                    after.fadeOutFrames =
+                        juce::jlimit (std::int64_t { 0 }, gc::core::kMaxRegionFadeFrames,
+                                      cardFeed.regionFramesTotal - frame);
+                    break;
+                default: break;
+            }
+            listener.arrangeRegionEdit (before, after);
+            repaint();
+        }
+
+    private:
+        enum class Drag { none, trimIn, trimOut, fadeIn, fadeOut };
+
+        [[nodiscard]] static int rowH() { return Geometry::cardRowH; }
+        [[nodiscard]] static int waveH() { return Geometry::cardWaveH; }
+
+        [[nodiscard]] std::int64_t frameAtX (int x) const
+        {
+            // The trim strip maps to the SOURCE domain; the fade strip to the
+            // REGION domain (the handle being dragged decides).
+            const auto strip = dragging == Drag::fadeIn || dragging == Drag::fadeOut ? fadeStrip() : waveStrip();
+            const std::int64_t total = (dragging == Drag::fadeIn || dragging == Drag::fadeOut)
+                                           ? std::max<std::int64_t> (1, cardFeed.regionFramesTotal)
+                                           : std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
+            return juce::jlimit (std::int64_t { 0 }, total,
+                                 (std::int64_t) ((double) (x - strip.getX())
+                                                 / (double) std::max (1, strip.getWidth()) * (double) total));
+        }
+
+        void commitLength (int lengthBars)
+        {
+            auto after = cardFeed.region;
+            after.lengthBars = juce::jlimit (gc::core::kMinRegionLengthBars,
+                                             gc::core::kMaxArrangementBars - after.startBar, lengthBars);
+            listener.arrangeRegionEdit (cardFeed.region, after);
+            repaint();
+        }
+        void commitLoop (int loop)
+        {
+            auto after = cardFeed.region;
+            after.loop = loop;
+            listener.arrangeRegionEdit (cardFeed.region, after);
+            repaint();
+        }
+        void commitName()
+        {
+            auto after = cardFeed.region;
+            after.name = nameField.getText();
+            listener.arrangeRegionEdit (cardFeed.region, after);
+        }
+
+        CardListener& listener;
+        Feed cardFeed {};
+        juce::TextEditor nameField;
+        Drag dragging = Drag::none;
+        gc::core::project::AudioRegion dragBefore {};
+        std::int64_t dragFrame = 0;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RegionCard)
     };
 
     explicit ArrangeTimeline (Listener& listenerIn)
         : listener (listenerIn)
+        , cardForward (listenerIn)
+        , regionCard (cardForward)
     {
         setOpaque (true);
         setWantsKeyboardFocus (false);
+        addAndMakeVisible (regionCard);
+        regionCard.setVisible (false);
     }
 
     void setFeed (const Feed& newFeed)
@@ -78,12 +460,49 @@ public:
                              || newFeed.selectedClipId != feed.selectedClipId
                              || newFeed.captureArmed != feed.captureArmed
                              || newFeed.captureActive != feed.captureActive
+                             || newFeed.regionRecords != feed.regionRecords
+                             || newFeed.regionSourceTotals != feed.regionSourceTotals
+                             || newFeed.regionStreamStates != feed.regionStreamStates
+                             || newFeed.trackStreamStates != feed.trackStreamStates
+                             || newFeed.selectedRegionId != feed.selectedRegionId
                              || newFeed.hint != feed.hint;
         if (! changed)
+        {
+            // The peaks ride their own change check (the shells' cache updates
+            // on a doc revision; the array compare is cheap at ≤ 64 regions).
+            if (newFeed.regionPeaks != feed.regionPeaks)
+            {
+                feed.regionPeaks = newFeed.regionPeaks;
+                repaint();
+            }
             return;
+        }
         feed = newFeed;
-        // The dragged span follows the doc mirror while the gesture is live
-        // (the doc revision moves it; the drag's preview overrides).
+        // The card follows its region's doc mirror while open (the command
+        // record moves it; an unchanged feed repaints nothing).
+        if (feed.selectedRegionId != 0)
+        {
+            regionCard.setVisible (true);
+            for (std::size_t i = 0; i < feed.regionRecords.size(); ++i)
+                if (feed.regionRecords[i].id == feed.selectedRegionId)
+                {
+                    RegionCard::Feed cardFeed;
+                    cardFeed.region = feed.regionRecords[i];
+                    cardFeed.peaks = i < feed.regionPeaks.size() ? feed.regionPeaks[i] : std::array<float, 64> {};
+                    cardFeed.sourceFramesTotal = i < feed.regionSourceTotals.size()
+                                                     ? feed.regionSourceTotals[i]
+                                                     : feed.regionRecords[i].sourceOffsetFrames
+                                                           + feed.regionRecords[i].sourceLengthFrames;
+                    cardFeed.regionFramesTotal = (std::int64_t) feed.regionRecords[i].lengthBars * feed.barFrames;
+                    regionCard.setFeed (cardFeed);
+                    break;
+                }
+        }
+        else
+        {
+            regionCard.setVisible (false);
+        }
+        resized();
         repaint();
     }
 
@@ -99,6 +518,9 @@ public:
         static constexpr int nameW = 76;            // the lane's name cell
         static constexpr int edgeDragPx = 8;        // the resize edge's hit width
         static constexpr int removeZonePx = 14;     // the selected span's remove zone
+        static constexpr int streamChipW = 34;      // the stream-state chip (D12)
+        static constexpr int cardRowH = 48;         // a card row clears 44 dp
+        static constexpr int cardWaveH = 96;        // the card's waveform strip
 
         int trackCount = 0;
         int width = 0;
@@ -124,6 +546,10 @@ public:
         {
             return lane (index).removeFromLeft (nameW).reduced (2, 4);
         }
+        [[nodiscard]] juce::Rectangle<int> laneStreamChip (int index) const
+        {
+            return laneName (index).removeFromRight (streamChipW).reduced (1, 8);
+        }
         [[nodiscard]] juce::Rectangle<int> laneBody (int index) const
         {
             return { nameW, headerH + rulerH + index * laneH,
@@ -142,6 +568,18 @@ public:
             return { barToX (startBar), lane (trackIndex).getY() + 2,
                      juce::jmax (1, (endBar - startBar) * barWidth()), laneH - 4 };
         }
+        [[nodiscard]] juce::Rectangle<int> regionRect (int trackIndex, int startBar, int lengthBars) const
+        {
+            return { barToX (startBar), lane (trackIndex).getY() + 2,
+                     juce::jmax (1, lengthBars * barWidth()), laneH - 4 };
+        }
+        // The region card overlays the lane area's bottom (the editor-card
+        // precedent; it never scrolls horizontally).
+        [[nodiscard]] juce::Rectangle<int> cardRect() const
+        {
+            constexpr int cardH = 3 * cardRowH + cardWaveH + 48 + cardRowH;
+            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (280, width - 16), cardH };
+        }
     };
 
     [[nodiscard]] Geometry geometry() const
@@ -153,19 +591,32 @@ public:
         return g;
     }
 
-    // The span the gestures currently target (the tests' readout; null = none).
+    // The span/region the gestures currently target (the tests' readout;
+    // null = none).
     [[nodiscard]] const gc::core::project::ArrangementSpan* draggedSpan() const { return dragActive ? &dragSpan : nullptr; }
+    [[nodiscard]] const gc::core::project::AudioRegion* draggedRegion() const { return regionDragActive ? &dragRegion : nullptr; }
+    // The card child (the headless tests drive its gestures by position).
+    [[nodiscard]] RegionCard& card() noexcept { return regionCard; }
 
     //==========================================================================
     // juce::Component
     //==========================================================================
     void paint (juce::Graphics& g) override;
-    void resized() override { repaint(); }
+    void resized() override
+    {
+        regionCard.setBounds (geometry().cardRect());
+        repaint();
+    }
 
     void mouseDown (const juce::MouseEvent& event) override
     {
         const auto position = event.position.toInt();
         const auto g = geometry();
+
+        // The card overlays the pane: its own mouse handling runs first (the
+        // child's events do not reach the pane).
+        if (regionCard.isVisible() && g.cardRect().contains (position))
+            return;
 
         // The arrangement-play toggle (an explicit target state — the shell
         // derives the target from the FED state (the commanded overlay's one
@@ -180,7 +631,35 @@ public:
         if (laneIndex < 0)
             return;
 
-        // A hit test against the spans: the selected span's remove zone, the
+        // Story 15: the REGIONS first. The selected region's remove zone,
+        // then the move bodies (later regions hit first).
+        for (int i = (int) feed.regionRecords.size() - 1; i >= 0; --i)
+        {
+            const auto& region = feed.regionRecords[(std::size_t) i];
+            if (trackIndexOfRegion (region) != laneIndex)
+                continue;
+            auto rect = g.regionRect (laneIndex, region.startBar, region.lengthBars);
+            if (region.id == feed.selectedRegionId)
+            {
+                if (rect.removeFromLeft (Geometry::removeZonePx).contains (position))
+                {
+                    listener.arrangeRegionRemove (region);
+                    return;
+                }
+            }
+            if (rect.contains (position))
+            {
+                regionDragActive = true;
+                dragRegion = region;
+                dragRegionAnchorBar = g.xToBar (position.x) - region.startBar;
+                dragRegionPreviewBar = region.startBar;
+                dragRegionMoved = false;
+                repaint();
+                return;
+            }
+        }
+
+        // Story 14's clip-span gestures: the selected span's remove zone, the
         // resize edges, then the move bodies (later spans hit first).
         for (int i = feed.arrange.spanCount - 1; i >= 0; --i)
         {
@@ -236,6 +715,17 @@ public:
 
     void mouseDrag (const juce::MouseEvent& event) override
     {
+        if (regionDragActive)
+        {
+            const auto g = geometry();
+            const int newStart = juce::jlimit (0, gc::core::kMaxArrangementBars - (int) dragRegion.lengthBars,
+                                               g.xToBar (event.position.toInt().x) - dragRegionAnchorBar);
+            if (newStart != dragRegion.startBar)
+                dragRegionMoved = true;
+            dragRegionPreviewBar = newStart;
+            repaint();
+            return;
+        }
         if (! dragActive)
             return;
         const auto g = geometry();
@@ -265,6 +755,29 @@ public:
 
     void mouseUp (const juce::MouseEvent& event) override
     {
+        if (regionDragActive)
+        {
+            regionDragActive = false;
+            const bool tapped = ! dragRegionMoved && event.getDistanceFromDragStart() <= 2;
+            if (tapped)
+            {
+                // The tap: selection + the card opens (D7).
+                listener.arrangeRegionSelected (dragRegion.id);
+                repaint();
+                return;
+            }
+            const int newStart = dragRegionPreviewBar;
+            dragRegionPreviewBar = 0;
+            if (newStart == dragRegion.startBar)
+            {
+                // An unchanged move commits nothing.
+                repaint();
+                return;
+            }
+            listener.arrangeRegionMove (dragRegion, newStart);
+            repaint();
+            return;
+        }
         if (! dragActive)
             return;
         const auto g = geometry();
@@ -329,6 +842,24 @@ public:
 private:
     enum class DragMode { none, place, move, resize };
 
+    // The card's forward: the card's ONE listener is the pane's shell
+    // listener (the pane hosts the card; the gestures reach the shell
+    // unchanged).
+    struct CardForward final : RegionCard::CardListener
+    {
+        explicit CardForward (Listener& listenerIn) : listener (listenerIn) {}
+        void arrangeRegionEdit (const gc::core::project::AudioRegion& before,
+                                const gc::core::project::AudioRegion& after) override
+        {
+            listener.arrangeRegionEdit (before, after);
+        }
+        void arrangeRegionRemove (const gc::core::project::AudioRegion& region) override
+        {
+            listener.arrangeRegionRemove (region);
+        }
+        Listener& listener;
+    };
+
     // The feed's span row → the project shape (the listeners' surface).
     [[nodiscard]] static gc::core::project::ArrangementSpan toProjectSpan (const gc::core::engine::ArrangeSpanRow& row)
     {
@@ -361,6 +892,14 @@ private:
         return -1;
     }
 
+    [[nodiscard]] int trackIndexOfRegion (const gc::core::project::AudioRegion& region) const
+    {
+        for (std::size_t t = 0; t < feed.trackIds.size(); ++t)
+            if (feed.trackIds[t] == region.trackId)
+                return (int) t;
+        return -1;
+    }
+
     [[nodiscard]] int selectedClipLength() const
     {
         for (std::size_t i = 0; i < feed.clipIds.size(); ++i)
@@ -378,6 +917,8 @@ private:
     }
 
     Listener& listener;
+    CardForward cardForward;
+    RegionCard regionCard;
     Feed feed {};
     bool dragActive = false;
     DragMode dragMode = DragMode::none;
@@ -385,6 +926,13 @@ private:
     int dragAnchorBar = 0;
     int dragPreviewStart = 0;
     int dragPreviewEnd = 0;
+
+    // Story 15: the region drag state.
+    bool regionDragActive = false;
+    gc::core::project::AudioRegion dragRegion {};
+    int dragRegionAnchorBar = 0;
+    int dragRegionPreviewBar = 0;
+    bool dragRegionMoved = false;
 
     [[nodiscard]] std::int64_t dragLaneTrackId() const;
 

@@ -63,6 +63,22 @@ public:
     // (through telemetry).
     [[nodiscard]] std::int64_t transportPositionAt (std::int64_t streamPosition) const noexcept;
 
+    //==========================================================================
+    // Story 15 (AD-4): the ONE bar-grid helper — extracted from story 14's
+    // inline math and shared by the clips' boundary scheduler and the
+    // audio regions' placement. Bar b starts at
+    //     floor(4b · rateHz · 60'000 / tempoMilliBpm)
+    // transport samples (the 16th grid's bar line, sixteenthTime(16·b)) —
+    // integer-exact, re-derived from the anchored position, never stored as a
+    // sample index (D2: a whole-bar move stays sample-aligned across save and
+    // reload BY CONSTRUCTION). The inverse (the bar an occupied position sits
+    // in) is floor(position's sixteenth index / 16), shared with the clip
+    // scheduler's sixteenthIndexAt path.
+    //==========================================================================
+    [[nodiscard]] static std::int64_t barStartSamples (int bar, int rateHz, int tempoMilliBpm) noexcept;
+    [[nodiscard]] static std::int64_t barLengthSamples (int rateHz, int tempoMilliBpm) noexcept;
+    [[nodiscard]] static std::int64_t barIndexAtSamples (std::int64_t transportSamples, int rateHz, int tempoMilliBpm) noexcept;
+
     // RT: renders the metronome clicks for the transport window
     // [transportPositionAt(streamPosition), +frames) into the mixer's master
     // bus. Silent while the transport is stopped (a stopped position on a beat

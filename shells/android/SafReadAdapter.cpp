@@ -123,6 +123,13 @@ PortStatus SafReadAdapter::remove (const juce::String& logicalPath)
 PortStatus SafReadAdapter::openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
-    return PortStatus::failure ("SAF read adapter: exclusive-create for '" + logicalPath + "' refused — the adapter is read-only (the app-scoped lock protocol lives in AppFsAdapter)");
+    return PortStatus::failure ("SAF read adapter: exclusive-create for '" + logicalPath + "' refused - the adapter is read-only (the app-scoped lock protocol lives in AppFsAdapter)");
+}
+
+PortStatus SafReadAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
+{
+    juce::ignoreUnused (handle);
+    juce::ignoreUnused (offsetBytes);
+    return PortStatus::failure ("SAF read adapter: seek refused - the adapter is import-only (the streaming reads live in AppFsAdapter, story 15)");
 }
 } // namespace gc::shell::android

@@ -88,5 +88,17 @@ public:
     // as long as the lock is held; releasing the lock closes the handle (and the
     // holder removes the file through remove() before/after closing).
     [[nodiscard]] virtual PortStatus openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle) = 0;
+
+    //==============================================================================
+    // Story 15 (CAP-11): arbitrary-offset reads (AD-6 — regions stream from
+    // disk). The ABSOLUTE-OFFSET form: repositions a reading handle's stream
+    // cursor to `offsetBytes` from the file's start, so an engine-thread
+    // streamer can open + seek to a region's source offset and then read
+    // sequentially. A write-mode handle refuses visibly (streaming reads are
+    // read-side). After a successful seek, read() continues from the new
+    // cursor; the port-status contract names the handle and the offset on
+    // failure.
+    //==============================================================================
+    [[nodiscard]] virtual PortStatus seek (FileHandle handle, std::int64_t offsetBytes) = 0;
 };
 } // namespace gc::core::io

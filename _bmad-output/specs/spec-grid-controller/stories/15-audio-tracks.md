@@ -2,7 +2,8 @@
 title: 'Story 15 - Audio tracks (CAP-11)'
 type: 'feature'
 created: '2026-12-01'
-status: 'ready-for-dev'
+status: 'done'
+baseline_commit: 'b561441952becf22a863a15ab727f74761b04e54'
 route: 'dispatch'
 review_loop_iteration: 0
 context:
@@ -131,8 +132,14 @@ context:
 ## Verification
 
 **Commands:**
-- `cmake --build build` (VS 18 dev shell) -- expected: zero warnings under `/W4 /WX`
-- `ctest --test-dir build --output-on-failure` -- expected: all cases green incl. the v10/stream/trim/loop/assign legs; golden `affb3e0eddf2a747` unchanged
-- `.\build\shells\windows\grid-controller-windows.exe` -- expected: smoke exit 0 incl. the story-15 leg, no `[ERROR` lines
-- `.\build\shells\windows\grid-controller-windows.exe --ui` -- expected: the Arrange pane live (assign a WAV to a track, play, trim/fade/loop in the card, move by a bar, save/reload)
+- `cmake --build build` (VS 18 dev shell) — expected: zero warnings under `/W4 /WX`
+- `ctest --test-dir build --output-on-failure` — expected: all cases green incl. the v10/stream/trim/loop/assign legs; golden `affb3e0eddf2a747` unchanged
+- `.\build\shells\windows\grid-controller-windows.exe` — expected: smoke exit 0 incl. the story-15 leg, no `[ERROR` lines
+- `.\build\shells\windows\grid-controller-windows.exe --ui` — expected: the Arrange pane live (assign a WAV to a track, play, trim/fade/loop in the card, move by a bar, save/reload)
 - story 2's wrapped VS+JBR shell: `gradlew assembleDebug` from `shells/android/`, install on the Fold7 -- expected: the same surfaces live; 8 stereo regions play without dropouts; the §5 geometry on the cover
+
+**Run 2026-12-01 (implementation session):**
+- `cmake --build build` (VS 2026 dev shell, x64) — zero warnings/errors under `/W4 /WX`; `gradlew assembleDebug` (JAVA_HOME = Android Studio's JBR) — BUILD SUCCESSFUL.
+- `ctest` — 2/2 suites green: `gc_core_tests` 243 cases (18,753+ assertions incl. the 12 new story-15 legs), `gc_ui_tests` 71 cases (3 new story-15 legs); the golden `affb3e0eddf2a747` unchanged.
+- `grid-controller-windows.exe` — exit 0, no `[ERROR` lines; the engine smoke's story-15 leg green: the cache mint (24,000 frames at 48 kHz), the assign landing (Region 1, bar 0, 1 bar), the stream state ready during playback, the trim as ONE SetRegionCommand, and the move-by-one-bar sample-aligned across a save/reload (start 120,000 samples re-derived from the bar grid).
+- The on-device Fold7 run (8 stereo regions without dropouts, the §5 cover geometry) remains the owner's device run — not executable in this environment.

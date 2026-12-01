@@ -64,6 +64,10 @@ public:
         virtual void editorBackRequested() = 0;
         virtual void editorAssignChosen (int bank, int pad) = 0;
         virtual void editorAuditionSet (bool play) = 0;
+        // Story 15 (D9/CAP-3's ledgered leg): the chooser's TRACK target —
+        // ONE AddRegionCommand in the shell (a region at the playhead's bar,
+        // whole-source trim, loop off). The shell maps the tap's track id.
+        virtual void editorAssignTrackChosen (std::int64_t trackId) = 0;
     };
 
     explicit SampleEditor (Listener& listenerIn)
@@ -128,6 +132,18 @@ public:
     }
 
     //==========================================================================
+    // Story 15 (D9): the chooser's TRACK targets — the shells feed the 8 doc
+    // tracks (ids + names) beside the pad grid; a track tap is ONE assign
+    // request (a region at the playhead's bar).
+    //==========================================================================
+    void setChooserTracks (const std::vector<std::int64_t>& trackIdsIn, const juce::StringArray& trackNamesIn)
+    {
+        chooserTrackIds = trackIdsIn;
+        chooserTrackNames = trackNamesIn;
+        repaint();
+    }
+
+    //==========================================================================
     // Queryable state for the headless tests (the component IS the surface the
     // I/O-matrix rows describe).
     //==========================================================================
@@ -160,7 +176,8 @@ public:
     }
     [[nodiscard]] juce::Rectangle<int> chooserBounds() const
     {
-        // Above the button row when open: the bank row + the 4x4 grid.
+        // Above the button row when open: the track row (story 15) + the bank
+        // row + the 4x4 grid.
         return getLocalBounds().removeFromBottom (bottomButtonsHeight() + chooserHeight())
                                   .removeFromTop (chooserHeight())
                                   .reduced (8, 4);
@@ -170,10 +187,22 @@ public:
     [[nodiscard]] juce::Rectangle<int> backCell() const    { return buttonRowBounds().withTrimmedLeft (176).removeFromLeft (72).reduced (2, 2); }
     [[nodiscard]] juce::Rectangle<int> auditionCell() const { return buttonRowBounds().withTrimmedLeft (248).removeFromLeft (88).reduced (2, 2); }
     [[nodiscard]] juce::Rectangle<int> assignToggleCell() const { return buttonRowBounds().withTrimmedLeft (336).removeFromLeft (88).reduced (2, 2); }
-
+    // Story 15 (D9): the chooser's track row — the 8 doc tracks (every cell
+    // clears 44 dp).
+    [[nodiscard]] juce::Rectangle<int> chooserTrackRow() const
+    {
+        return chooserBounds().removeFromTop (44);
+    }
+    [[nodiscard]] juce::Rectangle<int> chooserTrackCell (int index) const
+    {
+        const auto row = chooserTrackRow();
+        const int count = juce::jmax (1, (int) chooserTrackIds.size());
+        const int cellW = juce::jmax (44, (row.getWidth() - (count - 1) * 4) / count);
+        return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
+    }
     [[nodiscard]] juce::Rectangle<int> chooserBankCell (int bank) const
     {
-        const auto row = chooserBounds().removeFromTop (44);
+        const auto row = chooserBounds().withTrimmedTop (48).removeFromTop (44);
         const int cellW = juce::jmax (44, (row.getWidth() - 7 * 4) / gc::core::kPadBanks);
         return { row.getX() + bank * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
@@ -181,7 +210,7 @@ public:
     {
         juce::ignoreUnused (bank);   // the grid shows the chooser's selected bank only
         // The compact 4x4 grid below the bank row; every cell clears 44 dp.
-        const auto gridArea = chooserBounds().withTrimmedTop (48);
+        const auto gridArea = chooserBounds().withTrimmedTop (96);
         const int cellW = juce::jmax (44, (gridArea.getWidth() - 3 * 4) / 4);
         const int cellH = juce::jmax (44, (gridArea.getHeight() - 3 * 4) / 4);
         const int col = pad % 4;
@@ -202,15 +231,20 @@ public:
 private:
     enum class Drag : int { none, in, out };
 
-    // The chooser's height: the 48 px bank-row strip + four 44 px grid rows
-    // (every cell clears the 44 dp floor).
-    [[nodiscard]] static int chooserHeight() { return 48 + 4 * 44 + 12; }
+    // The chooser's height: the 48 px track row (story 15) + the 48 px
+    // bank-row strip + four 44 px grid rows (every cell clears the 44 dp
+    // floor).
+    [[nodiscard]] static int chooserHeight() { return 48 + 48 + 4 * 44 + 12; }
     [[nodiscard]] static int bottomButtonsHeight() { return 56; }
     [[nodiscard]] std::int64_t frameAtX (int x) const;
     [[nodiscard]] int xAtFrame (std::int64_t frame) const;
 
     Listener& listener;
     EntryFeed entry;
+
+    // Story 15 (D9): the chooser's track targets (the shells' feed).
+    std::vector<std::int64_t> chooserTrackIds;
+    juce::StringArray chooserTrackNames;
 
     std::int64_t inFrame = 0;      // UI-transient handles (AD-24)
     std::int64_t outFrame = 0;

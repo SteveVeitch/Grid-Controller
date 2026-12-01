@@ -1243,3 +1243,157 @@ TEST_CASE ("a v2 index migrates to v3 with the origin defaulted; a v3 origin rou
 
     dir.deleteRecursively();
 }
+
+
+//==============================================================================
+// Story 15 (CAP-11): the canonical PCM stream cache — the ONE mint's
+// determinism, idempotence, rate conversion and wrong-length re-mint.
+//==============================================================================
+
+TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent and re-mints a wrong-length cache")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::testsupport::LogRecorder services;
+    services.appData = "appdata";
+    const auto dir = scratchDir ("stream-cache");
+    REQUIRE (dir.createDirectory().wasOk());
+    // The mint's directory rule: the shell owns <store>/stream.
+    const auto streamDir = dir.getChildFile (gc::core::project::Importer::kStreamCacheDirName);
+    REQUIRE (streamDir.createDirectory().wasOk());
+
+    // A mono source at 48 kHz (the direct decode walk — no conversion).
+    const std::size_t frames = 3000;
+    std::vector<float> pcm (frames, 0.25f);
+    std::vector<char> container;
+    REQUIRE (gc::core::project::Importer::canonicalWavBytes (
+                 std::vector<const float*> { pcm.data() }.data(), (std::int64_t) frames, 1, 48000, container).ok);
+    const juce::String hash = juce::SHA256 (container.data(), container.size()).toHexString().toLowerCase();
+    REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (hash).getFullPathName(), container.data(), container.size()).ok);
+
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, dir.getFullPathName());
+
+    // The mint: stereo-interleaved float32, no header, byte length = frames×8.
+    juce::String cachePath;
+    std::int64_t cacheFrames = 0;
+    juce::String reason;
+    REQUIRE (importer.mintStreamCache (hash, 48000, cachePath, cacheFrames, reason).ok);
+    CHECK (cacheFrames == (std::int64_t) frames);
+    CHECK (cachePath == gc::core::project::Importer::streamCachePathFor (dir.getFullPathName(), hash, 48000));
+
+    std::vector<char> cacheBytes;
+    {
+        gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+        REQUIRE (fs.open (cachePath, gc::core::io::FileAccessMode::read, handle).ok);
+        char chunk[4096];
+        for (;;)
+        {
+            std::size_t got = 0;
+            REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+            if (got == 0)
+                break;
+            cacheBytes.insert (cacheBytes.end(), chunk, chunk + got);
+        }
+        REQUIRE (fs.close (handle).ok);
+    }
+    const bool canonical = cacheBytes.size() == (std::size_t) frames * 8;
+    CHECK (canonical);
+    const auto* cacheFloats = reinterpret_cast<const float*> (cacheBytes.data());
+    CHECK (cacheFloats[0] == 0.25f);
+    CHECK (cacheFloats[1] == 0.25f);   // mono duplicates channel 0
+    CHECK (cacheFloats[(std::size_t) frames * 2 - 1] == 0.25f);
+
+    // Idempotence: the re-mint reuses the cache (the same bytes, no rewrite).
+    juce::String cachePath2;
+    std::int64_t cacheFrames2 = 0;
+    REQUIRE (importer.mintStreamCache (hash, 48000, cachePath2, cacheFrames2, reason).ok);
+    CHECK (cacheFrames2 == cacheFrames);
+    std::vector<char> cacheBytes2;
+    {
+        gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+        REQUIRE (fs.open (cachePath2, gc::core::io::FileAccessMode::read, handle).ok);
+        char chunk[4096];
+        for (;;)
+        {
+            std::size_t got = 0;
+            REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+            if (got == 0)
+                break;
+            cacheBytes2.insert (cacheBytes2.end(), chunk, chunk + got);
+        }
+        REQUIRE (fs.close (handle).ok);
+    }
+    CHECK (cacheBytes2 == cacheBytes);   // byte-identical (deterministic + reused)
+
+    // A wrong-length (truncated) cache is never trusted: re-minted.
+    {
+        REQUIRE (fs.remove (cachePath).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, cachePath, cacheBytes.data(), cacheBytes.size() / 2).ok);
+    }
+    juce::String cachePath3;
+    std::int64_t cacheFrames3 = 0;
+    REQUIRE (importer.mintStreamCache (hash, 48000, cachePath3, cacheFrames3, reason).ok);
+    CHECK (cacheFrames3 == cacheFrames);
+    std::vector<char> cacheBytes3;
+    {
+        gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+        REQUIRE (fs.open (cachePath3, gc::core::io::FileAccessMode::read, handle).ok);
+        char chunk[4096];
+        for (;;)
+        {
+            std::size_t got = 0;
+            REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+            if (got == 0)
+                break;
+            cacheBytes3.insert (cacheBytes3.end(), chunk, chunk + got);
+        }
+        REQUIRE (fs.close (handle).ok);
+    }
+    CHECK (cacheBytes3 == cacheBytes);   // the re-mint restored the exact bytes
+
+    // The rate conversion: a 24 kHz source at a 48 kHz project rate doubles.
+    const std::size_t halfFrames = 1500;
+    std::vector<float> half (halfFrames, 0.5f);
+    std::vector<char> halfContainer;
+    REQUIRE (gc::core::project::Importer::canonicalWavBytes (
+                 std::vector<const float*> { half.data() }.data(), (std::int64_t) halfFrames, 1, 24000, halfContainer).ok);
+    const juce::String halfHash = juce::SHA256 (halfContainer.data(), halfContainer.size()).toHexString().toLowerCase();
+    REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (halfHash).getFullPathName(), halfContainer.data(), halfContainer.size()).ok);
+    juce::String halfPath;
+    std::int64_t halfOut = 0;
+    REQUIRE (importer.mintStreamCache (halfHash, 48000, halfPath, halfOut, reason).ok);
+    CHECK (halfOut == (std::int64_t) halfFrames * 2);   // the shared rule's floored length
+    std::vector<char> halfBytes;
+    {
+        gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+        REQUIRE (fs.open (halfPath, gc::core::io::FileAccessMode::read, handle).ok);
+        char chunk[4096];
+        for (;;)
+        {
+            std::size_t got = 0;
+            REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+            if (got == 0)
+                break;
+            halfBytes.insert (halfBytes.end(), chunk, chunk + got);
+        }
+        REQUIRE (fs.close (handle).ok);
+    }
+    CHECK (halfBytes.size() == (std::size_t) halfOut * 8);
+    const auto* halfFloats = reinterpret_cast<const float*> (halfBytes.data());
+    CHECK (halfFloats[1000] > 0.4f);   // past the interpolator's ramp-in, the values sit near the source's constant
+    CHECK (halfFloats[1000] < 0.6f);
+    juce::ignoreUnused (halfFloats);
+
+    // A missing stream directory is a visible refusal naming the path.
+    const auto otherStore = dir.getChildFile ("nostore");
+    REQUIRE (otherStore.createDirectory().wasOk());
+    REQUIRE (gc::core::project::writeAtomically (fs, otherStore.getChildFile (hash).getFullPathName(),
+                                                 container.data(), container.size()).ok);
+    gc::core::project::Importer orphanImporter (fs, fs, otherStore.getFullPathName());
+    juce::String orphanPath;
+    std::int64_t orphanFrames = 0;
+    CHECK_FALSE (orphanImporter.mintStreamCache (hash, 48000, orphanPath, orphanFrames, reason).ok);
+    CHECK (reason.contains ("stream cache directory"));
+
+    dir.deleteRecursively();
+}

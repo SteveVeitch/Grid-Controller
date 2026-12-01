@@ -33,6 +33,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
+#include <set>
 #include <vector>
 
 #include "AudioPort.h"
@@ -1173,9 +1175,13 @@ public:
     {
         const juce::String appData = services.appDataDirectory();
         const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-        if (! juce::File (storeDirectory).createDirectory().wasOk())
+        if (! juce::File (storeDirectory).createDirectory().wasOk()
+            // Story 15: the stream cache directory — the shell owns directory
+            // creation (the file port has no mkdir, the blob-store precedent).
+            || ! juce::File (storeDirectory).getChildFile (gc::core::project::Importer::kStreamCacheDirName)
+                       .createDirectory().wasOk())
         {
-            services.log (LogSeverity::error, "pad grid: could not create the library store directory");
+            services.log (LogSeverity::error, "pad grid: could not create the library store directories");
             return false;
         }
 
@@ -1297,6 +1303,12 @@ public:
         pushProgramsToViews();
         mainView->performGrid().setLibraryEntries (libraryEntries());
         mainView->editor().setLibraryEntries (libraryEntries());
+
+        pushLibraryFeeds();
+
+        // Story 15 (D12): the prewarm at open — the region caches mint with
+        // visible progress; a failed mint names the asset and the stage.
+        prewarmRegionCaches();
 
         tickTimer.startTimerHz (10);
         latencyLegTimer.start();
@@ -2653,6 +2665,19 @@ private:
         }
         mainView->library().setEntries (rows);
 
+        // Story 15 (D9): the chooser's TRACK targets (the 8 doc tracks).
+        if (controller != nullptr && controller->isOpen())
+        {
+            std::vector<std::int64_t> trackIds;
+            juce::StringArray trackNames;
+            for (const auto& track : controller->doc().tracks)
+            {
+                trackIds.push_back (track.id);
+                trackNames.add (track.name);
+            }
+            mainView->library().setChooserTracks (trackIds, trackNames);
+        }
+
         gc::ui::LibraryPane::CaptureFeed feed;
         feed.grantedRateHz = capturePort.currentInfo().sampleRate;
         feed.grantedChannels = capturePort.currentInfo().inputChannels;
@@ -3080,6 +3105,10 @@ private:
                 if (hasEngine && engineFrame.docRevision != session.lastSeenDocRevision)
                 {
                     session.lastSeenDocRevision = engineFrame.docRevision;
+                session.resyncMirrorsFromFeed (engineFrame.patternFeed);
+                // Story 15 (D12): the prewarm rides the doc-revision change —
+                // a newly assigned region's cache mints on the next tick.
+                session.prewarmRegionCaches();
                     session.resyncMirrorsFromFeed (engineFrame.patternFeed);
                 }
 
@@ -3125,24 +3154,7 @@ private:
                         arrangeFeed.trackIds.push_back (row.trackId);
                         arrangeFeed.trackNames.add (juce::String::fromUTF8 (row.name));
                     }
-                    for (int t = 0; t < engineFrame.sessionFeed.trackCount; ++t)
-                    {
-                        const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
-                        for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
-                        {
-                            const auto& cell = row.slots[(std::size_t) s];
-                            if (cell.clipId == 0)
-                                continue;
-                            arrangeFeed.clipIds.push_back (cell.clipId);
-                            arrangeFeed.clipNames.add (juce::String::fromUTF8 (cell.name));
-                            arrangeFeed.clipLengths.push_back (cell.lengthBars);
-                            arrangeFeed.clipTracks.push_back (row.trackId);
-                        }
-                    }
-                    arrangeFeed.selectedClipId = session.selectedSessionClipId;
-                    arrangeFeed.captureArmed = engineFrame.sessionFeed.captureArmed;
-                    arrangeFeed.captureActive = engineFrame.sessionFeed.captureActive;
-                    arrangeFeed.hint = session.sessionHintText;
+                    session.completeArrangeFeed (engineFrame, arrangeFeed);
                     session.mainView->arrangePane().setFeed (arrangeFeed);
                 }
 
@@ -3674,6 +3686,264 @@ private:
         }
         else
             sessionHintText = "";
+    }
+
+    //==========================================================================
+    // gc::ui::ArrangeTimeline::Listener — the region gestures (story 15, D7):
+    // ONE undoable command per gesture; an unchanged gesture commits nothing
+    // (the pane filters the identity).
+    //==========================================================================
+    void arrangeRegionSelected (std::int64_t regionId) override
+    {
+        selectedArrangeRegionId = regionId;
+        pushArrangeFeed();
+    }
+
+    // Story 15 (AD-24): the regions' UI-transient caches — the shells'
+    // bounded peak cache, the source totals and the prewarm readiness. The
+    // region selection is UI-transient.
+    std::map<std::int64_t, std::array<float, 64>> regionPeaks;
+    std::map<std::int64_t, std::int64_t> regionSourceTotals;
+    std::set<std::int64_t> regionCacheReady;
+    std::int64_t selectedArrangeRegionId = 0;
+
+    // Story 15 (D12): the prewarm — the caches mint for every region asset at
+    // project open and on a doc-revision change (a failed mint names the
+    // asset and the stage); the bounded peak cache seeds beside it.
+    void prewarmRegionCaches()
+    {
+        if (controller == nullptr || ! controller->isOpen())
+            return;
+        const auto& doc = controller->doc();
+        const int rateHz = doc.sampleRate;
+        for (const auto& region : doc.regions)
+        {
+            if (regionCacheReady.find (region.id) != regionCacheReady.end()
+                && regionPeaks.find (region.id) != regionPeaks.end())
+                continue;
+            juce::String cachePath;
+            std::int64_t cacheFrames = 0;
+            juce::String mintReason;
+            if (auto status = captureImporter().mintStreamCache (region.hashHex, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
+            {
+                services.log (LogSeverity::warning,
+                              "prewarm: the stream cache for '" + region.name + "' (" + region.hashHex
+                                  + ") failed: " + mintReason);
+                continue;
+            }
+            services.log (LogSeverity::info, "prewarm: the stream cache for '" + region.name + "' is ready ("
+                                               + juce::String ((juce::int64) cacheFrames) + " frames)");
+            std::vector<gc::core::project::Importer::PeakBucket> buckets;
+            if (captureImporter().readPeaks (region.hashHex, 64, buckets).ok && (int) buckets.size() == 64)
+            {
+                std::array<float, 64> peaks {};
+                for (int b = 0; b < 64; ++b)
+                    peaks[(std::size_t) b] = juce::jlimit (0.0f, 1.0f,
+                                                           std::max (-buckets[(std::size_t) b].minValue,
+                                                                     buckets[(std::size_t) b].maxValue));
+                regionPeaks[region.id] = peaks;
+            }
+            regionSourceTotals[region.id] = regionSourceFramesAtProjectRateCached (region.hashHex, rateHz);
+            regionCacheReady.insert (region.id);
+        }
+    }
+
+    // The source's project-rate length cache (the card's trim bound; the
+    // library index meta is the ONE source).
+    [[nodiscard]] std::int64_t regionSourceFramesAtProjectRateCached (const juce::String& hashHex, int rateHz)
+    {
+        std::int64_t storedFrames = 0;
+        int storedRate = rateHz;
+        for (const auto& entry : index.entries())
+            if (entry.hashHex == hashHex)
+            {
+                storedFrames = entry.meta.lengthSamples;
+                storedRate = entry.meta.sampleRate;
+                break;
+            }
+        return gc::core::undo::regionSourceFramesAtProjectRate (storedFrames, storedRate, rateHz);
+    }
+
+    // Story 15: the Arrange feed's completion — the clips' list, the audio
+    // regions (the full records + the shells' peak cache), the stream states
+    // (by trackId), the bar scale and the UI-transient selection/hint.
+    void completeArrangeFeed (const gc::core::engine::EngineTelemetryFrame& engineFrame,
+                              gc::ui::ArrangeTimeline::Feed& arrangeFeed)
+    {
+        if (controller == nullptr || ! controller->isOpen())
+            return;
+        const auto& doc = controller->doc();
+        for (int t = 0; t < engineFrame.sessionFeed.trackCount; ++t)
+        {
+            const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
+            for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
+            {
+                const auto& cell = row.slots[(std::size_t) s];
+                if (cell.clipId == 0)
+                    continue;
+                arrangeFeed.clipIds.push_back (cell.clipId);
+                arrangeFeed.clipNames.add (juce::String::fromUTF8 (cell.name));
+                arrangeFeed.clipLengths.push_back (cell.lengthBars);
+                arrangeFeed.clipTracks.push_back (row.trackId);
+            }
+        }
+        const std::int64_t barFrames = gc::core::engine::Transport::barLengthSamples (doc.sampleRate, doc.tempoMilliBpm);
+        for (const auto& region : doc.regions)
+        {
+            arrangeFeed.regionRecords.push_back (region);
+            std::array<float, 64> peaks {};
+            if (auto it = regionPeaks.find (region.id); it != regionPeaks.end())
+                peaks = it->second;
+            arrangeFeed.regionPeaks.push_back (peaks);
+            arrangeFeed.regionSourceTotals.push_back (
+                regionSourceTotals.find (region.id) != regionSourceTotals.end()
+                    ? regionSourceTotals[region.id]
+                    : region.sourceOffsetFrames + region.sourceLengthFrames);
+        }
+        for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
+            arrangeFeed.trackStreamStates.push_back (
+                (int) engineFrame.trackAudioFeed.tracks[(std::size_t) t].state);
+        for (const auto& region : doc.regions)
+        {
+            int streamState = (int) gc::core::engine::StreamState::idle;
+            for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
+                if (engineFrame.trackAudioFeed.tracks[(std::size_t) t].trackId == region.trackId)
+                {
+                    streamState = (int) engineFrame.trackAudioFeed.tracks[(std::size_t) t].state;
+                    break;
+                }
+            arrangeFeed.regionStreamStates.push_back (streamState);
+        }
+        arrangeFeed.barFrames = barFrames;
+        arrangeFeed.selectedClipId = selectedSessionClipId;
+        arrangeFeed.selectedRegionId = selectedArrangeRegionId;
+        arrangeFeed.captureArmed = engineFrame.sessionFeed.captureArmed;
+        arrangeFeed.captureActive = engineFrame.sessionFeed.captureActive;
+        arrangeFeed.hint = sessionHintText;
+    }
+
+    // The region gestures' re-push (a fresh engine frame; the tick covers the
+    // steady state).
+    void pushArrangeFeed()
+    {
+        if (mainView == nullptr || engine == nullptr)
+            return;
+        gc::core::engine::EngineTelemetryFrame engineFrame;
+        if (! engine->readEngineTelemetry (engineFrame))
+            return;
+        gc::ui::ArrangeTimeline::Feed arrangeFeed;
+        arrangeFeed.arrange = engineFrame.arrangeFeed;
+        for (int t = 0; t < engineFrame.sessionFeed.trackCount; ++t)
+        {
+            const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
+            arrangeFeed.trackIds.push_back (row.trackId);
+            arrangeFeed.trackNames.add (juce::String::fromUTF8 (row.name));
+        }
+        completeArrangeFeed (engineFrame, arrangeFeed);
+        mainView->arrangePane().setFeed (arrangeFeed);
+    }
+
+    void arrangeRegionMove (const gc::core::project::AudioRegion& before, int newStartBar) override
+    {
+        if (engine == nullptr || newStartBar == before.startBar)
+            return;
+        auto after = before;
+        after.startBar = newStartBar;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetRegionCommand> (before, after)); ! status.ok)
+        {
+            // A move onto another region on the same track refuses naming both (D6).
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "arrange: the region move was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    void arrangeRegionRemove (const gc::core::project::AudioRegion& region) override
+    {
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::RemoveRegionCommand> (region)); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "arrange: the region remove was refused: " + status.reason);
+        }
+        else
+        {
+            selectedArrangeRegionId = 0;
+            sessionHintText = "";
+        }
+        pushArrangeFeed();
+    }
+
+    void arrangeRegionEdit (const gc::core::project::AudioRegion& before,
+                            const gc::core::project::AudioRegion& after) override
+    {
+        if (engine == nullptr || before == after)
+            return;   // an unchanged gesture commits nothing (the identity filter)
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetRegionCommand> (before, after)); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "arrange: the region edit was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+    }
+
+    // Story 15 (D9): the assign-to-track leg — the cache mints first, then
+    // ONE AddRegionCommand at the playhead's bar (the Windows shell's shape).
+    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    {
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen())
+            return;
+        const juce::String canonical = hashHex.toLowerCase();
+        std::int64_t storedFrames = 0;
+        int storedRate = (int) gc::core::kDefaultSampleRateHz;
+        for (const auto& entry : index.entries())
+            if (entry.hashHex == canonical)
+            {
+                storedFrames = entry.meta.lengthSamples;
+                storedRate = entry.meta.sampleRate;
+                break;
+            }
+        const auto& doc = controller->doc();
+        const int rateHz = doc.sampleRate;
+        const std::int64_t projectFrames = gc::core::undo::regionSourceFramesAtProjectRate (storedFrames, storedRate, rateHz);
+        if (projectFrames <= 0)
+        {
+            sessionHintText = "assign refused: the source carries no frames";
+            return;
+        }
+        juce::String cachePath;
+        std::int64_t cacheFrames = 0;
+        juce::String mintReason;
+        if (auto status = captureImporter().mintStreamCache (canonical, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
+        {
+            // A failed mint is a NAMED refusal (D12), never a silent gap.
+            sessionHintText = "stream cache: " + mintReason;
+            services.log (LogSeverity::warning, "library: the stream cache mint failed: " + mintReason);
+            return;
+        }
+        gc::core::engine::RtTelemetryFrame rt;
+        std::int64_t playheadBar = 0;
+        if (engine->readRtTelemetry (rt))
+            playheadBar = gc::core::engine::Transport::barIndexAtSamples (rt.playheadSamples, rateHz, doc.tempoMilliBpm);
+        const int lengthBars = gc::core::undo::regionLengthBarsForSource (projectFrames, rateHz, doc.tempoMilliBpm);
+        gc::core::project::AudioRegion region;
+        region.trackId = trackId;
+        region.name = gc::core::undo::nextRegionAutoName (doc);
+        region.hashHex = canonical;
+        region.startBar = (int) playheadBar;
+        region.lengthBars = lengthBars;
+        region.sourceLengthFrames = projectFrames;
+        if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::AddRegionCommand> (region)); ! status.ok)
+        {
+            sessionHintText = status.reason;
+            services.log (LogSeverity::info, "library: the assign to track was refused: " + status.reason);
+        }
+        else
+            sessionHintText = "";
+        pushArrangeFeed();
     }
 
     void resyncMirrorsFromFeed (const gc::core::engine::PatternFeed& feed)

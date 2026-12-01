@@ -250,6 +250,11 @@ struct EngineSnapshot
     SessionFeed sessionFeed {};
     ArrangeFeed arrangeFeed {};
 
+    // Story 15 (AD-24/D12): the per-track audio feed rides the same one-home
+    // exchange (the publish is an index swap — the RT reads none of it; the
+    // streamers' rings ARE the RT's own view).
+    TrackAudioFeed trackAudioFeed {};
+
     // The engine's last-applied command watermark at publish time (AD-22) and
     // its newest refusal — the RT relays both into telemetry each buffer.
     std::uint64_t appliedSequence = 0;

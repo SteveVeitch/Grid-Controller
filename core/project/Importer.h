@@ -146,6 +146,46 @@ public:
 
     static constexpr int kMaxPeaksBuckets = 4096;   // the editor's waveform resolution ceiling
 
+    //==========================================================================
+    // Story 15 (CAP-11) — the canonical PCM stream cache (AD-6/AD-9).
+    //==========================================================================
+    // THE rate-conversion rule (the ONE home, shared with SamplePool::hydrate):
+    // speedRatio = srcRate / projectRate (input samples per output sample);
+    // outLen = srcLength * projectRate / srcRate, FLOORED (so the interpolator's
+    // input request always fits the decoded source); per channel, the
+    // juce_audio_basics Catmull-Rom interpolator (pure arithmetic, no lookup
+    // tables — AD-7), one interpolator per channel as the module requires. A
+    // source already at the project rate decodes directly (no conversion). The
+    // mint walks the decode in bounded windows so peak RAM is bounded by the
+    // SOURCE FILE, never the decoded length.
+    //
+    // mintStreamCache (D3): mints the canonical PCM cache for one library asset
+    // at the project rate — interleaved little-endian float32, ALWAYS stereo
+    // (a mono source duplicates channel 0 at mint time, so the engine's rings
+    // are uniformly stereo), NO header, byte-deterministic, written atomically
+    // (temp + rename) in bounded kStreamCacheChunkFrames chunks under
+    // <storeDirectory>/stream/. Idempotent: an existing cache of the expected
+    // byte length (outLen * kStreamChannels * 4) is REUSED — never re-decoded;
+    // a missing or wrong-length cache is re-minted (never trusted). The cache
+    // is NOT a library asset: it lives in its own subdirectory and never
+    // appears in the index or the Library pane (AD-11/AD-26 — derived,
+    // deletable, regenerable data, never the source of truth). The stream
+    // directory is the shell-owned directory creation (the file port has no
+    // mkdir, the blob-store precedent); a missing directory is a visible
+    // refusal naming the path. `outLogicalPath` carries the cache's logical
+    // path; `outFrames` the minted (or reused) frame count.
+    [[nodiscard]] io::PortStatus mintStreamCache (const juce::String& hashHex, int projectRateHz,
+                                                  juce::String& outLogicalPath, std::int64_t& outFrames,
+                                                  juce::String& outReason);
+
+    // The cache's logical path for a hash at one rate (the story-4 path-form
+    // precedent: blobPathFor). Hashes are validated hex so the path cannot
+    // traverse.
+    [[nodiscard]] static juce::String streamCachePathFor (const juce::String& storeDirectory,
+                                                          const juce::String& hashHex, int rateHz);
+
+    static constexpr const char* kStreamCacheDirName = "stream";   // under the store directory
+
     // The blob's logical path for a hash (the flat content-addressed store —
     // no subdirectories; hashes are validated hex so the path cannot traverse).
     [[nodiscard]] juce::String blobPathFor (const juce::String& hashHex) const;

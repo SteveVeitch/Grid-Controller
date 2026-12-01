@@ -1246,14 +1246,71 @@ inline void insertSpanCanonical (std::vector<project::ArrangementSpan>& spans, c
     spans.insert (point, span);
 }
 
+// Story 15 (D1/D11): the regions' canonical order (id-ascending — the clip
+// precedent) and the auto-name helper (assign names "Region N" with the
+// LOWEST FREE index across all tracks, the D7/D8 clip/track naming
+// precedents; the shells call this before constructing AddRegionCommand).
+inline void insertRegionCanonical (std::vector<project::AudioRegion>& regions, const project::AudioRegion& region)
+{
+    auto point = regions.begin();
+    while (point != regions.end() && point->id < region.id)
+        ++point;
+    regions.insert (point, region);
+}
+
+[[nodiscard]] inline juce::String nextRegionAutoName (const project::ProjectDoc& doc)
+{
+    for (int n = 1;; ++n)
+    {
+        const juce::String candidate = juce::String ("Region ") + juce::String (n);
+        bool taken = false;
+        for (const auto& region : doc.regions)
+            if (region.name == candidate)
+            {
+                taken = true;
+                break;
+            }
+        if (! taken)
+            return candidate;
+    }
+}
+
+// The assign flow's placement helper (D9 — the pure helpers the shells call,
+// the SessionGrid tap-target precedent): the source's stored-rate length →
+// project-rate frames (the shared rule's FLOOR — the mint's own conversion),
+// and that duration rounded UP to whole bars at the current tempo (a bar =
+// 16 sixteenths = floor(rate·240'000 / tempo) samples, the ONE bar-grid
+// helper's barStartSamples(1) — no second bar math anywhere).
+[[nodiscard]] inline std::int64_t regionSourceFramesAtProjectRate (std::int64_t storedFrames,
+                                                                   int storedRateHz, int projectRateHz)
+{
+    if (storedFrames <= 0 || storedRateHz <= 0 || projectRateHz <= 0)
+        return 0;
+    return storedFrames * (std::int64_t) projectRateHz / (std::int64_t) storedRateHz;
+}
+
+[[nodiscard]] inline int regionLengthBarsForSource (std::int64_t projectRateFrames,
+                                                    int rateHz, int tempoMilliBpm)
+{
+    if (projectRateFrames <= 0 || rateHz <= 0 || tempoMilliBpm <= 0)
+        return gc::core::kMinRegionLengthBars;
+    const std::int64_t barFrames = ((std::int64_t) rateHz * 240000) / (std::int64_t) tempoMilliBpm;
+    if (barFrames <= 0)
+        return gc::core::kMinRegionLengthBars;
+    return (int) std::min<std::int64_t> ((projectRateFrames + barFrames - 1) / barFrames,
+                                         (std::int64_t) gc::core::kMaxArrangementBars);
+}
+
 class AddTrackCommand final : public UndoCommand
 {
 public:
     AddTrackCommand (project::Track trackIn, std::vector<project::PadProgram> routedProgramsIn = {},
                      std::vector<project::Clip> removedClipsIn = {},
-                     std::vector<project::ArrangementSpan> removedSpansIn = {})
+                     std::vector<project::ArrangementSpan> removedSpansIn = {},
+                     std::vector<project::AudioRegion> removedRegionsIn = {})
         : track (std::move (trackIn)), routedPrograms (std::move (routedProgramsIn)),
-          removedClips (std::move (removedClipsIn)), removedSpans (std::move (removedSpansIn)) {}
+          removedClips (std::move (removedClipsIn)), removedSpans (std::move (removedSpansIn)),
+          removedRegions (std::move (removedRegionsIn)) {}
 
     [[nodiscard]] juce::String label() const override { return "add track '" + track.name + "'"; }
     [[nodiscard]] juce::String op() const override { return "addTrack"; }
@@ -1262,8 +1319,9 @@ public:
     {
         // The story-3 shape when nothing is routed (the legacy reading); the
         // D7 shape wraps it with the routed programs; the story-14 shape adds
-        // the clip/span cascade restore.
-        if (routedPrograms.empty() && removedClips.empty() && removedSpans.empty())
+        // the clip/span cascade restore; the story-15 shape adds the region
+        // cascade restore.
+        if (routedPrograms.empty() && removedClips.empty() && removedSpans.empty() && removedRegions.empty())
             return project::trackToVar (track);
         auto* object = new juce::DynamicObject();
         object->setProperty ("track", project::trackToVar (track));
@@ -1279,6 +1337,10 @@ public:
         for (const auto& span : removedSpans)
             spanArray.add (project::arrangementSpanToVar (span));
         object->setProperty ("removedSpans", spanArray);
+        juce::Array<juce::var> regionArray;
+        for (const auto& region : removedRegions)
+            regionArray.add (project::regionToVar (region));
+        object->setProperty ("removedRegions", regionArray);
         return juce::var (object);
     }
 
@@ -1289,6 +1351,7 @@ private:
     std::vector<project::PadProgram> routedPrograms;   // the D7 re-route's restored routes
     std::vector<project::Clip> removedClips;           // story 14: the cascaded clips' restore
     std::vector<project::ArrangementSpan> removedSpans;   // story 14: the cascaded spans' restore
+    std::vector<project::AudioRegion> removedRegions;   // story 15: the cascaded regions' restore
 };
 
 class RemoveTrackCommand final : public UndoCommand
@@ -1296,16 +1359,18 @@ class RemoveTrackCommand final : public UndoCommand
 public:
     RemoveTrackCommand (project::Track trackIn, std::vector<project::PadProgram> routedProgramsIn = {},
                         std::vector<project::Clip> removedClipsIn = {},
-                        std::vector<project::ArrangementSpan> removedSpansIn = {})
+                        std::vector<project::ArrangementSpan> removedSpansIn = {},
+                        std::vector<project::AudioRegion> removedRegionsIn = {})
         : track (std::move (trackIn)), routedPrograms (std::move (routedProgramsIn)),
-          removedClips (std::move (removedClipsIn)), removedSpans (std::move (removedSpansIn)) {}
+          removedClips (std::move (removedClipsIn)), removedSpans (std::move (removedSpansIn)),
+          removedRegions (std::move (removedRegionsIn)) {}
 
     [[nodiscard]] juce::String label() const override { return "remove track '" + track.name + "'"; }
     [[nodiscard]] juce::String op() const override { return "removeTrack"; }
 
     [[nodiscard]] juce::var record() const override
     {
-        if (routedPrograms.empty() && removedClips.empty() && removedSpans.empty())
+        if (routedPrograms.empty() && removedClips.empty() && removedSpans.empty() && removedRegions.empty())
             return project::trackToVar (track);
         auto* object = new juce::DynamicObject();
         object->setProperty ("track", project::trackToVar (track));
@@ -1315,6 +1380,7 @@ public:
         object->setProperty ("routedPrograms", routed);
         // Story 14 (D8): the clip/span cascade rides the SAME record — the
         // undo restores track, routes, clips and spans in one command.
+        // Story 15 (D11): the track's REGIONS cascade in the same record too.
         juce::Array<juce::var> clipArray;
         for (const auto& clip : removedClips)
             clipArray.add (project::clipToVar (clip));
@@ -1323,6 +1389,10 @@ public:
         for (const auto& span : removedSpans)
             spanArray.add (project::arrangementSpanToVar (span));
         object->setProperty ("removedSpans", spanArray);
+        juce::Array<juce::var> regionArray;
+        for (const auto& region : removedRegions)
+            regionArray.add (project::regionToVar (region));
+        object->setProperty ("removedRegions", regionArray);
         return juce::var (object);
     }
 
@@ -1379,15 +1449,29 @@ public:
                 else
                     ++spanIt;
             }
+            // Story 15 (D11): the track's regions cascade in the SAME command;
+            // the inverse restores all in one step.
+            std::vector<project::AudioRegion> regions;
+            for (auto regionIt = doc.regions.begin(); regionIt != doc.regions.end();)
+            {
+                if (regionIt->trackId == track.id)
+                {
+                    regions.push_back (*regionIt);
+                    regionIt = doc.regions.erase (regionIt);
+                }
+                else
+                    ++regionIt;
+            }
             doc.tracks.erase (it);
             // The collected cascade travels with THIS command too: record()
             // runs on the pushed forward (the stack serialises it), so the
-            // wrapped record carries the routes/clips/spans the removal
-            // collected — the factory rebuild restores all of them.
+            // wrapped record carries the routes/clips/spans/regions the
+            // removal collected — the factory rebuild restores all of them.
             routedPrograms = std::move (routed);
             removedClips = std::move (clips);
             removedSpans = std::move (spans);
-            return std::make_unique<AddTrackCommand> (track, routedPrograms, removedClips, removedSpans);
+            removedRegions = std::move (regions);
+            return std::make_unique<AddTrackCommand> (track, routedPrograms, removedClips, removedSpans, removedRegions);
         }
         outReason = juce::String ("no track with id ") + juce::String ((juce::int64) track.id);
         return nullptr;
@@ -1398,6 +1482,7 @@ private:
     std::vector<project::PadProgram> routedPrograms;   // the D7 re-route's restored routes
     std::vector<project::Clip> removedClips;           // story 14: the cascaded clips
     std::vector<project::ArrangementSpan> removedSpans;   // story 14: the cascaded spans
+    std::vector<project::AudioRegion> removedRegions;   // story 15: the cascaded regions
 };
 
 inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
@@ -1473,6 +1558,30 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
                             + juce::String (gc::core::kMaxArrangementSpans) + "-span budget (all-or-nothing)";
             return nullptr;
         }
+        // Story 15 (D11): the regions' restore budget — all-or-nothing.
+        {
+            int trackRegions = 0;
+            for (const auto& existing : doc.regions)
+                if (existing.trackId == track.id)
+                    ++trackRegions;
+            if ((int) doc.regions.size() + (int) removedRegions.size() > gc::core::kMaxRegionsTotal)
+            {
+                outReason = juce::String ("refused track restore: the doc carries ")
+                                + juce::String ((int) doc.regions.size()) + " regions and the restore would add "
+                                + juce::String ((int) removedRegions.size()) + ", above the "
+                                + juce::String (gc::core::kMaxRegionsTotal) + "-region budget (all-or-nothing)";
+                return nullptr;
+            }
+            if (trackRegions + (int) removedRegions.size() > gc::core::kMaxRegionsPerTrack)
+            {
+                outReason = juce::String ("refused track restore: track id ")
+                                + juce::String ((juce::int64) track.id) + " carries "
+                                + juce::String (trackRegions) + " regions and the restore would add "
+                                + juce::String ((int) removedRegions.size()) + ", above the "
+                                + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget (all-or-nothing)";
+                return nullptr;
+            }
+        }
     }
     for (const auto& clip : removedClips)
     {
@@ -1511,7 +1620,22 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
             }
         insertSpanCanonical (doc.arrangement, span);
     }
-    return std::make_unique<RemoveTrackCommand> (track, routedPrograms, removedClips, removedSpans);
+    // Story 15 (D11): the cascaded regions restore after the track is back
+    // (their ids must be absent — the removal took them with the track; their
+    // hashes are doc assets the asset removal path never touched). One undo
+    // restores the track + routes + clips + spans + regions exactly.
+    for (const auto& region : removedRegions)
+    {
+        for (const auto& existing : doc.regions)
+            if (existing.id == region.id)
+            {
+                outReason = juce::String ("the track-restore record's region id ")
+                                + juce::String ((juce::int64) region.id) + " already exists";
+                return nullptr;
+            }
+        insertRegionCanonical (doc.regions, region);
+    }
+    return std::make_unique<RemoveTrackCommand> (track, routedPrograms, removedClips, removedSpans, removedRegions);
 }
 
 //==============================================================================
@@ -1549,10 +1673,12 @@ class AddAssetCommand final : public UndoCommand
 public:
     explicit AddAssetCommand (project::AssetRef assetIn,
                               std::vector<project::PadProgram> wholeProgramsIn = {},
-                              std::vector<ProgramPatch> patchesIn = {})
+                              std::vector<ProgramPatch> patchesIn = {},
+                              std::vector<project::AudioRegion> removedRegionsIn = {})
         : asset (std::move (assetIn)),
           wholePrograms (std::move (wholeProgramsIn)),
-          patches (std::move (patchesIn))
+          patches (std::move (patchesIn)),
+          removedRegions (std::move (removedRegionsIn))
     {
         asset.hashHex = asset.hashHex.toLowerCase(); // AD-9 canonical form at the mutation boundary
         for (auto& program : wholePrograms)
@@ -1577,9 +1703,10 @@ public:
     [[nodiscard]] juce::String label() const override
     {
         juce::String text = "add asset '" + asset.hashHex + "'";
-        if (! wholePrograms.empty() || ! patches.empty())
+        if (! wholePrograms.empty() || ! patches.empty() || ! removedRegions.empty())
             text << " (restores " << (int) wholePrograms.size() << " whole pad programs and "
-                 << (int) patches.size() << " layer patches)";
+                 << (int) patches.size() << " layer patches and "
+                 << (int) removedRegions.size() << " region(s))";
         return text;
     }
 
@@ -1587,7 +1714,7 @@ public:
 
     [[nodiscard]] juce::var record() const override
     {
-        if (wholePrograms.empty() && patches.empty())
+        if (wholePrograms.empty() && patches.empty() && removedRegions.empty())
             return project::assetToVar (asset);   // the story-4 shape, unchanged
 
         auto* object = new juce::DynamicObject();
@@ -1607,6 +1734,13 @@ public:
             patchArray.add (juce::var (patchObject));
         }
         object->setProperty ("patches", patchArray);
+        // Story 15 (D11): the region cascade rides the SAME record — every
+        // region referencing the hash was cleared by the removal; the undo
+        // restores asset + regions in one command.
+        juce::Array<juce::var> regionArray;
+        for (const auto& region : removedRegions)
+            regionArray.add (project::regionToVar (region));
+        object->setProperty ("removedRegions", regionArray);
         return juce::var (object);
     }
 
@@ -1626,6 +1760,7 @@ private:
     project::AssetRef asset;
     std::vector<project::PadProgram> wholePrograms;   // empty for a plain asset add
     std::vector<ProgramPatch> patches;
+    std::vector<project::AudioRegion> removedRegions;   // story 15: the cleared regions' restore
 };
 
 class RemoveAssetCommand final : public UndoCommand
@@ -1640,9 +1775,10 @@ public:
     [[nodiscard]] juce::String label() const override
     {
         juce::String text = "remove asset '" + asset.hashHex + "'";
-        if (! wholeProgramsCleared.empty() || ! patchesCleared.empty())
+        if (! wholeProgramsCleared.empty() || ! patchesCleared.empty() || ! regionsCleared.empty())
             text << " (clears " << (int) wholeProgramsCleared.size() << " whole pad programs and "
-                 << (int) patchesCleared.size() << " layer patches)";
+                 << (int) patchesCleared.size() << " layer patches and "
+                 << (int) regionsCleared.size() << " region(s))";
         return text;
     }
 
@@ -1652,7 +1788,7 @@ public:
     // entries apply() cleared are what gets persisted and restored.
     [[nodiscard]] juce::var record() const override
     {
-        if (wholeProgramsCleared.empty() && patchesCleared.empty())
+        if (wholeProgramsCleared.empty() && patchesCleared.empty() && regionsCleared.empty())
             return project::assetToVar (asset);   // the story-4 shape, unchanged
 
         auto* object = new juce::DynamicObject();
@@ -1672,6 +1808,12 @@ public:
             patchArray.add (juce::var (patchObject));
         }
         object->setProperty ("patches", patchArray);
+        // Story 15 (D11): the region cascade rides the SAME record — the undo
+        // restores asset + regions in one command.
+        juce::Array<juce::var> regionArray;
+        for (const auto& region : regionsCleared)
+            regionArray.add (project::regionToVar (region));
+        object->setProperty ("removedRegions", regionArray);
         return juce::var (object);
     }
 
@@ -1710,6 +1852,19 @@ public:
         // orphaned zone hash can ever persist.
         wholeProgramsCleared.clear();
         patchesCleared.clear();
+        // Story 15 (D11): every region referencing the hash is cleared in the
+        // SAME command; the one inverse restores asset + regions together.
+        regionsCleared.clear();
+        for (auto regionIt = doc.regions.begin(); regionIt != doc.regions.end();)
+        {
+            if (regionIt->hashHex == asset.hashHex)
+            {
+                regionsCleared.push_back (*regionIt);
+                regionIt = doc.regions.erase (regionIt);
+            }
+            else
+                ++regionIt;
+        }
         for (auto it = doc.pads.begin(); it != doc.pads.end();)
         {
             std::size_t referenced = 0;
@@ -1750,13 +1905,14 @@ public:
                 ++it;
             }
         }
-        return std::make_unique<AddAssetCommand> (asset, wholeProgramsCleared, patchesCleared);
+        return std::make_unique<AddAssetCommand> (asset, wholeProgramsCleared, patchesCleared, regionsCleared);
     }
 
 private:
     project::AssetRef asset;
     std::vector<project::PadProgram> wholeProgramsCleared;   // filled by apply; persisted through record()
     std::vector<ProgramPatch> patchesCleared;
+    std::vector<project::AudioRegion> regionsCleared;   // story 15: the cleared regions
 };
 
 inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
@@ -1824,6 +1980,21 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
     for (const auto& patch : patches)
         if (auto* current = findPad (doc, patch.bank, patch.pad); current != nullptr)
             *current = patch.from;
+
+    // Story 15 (D11): the cleared regions restore (their ids must be absent —
+    // the removal took them with the asset; the canonical id-ascending
+    // insertion restores the doc's sparse order exactly).
+    for (const auto& region : removedRegions)
+    {
+        for (const auto& existing : doc.regions)
+            if (existing.id == region.id)
+            {
+                outReason = juce::String ("the asset record's region id ")
+                                + juce::String ((juce::int64) region.id) + " already exists";
+                return nullptr;
+            }
+        insertRegionCanonical (doc.regions, region);
+    }
 
     return std::make_unique<RemoveAssetCommand> (asset);
 }
@@ -2935,10 +3106,353 @@ public:
         return std::make_unique<SetSpanCommand> (after, before);   // the exact inverse
     }
 
-private:
+    private:
     SpanSlot before;
     SpanSlot after;
 };
+
+//==============================================================================
+// Story 15 (AD-10/AD-22/AD-24): the region commands — regions are PROJECT
+// state (container v10). Every gesture is exactly ONE undoable command: an
+// explicit target end-state, the pre-state verified on apply, the exact
+// inverse, and the persisted-range rules through the ONE region validators
+// (ProjectDoc.h's isValidRegion / isValidRegions — the same rules the loader
+// enforces, so a command can never produce a doc this build's own loader
+// refuses). Region ids come from the doc's max+1 allocator (unique, nonzero,
+// never recycled); an identity edit is refused (the SetClipCommand
+// precedent). The assignment⇔asset invariant EXTENDS to regions: apply()
+// adds a missing AssetRef IN THE SAME COMMAND, and the single inverse removes
+// exactly the asset THIS command added (the SetPadProgramCommand pattern).
+//==============================================================================
+class RemoveRegionCommand;   // AddRegionCommand::apply mints it (defined below)
+
+class AddRegionCommand final : public UndoCommand
+{
+public:
+    // The fresh assign (D9): the shell names the region ("Region N", the
+    // lowest free index across ALL tracks, via nextRegionAutoName) and places
+    // it at the playhead's bar; the id is minted AT APPLY (the doc's max+1
+    // allocator). The template carries id 0.
+    explicit AddRegionCommand (project::AudioRegion regionTemplateIn)
+        : region (std::move (regionTemplateIn))
+    {
+        region.hashHex = region.hashHex.toLowerCase();   // AD-9 canonical form at the mutation boundary
+    }
+
+    // The rebuilt/restore form (the RemoveRegionCommand inverse): the full
+    // region plus the asset the forward added (re-added exactly when the
+    // removal's inverse runs).
+    explicit AddRegionCommand (project::AudioRegion regionIn, juce::String addedAssetHexIn)
+        : region (std::move (regionIn)), addedAssetHex (std::move (addedAssetHexIn)) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("add region '") + region.name + "' (track " + juce::String ((juce::int64) region.trackId)
+                   + ", bar " + juce::String (region.startBar) + ", " + juce::String (region.lengthBars) + " bar(s))";
+    }
+
+    [[nodiscard]] juce::String op() const override { return "addRegion"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("region", project::regionToVar (region));
+        if (addedAssetHex.isNotEmpty())
+            object->setProperty ("addedAsset", addedAssetHex);
+        return juce::var (object);
+    }
+
+    // Defined out-of-line below: it mints a RemoveRegionCommand, which must
+    // be a complete type there (the AddAssetCommand precedent).
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override;
+
+private:
+    project::AudioRegion region;
+    juce::String addedAssetHex;   // filled by apply; persisted through record()
+};
+
+class SetRegionCommand final : public UndoCommand
+{
+public:
+    // The editor card's field edits (D7): name, lengthBars, trim, fades and
+    // loop ride the whole-region before/after (one command per gesture commit;
+    // the id and the track are the identity and must match). An unchanged
+    // gesture commits nothing (the identity refusal).
+    SetRegionCommand (project::AudioRegion beforeIn, project::AudioRegion afterIn)
+        : before (std::move (beforeIn)), after (std::move (afterIn)) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("set region ") + juce::String ((juce::int64) after.id) + " ('"
+                   + after.name + "', bar " + juce::String (after.startBar) + ")";
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setRegion"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("before", project::regionToVar (before));
+        object->setProperty ("after", project::regionToVar (after));
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (before.id != after.id || before.trackId != after.trackId)
+        {
+            outReason = juce::String ("refused region edit: the before/after sides name different identities (")
+                            + juce::String ((juce::int64) before.id) + " on track "
+                            + juce::String ((juce::int64) before.trackId) + " vs "
+                            + juce::String ((juce::int64) after.id) + " on track "
+                            + juce::String ((juce::int64) after.trackId) + ")";
+            return nullptr;
+        }
+        if (before == after)
+        {
+            outReason = "refused region edit: the before and after regions are identical (a no-op is not a command)";
+            return nullptr;
+        }
+        juce::String validatorReason;
+        std::int64_t knownIds[gc::core::kMaxTracks] {};
+        int knownCount = 0;
+        for (const auto& track : doc.tracks)
+            if (knownCount < gc::core::kMaxTracks)
+                knownIds[knownCount++] = track.id;
+        if (! project::isValidRegion (after, validatorReason, knownIds, knownCount))
+        {
+            outReason = "refused region edit: " + validatorReason;
+            return nullptr;
+        }
+        bool assetPresent = false;
+        for (const auto& asset : doc.assets)
+            if (asset.hashHex == after.hashHex)
+            {
+                assetPresent = true;
+                break;
+            }
+        if (! assetPresent)
+        {
+            outReason = juce::String ("refused region edit: hash '") + after.hashHex
+                            + "' is not a project asset (the assignment-asset invariant)";
+            return nullptr;
+        }
+        for (auto it = doc.regions.begin(); it != doc.regions.end(); ++it)
+        {
+            if (it->id != after.id)
+                continue;
+            if (! (*it == before))
+            {
+                outReason = juce::String ("region id ") + juce::String ((juce::int64) after.id)
+                                + " no longer matches the recorded pre-state";
+                return nullptr;
+            }
+            // The D6 overlap rule, re-checked against the doc MINUS the before
+            // region (the edit's own slot is freed by the swap).
+            for (const auto& existing : doc.regions)
+            {
+                if (existing.id == after.id || existing.trackId != after.trackId)
+                    continue;
+                if (existing.startBar < after.startBar + after.lengthBars
+                    && after.startBar < existing.startBar + existing.lengthBars)
+                {
+                    outReason = juce::String ("refused region edit: '") + existing.name + "' (bars "
+                                    + juce::String (existing.startBar) + ".."
+                                    + juce::String (existing.startBar + existing.lengthBars) + ") and '"
+                                    + after.name + "' (bars " + juce::String (after.startBar) + ".."
+                                    + juce::String (after.startBar + after.lengthBars)
+                                    + ") would overlap on one track";
+                    return nullptr;
+                }
+            }
+            *it = after;
+            return std::make_unique<SetRegionCommand> (after, before);   // the exact inverse
+        }
+        outReason = juce::String ("no region with id ") + juce::String ((juce::int64) after.id);
+        return nullptr;
+    }
+
+private:
+    project::AudioRegion before;
+    project::AudioRegion after;
+};
+
+class RemoveRegionCommand final : public UndoCommand
+{
+public:
+    // The removal: the region (and the asset THIS command's forward added —
+    // the AddRegionCommand inverse carries the hash). The undo restores the
+    // region (and re-adds the asset exactly when the forward added it).
+    explicit RemoveRegionCommand (project::AudioRegion regionIn, juce::String removeAssetHexIn = {})
+        : region (std::move (regionIn)), removeAssetHex (std::move (removeAssetHexIn)) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("remove region '") + region.name + "'";
+    }
+
+    [[nodiscard]] juce::String op() const override { return "removeRegion"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("region", project::regionToVar (region));
+        if (removeAssetHex.isNotEmpty())
+            object->setProperty ("removeAsset", removeAssetHex);
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        for (auto it = doc.regions.begin(); it != doc.regions.end(); ++it)
+        {
+            if (it->id != region.id)
+                continue;
+            if (! (*it == region))
+            {
+                outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                                + " no longer matches the recorded pre-state";
+                return nullptr;
+            }
+            doc.regions.erase (it);
+            // The remove-if-added fact (the assignment⇔asset invariant): the
+            // inverse's forward added this asset; remove it only when no
+            // other doc reference still needs it.
+            if (removeAssetHex.isNotEmpty())
+            {
+                bool stillReferenced = false;
+                for (const auto& other : doc.regions)
+                    if (other.hashHex == removeAssetHex)
+                    {
+                        stillReferenced = true;
+                        break;
+                    }
+                for (const auto& program : doc.pads)
+                {
+                    for (const auto& layer : program.layers)
+                        if (layer.hashHex == removeAssetHex)
+                            stillReferenced = true;
+                    for (const auto& zone : program.zones)
+                        if (zone.hashHex == removeAssetHex)
+                            stillReferenced = true;
+                }
+                if (! stillReferenced)
+                {
+                    bool removed = false;
+                    for (auto assetIt = doc.assets.begin(); assetIt != doc.assets.end(); ++assetIt)
+                        if (assetIt->hashHex == removeAssetHex)
+                        {
+                            doc.assets.erase (assetIt);
+                            removed = true;
+                            break;
+                        }
+                    if (! removed)
+                    {
+                        outReason = juce::String ("the region's added asset '") + removeAssetHex
+                                        + "' is missing from the doc";
+                        return nullptr;
+                    }
+                }
+            }
+            return std::make_unique<AddRegionCommand> (region, removeAssetHex);   // the exact inverse
+        }
+        outReason = juce::String ("no region with id ") + juce::String ((juce::int64) region.id);
+        return nullptr;
+    }
+
+private:
+    project::AudioRegion region;
+    juce::String removeAssetHex;
+};
+
+inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
+{
+    // The id: the fresh form mints the doc's max+1 (unique, nonzero,
+    // never recycled); the rebuilt form carries its own.
+    if (region.id == 0)
+    {
+        std::int64_t maxId = 0;
+        for (const auto& existing : doc.regions)
+            maxId = std::max (maxId, existing.id);
+        region.id = maxId + 1;
+    }
+
+    juce::String validatorReason;
+    std::int64_t knownIds[gc::core::kMaxTracks] {};
+    int knownCount = 0;
+    for (const auto& track : doc.tracks)
+        if (knownCount < gc::core::kMaxTracks)
+            knownIds[knownCount++] = track.id;
+    if (! project::isValidRegion (region, validatorReason, knownIds, knownCount))
+    {
+        outReason = "refused region add: " + validatorReason;
+        return nullptr;
+    }
+    for (const auto& existing : doc.regions)
+        if (existing.id == region.id)
+        {
+            outReason = juce::String ("a region with id ") + juce::String ((juce::int64) region.id)
+                            + " already exists";
+            return nullptr;
+        }
+    // The budgets (all-or-nothing, AD-5, named with the numbers).
+    int trackRegions = 0;
+    for (const auto& existing : doc.regions)
+        if (existing.trackId == region.trackId)
+            ++trackRegions;
+    if (trackRegions + 1 > gc::core::kMaxRegionsPerTrack)
+    {
+        outReason = juce::String ("refused region add: track id ")
+                        + juce::String ((juce::int64) region.trackId) + " carries "
+                        + juce::String (trackRegions) + " regions, at the "
+                        + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
+        return nullptr;
+    }
+    if (doc.regions.size() + 1 > (std::size_t) gc::core::kMaxRegionsTotal)
+    {
+        outReason = juce::String ("refused region add: the doc carries ")
+                        + juce::String ((int) doc.regions.size()) + " regions, at the "
+                        + juce::String (gc::core::kMaxRegionsTotal) + "-region budget";
+        return nullptr;
+    }
+    // The D6 overlap rule: two regions on the same track may not overlap
+    // in bar time — the refusal names BOTH regions and the bars.
+    for (const auto& existing : doc.regions)
+    {
+        if (existing.trackId != region.trackId)
+            continue;
+        if (existing.startBar < region.startBar + region.lengthBars
+            && region.startBar < existing.startBar + existing.lengthBars)
+        {
+            outReason = juce::String ("refused region add: '") + existing.name + "' (bars "
+                            + juce::String (existing.startBar) + ".."
+                            + juce::String (existing.startBar + existing.lengthBars) + ") and '"
+                            + region.name + "' (bars " + juce::String (region.startBar) + ".."
+                            + juce::String (region.startBar + region.lengthBars)
+                            + ") would overlap on one track";
+            return nullptr;
+        }
+    }
+    // The assignment⇔asset invariant: a missing AssetRef is added in the
+    // SAME command; the inverse removes exactly the asset THIS command
+    // added.
+    addedAssetHex = {};
+    bool assetPresent = false;
+    for (const auto& asset : doc.assets)
+        if (asset.hashHex == region.hashHex)
+        {
+            assetPresent = true;
+            break;
+        }
+    if (! assetPresent)
+    {
+        doc.assets.push_back (project::AssetRef { region.hashHex });
+        addedAssetHex = region.hashHex;
+    }
+
+    insertRegionCanonical (doc.regions, region);
+    return std::make_unique<RemoveRegionCommand> (region, addedAssetHex);
+}
 
 //==============================================================================
 // The persisted-history factory: rebuilds the forward/inverse command pair from
@@ -3045,6 +3559,7 @@ constexpr int kHistoryRecordLenientVersion = 6;
         std::vector<project::PadProgram> routedPrograms;
         std::vector<project::Clip> removedClips;
         std::vector<project::ArrangementSpan> removedSpans;
+        std::vector<project::AudioRegion> removedRegions;
         auto* object = record.getDynamicObject();
         const bool wrapped = object != nullptr && object->hasProperty ("track");
         if (wrapped)
@@ -3156,14 +3671,49 @@ constexpr int kHistoryRecordLenientVersion = 6;
                     removedSpans.push_back (std::move (span));
                 }
             }
+            // Story 15 (D11): the region cascade restore rides the SAME record
+            // (the legacy wrapped shape reads empty). Each region must name
+            // the record's track.
+            const auto regionsVar = object->getProperty ("removedRegions");
+            if (! regionsVar.isVoid())
+            {
+                if (! regionsVar.isArray())
+                {
+                    outReason = "the wrapped addTrack/removeTrack record's 'removedRegions' is not an array";
+                    return false;
+                }
+                for (const auto& regionVar : *regionsVar.getArray())
+                {
+                    project::AudioRegion region;
+                    if (! project::regionFromVar (regionVar, region, outReason, nullptr, -1))
+                    {
+                        outReason = "bad removed-region record: " + outReason;
+                        return false;
+                    }
+                    if (region.trackId != track.id)
+                    {
+                        outReason = juce::String ("the story-15 record's region '") + region.name
+                                        + "' does not name the record's track id";
+                        return false;
+                    }
+                    for (const auto& existing : removedRegions)
+                        if (existing.id == region.id)
+                        {
+                            outReason = juce::String ("the story-15 record carries a duplicate region id ")
+                                            + juce::String ((juce::int64) region.id);
+                            return false;
+                        }
+                    removedRegions.push_back (std::move (region));
+                }
+            }
         }
         else if (! project::trackFromVar (record, track, outReason))
         {
             outReason = "bad track record: " + outReason;
             return false;
         }
-        outPair.forward = std::make_unique<AddTrackCommand> (track, routedPrograms, removedClips, removedSpans);
-        outPair.inverse = std::make_unique<RemoveTrackCommand> (track, routedPrograms, removedClips, removedSpans);
+        outPair.forward = std::make_unique<AddTrackCommand> (track, routedPrograms, removedClips, removedSpans, removedRegions);
+        outPair.inverse = std::make_unique<RemoveTrackCommand> (track, routedPrograms, removedClips, removedSpans, removedRegions);
         if (op == "removeTrack")
             std::swap (outPair.forward, outPair.inverse);
         return true;
@@ -3289,9 +3839,11 @@ constexpr int kHistoryRecordLenientVersion = 6;
         project::AssetRef asset;
         std::vector<project::PadProgram> wholePrograms;
         std::vector<ProgramPatch> patches;
+        std::vector<project::AudioRegion> removedRegions;
 
         auto* object = record.getDynamicObject();
-        if (object != nullptr && (object->hasProperty ("whole") || object->hasProperty ("patches")))
+        if (object != nullptr && (object->hasProperty ("whole") || object->hasProperty ("patches")
+                                  || object->hasProperty ("removedRegions")))
         {
             // Story-7 layer-cascade shape: whole programs and/or from/to
             // patches (a partial cascade with no fully-removed pad carries
@@ -3302,6 +3854,40 @@ constexpr int kHistoryRecordLenientVersion = 6;
             {
                 outReason = "the asset record carries both the legacy 'pads' shape and the story-7 'whole'/'patches' shape; such a record is ambiguous";
                 return false;
+            }
+            // The story-7 shape's optional region cascade (story 15): a
+            // PRESENT key must be an array; every region must name the
+            // record's asset (the cascade that produced the record cleared
+            // entries naming it).
+            const auto assetRegionsVar = object->getProperty ("removedRegions");
+            if (! assetRegionsVar.isVoid() && ! assetRegionsVar.isArray())
+            {
+                outReason = "the asset record's 'removedRegions' is not an array";
+                return false;
+            }
+            for (const auto& regionVar : (assetRegionsVar.isVoid() ? juce::Array<juce::var>() : *assetRegionsVar.getArray()))
+            {
+                project::AudioRegion region;
+                if (! project::regionFromVar (regionVar, region, outReason, nullptr, -1))
+                {
+                    outReason = "bad asset record region: " + outReason;
+                    return false;
+                }
+                if (region.hashHex != asset.hashHex)
+                {
+                    outReason = juce::String ("the asset record's region '") + region.name
+                                    + "' names hash '" + region.hashHex + "' but the record's asset is '"
+                                    + asset.hashHex + "'";
+                    return false;
+                }
+                for (const auto& existing : removedRegions)
+                    if (existing.id == region.id)
+                    {
+                        outReason = juce::String ("the asset record carries a duplicate region id ")
+                                        + juce::String ((juce::int64) region.id);
+                        return false;
+                    }
+                removedRegions.push_back (std::move (region));
             }
             if (! project::assetFromVar (object->getProperty ("asset"), asset, outReason))
             {
@@ -3484,7 +4070,7 @@ constexpr int kHistoryRecordLenientVersion = 6;
                 return false;
             }
         }
-        outPair.forward = std::make_unique<AddAssetCommand> (asset, wholePrograms, patches);
+        outPair.forward = std::make_unique<AddAssetCommand> (asset, wholePrograms, patches, removedRegions);
         outPair.inverse = std::make_unique<RemoveAssetCommand> (asset);
         if (op == "removeAsset")
             std::swap (outPair.forward, outPair.inverse);
@@ -4227,6 +4813,66 @@ constexpr int kHistoryRecordLenientVersion = 6;
         }
         outPair.forward = std::make_unique<SetSpanCommand> (before, after);
         outPair.inverse = std::make_unique<SetSpanCommand> (after, before);
+        return true;
+    }
+
+    if (op == "addRegion" || op == "removeRegion")
+    {
+        // Story 15: the region record (the lenient read — the membership
+        // re-validates at the command's own apply) plus the remove-if-added
+        // asset hash (the assignment⇔asset invariant's remove-if-added fact).
+        auto* object = record.getDynamicObject();
+        project::AudioRegion region;
+        if (object == nullptr || ! project::regionFromVar (object->getProperty ("region"), region, outReason, nullptr, -1))
+        {
+            outReason = "bad region record: " + outReason;
+            return false;
+        }
+        const auto addedVar = object->getProperty (op == "addRegion" ? "addedAsset" : "removeAsset");
+        const juce::String addedHash = addedVar.isVoid() ? juce::String() : addedVar.toString().toLowerCase();
+        if (addedHash.isNotEmpty() && ! project::detail::isContentHash64 (addedHash))
+        {
+            outReason = juce::String (op) + " record carries an added-asset hash that is not a 64-digit lowercase hex content hash";
+            return false;
+        }
+        if (op == "addRegion")
+        {
+            outPair.forward = std::make_unique<AddRegionCommand> (region, addedHash);
+            outPair.inverse = std::make_unique<RemoveRegionCommand> (region, addedHash);
+        }
+        else
+        {
+            outPair.forward = std::make_unique<RemoveRegionCommand> (region, addedHash);
+            outPair.inverse = std::make_unique<AddRegionCommand> (region, addedHash);
+        }
+        return true;
+    }
+
+    if (op == "setRegion")
+    {
+        // Story 15 (D7): the place/move/trim/fade/loop/rename record — the
+        // before/after whole regions (the setClip pattern; the identities
+        // must match and an identity record is not a command).
+        auto* object = record.getDynamicObject();
+        project::AudioRegion before, after;
+        if (object == nullptr || ! project::regionFromVar (object->getProperty ("before"), before, outReason, nullptr, -1)
+            || ! project::regionFromVar (object->getProperty ("after"), after, outReason, nullptr, -1))
+        {
+            outReason = "bad setRegion record: " + outReason;
+            return false;
+        }
+        if (before.id != after.id || before.trackId != after.trackId)
+        {
+            outReason = "the setRegion record's before/after sides name different identities";
+            return false;
+        }
+        if (before == after)
+        {
+            outReason = "the setRegion record is an identity (before == after); such a record is not a command";
+            return false;
+        }
+        outPair.forward = std::make_unique<SetRegionCommand> (before, after);
+        outPair.inverse = std::make_unique<SetRegionCommand> (after, before);
         return true;
     }
 

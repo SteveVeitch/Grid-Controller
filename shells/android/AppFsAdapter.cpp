@@ -340,6 +340,37 @@ PortStatus AppFsAdapter::remove (const juce::String& logicalPath)
     }
 }
 
+//==============================================================================
+// Story 15 (CAP-11): arbitrary-offset reads — the streamer's open + seek +
+// sequential reads (AD-6). Read handles only; a write handle refuses visibly.
+//==============================================================================
+PortStatus AppFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
+{
+    try
+    {
+        if (offsetBytes < 0)
+            return PortStatus::failure (juce::String ("seek failed: negative offset ")
+                                            + juce::String ((juce::int64) offsetBytes));
+        const auto it = files_.find (handle);
+        if (it == files_.end())
+            return PortStatus::failure ("seek failed: unknown or closed file handle");
+        if (it->second.reader == nullptr)
+            return PortStatus::failure ("seek failed: handle is not open for reading");
+        if (! it->second.reader->setPosition (offsetBytes))
+            return PortStatus::failure (juce::String ("seek failed: could not reach byte ")
+                                            + juce::String ((juce::int64) offsetBytes));
+        return PortStatus::success();
+    }
+    catch (const std::exception& e)
+    {
+        return PortStatus::failure (juce::String ("seek failed: exception: ") + e.what());
+    }
+    catch (...)
+    {
+        return PortStatus::failure ("seek failed: unknown exception");
+    }
+}
+
 PortStatus AppFsAdapter::openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;

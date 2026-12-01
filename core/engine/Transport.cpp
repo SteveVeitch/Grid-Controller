@@ -2,6 +2,7 @@
 
 #include "Constants.h"
 #include "engine/MixerGraph.h"
+#include "seq/Sequencer.h"
 
 namespace gc::core::engine
 {
@@ -62,6 +63,31 @@ std::int64_t Transport::transportPositionAt (std::int64_t streamPosition) const 
     if (! playing_)
         return posAtAnchor_;
     return posAtAnchor_ + (streamPosition - anchorStream_);
+}
+
+//==============================================================================
+// Story 15 (AD-4): the ONE bar-grid helper — the free functions the clip
+// scheduler and the audio regions share (Transport.h's comment holds the
+// derivation; the 16th grid's sixteenthTime is the ONE authority underneath,
+// seq::sixteenthTime).
+//==============================================================================
+std::int64_t Transport::barStartSamples (int bar, int rateHz, int tempoMilliBpm) noexcept
+{
+    if (bar <= 0 || rateHz <= 0 || tempoMilliBpm <= 0)
+        return 0;
+    return seq::sixteenthTime (rateHz, tempoMilliBpm, (std::int64_t) bar * 16);
+}
+
+std::int64_t Transport::barLengthSamples (int rateHz, int tempoMilliBpm) noexcept
+{
+    return barStartSamples (1, rateHz, tempoMilliBpm);
+}
+
+std::int64_t Transport::barIndexAtSamples (std::int64_t transportSamples, int rateHz, int tempoMilliBpm) noexcept
+{
+    if (rateHz <= 0 || tempoMilliBpm <= 0 || transportSamples < 0)
+        return 0;
+    return seq::sixteenthIndexAt (rateHz, tempoMilliBpm, transportSamples) / 16;
 }
 
 void Transport::renderMetronome (MixerGraph& mixer, std::int64_t streamPosition, int frames,

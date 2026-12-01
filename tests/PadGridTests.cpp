@@ -938,6 +938,7 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void libraryNormaliseRequested (const juce::String&) override {}
     void libraryAssignChosen (const juce::String&, int, int) override {}
     void libraryAuditionSet (const juce::String&, bool) override {}
+    void libraryAssignToTrackChosen (const juce::String&, std::int64_t) override {}
 };
 
 // Story 13: the Mixer pane's listener — the tests' recorder (the MixerTests
@@ -998,6 +999,11 @@ struct ArrangeListenerStub final : public gc::ui::ArrangeTimeline::Listener
     void arrangeSpanResize (const gc::core::project::ArrangementSpan&, int) override {}
     void arrangeSpanRemove (const gc::core::project::ArrangementSpan&) override {}
     void arrangePlaySet (bool) override {}
+    // Story 15: the region gestures.
+    void arrangeRegionSelected (std::int64_t) override {}
+    void arrangeRegionMove (const gc::core::project::AudioRegion&, int) override {}
+    void arrangeRegionRemove (const gc::core::project::AudioRegion&) override {}
+    void arrangeRegionEdit (const gc::core::project::AudioRegion&, const gc::core::project::AudioRegion&) override {}
 };
 } // namespace
 

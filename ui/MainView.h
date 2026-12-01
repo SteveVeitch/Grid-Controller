@@ -88,6 +88,10 @@ public:
         virtual void libraryNormaliseRequested (const juce::String& hashHex) = 0;
         virtual void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) = 0;
         virtual void libraryAuditionSet (const juce::String& hashHex, bool play) = 0;
+        // Story 15 (D9/CAP-3's ledgered leg): the chooser's TRACK target —
+        // ONE AddRegionCommand in the shell (a region at the playhead's bar,
+        // whole-source trim, loop off; the cache mints first).
+        virtual void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) = 0;
     };
 
     // The transport strip's feed — everything comes from telemetry (AD-4),
@@ -202,6 +206,12 @@ public:
     void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) override
     {
         listener.libraryAssignChosen (hashHex, bank, pad);
+    }
+    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    {
+        // Story 15 (D9): the assign-to-track leg routes verbatim (the shell
+        // mints the ONE AddRegionCommand and pre-mints the cache).
+        listener.libraryAssignToTrackChosen (hashHex, trackId);
     }
     void libraryAuditionSet (const juce::String& hashHex, bool play) override
     {

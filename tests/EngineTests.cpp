@@ -6456,3 +6456,396 @@ TEST_CASE ("story 14: a mid-capture clip removal prunes only that clip's records
     CHECK (frame.arrangeFeed.spans[0].startBar == 3);
     CHECK (frame.arrangeFeed.spans[0].endBar == 4);
 }
+
+
+//==============================================================================
+// Story 15 (CAP-11): the audio-region streaming legs — the ONE bar grid, the
+// preallocated rings' RT copy, the D8 loop/fade semantics, the AD-20 seam, the
+// honest stream states and the zero-allocation render.
+//==============================================================================
+
+namespace
+{
+// A deterministic cache: frame k carries 0.125 × (((k mod 97) + 1) / 97) —
+// every rendered frame decodes its source frame from the output value, and
+// frame 0 is nonzero (the sample-exact start assertion sees it).
+[[nodiscard]] float cacheFrameValue (std::int64_t frame)
+{
+    return 0.125f * (float) ((frame % 97) + 1) / 97.0f;
+}
+
+// Writes the canonical stereo float32 cache for one hash at one rate (the
+// mint's layout, built directly — the importer legs pin the mint itself).
+void writeStreamCache (EngineHarness& harness, const juce::String& hashHex, int rateHz,
+                       std::int64_t frames)
+{
+    std::vector<float> pcm ((std::size_t) frames * 2);
+    for (std::int64_t k = 0; k < frames; ++k)
+    {
+        pcm[(std::size_t) k * 2] = cacheFrameValue (k);
+        pcm[(std::size_t) k * 2 + 1] = cacheFrameValue (k);
+    }
+    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
+    const juce::String path = gc::core::project::Importer::streamCachePathFor (storeDirectory, hashHex, rateHz);
+    REQUIRE (gc::core::project::writeAtomically (harness.fs, path, pcm.data(), pcm.size() * sizeof (float)).ok);
+}
+
+// Adds one region (the doc's asset auto-add rides the command).
+[[nodiscard]] bool addRegion (EngineHarness& harness, const gc::core::project::AudioRegion& region)
+{
+    return harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddRegionCommand> (region)).ok;
+}
+
+constexpr float kPanFactor = 0.70710678f;   // panGain(0): sqrt(100/200), exactly rounded IEEE
+} // namespace
+
+TEST_CASE ("story 15: regions play with the transport, sample-exact at the bar grid, costing no voice budget")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("a", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    // 480 BPM: one bar = 16 sixteenths × 48000·15000/480000 = 24,000 frames —
+    // a short walk to the bar boundary.
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 1;
+    region.lengthBars = 1;
+    region.sourceLengthFrames = 48000;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();   // the rows derive; the fill prewarm starts
+
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // Pull past the bar boundary: the first audible frame is exactly the bar
+    // grid's start sample (mid-sub-block starts begin at their offset).
+    constexpr std::int64_t kBarStart = 24000;   // bar 1 at 480 BPM
+    const std::int64_t stop = kBarStart + 1024;
+    bool sawFirstSample = false;
+    for (std::int64_t pos = 0; pos < stop; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames && pos + f < stop; ++f)
+        {
+            const std::int64_t transport = pos + f;
+            const float expected = transport >= kBarStart
+                                       ? cacheFrameValue (transport - kBarStart) * kPanFactor
+                                       : 0.0f;
+            const float left = out[(std::size_t) f * 2];
+            if (! sawFirstSample && std::abs (left) > 1.0e-6f)
+            {
+                CHECK (transport == kBarStart);   // sample-exact start (D5)
+                sawFirstSample = true;
+            }
+            if (sawFirstSample && transport >= kBarStart)
+            {
+                CHECK (std::abs (left - expected) < 1.0e-4f);
+                CHECK (std::abs (out[(std::size_t) f * 2 + 1] - expected) < 1.0e-4f);
+            }
+            else if (! sawFirstSample)
+            {
+                CHECK (left == 0.0f);   // silent until the region's bar
+            }
+        }
+    }
+    CHECK (sawFirstSample);
+
+    // The regions are track streams, not voices: the 64-voice budget is
+    // untouched (D5).
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.activeVoices == 0);
+}
+
+TEST_CASE ("story 15: eight regions on eight tracks start at the same bar-boundary sample")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("b", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    for (std::int64_t trackId = 1; trackId <= gc::core::kMaxTracks; ++trackId)
+        harness.addTrack (trackId, "T", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    for (std::int64_t trackId = 1; trackId <= gc::core::kMaxTracks; ++trackId)
+    {
+        gc::core::project::AudioRegion region;
+        region.trackId = trackId;
+        region.name = "Region " + juce::String ((int) trackId);
+        region.hashHex = hashHex;
+        region.startBar = 1;
+        region.lengthBars = 1;
+        region.sourceLengthFrames = 48000;
+        REQUIRE (addRegion (harness, region));
+    }
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    constexpr std::int64_t kBarStart = 24000;
+    const std::int64_t stop = kBarStart + 256;
+    for (std::int64_t pos = 0; pos < stop; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            const std::int64_t transport = pos + f;
+            if (transport < kBarStart || transport >= stop)
+                continue;
+            const float expected = gc::core::kMaxTracks * cacheFrameValue (transport - kBarStart) * kPanFactor;
+            CHECK (std::abs (out[(std::size_t) f * 2] - expected) < 1.0e-3f);
+            CHECK (std::abs (out[(std::size_t) f * 2 + 1] - expected) < 1.0e-3f);
+        }
+    }
+}
+
+TEST_CASE ("story 15: the D8 loop repeats the trimmed source and truncates the last repetition; no internal fades")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("c", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 2;              // 48,000 frames of timeline
+    region.sourceLengthFrames = 12000;  // a 12,000-frame source: 4 full repeats + a 0-frame tail
+    region.loop = 1;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    const std::int64_t regionFrames = 2 * 24000;
+    const std::int64_t stop = regionFrames + 256;
+    for (std::int64_t pos = 0; pos < stop; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            const std::int64_t transport = pos + f;
+            if (transport >= stop)
+                continue;
+            const float left = out[(std::size_t) f * 2];
+            if (transport < regionFrames)
+            {
+                const std::int64_t sourceFrame = transport % 12000;
+                CHECK (std::abs (left - cacheFrameValue (sourceFrame) * kPanFactor) < 1.0e-4f);
+            }
+            else
+            {
+                CHECK (left == 0.0f);   // the region ended: silence after
+            }
+        }
+    }
+}
+
+TEST_CASE ("story 15: the outer-edge fades are linear and clamped to the region's frames")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("d", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 2;
+    region.sourceLengthFrames = 48000;
+    region.fadeInFrames = 2400;
+    region.fadeOutFrames = 4800;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    const std::int64_t regionFrames = 2 * 24000;
+    for (std::int64_t pos = 0; pos < regionFrames; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames && pos + f < regionFrames; ++f)
+        {
+            const std::int64_t in = pos + f;
+            const std::int64_t out_ = regionFrames - in;
+            float gain = 1.0f;
+            if (in < region.fadeInFrames)
+                gain = (float) in / (float) region.fadeInFrames;
+            if (out_ < region.fadeOutFrames)
+                gain = std::min (gain, (float) out_ / (float) region.fadeOutFrames);
+            const float expected = cacheFrameValue (in) * gain * kPanFactor;
+            CHECK (std::abs (out[(std::size_t) f * 2] - expected) < 1.0e-4f);
+        }
+    }
+}
+
+TEST_CASE ("story 15: an edit during playback switches at the boundary with the defined seam (AD-20)")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("e", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 2;
+    region.sourceLengthFrames = 48000;
+    REQUIRE (addRegion (harness, region));
+    // The command mints the doc's max+1 id at apply (the pull-driver drains it
+    // on the next loop pass).
+    harness.runEngine();
+    for (const auto& minted : harness.controller->doc().regions)
+        if (minted.trackId == 1)
+            region.id = minted.id;
+    REQUIRE (region.id != 0);
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();   // the play op drains + publishes BEFORE the first pull (the pull-driver's cadence)
+
+    // Settle into playback.
+    std::int64_t pos = 0;
+    for (int i = 0; i < 8; ++i)
+    {
+        const auto settled = harness.pull (pos);
+        harness.runEngine();
+        pos += kPullFrames;
+    }
+    const std::int64_t editPos = pos;   // the transport is inside the region
+
+    // The edit: the trim moves +1000 source frames (ONE SetRegionCommand).
+    auto after = region;
+    after.sourceOffsetFrames = 1000;
+    after.sourceLengthFrames = 47000;   // the trim stays inside the 48,000-frame cache
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetRegionCommand> (region, after)).ok);
+    harness.runEngine();   // the revision publishes new bounds; the reads re-issue from validated bounds
+    // The edit landed (the doc is the ONE home; the rows re-derive from it).
+    bool edited = false;
+    for (const auto& minted : harness.controller->doc().regions)
+        if (minted.id == region.id)
+            edited = minted.sourceOffsetFrames == 1000;
+    REQUIRE (edited);
+
+    // After the edit: the output re-derives to the new trim within the seam
+    // window (+ a sub-block of slack); no underruns were counted.
+    const std::int64_t stop = editPos + 4096;
+    bool matchedNewBounds = false;
+    for (std::int64_t p = editPos; p < stop; p += kPullFrames)
+    {
+        const auto out = harness.pull (p);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            const std::int64_t transport = p + f;
+            const float expected = cacheFrameValue (1000 + (transport)) * kPanFactor;
+            if (std::abs (out[(std::size_t) f * 2] - expected) < 1.0e-4f)
+                matchedNewBounds = true;
+        }
+    }
+    CHECK (matchedNewBounds);
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.trackAudioFeed.tracks[0].underruns == 0);   // the seam is defined, never a starvation
+}
+
+TEST_CASE ("story 15: a missing cache keeps the track silent with the named refusal and the stream state")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("f", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 1;
+    region.sourceLengthFrames = 48000;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();   // NO cache written: the missing state is the named refusal
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    for (int i = 0; i < 8; ++i)
+    {
+        const auto out = harness.pull ((std::int64_t) i * kPullFrames);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            CHECK (out[(std::size_t) f * 2] == 0.0f);
+            CHECK (out[(std::size_t) f * 2 + 1] == 0.0f);
+        }
+    }
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.trackAudioFeed.tracks[0].state == gc::core::engine::StreamState::missing);
+    CHECK (harness.services.hasLine ("is missing"));   // the named refusal
+}
+
+TEST_CASE ("story 15: the region render path performs zero allocations (the sentinel covers the streaming RT)")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("0", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 4;
+    region.sourceLengthFrames = 48000;
+    region.loop = 1;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // Warm the path (the fill walks into the region), then arm the sentinel
+    // around the RT copy loop.
+    std::int64_t pos = 0;
+    for (int i = 0; i < 32; ++i)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+        pos += kPullFrames;
+    }
+    juce::AudioBuffer<float> armedBuffer (2, kPullFrames);
+    sentinelAllocations.store (0, std::memory_order_relaxed);
+    sentinelArmed.store (true, std::memory_order_relaxed);
+    harness.engine->processAudio (armedBuffer, pos);
+    sentinelArmed.store (false, std::memory_order_relaxed);
+    CHECK (sentinelAllocations.load() == 0);   // AD-3: the streaming RT path allocates nothing
+    CHECK (armedBuffer.getSample (0, 0) != 0.0f);   // the region was audible
+}

@@ -511,6 +511,321 @@ io::PortStatus Importer::normaliseMint (const juce::String& sourceHashHex, const
     return commitMint (containerBytes, meta, index.originFor (sourceHashHex), mintName, what, index, outResult);
 }
 
+juce::String Importer::streamCachePathFor (const juce::String& storeDirectory,
+                                           const juce::String& hashHex, int rateHz)
+{
+    return juce::File (storeDirectory).getChildFile (kStreamCacheDirName)
+               .getChildFile (hashHex + "-" + juce::String (rateHz) + ".pcm")
+               .getFullPathName();
+}
+
+//==============================================================================
+// Story 15 (CAP-11): the canonical PCM cache mint (D3) — the ONE streaming
+// conversion home (the header comment holds the rule; SamplePool::hydrate
+// shares it). Bounded blob read, the shared guarded decode, the chunked
+// convert/interleave walk (peak RAM bounded by the source file, never the
+// decoded length), the atomic temp + rename. Idempotent by byte length.
+//==============================================================================
+io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int projectRateHz,
+                                          juce::String& outLogicalPath, std::int64_t& outFrames,
+                                          juce::String& outReason)
+{
+    outLogicalPath = {};
+    outFrames = 0;
+    const juce::String hashHex = hashHexIn.toLowerCase();
+    const juce::String what = "stream cache mint of " + hashHex;
+
+    if (! detail::isContentHash64 (hashHex))
+    {
+        outReason = what + " refused: '" + hashHex + "' is not a 64-digit lowercase hex content hash";
+        return io::PortStatus::failure (outReason);
+    }
+    if (projectRateHz <= 0)
+    {
+        outReason = what + " refused: the project rate must be positive";
+        return io::PortStatus::failure (outReason);
+    }
+
+    const juce::String cachePath = streamCachePathFor (storeDirectory_, hashHex, projectRateHz);
+    outLogicalPath = cachePath;
+
+    // Idempotence (D3): an existing cache of the EXPECTED byte length is
+    // reused. The expected length needs the decoded frame count, which needs
+    // the blob — so the reuse check is deferred until after the decode below.
+    // (The decode is the bounded blob walk; the cache write is what stays
+    // chunked.)
+
+    // Bounded blob read (the decodeBlobPcm read: the blob was written by the
+    // importer from validated source bytes).
+    const juce::String blobPath = blobPathFor (hashHex);
+    std::vector<char> bytes;
+    if (auto s = readChunked (storeFs_, blobPath, maxImportBytes_, bytes); ! s.ok)
+    {
+        outReason = what + ": the source blob could not be read: " + s.reason;
+        return io::PortStatus::failure (outReason);
+    }
+
+    project::GuardedReader guarded;
+    juce::String guardReason;
+    if (auto s = openGuardedReader (bytes, maxDecodedSamples_, guarded, guardReason); ! s.ok)
+    {
+        outReason = what + ": the source blob does not decode: " + guardReason;
+        return io::PortStatus::failure (outReason);
+    }
+
+    const std::int64_t srcLength = guarded.lengthSamples;
+    const int srcChannels = guarded.channels;
+    const int srcRate = (int) (guarded.sampleRate + 0.5);
+    if (srcRate <= 0)
+    {
+        outReason = what + ": refused: non-positive source rate";
+        return io::PortStatus::failure (outReason);
+    }
+
+    // The SHARED rule (one home, see the header): floored length, the same
+    // speedRatio, the same kernel.
+    const std::int64_t outLen = srcLength * (std::int64_t) projectRateHz / (std::int64_t) srcRate;
+    if (outLen <= 0)
+    {
+        outReason = what + ": refused: converts to no frames at " + juce::String (projectRateHz) + " Hz";
+        return io::PortStatus::failure (outReason);
+    }
+    const std::int64_t expectedBytes = outLen * (std::int64_t) gc::core::kStreamChannels * 4;
+
+    // The reuse check (idempotence): an existing cache of the expected byte
+    // length is reused — never re-decoded, never rewritten.
+    {
+        io::FileHandle probe = io::kInvalidFileHandle;
+        if (auto s = storeFs_.open (cachePath, io::FileAccessMode::read, probe); s.ok)
+        {
+            std::int64_t existingBytes = 0;
+            char chunk[4096];
+            for (;;)
+            {
+                std::size_t got = 0;
+                if (auto s2 = storeFs_.read (probe, chunk, sizeof (chunk), got); ! s2.ok)
+                {
+                    juce::ignoreUnused (storeFs_.close (probe));
+                    outReason = what + ": the existing cache could not be measured: " + s2.reason;
+                    return io::PortStatus::failure (outReason);
+                }
+                if (got == 0)
+                    break;
+                existingBytes += (std::int64_t) got;
+                if (existingBytes > expectedBytes)
+                    break;   // already too long — re-mint below
+            }
+            juce::ignoreUnused (storeFs_.close (probe));
+            if (existingBytes == expectedBytes)
+            {
+                outFrames = outLen;
+                return io::PortStatus::success();   // reused (D3's named reuse path)
+            }
+            // A wrong-length (or truncated) cache is never trusted: re-mint.
+        }
+        // A missing cache falls through to the mint.
+    }
+
+    // The stream directory is the shell-owned directory creation (the file
+    // port has no mkdir — the blob-store precedent); a missing directory is a
+    // visible refusal naming the path.
+    const juce::String streamDir = juce::File (storeDirectory_).getChildFile (kStreamCacheDirName).getFullPathName();
+    io::EntryType dirType = io::EntryType::none;
+    if (auto s = storeFs_.entryType (streamDir, dirType); ! s.ok)
+    {
+        outReason = what + ": " + s.reason;
+        return io::PortStatus::failure (outReason);
+    }
+    if (dirType != io::EntryType::directory)
+    {
+        outReason = what + ": the stream cache directory '" + streamDir
+                        + "' does not exist (the shell owns directory creation)";
+        return io::PortStatus::failure (outReason);
+    }
+
+    // The atomic chunked write: open the temp beside the target, decode +
+    // convert + interleave chunk by chunk, flush, close, rename (AD-9).
+    const juce::String tempPath = cachePath + kAtomicTempSuffix;
+    io::FileHandle outHandle = io::kInvalidFileHandle;
+    if (auto s = storeFs_.open (tempPath, io::FileAccessMode::write, outHandle); ! s.ok)
+    {
+        outReason = what + ": could not open the temp cache: " + s.reason;
+        return io::PortStatus::failure (outReason);
+    }
+    const auto abandonTemp = [&] () -> io::PortStatus
+    {
+        juce::ignoreUnused (storeFs_.close (outHandle));
+        juce::ignoreUnused (storeFs_.remove (tempPath));
+        return io::PortStatus::failure (outReason);
+    };
+
+    // The stereo-interleaved frame scratch (the mint's ONE channel layout —
+    // a mono source duplicates channel 0 here; bounded, off-RT).
+    std::vector<float> frameChunk ((std::size_t) gc::core::kStreamCacheChunkFrames
+                                       * (std::size_t) gc::core::kStreamChannels, 0.0f);
+
+    std::int64_t written = 0;
+    if (srcRate == projectRateHz)
+    {
+        // The direct decode walk (the pool's same-rate path — no conversion):
+        // bounded windows, planar → interleaved.
+        juce::AudioBuffer<float> window (srcChannels, gc::core::kStreamCacheChunkFrames);
+        std::int64_t done = 0;
+        while (done < srcLength)
+        {
+            const int chunk = (int) std::min<std::int64_t> (gc::core::kStreamCacheChunkFrames, srcLength - done);
+            float* const* pointers = window.getArrayOfWritePointers();
+            if (! guarded.reader->read (pointers, srcChannels, done, chunk))
+            {
+                outReason = what + ": the decode stage failed mid-stream at frame "
+                                + juce::String ((juce::int64) done) + " of " + juce::String ((juce::int64) srcLength);
+                return abandonTemp();
+            }
+            for (int i = 0; i < chunk; ++i)
+            {
+                const float left = window.getSample (0, i);
+                const float right = srcChannels > 1 ? window.getSample (1, i) : left;
+                frameChunk[(std::size_t) i * 2] = left;
+                frameChunk[(std::size_t) i * 2 + 1] = right;
+            }
+            if (auto s = storeFs_.write (outHandle, frameChunk.data(),
+                                         (std::size_t) chunk * gc::core::kStreamChannels * sizeof (float)); ! s.ok)
+            {
+                outReason = what + ": temp cache write failed: " + s.reason;
+                return abandonTemp();
+            }
+            written += chunk;
+            done += chunk;
+        }
+    }
+    else
+    {
+        // The chunked conversion walk: per-channel Catmull-Rom interpolators
+        // fed from sliding input windows (the SAME kernel, the same floored
+        // length, the same speedRatio — the stateful interpolator's sequential
+        // consumption makes the chunked run push the identical input sequence
+        // as the pool's whole-buffer run). The output batches interleave and
+        // write in bounded chunks.
+        const double speedRatio = (double) srcRate / (double) projectRateHz;
+        constexpr std::int64_t kDecodeWindow = 8192;
+        std::vector<std::unique_ptr<float[]>> inBuf ((std::size_t) srcChannels);
+        for (int ch = 0; ch < srcChannels; ++ch)
+            inBuf[(std::size_t) ch].reset (new float [(std::size_t) kDecodeWindow + 8]);
+        std::vector<juce::Interpolators::CatmullRom> interpolators ((std::size_t) srcChannels);
+        std::vector<std::int64_t> channelConsumed ((std::size_t) srcChannels, 0);   // global source frames each interpolator consumed
+        // The decode's source position and the sliding buffers' span:
+        // bufStart = the global source frame of inBuf[ch][0]; bufCount = the
+        // valid frames currently in the buffers (both channels move together).
+        std::int64_t srcDone = 0;
+        std::int64_t bufStart = 0;
+        std::int64_t bufCount = 0;
+        std::int64_t produced = 0;
+        const std::int64_t batch = gc::core::kStreamCacheChunkFrames;
+        std::vector<float> outPlanar ((std::size_t) srcChannels * (std::size_t) batch);
+        while (produced < outLen)
+        {
+            // Keep the sliding buffers deep enough for one output batch
+            // (batch * speedRatio inputs + the kernel's taps), measured past
+            // the DEEPEST channel's consumption.
+            std::int64_t deepestConsumed = 0;
+            for (const std::int64_t c : channelConsumed)
+                deepestConsumed = std::max (deepestConsumed, c);
+            const std::int64_t want = (std::int64_t) std::ceil ((double) batch * speedRatio) + 8;
+            while (bufCount - (deepestConsumed - bufStart) < want && srcDone < srcLength)
+            {
+                // Compact: drop the frames every channel has already consumed.
+                std::int64_t commonConsumed = channelConsumed.empty() ? bufStart : channelConsumed[(std::size_t) 0];
+                for (const std::int64_t c : channelConsumed)
+                    commonConsumed = std::min (commonConsumed, c);
+                if (commonConsumed > bufStart)
+                {
+                    const std::int64_t drop = commonConsumed - bufStart;
+                    for (int ch = 0; ch < srcChannels; ++ch)
+                        std::memmove (inBuf[(std::size_t) ch].get(),
+                                      inBuf[(std::size_t) ch].get() + (std::size_t) drop,
+                                      (std::size_t) (bufCount - commonConsumed) * sizeof (float));
+                    bufStart = commonConsumed;
+                }
+                const std::int64_t chunk = std::min (kDecodeWindow, srcLength - srcDone);
+                const std::int64_t room = kDecodeWindow - (bufCount - bufStart);
+                if (room <= 0)
+                    break;
+                const std::int64_t take = std::min (chunk, room);
+                std::vector<float*> pointers ((std::size_t) srcChannels);
+                for (int ch = 0; ch < srcChannels; ++ch)
+                    pointers[(std::size_t) ch] = inBuf[(std::size_t) ch].get() + (std::size_t) (bufCount - bufStart);
+                if (! guarded.reader->read (pointers.data(), srcChannels, srcDone, (int) take))
+                {
+                    outReason = what + ": the decode stage failed mid-stream at frame "
+                                    + juce::String ((juce::int64) srcDone) + " of " + juce::String ((juce::int64) srcLength);
+                    return abandonTemp();
+                }
+                srcDone += take;
+                bufCount += take;
+            }
+
+            const std::int64_t nOut = std::min (batch, outLen - produced);
+            // Per channel: produce the batch from the sliding buffer (the
+            // interpolator consumes sequentially; the buffer holds the batch's
+            // input need while the source lasts). The returned used counts
+            // drive the compaction above.
+            for (int ch = 0; ch < srcChannels; ++ch)
+            {
+                const std::int64_t consumed = channelConsumed[(std::size_t) ch] - bufStart;
+                const int used = interpolators[(std::size_t) ch].process (
+                    speedRatio, inBuf[(std::size_t) ch].get() + (std::size_t) consumed,
+                    outPlanar.data() + (std::size_t) ch * (std::size_t) batch, (int) nOut);
+                channelConsumed[(std::size_t) ch] += used;
+            }
+            // The interleaved frame chunk (mono sources duplicate channel 0 —
+            // the cache is uniformly stereo).
+            for (int i = 0; i < nOut; ++i)
+            {
+                const float left = outPlanar[(std::size_t) i];
+                const float right = srcChannels > 1 ? outPlanar[(std::size_t) batch + (std::size_t) i] : left;
+                frameChunk[(std::size_t) i * 2] = left;
+                frameChunk[(std::size_t) i * 2 + 1] = right;
+            }
+            if (auto s = storeFs_.write (outHandle, frameChunk.data(),
+                                         (std::size_t) nOut * gc::core::kStreamChannels * sizeof (float)); ! s.ok)
+            {
+                outReason = what + ": temp cache write failed: " + s.reason;
+                return abandonTemp();
+            }
+            produced += nOut;
+            written = produced;
+        }
+    }
+
+    if (written != outLen)
+    {
+        outReason = what + ": refused: the mint produced " + juce::String ((juce::int64) written)
+                        + " frames, not the expected " + juce::String ((juce::int64) outLen);
+        return abandonTemp();
+    }
+
+    if (auto s = storeFs_.flush (outHandle); ! s.ok)
+    {
+        outReason = what + ": temp cache flush failed: " + s.reason;
+        return abandonTemp();
+    }
+    if (auto s = storeFs_.close (outHandle); ! s.ok)
+    {
+        juce::ignoreUnused (storeFs_.remove (tempPath));
+        outReason = what + ": temp cache close failed: " + s.reason;
+        return io::PortStatus::failure (outReason);
+    }
+    if (auto s = storeFs_.rename (tempPath, cachePath); ! s.ok)
+    {
+        juce::ignoreUnused (storeFs_.remove (tempPath));
+        outReason = what + ": rename failed, no partial cache remains: " + s.reason;
+        return io::PortStatus::failure (outReason);
+    }
+
+    outFrames = outLen;
+    return io::PortStatus::success();
+}
+
 io::PortStatus Importer::readPeaks (const juce::String& hashHex, int bucketCount,
                                     std::vector<PeakBucket>& outPeaks)
 {

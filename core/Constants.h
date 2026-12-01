@@ -761,4 +761,81 @@ static_assert (kClipFollowNone != kClipFollowNextInTrack
                "the follow kinds are the locked {none, nextInTrack} pair (D12)");
 static_assert (kMaxClipNameChars >= 1 && kMaxClipNameChars <= 64,
                "a clip name's bound stays inside the fixed feed slots that carry it");
+
+//==============================================================================
+// Story 15: audio tracks (CAP-11) — AD-8: every region/stream/cache constant
+// lives exactly once, here, and the ONE region validator (ProjectDoc.h's
+// isValidRegion / isValidRegions), the region commands (DocCommands.h), the
+// streamer (core/engine/TrackStreamer), the engine's derivation and both
+// shells' Arrange/Library panes all read the same values.
+//==============================================================================
+// The region budgets (D10): 16 regions per track, 64 total. A 17th region on
+// one track (or the 65th overall) is refused naming the budget — never a
+// silent degradation.
+inline constexpr int kMaxRegionsPerTrack = 16;
+inline constexpr int kMaxRegionsTotal    = 64;
+
+// A region name is 1..32 characters (assign auto-names "Region N", D1; a
+// longer rename is refused naming the bound) — the same shape as the clip
+// name's bound.
+inline constexpr int kMaxRegionNameChars = 32;
+
+// Region shape (D2/D10): bar-aligned placement on the story-14 span grid,
+// sample-accurate trim inside the region, and the fade/length bounds.
+inline constexpr int kMinRegionLengthBars = 1;
+
+// The fade cap (D10): a fade longer than 480,000 frames (10 s at 48 kHz) is
+// refused naming the cap. Fades are LINEAR over the region's OUTER timeline
+// edges (D8) and clamp to the region's total frames.
+inline constexpr std::int64_t kMaxRegionFadeFrames = 480000;
+
+// The streaming path (D3/D4 — AD-6/AD-20): the canonical PCM cache is
+// interleaved little-endian float32 (the ONE channel layout both shells'
+// adapters stream), the mint writes it in bounded chunks of this many frames
+// (peak RAM bounded by the source file, never the decoded length), and the
+// engine fills one fixed ring per track.
+inline constexpr int kStreamCacheChunkFrames = 4096;
+inline constexpr int kStreamChannels         = 2;   // stereo interleaved (mono sources duplicate ch0)
+
+// The per-track ring: kStreamRingFrames frames ≈ 2 s at 48 kHz, interleaved
+// stereo — ≈ 6 MB total for 8 tracks. The RT only copies from the ring into
+// its track's strip accumulator (D4); the engine thread fills it. The ring
+// NESTS UNDER the sub-block frame size: the RT's per-sub-block reads and the
+// producer's block writes both walk the ring in whole sub-blocks, so the
+// frame count must be an exact multiple (the static_assert pins it).
+inline constexpr int kStreamRingFrames = 96000;
+
+// The read window opens this many bars before the region's start bar (D4) —
+// the engine-thread fill's lookahead so the ring is ready at the region's
+// first sample.
+inline constexpr int kStreamLookaheadBars = 2;
+
+// The edit-during-playback seam (AD-20): the RT finishes the current buffer
+// on the old bounds and switches at the next buffer boundary with a fixed
+// linear crossfade of this many frames (old tail out, new in).
+inline constexpr int kStreamSeamFrames = 64;
+
+// The story-15 pins: the budgets nest, the name/fade caps are legal, and the
+// ring's shape holds both the RT sub-block walk and the seam.
+static_assert (kMaxRegionsPerTrack >= 1 && kMaxRegionsTotal >= kMaxRegionsPerTrack
+                   && kMaxTracks * kMaxRegionsPerTrack >= kMaxRegionsTotal,
+               "the region budgets are well-formed (the 8 tracks' slots cover the total budget)");
+static_assert (kMinRegionLengthBars >= 1 && kMinRegionLengthBars <= kMaxArrangementBars,
+               "a region's minimum length is a legal timeline length");
+static_assert (kMaxRegionNameChars >= 1 && kMaxRegionNameChars <= 64,
+               "a region name's bound stays inside the fixed feed slots that carry it");
+static_assert (kMaxRegionFadeFrames > 0,
+               "the fade cap is a positive frame count");
+static_assert (kStreamRingFrames > 0 && kStreamRingFrames % kEngineSubBlockFrames == 0,
+               "the stream ring nests under the sub-block frame size (the RT's per-sub-block walk)");
+static_assert (kStreamRingFrames >= kStreamSeamFrames * 8,
+               "the ring comfortably holds the edit seam's crossfade window");
+static_assert (kStreamCacheChunkFrames > 0 && kStreamCacheChunkFrames <= 65536,
+               "the cache mint's bounded chunk walk stays inside one decode window");
+static_assert (kStreamLookaheadBars >= 1 && kStreamLookaheadBars < kMaxArrangementBars,
+               "the stream lookahead is a legal bar count");
+static_assert (kStreamSeamFrames >= 1 && kStreamSeamFrames <= kVoiceCutRampSamples * 4,
+               "the edit seam is a short, bounded crossfade window");
+static_assert (kStreamChannels == 2,
+               "the canonical cache is interleaved stereo (mono sources duplicate channel 0)");
 } // namespace gc::core

@@ -163,6 +163,19 @@ public:
         return PortStatus::success();
     }
 
+    // Story 15 (CAP-11): the arbitrary-offset reads — the streamer's open +
+    // seek + sequential reads (AD-6). The handle's own cursor moves.
+    [[nodiscard]] PortStatus seek (FileHandle h, std::int64_t offset) override
+    {
+        auto it = open_.find (h);
+        if (it == open_.end())
+            return PortStatus::failure ("memoryfs: seek on an invalid handle");
+        if (offset < 0)
+            return PortStatus::failure ("memoryfs: seek refused: the offset is negative");
+        it->second.offset = offset;
+        return PortStatus::success();
+    }
+
 private:
     struct Open
     {

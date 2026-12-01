@@ -370,24 +370,102 @@ struct ArrangeSpanRow
     bool operator== (const ArrangeSpanRow&) const = default;
 };
 
+// Story 15 (AD-24): one audio-region row (the doc's persisted shape, the
+// fields the Arrange overview and the region card render — value-only; the
+// trim/fades/loop ride the card's own edit feed through the commands, not the
+// overview's row).
+struct ArrangeRegionRow
+{
+    std::int64_t regionId = 0;
+    std::int64_t trackId = 0;
+    char name[33] {};             // the ≤ 32-char region name's fixed slot
+    int startBar = 0;
+    int lengthBars = gc::core::kMinRegionLengthBars;
+    int loop = 0;                 // 0/1 (D8)
+    float peaks[64] {};           // the bounded 64-bucket peak feed (the shells' readPeaks cache; 0 = flat)
+
+    bool operator== (const ArrangeRegionRow& other) const
+    {
+        if (regionId != other.regionId || trackId != other.trackId
+            || startBar != other.startBar || lengthBars != other.lengthBars || loop != other.loop)
+            return false;
+        for (int i = 0; i < 33; ++i)
+            if (name[i] != other.name[i])
+                return false;
+        for (int i = 0; i < 64; ++i)
+            if (peaks[i] != other.peaks[i])
+                return false;
+        return true;
+    }
+};
+
+// The stream state (D12): idle (nothing to stream), preparing (the shell's
+// mint is in flight), ready (the cache is streaming), missing (the named
+// refusal + the "prepare" affordance). The underrun count is the honest,
+// counted starvation readout.
+enum class StreamState : std::int8_t
+{
+    idle = 0,
+    preparing = 1,
+    ready = 2,
+    missing = 3
+};
+
 // The Arrange pane's feed: the persisted spans (≤ kMaxArrangementSpans), the
-// transport bar the playhead is in (telemetry-derived; the UI never runs a
-// competing clock) and the arrangement-play flag (the ENGINE state, D5).
+// audio regions (≤ kMaxRegionsTotal), the transport bar the playhead is in
+// (telemetry-derived; the UI never runs a competing clock) and the
+// arrangement-play flag (the ENGINE state, D5).
 struct ArrangeFeed
 {
     int spanCount = 0;
     ArrangeSpanRow spans[gc::core::kMaxArrangementSpans] {};
+    int regionCount = 0;
+    ArrangeRegionRow regions[gc::core::kMaxRegionsTotal] {};
     std::int64_t playheadBar = 0;
     bool arrangementPlay = false;
     std::int64_t docRevision = 0;
 
     bool operator== (const ArrangeFeed& other) const
     {
-        if (spanCount != other.spanCount || playheadBar != other.playheadBar
+        if (spanCount != other.spanCount || regionCount != other.regionCount
+            || playheadBar != other.playheadBar
             || arrangementPlay != other.arrangementPlay || docRevision != other.docRevision)
             return false;
         for (int i = 0; i < spanCount; ++i)
             if (! (spans[i] == other.spans[i]))
+                return false;
+        for (int i = 0; i < regionCount; ++i)
+            if (! (regions[i] == other.regions[i]))
+                return false;
+        return true;
+    }
+};
+
+// Story 15 (AD-24/D12): the per-track audio feed — the stream state, the
+// active region, the underrun count and the playhead bar. The RT's own copy
+// is the streamer's honest state; the feed is its bounded exchange.
+struct TrackAudioRow
+{
+    std::int64_t trackId = 0;
+    StreamState state = StreamState::idle;
+    std::int64_t activeRegionId = 0;
+    std::int32_t underruns = 0;
+    std::int64_t playheadBar = 0;
+
+    bool operator== (const TrackAudioRow&) const = default;
+};
+
+struct TrackAudioFeed
+{
+    int trackCount = 0;
+    TrackAudioRow tracks[kMaxTracks] {};
+
+    bool operator== (const TrackAudioFeed& other) const
+    {
+        if (trackCount != other.trackCount)
+            return false;
+        for (int i = 0; i < trackCount; ++i)
+            if (! (tracks[i] == other.tracks[i]))
                 return false;
         return true;
     }
@@ -405,6 +483,11 @@ static_assert (sizeof (SessionTrackRow::name) == sizeof (MixerFeedRow::name),
 
 static_assert (std::is_trivially_copyable_v<SessionFeed> && std::is_trivially_copyable_v<ArrangeFeed>,
                "the story-14 feeds travel inside the snapshot and the telemetry frames");
+static_assert (std::is_trivially_copyable_v<TrackAudioFeed> && std::is_trivially_copyable_v<ArrangeRegionRow>
+                   && std::is_trivially_copyable_v<TrackAudioRow>,
+               "the story-15 feed rows travel inside the snapshot and the telemetry frames");
+static_assert (sizeof (ArrangeRegionRow::name) == gc::core::kMaxRegionNameChars + 1,
+               "the region row's name slot holds the region name's UTF-8 byte bound plus the terminator");
 
 // RT-side frame — written by the audio callback thread only.
 struct RtTelemetryFrame
@@ -485,6 +568,9 @@ struct EngineTelemetryFrame
     // exchange the pattern/mixer feeds ride).
     SessionFeed sessionFeed;
     ArrangeFeed arrangeFeed;
+    // Story 15 (AD-24/D12): the per-track audio feed — the stream states ride
+    // the same one-home exchange.
+    TrackAudioFeed trackAudioFeed;
     // Story 11 (AD-21/AD-22/AD-24): the mic-capture gate's reflected state —
     // the flag and its gate generation (the shells' observation channel; the
     // watermark pattern of AD-22 applied to the gate: a shell never acts on

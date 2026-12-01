@@ -139,8 +139,25 @@ namespace gc::core::project
 // as arrays (a dropped key is malformed, never defaulted), every clip/span
 // record passes the ONE validators (duplicate clip ids refuse; a span naming
 // an unknown clip refuses; an out-of-range value refuses naming the field),
-// and the next save stamps 9.
-inline constexpr int kCurrentFormatVersion = 9;
+// migrated, and the next save stamps 9.
+//
+// Story 15 (AD-9): the version becomes 10 with the audio REGIONS (CAP-11) —
+// the typed `regions` array joins the clips/arrangement pattern: a region is
+// { id, trackId, name, hashHex, startBar, lengthBars, sourceOffsetFrames,
+// sourceLengthFrames, fadeInFrames, fadeOutFrames, loop } — the assignment⇔asset
+// invariant EXTENDS to regions (every region hash must be a project asset).
+// `startBar` is an integer 0..kMaxArrangementBars-1 and lengthBars ≥ 1 with
+// startBar + lengthBars ≤ kMaxArrangementBars (the story-14 span grid); a move
+// is a whole-bar move, so the start sample re-derives from the bar grid on
+// every load and "moved by one bar remains sample-aligned after save and
+// reload" holds by construction. The trim/fades are PROJECT-RATE frames (the
+// canonical stream cache's domain). The ONE validator pair
+// (isValidRegion / isValidRegions) is shared by the loader, the commands and
+// the persisted-history factory; the budgets are Constants.h's story-15
+// section (16 per track, 64 total, names <= 32 chars, fades <= 480,000
+// frames). Load accepts 1..10 and migrates: a v9 (or older) file carries no
+// `regions` key and reads as EMPTY — the next save stamps 10.
+inline constexpr int kCurrentFormatVersion = 10;
 
 // Story 14 (AD-9): the clips and the arrangement are TYPED project state —
 // the placeholder objects retired with v9 (a v8 file's placeholders read as
@@ -149,6 +166,7 @@ inline constexpr int kCurrentFormatVersion = 9;
 inline constexpr const char* kPatternsKey    = "patterns";
 inline constexpr const char* kClipsKey       = "clips";
 inline constexpr const char* kArrangementKey = "arrangement";
+inline constexpr const char* kRegionsKey     = "regions";   // story 15 (CAP-11): the audio regions
 
 struct Send
 {
@@ -410,6 +428,35 @@ struct ArrangementSpan
     bool operator== (const ArrangementSpan&) const = default;
 };
 
+//==============================================================================
+// Story 15 (AD-24): an audio REGION is PROJECT state — persisted (container
+// v10), command-mutated (AddRegionCommand / SetRegionCommand /
+// RemoveRegionCommand), undoable. It places a library asset's audio on a
+// track's timeline: bar-aligned placement on the story-14 span grid (D2 — a
+// move is a whole-bar move, so the start sample re-derives from the bar grid
+// on every load), sample-accurate trim inside the region (the source's in/out
+// points), linear outer-edge fades (D8) and the region loop. The hash is
+// ALWAYS a doc asset (the assignment⇔asset invariant extends to regions);
+// sourceOffsetFrames/sourceLengthFrames are PROJECT-RATE frames (the canonical
+// stream cache's domain — D3), never a stored-rate index.
+//==============================================================================
+struct AudioRegion
+{
+    std::int64_t id = 0;             // unique, nonzero, never recycled (the max+1 allocator is the commands' rule)
+    std::int64_t trackId = 0;        // the owning doc track id
+    juce::String name;               // 1..kMaxRegionNameChars (assign auto-names "Region N", D1)
+    juce::String hashHex;            // lowercase hex content hash — always a doc asset (AD-9)
+    int startBar = 0;                // 0..kMaxArrangementBars-1 (the bar-aligned placement, D2)
+    int lengthBars = gc::core::kMinRegionLengthBars;   // >= 1 with startBar + lengthBars <= kMaxArrangementBars
+    std::int64_t sourceOffsetFrames = 0;   // trim in, project-rate frames (>= 0)
+    std::int64_t sourceLengthFrames = 1;   // trim length (>= 1; offset + length <= kMaxDecodedSamples)
+    std::int64_t fadeInFrames = 0;         // linear fade over the region's outer start edge (0 = none)
+    std::int64_t fadeOutFrames = 0;        // linear fade over the region's outer end edge (0 = none)
+    int loop = 0;                    // 0/1 (D8: on = the trimmed source repeats until lengthBars elapse)
+
+    bool operator== (const AudioRegion&) const = default;
+};
+
 struct ProjectDoc
 {
     int formatVersion = kCurrentFormatVersion;  // provenance: the loaded file's version (equality ignores it)
@@ -437,6 +484,10 @@ struct ProjectDoc
     // placeholder objects retired with v9).
     std::vector<Clip> clips;
     std::vector<ArrangementSpan> arrangement;
+    // Story 15 (AD-24): the audio regions — PROJECT state (persisted with v10),
+    // command-mutated (the region commands in DocCommands.h), undoable. The
+    // typed vector is its one home (the clips/arrangement pattern).
+    std::vector<AudioRegion> regions;
 
     bool operator== (const ProjectDoc& other) const
     {
@@ -462,7 +513,9 @@ struct ProjectDoc
             // Story 14: the typed clip/span vectors compare structurally (the
             // placeholder JSON::toString compare retired with v9).
             && clips == other.clips
-            && arrangement == other.arrangement;
+            && arrangement == other.arrangement
+            // Story 15: the typed region vector compares structurally too.
+            && regions == other.regions;
     }
 
 private:
@@ -2109,6 +2162,205 @@ inline bool isContentHash64 (const juce::String& s)
     return true;
 }
 
+//==============================================================================
+// Story 15 (AD-9): the ONE region validator pair — the loader, the commands
+// and the persisted-history factory all call THESE (no second copy anywhere).
+//
+// The one per-region rule (D1/D2/D10): the id (nonzero — ids are unique and
+// never recycled, the max+1 allocator is the commands' rule), the routing (a
+// doc track id — the lenient unchecked read is the persisted-history
+// factory's, the isValidClip precedent), the name (1..kMaxRegionNameChars
+// UTF-8 BYTES, the clip name's byte rule), the hash (64-digit LOWERCASE hex
+// content hash — the assignment⇔asset invariant's canonical form; the
+// ASSET membership is the doc-level rule's), the bar-aligned placement
+// (startBar 0..kMaxArrangementBars-1, lengthBars >= kMinRegionLengthBars,
+// startBar + lengthBars <= kMaxArrangementBars — the story-14 span grid), the
+// project-rate trim (offset >= 0, length >= 1, offset + length <=
+// kMaxDecodedSamples) and the fade caps (0..kMaxRegionFadeFrames; playback
+// clamps a fade to the region's total frames, D8).
+//==============================================================================
+[[nodiscard]] inline bool isValidRegion (const AudioRegion& region, juce::String& outReason,
+                                         const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
+{
+    if (region.id == 0)
+    {
+        outReason = "a region id must be nonzero (ids are unique and never recycled)";
+        return false;
+    }
+    if (knownTrackIds != nullptr && knownTrackIdCount >= 0)
+    {
+        bool trackKnown = false;
+        for (int i = 0; i < knownTrackIdCount; ++i)
+            if (knownTrackIds[i] == region.trackId)
+            {
+                trackKnown = true;
+                break;
+            }
+        if (! trackKnown)
+        {
+            outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                            + " names track id " + juce::String ((juce::int64) region.trackId)
+                            + ", which is not a doc track id (known tracks: "
+                            + juce::String (knownTrackIdCount < 0 ? 0 : knownTrackIdCount) + ")";
+            return false;
+        }
+    }
+    if (region.trackId <= 0)   // the lenient path still refuses a non-id
+    {
+        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                        + " carries track id " + juce::String ((juce::int64) region.trackId)
+                        + ", which is not a doc track id";
+        return false;
+    }
+    const int nameBytes = (int) region.name.getNumBytesAsUTF8();
+    if (region.name.isEmpty() || nameBytes > gc::core::kMaxRegionNameChars)
+    {
+        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                        + " carries a name of " + juce::String (nameBytes)
+                        + " UTF-8 bytes, outside 1.." + juce::String (gc::core::kMaxRegionNameChars)
+                        + " (the feed slot's byte bound)";
+        return false;
+    }
+    if (! detail::isContentHash64 (region.hashHex))
+    {
+        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                        + " carries hash '" + region.hashHex
+                        + "' which is not a 64-digit lowercase hex content hash (assets are hex hashes, never paths)";
+        return false;
+    }
+    if (region.startBar < 0 || region.startBar >= gc::core::kMaxArrangementBars)
+    {
+        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                        + " carries startBar " + juce::String (region.startBar) + ", outside 0.."
+                        + juce::String (gc::core::kMaxArrangementBars - 1) + " (the bar grid)";
+        return false;
+    }
+    if (region.lengthBars < gc::core::kMinRegionLengthBars
+        || region.startBar + region.lengthBars > gc::core::kMaxArrangementBars)
+    {
+        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                        + " carries lengthBars " + juce::String (region.lengthBars)
+                        + " at startBar " + juce::String (region.startBar) + ", outside "
+                        + juce::String (gc::core::kMinRegionLengthBars) + ".."
+                        + juce::String (gc::core::kMaxArrangementBars - region.startBar)
+                        + " (startBar + lengthBars must stay inside the "
+                        + juce::String (gc::core::kMaxArrangementBars) + "-bar grid)";
+        return false;
+    }
+    if (region.sourceOffsetFrames < 0 || region.sourceLengthFrames < 1
+        || region.sourceOffsetFrames + region.sourceLengthFrames > gc::core::kMaxDecodedSamples)
+    {
+        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                        + " carries trim frames " + juce::String ((juce::int64) region.sourceOffsetFrames)
+                        + "+" + juce::String ((juce::int64) region.sourceLengthFrames)
+                        + " outside 0 <= offset, 1 <= length, offset + length <= "
+                        + juce::String ((juce::int64) gc::core::kMaxDecodedSamples);
+        return false;
+    }
+    for (int side = 0; side < 2; ++side)
+    {
+        const std::int64_t fade = side == 0 ? region.fadeInFrames : region.fadeOutFrames;
+        if (fade < 0 || fade > gc::core::kMaxRegionFadeFrames)
+        {
+            outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                            + " carries a " + (side == 0 ? juce::String ("fade-in") : juce::String ("fade-out"))
+                            + " of " + juce::String ((juce::int64) fade) + " frames, outside 0.."
+                            + juce::String ((juce::int64) gc::core::kMaxRegionFadeFrames) + " (the fade cap)";
+            return false;
+        }
+    }
+    if (region.loop != 0 && region.loop != 1)
+    {
+        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                        + " carries loop " + juce::String (region.loop) + ", outside {0, 1}";
+        return false;
+    }
+    return true;
+}
+
+// The one doc-level rule (the loader AND the commands share it): region ids
+// are unique, the per-track and total budgets hold, every region's track is a
+// doc track, every region's hash IS a doc asset (the assignment⇔asset
+// invariant extends to regions), and no two regions on one track overlap in
+// bar time (D6 — exactly one read stream per track).
+[[nodiscard]] inline bool isValidRegions (const std::vector<AudioRegion>& regions,
+                                          const std::vector<AssetRef>& assets,
+                                          const std::int64_t* knownTrackIds, int knownTrackIdCount,
+                                          juce::String& outReason)
+{
+    if (regions.size() > (std::size_t) gc::core::kMaxRegionsTotal)
+    {
+        outReason = juce::String ("the doc carries ") + juce::String ((int) regions.size())
+                        + " regions, above the " + juce::String (gc::core::kMaxRegionsTotal)
+                        + "-region budget";
+        return false;
+    }
+    const auto hashIsAsset = [&] (const juce::String& hash)
+    {
+        for (const auto& asset : assets)
+            if (asset.hashHex == hash)
+                return true;
+        return false;
+    };
+    int perTrack[gc::core::kMaxTracks] {};
+    for (std::size_t i = 0; i < regions.size(); ++i)
+    {
+        const auto& region = regions[i];
+        if (! isValidRegion (region, outReason, knownTrackIds, knownTrackIdCount))
+            return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (regions[j].id == region.id)
+            {
+                outReason = juce::String ("duplicate region id ") + juce::String ((juce::int64) region.id);
+                return false;
+            }
+        if (! hashIsAsset (region.hashHex))
+        {
+            outReason = juce::String ("region '") + region.name + "' names hash '" + region.hashHex
+                            + "' which is not a project asset (the assignment-asset invariant: assign it first or drop the region)";
+            return false;
+        }
+        // The per-track budget (the clips' slot-walk precedent).
+        int trackSlot = -1;
+        for (int t = 0; t < knownTrackIdCount && knownTrackIds != nullptr; ++t)
+            if (knownTrackIds[t] == region.trackId)
+            {
+                trackSlot = t;
+                break;
+            }
+        if (trackSlot >= 0 && trackSlot < gc::core::kMaxTracks)
+        {
+            if (++perTrack[trackSlot] > gc::core::kMaxRegionsPerTrack)
+            {
+                outReason = juce::String ("track id ") + juce::String ((juce::int64) region.trackId) + " carries "
+                                + juce::String (perTrack[trackSlot]) + " regions, above the "
+                                + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
+                return false;
+            }
+        }
+        // The D6 overlap rule: two regions on the same track may not overlap
+        // in bar time.
+        for (std::size_t j = 0; j < i; ++j)
+        {
+            const auto& other = regions[j];
+            if (other.trackId != region.trackId)
+                continue;
+            if (other.startBar < region.startBar + region.lengthBars
+                && region.startBar < other.startBar + other.lengthBars)
+            {
+                outReason = juce::String ("regions '") + other.name + "' (bars "
+                                + juce::String (other.startBar) + ".."
+                                + juce::String (other.startBar + other.lengthBars) + ") and '"
+                                + region.name + "' (bars " + juce::String (region.startBar) + ".."
+                                + juce::String (region.startBar + region.lengthBars)
+                                + ") overlap on one track";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] inline juce::var clipToVar (const Clip& clip)
 {
     auto* object = new juce::DynamicObject();
@@ -2232,6 +2484,76 @@ inline bool isContentHash64 (const juce::String& s)
     return true;
 }
 
+//==============================================================================
+// Story 15 (AD-9): the region codec — the strict read (the layer record's
+// rule): every persisted field must arrive, an integer where integers persist
+// (a dropped key is malformed, never defaulted). The track membership threads
+// the ONE validator's knownTrackIds (the loader passes the loaded tracks; the
+// persisted-history factory passes the lenient -1 and the command's own apply
+// re-validates).
+//==============================================================================
+[[nodiscard]] inline juce::var regionToVar (const AudioRegion& region)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("id", (juce::int64) region.id);
+    object->setProperty ("trackId", (juce::int64) region.trackId);
+    object->setProperty ("name", region.name);
+    object->setProperty ("hash", region.hashHex);
+    object->setProperty ("startBar", region.startBar);
+    object->setProperty ("lengthBars", region.lengthBars);
+    object->setProperty ("sourceOffsetFrames", (juce::int64) region.sourceOffsetFrames);
+    object->setProperty ("sourceLengthFrames", (juce::int64) region.sourceLengthFrames);
+    object->setProperty ("fadeInFrames", (juce::int64) region.fadeInFrames);
+    object->setProperty ("fadeOutFrames", (juce::int64) region.fadeOutFrames);
+    object->setProperty ("loop", region.loop);
+    return juce::var (object);
+}
+
+[[nodiscard]] inline bool regionFromVar (const juce::var& v, AudioRegion& outRegion, juce::String& outReason,
+                                         const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
+{
+    auto* object = v.getDynamicObject();
+    if (object == nullptr)
+    {
+        outReason = "region record is not a JSON object";
+        return false;
+    }
+    std::int64_t id = 0, trackId = 0;
+    std::int64_t sourceOffsetFrames = 0, sourceLengthFrames = 0;
+    std::int64_t fadeInFrames = 0, fadeOutFrames = 0;
+    if (! detail::requireInt (object, "id", id, outReason)
+        || ! detail::requireInt (object, "trackId", trackId, outReason)
+        || ! detail::requireInt (object, "startBar", outRegion.startBar, outReason)
+        || ! detail::requireInt (object, "lengthBars", outRegion.lengthBars, outReason)
+        || ! detail::requireInt (object, "sourceOffsetFrames", sourceOffsetFrames, outReason)
+        || ! detail::requireInt (object, "sourceLengthFrames", sourceLengthFrames, outReason)
+        || ! detail::requireInt (object, "fadeInFrames", fadeInFrames, outReason)
+        || ! detail::requireInt (object, "fadeOutFrames", fadeOutFrames, outReason)
+        || ! detail::requireInt (object, "loop", outRegion.loop, outReason))
+    {
+        outReason = "region record lacks an integer field (" + outReason + ")";
+        return false;
+    }
+    outRegion.id = id;
+    outRegion.trackId = trackId;
+    outRegion.sourceOffsetFrames = sourceOffsetFrames;
+    outRegion.sourceLengthFrames = sourceLengthFrames;
+    outRegion.fadeInFrames = fadeInFrames;
+    outRegion.fadeOutFrames = fadeOutFrames;
+    // The name and the hash: STRICTLY required (the clip name's rule — a
+    // dropped key is malformed, never defaulted).
+    if (! object->hasProperty ("name") || ! object->hasProperty ("hash"))
+    {
+        outReason = "the region record requires the 'name' and 'hash' keys (a dropped key is malformed, never defaulted)";
+        return false;
+    }
+    outRegion.name = object->getProperty ("name").toString();
+    outRegion.hashHex = object->getProperty ("hash").toString().toLowerCase();
+    if (! isValidRegion (outRegion, outReason, knownTrackIds, knownTrackIdCount))
+        return false;
+    return true;
+}
+
 [[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
 {
     auto* object = new juce::DynamicObject();
@@ -2287,6 +2609,12 @@ inline bool isContentHash64 (const juce::String& s)
     for (const auto& span : doc.arrangement)
         spansArray.add (arrangementSpanToVar (span));
     object->setProperty (kArrangementKey, spansArray);
+    // Story 15 (AD-9): the typed regions vector (the clips/arrangement
+    // pattern).
+    juce::Array<juce::var> regionsArray;
+    for (const auto& region : doc.regions)
+        regionsArray.add (regionToVar (region));
+    object->setProperty (kRegionsKey, regionsArray);
 
     return juce::var (object);
 }
@@ -2640,6 +2968,41 @@ inline bool isContentHash64 (const juce::String& s)
                        return a.endBar < b.endBar;
                    });
         if (! isValidClipsAndArrangement (outDoc.clips, outDoc.arrangement, trackIds, trackIdCount, outReason))
+            return false;
+    }
+
+    // Story 15 (AD-9): the regions. Inside v10 the key is REQUIRED as an array
+    // (a dropped key is malformed, never defaulted — the layer-record rule),
+    // every record through the ONE validator (regionFromVar), and the whole
+    // set through the doc-level rule (ids unique, the budgets, orphan tracks,
+    // non-asset hashes, overlaps). A v9 (or older) file carries no key and
+    // reads as EMPTY — the next save stamps 10.
+    outDoc.regions.clear();
+    if (outDoc.formatVersion >= 10)
+    {
+        const auto regionsVar = object->getProperty (kRegionsKey);
+        if (! regionsVar.isArray())
+        {
+            outReason = juce::String ("a v10 container requires '") + kRegionsKey
+                            + "' as an array (a dropped key is malformed, never defaulted)";
+            return false;
+        }
+        for (const auto& regionVar : *regionsVar.getArray())
+        {
+            AudioRegion region;
+            if (! regionFromVar (regionVar, region, outReason, trackIds, trackIdCount))
+            {
+                outReason = "bad region entry: " + outReason;
+                return false;
+            }
+            outDoc.regions.push_back (std::move (region));
+        }
+        // The canonical order (the commands' insertion discipline): regions
+        // id-ascending — a file that carried any other order loads into the
+        // SAME canonical shape the commands and the feed's slot mapping assume.
+        std::sort (outDoc.regions.begin(), outDoc.regions.end(),
+                   [] (const AudioRegion& a, const AudioRegion& b) { return a.id < b.id; });
+        if (! isValidRegions (outDoc.regions, outDoc.assets, trackIds, trackIdCount, outReason))
             return false;
     }
 

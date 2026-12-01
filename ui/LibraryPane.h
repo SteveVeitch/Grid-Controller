@@ -93,6 +93,10 @@ public:
         // undoable SetPadProgramCommand in the shell (the padGridAssignChosen
         // template).
         virtual void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) = 0;
+        // Story 15 (D9/CAP-3's ledgered leg): the chooser's TRACK target — ONE
+        // AddRegionCommand in the shell (a region at the playhead's bar,
+        // whole-source trim, loop off; the cache mints first).
+        virtual void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) = 0;
         // The audition toggle's target state (trigger via the hash-level
         // ingress / stop via stopHashVoices — the shell's side).
         virtual void libraryAuditionSet (const juce::String& hashHex, bool play) = 0;
@@ -108,6 +112,13 @@ public:
     // The open entry's editor feed (peaks included — the shell's readPeaks
     // output). open=false closes the editor (the list shows).
     void setEditorEntry (const SampleEditor::EntryFeed& feed);
+
+    // Story 15 (D9): the chooser's track targets (the shells' 8 doc tracks —
+    // forwarded to the open editor's chooser).
+    void setChooserTracks (const std::vector<std::int64_t>& trackIds, const juce::StringArray& trackNames)
+    {
+        editor.setChooserTracks (trackIds, trackNames);
+    }
 
     //==========================================================================
     // Queryable state for the headless tests.
@@ -217,6 +228,13 @@ private:
     {
         if (currentEditorHash_.isNotEmpty())
             listener.libraryAssignChosen (currentEditorHash_, bank, pad);
+    }
+    void editorAssignTrackChosen (std::int64_t trackId) override
+    {
+        // Story 15 (D9): the pane forwards the track target with the OPEN
+        // entry's hash (the assign-to-track leg).
+        if (currentEditorHash_.isNotEmpty())
+            listener.libraryAssignToTrackChosen (currentEditorHash_, trackId);
     }
     void editorAuditionSet (bool play) override
     {

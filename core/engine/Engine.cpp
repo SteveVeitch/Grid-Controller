@@ -605,6 +605,10 @@ bool Engine::runEngineLoopOnce()
     // the arrangement walk apply at their bar boundaries from sample position
     // (each switch re-scopes the composite from the boundary on).
     updateClipBoundaries();
+    // Story 15 (AD-6/AD-20): the streamers' service walk — the engine thread
+    // fills the preallocated rings from the canonical caches through the file
+    // port (the 1 ms cadence; the RT only copies, D4).
+    serviceStreamers();
     // Story 9 (AD-15): the sequencer feed re-scopes from the pass start on
     // every doc/transport revision and whenever the playhead enters the
     // window's second pass — a pure function, so the re-scope is deterministic
@@ -724,6 +728,7 @@ void Engine::applyCommand (EngineCommand& command)
                 break;
             }
             desired_.opPlaySeq = command.sequence;
+            reanchorStreamers();   // story 15: the reads re-anchor at the play boundary (D5, sample-exact)
             seqDirty_ = true;   // story 9: the sequencer feed re-scopes on transport ops
             break;
 
@@ -745,6 +750,7 @@ void Engine::applyCommand (EngineCommand& command)
                 commitArrangementTake();
             locateAnchorPending_ = false;   // the stop re-freezes at the CURRENT position
             desired_.opStopSeq = command.sequence;
+            reanchorStreamers();   // story 15: the stream reads re-anchor (D5)
             seqDirty_ = true;   // story 9: the feed re-scopes (the playhead froze; the RT consumes nothing)
             break;
 
@@ -766,6 +772,7 @@ void Engine::applyCommand (EngineCommand& command)
             locateEdgeArmed_ = true;   // story 14: the clip layer's locate edge (the pendings/walk re-anchor)
             desired_.opLocateSeq = command.sequence;
             desired_.locateTargetSamples = command.positionSamples;
+            reanchorStreamers();   // story 15: the reads re-anchor at the located position (D5, sample-exact)
             seqDirty_ = true;   // story 9: the feed re-scopes from the locate TARGET
             break;
 
@@ -1756,6 +1763,11 @@ bool Engine::noticeDocRevision()
     refreshMixerFeed();   // story 13: the mixer feed rides the same revision notice
     refreshSessionFeed();   // story 14: the Session pane's feed (the clips' doc mirror + the engine states)
     refreshArrangeFeed();   // story 14: the Arrange pane's feed (the spans' doc mirror)
+    // Story 15 (AD-4/AD-6): the region rows re-derive per revision (the ONE
+    // bar-grid helper; the cache paths re-resolve; the streamers re-anchor on
+    // the new version) and the per-track audio feed refreshes.
+    refreshRegionRows();
+    refreshTrackAudioFeed();
 
     // AD-6: hydration at first use, off-RT, once. Doc assets are pre-hydrated on
     // the revision; failures are refused visibly (the hash is named).
@@ -3296,11 +3308,153 @@ void Engine::refreshArrangeFeed()
         row.startBar = span.startBar;
         row.endBar = span.endBar;
     }
+    // Story 15 (AD-24): the audio regions ride the same doc mirror (the
+    // overview's region lanes; the shells' peak cache overlays the peaks —
+    // no decode on any UI thread, D7).
+    feed.regionCount = 0;
+    for (const auto& region : doc.regions)
+    {
+        if (feed.regionCount >= kMaxRegionsTotal)
+            break;
+        auto& row = feed.regions[(std::size_t) feed.regionCount++];
+        row.regionId = region.id;
+        row.trackId = region.trackId;
+        copyFixedName (row.name, sizeof (row.name), region.name);
+        row.startBar = region.startBar;
+        row.lengthBars = region.lengthBars;
+        row.loop = region.loop;
+    }
     // The playhead bar (telemetry-derived; the UI never runs a competing
     // clock — AD-4).
     RtTelemetryFrame rt;
     if (rtTelemetry_.read (rt))
         feed.playheadBar = currentBarIndex (rt);
+}
+
+//==============================================================================
+// Story 15 (AD-4/AD-6/AD-20/AD-24): the region streaming layer.
+//==============================================================================
+
+// The engine thread's per-revision derivation of each track's region rows —
+// the ONE bar-grid helper (Transport::barStartSamples) re-derives every
+// region's bounds (a tempo change re-derives on the next tick, D5), the
+// version is the doc revision (an edit publishes new bounds; the streamers
+// re-anchor on it — AD-20), and the cache paths resolve through the ONE
+// importer's streamCachePathFor.
+void Engine::refreshRegionRows()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    const int rateHz = desired_.streamRateHz;
+    const int tempo = desired_.tempoMilliBpm;
+    // The version is the doc revision's low bits (an edit publishes new
+    // bounds; wraparound after 2^31 revisions is an equality collision the
+    // streamers' id/bounds re-check also covers).
+    const std::uint32_t version = (std::uint32_t) (std::int64_t) controller_.undo().revision();
+    const std::int64_t barFrames = Transport::barLengthSamples (rateHz, tempo);
+
+    for (int strip = 0; strip < kMaxTracks; ++strip)
+        regionRowCount_[strip] = 0;
+    if (barFrames <= 0)
+        return;
+
+    for (int t = 0; t < (int) doc.tracks.size() && t < kMaxTracks; ++t)
+    {
+        const auto& track = doc.tracks[(std::size_t) t];
+        int count = 0;
+        for (const auto& region : doc.regions)
+        {
+            if (region.trackId != track.id || count >= kMaxRegionsTotal)
+                continue;
+            auto& row = regionRows_[t][(std::size_t) count];
+            row.regionId = region.id;
+            row.trackId = track.id;
+            row.startSample = Transport::barStartSamples (region.startBar, rateHz, tempo);
+            row.endSample = row.startSample + (std::int64_t) region.lengthBars * barFrames;
+            row.sourceOffsetFrames = region.sourceOffsetFrames;
+            row.sourceLengthFrames = region.sourceLengthFrames;
+            row.fadeInFrames = region.fadeInFrames;
+            row.fadeOutFrames = region.fadeOutFrames;
+            row.loop = region.loop;
+            row.version = version;
+            regionCachePaths_[t][(std::size_t) count] =
+                project::Importer::streamCachePathFor (storeDirectory_, region.hashHex, rateHz);
+            ++count;
+        }
+        regionRowCount_[t] = count;
+    }
+}
+
+// The engine-thread service walk (the 1 ms poll): each live track's streamer
+// fills its preallocated ring ahead of the RT cursor from the canonical
+// caches through the file port. The honest playhead anchors the fill while
+// the transport is stopped (a locate's target while its application is
+// pending — the capture-schedule discipline).
+void Engine::serviceStreamers()
+{
+    RtTelemetryFrame rt;
+    const bool haveRt = rtTelemetry_.read (rt);
+    const std::int64_t playhead = haveRt ? rtEffectivePlayhead (rt) : 0;
+    const bool playing = rtPlayingNow();
+    for (int strip = 0; strip < kMaxTracks; ++strip)
+    {
+        if (strip >= desired_.stripCount)
+        {
+            streamers_[strip].retire();
+            continue;
+        }
+        streamers_[strip].service (storeFs_,
+                                   regionCachePaths_[strip], regionRows_[strip], regionRowCount_[strip],
+                                   playing, playhead,
+                                   desired_.streamRateHz, desired_.tempoMilliBpm);
+        // D12: a missing cache is a NAMED refusal (once per region) — the track
+        // stays silent with the stream state carrying it; never a silent gap.
+        const auto row = streamers_[strip].stateRow (0);
+        if (row.state == StreamState::missing && row.activeRegionId != 0
+            && row.activeRegionId != lastMissingRegion_[strip])
+        {
+            lastMissingRegion_[strip] = row.activeRegionId;
+            noteEngineRefusal (RefusalCode::commandRefused,
+                               juce::String ("stream: the stream cache for region id ")
+                                   + juce::String ((juce::int64) row.activeRegionId)
+                                   + " is missing — the track stays silent until the cache is prepared",
+                               juce::String (row.activeRegionId).toRawUTF8());
+        }
+        else if (row.state == StreamState::ready)
+            lastMissingRegion_[strip] = 0;
+    }
+    // The feed mirrors the streamers' honest state every loop (the publish
+    // copies it; the pull-driver's reads see the current state).
+    refreshTrackAudioFeed();
+}
+
+// A transport op (play/stop/locate) re-anchors every streamer's reads (the
+// story-14 locate discipline — the reads re-issue from the validated cursor).
+void Engine::reanchorStreamers()
+{
+    for (auto& streamer : streamers_)
+        streamer.reanchor();
+}
+
+// The per-track audio feed's one copy (the streamers' honest state + the
+// playhead bar — AD-24).
+void Engine::refreshTrackAudioFeed()
+{
+    const auto& doc = controller_.doc();   // engine thread only (AD-3)
+    RtTelemetryFrame rt;
+    std::int64_t playheadBar = 0;
+    if (rtTelemetry_.read (rt))
+        playheadBar = currentBarIndex (rt);
+    auto& feed = desired_.trackAudioFeed;
+    feed.trackCount = 0;
+    for (int strip = 0; strip < kMaxTracks; ++strip)
+    {
+        if (strip >= (int) doc.tracks.size())
+            break;
+        feed.tracks[(std::size_t) feed.trackCount] =
+            streamers_[strip].stateRow (playheadBar);
+        feed.tracks[(std::size_t) feed.trackCount].trackId = doc.tracks[(std::size_t) strip].id;
+        ++feed.trackCount;
+    }
 }
 
 bool Engine::drainHydrateRequests()
@@ -3393,6 +3547,9 @@ void Engine::publishSnapshot()
     // it).
     snapshot.sessionFeed = desired_.sessionFeed;
     snapshot.arrangeFeed = desired_.arrangeFeed;
+    // Story 15 (AD-24): the per-track audio feed rides the same one-home
+    // exchange (the publish is an index swap — the RT reads none of it).
+    snapshot.trackAudioFeed = desired_.trackAudioFeed;
     // Story 11 (AD-21/AD-22/AD-24): the gate the RT evaluates per buffer (and
     // the shells observe through telemetry), plus the pending audition-stop
     // request's watermark + hash.
@@ -3651,6 +3808,9 @@ void Engine::publishEngineTelemetry()
     // the engine's clip/capture/arrangement-play states).
     frame.sessionFeed = desired_.sessionFeed;
     frame.arrangeFeed = desired_.arrangeFeed;
+    // Story 15 (AD-24/D12): the per-track audio feed (the stream states, the
+    // active regions, the underrun counts).
+    frame.trackAudioFeed = desired_.trackAudioFeed;
     // Story 13 (AD-24/D4/D6): the mixer's engine state + feed — the mute/solo
     // masks and the bounded MixerFeed (the strips/master/inserts; the Mix
     // pane, the strip routing rows and the program card's Out selector read
@@ -4458,6 +4618,19 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
                                    /* fromRepeatWindow */ false);
             consumeResolvedEvents (snapshot.repeatWindow, snapshot, samplePosition + done, chunk,
                                    /* fromRepeatWindow */ true);
+        }
+        // Story 15 (AD-6/D4/D5): the audio regions are timeline audio — they
+        // play whenever the transport plays (NOT gated by the arrangement-play
+        // toggle) and render post-voice, pre-fader into their track's strip
+        // accumulator, so level/pan/sends/inserts and the mute/solo apply
+        // unchanged. The RT only copies from the streamers' preallocated
+        // rings (no allocation, no file I/O, no decode — AD-3/AD-6); a
+        // mid-sub-block start begins at its offset (sample-exact, D5).
+        if (transport_.isPlaying())
+        {
+            const std::int64_t transportStart = transport_.transportPositionAt (samplePosition + done);
+            for (int strip = 0; strip < snapshot.stripCount; ++strip)
+                streamers_[strip].mixInto (strip, mixer_, transportStart, chunk);
         }
         voices_.render (mixer_, snapshot, chunk);
         mixer_.process (buffer, snapshot, done, chunk);

@@ -49,6 +49,8 @@ add_library (gc_core STATIC
     engine/MixerGraph.cpp
     engine/Transport.h
     engine/Transport.cpp
+    engine/TrackStreamer.h
+    engine/TrackStreamer.cpp
     engine/Engine.h
     engine/Engine.cpp)
 

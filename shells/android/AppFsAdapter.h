@@ -42,6 +42,10 @@ public:
     [[nodiscard]] gc::core::io::PortStatus remove (const juce::String& logicalPath) override;
     [[nodiscard]] gc::core::io::PortStatus openExclusiveCreate (const juce::String& logicalPath, gc::core::io::FileHandle& outHandle) override;
 
+    // Story 15 (CAP-11): arbitrary-offset reads (AD-6 — the streamer's open +
+    // seek + sequential reads). Read handles only.
+    [[nodiscard]] gc::core::io::PortStatus seek (gc::core::io::FileHandle handle, std::int64_t offsetBytes) override;
+
 private:
     struct OpenFile
     {

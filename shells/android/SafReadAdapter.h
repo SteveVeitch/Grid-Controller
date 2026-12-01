@@ -40,6 +40,11 @@ public:
     [[nodiscard]] gc::core::io::PortStatus remove (const juce::String& logicalPath) override;
     [[nodiscard]] gc::core::io::PortStatus openExclusiveCreate (const juce::String& logicalPath, gc::core::io::FileHandle& outHandle) override;
 
+    // Story 15 (CAP-11): the store adapters must seek; the SAF READ adapter is
+    // import-only — its seek is a visible refusal (a source document is never
+    // seeked; the streams come from the app-scoped store adapter).
+    [[nodiscard]] gc::core::io::PortStatus seek (gc::core::io::FileHandle handle, std::int64_t offsetBytes) override;
+
 private:
     juce::AndroidDocument document_;
     std::map<gc::core::io::FileHandle, std::unique_ptr<juce::InputStream>> streams_;

@@ -58,6 +58,13 @@ struct PaneListener final : public gc::ui::LibraryPane::Listener
     {
         auditions.push_back ({ hashHex, play });
     }
+    // Story 15 (D9): the chooser's track targets.
+    struct TrackAssign { juce::String hashHex; std::int64_t trackId; };
+    std::vector<TrackAssign> trackAssigns;
+    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    {
+        trackAssigns.push_back ({ hashHex, trackId });
+    }
 };
 
 gc::ui::LibraryPane::Row makeRow (const juce::String& name, const juce::String& hash, bool recorded, int rate, std::int64_t frames)
@@ -216,6 +223,9 @@ struct EditorListener final : public gc::ui::SampleEditor::Listener
     void editorBackRequested() override { ++backs; }
     void editorAssignChosen (int bank, int pad) override { assigns.push_back ({ bank, pad }); }
     void editorAuditionSet (bool play) override { auditions.push_back (play); }
+    // Story 15 (D9): the chooser's track targets.
+    std::vector<std::int64_t> trackAssigns;
+    void editorAssignTrackChosen (std::int64_t trackId) override { trackAssigns.push_back (trackId); }
 };
 
 gc::ui::SampleEditor::EntryFeed makeEntryFeed (const char* name)

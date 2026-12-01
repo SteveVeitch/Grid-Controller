@@ -143,6 +143,15 @@ public:
         return inner.rename (from, to);
     }
 
+    // Story 15 (CAP-11): the arbitrary-offset reads ride through (the seek's
+    // failure injection rides failRead — the read side of the port).
+    [[nodiscard]] PortStatus seek (FileHandle h, std::int64_t offset) override
+    {
+        if (failRead)
+            return PortStatus::failure ("injected read failure");
+        return inner.seek (h, offset);
+    }
+
 private:
     gc::core::io::IFileAccessPort& inner;
 };
