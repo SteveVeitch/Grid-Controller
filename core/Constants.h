@@ -838,4 +838,38 @@ static_assert (kStreamSeamFrames >= 1 && kStreamSeamFrames <= kVoiceCutRampSampl
                "the edit seam is a short, bounded crossfade window");
 static_assert (kStreamChannels == 2,
                "the canonical cache is interleaved stereo (mono sources duplicate channel 0)");
+
+
+
+//==============================================================================
+// Story 16a (CAP-2's end-user surface + the kit-pack ingress) — AD-8: every
+// pack-import budget constant lives exactly once, here, and the pack importer
+// (core/project/PackImporter), the composite command (DocCommands.h's
+// ImportPadKitCommand), the container codec (ProjectDoc.h's v11 bank names)
+// and both shells' pack flows all read the same values.
+//==============================================================================
+// A pack import walks at most this many files (manifests + samples + previews
+// inventory): the F9-scale packs sit far below it, and the bound is the
+// busy-progress contract's total (the refusal names it).
+inline constexpr int kMaxPackFilesPerImport = 512;
+// A kit's program-name-derived bank display name is 1..32 UTF-8 BYTES (the
+// clip/region name-byte precedent): a longer ProgramName truncates, the count
+// stated in the import summary — never a silent cut. Empty is legal (a bank
+// whose name is empty renders "Bank N" — the v10 migration's reading).
+inline constexpr int kMaxBankNameChars = 32;
+// At most 8 kits land from ONE pack import (the pad grid has exactly 8 banks;
+// a pack needing more refuses with the numbers).
+inline constexpr int kMaxKitsPerPackImport = 8;
+// The MPC drum-program pad count: a kit with more instruments than this
+// refuses (stated with both numbers — the F9 packs carry 128 pad slots).
+inline constexpr int kMaxPackInstrumentsPerKit = 128;
+
+// The story-16a pins: the caps nest against the pad-grid shape and the
+// existing name-byte bound, and every budget is positive.
+static_assert (kMaxPackFilesPerImport > 0 && kMaxPackInstrumentsPerKit >= kPadCount,
+                "the pack caps cover at least one full 16-pad bank per kit");
+static_assert (kMaxBankNameChars >= 1 && kMaxBankNameChars <= 64,
+                "a bank display name's bound stays inside the fixed feed slots that carry it");
+static_assert (kMaxKitsPerPackImport >= 1 && kMaxKitsPerPackImport * kPadsPerBank <= kPadCount,
+                "the kit cap's worst case (one bank per kit) fits the pad-grid bank budget");
 } // namespace gc::core

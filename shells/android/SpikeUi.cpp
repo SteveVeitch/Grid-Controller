@@ -28,6 +28,7 @@
 // outlives the Activity/Window, so configuration changes re-attach without
 // touching the stream).
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <jni.h>
 
 #include <algorithm>
 #include <array>
@@ -35,6 +36,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <thread>
 #include <vector>
 
 #include "AudioPort.h"
@@ -42,6 +44,8 @@
 #include "AppFsAdapter.h"
 #include "PlatformServices.h"
 #include "SafReadAdapter.h"
+#include "SafTreeAdapter.h"
+#include "project/PackImporter.h"
 
 #include "Constants.h"
 #include "io/AuditionSource.h"
@@ -193,9 +197,116 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         services.log (LogSeverity::error, "story4 smoke: index tag/search/save failed");
         return;
     }
-    services.log (LogSeverity::info, "story4 smoke: imported through the SAF adapter as " + imported.hashHex
-                                         + " (" + imported.meta.format + ", " + juce::String (imported.meta.sampleRate)
-                                         + " Hz, " + juce::String (imported.meta.lengthSamples) + " samples); index saved");
+    services.log (LogSeverity::info, juce::String ("story4 smoke: imported '") + imported.hashHex
+                     + "' (" + juce::String (imported.meta.format) + ", " + juce::String (imported.meta.sampleRate)
+                     + " Hz, " + juce::String (imported.meta.lengthSamples) + " samples); index saved");
+
+    //============================================================================
+    // Story 16a consume leg: the kit-pack ingress through the SAF contract â€” a
+    // synthesized two-kit pack (the F9 layout) read through the read-only
+    // SafTreeAdapter over AndroidDocument::fromFile, committed as ONE
+    // ImportPadKitCommand on a fresh doc (undo restores in one step). The
+    // on-device hands-check legs (the SAF picker, the Fold7 tree
+    // enumeration) run from the Library pane's IMPORT control.
+    //============================================================================
+    {
+        const auto packDir = juce::File (appData).getChildFile ("story16a-pack");
+        packDir.deleteRecursively();
+        packDir.createDirectory();
+        gc::shell::android::AppFsAdapter packFs;
+        const auto packBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 4800);
+        const auto snareBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 5400);
+        juce::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Expansion.xml").getFullPathName(),
+                                             juce::String ("<expansion><identifier>com.story16a</identifier>"
+                                                           "<title>Story16a Pack</title></expansion>")));
+        juce::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Cache.json").getFullPathName(),
+                                             juce::String ("{ \"value0\": { \"programs\": [ \"Kit A.xpm\", \"Kit B.xpm\" ], "
+                                                           "\"samples\": [ \"Kick.WAV\", \"Snare.WAV\", \"Tom.WAV\" ] } }")));
+        juce::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kit A.xpm").getFullPathName(),
+                                             juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Kit A</ProgramName>"
+                                                           "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
+                                                           "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
+                                                           "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                                                           "<SampleName>Kick</SampleName></Layer></Layers></Instrument>"
+                                                           "<Instrument number=\"2\"><MuteGroup>0</MuteGroup><Layers>"
+                                                           "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
+                                                           "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                                                           "<SampleName>Snare</SampleName></Layer></Layers></Instrument>"
+                                                           "</Program></MPCVObject>")));
+        juce::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kit B.xpm").getFullPathName(),
+                                             juce::String ("<MPCVObject><Program type=\"Drum\">"
+                                                           "<ProgramName>Kit B With An Overlong Program Name</ProgramName>"
+                                                           "<Instrument number=\"17\"><MuteGroup>0</MuteGroup><Layers>"
+                                                           "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
+                                                           "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                                                           "<SampleName>Tom</SampleName></Layer></Layers></Instrument>"
+                                                           "</Program></MPCVObject>")));
+        juce::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kick.WAV").getFullPathName(), packBytes.data(), packBytes.size()));
+        juce::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Snare.WAV").getFullPathName(), snareBytes.data(), snareBytes.size()));
+        juce::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Tom.WAV").getFullPathName(), packBytes.data(), packBytes.size()));
+
+        auto treeDoc = juce::AndroidDocument::fromFile (packDir);
+        gc::shell::android::SafTreeAdapter safTree (treeDoc);
+        gc::core::project::Importer packImporter (safTree, fs, storeDirectory);
+        gc::core::project::PackImporter pack (safTree, packImporter);
+
+        gc::core::project::PackImporter::Analysis analysis;
+        juce::String packReason;
+        if (! pack.analyze (packDir.getFullPathName(), analysis, packReason).ok)
+        {
+            services.log (LogSeverity::error, "story16a smoke: the SAF tree analysis was refused: " + packReason);
+            return;
+        }
+        if (analysis.kits.size() != 2 || analysis.wavFiles.size() != 3)
+        {
+            services.log (LogSeverity::error, "story16a smoke: the SAF tree analysis does not match the pack");
+            return;
+        }
+        services.log (LogSeverity::info, "story16a smoke: the SAF tree analysis matched (2 kits, 3 samples)");
+
+        gc::core::project::ProjectDoc packDoc;
+        gc::core::undo::UndoStack packStack (packDoc);
+        gc::core::project::LibraryIndex packIndex;
+        gc::core::project::PackImporter::Commit packCommit;
+        if (! pack.commit (analysis, { 0, 1 }, packIndex, packCommit, packReason).ok
+            || packCommit.kitsImported != 2 || packCommit.programs.size() != 3
+            || packIndex.size() != 3)
+        {
+            services.log (LogSeverity::error, "story16a smoke: the SAF pack commit failed: " + packReason);
+            return;
+        }
+        std::vector<gc::core::undo::ImportPadKitCommand::Slot> packSlots;
+        for (const auto& program : packCommit.programs)
+        {
+            gc::core::undo::ImportPadKitCommand::Slot slot;
+            slot.bank = program.bank;
+            slot.pad = program.pad;
+            slot.afterPresent = true;
+            slot.after = program;
+            packSlots.push_back (slot);
+        }
+        std::array<juce::String, gc::core::kPadBanks> packNamesBefore {};
+        std::array<juce::String, gc::core::kPadBanks> packNamesAfter {};
+        for (std::size_t i = 0; i < packCommit.banksNamed.size() && i < packCommit.bankNames.size(); ++i)
+            packNamesAfter[(std::size_t) packCommit.banksNamed[i]] = packCommit.bankNames[i];
+        const auto packPre = packDoc;
+        if (! packStack.push (std::make_unique<gc::core::undo::ImportPadKitCommand> (
+                                  packCommit.assets, packSlots, packNamesBefore, packNamesAfter)).ok)
+        {
+            services.log (LogSeverity::error, "story16a smoke: the composite import command was refused");
+            return;
+        }
+        if ((int) packDoc.pads.size() != 3 || packDoc.bankNames[0] != "Kit A")
+        {
+            services.log (LogSeverity::error, "story16a smoke: the composite command did not land the pack");
+            return;
+        }
+        if (! packStack.undo().ok || ! (packDoc == packPre))
+        {
+            services.log (LogSeverity::error, "story16a smoke: the one-step undo did not restore the pre-import state");
+            return;
+        }
+    }
 
     // Create + edit + save via commands, then reopen through a FRESH port
     // instance and compare.
@@ -1152,6 +1263,10 @@ public:
         // controller.
         tickTimer.stopTimer();
         latencyLegTimer.stopTimer();
+        // Story 16a: the import thread joins first (its callAsync closures touch everything below).
+        importAbort_.store (true);
+        joinImportThread();
+
         if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
             commitMicCapture ("the app quit with a capture open");
         mainWindow.reset();
@@ -2435,6 +2550,702 @@ private:
         padGridAssignChosen (bank, pad, hashHex);
     }
 
+    //==========================================================================
+    // Story 16a (D1/D5/D7/D8/D9): the import control, the tag editor and the
+    // removal gesture — the SAF glue. The picker runs in MainActivity
+    // (ACTION_OPEN_DOCUMENT / ACTION_OPEN_DOCUMENT_TREE); the returned
+    // documents arrive through the JNI bridge (onSafPicked below) and feed
+    // the SAME flow the Windows shell drives through juce::FileChooser: the
+    // SAF adapters (the existing SafReadAdapter contract; writes refuse
+    // visibly — AD-11 read-only), the pack analysis (analyze → confirm → ONE
+    // ImportPadKitCommand on the engine thread → index save), the loose
+    // document import, the tag edit (LibraryIndex::setTags) and the removal
+    // gesture (RemoveAssetCommand's cascade). The .xpa single-document pick
+    // is the D2/D3-complete fallback when the Fold7's tree enumeration is
+    // unreliable (stated in the pane).
+    //==========================================================================
+    void libraryImportRequested() override
+    {
+        if (importThreadAlive_.load() || engine == nullptr)
+            return;
+        launchSafPicker (/*tree*/ false);
+    }
+
+    void libraryImportConfirmed() override
+    {
+        if (! importThreadAlive_.load() || pendingPackTargets_.empty())
+            return;
+        startPackCommitPhase (pendingPackAnalysis_, pendingPackTargets_);
+    }
+
+    void libraryImportCancelled() override
+    {
+        pendingPackAnalysis_ = {};
+        pendingPackTargets_.clear();
+        packTitle_ = juce::String();
+        packSampleTags_.clear();
+        endImportThread();
+        pushImportFeedToPane (gc::ui::LibraryPane::ImportFeed {});
+    }
+
+    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override
+    {
+        // D7: the ONE LibraryIndex::setTags; the shell persists the index.
+        if (index.lookup (hashHex))
+        {
+            if (! index.setTags (hashHex, tags).ok)
+                services.log (LogSeverity::error, "the tag edit was refused (unknown hash)");
+            persistIndex();
+        }
+        pushLibraryFeeds();
+    }
+
+    void libraryRemoveRequested (const juce::String& hashHex) override
+    {
+        // D9: the removal gesture — the cascade's names travel with the
+        // confirmation; an unreferenced entry removes directly.
+        juce::StringArray cascade;
+        const auto mirror = docProgramsForMirrors();
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+            for (std::size_t i = 0; i < mirror[(std::size_t) padId].layers.size(); ++i)
+                if (mirror[(std::size_t) padId].layers[i].hashHex == hashHex)
+                    cascade.add (juce::String ("pad ") + juce::String (padId / gc::core::kPadsPerBank)
+                                     + "/" + juce::String (padId % gc::core::kPadsPerBank)
+                                     + " ('" + index.nameFor (mirror[(std::size_t) padId].layers[i].hashHex) + "')");
+        int regionCount = 0;
+        if (controller != nullptr && controller->isOpen())
+            for (const auto& region : controller->doc().regions)
+                if (region.hashHex == hashHex)
+                    ++regionCount;
+        if (cascade.isEmpty() && regionCount == 0)
+        {
+            removeAsset (hashHex);
+            return;
+        }
+        juce::String text = "this clears " + juce::String (cascade.size()) + " pad layer(s)";
+        if (! cascade.isEmpty())
+            text += " (" + cascade.joinIntoString (", ") + ")";
+        if (regionCount > 0)
+            text << " and " << regionCount << " region(s)";
+        text << ".";
+        if (mainView != nullptr)
+            mainView->library().setRemovalConfirmation (hashHex, text);
+    }
+
+    void libraryRemoveConfirmed (const juce::String& hashHex) override
+    {
+        removeAsset (hashHex);
+    }
+
+    void libraryRemoveCancelled() override {}
+
+    //==========================================================================
+    // Story 16a: the SAF import flow — the background thread + the guarded
+    // feed (the Windows session's twin; the components are only touched on
+    // the message thread via the 10 Hz tick and callAsync).
+    //==========================================================================
+    void launchSafPicker (bool tree)
+    {
+        // The Activity glue (MainActivity.launchSafPicker): the documents
+        // come back through onSafPicked → the pending picks land here.
+        pendingSafTree_ = tree;
+        juce::MessageManager::callAsync ([] {});
+        launchSafPickerOnActivity (tree);
+    }
+
+    // The JNI bridge: MainActivity.launchSafPicker starts the system picker;
+    // the Activity's onActivityResult hands the URIs to onSafPicked (the
+    // static export at the file's end routes them to the live session).
+    void launchSafPickerOnActivity (bool tree)
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return;
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return;
+        jmethodID mid = env->GetStaticMethodID (cls, "launchSafPicker", "(Z)V");
+        if (mid == nullptr)
+        {
+            env->DeleteLocalRef (cls);
+            return;
+        }
+        env->CallStaticVoidMethod (cls, mid, (jboolean) (tree ? JNI_TRUE : JNI_FALSE));
+        env->DeleteLocalRef (cls);
+    }
+
+    // Called from the JNI bridge (the Activity's onActivityResult) — PUBLIC:
+    // the bridge lives outside the class.
+public:
+    void onSafPicked (bool tree, const juce::StringArray& uriStrings)
+    {
+        if (uriStrings.isEmpty())
+            return;
+        if (tree)
+        {
+            safPickedTree_ = uriStrings[0];
+            beginImport ({}, juce::StringArray { uriStrings[0] }, true);
+        }
+        else
+            beginImport (uriStrings, {}, false);
+    }
+
+    void beginImport (const juce::StringArray& documentUris, const juce::StringArray& treeUri,
+                      bool fromTree)
+    {
+        bool expected = false;
+        if (! importThreadAlive_.compare_exchange_strong (expected, true))
+            return;
+        importAbort_.store (false);
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::analyzing;
+            feed.busyWhat = fromTree ? "analyzing pack tree" : "analyzing documents";
+            pendingImportFeed_ = feed;
+            importFeedDirty_ = true;
+        }
+        importThread_ = std::make_unique<std::thread> ([this, uris = juce::StringArray (documentUris),
+                                                        treeUri = juce::StringArray (treeUri), fromTree]
+        {
+            importThreadRun (uris, treeUri, fromTree);
+        });
+    }
+
+    void importThreadRun (const juce::StringArray& uris, const juce::StringArray& treeUri, bool fromTree)
+    {
+        // The thread builds its OWN SAF adapters over the picked documents
+        // (read-only, AD-11; the store side is the app-scoped AppFsAdapter —
+        // it owns writes and refuses nothing here).
+        auto appStoreFs = std::make_unique<gc::shell::android::AppFsAdapter>();
+        gc::core::project::Importer importer (*appStoreFs, *appStoreFs,
+                                              gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+
+        if (fromTree)
+        {
+            // The SAF tree pick: the pack folder (the riskiest glue — if the
+            // Fold7's child enumeration proves unreliable, the owner's
+            // fallback is the .xpa single-document pick, stated in the pane).
+            auto treeDoc = juce::AndroidDocument::fromTree (juce::URL (treeUri[0]));
+            if (! treeDoc.hasValue())
+            {
+                failImportFeed ("the SAF tree pick could not be opened (the tree stage)");
+                finishImportThread();
+                return;
+            }
+            pendingSourceFs_ = std::make_unique<gc::shell::android::SafTreeAdapter> (treeDoc);
+            auto threadFs = std::make_unique<gc::shell::android::SafTreeAdapter> (treeDoc);
+            gc::core::project::PackImporter pack (*threadFs, importer);
+            gc::core::project::PackImporter::Analysis analysis;
+            juce::String reason;
+            if (! pack.analyze ("<saf tree>", analysis, reason).ok)
+            {
+                failImportFeed (reason);
+                finishImportThread();
+                return;
+            }
+            juce::MessageManager::callAsync ([this, analysis = analysis] ()
+            {
+                onPackAnalyzed (analysis);
+            });
+            return;
+        }
+
+        // The single/multi-document pick: an .xpa drives the pack flow, loose
+        // documents import through the ONE importer.
+        juce::StringArray looseUris;
+        juce::String archiveUri;
+        for (const auto& uri : uris)
+        {
+            if (uri.fromLastOccurrenceOf (".", false, true).equalsIgnoreCase ("xpa"))
+                archiveUri = uri;
+            else
+                looseUris.add (uri);
+        }
+
+        if (archiveUri.isNotEmpty())
+        {
+            auto archiveDoc = juce::AndroidDocument::fromDocument (juce::URL (archiveUri));
+            if (! archiveDoc.hasValue())
+            {
+                failImportFeed ("the .xpa document could not be opened (the archive stage)");
+                finishImportThread();
+                return;
+            }
+            pendingSourceFs_ = std::make_unique<gc::shell::android::SafReadAdapter> (archiveDoc);
+            auto threadFs = std::make_unique<gc::shell::android::SafReadAdapter> (archiveDoc);
+            gc::core::project::PackImporter pack (*threadFs, importer);
+            gc::core::project::PackImporter::Analysis analysis;
+            juce::String reason;
+            if (! pack.analyze ("<saf .xpa>", analysis, reason).ok)
+            {
+                failImportFeed (reason);
+                finishImportThread();
+                return;
+            }
+            juce::MessageManager::callAsync ([this, analysis = analysis] ()
+            {
+                onPackAnalyzed (analysis);
+            });
+            return;
+        }
+
+        // The loose documents: every file through the ONE importer; the real
+        // index merges on the message thread.
+        gc::core::project::LibraryIndex scratch;
+        std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String>> results;
+        for (int i = 0; i < looseUris.size(); ++i)
+        {
+            {
+                const std::lock_guard<std::mutex> lock (importFeedMutex_);
+                pendingImportFeed_.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+                pendingImportFeed_.busyWhat = "importing documents";
+                pendingImportFeed_.filesProcessed = i;
+                pendingImportFeed_.filesTotal = looseUris.size();
+                importFeedDirty_ = true;
+            }
+            if (importAbort_.load())
+                break;
+            auto doc = juce::AndroidDocument::fromDocument (juce::URL (looseUris[i]));
+            if (! doc.hasValue())
+            {
+                results.emplace_back (juce::String(), "document", gc::core::project::LibraryIndex::FormatMeta {}, looseUris[i]);
+                continue;
+            }
+            auto docFs = std::make_unique<gc::shell::android::SafReadAdapter> (doc);
+            const auto name = doc.getInfo().getName().isNotEmpty()
+                                  ? doc.getInfo().getName().upToLastOccurrenceOf (".", false, false)
+                                  : juce::String ("SAF document ") + juce::String (i + 1);
+            gc::core::project::Importer::Result imported;
+            if (importer.import ("<saf document: " + name + ">", name, scratch, imported).ok
+                || importer.importBytes ("<saf document: " + name + ">", readSafDocumentBytes (doc), name, scratch, imported).ok)
+                results.emplace_back (imported.hashHex, name, imported.meta, juce::String());
+            else
+                results.emplace_back (juce::String(), name, imported.meta, looseUris[i]);
+        }
+        juce::MessageManager::callAsync ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
+        {
+            onLooseImported (std::move (results), std::move (scratch));
+        });
+    }
+
+    [[nodiscard]] static std::vector<char> readSafDocumentBytes (const juce::AndroidDocument& doc)
+    {
+        std::vector<char> bytes;
+        auto stream = doc.createInputStream();
+        if (stream == nullptr)
+            return bytes;
+        char chunk[8192];
+        for (;;)
+        {
+            const auto got = stream->read (chunk, sizeof (chunk));
+            if (got <= 0)
+                break;
+            bytes.insert (bytes.end(), chunk, chunk + got);
+        }
+        return bytes;
+    }
+
+    void onPackAnalyzed (const gc::core::project::PackImporter::Analysis& analysis)
+    {
+        joinImportThread();
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen()
+            || ! controller->undo().gate().isQuiescent())
+        {
+            endImportFlow();
+            return;
+        }
+        const auto& doc = controller->doc();
+        const auto freeBanks = gc::core::project::PackImporter::freeBanksLowestFirst (doc);
+        int banksNeeded = 0;
+        for (const auto& kit : analysis.kits)
+            banksNeeded += kit.banksNeeded;
+
+        if (banksNeeded <= (int) freeBanks.size())
+        {
+            std::vector<int> targets (freeBanks.begin(), freeBanks.begin() + banksNeeded);
+            startPackCommitPhase (analysis, targets);
+            return;
+        }
+        if (banksNeeded > gc::core::kPadBanks)
+        {
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.add (juce::String ("the pack needs ") + juce::String (banksNeeded)
+                                       + " banks, but the pad grid holds only "
+                                       + juce::String (gc::core::kPadBanks));
+            pushImportFeedToPane (feed);
+            endImportFlow();
+            return;
+        }
+
+        std::vector<int> targets = freeBanks;
+        for (int bank = 0; bank < gc::core::kPadBanks && (int) targets.size() < banksNeeded; ++bank)
+            if (std::find (freeBanks.begin(), freeBanks.end(), bank) == freeBanks.end())
+                targets.push_back (bank);
+        pendingPackAnalysis_ = analysis;
+        pendingPackTargets_ = targets;
+        packTitle_ = analysis.packTitle;
+        packSampleTags_ = analysis.sampleTags;
+
+        const auto preview = commitProgramsForTargets (analysis, targets);
+        juce::String text;
+        for (const auto& program : preview)
+        {
+            const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad);
+            text << "bank " << program.bank << " pad " << program.pad << " ('"
+                 << kitNameForProgram (analysis, program) << "'): now '"
+                 << (current != nullptr && ! current->layers.empty()
+                         ? index.nameFor (current->layers.front().hashHex)
+                         : juce::String ("unassigned")) << "' would be overwritten.\n";
+        }
+        if (mainView != nullptr)
+            mainView->library().setImportConfirmation (text);
+    }
+
+    void startPackCommitPhase (const gc::core::project::PackImporter::Analysis& analysis,
+                               const std::vector<int>& targets)
+    {
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+            feed.busyWhat = "importing samples";
+            pendingImportFeed_ = feed;
+            importFeedDirty_ = true;
+        }
+        importThread_ = std::make_unique<std::thread> ([this, analysis = analysis, targets = targets]
+        {
+            packCommitThread (analysis, targets);
+        });
+    }
+
+    void packCommitThread (const gc::core::project::PackImporter::Analysis& analysis,
+                           const std::vector<int>& targets)
+    {
+        auto appStoreFs = std::make_unique<gc::shell::android::AppFsAdapter>();
+        gc::core::project::Importer importer (*appStoreFs, *appStoreFs,
+                                              gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+        gc::core::project::LibraryIndex scratchIndex;
+        gc::core::project::PackImporter pack (pendingSourceFs(), importer);
+
+        gc::core::project::PackImporter::Commit commit;
+        juce::String reason;
+        auto progress = [this] (int done, int total)
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            pendingImportFeed_.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+            pendingImportFeed_.busyWhat = "importing samples";
+            pendingImportFeed_.filesProcessed = done;
+            pendingImportFeed_.filesTotal = total;
+            importFeedDirty_ = true;
+        };
+        const bool ok = pack.commit (analysis, targets, scratchIndex, commit, reason, progress).ok;
+        juce::MessageManager::callAsync ([this, ok, commit = std::move (commit), reason,
+                                          scratch = std::move (scratchIndex)] () mutable
+        {
+            onPackCommitted (ok, std::move (commit), reason, std::move (scratch));
+        });
+    }
+
+    [[nodiscard]] gc::core::io::IFileAccessPort& pendingSourceFs() const
+    {
+        // The pack commit re-reads the picked source (the tree or the .xpa
+        // document held by the SAF glue between the phases).
+        return *pendingSourceFs_;
+    }
+
+    void onPackCommitted (bool ok, gc::core::project::PackImporter::Commit commit,
+                          const juce::String& reason, gc::core::project::LibraryIndex scratch)
+    {
+        juce::ignoreUnused (scratch);   // the entries merged through the results
+        joinImportThread();
+        if (! ok)
+        {
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.add (reason);
+            for (const auto& refusal : commit.refusals)
+                feed.refusalLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
+            pushImportFeedToPane (feed);
+            endImportFlow();
+            return;
+        }
+
+        // The merge: the scratch index's entries join the real index; the
+        // pack's tags land only on entries NEW to the real index (D7).
+        for (const auto& entry : scratch.entries())
+        {
+            const bool isNewOnReal = ! index.lookup (entry.hashHex);
+            juce::ignoreUnused (index.registerImported (entry.hashHex, entry.name, entry.meta));
+            if (isNewOnReal)
+            {
+                juce::StringArray tags;
+                if (packTitle_.isNotEmpty())
+                    tags.add (packTitle_);
+                const auto cacheTags = sampleTagsFor (entry.name);
+                for (const auto& tag : cacheTags)
+                    if (! tags.contains (tag, true))
+                        tags.add (tag);
+                if (! tags.isEmpty())
+                    juce::ignoreUnused (index.setTags (entry.hashHex, tags));
+            }
+        }
+
+        if (engine != nullptr && controller != nullptr && controller->isOpen())
+        {
+            std::vector<gc::core::undo::ImportPadKitCommand::Slot> slots;
+            for (const auto& program : commit.programs)
+            {
+                gc::core::undo::ImportPadKitCommand::Slot slot;
+                slot.bank = program.bank;
+                slot.pad = program.pad;
+                if (const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad))
+                {
+                    slot.beforePresent = true;
+                    slot.before = *current;
+                }
+                slot.afterPresent = true;
+                slot.after = program;
+                slots.push_back (slot);
+            }
+            std::array<juce::String, gc::core::kPadBanks> namesBefore = controller->doc().bankNames;
+            std::array<juce::String, gc::core::kPadBanks> namesAfter = namesBefore;
+            for (std::size_t i = 0; i < commit.banksNamed.size() && i < commit.bankNames.size(); ++i)
+                namesAfter[(std::size_t) commit.banksNamed[i]] = commit.bankNames[i];
+            if (auto status = engine->executeDocCommand (
+                    std::make_unique<gc::core::undo::ImportPadKitCommand> (commit.assets, slots, namesBefore, namesAfter));
+                ! status.ok)
+            {
+                gc::ui::LibraryPane::ImportFeed feed;
+                feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+                feed.refusalLines.add (status.reason);
+                pushImportFeedToPane (feed);
+                endImportFlow();
+                return;
+            }
+            for (const auto& slot : slots)
+                if (slot.afterPresent)
+                    programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = slot.after;
+                else
+                    programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = {};
+            bankNamesMirror = namesAfter;
+            pushProgramsToViews();
+        }
+
+        persistIndex();
+        pushLibraryFeeds();
+
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
+        feed.filesProcessed = commit.wavsImported + commit.wavsReused;
+        feed.filesTotal = feed.filesProcessed;
+        juce::String summary = juce::String::formatted ("kits->banks: %d kit(s) on %d bank(s); samples: %d imported, %d reused",
+                                                       commit.kitsImported, commit.banksTargeted,
+                                                       commit.wavsImported, commit.wavsReused);
+        if (commit.nameTruncations > 0)
+            summary << "; " << commit.nameTruncations << " kit name(s) truncated to "
+                    << gc::core::kMaxBankNameChars << " bytes";
+        feed.summaryLines.add (summary);
+        for (const auto& kind : commit.unsupported)
+            feed.summaryLines.add (juce::String (kind.count) + "x " + kind.kind);
+        for (const auto& refusal : commit.refusals)
+            feed.summaryLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
+        pushImportFeedToPane (feed);
+        services.log (LogSeverity::info, summary);
+        endImportFlow();
+    }
+
+    void onLooseImported (std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String>> results,
+                          gc::core::project::LibraryIndex scratch)
+    {
+        joinImportThread();
+        juce::ignoreUnused (scratch);   // the entries merged through the results
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.filesTotal = (int) results.size();
+        int refused = 0;
+        for (const auto& result : results)
+        {
+            if (std::get<0> (result).isEmpty())
+            {
+                ++refused;
+                feed.refusalLines.add (std::get<3> (result) + " @ import: refused");
+                continue;
+            }
+            const auto& hash = std::get<0> (result);
+            const auto& name = std::get<1> (result);
+            const auto& meta = std::get<2> (result);
+            juce::ignoreUnused (index.registerImported (hash, name, meta));
+            ++feed.filesProcessed;
+        }
+        persistIndex();
+        pushLibraryFeeds();
+        if (refused > 0)
+        {
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.insert (0, juce::String (refused) + " of " + juce::String ((int) results.size())
+                                          + " documents were refused");
+        }
+        else
+        {
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
+            feed.summaryLines.add (juce::String ((int) results.size())
+                                       + " document(s) imported through the ONE importer");
+        }
+        pushImportFeedToPane (feed);
+        endImportFlow();
+    }
+
+    void failImportFeed (const juce::String& reason)
+    {
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+        feed.refusalLines.add (reason);
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            pendingImportFeed_ = feed;
+            importFeedDirty_ = true;
+        }
+    }
+
+    void pushImportFeedToPane (const gc::ui::LibraryPane::ImportFeed& feed)
+    {
+        if (mainView != nullptr)
+            mainView->library().setImportFeed (feed);
+    }
+
+    void pushPendingImportFeed()
+    {
+        gc::ui::LibraryPane::ImportFeed feed;
+        bool dirty = false;
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            if (importFeedDirty_)
+            {
+                feed = pendingImportFeed_;
+                pendingImportFeed_ = {};
+                importFeedDirty_ = false;
+                dirty = true;
+            }
+        }
+        if (dirty && mainView != nullptr)
+            mainView->library().setImportFeed (feed);
+    }
+
+    void joinImportThread()
+    {
+        if (importThread_ != nullptr && importThread_->joinable())
+            importThread_->join();
+        importThread_.reset();
+    }
+
+    void finishImportThread()
+    {
+        importThreadAlive_.store (false);
+    }
+
+    void endImportFlow()
+    {
+        pendingPackAnalysis_ = {};
+        pendingPackTargets_ = {};
+        packTitle_ = juce::String();
+        packSampleTags_.clear();
+        pendingSourceFs_.reset();
+        importThreadAlive_.store (false);
+    }
+
+    void endImportThread()
+    {
+        importAbort_.store (true);
+        joinImportThread();
+        endImportFlow();
+    }
+
+    // The targeting helpers (the overwrite confirmation's naming — D5).
+    [[nodiscard]] static const gc::core::project::PadProgram*
+    findProgramInMirror (const std::array<gc::core::project::PadProgram, gc::core::kPadCount>& mirror,
+                         int bank, int pad)
+    {
+        const auto& program = mirror[(std::size_t) (bank * gc::core::kPadsPerBank + pad)];
+        return (program.layers.empty() && program.zones.empty()) ? nullptr : &program;
+    }
+
+    [[nodiscard]] std::array<gc::core::project::PadProgram, gc::core::kPadCount> docProgramsForMirrors() const
+    {
+        std::array<gc::core::project::PadProgram, gc::core::kPadCount> out {};
+        if (controller != nullptr && controller->isOpen())
+            for (const auto& program : controller->doc().pads)
+                if (program.bank >= 0 && program.bank < gc::core::kPadBanks
+                    && program.pad >= 0 && program.pad < gc::core::kPadsPerBank)
+                    out[(std::size_t) (program.bank * gc::core::kPadsPerBank + program.pad)] = program;
+        return out;
+    }
+
+    [[nodiscard]] std::vector<gc::core::project::PadProgram>
+    commitProgramsForTargets (const gc::core::project::PackImporter::Analysis& analysisIn,
+                              const std::vector<int>& targets) const
+    {
+        std::vector<gc::core::project::PadProgram> out;
+        for (std::size_t kitIndex = 0; kitIndex < analysisIn.kits.size() && kitIndex < targets.size(); ++kitIndex)
+        {
+            const auto& kit = analysisIn.kits[kitIndex];
+            for (const auto& pad : kit.pads)
+            {
+                gc::core::project::PadProgram program;
+                program.bank = targets[kitIndex] + pad.bankOffset;
+                program.pad = pad.pad;
+                program.kind = gc::core::kPadProgramKindDrum;
+                for (std::size_t i = 0; i < pad.layers.size() && i < (std::size_t) gc::core::kMaxLayersPerPad; ++i)
+                {
+                    gc::core::project::PadLayer layer;
+                    layer.hashHex = juce::String (pad.layers[i].sampleName);   // the confirmation names the kit side
+                    layer.level = pad.layers[i].level;
+                    layer.pan = pad.layers[i].pan;
+                    layer.tune = pad.layers[i].tune;
+                    layer.bandLow = pad.layers[i].bandLow;
+                    layer.bandHigh = pad.layers[i].bandHigh;
+                    layer.chokeGroup = pad.layers[i].chokeGroup;
+                    program.layers.push_back (layer);
+                }
+                out.push_back (std::move (program));
+            }
+        }
+        return out;
+    }
+
+    [[nodiscard]] juce::String kitNameForProgram (const gc::core::project::PackImporter::Analysis& analysisIn,
+                                                 const gc::core::project::PadProgram& program) const
+    {
+        for (const auto& kit : analysisIn.kits)
+            for (const auto& pad : kit.pads)
+                if (pad.pad == program.pad)
+                    return kit.programName;
+        return juce::String();
+    }
+
+    [[nodiscard]] juce::StringArray sampleTagsFor (const juce::String& sampleDisplayName) const
+    {
+        const auto it = packSampleTags_.find (sampleDisplayName.toUpperCase());
+        return it != packSampleTags_.end() ? it->second : juce::StringArray();
+    }
+
+    void removeAsset (const juce::String& hashHex)
+    {
+        if (engine == nullptr)
+            return;
+        // D9: the existing RemoveAssetCommand — the story-6/15 cascades apply
+        // unchanged; the blob stays app-scoped (no blob deletion).
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hashHex })); ! status.ok)
+        {
+            services.log (LogSeverity::error, "the removal was refused: " + status.reason);
+            return;
+        }
+        services.log (LogSeverity::info, "remove asset applied (RemoveAssetCommand; the pads/regions referencing it cleared in one command; undoable)");
+        pushLibraryFeeds();
+        pushArrangeFeed();
+    }
+
     void libraryAuditionSet (const juce::String& hashHex, bool play) override
     {
         if (engine == nullptr)
@@ -2801,6 +3612,8 @@ private:
         // read (count-in bars + quantise strength are PROJECT state).
         countInBarsMirror = controller->doc().countInBars;
         quantiseStrengthMirror = controller->doc().quantiseStrength;
+        // Story 16a (D6): the bank names' doc mirror seeds in the SAME read.
+        bankNamesMirror = controller->doc().bankNames;
     }
 
     // One undoable SetPadProgramCommand from the mirror's before to the
@@ -2840,6 +3653,7 @@ private:
             return;
         mainView->performGrid().setPrograms (gridProgramVector());
         mainView->performGrid().setCaptureTier (captureTier);   // story 8: the tier feed rides the same push
+        mainView->performGrid().setBankNames (bankNamesMirror);   // story 16a: the BankRow's display names
         mainView->editor().setProgram (editorSummary());
         pushPatternToViews();   // story 9: the Steps pane's pattern mirror rides the same push
     }
@@ -3190,6 +4004,9 @@ private:
             // the finalise paths ride the shell's existing 10 Hz tick (no new
             // thread roles, AD-3).
             session.tickCapture();
+
+            // Story 16a: the import thread's guarded feed applies here (the busy state's observable contract).
+            session.pushPendingImportFeed();
         }
 
         PadSession& session;
@@ -4095,11 +4912,32 @@ private:
         }
     }
 
+    // Story 16a: the SAF import flow's homes (the Windows session's twin).
+    std::unique_ptr<std::thread> importThread_;
+    std::atomic<bool> importThreadAlive_ { false };
+    std::atomic<bool> importAbort_ { false };
+    mutable std::mutex importFeedMutex_;
+    gc::ui::LibraryPane::ImportFeed pendingImportFeed_ {};
+    bool importFeedDirty_ = false;
+    gc::core::project::PackImporter::Analysis pendingPackAnalysis_;
+    std::vector<int> pendingPackTargets_;
+    juce::String packTitle_;
+    std::map<juce::String, juce::StringArray> packSampleTags_;
+    juce::String safPickedTree_;
+    bool pendingSafTree_ = false;
+    std::unique_ptr<gc::core::io::IFileAccessPort> pendingSourceFs_;
+    // Story 16a (D6): the banks' display-name mirror (fed by the accepted
+    // ImportPadKitCommand).
+    std::array<juce::String, gc::core::kPadBanks> bankNamesMirror {};
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PadSession)
 };
 } // namespace
 
 //==============================================================================
+// The JNI bridge's live-session handle (set at application initialise; the
+// bridge routes the SAF picker's documents into the session's import flow).
+PadSession* livePadSession_ = nullptr;
+
 class SpikeApplication final : public juce::JUCEApplication
 {
 public:
@@ -4124,9 +4962,11 @@ public:
         // not by the Activity/Window, so configuration changes re-attach
         // without touching the stream. A setup failure is visible in logcat.
         padSession = std::make_unique<PadSession> (services);
+        livePadSession_ = padSession.get();
         if (! padSession->setup())
         {
             services.log (LogSeverity::error, "pad grid setup failed - see the reasons above");
+            livePadSession_ = nullptr;
             padSession.reset();
             quit();
         }
@@ -4134,6 +4974,7 @@ public:
 
     void shutdown() override
     {
+        livePadSession_ = nullptr;
         padSession.reset();   // timers → window → streams → engine thread → controller
         services.log (LogSeverity::info, "pad grid session shut down");
     }
@@ -4169,3 +5010,27 @@ private:
 // This macro generates the createInstance hook JUCE's Android lifecycle
 // machinery calls (juce_Messaging_android.cpp) when the activity resumes.
 START_JUCE_APPLICATION (gc::shell::android::SpikeApplication)
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onSafPicked (JNIEnv* env, jclass /*clazz*/,
+                                                             jboolean tree, jobjectArray uriArray)
+{
+    if (uriArray == nullptr)
+        return;
+    const jsize count = env->GetArrayLength (uriArray);
+    juce::StringArray uris;
+    for (jsize i = 0; i < count; ++i)
+    {
+        auto* js = (jstring) env->GetObjectArrayElement (uriArray, (jsize) i);
+        if (js == nullptr)
+            continue;
+        const char* chars = env->GetStringUTFChars (js, nullptr);
+        uris.add (juce::String (chars));
+        env->ReleaseStringUTFChars (js, chars);
+        env->DeleteLocalRef (js);
+    }
+    juce::MessageManager::callAsync ([tree, uris]
+    {
+        if (gc::shell::android::livePadSession_ != nullptr)
+            gc::shell::android::livePadSession_->onSafPicked (tree == JNI_TRUE, uris);
+    });
+}

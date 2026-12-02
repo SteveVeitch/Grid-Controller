@@ -59,6 +59,7 @@ juce_add_gui_app (grid_controller_android
 set_target_properties (grid_controller_android PROPERTIES OUTPUT_NAME "juce_jni")
 
 target_compile_definitions (grid_controller_android PRIVATE
+    JUCE_CORE_INCLUDE_JNI_HELPERS=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:grid_controller_android,JUCE_PRODUCT_NAME>"
@@ -70,6 +71,8 @@ target_sources (grid_controller_android PRIVATE
     AaudioCapturePort.cpp
     PlatformServices.cpp
     SafReadAdapter.cpp
+    SafTreeAdapter.h
+    SafTreeAdapter.cpp
     SpikeUi.cpp)
 
 # Story-3 ledger settle (b): the AppFsAdapter's rename atomicity, exclusive-

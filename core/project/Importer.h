@@ -93,6 +93,22 @@ public:
                                          LibraryIndex& index, Result& outResult);
 
     //==========================================================================
+    // Story 16a (D2): the ONE importer's in-memory entry — the kit-pack
+    // importer composes through it for a .xpa archive's WAV entries, whose
+    // bytes exist only inside the port-read zip stream. This is NOT a second
+    // importer or a second hash: it is the identical commit path
+    // (hash-over-raw-bytes -> bounded defensive decode -> atomic blob -> index
+    // registration) with the chunked read already done — the pack importer
+    // read those bytes through the file port (AD-11), never a raw path.
+    // `sourceDescription` names the source honestly (the archive path + the
+    // zip entry) for refusals; everything else matches import() exactly.
+    //==========================================================================
+    [[nodiscard]] io::PortStatus importBytes (const juce::String& sourceDescription,
+                                              const std::vector<char>& sourceBytes,
+                                              const juce::String& displayName,
+                                              LibraryIndex& index, Result& outResult);
+
+    //==========================================================================
     // Story 11 (CAP-3) — the captured-audio entry points.
     //==========================================================================
 

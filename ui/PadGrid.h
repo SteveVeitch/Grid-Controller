@@ -259,6 +259,18 @@ public:
         repaint();
     }
 
+    // Story 16a (D6): the banks' display names — PROJECT state fed by the
+    // shells (the doc-mirror; the pack import's ImportPadKitCommand wrote
+    // them). An empty name renders "Bank N" (the BankRow's rule); a guarded
+    // feed repaints only on a real change.
+    void setBankNames (const std::array<juce::String, gc::core::kPadBanks>& names)
+    {
+        if (names == bankNames_)
+            return;
+        bankNames_ = names;
+        repaint();
+    }
+
     //==========================================================================
     // The one touch entry point (mouseDown routes here; the shells' automated
     // latency legs drive exactly this — never a bypass of the component).
@@ -662,6 +674,10 @@ private:
     // Story 8: the capture tier's display mirror (PROJECT state fed by the
     // shells — the grid renders it, never owns it).
     int captureTierVelocity = gc::core::kDefaultCaptureVelocity;
+
+    // Story 16a (D6): the banks' display-name mirror (PROJECT state fed by
+    // the shells — the BankRow renders it; empty renders "Bank N").
+    std::array<juce::String, gc::core::kPadBanks> bankNames_ {};
 
     // Geometry, computed once per resize (paint and hit-testing share it).
     juce::Rectangle<int> modeCells[4] {};   // story 12: the ModeRow's four segments

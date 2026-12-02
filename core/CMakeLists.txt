@@ -27,6 +27,8 @@ add_library (gc_core STATIC
     project/LibraryIndex.cpp
     project/Importer.h
     project/Importer.cpp
+    project/PackImporter.h
+    project/PackImporter.cpp
     project/Container.h
     project/Container.cpp
     project/ProjectController.h

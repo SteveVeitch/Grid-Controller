@@ -426,6 +426,11 @@ struct LibraryTrackAssignListener final : public gc::ui::LibraryPane::Listener
         lastTrackId = trackId;
     }
     void libraryAuditionSet (const juce::String&, bool) override {}
+    void libraryImportRequested() override {}
+    void libraryTagsSet (const juce::String&, const juce::StringArray&) override {}
+    void libraryRemoveRequested (const juce::String&) override {}
+    void libraryRemoveConfirmed (const juce::String&) override {}
+
 };
 } // namespace
 

@@ -133,22 +133,37 @@ io::PortStatus Importer::import (const juce::String& sourceLogicalPath, const ju
     if (auto s = readChunked (sourceFs_, sourceLogicalPath, maxImportBytes_, bytes); ! s.ok)
         return s;
 
+    // The ONE commit path (story 16a: the .xpa's WAV entries land here too,
+    // through importBytes — same hash, same decode, same blob, same index).
+    return importBytes (sourceLogicalPath, bytes, displayName, index, outResult);
+}
+
+io::PortStatus Importer::importBytes (const juce::String& sourceDescription,
+                                      const std::vector<char>& bytes,
+                                      const juce::String& displayName,
+                                      LibraryIndex& index, Result& outResult)
+{
+    outResult = {};
+
+    if (bytes.empty())
+        return io::PortStatus::failure ("import of '" + sourceDescription + "': refused: the source is empty");
+
     // AD-9: the hash is computed only here, over the raw source bytes, in the
     // one canonical form: lowercase hex (64 digits, matching the doc codec).
     const juce::String hashHex = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
-        return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': the digest did not produce a 64-digit hex hash");
+        return io::PortStatus::failure ("import of '" + sourceDescription + "': the digest did not produce a 64-digit hex hash");
 
     Meta meta;
     if (auto s = decodeBounded (bytes, meta); ! s.ok)
-        return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': " + s.reason
+        return io::PortStatus::failure ("import of '" + sourceDescription + "': " + s.reason
                                             + " — no blob written, no index entry created");
 
     const juce::String blobPath = blobPathFor (hashHex);
 
     bool blobExists = false;
     if (auto s = storeFs_.exists (blobPath, blobExists); ! s.ok)
-        return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': " + s.reason);
+        return io::PortStatus::failure ("import of '" + sourceDescription + "': " + s.reason);
 
     if (blobExists)
     {
@@ -160,12 +175,12 @@ io::PortStatus Importer::import (const juce::String& sourceLogicalPath, const ju
     {
         // Atomic temp + rename (AD-9); byte-identical copy of the source.
         if (auto s = writeAtomically (storeFs_, blobPath, bytes.data(), bytes.size()); ! s.ok)
-            return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': " + s.reason);
+            return io::PortStatus::failure ("import of '" + sourceDescription + "': " + s.reason);
     }
 
     outResult.alreadyInIndex = index.lookup (hashHex);
     if (auto s = index.registerImported (hashHex, displayName, meta); ! s.ok)
-        return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': " + s.reason);
+        return io::PortStatus::failure ("import of '" + sourceDescription + "': " + s.reason);
 
     outResult.hashHex = hashHex;
     outResult.meta = meta;

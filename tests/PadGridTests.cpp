@@ -939,6 +939,11 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void libraryAssignChosen (const juce::String&, int, int) override {}
     void libraryAuditionSet (const juce::String&, bool) override {}
     void libraryAssignToTrackChosen (const juce::String&, std::int64_t) override {}
+    void libraryImportRequested() override {}
+    void libraryTagsSet (const juce::String&, const juce::StringArray&) override {}
+    void libraryRemoveRequested (const juce::String&) override {}
+    void libraryRemoveConfirmed (const juce::String&) override {}
+
 };
 
 // Story 13: the Mixer pane's listener — the tests' recorder (the MixerTests

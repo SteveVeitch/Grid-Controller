@@ -166,6 +166,23 @@
     first - its ADs bind this story. Streaming reads version to their snapshot
     with a defined seam (AD-20); regions stream through fixed ring buffers
     (AD-6).
+- id: "16a"
+  title: Sample library end-user UI and kit-pack import
+  description: >-
+    Complete CAP-2's user-facing surface and add pack ingress on top of the
+    existing core: platform file-picker import (Windows FileChooser, Android SAF
+    document/tree picker), tag editing and tag-chip filtering, empty/busy/error
+    states with import progress and refusal summaries, entry removal, and MPC
+    kit-pack import (loose layout or .xpa) that lands each kit as a named pad
+    bank — free banks preferred, overwrite confirmed, ONE undoable command.
+    Container format_version 11 (per-bank display names). Pattern files
+    (.mpcpattern/.sxq) recognized but their sequence content deferred.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. One importer per AD-9 (the pack importer
+    composes, never re-hashes); library metadata per AD-26 (pack metadata lives
+    in the index, never project files); one composite command per import gesture
+    per AD-10; all parse/import work off-RT and yielding per AD-3/AD-27.
 - id: "16"
   title: Export and null-test harness
   description: >-

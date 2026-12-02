@@ -133,7 +133,14 @@ void PadGrid::paint (juce::Graphics& g)
         g.fillRect (bankCells[(std::size_t) b]);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText (juce::String ("B") + juce::String (b), bankCells[(std::size_t) b], juce::Justification::centred);
+        // Story 16a (D6): the BankRow renders the bank's display name (""
+        // renders "Bank N"); the pack import's named banks show their kit
+        // names, truncation already applied at the commit.
+        const auto& name = bankNames_[(std::size_t) b];
+        const auto label = name.isEmpty()
+                               ? juce::String ("Bank ") + juce::String (b)
+                               : name;
+        g.drawText (label, bankCells[(std::size_t) b], juce::Justification::centred);
     }
 
     // Story 8: the tier strip (the framework's TierRow — ui-framework §3).

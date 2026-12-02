@@ -92,6 +92,18 @@ public:
         // ONE AddRegionCommand in the shell (a region at the playhead's bar,
         // whole-source trim, loop off; the cache mints first).
         virtual void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) = 0;
+        //======================================================================
+        // Story 16a (D1/D7/D9): the import control, the tag editor and the
+        // removal gesture - routed verbatim from the LibraryPane::Listener
+        // surface; the shells implement them once.
+        //======================================================================
+        virtual void libraryImportRequested() = 0;
+        virtual void libraryImportConfirmed() {}
+        virtual void libraryImportCancelled() {}
+        virtual void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) = 0;
+        virtual void libraryRemoveRequested (const juce::String& hashHex) = 0;
+        virtual void libraryRemoveConfirmed (const juce::String& hashHex) = 0;
+        virtual void libraryRemoveCancelled() {}
     };
 
     // The transport strip's feed — everything comes from telemetry (AD-4),
@@ -217,6 +229,21 @@ public:
     {
         listener.libraryAuditionSet (hashHex, play);
     }
+
+    //==========================================================================
+    // Story 16a (D1/D7/D9): the import control, tag editor and removal
+    // gesture callbacks — routed verbatim (the shell's ONE commands).
+    //==========================================================================
+    void libraryImportRequested() override { listener.libraryImportRequested(); }
+    void libraryImportConfirmed() override { listener.libraryImportConfirmed(); }
+    void libraryImportCancelled() override { listener.libraryImportCancelled(); }
+    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override
+    {
+        listener.libraryTagsSet (hashHex, tags);
+    }
+    void libraryRemoveRequested (const juce::String& hashHex) override { listener.libraryRemoveRequested (hashHex); }
+    void libraryRemoveConfirmed (const juce::String& hashHex) override { listener.libraryRemoveConfirmed (hashHex); }
+    void libraryRemoveCancelled() override { listener.libraryRemoveCancelled(); }
 
     //==========================================================================
     // juce::Component

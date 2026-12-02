@@ -2,16 +2,20 @@ package uk.steveveitch.gridcontroller;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Display;
 import android.view.WindowInsets;
 import android.view.WindowMetrics;
+
+import java.util.ArrayList;
 
 // Story 2 spike activity glue. All Android-side measurements the spike needs are
 // logged here under the GridController tag (adb logcat -s GridController):
@@ -59,8 +63,17 @@ public class MainActivity extends Activity
         // mic capture card, which shows the disabled state naming it.
         ensureMicPermission();
 
+        currentActivity = this;
         logDisplaySnapshot ("onCreate");
         logInsetSnapshot ("onCreate");
+    }
+
+    @Override
+    protected void onDestroy()
+    {
+        Log.i (TAG, "activity lifecycle: onDestroy (playback must not depend on this)");
+        currentActivity = null;
+        super.onDestroy();
     }
 
     @Override
@@ -79,12 +92,6 @@ public class MainActivity extends Activity
         super.onPause();
     }
 
-    @Override
-    protected void onDestroy()
-    {
-        Log.i (TAG, "activity lifecycle: onDestroy (playback must not depend on this)");
-        super.onDestroy();
-    }
 
     @Override
     public void onConfigurationChanged (Configuration newConfig)
@@ -131,6 +138,80 @@ public class MainActivity extends Activity
                     ? "GRANTED (the capture card's record gesture opens the input stream)"
                     : "REFUSED (the capture card shows the disabled state naming it; no stream opens)"));
     }
+
+    //==============================================================================
+    // Story 16a (D1): the SAF picker glue — the Library pane's import control
+    // opens ACTION_OPEN_DOCUMENT (single/multi; audio + .xpa MIME/extension
+    // filters) or ACTION_OPEN_DOCUMENT_TREE (the pack-folder pick). The
+    // returned documents' URIs hand over to the C++ side through the JNI
+    // bridge (MainActivity.onSafPicked), feeding the existing SafReadAdapter
+    // contract (read-only; writes refuse visibly — AD-11).
+    //==============================================================================
+    private static final int SAF_DOCUMENT_REQUEST_CODE = 11601;
+    private static final int SAF_TREE_REQUEST_CODE = 11602;
+
+    /** Called from the C++ import flow (the Library pane's import control). */
+    @SuppressWarnings ("unused")
+    public static void launchSafPicker (boolean tree)
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+        {
+            Log.i (TAG, "saf picker: no activity to launch from (the import control stays inert)");
+            return;
+        }
+        final Intent intent = tree
+                                  ? new Intent (Intent.ACTION_OPEN_DOCUMENT_TREE)
+                                  : new Intent (Intent.ACTION_OPEN_DOCUMENT);
+        if (! tree)
+        {
+            intent.addCategory (Intent.CATEGORY_OPENABLE);
+            intent.setType ("*/*");
+            intent.putExtra (Intent.EXTRA_MIME_TYPES,
+                             new String[] { "audio/wav", "audio/x-wav", "audio/aiff", "audio/x-aiff",
+                                            "audio/mpeg", "application/octet-stream", "application/zip" });
+            intent.putExtra (Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        try
+        {
+            activity.startActivityForResult (intent, tree ? SAF_TREE_REQUEST_CODE
+                                                          : SAF_DOCUMENT_REQUEST_CODE);
+            Log.i (TAG, "saf picker: launched (tree=" + tree + ")");
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "saf picker: the picker could not launch: " + e.getMessage());
+        }
+    }
+
+    private static Activity currentActivity = null;
+
+    @Override
+    protected void onActivityResult (int requestCode, int resultCode, Intent data)
+    {
+        super.onActivityResult (requestCode, resultCode, data);
+        if (requestCode != SAF_DOCUMENT_REQUEST_CODE && requestCode != SAF_TREE_REQUEST_CODE)
+            return;
+
+        final boolean tree = requestCode == SAF_TREE_REQUEST_CODE;
+        final ArrayList<Uri> uris = new ArrayList<>();
+        if (resultCode == RESULT_OK && data != null)
+        {
+            if (data.getData() != null)
+                uris.add (data.getData());
+            else if (data.getClipData() != null)
+                for (int i = 0; i < data.getClipData().getItemCount(); ++i)
+                    uris.add (data.getClipData().getItemAt (i).getUri());
+        }
+        final String[] uriStrings = new String[uris.size()];
+        for (int i = 0; i < uris.size(); ++i)
+            uriStrings[i] = uris.get(i).toString();
+        Log.i (TAG, "saf picker: " + uriStrings.length + " document(s) picked (tree=" + tree + ")");
+        onSafPicked (tree, uriStrings);
+    }
+
+    /** The JNI bridge (the C++ side exports the native method). */
+    private static native void onSafPicked (boolean tree, String[] uriStrings);
 
     //==============================================================================
     private void logDisplaySnapshot (String when)

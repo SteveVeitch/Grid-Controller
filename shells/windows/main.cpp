@@ -38,6 +38,7 @@
 #include "project/AtomicFile.h"
 #include "project/Importer.h"
 #include "project/LibraryIndex.h"
+#include "project/PackImporter.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
 #include "ui/MainView.h"
@@ -342,6 +343,546 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     smokeDir.deleteRecursively();
     return true;
 }
+// Story 16a: the kit-pack ingress smoke — a synthesized pack tree (the F9
+// layout: Expansion.xml + Cache.json + TagsCache.json + two .xpm programs +
+// WAVs + a [Previews] folder + a pattern file), analysed loose and zipped as
+// an .xpa, committed as ONE ImportPadKitCommand (undo/redo/record round
+// trip), the re-import's idempotence, a mid-pack abort with no partial project
+// state, and the v10-to-v11 bank-name migration. Returns false when any leg
+// fails; every refusal logs a visible reason.
+bool runPackSmoke (gc::core::io::IPlatformServicesPort& services)
+{
+    using namespace gc::core;
+    using namespace gc::core::project;
+    using namespace gc::core::undo;
+    gc::shell::windows::PlainFsAdapter fs;
+
+    if (! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    {
+        services.log (LogSeverity::error, "pack smoke: could not create the store directory");
+        return false;
+    }
+
+    const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getChildFile ("GridControllerStory16aPackSmoke");
+    smokeDir.deleteRecursively();
+    if (! smokeDir.createDirectory().wasOk())
+    {
+        services.log (LogSeverity::error, "pack smoke: could not create the smoke directory");
+        return false;
+    }
+
+    // ---- the synthesized pack tree ----
+    const auto packDir = smokeDir.getChildFile ("pack");
+    const auto previewsDir = packDir.getChildFile ("[Previews]");
+    if (! packDir.createDirectory().wasOk() || ! previewsDir.createDirectory().wasOk())
+    {
+        services.log (LogSeverity::error, "pack smoke: could not create the pack tree");
+        return false;
+    }
+
+    const juce::StringArray wavNames { "Kick One.WAV", "Snare One.WAV", "Hat One.WAV",
+                                       "Clap One.WAV", "Tom One.WAV" };
+    // Five DISTINCT one-shots (a shared byte-image would hash to one blob and
+    // the per-sample assertions would degenerate).
+    std::vector<std::vector<char>> wavBytes;
+    for (int length : { 4800, 5400, 6000, 6600, 7200 })
+        wavBytes.push_back (makeWavBytes (1, (int) kDefaultSampleRateHz, (int) length));
+    for (std::size_t w = 0; w < wavNames.size(); ++w)
+        if (! writeAtomically (fs, packDir.getChildFile (wavNames[(int) w]).getFullPathName(), wavBytes[w].data(), (int) wavBytes[w].size()).ok)
+        {
+            services.log (LogSeverity::error, "pack smoke: could not write the pack's samples");
+            return false;
+        }
+    if (! writeAtomically (fs, previewsDir.getChildFile ("Preview One.WAV").getFullPathName(),
+                           wavBytes[0].data(), wavBytes[0].size()).ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: could not write the preview");
+        return false;
+    }
+    if (! writeAtomically (fs, packDir.getChildFile ("Alpha Kit.mpcpattern").getFullPathName(),
+                           "pattern").ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: could not write the pattern file");
+        return false;
+    }
+
+    if (! writeAtomically (fs, packDir.getChildFile ("Expansion.xml").getFullPathName(),
+                           "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                           "<expansion version=\"2.0.0.0\"><identifier>com.smoke.pack</identifier>"
+                           "<title>Smoke Pack</title><type>drum</type></expansion>").ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: could not write Expansion.xml");
+        return false;
+    }
+    if (! writeAtomically (fs, packDir.getChildFile ("Cache.json").getFullPathName(),
+                           "{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\", \"Beta Kit.xpm\" ], "
+                           "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\", \"Hat One.WAV\", "
+                           "\"Clap One.WAV\", \"Tom One.WAV\" ] } }").ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: could not write Cache.json");
+        return false;
+    }
+    if (! writeAtomically (fs, packDir.getChildFile ("TagsCache.json").getFullPathName(),
+                           "{ \"value0\": { \"items\": ["
+                           "{ \"type\": 0, \"name\": \"Kick One\", \"fileName\": \"Kick One.WAV\","
+                           "  \"tags\": { \"value0\": [], \"value1\": [], \"value2\": [],"
+                           "             \"value3\": [\"Drum\"], \"value4\": [\"Smoke\"], \"value5\": [] } },"
+                           "{ \"type\": 0, \"name\": \"Snare One\", \"fileName\": \"Snare One.WAV\","
+                           "  \"tags\": { \"value0\": [], \"value1\": [], \"value2\": [],"
+                           "             \"value3\": [\"Drum\"], \"value4\": [\"Smoke\"], \"value5\": [\"Snr\"] } }"
+                           "] } }").ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: could not write TagsCache.json");
+        return false;
+    }
+
+    // Kit Alpha: instruments 1..3 on bank 0 (pads 0..2, two layers on pad 0),
+    // TuneFine + SimultTarget + an out-of-range MuteGroup — the stated counts.
+    if (! writeAtomically (fs, packDir.getChildFile ("Alpha Kit.xpm").getFullPathName(),
+                           "<?xml version=\"1.0\"?>\n"
+                           "<MPCVObject>\n  <Program type=\"Drum\">\n    <ProgramName>Alpha Kit</ProgramName>\n"
+                           "    <Instrument number=\"1\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
+                           "      <Layers>\n"
+                           "        <Layer number=\"1\"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan>"
+                           "<TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                           "<SampleStart>0</SampleStart><SampleEnd>0</SampleEnd><LoopStart>0</LoopStart><LoopEnd>0</LoopEnd>"
+                           "<SampleName>Kick One</SampleName></Layer>\n"
+                           "        <Layer number=\"2\"><Active>True</Active><Volume>0.800000</Volume><Pan>0.400000</Pan>"
+                           "<TuneCoarse>2</TuneCoarse><TuneFine>12</TuneFine><VelStart>64</VelStart><VelEnd>127</VelEnd>"
+                           "<SampleStart>0</SampleStart><SampleEnd>0</SampleEnd><LoopStart>0</LoopStart><LoopEnd>0</LoopEnd>"
+                           "<SampleName>Snare One</SampleName></Layer>\n"
+                           "      </Layers>\n"
+                           "    </Instrument>\n"
+                           "    <Instrument number=\"2\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>"
+                           "<SimultTarget1>5</SimultTarget1>\n"
+                           "      <Layers>\n"
+                           "        <Layer number=\"1\"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan>"
+                           "<TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                           "<SampleName>Snare One</SampleName></Layer>\n"
+                           "      </Layers>\n"
+                           "    </Instrument>\n"
+                           "    <Instrument number=\"3\">\n      <MuteGroup>9</MuteGroup><Polyphony>1</Polyphony>\n"
+                           "      <Layers>\n"
+                           "        <Layer number=\"1\"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan>"
+                           "<TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                           "<SampleName>Hat One</SampleName></Layer>\n"
+                           "      </Layers>\n"
+                           "    </Instrument>\n"
+                           "  </Program>\n</MPCVObject>").ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: could not write the Alpha program");
+        return false;
+    }
+
+    // Kit Beta: a >32-char ProgramName (the truncation is stated) and its ONLY
+    // populated instrument on slot 17 — the >16 spill onto a consecutive bank.
+    if (! writeAtomically (fs, packDir.getChildFile ("Beta Kit.xpm").getFullPathName(),
+                           "<?xml version=\"1.0\"?>\n"
+                           "<MPCVObject>\n  <Program type=\"Drum\">\n"
+                           "    <ProgramName>Beta Kit With A Deliberately Overlong Program Name</ProgramName>\n"
+                           "    <Instrument number=\"17\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
+                           "      <Layers>\n"
+                           "        <Layer number=\"1\"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan>"
+                           "<TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                           "<SampleName>Tom One</SampleName></Layer>\n"
+                           "      </Layers>\n"
+                           "    </Instrument>\n"
+                           "  </Program>\n</MPCVObject>").ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: could not write the Beta program");
+        return false;
+    }
+
+    // ---- the loose-folder analysis ----
+    LibraryIndex index;
+    Importer importer (fs, fs, ProjectController::libraryStoreDirectoryFor (services));
+    PackImporter pack (fs, importer);
+
+    PackImporter::Analysis analysis;
+    juce::String reason;
+    if (! pack.analyze (packDir.getFullPathName(), analysis, reason).ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: the loose analysis was refused: " + reason);
+        return false;
+    }
+    if (analysis.packTitle != "Smoke Pack"
+        || analysis.kits.size() != 2
+        || analysis.kits[0].programName != "Alpha Kit" || analysis.kits[0].banksNeeded != 1
+        || analysis.kits[0].pads.size() != 3
+        || analysis.kits[0].pads[0].layers.size() != 2
+        || analysis.kits[0].pads[1].pad != 1
+        || analysis.kits[1].programName != "Beta Kit With A Deliberately Overlong Program Name"
+        || analysis.kits[1].banksNeeded != 2
+        || analysis.wavFiles.size() != 5)
+    {
+        services.log (LogSeverity::error, "pack smoke: the loose analysis does not match the pack");
+        return false;
+    }
+    if (analysis.wavFiles.contains ("Preview One.WAV"))
+    {
+        services.log (LogSeverity::error, "pack smoke: [Previews] was enumerated (never imported, D2)");
+        return false;
+    }
+    if (! analysis.recognizedPatterns.contains ("Alpha Kit.mpcpattern"))
+    {
+        services.log (LogSeverity::error, "pack smoke: the .mpcpattern file was not recognized (F4)");
+        return false;
+    }
+    bool hasTuneFine = false, hasSimult = false, hasMuteClamp = false;
+    for (const auto& kind : analysis.kits[0].unsupported)
+    {
+        if (kind.kind.startsWith ("TuneFine") && kind.count == 1) hasTuneFine = true;
+        if (kind.kind.startsWith ("Simultaneous") && kind.count == 1) hasSimult = true;
+        if (kind.kind.startsWith ("MuteGroup") && kind.count == 1) hasMuteClamp = true;
+    }
+    if (! hasTuneFine || ! hasSimult || ! hasMuteClamp)
+    {
+        services.log (LogSeverity::error, "pack smoke: the unsupported-field counts are missing (D4: never silent)");
+        return false;
+    }
+    if (analysis.kits[0].pads[0].layers[0].level != 1000
+        || analysis.kits[0].pads[0].layers[1].level != 800
+        || analysis.kits[0].pads[0].layers[1].tune != 2
+        || analysis.kits[0].pads[0].layers[1].bandLow != 64
+        || analysis.kits[0].pads[2].layers[0].chokeGroup != 8)
+    {
+        services.log (LogSeverity::error, "pack smoke: the D4 field mapping is wrong");
+        return false;
+    }
+    services.log (LogSeverity::info, "pack smoke: the loose analysis matches the pack (2 kits, 5 samples, [Previews] skipped, "
+                                     "pattern recognized, unsupported fields counted, D4 mapping verified)");
+
+    // ---- the commit + the ONE composite command (a fresh doc) ----
+    ProjectDoc doc;
+    UndoStack stack (doc);
+    std::array<juce::String, kPadBanks> namesBefore {};
+    const auto targetBanks = PackImporter::freeBanksLowestFirst (doc);
+    if (targetBanks.size() != kPadBanks || targetBanks.front() != 0)
+    {
+        services.log (LogSeverity::error, "pack smoke: the free-bank targeting is wrong on a fresh doc");
+        return false;
+    }
+
+    PackImporter::Commit commit;
+    if (! pack.commit (analysis, { targetBanks[0], targetBanks[1] }, index, commit, reason).ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: the commit was refused: " + reason);
+        return false;
+    }
+    if (commit.kitsImported != 2 || commit.banksTargeted != 3 || commit.wavsImported != 5
+        || commit.programs.size() != 4 || commit.nameTruncations != 1)
+    {
+        services.log (LogSeverity::error, juce::String ("pack smoke: the commit summary does not match (kits=") + juce::String (commit.kitsImported) + " banks=" + juce::String (commit.banksTargeted) + " wavs=" + juce::String (commit.wavsImported) + " reused=" + juce::String (commit.wavsReused) + " slots=" + juce::String ((int) commit.programs.size()) + " trunc=" + juce::String (commit.nameTruncations) + ")");
+        return false;
+    }
+    // The index: 5 entries, each named from the .xpm SampleName, tagged with
+    // the pack title + the TagsCache tags (D3/D7).
+    if (index.size() != 5)
+    {
+        services.log (LogSeverity::error, "pack smoke: the index does not hold one entry per sample");
+        return false;
+    }
+    if (index.nameFor (commit.programs[0].layers[0].hashHex) != "Kick One")
+    {
+        services.log (LogSeverity::error, "pack smoke: the sample display name did not come from the .xpm SampleName");
+        return false;
+    }
+    const auto kickEntryTags = [&] { for (const auto& e : index.entries()) if (e.hashHex == commit.programs[0].layers[0].hashHex) return e.tags; return juce::StringArray(); }();
+    if (! kickEntryTags.contains ("Smoke Pack") || ! kickEntryTags.contains ("Drum") || ! kickEntryTags.contains ("Smoke"))
+    {
+        services.log (LogSeverity::error, "pack smoke: the pack title + TagsCache tags did not land (D7)");
+        return false;
+    }
+
+    // ONE composite command: auto-adds the assets, replaces the slots, sets
+    // the bank names (D6).
+    std::vector<ImportPadKitCommand::Slot> slots;
+    for (const auto& program : commit.programs)
+    {
+        ImportPadKitCommand::Slot slot;
+        slot.bank = program.bank;
+        slot.pad = program.pad;
+        slot.afterPresent = true;
+        slot.after = program;
+        slots.push_back (slot);
+    }
+    std::array<juce::String, kPadBanks> namesAfter {};
+    for (std::size_t i = 0; i < commit.banksNamed.size() && i < commit.bankNames.size(); ++i)
+        namesAfter[(std::size_t) commit.banksNamed[i]] = commit.bankNames[i];
+    if (namesAfter[0] != "Alpha Kit"
+        || namesAfter[1] != juce::String ("Beta Kit With A Deliberately Overlong Program Name").substring (0, 32))
+    {
+        services.log (LogSeverity::error, "pack smoke: the bank display names do not match the kits (the truncation stated)");
+        return false;
+    }
+
+    const ProjectDoc preImportDoc = doc;
+    if (! stack.push (std::make_unique<ImportPadKitCommand> (commit.assets, slots, namesBefore, namesAfter)).ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: the composite import command was refused");
+        return false;
+    }
+    if ((int) doc.pads.size() != 4 || doc.bankNames[0] != "Alpha Kit" || (int) doc.assets.size() != 5)
+    {
+        services.log (LogSeverity::error, "pack smoke: the composite command did not land the pack");
+        return false;
+    }
+    services.log (LogSeverity::info, "pack smoke: the pack landed as ONE undoable command (4 slots, 3 named banks, 5 assets)");
+
+    // Undo restores the exact pre-import state in one step; redo re-applies.
+    if (auto u = stack.undo(); ! u.ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: the one-step undo was refused: " + u.reason);
+        return false;
+    }
+    if (! (doc == preImportDoc))
+    {
+        juce::String dump;
+        for (int b = 0; b < gc::core::kPadBanks; ++b)
+            dump << juce::String ("[") << b << ":" << (int) doc.bankNames[(std::size_t) b].length() << "]";
+        services.log (LogSeverity::error, juce::String ("pack smoke: the undo restored a different doc (pads=") + juce::String ((int) doc.pads.size()) + juce::String (" assets=") + juce::String ((int) doc.assets.size()) + juce::String (" names=") + dump + juce::String (")"));
+        return false;
+    }
+    if (! stack.redo().ok || (int) doc.pads.size() != 4 || doc.bankNames[0] != "Alpha Kit")
+    {
+        services.log (LogSeverity::error, "pack smoke: the redo did not re-apply the pack");
+        return false;
+    }
+    // The second undo removes exactly the assets the forward added.
+    if (auto u2 = stack.undo(); ! u2.ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: the second undo was refused: " + u2.reason);
+        return false;
+    }
+    if (! (doc == preImportDoc) || ! doc.assets.empty())
+    {
+        services.log (LogSeverity::error, "pack smoke: the undo did not remove the pack's added assets");
+        return false;
+    }
+    if (! stack.redo().ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: the redo after the asset check was refused");
+        return false;
+    }
+    services.log (LogSeverity::info, "pack smoke: undo/redo restore the exact pre/post state in one step (assets included)");
+
+    // ---- the re-import's idempotence (same pack, same hashes, no dupes) ----
+    PackImporter::Commit recommit;
+    if (! pack.commit (analysis, { targetBanks[0], targetBanks[1] }, index, recommit, reason).ok
+        || recommit.wavsReused != 5 || recommit.wavsImported != 0
+        || index.size() != 5)
+    {
+        services.log (LogSeverity::error, "pack smoke: the re-import was not idempotent (one blob + one entry per sample)");
+        return false;
+    }
+    // A re-applied import whose slots already hold the pack is an identity —
+    // refused, never a no-op undo entry.
+    if (stack.push (std::make_unique<ImportPadKitCommand> (recommit.assets, slots, namesAfter, namesAfter)).ok)
+    {
+        services.log (LogSeverity::error, "pack smoke: an identity re-import was not refused (a no-op is not a command)");
+        return false;
+    }
+    services.log (LogSeverity::info, "pack smoke: the re-import reused every blob and entry; the identity re-apply is refused");
+
+    // ---- the .xpa zip leg (the same pack, the port-backed zip path) ----
+    {
+        const auto xpaFile = smokeDir.getChildFile ("Smoke Pack.xpa");
+        {
+            juce::FileOutputStream out (xpaFile);
+            if (! out.openedOk())
+            {
+                services.log (LogSeverity::error, "pack smoke: could not open the .xpa for writing");
+                return false;
+            }
+            out.setPosition (0);
+            out.truncate();
+            juce::ZipFile::Builder builder;
+            builder.addFile (packDir.getChildFile ("Expansion.xml"), 0, "Expansion.xml");
+            builder.addFile (packDir.getChildFile ("Cache.json"), 0, "Cache.json");
+            builder.addFile (packDir.getChildFile ("TagsCache.json"), 0, "TagsCache.json");
+            builder.addFile (packDir.getChildFile ("Alpha Kit.xpm"), 0, "Alpha Kit.xpm");
+            builder.addFile (packDir.getChildFile ("Beta Kit.xpm"), 0, "Beta Kit.xpm");
+            builder.addFile (packDir.getChildFile ("Alpha Kit.mpcpattern"), 0, "Alpha Kit.mpcpattern");
+            for (const auto& name : wavNames)
+                builder.addFile (packDir.getChildFile (name), 0, name);
+            
+            double progress = 0.0;
+            out.flush();
+            if (! builder.writeToStream (out, &progress))
+            {
+                services.log (LogSeverity::error, "pack smoke: the .xpa could not be written");
+                return false;
+            }
+        }
+
+        PackImporter::Analysis xpaAnalysis;
+        if (! pack.analyze (xpaFile.getFullPathName(), xpaAnalysis, reason).ok)
+        {
+            services.log (LogSeverity::error, "pack smoke: the .xpa analysis was refused: " + reason);
+            return false;
+        }
+        if (! xpaAnalysis.fromArchive || xpaAnalysis.packTitle != "Smoke Pack"
+            || xpaAnalysis.kits.size() != 2 || xpaAnalysis.wavFiles.size() != 5
+            || ! xpaAnalysis.recognizedPatterns.contains ("Alpha Kit.mpcpattern"))
+        {
+            services.log (LogSeverity::error, "pack smoke: the .xpa analysis does not match the loose layout");
+            return false;
+        }
+        PackImporter::Commit xpaCommit;
+        if (! pack.commit (xpaAnalysis, { targetBanks[2], targetBanks[3] }, index, xpaCommit, reason).ok
+            || xpaCommit.kitsImported != 2 || xpaCommit.wavsReused != 5 || xpaCommit.wavsImported != 0)
+        {
+            services.log (LogSeverity::error, "pack smoke: the .xpa commit was refused or not idempotent");
+            return false;
+        }
+        services.log (LogSeverity::info, "pack smoke: the .xpa zip pack landed identically (same blobs, same entries - D2/D3)");
+    }
+
+    // ---- the mid-pack abort (a malformed sample refuses, the command never
+    // lands, the earlier entries stay) ----
+    {
+        const auto brokenPack = smokeDir.getChildFile ("broken-pack");
+        brokenPack.deleteRecursively();
+        if (! brokenPack.createDirectory().wasOk())
+        {
+            services.log (LogSeverity::error, "pack smoke: could not create the broken pack tree");
+            return false;
+        }
+        const char* files[] = { "Expansion.xml", "Cache.json", "Alpha Kit.xpm" };
+        for (const auto* name : files)
+            packDir.getChildFile (name).copyFileTo (brokenPack.getChildFile (name));
+        // The broken pack's own cache lists ONLY the Alpha program (the copy
+        // exercise never depends on the inventory).
+        juce::ignoreUnused (writeAtomically (fs, brokenPack.getChildFile ("Cache.json").getFullPathName(),
+                                             juce::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\" ], "
+                                                           "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\" ] } }")));
+        if (! writeAtomically (fs, brokenPack.getChildFile ("Kick One.WAV").getFullPathName(),
+                               wavBytes[0].data(), wavBytes[0].size()).ok
+            || ! writeAtomically (fs, brokenPack.getChildFile ("Snare One.WAV").getFullPathName(),
+                                  "not a wav", 9).ok)
+        {
+            services.log (LogSeverity::error, "pack smoke: could not write the broken pack's samples");
+            return false;
+        }
+        LibraryIndex brokenIndex;
+        PackImporter::Analysis brokenAnalysis;
+        if (! pack.analyze (brokenPack.getFullPathName(), brokenAnalysis, reason).ok)
+        {
+            services.log (LogSeverity::error, "pack smoke: the broken-pack analysis was refused: " + reason);
+            return false;
+        }
+        const ProjectDoc beforeAbort = doc;
+        PackImporter::Commit aborted;
+        if (pack.commit (brokenAnalysis, { 0 }, brokenIndex, aborted, reason).ok || aborted.refusals.empty())
+        {
+            services.log (LogSeverity::error, "pack smoke: the mid-pack refusal was not reported");
+            return false;
+        }
+        if (! (doc == beforeAbort))
+        {
+            services.log (LogSeverity::error, "pack smoke: the abort left partial project state (no partial state ever)");
+            return false;
+        }
+        if (brokenIndex.size() != 1)
+        {
+            services.log (LogSeverity::error, "pack smoke: the abort did not keep the earlier imports (the hash-keyed idempotence)");
+            return false;
+        }
+        if (! reason.contains ("wav-import"))
+        {
+            services.log (LogSeverity::error, "pack smoke: the abort summary does not name the file and stage");
+            return false;
+        }
+        services.log (LogSeverity::info, "pack smoke: the mid-pack abort reported the refusal at the wav-import stage; "
+                                              "the command never landed; the earlier entry stayed");
+    }
+
+    // ---- the container's v11 codec + the v10 migration ----
+    {
+        const auto v11Path = smokeDir.getChildFile ("bank-names.gcp").getFullPathName();
+        if (! Container::save (fs, v11Path, doc, nullptr).ok)
+        {
+            services.log (LogSeverity::error, "pack smoke: the v11 save was refused");
+            return false;
+        }
+        ProjectDoc reloaded;
+        juce::String loadReason;
+        if (! Container::load (fs, v11Path, reloaded, nullptr, loadReason).ok
+            || ! (reloaded == doc))
+        {
+            services.log (LogSeverity::error, "pack smoke: the v11 container did not round-trip the bank names: " + loadReason);
+            return false;
+        }
+        if (reloaded.bankNames[0] != "Alpha Kit")
+        {
+            services.log (LogSeverity::error, "pack smoke: the reloaded bank name does not match");
+            return false;
+        }
+
+        // The v10 migration: strip the bank_names key, stamp format_version 10.
+        juce::String fileText;
+        {
+            io::FileHandle handle = io::kInvalidFileHandle;
+            std::vector<char> bytes;
+            std::size_t got = 0;
+            char chunk[8192];
+            if (fs.open (v11Path, io::FileAccessMode::read, handle).ok)
+            {
+                for (;;)
+                {
+                    if (! fs.read (handle, chunk, sizeof (chunk), got).ok || got == 0)
+                        break;
+                    bytes.insert (bytes.end(), chunk, chunk + got);
+                }
+                juce::ignoreUnused (fs.close (handle));
+            }
+            fileText = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+        }
+        const auto parsed = juce::JSON::parse (fileText);
+        auto* object = parsed.getDynamicObject();
+        if (object == nullptr)
+        {
+            services.log (LogSeverity::error, "pack smoke: the saved container did not parse for the v10 migration");
+            return false;
+        }
+        object->setProperty ("format_version", 10);
+        object->removeProperty ("bank_names");
+        const auto v10Text = juce::JSON::toString (parsed, true);
+        if (! writeAtomically (fs, v11Path, v10Text.toRawUTF8(), v10Text.getNumBytesAsUTF8()).ok)
+        {
+            services.log (LogSeverity::error, "pack smoke: the v10 file could not be written");
+            return false;
+        }
+        ProjectDoc v10Loaded;
+        if (! Container::load (fs, v11Path, v10Loaded, nullptr, loadReason).ok)
+        {
+            services.log (LogSeverity::error, "pack smoke: the v10 migration load was refused: " + loadReason);
+            return false;
+        }
+        bool anyName = false;
+        for (const auto& name : v10Loaded.bankNames)
+            if (name.isNotEmpty())
+                anyName = true;
+        // The migrated doc is the post-import doc with EMPTY names (the
+        // v10 reading) — content-identical apart from the names, so the next
+        // save stamps 11 with the same everything else.
+        ProjectDoc expectedV10 = doc;
+        expectedV10.formatVersion = 10;
+        for (auto& name : expectedV10.bankNames)
+            name = juce::String();
+        if (anyName || v10Loaded.formatVersion != 10 || ! (v10Loaded == expectedV10))
+        {
+            services.log (LogSeverity::error, "pack smoke: the v10 migration did not read empty names / the doc is not content-identical");
+            return false;
+        }
+        services.log (LogSeverity::info, "pack smoke: a v10 file migrates to empty bank names (content identical); the next save stamps 11");
+    }
+
+    smokeDir.deleteRecursively();
+    return true;
+}
+
 // Bounded poll for the engine-thread's doc-revision watermark: the engine
 // thread applies a command and publishes the telemetry on its own schedule,
 // so a single fixed sleep races it under machine load. Polls every 50 ms up
@@ -1737,6 +2278,10 @@ public:
         // controller.
         tickTimer.stopTimer();
         latencyLegTimer.stopTimer();
+        // Story 16a: the import thread joins first (its callAsync closures
+        // touch everything below).
+        importAbort_.store (true);
+        joinImportThread();
         if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
             commitMicCapture ("the app quit with a capture open");
         window.reset();
@@ -2844,6 +3389,649 @@ private:
     }
 
     //==========================================================================
+    // Story 16a (D1/D5/D7/D8/D9): the import control, the tag editor and the
+    // removal gesture — the shell owns the platform picker, the index
+    // persistence and the ONE commands. The pack flow runs as the story's
+    // Implementation Notes sanction when the message loop cannot be pumped:
+    // a BACKGROUND THREAD with a GUARDED FEED — the thread owns its own FS
+    // adapters (no shared port state), does the analyze/commit work off the
+    // UI thread (AD-3/AD-27: all work off the RT thread), posts progress
+    // through the mutex-guarded feed the 10 Hz tick applies (the busy state's
+    // mono numbers are the observable contract), and hands the final result
+    // back to the message thread, where the ONE ImportPadKitCommand
+    // assembles against the doc mirror and applies on the engine thread.
+    // A mid-pack refusal aborts on the thread: nothing lands in the project
+    // (the scratch-index discipline below), the error feed names the file
+    // and the stage.
+    //==========================================================================
+    void libraryImportRequested() override
+    {
+        if (importThreadAlive_.load() || engine == nullptr)
+            return;
+        packChooser_ = std::make_unique<juce::FileChooser> ("Import samples or a kit pack",
+                                                            juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+                                                            "*.wav;*.aif;*.aiff;*.mp3;*.xpa", true);
+        const int flags = juce::FileBrowserComponent::openMode
+                              | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectDirectories
+                              | juce::FileBrowserComponent::canSelectMultipleItems;
+        packChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
+        {
+            juce::StringArray picks;
+            for (const auto& url : chooser.getURLResults())
+                if (url.isLocalFile())
+                    picks.add (url.getLocalFile().getFullPathName());
+            if (picks.isEmpty())
+                return;
+            beginImport (picks);
+        });
+    }
+
+    void libraryImportConfirmed() override
+    {
+        // The explicit proceed (D5): the confirmation named every affected
+        // bank and pad; the commit phase starts now.
+        if (! importThreadAlive_.load() || pendingPackTargets_.empty())
+            return;
+        startPackCommitPhase (pendingPackAnalysis_, pendingPackTargets_);
+    }
+
+    void libraryImportCancelled() override
+    {
+        pendingPackAnalysis_ = {};
+        pendingPackTargets_.clear();
+        endImportThread();
+        pushImportFeedToPane (gc::ui::LibraryPane::ImportFeed {});
+    }
+
+    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override
+    {
+        // D7: the ONE LibraryIndex::setTags; the shell persists the index.
+        if (index.lookup (hashHex))
+        {
+            if (! index.setTags (hashHex, tags).ok)
+                services.log (LogSeverity::error, "the tag edit was refused (unknown hash)");
+            persistIndex();
+        }
+        pushLibraryFeeds();
+    }
+
+    void libraryRemoveRequested (const juce::String& hashHex) override
+    {
+        // D9: the removal gesture — the cascade's names travel with the
+        // confirmation; an unreferenced entry removes directly (the
+        // RemoveAssetCommand clears nothing else).
+        juce::StringArray cascade;
+        const auto mirror = docProgramsForMirrors();
+        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+            for (std::size_t i = 0; i < mirror[(std::size_t) padId].layers.size(); ++i)
+                if (mirror[(std::size_t) padId].layers[i].hashHex == hashHex)
+                    cascade.add (juce::String ("pad ") + juce::String (padId / gc::core::kPadsPerBank)
+                                     + "/" + juce::String (padId % gc::core::kPadsPerBank)
+                                     + " ('" + index.nameFor (mirror[(std::size_t) padId].layers[i].hashHex) + "')");
+        int regionCount = 0;
+        if (controller != nullptr && controller->isOpen())
+            for (const auto& region : controller->doc().regions)
+                if (region.hashHex == hashHex)
+                    ++regionCount;
+        if (cascade.isEmpty() && regionCount == 0)
+        {
+            removeAsset (hashHex);
+            return;
+        }
+        juce::String text = "this clears " + juce::String (cascade.size()) + " pad layer(s)";
+        if (! cascade.isEmpty())
+            text += " (" + cascade.joinIntoString (", ") + ")";
+        if (regionCount > 0)
+            text << " and " << regionCount << " region(s)";
+        text << ".";
+        if (mainView != nullptr)
+            mainView->library().setRemovalConfirmation (hashHex, text);
+    }
+
+    void libraryRemoveConfirmed (const juce::String& hashHex) override
+    {
+        removeAsset (hashHex);
+    }
+
+    void libraryRemoveCancelled() override
+    {
+        // Nothing commits (the confirmation's cancellation is the explicit
+        // target state's no-op side).
+    }
+
+    //==========================================================================
+    // Story 16a: the import thread's flow (phase 1 analyze → message-thread
+    // targeting → phase 2 commit → message-thread command application).
+    //==========================================================================
+    void beginImport (const juce::StringArray& picks)
+    {
+        bool expected = false;
+        if (! importThreadAlive_.compare_exchange_strong (expected, true))
+            return;
+        importAbort_.store (false);
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::analyzing;
+            feed.busyWhat = "analyzing pack";
+            pendingImportFeed_ = feed;
+            importFeedDirty_ = true;
+        }
+        importThread_ = std::make_unique<std::thread> ([this, picks = juce::StringArray (picks)]
+        {
+            importThreadRun (picks);
+        });
+    }
+
+    // The thread's entry: analysis (phase 1) or the loose import. The thread
+    // owns its FS adapters (no shared port state, AD-11) and the scratch
+    // index; the real index merges on the message thread.
+    void importThreadRun (const juce::StringArray& picks)
+    {
+        auto threadFs = std::make_unique<gc::shell::windows::PlainFsAdapter>();
+        auto threadStoreFs = std::make_unique<gc::shell::windows::PlainFsAdapter>();
+        gc::core::project::Importer importer (*threadFs, *threadStoreFs,
+                                              gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+
+        juce::StringArray audioPicks;
+        juce::String packPick;
+        for (const auto& pick : picks)
+        {
+            gc::core::io::EntryType type = gc::core::io::EntryType::none;
+            if (threadFs->entryType (pick, type).ok && type == gc::core::io::EntryType::directory)
+                packPick = pick;
+            else if (pick.toLowerCase().endsWith (".xpa"))
+                packPick = pick;
+            else
+                audioPicks.add (pick);
+        }
+
+        if (packPick.isEmpty())
+        {
+            runLooseImportThread (*threadFs, importer, audioPicks);
+            return;
+        }
+
+        gc::core::project::PackImporter pack (*threadFs, importer);
+        gc::core::project::PackImporter::Analysis analysis;
+        juce::String reason;
+        if (! pack.analyze (packPick, analysis, reason).ok)
+        {
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.add (reason);
+            {
+                const std::lock_guard<std::mutex> lock (importFeedMutex_);
+                pendingImportFeed_ = feed;
+                importFeedDirty_ = true;
+            }
+            finishImportThread();
+            return;
+        }
+        // The targeting (D5) is the message thread's (the doc is its own);
+        // hand the analysis over and end this thread.
+        juce::MessageManager::callAsync ([this, analysis = analysis] ()
+        {
+            onPackAnalyzed (analysis);
+        });
+    }
+
+    void onPackAnalyzed (const gc::core::project::PackImporter::Analysis& analysis)
+    {
+        // Join phase 1 before starting anything else (the thread has ended).
+        joinImportThread();
+
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen()
+            || ! controller->undo().gate().isQuiescent())
+        {
+            endImportFlow();
+            return;
+        }
+        const auto& doc = controller->doc();
+        const auto freeBanks = gc::core::project::PackImporter::freeBanksLowestFirst (doc);
+        int banksNeeded = 0;
+        for (const auto& kit : analysis.kits)
+            banksNeeded += kit.banksNeeded;
+
+        if (banksNeeded <= (int) freeBanks.size())
+        {
+            // The default targeting (D5): free banks lowest first, in pack
+            // order — no confirmation needed.
+            std::vector<int> targets (freeBanks.begin(), freeBanks.begin() + banksNeeded);
+            startPackCommitPhase (analysis, targets);
+            return;
+        }
+        if (banksNeeded > gc::core::kPadBanks)
+        {
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.add (juce::String ("the pack needs ") + juce::String (banksNeeded)
+                                       + " banks, but the pad grid holds only "
+                                       + juce::String (gc::core::kPadBanks));
+            pushImportFeedToPane (feed);
+            endImportFlow();
+            return;
+        }
+
+        // The ONE confirmation naming every bank and pad that would be
+        // overwritten (with the current pad's sample names); the targets
+        // extend past the free banks into the occupied ones (lowest first).
+        std::vector<int> targets = freeBanks;
+        for (int bank = 0; bank < gc::core::kPadBanks && (int) targets.size() < banksNeeded; ++bank)
+            if (std::find (freeBanks.begin(), freeBanks.end(), bank) == freeBanks.end())
+                targets.push_back (bank);
+
+        pendingPackAnalysis_ = analysis;
+        pendingPackTargets_ = targets;
+        packTitle_ = analysis.packTitle;
+        packSampleTags_ = analysis.sampleTags;
+
+        const auto preview = commitProgramsForTargets (analysis, targets);
+        juce::String text;
+        for (const auto& program : preview)
+        {
+            const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad);
+            text << "bank " << program.bank << " pad " << program.pad << " ('"
+                 << kitNameForProgram (analysis, program) << "'): now '"
+                 << (current != nullptr && ! current->layers.empty()
+                         ? index.nameFor (current->layers.front().hashHex)
+                         : juce::String ("unassigned")) << "' would be overwritten.\n";
+        }
+        if (mainView != nullptr)
+            mainView->library().setImportConfirmation (text);
+    }
+
+    // Phase 2: the commit thread (the ONE importer does every WAV; the
+    // scratch index holds the registrations until the message thread merges).
+    void startPackCommitPhase (const gc::core::project::PackImporter::Analysis& analysis,
+                               const std::vector<int>& targets)
+    {
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+            feed.busyWhat = "importing samples";
+            pendingImportFeed_ = feed;
+            importFeedDirty_ = true;
+        }
+        importThread_ = std::make_unique<std::thread> ([this, analysis = analysis, targets = targets]
+        {
+            packCommitThread (analysis, targets);
+        });
+    }
+
+    void packCommitThread (const gc::core::project::PackImporter::Analysis& analysis,
+                           const std::vector<int>& targets)
+    {
+        auto threadFs = std::make_unique<gc::shell::windows::PlainFsAdapter>();
+        auto threadStoreFs = std::make_unique<gc::shell::windows::PlainFsAdapter>();
+        gc::core::project::Importer importer (*threadFs, *threadStoreFs,
+                                              gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+        gc::core::project::LibraryIndex scratchIndex;
+        gc::core::project::PackImporter pack (*threadFs, importer);
+
+        gc::core::project::PackImporter::Commit commit;
+        juce::String reason;
+        auto progress = [this] (int done, int total)
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            pendingImportFeed_.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+            pendingImportFeed_.busyWhat = "importing samples";
+            pendingImportFeed_.filesProcessed = done;
+            pendingImportFeed_.filesTotal = total;
+            importFeedDirty_ = true;
+        };
+        const bool ok = pack.commit (analysis, targets, scratchIndex, commit, reason, progress).ok;
+        // The result lands on the message thread (the doc + the real index
+        // are its own); the busy feed is replaced there.
+        juce::MessageManager::callAsync ([this, ok, commit = std::move (commit), reason,
+                                          scratch = std::move (scratchIndex)] () mutable
+        {
+            onPackCommitted (ok, std::move (commit), reason, std::move (scratch));
+        });
+    }
+
+    void onPackCommitted (bool ok, gc::core::project::PackImporter::Commit commit,
+                          const juce::String& reason, gc::core::project::LibraryIndex scratch)
+    {
+        joinImportThread();
+
+        if (! ok)
+        {
+            // The mid-pack abort (D6): the command never landed (no partial
+            // project state); the error feed names the file and the stage.
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.add (reason);
+            for (const auto& refusal : commit.refusals)
+                feed.refusalLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
+            pushImportFeedToPane (feed);
+            endImportFlow();
+            return;
+        }
+
+        // The merge: the scratch index's entries join the real index (the
+        // registerImported contract: name/meta update, tags preserved); the
+        // pack's tags land only on entries NEW to the real index (D7 — the
+        // same rule the core commit applies; a re-import preserves the
+        // user's tags).
+        for (const auto& entry : scratch.entries())
+        {
+            const bool isNewOnReal = ! index.lookup (entry.hashHex);
+            juce::ignoreUnused (index.registerImported (entry.hashHex, entry.name, entry.meta));
+            if (isNewOnReal)
+            {
+                juce::StringArray tags;
+                if (packTitle_.isNotEmpty())
+                    tags.add (packTitle_);
+                const auto cacheTags = sampleTagsFor (entry.name);
+                for (const auto& tag : cacheTags)
+                    if (! tags.contains (tag, true))
+                        tags.add (tag);
+                if (! tags.isEmpty())
+                    juce::ignoreUnused (index.setTags (entry.hashHex, tags));
+            }
+        }
+
+        // The ONE composite command (D6): assemble against the doc mirror and
+        // apply on the engine thread.
+        if (engine != nullptr && controller != nullptr && controller->isOpen())
+        {
+            std::vector<gc::core::undo::ImportPadKitCommand::Slot> slots;
+            for (const auto& program : commit.programs)
+            {
+                gc::core::undo::ImportPadKitCommand::Slot slot;
+                slot.bank = program.bank;
+                slot.pad = program.pad;
+                if (const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad))
+                {
+                    slot.beforePresent = true;
+                    slot.before = *current;
+                }
+                slot.afterPresent = true;
+                slot.after = program;
+                slots.push_back (slot);
+            }
+            std::array<juce::String, gc::core::kPadBanks> namesBefore {};
+            namesBefore = controller->doc().bankNames;
+            std::array<juce::String, gc::core::kPadBanks> namesAfter = namesBefore;
+            for (std::size_t i = 0; i < commit.banksNamed.size() && i < commit.bankNames.size(); ++i)
+                namesAfter[(std::size_t) commit.banksNamed[i]] = commit.bankNames[i];
+
+            if (auto status = engine->executeDocCommand (
+                    std::make_unique<gc::core::undo::ImportPadKitCommand> (commit.assets, slots, namesBefore, namesAfter));
+                ! status.ok)
+            {
+                gc::ui::LibraryPane::ImportFeed feed;
+                feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+                feed.refusalLines.add (status.reason);
+                pushImportFeedToPane (feed);
+                endImportFlow();
+                return;
+            }
+            // The mirror follows the accepted command (the commitProgram
+            // discipline), the bank-name mirror rides the same push.
+            for (const auto& slot : slots)
+                if (slot.afterPresent)
+                    programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = slot.after;
+                else
+                    programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = {};
+            bankNamesMirror = namesAfter;
+            pushProgramsToViews();
+        }
+
+        persistIndex();
+        pushLibraryFeeds();
+
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
+        feed.filesProcessed = commit.wavsImported + commit.wavsReused;
+        feed.filesTotal = feed.filesProcessed;
+        juce::String summary = juce::String::formatted ("kits->banks: %d kit(s) on %d bank(s); samples: %d imported, %d reused",
+                                                       commit.kitsImported, commit.banksTargeted,
+                                                       commit.wavsImported, commit.wavsReused);
+        if (commit.nameTruncations > 0)
+            summary << "; " << commit.nameTruncations << " kit name(s) truncated to "
+                    << gc::core::kMaxBankNameChars << " bytes";
+        feed.summaryLines.add (summary);
+        for (const auto& kind : commit.unsupported)
+            feed.summaryLines.add (juce::String (kind.count) + "x " + kind.kind);
+        for (const auto& refusal : commit.refusals)
+            feed.summaryLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
+        pushImportFeedToPane (feed);
+        services.log (LogSeverity::info, summary);
+        endImportFlow();
+    }
+
+    // The loose-audio import thread (D1): every file through the ONE
+    // importer; the real index is merged on the message thread (the scratch
+    // carries the results).
+    void runLooseImportThread (gc::core::io::IFileAccessPort& threadFs,
+                               gc::core::project::Importer& importer,
+                               const juce::StringArray& picks)
+    {
+        juce::ignoreUnused (threadFs);   // the importer carries the source-side adapter
+        gc::core::project::LibraryIndex scratch;
+        std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String>> results;
+
+        for (int i = 0; i < picks.size(); ++i)
+        {
+            {
+                const std::lock_guard<std::mutex> lock (importFeedMutex_);
+                pendingImportFeed_.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+                pendingImportFeed_.busyWhat = "importing samples";
+                pendingImportFeed_.filesProcessed = i;
+                pendingImportFeed_.filesTotal = picks.size();
+                importFeedDirty_ = true;
+            }
+            if (importAbort_.load())
+                break;
+            const auto name = juce::File (picks[i]).getFileNameWithoutExtension();
+            gc::core::project::Importer::Result imported;
+            if (importer.import (picks[i], name, scratch, imported).ok)
+                results.emplace_back (imported.hashHex, name, imported.meta, juce::String());
+            else
+                results.emplace_back (juce::String(), name, imported.meta, picks[i]);
+        }
+        juce::MessageManager::callAsync ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
+        {
+            onLooseImported (std::move (results), std::move (scratch));
+        });
+    }
+
+    void onLooseImported (std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String>> results,
+                          gc::core::project::LibraryIndex scratch)
+    {
+        joinImportThread();
+        juce::ignoreUnused (scratch);   // the entries merged through the results (the scratch's tags rule lives in onPackCommitted)
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.filesTotal = (int) results.size();
+        int refused = 0;
+        for (const auto& result : results)
+        {
+            if (std::get<0> (result).isEmpty())
+            {
+                ++refused;
+                feed.refusalLines.add (std::get<3> (result) + " @ import: refused");
+                continue;
+            }
+            const auto& hash = std::get<0> (result);
+            const auto& name = std::get<1> (result);
+            const auto& meta = std::get<2> (result);
+            // The merge: the real index's registerImported (name/meta update,
+            // tags preserved); the display name rides the file (the picker's
+            // name, D1).
+            juce::ignoreUnused (index.registerImported (hash, name, meta));
+            ++feed.filesProcessed;
+        }
+        persistIndex();
+        pushLibraryFeeds();
+        if (refused > 0)
+        {
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.insert (0, juce::String (refused) + " of " + juce::String ((int) results.size())
+                                          + " files were refused");
+        }
+        else
+        {
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
+            feed.summaryLines.add (juce::String ((int) results.size())
+                                       + " sample(s) imported through the ONE importer");
+        }
+        pushImportFeedToPane (feed);
+        endImportFlow();
+    }
+
+    //==========================================================================
+    // Story 16a: the import thread's plumbing (the guarded feed, the joins,
+    // the pane application).
+    //==========================================================================
+    void pushImportFeedToPane (const gc::ui::LibraryPane::ImportFeed& feed)
+    {
+        if (mainView != nullptr)
+            mainView->library().setImportFeed (feed);
+    }
+
+    // The 10 Hz tick's guarded-feed application (the busy state's observable
+    // contract — the thread never touches the components).
+    void pushPendingImportFeed()
+    {
+        gc::ui::LibraryPane::ImportFeed feed;
+        bool dirty = false;
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            if (importFeedDirty_)
+            {
+                feed = pendingImportFeed_;
+                pendingImportFeed_ = {};
+                importFeedDirty_ = false;
+                dirty = true;
+            }
+        }
+        if (dirty && mainView != nullptr)
+            mainView->library().setImportFeed (feed);
+    }
+
+    void joinImportThread()
+    {
+        if (importThread_ != nullptr && importThread_->joinable())
+            importThread_->join();
+        importThread_.reset();
+    }
+
+    void finishImportThread()
+    {
+        importThreadAlive_.store (false);
+    }
+
+    void endImportFlow()
+    {
+        pendingPackAnalysis_ = {};
+        pendingPackTargets_ = {};
+        packTitle_ = juce::String();
+        packSampleTags_.clear();
+        importThreadAlive_.store (false);
+    }
+
+    void endImportThread()
+    {
+        importAbort_.store (true);
+        joinImportThread();
+        endImportFlow();
+    }
+
+    // The targeting helpers (the overwrite confirmation's naming — D5).
+    [[nodiscard]] static const gc::core::project::PadProgram*
+    findProgramInMirror (const std::array<gc::core::project::PadProgram, gc::core::kPadCount>& mirror,
+                         int bank, int pad)
+    {
+        const auto& program = mirror[(std::size_t) (bank * gc::core::kPadsPerBank + pad)];
+        return (program.layers.empty() && program.zones.empty()) ? nullptr : &program;
+    }
+
+    [[nodiscard]] std::array<gc::core::project::PadProgram, gc::core::kPadCount> docProgramsForMirrors() const
+    {
+        std::array<gc::core::project::PadProgram, gc::core::kPadCount> out {};
+        if (controller != nullptr && controller->isOpen())
+            for (const auto& program : controller->doc().pads)
+                if (program.bank >= 0 && program.bank < gc::core::kPadBanks
+                    && program.pad >= 0 && program.pad < gc::core::kPadsPerBank)
+                    out[(std::size_t) (program.bank * gc::core::kPadsPerBank + program.pad)] = program;
+        return out;
+    }
+
+    [[nodiscard]] std::vector<gc::core::project::PadProgram>
+    commitProgramsForTargets (const gc::core::project::PackImporter::Analysis& analysisIn,
+                              const std::vector<int>& targets) const
+    {
+        // A preview walk (no index writes): which (bank, pad) slots the commit
+        // would assemble — the confirmation's naming.
+        std::vector<gc::core::project::PadProgram> out;
+        for (std::size_t kitIndex = 0; kitIndex < analysisIn.kits.size() && kitIndex < targets.size(); ++kitIndex)
+        {
+            const auto& kit = analysisIn.kits[kitIndex];
+            for (const auto& pad : kit.pads)
+            {
+                gc::core::project::PadProgram program;
+                program.bank = targets[kitIndex] + pad.bankOffset;
+                program.pad = pad.pad;
+                program.kind = gc::core::kPadProgramKindDrum;
+                for (std::size_t i = 0; i < pad.layers.size() && i < (std::size_t) gc::core::kMaxLayersPerPad; ++i)
+                {
+                    gc::core::project::PadLayer layer;
+                    layer.hashHex = juce::String (pad.layers[i].sampleName);   // the confirmation names the kit side
+                    layer.level = pad.layers[i].level;
+                    layer.pan = pad.layers[i].pan;
+                    layer.tune = pad.layers[i].tune;
+                    layer.bandLow = pad.layers[i].bandLow;
+                    layer.bandHigh = pad.layers[i].bandHigh;
+                    layer.chokeGroup = pad.layers[i].chokeGroup;
+                    program.layers.push_back (layer);
+                }
+                out.push_back (std::move (program));
+            }
+        }
+        return out;
+    }
+
+    [[nodiscard]] juce::String kitNameForProgram (const gc::core::project::PackImporter::Analysis& analysisIn,
+                                                 const gc::core::project::PadProgram& program) const
+    {
+        for (std::size_t kitIndex = 0; kitIndex < analysisIn.kits.size(); ++kitIndex)
+        {
+            const auto& kit = analysisIn.kits[kitIndex];
+            for (const auto& pad : kit.pads)
+                if (pad.pad == program.pad)
+                    return kit.programName;
+        }
+        return juce::String();
+    }
+
+    [[nodiscard]] juce::StringArray sampleTagsFor (const juce::String& sampleDisplayName) const
+    {
+        const auto it = packSampleTags_.find (sampleDisplayName.toUpperCase());
+        return it != packSampleTags_.end() ? it->second : juce::StringArray();
+    }
+
+    void removeAsset (const juce::String& hashHex)
+    {
+        if (engine == nullptr)
+            return;
+        // D9: the existing RemoveAssetCommand — the story-6/15 cascades apply
+        // unchanged; the blob stays app-scoped (no blob deletion).
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hashHex })); ! status.ok)
+        {
+            services.log (LogSeverity::error, "the removal was refused: " + status.reason);
+            return;
+        }
+        services.log (LogSeverity::info, "remove asset applied (RemoveAssetCommand; the pads/regions referencing it cleared in one command; undoable)");
+        pushLibraryFeeds();
+        pushArrangeFeed();
+    }
+
+    //==========================================================================
     // Story 11 (CAP-3): the mic-capture flow — the shell owns the capture
     // device through the core's capture port (AD-1); the recorder is the ONE
     // accumulator (the ring on the RT callback, the drain on this tick — no
@@ -3176,6 +4364,8 @@ private:
         // read (count-in bars + quantise strength are PROJECT state).
         countInBarsMirror = controller->doc().countInBars;
         quantiseStrengthMirror = controller->doc().quantiseStrength;
+        // Story 16a (D6): the bank names' doc mirror seeds in the SAME read.
+        bankNamesMirror = controller->doc().bankNames;
     }
 
     // One undoable SetPadProgramCommand from the mirror's before to the
@@ -3217,6 +4407,7 @@ private:
             return;
         mainView->performGrid().setPrograms (gridProgramVector());
         mainView->performGrid().setCaptureTier (captureTier);   // story 8: the tier feed rides the same push
+        mainView->performGrid().setBankNames (bankNamesMirror);   // story 16a: the BankRow's display names
         mainView->editor().setProgram (editorSummary());
         pushPatternToViews();   // story 9: the Steps pane's pattern mirror rides the same push
     }
@@ -4391,6 +5582,10 @@ private:
             // the finalise paths (the cap, a gate close, an adapter failure)
             // ride the shell's existing 10 Hz tick (no new thread roles, AD-3).
             session.tickCapture();
+
+            // Story 16a: the import thread's guarded feed applies here (the
+            // busy state's observable contract).
+            session.pushPendingImportFeed();
         }
 
         UiSession& session;
@@ -4760,6 +5955,21 @@ private:
     gc::shell::windows::WasapiCapturePort capturePort { services };
     gc::core::io::CaptureRecorder recorder;
     std::unique_ptr<gc::core::project::Importer> captureImporter_;
+    // Story 16a: the pack flow's homes - the guarded import feed (the
+    // background thread's channel, the 10 Hz tick applies it), the phase-1
+    // analysis handover (D5's pending confirmation), the chooser and the
+    // bank-name mirror (PROJECT state fed by the accepted ImportPadKitCommand).
+    std::unique_ptr<juce::FileChooser> packChooser_;
+    std::unique_ptr<std::thread> importThread_;
+    std::atomic<bool> importThreadAlive_ { false };
+    std::atomic<bool> importAbort_ { false };
+    mutable std::mutex importFeedMutex_;
+    gc::ui::LibraryPane::ImportFeed pendingImportFeed_ {};
+    bool importFeedDirty_ = false;
+    gc::core::project::PackImporter::Analysis pendingPackAnalysis_;
+    std::vector<int> pendingPackTargets_;
+    juce::String packTitle_;
+    std::map<juce::String, juce::StringArray> packSampleTags_;
     juce::String captureOpenRefusal_;
     bool captureCommitFailed_ = false;
     int takeCounter_ = 1;
@@ -4768,6 +5978,10 @@ private:
     // engine starts, then updated from the commands this shell issues. An
     // empty layers list = the pad is unassigned.
     std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
+    // Story 16a (D6): the banks' display-name mirror - PROJECT state, seeded
+    // before the engine starts and updated only from accepted
+    // ImportPadKitCommands (the story-7 mirror pattern).
+    std::array<juce::String, gc::core::kPadBanks> bankNamesMirror {};
     // Story 13: the tracks mirror (the Out selector's feed and the mixer
     // commands' doc rows; re-seeded with the pattern feed's revision).
     std::vector<gc::core::project::Track> tracksMirror;
@@ -4877,6 +6091,15 @@ int main (int argc, char* argv[])
         if (! runProjectSubstrateSmoke (services))
         {
             services.log (gc::core::io::LogSeverity::error, "project substrate smoke failed");
+            exitCode = 1;
+        }
+
+        // Story 16a pack smoke: the kit-pack ingress end to end (loose + .xpa,
+        // the ONE composite command, idempotence, the mid-pack abort, the v11
+        // container + v10 migration).
+        if (! runPackSmoke (services))
+        {
+            services.log (gc::core::io::LogSeverity::error, "pack smoke failed");
             exitCode = 1;
         }
 

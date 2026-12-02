@@ -65,6 +65,17 @@ struct PaneListener final : public gc::ui::LibraryPane::Listener
     {
         trackAssigns.push_back ({ hashHex, trackId });
     }
+
+    // Story 16a (D1/D7/D9): the import control, the tag editor and the removal
+    // gesture — recorded (the pane surface is the test's subject).
+    int importRequests = 0;
+    std::vector<std::pair<juce::String, juce::StringArray>> tagSets;
+    std::vector<juce::String> removeRequests;
+    std::vector<juce::String> removeConfirms;
+    void libraryImportRequested() override { ++importRequests; }
+    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override { tagSets.push_back ({ hashHex, tags }); }
+    void libraryRemoveRequested (const juce::String& hashHex) override { removeRequests.push_back (hashHex); }
+    void libraryRemoveConfirmed (const juce::String& hashHex) override { removeConfirms.push_back (hashHex); }
 };
 
 gc::ui::LibraryPane::Row makeRow (const juce::String& name, const juce::String& hash, bool recorded, int rate, std::int64_t frames)
@@ -411,5 +422,155 @@ TEST_CASE ("the audition overlay's one home: the row's toggle re-appears in the 
     // editor's side; the pane's push is what keeps one home).
     pane.setEditorEntry (makeEntryFeed ("Take 1"));
     CHECK (pane.sampleEditor().isAuditioning());
+}
+
+//==============================================================================
+// Story 16a (D1/D7/D8/D9 + the ui-framework §5 floors): the import control,
+// the tag-chip filter, the entry's tag editor, the removal confirmation and
+// the honest states.
+//==============================================================================
+
+TEST_CASE ("story 16a: the import control, the tag chips + filter, the tag editor and the removal gesture")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+
+    // The import control's tap leaves through the listener (D1: the platform
+    // picker is the shell's).
+    pane.mouseDown (makeMouseEvent (pane, pane.importCell().getCentre().toFloat(), 1000));
+    CHECK (listener.importRequests == 1);
+
+    // The rows (two imported, one captured) — the tag chips list the distinct
+    // tags and the filter narrows by tag.
+    std::vector<gc::ui::LibraryPane::Row> rows;
+    rows.push_back (makeRow ("kick one-shot", juce::String::repeatedString ("a", 64), false, 48000, 24000));
+    rows.push_back (makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600));
+    rows.push_back (makeRow ("snare one-shot", juce::String::repeatedString ("c", 64), false, 44100, 12000));
+    pane.setEntries (rows);
+    REQUIRE (pane.numTagChips() == 2);   // "imported" + "take"
+
+    // A chip tap filters by tag; the same tap clears it (the index's search).
+    pane.tapTagChip (0);
+    CHECK_FALSE (pane.tagFilter().isEmpty());
+    CHECK (pane.numVisibleRows() > 0);
+    pane.tapTagChip (0);
+    CHECK (pane.tagFilter().isEmpty());
+    CHECK (pane.numVisibleRows() == 3);
+
+    // The row's TAGS cell opens the entry's tag editor; removing a draft tag
+    // and adding a new one then DONE commits the ONE setTags (D7).
+    pane.mouseDown (makeMouseEvent (pane, pane.rowTagCell (0).getCentre().toFloat(), 1100));
+    REQUIRE (pane.tagEditorIsOpen());
+    REQUIRE (pane.overlayHash() == juce::String::repeatedString ("a", 64));
+    const int draftTags = pane.overlayTagCount();
+    if (draftTags > 0)
+        pane.tapOverlayTagRemove (0);
+    pane.tagAddEditor().setText ("snares", false);
+    pane.tapOverlayTagAdd();
+    CHECK (pane.overlayTag (pane.overlayTagCount() - 1) == "snares");
+    // An empty add is a stated no-op; a duplicate adds nothing.
+    pane.tagAddEditor().setText ("", false);
+    pane.tapOverlayTagAdd();
+    CHECK (pane.overlayTagCount() == draftTags);
+    pane.tagAddEditor().setText ("snares", false);
+    pane.tapOverlayTagAdd();
+    CHECK (pane.overlayTagCount() == draftTags);
+    pane.tapOverlayDone();
+    CHECK_FALSE (pane.tagEditorIsOpen());
+    REQUIRE (listener.tagSets.size() == 1);
+    CHECK (listener.tagSets[0].first == juce::String::repeatedString ("a", 64));
+    CHECK (listener.tagSets[0].second.contains ("snares", true));
+
+    // The removal gesture: the confirmation overlay (the cascade text is the
+    // shell's feed), CANCEL commits nothing, CONFIRM is the explicit proceed
+    // (D9).
+    pane.setRemovalConfirmation (juce::String::repeatedString ("a", 64), "this clears pad 0/0 ('kick one-shot')");
+    REQUIRE (pane.removalConfirmIsOpen());
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayCancelCell().getCentre().toFloat(), 1200));
+    CHECK_FALSE (pane.removalConfirmIsOpen());
+    pane.setRemovalConfirmation (juce::String::repeatedString ("a", 64), "this clears pad 0/0 ('kick one-shot')");
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().getCentre().toFloat(), 1250));
+    REQUIRE (listener.removeConfirms.size() == 1);
+    CHECK (listener.removeConfirms[0] == juce::String::repeatedString ("a", 64));
+
+    // The ui-framework §5 floors: the new controls clear the 44 dp touch
+    // target (no horizontal scroll anywhere — every overlay cell fits the
+    // pane's width).
+    CHECK (pane.importCell().getWidth() >= 44);
+    CHECK (pane.importCell().getHeight() >= 44);
+    CHECK (pane.rowTagCell (0).getWidth() >= 44);
+    CHECK (pane.rowTagCell (0).getHeight() >= 44);
+    for (int i = 0; i < pane.numTagChips(); ++i)
+    {
+        CHECK (pane.tagChipCell (i).getHeight() >= 44);
+        CHECK (pane.tagChipCell (i).getWidth() >= 44);
+    }
+    CHECK (pane.overlayTagRemoveCell (0).getWidth() >= 44);
+    CHECK (pane.overlayTagRemoveCell (0).getHeight() >= 44);
+    CHECK (pane.overlayAddCell().getWidth() >= 44);
+    CHECK (pane.overlayAddCell().getHeight() >= 44);
+    CHECK (pane.overlayRemoveEntryCell().getWidth() >= 44);
+    CHECK (pane.overlayRemoveEntryCell().getHeight() >= 44);
+    CHECK (pane.overlayConfirmCell().getWidth() >= 44);
+    CHECK (pane.overlayConfirmCell().getHeight() >= 44);
+    CHECK (pane.overlayCancelCell().getWidth() >= 44);
+    CHECK (pane.overlayCancelCell().getHeight() >= 44);
+}
+
+TEST_CASE ("story 16a: the honest states - empty, busy (mono progress), error + the import summary")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+
+    // The empty state (D8): no blank pane — the import affordance is the
+    // message and the IMPORT control is in the top band.
+    pane.setEntries ({});
+    CHECK (pane.numVisibleRows() == 0);
+    CHECK (pane.importCell().getWidth() > 0);
+
+    // The busy state: the mono numbers are the observable contract; a same
+    // feed repaints nothing (guarded), a change carries the counts.
+    gc::ui::LibraryPane::ImportFeed busy;
+    busy.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+    busy.busyWhat = "importing samples";
+    busy.filesProcessed = 3;
+    busy.filesTotal = 12;
+    pane.setImportFeed (busy);
+    CHECK (pane.importFeed().filesProcessed == 3);
+    CHECK (pane.importFeed().filesTotal == 12);
+    pane.setImportFeed (busy);   // the guarded feed: unchanged → no-op
+    CHECK (pane.importFeed().filesProcessed == 3);
+
+    // The error state: every refused file names its path + stage (D8).
+    gc::ui::LibraryPane::ImportFeed error;
+    error.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+    error.refusalLines.add ("Snare One.WAV @ wav import: the decode stage failed");
+    error.refusalLines.add ("Hat One.WAV @ kit mapping: the sample is not in the pack's inventory");
+    pane.setImportFeed (error);
+    CHECK (pane.importFeed().refusalLines.size() == 2);
+
+    // The pack summary (done): kits→banks, mapped/unsupported counts (D4).
+    gc::ui::LibraryPane::ImportFeed done;
+    done.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
+    done.summaryLines.add ("kits->banks: 2 kit(s) on 3 bank(s); samples: 5 imported, 0 reused");
+    done.summaryLines.add ("1x TuneFine cents (the app tunes in whole semitones)");
+    pane.setImportFeed (done);
+    CHECK (pane.importFeed().summaryLines.size() == 2);
+
+    // The removal confirmation's feed (the cascade text) opens the overlay;
+    // an empty hash cancels it.
+    pane.setRemovalConfirmation (juce::String::repeatedString ("d", 64), "this clears 1 pad layer(s)");
+    CHECK (pane.removalConfirmIsOpen());
+    pane.setRemovalConfirmation (juce::String(), juce::String());
+    CHECK_FALSE (pane.removalConfirmIsOpen());
+
+    // The import overwrite confirmation (D5) opens its overlay; an empty
+    // text cancels it.
+    pane.setImportConfirmation ("bank 0 pad 0 ('Kit A'): now 'kick' would be overwritten.");
+    CHECK (pane.importConfirmIsOpen());
+    pane.setImportConfirmation (juce::String());
+    CHECK_FALSE (pane.importConfirmIsOpen());
 }
 } // namespace

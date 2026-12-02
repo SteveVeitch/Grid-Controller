@@ -21,21 +21,30 @@ namespace gc::ui
 // take registers in the library immediately (raw capture), the tapped entry
 // opens the SampleEditor (trim/normalise/assign on the same surface).
 //
+// Story 16a (CAP-2's end-user surface, D7/D8/D9): the pane grows the import
+// control (the platform picker opens from the shell), tag-chip editing +
+// filtering (set/remove through the entry's tag editor — the index's tags,
+// AD-26), the honest states (empty/busy/error with a per-file refusal summary
+// and the pack-import summary), and the removal gesture (confirmation naming
+// the cascade; the shell applies the ONE RemoveAssetCommand). The capture card
+// and the editor stay as story-11/15 built them.
+//
 // Every state item renders from its ONE named home (AD-24):
 //
 //   the index rows (names, tags, meta, recorded-origin) — the LIBRARY INDEX
-//       (the shell re-reads the core index and feeds it here; the pane renders
-//       tags read-only — no tag-editing UI exists, a later CAP-2 polish story);
+//       (the shell re-reads the core index and feeds it here);
 //   the capture card (capturing state, elapsed, dropped count) — the shell's
 //       capture RECORDER (never the engine, never persisted);
-//   search text, row scroll, the open editor, the BACK stack — UI-TRANSIENT
-//       (owned here; the BACK stack is this session's mint chain only).
+//   the import feed (busy progress, refusals, the pack summary) — the shell's
+//       import FLOW (message/background side, AD-3/AD-27);
+//   search text, tag filter, row scroll, the open editor, the tag editor's
+//       draft, the BACK stack — UI-TRANSIENT (owned here).
 //
-// Tokens only (§2/§5): the §2 amber Accent marks the record/active controls;
-// the RT teal is reserved for RT telemetry (the card's capturing readout is
-// recorder state, so it uses the amber — §2's rule held). Numbers (elapsed,
-// dropped, rate, duration) render in the mono face. Rows and controls clear
-// the 44 dp target; vertical list scroll only — no horizontal scroll anywhere.
+// Tokens only (§2/§5): the §2 amber Accent marks the record/active/import
+// controls; the RT teal is reserved for RT telemetry; the danger colour
+// (#ff6f61) marks refusals. Numbers (elapsed, dropped, rate, duration,
+// progress counts) render in the mono face. Rows and controls clear the 44 dp
+// target; vertical list scroll only — no horizontal scroll anywhere.
 //==============================================================================
 class LibraryPane final : public juce::Component
                         , private SampleEditor::Listener
@@ -73,6 +82,23 @@ public:
         bool operator== (const CaptureFeed&) const = default;
     };
 
+    // Story 16a (D8): the import feed — the honest busy/error/summary states.
+    // The shell drives it off-RT (the pack flow's bounded per-file chunk +
+    // progress feed); the busy state's mono numbers are the observable
+    // contract.
+    struct ImportFeed
+    {
+        enum class Phase : int { idle = 0, analyzing, importing, done, error };
+        Phase phase = Phase::idle;
+        int filesProcessed = 0;         // the busy state's processed count (mono)
+        int filesTotal = 0;             // the busy state's total (mono)
+        juce::StringArray summaryLines; // the pack summary (kits→banks, mapped/unsupported counts, refusals)
+        juce::StringArray refusalLines; // the error state's per-file list (path + stage)
+        juce::String busyWhat;          // what the busy state is doing ("importing samples" / "analyzing pack")
+
+        bool operator== (const ImportFeed&) const = default;
+    };
+
     using Peak = SampleEditor::Peak;
 
     class Listener
@@ -100,6 +126,30 @@ public:
         // The audition toggle's target state (trigger via the hash-level
         // ingress / stop via stopHashVoices — the shell's side).
         virtual void libraryAuditionSet (const juce::String& hashHex, bool play) = 0;
+        //======================================================================
+        // Story 16a (D1/D7/D9): the import control, the tag editor and the
+        // removal gesture — the shell owns the platform pickers, the index
+        // persistence and the ONE commands.
+        //======================================================================
+        // The import control's tap: the shell opens the platform picker
+        // (Windows FileChooser / Android SAF documents — D1).
+        virtual void libraryImportRequested() = 0;
+        // The import flow's explicit overwrite confirmation (D5: the shell
+        // showed the naming confirmation; proceeding is explicit). Defaults:
+        // a shell that never asks needs no overrides.
+        virtual void libraryImportConfirmed() {}
+        virtual void libraryImportCancelled() {}
+        // The tag editor's DONE commit (D7): the shell applies the ONE
+        // LibraryIndex::setTags and persists the index.
+        virtual void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) = 0;
+        // The removal gesture (D9): the shell computes the cascade and either
+        // shows the confirmation back (setRemovalConfirmation) or — for an
+        // un-referenced entry — applies the ONE RemoveAssetCommand directly.
+        virtual void libraryRemoveRequested (const juce::String& hashHex) = 0;
+        // The removal confirmation's explicit proceed (the cascade is the
+        // ONE RemoveAssetCommand in the shell).
+        virtual void libraryRemoveConfirmed (const juce::String& hashHex) = 0;
+        virtual void libraryRemoveCancelled() {}
     };
 
     explicit LibraryPane (Listener& listenerIn);
@@ -112,6 +162,16 @@ public:
     // The open entry's editor feed (peaks included — the shell's readPeaks
     // output). open=false closes the editor (the list shows).
     void setEditorEntry (const SampleEditor::EntryFeed& feed);
+    // Story 16a (D8): the import feed (busy/error/summary states).
+    void setImportFeed (const ImportFeed& feed);
+    // Story 16a (D9): the removal confirmation's feed — the cascade text the
+    // shell computed ("this clears pad 3/1 'Kick' and 2 region(s)..."). An
+    // empty hash cancels any pending removal overlay.
+    void setRemovalConfirmation (const juce::String& hashHex, const juce::String& cascadeText);
+    // Story 16a (D5): the pack import's overwrite confirmation feed — the
+    // ONE confirmation naming every bank and pad that would be overwritten
+    // (with the current pad's sample names). An empty text cancels it.
+    void setImportConfirmation (const juce::String& confirmationText);
 
     // Story 15 (D9): the chooser's track targets (the shells' 8 doc tracks —
     // forwarded to the open editor's chooser).
@@ -152,27 +212,80 @@ public:
         repaint();
     }
 
+    // Story 16a queryables (the states' headless seams).
+    [[nodiscard]] ImportFeed importFeed() const { return import_; }
+    [[nodiscard]] const juce::String& tagFilter() const { return tagFilter_; }
+    [[nodiscard]] bool tagEditorIsOpen() const { return overlay_ == Overlay::tagEditor; }
+    [[nodiscard]] bool removalConfirmIsOpen() const { return overlay_ == Overlay::removeConfirm; }
+    [[nodiscard]] bool importConfirmIsOpen() const { return overlay_ == Overlay::importConfirm; }
+    [[nodiscard]] const juce::String& overlayHash() const { return overlayHash_; }
+    [[nodiscard]] int overlayTagCount() const { return (int) overlayTags_.size(); }
+    [[nodiscard]] juce::String overlayTag (int index) const
+    {
+        return index >= 0 && index < (int) overlayTags_.size() ? overlayTags_[(std::size_t) index] : juce::String();
+    }
+    [[nodiscard]] int numTagChips() const { return (int) distinctTags_.size(); }
+    // The tag editor's add-field (the tests drive its real text-change path).
+    [[nodiscard]] juce::TextEditor& tagAddEditor() noexcept { return tagAddField; }
+    // The overlay's gesture entries (the headless tests drive the same tap
+    // paths the touch surface does).
+    void tapOverlayTagRemove (int index);
+    void tapOverlayTagAdd();
+    void tapOverlayDone();
+    void tapOverlayRemoveEntry();
+    void tapOverlayConfirm();
+    void tapOverlayCancel();
+    // The tag-chip filter's tap (index into the distinct-tags list).
+    void tapTagChip (int index);
+
     //==========================================================================
     // Geometry (public so the headless tests can assert the 44 dp floor and
     // drive the gestures by position).
     //==========================================================================
     [[nodiscard]] juce::Rectangle<int> searchCell() const
     {
-        // A 52 px band, inset 4 top/bottom: the field itself clears 44 dp.
-        return getLocalBounds().removeFromTop (52).reduced (8, 4);
+        // The top band minus the import control; the field itself clears 44 dp.
+        return getLocalBounds().removeFromTop (52).removeFromLeft (bandWidthForSearch()).reduced (8, 4);
+    }
+    // Story 16a (D1): the import control's cell (the platform picker's tap) —
+    // 76 px wide in the top band, clearing the ≥ 44 dp touch target.
+    [[nodiscard]] juce::Rectangle<int> importCell() const
+    {
+        return getLocalBounds().removeFromTop (52).removeFromRight (76).reduced (4, 4);
     }
     [[nodiscard]] juce::Rectangle<int> captureCard() const
     {
-        return getLocalBounds().withTrimmedTop (52).removeFromTop (captureCardHeight()).reduced (8, 2);
+        return getLocalBounds().withTrimmedTop (52 + tagChipsHeight()).removeFromTop (captureCardHeight()).reduced (8, 2);
     }
     [[nodiscard]] static int captureCardHeight() { return 84; }
     [[nodiscard]] juce::Rectangle<int> recordCell() const
     {
-        return captureCard().removeFromLeft (72).reduced (4, 4);
+        return captureCard().removeFromLeft (72).reduced (4, 4);   // the capture card's 84-high band: the 76-high cell clears 44 dp
+    }
+    // The tag-chips filter row (story 16a, D7): visible only when the index
+    // carries distinct tags; each chip clears 44 dp.
+    [[nodiscard]] int tagChipsHeight() const { return distinctTags_.isEmpty() ? 0 : 48; }   // 48 - the 2+2 inset = the 44 dp floor
+    [[nodiscard]] juce::Rectangle<int> tagChipsRow() const
+    {
+        if (tagChipsHeight() == 0)
+            return {};
+        return getLocalBounds().withTrimmedTop (52).removeFromTop (tagChipsHeight()).reduced (8, 2);
+    }
+    [[nodiscard]] juce::Rectangle<int> tagChipCell (int chip) const
+    {
+        const auto row = tagChipsRow();
+        const int w = juce::jlimit (56, 140, chipWidths.empty() ? 80 : (chip < (int) chipWidths.size() ? chipWidths[(std::size_t) chip] : 80));
+        auto strip = row;
+        for (int i = 0; i < chip; ++i)
+        {
+            const int prev = juce::jlimit (56, 140, chipWidths.empty() ? 80 : (i < (int) chipWidths.size() ? chipWidths[(std::size_t) i] : 80));
+            strip.removeFromLeft (prev + 6);
+        }
+        return strip.removeFromLeft (w);
     }
     [[nodiscard]] juce::Rectangle<int> rowsArea() const
     {
-        return getLocalBounds().withTrimmedTop (52 + captureCardHeight() + 4);
+        return getLocalBounds().withTrimmedTop (52 + tagChipsHeight() + captureCardHeight() + 4);
     }
     [[nodiscard]] int rowHeight() const { return 56; }
     [[nodiscard]] juce::Rectangle<int> rowRect (int row) const
@@ -184,9 +297,69 @@ public:
     {
         return rowRect (row).removeFromLeft (56).reduced (4, 4);
     }
+    // Story 16a (D7): the row's TAGS cell (the entry's tag editor's tap) —
+    // left of the recorded-source chip, clearing the 44 dp target.
+    [[nodiscard]] juce::Rectangle<int> rowTagCell (int row) const
+    {
+        return rowRect (row).removeFromRight (112).removeFromLeft (52).reduced (2, 4);
+    }
     [[nodiscard]] juce::Rectangle<int> rowOriginChip (int row) const
     {
         return rowRect (row).removeFromRight (56).reduced (4, 8);
+    }
+    // The import card (the busy/error/summary overlay inside the rows area).
+    [[nodiscard]] juce::Rectangle<int> importCard() const
+    {
+        const auto area = rowsArea();
+        return { area.getX() + 8, area.getY() + 4, area.getWidth() - 16, juce::jmin (220, area.getHeight() - 8) };
+    }
+    [[nodiscard]] juce::Rectangle<int> importCloseCell() const
+    {
+        return importCard().removeFromBottom (52).removeFromLeft (96).reduced (4, 4);
+    }
+
+    // The tag editor overlay's geometry (the tests assert the 44 dp floor).
+    [[nodiscard]] juce::Rectangle<int> overlayArea() const { return getLocalBounds().reduced (12); }
+    [[nodiscard]] juce::Rectangle<int> overlayTagRow (int index) const
+    {
+        return overlayArea().withTrimmedTop (48)
+                   .withTrimmedBottom (52)
+                   .removeFromTop (52 + index * 52)
+                   .removeFromBottom (52);
+    }
+    [[nodiscard]] juce::Rectangle<int> overlayTagRemoveCell (int index) const
+    {
+        return overlayTagRow (index).removeFromRight (56).reduced (4, 4);
+    }
+    [[nodiscard]] juce::Rectangle<int> overlayAddCell() const
+    {
+        return overlayArea().withTrimmedTop (48).removeFromTop (52).removeFromLeft (88).reduced (4, 4);   // 52 - 8 = 44 dp
+    }
+    [[nodiscard]] juce::Rectangle<int> overlayTagAddFieldCell() const
+    {
+        return overlayArea().withTrimmedTop (48).removeFromTop (52).withTrimmedLeft (92).reduced (4, 4);
+    }
+    [[nodiscard]] juce::Rectangle<int> overlayRemoveEntryCell() const
+    {
+        return overlayArea().removeFromBottom (52).removeFromLeft (140).reduced (4, 4);   // 52 - 8 = 44 dp
+    }
+    [[nodiscard]] juce::Rectangle<int> overlayDoneCell() const
+    {
+        return overlayArea().removeFromBottom (52).removeFromRight (96).reduced (4, 4);
+    }
+    // The confirmation overlays' cells (the removal cascade and the import
+    // overwrite confirmation — one CONFIRM + one CANCEL pair each).
+    [[nodiscard]] juce::Rectangle<int> overlayConfirmTextCell() const
+    {
+        return overlayArea().withTrimmedBottom (52);
+    }
+    [[nodiscard]] juce::Rectangle<int> overlayConfirmCell() const
+    {
+        return overlayArea().removeFromBottom (52).removeFromLeft (140).reduced (4, 4);   // 52 - 8 = 44 dp
+    }
+    [[nodiscard]] juce::Rectangle<int> overlayCancelCell() const
+    {
+        return overlayArea().removeFromBottom (52).removeFromRight (140).reduced (4, 4);
     }
 
     //==========================================================================
@@ -196,6 +369,8 @@ public:
     void resized() override
     {
         searchField.setBounds (searchCell());   // the token-styled field (the soft keyboard rises from it)
+        tagAddField.setBounds (overlayTagAddFieldCell());   // laid out even while hidden (first show is positioned)
+        tagAddField.setVisible (overlay_ == Overlay::tagEditor);
         editor.setBounds (getLocalBounds());   // the editor overlays the whole pane while open
     }
 
@@ -205,8 +380,16 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override;
 
 private:
+    // The pane's overlays (one at a time; the editor child outranks them).
+    enum class Overlay { none, tagEditor, removeConfirm, importConfirm };
+
     void rebuildVisibleRows();
     void applyEditorFeed (const SampleEditor::EntryFeed& feed);
+    [[nodiscard]] int bandWidthForSearch() const
+    {
+        return juce::jmax (0, getLocalBounds().getWidth() - 76);
+    }
+    void rebuildDistinctTags();
 
     //==========================================================================
     // SampleEditor::Listener — the pane forwards the editor's gestures to the
@@ -253,6 +436,18 @@ private:
     int scrollOffset_ = 0;
 
     CaptureFeed capture_;
+    ImportFeed import_;
+
+    // Story 16a (D7): the tag chips + the tag editor's state (UI-transient).
+    juce::StringArray distinctTags_;     // the filter chips' list (rebuilt from the rows)
+    juce::String tagFilter_;             // the active chip's tag (empty = no tag filter)
+    std::vector<int> chipWidths;         // the chips' painted widths (label-fit)
+    Overlay overlay_ = Overlay::none;
+    juce::String overlayHash_;           // the tag editor's / removal's entry
+    juce::String overlayCascadeText_;    // the removal confirmation's cascade text
+    juce::String overlayImportText_;     // the import overwrite confirmation's text
+    juce::StringArray overlayTags_;      // the tag editor's working draft (committed on DONE)
+    juce::TextEditor tagAddField;        // the tag editor's add-field (the soft keyboard's host)
 
     // The editor: the pane hosts the SampleEditor child and owns the mint
     // chain's BACK stack (UI-transient, this session only — AD-24).

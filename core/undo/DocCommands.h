@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -3543,6 +3544,455 @@ inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc
 }
 
 //==============================================================================
+// Story 16a (AD-10/AD-22/AD-24): the kit-pack import — ONE undoable composite
+// command per import gesture (D6). ONE gesture = ONE command: the command
+// auto-adds the pack's assets (the assignment⇔asset invariant, the
+// SetPadProgramCommand pattern), replaces the targeted banks' pad programs
+// (sparse (bank, pad) slots, absent side = the pad ends unassigned) and sets
+// the banks' display names (container v11's project state) — the before/after
+// state travels in the record, so the single undo restores the exact
+// pre-import pad state and bank names in one step. The pack importer never
+// writes the doc: the shells assemble THIS command from the commit result and
+// push it through the ONE stack (the engine thread applies it while running).
+//
+// Pre-state verification on every apply (both directions); the identity
+// refusal (a no-op is not a command); the inverse removes exactly the assets
+// the forward added — and only when no other doc reference (another pad's
+// layer/zone or a region) still needs them.
+//==============================================================================
+class ImportPadKitCommand final : public UndoCommand
+{
+public:
+    // One pad-program slot transition: absent side = the pad carries no doc
+    // entry (unassigned) — the SetPadProgramCommand slot's shape, one slot per
+    // (bank, pad) the pack touches.
+    struct Slot
+    {
+        int bank = 0;
+        int pad = 0;
+        bool beforePresent = false;
+        project::PadProgram before;
+        bool afterPresent = false;
+        project::PadProgram after;
+    };
+
+    // The fresh forward (what the shells assemble): the pack's assets, the
+    // program slots and the banks' display names before/after.
+    ImportPadKitCommand (std::vector<project::AssetRef> assetsIn,
+                         std::vector<Slot> slotsIn,
+                         std::array<juce::String, gc::core::kPadBanks> bankNamesBeforeIn,
+                         std::array<juce::String, gc::core::kPadBanks> bankNamesAfterIn)
+        : assets (std::move (assetsIn)),
+          slots (std::move (slotsIn)),
+          bankNamesBefore (std::move (bankNamesBeforeIn)),
+          bankNamesAfter (std::move (bankNamesAfterIn)) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("import pad kit pack (") + juce::String ((int) slots.size())
+                   + " pad slot(s), " + juce::String ((int) assets.size()) + " asset(s))";
+    }
+
+    [[nodiscard]] juce::String op() const override { return "importPadKit"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        juce::Array<juce::var> assetArray;
+        for (const auto& asset : assets)
+            assetArray.add (asset.hashHex);
+        object->setProperty ("assets", assetArray);
+        // The assets the FORWARD added on its own apply (the
+        // remove-if-added fact — the factory's inverse reads it). Absent on
+        // a not-yet-applied command.
+        juce::Array<juce::var> addedArray;
+        for (const auto& hash : addedAssetsIfForward)
+            addedArray.add (hash);
+        object->setProperty ("addedAssets", addedArray);
+        juce::Array<juce::var> slotArray;
+        for (const auto& slot : slots)
+        {
+            auto* slotObject = new juce::DynamicObject();
+            slotObject->setProperty ("bank", slot.bank);
+            slotObject->setProperty ("pad", slot.pad);
+            if (slot.beforePresent)
+                slotObject->setProperty ("before", project::programToVar (slot.before));
+            if (slot.afterPresent)
+                slotObject->setProperty ("after", project::programToVar (slot.after));
+            slotArray.add (juce::var (slotObject));
+        }
+        object->setProperty ("slots", slotArray);
+        object->setProperty ("bankNamesBefore", project::bankNamesToVar (bankNamesBefore));
+        object->setProperty ("bankNamesAfter", project::bankNamesToVar (bankNamesAfter));
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        // The bank names' ONE rule (the loader's — a rebuilt command can never
+        // produce a doc this build's own loader refuses).
+        for (int b = 0; b < gc::core::kPadBanks; ++b)
+        {
+            if (! project::isValidBankName (inverseRole ? bankNamesAfter[(std::size_t) b]
+                                                        : bankNamesBefore[(std::size_t) b], outReason)
+                || ! project::isValidBankName (inverseRole ? bankNamesBefore[(std::size_t) b]
+                                                           : bankNamesAfter[(std::size_t) b], outReason))
+            {
+                outReason = juce::String ("refused pack import: bank ") + juce::String (b) + ": " + outReason;
+                return nullptr;
+            }
+        }
+
+        // The slots' identities + the ONE program validator (the doc's track
+        // ids are the routing validator's input — the command's own apply is
+        // the ONE authority while running).
+        const std::vector<std::int64_t> knownTrackIds = docTrackIdsOf (doc);
+        for (std::size_t i = 0; i < slots.size(); ++i)
+        {
+            const auto& slot = slots[i];
+            if (slot.bank < 0 || slot.bank >= gc::core::kPadBanks
+                || slot.pad < 0 || slot.pad >= gc::core::kPadsPerBank)
+            {
+                outReason = juce::String ("refused pack import: slot bank/pad ")
+                                + juce::String (slot.bank) + "/" + juce::String (slot.pad)
+                                + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
+                                + "/0.." + juce::String (gc::core::kPadsPerBank - 1);
+                return nullptr;
+            }
+            if (slot.beforePresent
+                && (slot.before.bank != slot.bank || slot.before.pad != slot.pad))
+            {
+                outReason = juce::String ("the pack-import record's before program names bank ")
+                                + juce::String (slot.before.bank) + " pad " + juce::String (slot.before.pad)
+                                + " but the slot targets bank " + juce::String (slot.bank)
+                                + " pad " + juce::String (slot.pad);
+                return nullptr;
+            }
+            if (slot.afterPresent
+                && (slot.after.bank != slot.bank || slot.after.pad != slot.pad))
+            {
+                outReason = juce::String ("the pack-import record's after program names bank ")
+                                + juce::String (slot.after.bank) + " pad " + juce::String (slot.after.pad)
+                                + " but the slot targets bank " + juce::String (slot.bank)
+                                + " pad " + juce::String (slot.pad);
+                return nullptr;
+            }
+            juce::String validatorReason;
+            if (slot.beforePresent && ! project::isValidPadProgram (slot.before, validatorReason,
+                                                                    knownTrackIds.data(), (int) knownTrackIds.size()))
+            {
+                outReason = "refused pack import (before): " + validatorReason;
+                return nullptr;
+            }
+            if (slot.afterPresent && ! project::isValidPadProgram (slot.after, validatorReason,
+                                                                   knownTrackIds.data(), (int) knownTrackIds.size()))
+            {
+                outReason = "refused pack import (after): " + validatorReason;
+                return nullptr;
+            }
+            // Duplicate slots for one (bank, pad) are malformed (the loader's
+            // duplicate-(bank, pad) refusal mirrored): the second restore
+            // would overwrite the first's.
+            for (std::size_t j = 0; j < i; ++j)
+                if (slots[j].bank == slot.bank && slots[j].pad == slot.pad)
+                {
+                    outReason = juce::String ("the pack-import record carries a duplicate slot for bank ")
+                                    + juce::String (slot.bank) + " pad " + juce::String (slot.pad);
+                    return nullptr;
+                }
+        }
+
+        // An identity command (every slot's sides identical, every bank name
+        // unchanged and nothing to add) moves nothing — never a no-op undo
+        // entry (the SetStepCommand's identity rule).
+        bool identity = true;
+        if (inverseRole && ! removeAssetsIfAdded.empty())
+            identity = false;
+        for (const auto& slot : slots)
+            if ((slot.beforePresent != slot.afterPresent)
+                || (slot.beforePresent && ! (slot.before == slot.after)))
+            {
+                identity = false;
+                break;
+            }
+        if (identity)
+            for (int b = 0; b < gc::core::kPadBanks; ++b)
+                if (bankNamesBefore[(std::size_t) b] != bankNamesAfter[(std::size_t) b])
+                {
+                    identity = false;
+                    break;
+                }
+        if (identity && ! inverseRole)
+            for (const auto& asset : assets)
+            {
+                bool present = false;
+                for (const auto& existing : doc.assets)
+                    if (existing.hashHex == asset.hashHex)
+                    {
+                        present = true;
+                        break;
+                    }
+                if (! present)
+                {
+                    identity = false;
+                    break;
+                }
+            }
+        if (identity)
+        {
+            outReason = "refused pack import: the before and after states are identical (a no-op is not a command)";
+            return nullptr;
+        }
+
+        // Pre-state verification: every slot's current program, every bank's
+        // current name, and (inverse role) every remove-if-added asset's
+        // presence — all before anything moves (no half-applied import).
+        for (const auto& slot : slots)
+        {
+            const auto& side = slot.before;   // the members already swap on inverse construction
+            const bool sidePresent = slot.beforePresent;
+            project::PadProgram current;
+            const int currentIndex = findPadIndex (doc, slot.bank, slot.pad);
+            const bool currentPresent = currentIndex >= 0;
+            if (currentPresent)
+                current = doc.pads[(std::size_t) currentIndex];
+            if (currentPresent != sidePresent
+                || (currentPresent && ! (current == side)))
+            {
+                outReason = juce::String ("pad ") + juce::String (slot.bank) + "/" + juce::String (slot.pad)
+                                + " no longer matches the recorded pre-state";
+                return nullptr;
+            }
+        }
+        for (int b = 0; b < gc::core::kPadBanks; ++b)
+        {
+            const auto& expected = bankNamesBefore[(std::size_t) b];   // the members already swap
+
+            if (doc.bankNames[(std::size_t) b] != expected)
+            {
+                outReason = juce::String ("bank ") + juce::String (b)
+                                + " display name no longer matches the recorded pre-state";
+                return nullptr;
+            }
+        }
+        if (inverseRole)
+            for (const auto& hash : removeAssetsIfAdded)
+            {
+                bool present = false;
+                for (const auto& existing : doc.assets)
+                    if (existing.hashHex == hash)
+                    {
+                        present = true;
+                        break;
+                    }
+                if (! present)
+                {
+                    outReason = "cannot undo: asset '" + hash
+                                    + "' the command added is no longer in the doc";
+                    return nullptr;
+                }
+                // The removal must never orphan a reference: any pad this
+                // command does NOT restore still carrying the hash means the
+                // doc diverged from the linear history this inverse encodes —
+                // refuse visibly, never guess (the SetPadProgramCommand
+                // inverse's scan, batched). The slots' own before-programs
+                // cannot reference an ADDED hash (it would have pre-existed),
+                // The pads this command DOES restore are excluded: their before-programs
+                // cannot reference an ADDED hash (the forward only adds a hash
+                // absent from doc.assets, and the invariant guarantees any
+                // referenced hash pre-exists).
+                for (const auto& program : doc.pads)
+                {
+                    bool slotPad = false;
+                    for (const auto& slot : slots)
+                        if (slot.bank == program.bank && slot.pad == program.pad)
+                        {
+                            slotPad = true;
+                            break;
+                        }
+                    if (slotPad)
+                        continue;
+                    for (const auto& layer : program.layers)
+                        if (layer.hashHex == hash)
+                        {
+                            outReason = juce::String ("cannot undo: pad ") + juce::String (program.bank)
+                                            + "/" + juce::String (program.pad) + " still references '" + hash
+                                            + "'; the doc no longer matches the recorded history";
+                            return nullptr;
+                        }
+                    for (const auto& zone : program.zones)
+                        if (zone.hashHex == hash)
+                        {
+                            outReason = juce::String ("cannot undo: pad ") + juce::String (program.bank)
+                                            + "/" + juce::String (program.pad) + " still references '" + hash
+                                            + "' (a zone); the doc no longer matches the recorded history";
+                            return nullptr;
+                        }
+                }
+                for (const auto& region : doc.regions)
+                    if (region.hashHex == hash)
+                    {
+                        outReason = juce::String ("cannot undo: region '") + region.name
+                                        + "' still references '" + hash
+                                        + "'; the doc no longer matches the recorded history";
+                        return nullptr;
+                    }
+            }
+
+        // The mutation: assets, slots, bank names.
+        std::vector<juce::String> addedAssetsThisApply;
+        if (! inverseRole)
+            for (const auto& asset : assets)
+            {
+                bool present = false;
+                for (const auto& existing : doc.assets)
+                    if (existing.hashHex == asset.hashHex)
+                    {
+                        present = true;
+                        break;
+                    }
+                if (! present)
+                {
+                    doc.assets.push_back (asset);
+                    addedAssetsThisApply.push_back (asset.hashHex);
+                }
+            }
+        for (const auto& slot : slots)
+        {
+            const int currentIndex = findPadIndex (doc, slot.bank, slot.pad);
+            const auto& afterSide = slot.after;   // the members already swap on inverse construction
+            const bool afterPresent = slot.afterPresent;
+            if (! afterPresent)
+            {
+                if (currentIndex >= 0)
+                    doc.pads.erase (doc.pads.begin() + currentIndex);
+            }
+            else if (currentIndex >= 0)
+            {
+                doc.pads[(std::size_t) currentIndex] = afterSide;
+            }
+            else
+            {
+                auto insertionPoint = doc.pads.begin();
+                while (insertionPoint != doc.pads.end()
+                       && (insertionPoint->bank < slot.bank
+                           || (insertionPoint->bank == slot.bank && insertionPoint->pad < slot.pad)))
+                    ++insertionPoint;
+                doc.pads.insert (insertionPoint, afterSide);
+            }
+        }
+        for (int b = 0; b < gc::core::kPadBanks; ++b)
+            doc.bankNames[(std::size_t) b] = bankNamesAfter[(std::size_t) b];   // the members already swap
+
+
+        // The inverse's remove-if-added: the assets the forward added leave
+        // the doc (their orphan-refusal scan ran above, before anything
+        // moved).
+        if (inverseRole)
+        {
+            for (const auto& hash : removeAssetsIfAdded)
+                for (auto it = doc.assets.begin(); it != doc.assets.end(); ++it)
+                    if (it->hashHex == hash)
+                    {
+                        doc.assets.erase (it);
+                        break;
+                    }
+        }
+        else
+        {
+            // The forward remembers the fact for record() (the stack
+            // serialises the pushed forward's record — the
+            // SetPadProgramCommand comment's discipline).
+            addedAssetsIfForward = addedAssetsThisApply;
+        }
+
+        // The exact opposite-direction command (the slots SWAP their sides:
+        // the inverse's members must read the doc's current state as their
+        // before, exactly like the bank names do).
+        std::vector<Slot> swappedSlots;
+        swappedSlots.reserve (slots.size());
+        for (const auto& slot : slots)
+        {
+            Slot swapped;
+            swapped.bank = slot.bank;
+            swapped.pad = slot.pad;
+            swapped.beforePresent = slot.afterPresent;
+            swapped.before = slot.after;
+            swapped.afterPresent = slot.beforePresent;
+            swapped.after = slot.before;
+            swappedSlots.push_back (std::move (swapped));
+        }
+        auto opposite = std::make_unique<ImportPadKitCommand> (assets, swappedSlots, bankNamesAfter, bankNamesBefore);
+        if (inverseRole)
+        {
+            // The inverse's opposite is the fresh forward: its own apply
+            // recomputes the remove-if-added list (the SetPadProgramCommand
+            // pattern).
+        }
+        else
+        {
+            opposite->inverseRole = true;
+            opposite->removeAssetsIfAdded = addedAssetsThisApply;
+        }
+        return opposite;
+    }
+
+    // The persisted-history factory's builders (the record's pre/post state):
+    // the rebuild's inverse carries the record's remove-if-added list (the
+    // remove-if-added fact travels through this seam).
+    [[nodiscard]] static std::unique_ptr<ImportPadKitCommand> makeRebuiltForward (
+        std::vector<project::AssetRef> assetsIn, std::vector<Slot> slotsIn,
+        std::array<juce::String, gc::core::kPadBanks> bankNamesBeforeIn,
+        std::array<juce::String, gc::core::kPadBanks> bankNamesAfterIn)
+    {
+        return std::make_unique<ImportPadKitCommand> (std::move (assetsIn), std::move (slotsIn),
+                                                      std::move (bankNamesBeforeIn),
+                                                      std::move (bankNamesAfterIn));
+    }
+
+    [[nodiscard]] static std::unique_ptr<ImportPadKitCommand> makeRebuiltInverse (
+        std::vector<project::AssetRef> assetsIn, std::vector<Slot> slotsIn,
+        std::array<juce::String, gc::core::kPadBanks> bankNamesBeforeIn,
+        std::array<juce::String, gc::core::kPadBanks> bankNamesAfterIn,
+        std::vector<juce::String> removeAssetsIfAddedIn)
+    {
+        auto command = std::make_unique<ImportPadKitCommand> (std::move (assetsIn), std::move (slotsIn),
+                                                              std::move (bankNamesBeforeIn),
+                                                              std::move (bankNamesAfterIn));
+        command->inverseRole = true;
+        command->removeAssetsIfAdded = std::move (removeAssetsIfAddedIn);
+        return command;
+    }
+
+private:
+    // The doc's track ids in doc order (the routing validator's input).
+    [[nodiscard]] static std::vector<std::int64_t> docTrackIdsOf (const project::ProjectDoc& doc)
+    {
+        std::vector<std::int64_t> ids;
+        ids.reserve (doc.tracks.size());
+        for (const auto& track : doc.tracks)
+            ids.push_back (track.id);
+        return ids;
+    }
+
+    [[nodiscard]] static int findPadIndex (const project::ProjectDoc& doc, int bank, int pad)
+    {
+        for (std::size_t i = 0; i < doc.pads.size(); ++i)
+            if (doc.pads[i].bank == bank && doc.pads[i].pad == pad)
+                return (int) i;
+        return -1;
+    }
+
+    std::vector<project::AssetRef> assets;
+    std::vector<Slot> slots;
+    std::array<juce::String, gc::core::kPadBanks> bankNamesBefore;
+    std::array<juce::String, gc::core::kPadBanks> bankNamesAfter;
+    bool inverseRole = false;                    // set only on apply()-constructed inverses
+    std::vector<juce::String> removeAssetsIfAdded;   // the assets the forward added
+    std::vector<juce::String> addedAssetsIfForward;  // filled by the forward's apply; persisted through record()
+};
+
+//==============================================================================
 // The persisted-history factory: rebuilds the forward/inverse command pair from
 // an (op, record) pair — construction only, never touching the doc. UndoStack's
 // history restore routes through this; an unknown op is a visible refusal.
@@ -4630,6 +5080,153 @@ constexpr int kHistoryRecordLenientVersion = 6;
         }
         outPair.forward = std::make_unique<QuantiseCommand> (before, after, strength);
         outPair.inverse = std::make_unique<QuantiseCommand> (after, before, strength);
+        return true;
+    }
+
+    if (op == "importPadKit")
+    {
+        // Story 16a (D6): the composite pack-import record — the assets, the
+        // remove-if-added fact, the sparse program slots and the banks'
+        // display names rebuild BOTH directions. The slots rebuild through
+        // the LENIENT read (a rebuilt record's routing re-validates at the
+        // command's own apply against the live doc); the names through the
+        // ONE bank-name rule; the assets through the ONE content-hash
+        // validator.
+        auto* object = record.getDynamicObject();
+        if (object == nullptr)
+        {
+            outReason = "the importPadKit record is not a JSON object";
+            return false;
+        }
+        std::vector<project::AssetRef> assets;
+        const auto assetsVar = object->getProperty ("assets");
+        if (! assetsVar.isArray())
+        {
+            outReason = "the importPadKit record's 'assets' is not an array";
+            return false;
+        }
+        for (const auto& hashVar : *assetsVar.getArray())
+        {
+            const auto hash = hashVar.toString().toLowerCase();
+            if (! project::detail::isContentHash64 (hash))
+            {
+                outReason = "the importPadKit record's assets entry is not a 64-digit lowercase hex content hash";
+                return false;
+            }
+            for (const auto& existing : assets)
+                if (existing.hashHex == hash)
+                {
+                    outReason = juce::String ("the importPadKit record carries a duplicate asset '") + hash + "'";
+                    return false;
+                }
+            assets.push_back (project::AssetRef { hash });
+        }
+        std::vector<juce::String> addedAssets;
+        const auto addedVar = object->getProperty ("addedAssets");
+        if (! addedVar.isVoid())
+        {
+            if (! addedVar.isArray())
+            {
+                outReason = "the importPadKit record's 'addedAssets' is not an array";
+                return false;
+            }
+            for (const auto& hashVar : *addedVar.getArray())
+            {
+                const auto hash = hashVar.toString().toLowerCase();
+                if (! project::detail::isContentHash64 (hash))
+                {
+                    outReason = "the importPadKit record's addedAssets entry is not a 64-digit lowercase hex content hash";
+                    return false;
+                }
+                addedAssets.push_back (hash);
+            }
+        }
+        std::vector<ImportPadKitCommand::Slot> slots;
+        const auto slotsVar = object->getProperty ("slots");
+        if (! slotsVar.isArray())
+        {
+            outReason = "the importPadKit record's 'slots' is not an array";
+            return false;
+        }
+        for (const auto& slotVar : *slotsVar.getArray())
+        {
+            auto* slotObject = slotVar.getDynamicObject();
+            ImportPadKitCommand::Slot slot;
+            if (slotObject == nullptr || ! project::detail::varToInt (slotObject->getProperty ("bank"), slot.bank)
+                || ! project::detail::varToInt (slotObject->getProperty ("pad"), slot.pad))
+            {
+                outReason = "the importPadKit record's slot lacks its integer bank/pad";
+                return false;
+            }
+            if (slot.bank < 0 || slot.bank >= gc::core::kPadBanks
+                || slot.pad < 0 || slot.pad >= gc::core::kPadsPerBank)
+            {
+                outReason = juce::String ("the importPadKit record's slot carries a bank/pad outside 0..")
+                                + juce::String (gc::core::kPadBanks - 1) + "/0.."
+                                + juce::String (gc::core::kPadsPerBank - 1);
+                return false;
+            }
+            if (slotObject->hasProperty ("before"))
+            {
+                slot.beforePresent = true;
+                if (! project::programFromVar (slotObject->getProperty ("before"), slot.before, outReason,
+                                               kHistoryRecordLenientVersion, nullptr, -1))
+                {
+                    outReason = "bad importPadKit before program record: " + outReason;
+                    return false;
+                }
+            }
+            if (slotObject->hasProperty ("after"))
+            {
+                slot.afterPresent = true;
+                if (! project::programFromVar (slotObject->getProperty ("after"), slot.after, outReason,
+                                               kHistoryRecordLenientVersion, nullptr, -1))
+                {
+                    outReason = "bad importPadKit after program record: " + outReason;
+                    return false;
+                }
+            }
+            for (const auto& existing : slots)
+                if (existing.bank == slot.bank && existing.pad == slot.pad)
+                {
+                    outReason = juce::String ("the importPadKit record carries a duplicate slot for bank ")
+                                    + juce::String (slot.bank) + " pad " + juce::String (slot.pad);
+                    return false;
+                }
+            slots.push_back (std::move (slot));
+        }
+        std::array<juce::String, gc::core::kPadBanks> namesBefore, namesAfter;
+        if (! project::bankNamesFromVar (object->getProperty ("bankNamesBefore"), namesBefore,
+                                         /* strict v11 */ 11, outReason)
+            || ! project::bankNamesFromVar (object->getProperty ("bankNamesAfter"), namesAfter,
+                                            /* strict v11 */ 11, outReason))
+        {
+            outReason = "bad importPadKit bank-name record: " + outReason;
+            return false;
+        }
+        if (slots.empty())
+        {
+            outReason = "the importPadKit record carries no slots";
+            return false;
+        }
+        // The inverse carries the SWAPPED slots (its members read the doc's
+        // current post-import state as their before — the same convention the
+        // runtime inverse uses).
+        std::vector<ImportPadKitCommand::Slot> inverseSlots;
+        inverseSlots.reserve (slots.size());
+        for (const auto& slot : slots)
+        {
+            ImportPadKitCommand::Slot swapped;
+            swapped.bank = slot.bank;
+            swapped.pad = slot.pad;
+            swapped.beforePresent = slot.afterPresent;
+            swapped.before = slot.after;
+            swapped.afterPresent = slot.beforePresent;
+            swapped.after = slot.before;
+            inverseSlots.push_back (std::move (swapped));
+        }
+        outPair.forward = ImportPadKitCommand::makeRebuiltForward (assets, slots, namesBefore, namesAfter);
+        outPair.inverse = ImportPadKitCommand::makeRebuiltInverse (assets, inverseSlots, namesAfter, namesBefore, addedAssets);
         return true;
     }
 

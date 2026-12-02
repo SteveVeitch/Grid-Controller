@@ -311,17 +311,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 15: the current format is 10, and the gate accepts 1..10 (AD-9, the
-    // LibraryIndex pattern); v11 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 11, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 16a: the current format is 11, and the gate accepts 1..11 (AD-9, the
+    // LibraryIndex pattern); v12 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 12, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("11"));
+    CHECK (reason.contains ("12"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("10"));
+    CHECK (reason.contains ("11"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -2120,17 +2120,15 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     }
 
     // A newer version refuses, naming found vs supported. Story 15: the
-    // ceiling is 10 — a v10 container loads (its own strict rule set), so the
-    // refusing fixture is v11.
-    const auto v9Refusal = R"({ "format_version": 11, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
-                          "count_in_bars": 1, "quantise_strength": 100,
+    // ceiling is 11 - a v11 container loads (its own strict rule set), so the
+    // refusing fixture is v12.
+    const auto v9Refusal = R"({ "format_version": 12, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                           "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v9Refusal).ok);
     ProjectDoc refused;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
     CHECK (reason.contains ("11"));
-    CHECK (reason.contains ("supported 1..10"));
-
+    CHECK (reason.contains ("supported 1..11"));
     dir.deleteRecursively();
 }
 
@@ -4065,7 +4063,7 @@ TEST_CASE ("a v9 container round-trips the typed clips and the arrangement; the 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects read as empty vectors; the next save stamps 10")
+TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects read as empty vectors; the next save stamps 11")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-to-v9-clips");
@@ -4090,11 +4088,11 @@ TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects re
     CHECK (doc.formatVersion == 8);
     CHECK (doc.clips.empty());
     CHECK (doc.arrangement.empty());
-    // The next save stamps 10 and the typed keys carry the arrays.
+    // The next save stamps 11 (story 16a) and the typed keys carry the arrays.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
-    CHECK (reloaded.formatVersion == 10);
+    CHECK (reloaded.formatVersion == 11);
     CHECK (reloaded.clips.empty());
     CHECK (reloaded.arrangement.empty());
     CHECK (reloaded.regions.empty());
@@ -4780,7 +4778,7 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash
 }
 } // namespace
 
-TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them empty and the save stamps 10")
+TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them empty and the save stamps 11")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v10-regions");
@@ -4798,11 +4796,11 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     ProjectDoc loaded;
     juce::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
-    CHECK (loaded.formatVersion == 10);
+    CHECK (loaded.formatVersion == 11);
     REQUIRE (loaded.regions.size() == 1);
     CHECK (loaded.regions[0] == doc.regions[0]);   // structural round-trip
 
-    // A v9 file (no regions key) reads EMPTY and the next save stamps 10.
+    // A v9 file (no regions key) reads EMPTY and the next save stamps 11 (story 16a).
     juce::String v9 = juce::String (R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                               "count_in_bars": 1, "quantise_strength": 100,
                               "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
@@ -4821,7 +4819,7 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     REQUIRE (gc::core::project::Container::save (fs, v9File.getFullPathName(), migrated, nullptr).ok);
     ProjectDoc restamped;
     REQUIRE (gc::core::project::Container::load (fs, v9File.getFullPathName(), restamped, nullptr, reason).ok);
-    CHECK (restamped.formatVersion == 10);
+    CHECK (restamped.formatVersion == 11);
     CHECK (restamped.regions.empty());
 
     dir.deleteRecursively();

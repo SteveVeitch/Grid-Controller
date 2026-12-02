@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -157,7 +158,21 @@ namespace gc::core::project
 // section (16 per track, 64 total, names <= 32 chars, fades <= 480,000
 // frames). Load accepts 1..10 and migrates: a v9 (or older) file carries no
 // `regions` key and reads as EMPTY — the next save stamps 10.
-inline constexpr int kCurrentFormatVersion = 10;
+//
+// Story 16a (AD-9): the version becomes 11 with the BANK DISPLAY NAMES (D6) —
+// the project doc's `bankNames` (8 strings, one per pad-grid bank; empty is
+// legal and renders "Bank N"). The names are the ONE home: only the pack
+// import (ImportPadKitCommand) writes them; a manual bank-rename gesture is
+// deferred. No path and no manifest content ever lands here — names are plain
+// display strings, and the audio references stay hashes (AD-26). Load accepts
+// 1..11 and migrates: a v10 (or older) file carries no `bank_names` key and
+// reads ALL names empty (the v9→v10 migration style — the next save stamps
+// 11). A v11 file REQUIRES the key as an 8-entry string array (the layer
+// record's strict rule — a dropped key is malformed, never defaulted), each
+// name inside 0..kMaxBankNameChars UTF-8 bytes (the clip name's byte rule).
+// Playback is bit-identical across the migration (the names are display-only;
+// the golden `affb3e0eddf2a747` is unchanged).
+inline constexpr int kCurrentFormatVersion = 11;
 
 // Story 14 (AD-9): the clips and the arrangement are TYPED project state —
 // the placeholder objects retired with v9 (a v8 file's placeholders read as
@@ -488,6 +503,11 @@ struct ProjectDoc
     // command-mutated (the region commands in DocCommands.h), undoable. The
     // typed vector is its one home (the clips/arrangement pattern).
     std::vector<AudioRegion> regions;
+    // Story 16a (AD-24): the 8 bank display names — PROJECT state (persisted
+    // with v11), command-mutated (ImportPadKitCommand's bank-name slots),
+    // undoable. Empty reads/renders as "Bank N" (the PadGrid's BankRow rule);
+    // the ONE writer is the pack-import command.
+    std::array<juce::String, gc::core::kPadBanks> bankNames {};
 
     bool operator== (const ProjectDoc& other) const
     {
@@ -515,7 +535,10 @@ struct ProjectDoc
             && clips == other.clips
             && arrangement == other.arrangement
             // Story 15: the typed region vector compares structurally too.
-            && regions == other.regions;
+            && regions == other.regions
+            // Story 16a: the bank display names compare elementwise (they are
+            // plain display strings — part of the doc's content equality).
+            && bankNames == other.bankNames;
     }
 
 private:
@@ -2554,6 +2577,68 @@ inline bool isContentHash64 (const juce::String& s)
     return true;
 }
 
+//==============================================================================
+// Story 16a (AD-9): the bank display names — the ONE rule + the codec, shared
+// by the loader (docFromVar), the composite pack-import command
+// (DocCommands.h's ImportPadKitCommand) and the persisted-history factory
+// (no hand-written second copy anywhere). A name is a plain display string:
+// EMPTY is legal (the PadGrid's BankRow renders "Bank N") and the bound is
+// kMaxBankNameChars UTF-8 BYTES (the clip/region name-byte precedent — the
+// 32-byte budget lives once in Constants.h's story-16a section).
+//==============================================================================
+[[nodiscard]] inline bool isValidBankName (const juce::String& name, juce::String& outReason)
+{
+    const int nameBytes = (int) name.getNumBytesAsUTF8();
+    if (nameBytes > gc::core::kMaxBankNameChars)
+    {
+        outReason = juce::String ("bank display name '") + name + "' carries " + juce::String (nameBytes)
+                        + " UTF-8 bytes, above the " + juce::String (gc::core::kMaxBankNameChars)
+                        + "-byte bound (the pack import truncates and states the count)";
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] inline juce::var bankNamesToVar (const std::array<juce::String, gc::core::kPadBanks>& names)
+{
+    juce::Array<juce::var> namesArray;
+    for (const auto& name : names)
+        namesArray.add (name);
+    return juce::var (namesArray);
+}
+
+// `formatVersion` threads the v10-lenient/v11-strict split: a v11 record
+// REQUIRES the 8-entry string array (the layer record's strict rule — a
+// dropped key is malformed, never defaulted); a v10 (or older) record reads
+// all names empty (the story-15 migration style).
+[[nodiscard]] inline bool bankNamesFromVar (const juce::var& v,
+                                            std::array<juce::String, gc::core::kPadBanks>& outNames,
+                                            int formatVersion, juce::String& outReason)
+{
+    outNames.fill (juce::String());
+    if (formatVersion < 11)
+        return true;   // the migration: a v10 file carries no bank_names key
+
+    if (! v.isArray() || v.getArray()->size() != gc::core::kPadBanks)
+    {
+        outReason = juce::String ("a v11 container requires 'bank_names' as a ")
+                        + juce::String (gc::core::kPadBanks)
+                        + "-entry string array (a dropped key is malformed, never defaulted)";
+        return false;
+    }
+    const auto* namesArray = v.getArray();
+    for (int b = 0; b < gc::core::kPadBanks; ++b)
+    {
+        outNames[(std::size_t) b] = (*namesArray)[b].toString();
+        if (! isValidBankName (outNames[(std::size_t) b], outReason))
+        {
+            outReason = juce::String ("bank ") + juce::String (b) + ": " + outReason;
+            return false;
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
 {
     auto* object = new juce::DynamicObject();
@@ -2615,6 +2700,9 @@ inline bool isContentHash64 (const juce::String& s)
     for (const auto& region : doc.regions)
         regionsArray.add (regionToVar (region));
     object->setProperty (kRegionsKey, regionsArray);
+    // Story 16a (AD-9): the 8 bank display names (container v11) — always
+    // written (an empty name is a legal entry, the "Bank N" reading).
+    object->setProperty ("bank_names", bankNamesToVar (doc.bankNames));
 
     return juce::var (object);
 }
@@ -3005,6 +3093,15 @@ inline bool isContentHash64 (const juce::String& s)
         if (! isValidRegions (outDoc.regions, outDoc.assets, trackIds, trackIdCount, outReason))
             return false;
     }
+
+    // Story 16a (AD-9): the bank display names. Inside v11 the key is REQUIRED
+    // as the 8-entry string array (the layer record's strict rule); a v10 (or
+    // older) file carries no key and reads ALL names empty (the story-15
+    // migration style) — the next save stamps 11, and playback is bit-identical
+    // (the names are display-only; the golden is unchanged).
+    if (! bankNamesFromVar (object->getProperty ("bank_names"), outDoc.bankNames,
+                            outDoc.formatVersion, outReason))
+        return false;
 
     outReason = {};
     return true;
