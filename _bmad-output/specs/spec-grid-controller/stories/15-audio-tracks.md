@@ -194,3 +194,9 @@ Routing: no intent_gap, no bad_spec, no defer. All surviving groups are **patch*
 - `ctest` — both suites green in 3.3 s total: `gc_core_tests` passed (245 cases now, incl. the two new legs: adjacent-region boundary transition + loop truncation/source-longer truncation, ~120k assertions; and the locate-into-a-region leg), `gc_ui_tests` passed; the golden `affb3e0eddf2a747` unchanged.
 - Engine fix verified: `TrackStreamer::service`'s row-switch branch split — a regionId TRANSITION now re-activates the next row in place (no re-anchor; the boundary stays sample-exact, D5) and only a same-id bounds/version EDIT re-anchors to the RT cursor (AD-20). The old branch reset the fill on every transition, which ping-ponged forever inside one service call whenever the RT cursor sat behind an adjacent region's boundary (the engine thread spins, the RT starves).
 - `grid-controller-windows.exe` — exit 0, no `[ERROR` lines; the story-15 leg green as above.
+
+**Run 2026-12-02 (post-review patch gate, orchestrator):**
+- `cmake --build build` — zero warnings/errors under `/W4 /WX`; `gradlew assembleDebug` — BUILD SUCCESSFUL.
+- `ctest` — 2/2 suites green in 3.3 s (251 core + 71 UI cases, incl. the new factory-cascade/addedAsset/assign-helper/stereo-mint/load-refusal/seek-injection/D4-close legs); the golden `affb3e0eddf2a747` unchanged.
+- `grid-controller-windows.exe` — exit 0, no `[ERROR` lines; the story-15 leg green as above.
+- All 17 patch groups from the review triage log applied and verified; the six rejected findings remain unchanged.
