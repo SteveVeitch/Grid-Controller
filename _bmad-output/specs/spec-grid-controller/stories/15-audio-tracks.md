@@ -2,7 +2,7 @@
 title: 'Story 15 - Audio tracks (CAP-11)'
 type: 'feature'
 created: '2026-12-01'
-status: 'in-review'
+status: 'done'
 baseline_commit: 'b561441952becf22a863a15ab727f74761b04e54'
 route: 'dispatch'
 review_loop_iteration: 0
