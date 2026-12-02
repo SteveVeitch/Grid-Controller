@@ -559,3 +559,219 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
 
     h.dir.deleteRecursively();
 }
+
+//==============================================================================
+// The shells' TWO-PHASE flow: analyze runs on one PackImporter, commit on a
+// FRESH one (a new object per thread). The analyzed source state (the pack
+// root / the archive bytes) must travel in the Analysis — the commit must not
+// read instance members. This pins BH-1 (a fresh-instance commit used to
+// refuse every shell pack import).
+//==============================================================================
+TEST_CASE ("story 16a: analyze and commit on different instances (the shells' two-phase flow)")
+{
+    SmokeHarness h ("twophase");
+    juce::String reason;
+    PackImporter::Analysis analysis;
+    REQUIRE_MESSAGE (h.pack.analyze (h.fixture.dir.getFullPathName(), analysis, reason).ok, reason);
+
+    PackImporter fresh (h.fs, h.importer);   // a DIFFERENT object, same source port
+    PackImporter::Commit commit;
+    REQUIRE_MESSAGE (fresh.commit (analysis, { 0, 1 }, h.index, commit, reason).ok, reason);
+    CHECK (commit.kitsImported == 2);
+    CHECK (commit.wavsImported == 3);
+    CHECK (h.index.size() == 3);
+
+    // The archive variant: the port-read .xpa bytes travel in the Analysis too.
+    const auto xpaFile = h.dir.getChildFile ("Two Phase.xpa");
+    {
+        juce::FileOutputStream out (xpaFile);
+        REQUIRE (out.openedOk());
+        juce::ZipFile::Builder builder;
+        builder.addFile (h.fixture.dir.getChildFile ("Expansion.xml"), 0, "Expansion.xml");
+        builder.addFile (h.fixture.dir.getChildFile ("Cache.json"), 0, "Cache.json");
+        builder.addFile (h.fixture.dir.getChildFile ("TagsCache.json"), 0, "TagsCache.json");
+        builder.addFile (h.fixture.dir.getChildFile ("Alpha Kit.xpm"), 0, "Alpha Kit.xpm");
+        builder.addFile (h.fixture.dir.getChildFile ("Beta Kit.xpm"), 0, "Beta Kit.xpm");
+        for (const auto& name : h.fixture.wavNames)
+            builder.addFile (h.fixture.dir.getChildFile (name), 0, name);
+        double progress = 0.0;
+        CHECK (builder.writeToStream (out, &progress));
+        out.flush();
+    }
+
+    PackImporter::Analysis archiveAnalysis;
+    juce::String archiveReason;
+    REQUIRE_MESSAGE (h.pack.analyze (xpaFile.getFullPathName(), archiveAnalysis, archiveReason).ok, archiveReason);
+    PackImporter freshArchive (h.fs, h.importer);
+    PackImporter::Commit archiveCommit;
+    REQUIRE_MESSAGE (freshArchive.commit (archiveAnalysis, { 0, 1 }, h.index, archiveCommit, archiveReason).ok,
+                     archiveReason);
+    CHECK (archiveCommit.kitsImported == 2);
+    CHECK (archiveCommit.wavsImported + archiveCommit.wavsReused == 3);
+    CHECK (h.index.size() == 3);   // idempotent: the same hashes
+
+    h.dir.deleteRecursively();
+}
+
+//==============================================================================
+// D7: a re-import preserves the user's tags (the index's idempotent re-import
+// contract — the pack's TagsCache tags land only on entries NEW to the index).
+//==============================================================================
+TEST_CASE ("story 16a: a re-import preserves the user's tags")
+{
+    SmokeHarness h ("tags");
+    juce::String reason;
+    PackImporter::Analysis analysis;
+    REQUIRE_MESSAGE (h.pack.analyze (h.fixture.dir.getFullPathName(), analysis, reason).ok, reason);
+    PackImporter::Commit first;
+    REQUIRE_MESSAGE (h.pack.commit (analysis, { 0, 1 }, h.index, first, reason).ok, reason);
+    REQUIRE (h.index.size() == 3);
+
+    const auto entries = h.index.entries();
+    REQUIRE_FALSE (entries.empty());
+    const auto hash = entries.front().hashHex;
+    REQUIRE (h.index.setTags (hash, juce::StringArray { "user-tag" }).ok);
+
+    // The re-import on a fresh instance (the shells' flow): the pack's tags
+    // must not overwrite the user's tag.
+    PackImporter fresh (h.fs, h.importer);
+    PackImporter::Commit second;
+    REQUIRE_MESSAGE (fresh.commit (analysis, { 0, 1 }, h.index, second, reason).ok, reason);
+
+    bool found = false;
+    for (const auto& entry : h.index.entries())
+        if (entry.hashHex == hash)
+        {
+            found = true;
+            CHECK (entry.tags.contains ("user-tag"));
+        }
+    CHECK (found);
+
+    h.dir.deleteRecursively();
+}
+
+//==============================================================================
+// The .xpm's duplicate instrument number maps two instruments onto one
+// (bank, pad) slot: refused at analysis, naming the number (EC).
+//==============================================================================
+TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
+{
+    SmokeHarness h ("dup");
+    const auto dup = h.dir.getChildFile ("dup");
+    dup.createDirectory();
+    auto fs = PlainFsAdapter();
+    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Expansion.xml").getFullPathName(),
+                                         juce::String ("<expansion><identifier>x</identifier><title>Dup</title></expansion>")));
+    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Cache.json").getFullPathName(),
+                                         juce::String ("{ \"value0\": { \"programs\": [ \"Dup Kit.xpm\" ], "
+                                                       "\"samples\": [ \"Kick One.WAV\" ] } }")));
+    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Dup Kit.xpm").getFullPathName(),
+                                         juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Dup Kit</ProgramName>"
+                                                       "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
+                                                       "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
+                                                       "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                                                       "<SampleName>Kick One</SampleName></Layer></Layers></Instrument>"
+                                                       "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
+                                                       "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
+                                                       "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                                                       "<SampleName>Kick One</SampleName></Layer></Layers></Instrument>"
+                                                       "</Program></MPCVObject>")));
+    const auto kick = wavBytes (4800);
+    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
+
+    PackImporter::Analysis analysis;
+    juce::String reason;
+    CHECK_FALSE (h.pack.analyze (dup.getFullPathName(), analysis, reason).ok);
+    CHECK (reason.contains ("duplicate instrument number"));
+
+    h.dir.deleteRecursively();
+}
+
+//==============================================================================
+// A .xpm SampleName that carries the file extension resolves by its bare name
+// (counted — D4: stated, never silent), not a kit-mapping refusal.
+//==============================================================================
+TEST_CASE ("story 16a: a SampleName carrying the file extension resolves by its bare name (counted)")
+{
+    SmokeHarness h ("extension");
+    const auto ext = h.dir.getChildFile ("ext");
+    ext.createDirectory();
+    auto fs = PlainFsAdapter();
+    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Expansion.xml").getFullPathName(),
+                                         juce::String ("<expansion><identifier>x</identifier><title>Ext</title></expansion>")));
+    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Cache.json").getFullPathName(),
+                                         juce::String ("{ \"value0\": { \"programs\": [ \"Ext Kit.xpm\" ], "
+                                                       "\"samples\": [ \"Kick One.WAV\" ] } }")));
+    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Ext Kit.xpm").getFullPathName(),
+                                         juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Ext Kit</ProgramName>"
+                                                       "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
+                                                       "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
+                                                       "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                                                       "<SampleName>Kick One.WAV</SampleName></Layer></Layers></Instrument>"
+                                                       "</Program></MPCVObject>")));
+    const auto kick = wavBytes (4800);
+    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
+
+    PackImporter::Analysis analysis;
+    juce::String reason;
+    REQUIRE_MESSAGE (h.pack.analyze (ext.getFullPathName(), analysis, reason).ok, reason);
+    PackImporter::Commit commit;
+    REQUIRE_MESSAGE (h.pack.commit (analysis, { 0 }, h.index, commit, reason).ok, reason);
+    CHECK (h.index.size() == 1);
+    bool normalised = false;
+    for (const auto& kind : commit.unsupported)
+        if (kind.kind.startsWith ("sample-name extension normalisation"))
+            normalised = true;
+    CHECK (normalised);
+
+    h.dir.deleteRecursively();
+}
+
+//==============================================================================
+// The composite command's refusal paths (the loader's mirrored rules): an
+// out-of-range slot, a duplicate (bank, pad) slot and a before-program whose
+// own bank/pad disagree with its slot — all refused, no doc change.
+//==============================================================================
+TEST_CASE ("story 16a: the composite command refuses malformed slots")
+{
+    ProjectDoc doc;
+    UndoStack stack (doc);
+    const juce::String hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";   // 64 hex
+    project::PadProgram program;
+    program.bank = 0;
+    program.pad = 0;
+    program.kind = kPadProgramKindDrum;
+    program.outputTrackId = kNoTrackId;
+    project::PadLayer layer;
+    layer.hashHex = hash;
+    program.layers.push_back (layer);
+    const std::vector<project::AssetRef> assets { { hash } };
+    const std::array<juce::String, kPadBanks> names {};
+
+    ImportPadKitCommand::Slot slot;
+    slot.bank = 0;
+    slot.pad = 0;
+    slot.afterPresent = true;
+    slot.after = program;
+
+    // Out-of-range slot.
+    {
+        auto bad = slot;
+        bad.bank = kPadBanks;
+        CHECK_FALSE (stack.push (std::make_unique<ImportPadKitCommand> (assets, std::vector<ImportPadKitCommand::Slot> { bad },
+                                                                        names, names)).ok);
+    }
+    // Duplicate (bank, pad) slots.
+    CHECK_FALSE (stack.push (std::make_unique<ImportPadKitCommand> (
+                                 assets, std::vector<ImportPadKitCommand::Slot> { slot, slot }, names, names)).ok);
+    // A before-program that names a different bank than its slot.
+    {
+        auto mismatched = slot;
+        mismatched.beforePresent = true;
+        mismatched.before = program;
+        mismatched.before.bank = 1;
+        CHECK_FALSE (stack.push (std::make_unique<ImportPadKitCommand> (
+                                     assets, std::vector<ImportPadKitCommand::Slot> { mismatched }, names, names)).ok);
+    }
+    CHECK (doc == ProjectDoc {});   // no refusal landed anything
+}

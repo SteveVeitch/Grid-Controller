@@ -12,35 +12,81 @@ using gc::core::io::PortStatus;
 
 namespace
 {
-// A logical path is "/<name>" or "/<dir>/<name>" (the names the enumeration
-// returns, one nesting level). Returns a null document when absent.
+// A logical path is the tree ROOT ("/" or "") or a child ("/<name>",
+// "/<dir>/<name>") — the names the enumeration returns. Returns a null
+// document when absent. Absolute/joined paths (the pack flow's
+// File::getChildFile form) resolve tolerantly by their trailing segments,
+// because the pack layout is flat.
 juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const juce::String& logicalPath)
 {
-    if (! tree.hasValue() || ! logicalPath.startsWith ("/"))
+    if (! tree.hasValue())
         return juce::AndroidDocument();
-    const juce::String relative = logicalPath.substring (1);
-    if (relative.isEmpty() || relative.startsWith ("/"))
-        return juce::AndroidDocument();
+
+    // The ROOT names the tree itself — the pack flow's analyze root.
+    if (logicalPath.isEmpty() || logicalPath == "/")
+        return tree;
+
+    // Normalise separators and strip any absolute/drive prefix: the tree's
+    // logical namespace starts at its root, so only the trailing segments
+    // are meaningful.
+    juce::String relative = logicalPath.replaceCharacter ('\\', '/');
+    while (relative.startsWith ("/"))
+        relative = relative.substring (1);
+    if (relative.length() > 1 && relative[1] == ':')
+        relative = relative.substring (2);
+    while (relative.startsWith ("/"))
+        relative = relative.substring (1);
+    if (relative.isEmpty())
+        return tree;
+
+    // Exact child-name match first (the enumeration's own names).
     for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
-        if (! child.hasValue())
-            continue;
-        else if (child.getInfo().getName() == relative)
+        if (child.hasValue() && child.getInfo().getName() == relative)
             return child;
-    // One nesting level: "<dir>/<name>".
-    const int slash = relative.indexOfChar ('/');
-    if (slash > 0)
+
+    // One nesting level: "<dir>/<name>" (exact).
     {
-        const juce::String dirName = relative.substring (0, slash);
-        const juce::String fileName = relative.substring (slash + 1);
-        if (fileName.isNotEmpty() && ! fileName.containsChar ('/'))
+        const int slash = relative.indexOfChar ('/');
+        if (slash > 0)
+        {
+            const juce::String dirName = relative.substring (0, slash);
+            const juce::String fileName = relative.substring (slash + 1);
+            if (fileName.isNotEmpty() && ! fileName.containsChar ('/'))
+                for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
+                {
+                    if (! child.hasValue() || ! child.getInfo().isDirectory())
+                        continue;
+                    if (child.getInfo().getName() != dirName)
+                        continue;
+                    for (const auto& grandChild : juce::AndroidDocumentIterator::makeNonRecursive (child))
+                        if (grandChild.hasValue() && grandChild.getInfo().getName() == fileName)
+                            return grandChild;
+                }
+        }
+    }
+
+    // Tolerant fallback (the flat pack layout): match the LAST segment, then
+    // the last two segments, against the tree's children — an absolute path
+    // whose leading components are not part of the tree still resolves.
+    const int lastSlash = relative.lastIndexOfChar ('/');
+    const juce::String lastSegment = lastSlash >= 0 ? relative.substring (lastSlash + 1) : relative;
+    if (lastSegment.isNotEmpty())
+        for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
+            if (child.hasValue() && child.getInfo().getName() == lastSegment)
+                return child;
+    if (lastSlash > 0)
+    {
+        const int prevSlash = relative.substring (0, lastSlash).lastIndexOfChar ('/');
+        const juce::String parentSegment = relative.substring (prevSlash + 1, lastSlash);
+        if (parentSegment.isNotEmpty())
             for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
             {
                 if (! child.hasValue() || ! child.getInfo().isDirectory())
                     continue;
-                if (child.getInfo().getName() != dirName)
+                if (child.getInfo().getName() != parentSegment)
                     continue;
                 for (const auto& grandChild : juce::AndroidDocumentIterator::makeNonRecursive (child))
-                    if (grandChild.hasValue() && grandChild.getInfo().getName() == fileName)
+                    if (grandChild.hasValue() && grandChild.getInfo().getName() == lastSegment)
                         return grandChild;
             }
     }
@@ -61,6 +107,8 @@ PortStatus SafTreeAdapter::open (const juce::String& logicalPath, FileAccessMode
     outHandle = kInvalidFileHandle;
     if (mode != FileAccessMode::read)
         return PortStatus::failure ("SAF tree adapter: '" + logicalPath + "' write-open refused — the import source is read-only and never altered (AD-11)");
+    if (logicalPath.isEmpty() || logicalPath == "/")
+        return PortStatus::failure ("SAF tree adapter: '" + logicalPath + "' is the tree root (a directory), not a file");
 
     const auto doc = resolveChild (tree_, logicalPath);
     if (! doc.hasValue())

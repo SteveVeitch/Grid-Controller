@@ -115,6 +115,15 @@ public:
         // (the commit lands them on newly-created entries — D7).
         std::map<juce::String, juce::StringArray> sampleTags;
         bool fromArchive = false;        // the .xpa zip path (the commit resolves bytes from it)
+
+        // The analyzed source state the commit needs, CARRIED IN THE ANALYSIS
+        // (not on the importer instance): the shells run the analyze and the
+        // commit on two DIFFERENT PackImporter objects (a fresh one per thread),
+        // so the pack root / archive bytes must travel with the result.
+        juce::String packRoot;                       // folder mode: the resolved pack root
+        std::vector<char> archiveBytes;              // archive mode: the port-read .xpa bytes
+        juce::String archivePath;                    // archive mode: the .xpa logical path
+        bool folderHadSubdirectories = false;        // folder mode: a subdir exists (the flat-layout hint)
     };
 
     // One per-file refusal (the error state's list: path + stage + reason).
@@ -185,9 +194,10 @@ public:
 
 private:
     // The .xpa path: the archive's bytes (bounded by kMaxImportBytes, read
-    // through the port) held between analyze and commit; the commit resolves
-    // zip entry bytes from them. The folder path holds the analyzed pack root
-    // (the commit resolves the cache's bare names against it).
+    // through the port) held in the Analysis between analyze and commit; the
+    // commit resolves zip entry bytes from them. The folder path holds the
+    // analyzed pack root in the Analysis (the commit resolves the cache's bare
+    // names against it).
     [[nodiscard]] io::PortStatus readArchiveBytes (const juce::String& logicalPath,
                                                    std::vector<char>& outBytes, juce::String& outReason);
 
@@ -213,9 +223,6 @@ private:
 
     io::IFileAccessPort& sourceFs_;
     Importer& importer_;
-    std::vector<char> archiveBytes_;   // the analyzed .xpa (empty for a folder pack)
-    juce::String archivePath_;         // the .xpa's logical path (archive mode)
-    juce::String packRoot_;            // the analyzed pack root (folder mode)
 
     // The TagsCache tags for one sample (the commit's helper — the analysis
     // carries the map; empty when the cache has none).

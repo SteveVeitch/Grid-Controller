@@ -172,3 +172,25 @@
 - source_spec: `_bmad-output/specs/spec-grid-controller/stories/14-clips-and-arrangement-capture.md`
   summary: ArrangeTimeline spans at 1-3 px/bar (the frozen 256-bars-fit rule) make a 1-bar span's move/resize gestures near-unreachable — the remove/resize hit zones exceed the span rect.
   evidence: Review loop 1 finding #15 (edge-case layer). Real and reachable, but the frozen intent assigns cover/geometry refinement to story 17 (the Never list) and the no-horizontal-scroll rule is frozen §5; the fix (scale the zones with barWidth, a minimum span hit width, or a zoom) is story-17 design work. Settle alongside DG1.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md`
+  summary: D8's analysis-phase progress is missing - PackImporter::analyze has no progress callback, so the busy card shows an uncounted "analyzing" stage for the whole manifest/enumeration phase.
+  evidence: Verified 2026-12-02 (story-16a review, BH-18) - the commit loop carries onProgress but analyze does not; analysis reads only manifests (bounded-fast), the stage label is the honest state. Settle if a real-world pack makes analysis slow: a progress callback on analyze (public surface +) or a bounded pre-count.
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md`
+  summary: Spill banks land identical duplicate display names (a 32-piece kit renders two consecutive banks with the same name, no ordinal or "Bank N" differentiation).
+  evidence: Verified 2026-12-02 (story-16a review, BH-19) - commit appends the same truncated kit name per spill bank. The D4 spill behavior beyond the first bank is unspecified; differentiating is new display behavior. Settle with an owner decision on spill-bank naming.
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md`
+  summary: Unparseable numeric .xpm fields (garbage text) coerce silently to 0/fallback - a silent drop D4's "counted and stated" rule does not cover.
+  evidence: Verified 2026-12-02 (story-16a review, EC-10) - getIntValue/getDoubleValue cannot distinguish garbage from 0 without heuristic parsing machinery; the pack is the user's own content, a hostile-input shape. Settle if a real pack shows coerced fields.
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md`
+  summary: The Android consume smoke's story-16a block returns on failure - later consume legs are skipped and the smoke still exits 0 (a partial smoke masquerades as a pass in the exit code; logcat carries the truth).
+  evidence: Verified 2026-12-02 (story-16a review, EC-16 + VG other-2) - plain return after the error log. Settle with the story-17 on-device work (which owns the shell-glue surface) or a consume-smoke error-propagation restructure.
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md`
+  summary: truncateBankName trims by UTF-16 code units and can split a surrogate pair, producing an invalid sequence for astral-plane ProgramNames.
+  evidence: Verified 2026-12-02 (story-16a review, EC-18) - juce String substring by code units; astral characters in MPC ProgramNames are not an everyday shape, the result renders with juce's replacement handling. Settle with pair-aware trimming if a real pack shows astral names.
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md`
+  summary: The D5 overwrite-confirmation TEXT assembly (both shells) has no automated verification - no test target compiles the shell sessions (the standing shell-harness ledger class from stories 8/10/11), so the confirmation naming can regress freely.
+  evidence: Verified 2026-12-02 (story-16a review, VG-2) - the pane test asserts only the overlay open/close from a canned string; the smoke legs never enter the confirmation branch. Settle with the shell UI harness the earlier defers name, or an on-device leg asserting the confirmation lines.
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md`
+  summary: SafTreeAdapter::enumerate ignores logicalDirectory and always walks the tree root - correct only for the flat/root pick the pack flow makes; a future non-root enumerate silently walks the wrong level.
+  evidence: Verified 2026-12-02 (story-16a review, VG-6) - header-documented limitation; enforcement (per-directory resolution) is machinery the current flow cannot reach. Settle if a story walks subdirectories of a SAF tree.

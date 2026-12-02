@@ -3464,11 +3464,19 @@ private:
         juce::StringArray cascade;
         const auto mirror = docProgramsForMirrors();
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-            for (std::size_t i = 0; i < mirror[(std::size_t) padId].layers.size(); ++i)
-                if (mirror[(std::size_t) padId].layers[i].hashHex == hashHex)
-                    cascade.add (juce::String ("pad ") + juce::String (padId / gc::core::kPadsPerBank)
-                                     + "/" + juce::String (padId % gc::core::kPadsPerBank)
-                                     + " ('" + index.nameFor (mirror[(std::size_t) padId].layers[i].hashHex) + "')");
+        {
+            const auto& padProgram = mirror[(std::size_t) padId];
+            const auto padLabel = juce::String ("pad ") + juce::String (padId / gc::core::kPadsPerBank)
+                                      + "/" + juce::String (padId % gc::core::kPadsPerBank);
+            for (const auto& layer : padProgram.layers)
+                if (layer.hashHex == hashHex)
+                    cascade.add (padLabel + " ('" + index.nameFor (layer.hashHex) + "')");
+            // Story 12's melodic zones are cleared by the same command — name
+            // them too (the confirmation must not undercount the cascade).
+            for (const auto& zone : padProgram.zones)
+                if (zone.hashHex == hashHex)
+                    cascade.add (padLabel + " (zone '" + index.nameFor (zone.hashHex) + "')");
+        }
         int regionCount = 0;
         if (controller != nullptr && controller->isOpen())
             for (const auto& region : controller->doc().regions)
@@ -3479,7 +3487,7 @@ private:
             removeAsset (hashHex);
             return;
         }
-        juce::String text = "this clears " + juce::String (cascade.size()) + " pad layer(s)";
+        juce::String text = "this clears " + juce::String (cascade.size()) + " pad assignment(s)";
         if (! cascade.isEmpty())
             text += " (" + cascade.joinIntoString (", ") + ")";
         if (regionCount > 0)
@@ -3553,6 +3561,10 @@ private:
             return;
         }
 
+        // A mixed pack+loose selection: the pack pick wins; the loose picks
+        // are stated in the summary (never silently dropped).
+        ignoredLoosePicks_ = audioPicks.size();
+
         gc::core::project::PackImporter pack (*threadFs, importer);
         gc::core::project::PackImporter::Analysis analysis;
         juce::String reason;
@@ -3585,9 +3597,14 @@ private:
         if (engine == nullptr || controller == nullptr || ! controller->isOpen()
             || ! controller->undo().gate().isQuiescent())
         {
+            gc::ui::LibraryPane::ImportFeed feed;
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.add ("the project is not ready for import (no engine, or a command is mid-application)");
+            pushImportFeedToPane (feed);
             endImportFlow();
             return;
         }
+        pendingPackAnalysis_ = analysis;   // the summary's recognized patterns + the confirm path
         const auto& doc = controller->doc();
         const auto freeBanks = gc::core::project::PackImporter::freeBanksLowestFirst (doc);
         int banksNeeded = 0;
@@ -3622,7 +3639,6 @@ private:
             if (std::find (freeBanks.begin(), freeBanks.end(), bank) == freeBanks.end())
                 targets.push_back (bank);
 
-        pendingPackAnalysis_ = analysis;
         pendingPackTargets_ = targets;
         packTitle_ = analysis.packTitle;
         packSampleTags_ = analysis.sampleTags;
@@ -3632,11 +3648,16 @@ private:
         for (const auto& program : preview)
         {
             const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad);
+            if (current == nullptr)
+                continue;   // only pads that currently carry a program are overwritten
+            juce::StringArray currentNames;
+            for (const auto& layer : current->layers)
+                currentNames.add (index.nameFor (layer.hashHex));
+            const auto nowText = currentNames.isEmpty() ? juce::String ("a program")
+                                                        : currentNames.joinIntoString (", ");
             text << "bank " << program.bank << " pad " << program.pad << " ('"
-                 << kitNameForProgram (analysis, program) << "'): now '"
-                 << (current != nullptr && ! current->layers.empty()
-                         ? index.nameFor (current->layers.front().hashHex)
-                         : juce::String ("unassigned")) << "' would be overwritten.\n";
+                 << kitNameForProgram (analysis, program, targets) << "'): now '"
+                 << nowText << "' would be overwritten.\n";
         }
         if (mainView != nullptr)
             mainView->library().setImportConfirmation (text);
@@ -3697,11 +3718,22 @@ private:
     {
         joinImportThread();
 
+        gc::ui::LibraryPane::ImportFeed feed;
+
+        // The merge (BOTH outcomes): the scratch index's entries join the
+        // real index (name/meta update, tags preserved); the pack's tags land
+        // only on entries NEW to the real index (D7 — the same rule the core
+        // commit applies; a re-import preserves the user's tags). A mid-pack
+        // abort still keeps the already-imported entries (D6), and index/tag
+        // failures are STATED — never swallowed.
+        mergeScratchIndex (scratch, feed);
+
         if (! ok)
         {
             // The mid-pack abort (D6): the command never landed (no partial
             // project state); the error feed names the file and the stage.
-            gc::ui::LibraryPane::ImportFeed feed;
+            persistIndex();
+            pushLibraryFeeds();
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
             feed.refusalLines.add (reason);
             for (const auto& refusal : commit.refusals)
@@ -3711,32 +3743,10 @@ private:
             return;
         }
 
-        // The merge: the scratch index's entries join the real index (the
-        // registerImported contract: name/meta update, tags preserved); the
-        // pack's tags land only on entries NEW to the real index (D7 — the
-        // same rule the core commit applies; a re-import preserves the
-        // user's tags).
-        for (const auto& entry : scratch.entries())
-        {
-            const bool isNewOnReal = ! index.lookup (entry.hashHex);
-            juce::ignoreUnused (index.registerImported (entry.hashHex, entry.name, entry.meta));
-            if (isNewOnReal)
-            {
-                juce::StringArray tags;
-                if (packTitle_.isNotEmpty())
-                    tags.add (packTitle_);
-                const auto cacheTags = sampleTagsFor (entry.name);
-                for (const auto& tag : cacheTags)
-                    if (! tags.contains (tag, true))
-                        tags.add (tag);
-                if (! tags.isEmpty())
-                    juce::ignoreUnused (index.setTags (entry.hashHex, tags));
-            }
-        }
-
         // The ONE composite command (D6): assemble against the doc mirror and
         // apply on the engine thread.
-        if (engine != nullptr && controller != nullptr && controller->isOpen())
+        const bool projectOpen = engine != nullptr && controller != nullptr && controller->isOpen();
+        if (projectOpen)
         {
             std::vector<gc::core::undo::ImportPadKitCommand::Slot> slots;
             for (const auto& program : commit.programs)
@@ -3763,7 +3773,8 @@ private:
                     std::make_unique<gc::core::undo::ImportPadKitCommand> (commit.assets, slots, namesBefore, namesAfter));
                 ! status.ok)
             {
-                gc::ui::LibraryPane::ImportFeed feed;
+                persistIndex();
+                pushLibraryFeeds();
                 feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
                 feed.refusalLines.add (status.reason);
                 pushImportFeedToPane (feed);
@@ -3784,7 +3795,19 @@ private:
         persistIndex();
         pushLibraryFeeds();
 
-        gc::ui::LibraryPane::ImportFeed feed;
+        if (! projectOpen)
+        {
+            // The project closed between the confirmation and the commit: the
+            // library samples were saved, but the pad banks were never
+            // assigned — state that, never a success summary.
+            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
+            feed.refusalLines.add ("the project was closed during the import; the samples were saved to the library, "
+                                   "the pad banks were not assigned");
+            pushImportFeedToPane (feed);
+            endImportFlow();
+            return;
+        }
+
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
         feed.filesProcessed = commit.wavsImported + commit.wavsReused;
         feed.filesTotal = feed.filesProcessed;
@@ -3797,11 +3820,43 @@ private:
         feed.summaryLines.add (summary);
         for (const auto& kind : commit.unsupported)
             feed.summaryLines.add (juce::String (kind.count) + "x " + kind.kind);
+        for (const auto& pattern : pendingPackAnalysis_.recognizedPatterns)
+            feed.summaryLines.add (pattern + " (recognized, sequence content deferred)");
+        if (ignoredLoosePicks_ > 0)
+            feed.summaryLines.add (juce::String (ignoredLoosePicks_)
+                                   + " file(s) ignored with the pack pick (a pack pick imports the pack only)");
         for (const auto& refusal : commit.refusals)
             feed.summaryLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
         pushImportFeedToPane (feed);
         services.log (LogSeverity::info, summary);
         endImportFlow();
+    }
+
+    // The scratch-index merge (the success path and the mid-pack abort share
+    // it): name/meta update, tags only on entries NEW to the real index (D7);
+    // every index/tag failure is STATED in the feed.
+    void mergeScratchIndex (const gc::core::project::LibraryIndex& scratch,
+                            gc::ui::LibraryPane::ImportFeed& feed)
+    {
+        for (const auto& entry : scratch.entries())
+        {
+            const bool isNewOnReal = ! index.lookup (entry.hashHex);
+            if (auto status = index.registerImported (entry.hashHex, entry.name, entry.meta); ! status.ok)
+                feed.refusalLines.add (entry.hashHex.substring (0, 12) + "… @ index merge: " + status.reason);
+            if (isNewOnReal)
+            {
+                juce::StringArray tags;
+                if (packTitle_.isNotEmpty())
+                    tags.add (packTitle_);
+                const auto cacheTags = sampleTagsFor (entry.name);
+                for (const auto& tag : cacheTags)
+                    if (! tags.contains (tag, true))
+                        tags.add (tag);
+                if (! tags.isEmpty())
+                    if (auto tagStatus = index.setTags (entry.hashHex, tags); ! tagStatus.ok)
+                        feed.refusalLines.add (entry.hashHex.substring (0, 12) + "… @ tag registration: " + tagStatus.reason);
+            }
+        }
     }
 
     // The loose-audio import thread (D1): every file through the ONE
@@ -3813,7 +3868,7 @@ private:
     {
         juce::ignoreUnused (threadFs);   // the importer carries the source-side adapter
         gc::core::project::LibraryIndex scratch;
-        std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String>> results;
+        std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String, juce::String>> results;
 
         for (int i = 0; i < picks.size(); ++i)
         {
@@ -3829,10 +3884,11 @@ private:
                 break;
             const auto name = juce::File (picks[i]).getFileNameWithoutExtension();
             gc::core::project::Importer::Result imported;
-            if (importer.import (picks[i], name, scratch, imported).ok)
-                results.emplace_back (imported.hashHex, name, imported.meta, juce::String());
+            const auto status = importer.import (picks[i], name, scratch, imported);
+            if (status.ok)
+                results.emplace_back (imported.hashHex, name, imported.meta, juce::String(), juce::String());
             else
-                results.emplace_back (juce::String(), name, imported.meta, picks[i]);
+                results.emplace_back (juce::String(), name, imported.meta, picks[i], status.reason);
         }
         juce::MessageManager::callAsync ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
         {
@@ -3840,7 +3896,7 @@ private:
         });
     }
 
-    void onLooseImported (std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String>> results,
+    void onLooseImported (std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String, juce::String>> results,
                           gc::core::project::LibraryIndex scratch)
     {
         joinImportThread();
@@ -3853,7 +3909,9 @@ private:
             if (std::get<0> (result).isEmpty())
             {
                 ++refused;
-                feed.refusalLines.add (std::get<3> (result) + " @ import: refused");
+                const auto& path = std::get<3> (result);
+                const auto& reason = std::get<4> (result);
+                feed.refusalLines.add (path + " @ import: " + (reason.isNotEmpty() ? reason : juce::String ("refused")));
                 continue;
             }
             const auto& hash = std::get<0> (result);
@@ -3862,7 +3920,8 @@ private:
             // The merge: the real index's registerImported (name/meta update,
             // tags preserved); the display name rides the file (the picker's
             // name, D1).
-            juce::ignoreUnused (index.registerImported (hash, name, meta));
+            if (auto status = index.registerImported (hash, name, meta); ! status.ok)
+                feed.refusalLines.add (hash.substring (0, 12) + "… @ index merge: " + status.reason);
             ++feed.filesProcessed;
         }
         persistIndex();
@@ -3931,6 +3990,7 @@ private:
         pendingPackTargets_ = {};
         packTitle_ = juce::String();
         packSampleTags_.clear();
+        ignoredLoosePicks_ = 0;
         importThreadAlive_.store (false);
     }
 
@@ -3996,13 +4056,17 @@ private:
     }
 
     [[nodiscard]] juce::String kitNameForProgram (const gc::core::project::PackImporter::Analysis& analysisIn,
-                                                 const gc::core::project::PadProgram& program) const
+                                                 const gc::core::project::PadProgram& program,
+                                                 const std::vector<int>& targets) const
     {
-        for (std::size_t kitIndex = 0; kitIndex < analysisIn.kits.size(); ++kitIndex)
+        // Attribute by the kit's OWN bank mapping (bank = target + bankOffset)
+        // as well as the pad — a spill kit's pad on a later bank must not be
+        // labeled with an earlier kit that happens to share the pad index.
+        for (std::size_t kitIndex = 0; kitIndex < analysisIn.kits.size() && kitIndex < targets.size(); ++kitIndex)
         {
             const auto& kit = analysisIn.kits[kitIndex];
             for (const auto& pad : kit.pads)
-                if (pad.pad == program.pad)
+                if (pad.pad == program.pad && targets[kitIndex] + pad.bankOffset == program.bank)
                     return kit.programName;
         }
         return juce::String();
@@ -5799,6 +5863,10 @@ private:
             // the Session pane's edit gestures build their SetClip /
             // LoadClip commands' before/after from it (the doc rows).
             clipsMirror = controller->doc().clips;
+            // Story 16a (D6): the BANK-NAME mirror rides the same re-sync —
+            // an undone ImportPadKitCommand restores the doc's names, and the
+            // BankRow must follow (the doc-revision change surfaces here).
+            bankNamesMirror = controller->doc().bankNames;
         }
 
         // Story 12: the PROGRAM digest re-seed - the story-10 ledger item's
@@ -5970,6 +6038,7 @@ private:
     std::vector<int> pendingPackTargets_;
     juce::String packTitle_;
     std::map<juce::String, juce::StringArray> packSampleTags_;
+    int ignoredLoosePicks_ = 0;   // a mixed pack+loose pick: the loose count (stated in the summary)
     juce::String captureOpenRefusal_;
     bool captureCommitFailed_ = false;
     int takeCounter_ = 1;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 
 #include "Constants.h"
 #include "io/PortStatus.h"
@@ -68,11 +69,29 @@ bool isProgramExtension (const juce::String& nameLower)
 }
 
 // A pack entry inside [Previews] is never enumerated, never imported (D2 —
-// previews are not content).
+// previews are not content). The match is case-insensitive: a provider may
+// hand back "[previews]" and the skip must still hold.
+bool isPreviewsSegment (const juce::String& segment)
+{
+    return segment.equalsIgnoreCase ("[Previews]");
+}
+
 bool insidePreviews (const juce::String& name)
 {
-    return name.startsWith ("[Previews]/") || name.startsWith ("[Previews]\\")
-        || name.contains ("/[Previews]/") || name.contains ("\\[Previews]\\");
+    const auto normalised = name.replaceCharacter ('\\', '/');
+    const auto segments = juce::StringArray::fromTokens (normalised, "/", "");
+    for (const auto& segment : segments)
+        if (isPreviewsSegment (segment))
+            return true;
+    return false;
+}
+
+// The folder enumeration's own skip: a root entry named "[Previews]" (any
+// case) is never walked.
+bool startsWithPreviews (const juce::String& name)
+{
+    return isPreviewsSegment (name.upToFirstOccurrenceOf ("/", false, false)
+                                  .upToFirstOccurrenceOf ("\\", false, false));
 }
 
 juce::String sansExtension (const juce::String& name)
@@ -244,6 +263,8 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
         || programElement->getChildByName ("InsertEnable1") != nullptr)
         countKind (unsupported, "program inserts (not mapped; re-add in the Mix pane)", 1);
 
+    std::set<int> seenInstruments;
+
     for (const auto* instrumentElement : programElement->getChildIterator())
     {
         if (instrumentElement == nullptr || instrumentElement->getTagName() != "Instrument")
@@ -255,6 +276,16 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
                             + juce::String (instrumentNumber) + ", outside 1.."
                             + juce::String (gc::core::kMaxPackInstrumentsPerKit)
                             + " (the MPC pad count)";
+            return io::PortStatus::failure (outReason);
+        }
+        // A duplicate instrument number would map two instruments onto one
+        // (bank, pad) slot — refuse at analysis, naming the number (the
+        // command's duplicate-slot refusal would otherwise fire only after
+        // every WAV had already been imported).
+        if (! seenInstruments.insert (instrumentNumber).second)
+        {
+            outReason = "pack analysis: '" + programName + "' carries duplicate instrument number "
+                            + juce::String (instrumentNumber) + " (each instrument maps one pad slot)";
             return io::PortStatus::failure (outReason);
         }
         const int padIndex = instrumentNumber - 1;
@@ -411,9 +442,6 @@ io::PortStatus PackImporter::analyze (const juce::String& rootLogicalPath, Analy
                                       juce::String& outReason)
 {
     out = Analysis {};
-    archiveBytes_.clear();
-    archivePath_ = juce::String();
-    packRoot_ = juce::String();
 
     io::EntryType rootType = io::EntryType::none;
     if (auto s = sourceFs_.entryType (rootLogicalPath, rootType); ! s.ok)
@@ -455,7 +483,7 @@ io::PortStatus PackImporter::analyzeFolder (const juce::String& rootLogicalPath,
             juce::String nested;
             for (const auto& entry : entries)
             {
-                if (entry.startsWith ("[Previews]"))
+                if (startsWithPreviews (entry))
                     continue;   // [Previews] is never enumerated (D2)
                 io::EntryType type = io::EntryType::none;
                 if (auto s = sourceFs_.entryType (joinedEntryPath (rootLogicalPath, entry), type); ! s.ok
@@ -485,7 +513,7 @@ io::PortStatus PackImporter::analyzeFolder (const juce::String& rootLogicalPath,
             packRoot = joinedEntryPath (rootLogicalPath, nested);
         }
     }
-    packRoot_ = packRoot;
+    out.packRoot = packRoot;
 
     // ---- the inventory (bounded; [Previews] skipped) ----
     std::vector<juce::String> rootEntries;
@@ -505,7 +533,7 @@ io::PortStatus PackImporter::analyzeFolder (const juce::String& rootLogicalPath,
     juce::StringArray programs, samples, patterns;
     for (const auto& entry : rootEntries)
     {
-        if (entry.startsWith ("[Previews]"))
+        if (startsWithPreviews (entry))
             continue;   // [Previews] is skipped by enumeration (D2)
         io::EntryType type = io::EntryType::none;
         if (auto s = sourceFs_.entryType (joinedEntryPath (packRoot, entry), type); ! s.ok)
@@ -514,7 +542,10 @@ io::PortStatus PackImporter::analyzeFolder (const juce::String& rootLogicalPath,
             return io::PortStatus::failure (outReason);
         }
         if (type != io::EntryType::file)
+        {
+            out.folderHadSubdirectories = true;   // the flat-layout hint (a subfolder exists)
             continue;
+        }
         const juce::String lower = entry.toLowerCase();
         if (isProgramExtension (lower))
             programs.add (entry);
@@ -630,16 +661,16 @@ io::PortStatus PackImporter::analyzeFolder (const juce::String& rootLogicalPath,
 io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, Analysis& out,
                                              juce::String& outReason)
 {
-    if (auto s = readArchiveBytes (logicalPath, archiveBytes_, outReason); ! s.ok)
+    if (auto s = readArchiveBytes (logicalPath, out.archiveBytes, outReason); ! s.ok)
     {
         outReason = "pack analysis of '" + logicalPath + "': " + outReason;
         return io::PortStatus::failure (outReason);
     }
-    archivePath_ = logicalPath;
+    out.archivePath = logicalPath;
 
     // The zip parse runs over the port-read bytes (AD-11: never a raw path);
     // a corrupt/foreign archive refuses here naming the path and the stage.
-    juce::ZipFile zip (std::make_unique<juce::MemoryInputStream> (archiveBytes_.data(), archiveBytes_.size(), false));
+    juce::ZipFile zip (std::make_unique<juce::MemoryInputStream> (out.archiveBytes.data(), out.archiveBytes.size(), false));
     if (zip.getNumEntries() <= 0)
     {
         outReason = "pack analysis of '" + logicalPath + "': the archive holds no readable entries "
@@ -663,7 +694,7 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
         const auto* entry = zip.getEntry (i);
         if (entry == nullptr || entry->filename.endsWithChar ('/'))
             continue;
-        if (insidePreviews (entry->filename) || bareNameOf (entry->filename).startsWith ("[Previews]"))
+        if (insidePreviews (entry->filename) || isPreviewsSegment (bareNameOf (entry->filename)))
             continue;   // [Previews] is skipped by enumeration (D2)
         const juce::String bare = bareNameOf (entry->filename);
         const juce::String lower = entry->filename.toLowerCase();
@@ -690,7 +721,11 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
     }
 
     // The archive's entry bytes by bare name (the manifest/program reads).
-    const auto readEntryByName = [&] (const juce::String& bareName, std::vector<char>& bytes) -> bool
+    // The DECOMPRESSED read is bounded: a small archive can expand without
+    // limit (a zip bomb), so each entry is read at most one byte past the
+    // budget and refused (named) if it exceeds it.
+    const auto readEntryByName = [&] (const juce::String& bareName, std::vector<char>& bytes,
+                                      juce::String& entryReason) -> bool
     {
         for (int i = 0; i < entryCount; ++i)
         {
@@ -701,22 +736,34 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
                 continue;
             auto entryStream = std::unique_ptr<juce::InputStream> (zip.createStreamForEntry (i));
             if (entryStream == nullptr)
+            {
+                entryReason = "the archive entry could not be opened";
                 return false;
+            }
             juce::MemoryOutputStream sink;
-            sink.writeFromInputStream (*entryStream, -1);
+            sink.writeFromInputStream (*entryStream, (juce::int64) gc::core::kMaxImportBytes + 1);
+            if ((std::size_t) sink.getDataSize() > gc::core::kMaxImportBytes)
+            {
+                entryReason = "'" + bareName + "' expands past the "
+                                  + juce::String ((juce::int64) gc::core::kMaxImportBytes)
+                                  + "-byte read budget";
+                return false;
+            }
             bytes.assign ((const char*) sink.getData(), (const char*) sink.getData() + sink.getDataSize());
             return true;
         }
+        entryReason = "the archive holds no such entry";
         return false;
     };
 
     // ---- Expansion.xml ----
     {
         std::vector<char> bytes;
-        if (! readEntryByName ("Expansion.xml", bytes))
+        juce::String entryReason;
+        if (! readEntryByName ("Expansion.xml", bytes, entryReason))
         {
-            outReason = "pack analysis of '" + logicalPath + "': the archive holds no Expansion.xml "
-                            "(a kit pack needs its expansion manifest)";
+            outReason = "pack analysis of '" + logicalPath + "': " + entryReason
+                            + " (a kit pack needs its expansion manifest)";
             return io::PortStatus::failure (outReason);
         }
         const auto xml = juce::XmlDocument::parse (juce::String::fromUTF8 (bytes.data(), (int) bytes.size()));
@@ -733,7 +780,8 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
     // ---- Cache.json (the inventory when present) + TagsCache.json ----
     {
         std::vector<char> bytes;
-        if (readEntryByName ("Cache.json", bytes))
+        juce::String entryReason;
+        if (readEntryByName ("Cache.json", bytes, entryReason))
         {
             const auto parsed = juce::JSON::parse (juce::String::fromUTF8 (bytes.data(), (int) bytes.size()));
             const auto* root = parsed.getDynamicObject();
@@ -762,7 +810,7 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
                     break;
                 }
         }
-        if (readEntryByName ("TagsCache.json", bytes))
+        if (readEntryByName ("TagsCache.json", bytes, entryReason))
             parseTagsCacheBytes (bytes, out.sampleTags);
     }
 
@@ -776,9 +824,11 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
         if (out.kits.size() >= (std::size_t) gc::core::kMaxKitsPerPackImport)
             break;
         std::vector<char> bytes;
-        if (! readEntryByName (programName, bytes))
+        juce::String entryReason;
+        if (! readEntryByName (programName, bytes, entryReason))
         {
-            outReason = "pack analysis: the program '" + programName + "' could not be read from the archive";
+            outReason = "pack analysis: the program '" + programName
+                            + "' could not be read from the archive: " + entryReason;
             return io::PortStatus::failure (outReason);
         }
         PackImporter::Kit kit;
@@ -855,8 +905,10 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
         {
             // The .xpa path: the entry's bytes from the port-read archive —
             // they enter through the ONE importer's in-memory entry (the
-            // same hash, decode, blob and index path, AD-9/AD-11).
-            juce::ZipFile zip (std::make_unique<juce::MemoryInputStream> (archiveBytes_.data(), archiveBytes_.size(), false));
+            // same hash, decode, blob and index path, AD-9/AD-11). The
+            // archive bytes ride the ANALYSIS (the shells commit on a fresh
+            // importer instance).
+            juce::ZipFile zip (std::make_unique<juce::MemoryInputStream> (analysis.archiveBytes.data(), analysis.archiveBytes.size(), false));
             bool found = false;
             for (int i = 0; i < zip.getNumEntries(); ++i)
             {
@@ -874,7 +926,17 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
                     return io::PortStatus::failure (outReason);
                 }
                 juce::MemoryOutputStream sink;
-                sink.writeFromInputStream (*entryStream, -1);
+                // The DECOMPRESSED read is bounded (a zip bomb refuses, named).
+                sink.writeFromInputStream (*entryStream, (juce::int64) gc::core::kMaxImportBytes + 1);
+                if ((std::size_t) sink.getDataSize() > gc::core::kMaxImportBytes)
+                {
+                    out.refusals.push_back ({ bareName, "wav import", "the entry expands past the read budget" });
+                    outReason = "pack commit refused at the wav-import stage: '" + bareName
+                                    + "' — the entry expands past the "
+                                    + juce::String ((juce::int64) gc::core::kMaxImportBytes)
+                                    + "-byte read budget; the command did not land";
+                    return io::PortStatus::failure (outReason);
+                }
                 bytes.assign ((const char*) sink.getData(), (const char*) sink.getData() + sink.getDataSize());
                 found = true;
                 break;
@@ -892,7 +954,7 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
             // The folder path: the bare names resolve against the analyzed
             // pack root (the loose layout — the smoke legs verify).
             juce::String reason;
-            if (auto s = readFileThroughPort (joinedEntryPath (packRoot_, bareName), bytes, reason); ! s.ok)
+            if (auto s = readFileThroughPort (joinedEntryPath (analysis.packRoot, bareName), bytes, reason); ! s.ok)
             {
                 out.refusals.push_back ({ bareName, "wav import", reason });
                 outReason = "pack commit refused at the wav-import stage: '" + bareName
@@ -903,8 +965,8 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
 
         Importer::Result imported;
         const juce::String description = analysis.fromArchive
-                                             ? juce::String (archivePath_ + " :: " + bareName)
-                                             : joinedEntryPath (packRoot_, bareName);
+                                             ? juce::String (analysis.archivePath + " :: " + bareName)
+                                             : joinedEntryPath (analysis.packRoot, bareName);
         const io::PortStatus status = analysis.fromArchive
                                           ? importer_.importBytes (description, bytes, displayName, index, imported)
                                           : importer_.import (description, displayName, index, imported);
@@ -943,7 +1005,11 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
             for (const auto& tag : cacheTags)
                 if (! tags.contains (tag, true))
                     tags.add (tag);
-            juce::ignoreUnused (index.setTags (imported.hashHex, tags));
+            // A tag-registration failure is STATED (the import itself stands;
+            // the summary names the hash and the reason) — never a silent
+            // fallback.
+            if (auto tagStatus = index.setTags (imported.hashHex, tags); ! tagStatus.ok)
+                out.refusals.push_back ({ displayName, "tag registration", tagStatus.reason });
         }
 
         ++filesDone;
@@ -983,13 +1049,25 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
             program.kind = gc::core::kPadProgramKindDrum;
             for (const auto& layer : pad.layers)
             {
-                const auto hashIt = sampleNameToHash.find (layer.sampleName.toUpperCase());
+                auto hashIt = sampleNameToHash.find (layer.sampleName.toUpperCase());
                 if (hashIt == sampleNameToHash.end())
                 {
-                    out.refusals.push_back ({ layer.sampleName, "kit mapping",
-                                              "the sample is not in the pack's inventory" });
+                    // The .xpm's SampleName may carry the file extension (or
+                    // otherwise not match the stripped display name): retry the
+                    // extension-stripped form before refusing, and count the
+                    // normalisation (D4: stated, never silent).
+                    hashIt = sampleNameToHash.find (sansExtension (layer.sampleName).toUpperCase());
+                    if (hashIt != sampleNameToHash.end())
+                        countKind (out.unsupported, "sample-name extension normalisation (matched by bare name)", 1);
+                }
+                if (hashIt == sampleNameToHash.end())
+                {
+                    juce::String detail = "the sample is not in the pack's inventory";
+                    if (! analysis.fromArchive && analysis.folderHadSubdirectories)
+                        detail << " (the pack layout must be flat — samples beside the manifests)";
+                    out.refusals.push_back ({ layer.sampleName, "kit mapping", detail });
                     outReason = "pack commit refused at the kit-mapping stage: '" + layer.sampleName
-                                    + "' — the sample is not in the pack's inventory; the command did not land";
+                                    + "' — " + detail + "; the command did not land";
                     return io::PortStatus::failure (outReason);
                 }
                 PadLayer mapped;

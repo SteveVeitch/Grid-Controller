@@ -2,7 +2,7 @@
 title: 'Story 16a — Sample library end-user UI and kit-pack import'
 type: 'feature'
 created: '2026-12-02'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: f09419377e75a77d72d92bc07ffdc60b1ce42e1f
 review_loop_iteration: 0
@@ -132,7 +132,60 @@ context:
 
 ## Review Triage Log
 
-## Design Notes
+Reviewed 2026-12-02, three layers (blind hunter, edge-case hunter, verification gap) over the diff from `f0941937`. Verdicts verified against the tree by the orchestrator.
+
+- BH-1 the shells' phase-2 commit builds a FRESH PackImporter while `commit` reads `packRoot_`/`archiveBytes_` from instance members — **high** (verified: PackImporter.cpp:859/895/907 read the members; both shells' `packCommitThread` constructs a new instance; the Analysis carries neither; the smokes pass only because they use ONE instance) — patch
+- BH-2 the SAF-tree pack path refuses at `analyze` for every pick ("`<saf tree>`" and the smoke's absolute path cannot resolve through `SafTreeAdapter::resolveChild`, which requires `"/<child>"`) — **high** (verified with VG-1's repo searches: no test compiles the adapter; `entryType` → none → "neither a pack folder nor an .xpa") — patch
+- BH-3 a mid-pack abort orphans blobs and drops the scratch index's already-registered entries — **medium** (verified: commit registers into the caller's index; the shells pass a scratch; the `!ok` branch discards it — contradicts frozen D6's "keeps the already-registered library entries") — patch
+- BH-4 cancel cannot stop a pack commit and `endImportThread` joins on the message thread — **medium** (verified: `commit` has no abort hook; a 512-file import runs to completion under a blocked UI thread) — patch
+- BH-5 index/tag write failures swallowed (`ignoreUnused` on `setTags` in commit and on `registerImported`/`setTags` in both shells' merges) — **medium** (verified; against the "never a silent fallback" convention) — patch
+- BH-6 Android `readSafDocumentBytes` reads a picked document unbounded and off-port — **medium** (verified: no `kMaxImportBytes` check; `doc.createInputStream()` bypasses the port, AD-11) — patch
+- BH-7 the Android loose-document import's primary `importer.import` call is doomed (the importer's source adapter is the store `AppFsAdapter`; the fake logical path never resolves) and the constructed `SafReadAdapter` is unused — **medium** (verified) — patch
+- BH-8 `kitNameForProgram` attributes kits by pad index only (ignores `bankOffset`/kit index) — spill kits mislabel — **low** (verified; display-only but the D5 confirmation text is load-bearing) — patch
+- BH-9 the overwrite confirmation lists every pack pad — including currently-unassigned pads ("now 'unassigned' would be overwritten") — and names only the current pad's first layer — **low** (verified) — patch
+- BH-10 mojibake em-dash in SpikeUi.cpp's story-16a comment — **low** (verified at line 205) — patch
+- BH-11 garbled mid-sentence splice in `ImportPadKitCommand::apply`'s orphan-scan comment — **low** (verified) — patch
+- BH-12 `record()` writes `addedAssets` unconditionally while its comment says "Absent on a not-yet-applied command" (the factory's `isVoid()` branch is dead) — **low** (verified) — patch
+- BH-13 dead Android state (`safPickedTree_`, `pendingSafTree_` assigned never read; a no-op `callAsync ([]{})`) — **low** (verified) — patch
+- BH-14 the verification run log says "5 core + 2 UI cases"; PackImporterTests holds 6 — **low** (verified: 6 TEST_CASEs) — patch (record correction)
+- BH-15 the tag-removal gesture is never driven (the test's rows carry no tags so the `if (draftTags > 0)` guard skips it), `tapOverlayRemoveEntry` has zero coverage, and ImportPadKitCommand's refusal paths (pre-state mismatch, orphan-asset undo, duplicate slots) are untested — **medium** (verified) — patch
+- BH-16 the flat-layout assumption is silent on the Windows folder pick (subfolder samples fail later with the misleading "not in the pack's inventory") — **low** (verified) — patch
+- BH-17 layer lookup keys on the display name's extension-stripped form; a `SampleName` carrying the extension aborts the pack — **low** (verified) — patch
+- BH-18 D8's analysis-phase progress is missing (`analyze` has no progress callback; the busy card shows an uncounted stage) — **low** (verified; analysis is bounded-fast manifest work; the fix adds public surface) — defer
+- BH-19 spill banks get identical duplicate display names with no differentiation — **low** (verified; the D4 spill behavior beyond the first bank is unspecified — an ordinal is new behavior) — defer
+- BH-20 pane hit-test/paint mismatches (overflow tag chips counted but invisible/untappable; overlay tag rows clipped in paint but tappable below; row gestures fire under the busy card; the import card clips lines silently) — **low** (verified) — patch
+- EC-1 duplicate `<Instrument>` numbers produce duplicate (bank, pad) slots refused only at command apply, after every WAV imported — **medium** (verified: no seen-set in the parse; the command's duplicate-slot refusal is the only guard) — patch
+- EC-2 `SampleName` with extension fails resolution — same root as BH-17 — patch
+- EC-3 `[Previews]` matching is case-sensitive; a differently-cased preview folder enumerates its WAVs as content — **low** (verified) — patch
+- EC-4 zip entries decompress unbounded (`writeFromInputStream (…, -1)`); only the compressed archive bytes are bounded — **medium** (verified; the D10 "bounded by the kMaxImportBytes treatment" claim does not hold for decompressed entries) — patch
+- EC-5 kitNameForProgram mislabels spill kits — same root as BH-8 — patch
+- EC-6 index-merge failures silent — same root as BH-5 — patch
+- EC-7 cancellation/shutdown joins unbounded — same root as BH-4 — patch
+- EC-8 the not-ready branch of `onPackAnalyzed` ends the flow without a feed — the pane keeps the analyzing busy state indefinitely (silent stall) — **medium** (verified) — patch
+- EC-9 a mixed pack+loose selection silently drops the loose picks — **low** (verified) — patch
+- EC-10 unparseable numeric .xpm fields coerce silently (garbage → 0/fallback) — **low** (real; the fix is heuristic parse machinery for a hostile-input shape; the pack is the user's own content) — defer
+- EC-11 the removal-confirmation cascade walks pad LAYERS only — melodic ZONES (story-12) are cleared by the command but never named — **medium** (verified) — patch
+- EC-12 chip overflow untappable — same root as BH-20 — patch
+- EC-13 overlay tag rows clipped-but-tappable — same root as BH-20 — patch
+- EC-14 row gestures fire under the busy import card — same root as BH-20 — patch
+- EC-15 the tree adapter's path contract is unsatisfiable as wired — same root as BH-2 — patch
+- EC-16 the Android consume smoke's story-16a block `return`s on failure — later legs skipped, the smoke still exits 0 — **low** (verified; the failure surfaces in logcat which the device leg asserts; the fix reshapes the consume smoke's error propagation) — defer
+- EC-17 undoing the import command leaves `bankNamesMirror` stale (the doc-revision re-sync covers tracks/clips/programs but not bank names) — **medium** (verified: resyncMirrorsFromFeed lacks bankNames) — patch
+- EC-18 `truncateBankName`'s substring-by-code-units can split a surrogate pair — **low** (verified concern; astral characters in ProgramNames are not an everyday shape; the fix is pair-aware trimming machinery) — defer
+- EC-19 a project closed between confirmation and commit skips the command but the summary still reports kits landed — **medium** (verified: the `isOpen()` guard falls through to the success summary) — patch
+- EC-20 claim "re-import sets programs re-set to the same targets" vs the re-targeting rule — **false** (the D5 targeting rule is deterministic; the smoke's identity-re-apply refusal proves the same slots re-target in the pinned scenario; a changed doc re-targets by the same rule) — rejected on refutation
+- EC-21 the Android loose path reads off-port — same root as BH-6/7 — patch
+- EC-22 claim: recognizedPatterns are "listed in the summary" (F4) but the shells' summary lines never render them — **low** (verified) — patch
+- EC-23 claim: the error state lists every refused file "with its reason" — the loose-import path discards `status.reason` ("path @ import: refused") — **medium** (verified; D8's named-reason contract) — patch
+- EC-24 claim: the confirmation names "the current pad's sample names" (plural) — it names only the first layer — same root as BH-9 — patch
+- VG-1 the SAF-tree pack import refuses at analyze for every pick, and no repo-run verification executes SafTreeAdapter at all — **high** (pre-verified by the layer's filed evidence: resolveChild's contract vs the shell's roots; 0 references under tests/; the on-device legs are the assigned verification and were not run) — patch (the code fix; the adapter cannot compile into the Windows test targets — the Fold7 device leg carries the runtime verification)
+- VG-2 the D5 overwrite-confirmation naming has no automated verification in any run path (and the naming walk mislabels spill kits) — **medium** (pre-verified; the shell text assembly is unreachable from ctest — the standing shell-harness ledger class) — patch (the mislabel fix; the naming assertion remains the `--ui` hands-check; the harness gap defers)
+- VG-3 pack re-import's tag preservation is guarded by code no test observes — **medium** (pre-verified: no PackImporterTests case asserts tags after a re-commit; the smoke's re-import leg never reads tags) — patch
+- VG-4 PadGrid's bank-name rendering and the shells' mirror push are unverified — **medium** (pre-verified: nothing under tests/ references setBankNames) — patch
+- VG-5 kitNameForProgram mislabels spill kits (found while tracing D5) — same root as BH-8 — patch
+- VG-6 `SafTreeAdapter::enumerate` ignores `logicalDirectory` and always walks the root (works only for the flat/root pick; header-documented) — **low** (verified; documented limitation) — defer
+
+Routing: no intent_gap, no bad_spec, no loopback. Surviving groups are **patch** (BH-1/2/3/4/5/6+7/8/9/10/11/12/13/14/15/16/17/20, EC-1/2/3/4/5/6/7/8/9/11/12/13/14/15/17/19/21/22/23/24, VG-1/3/4/5 with VG-2's mislabel half) and **defer** (BH-18, BH-19, EC-10, EC-16, EC-18, VG-2's harness half, VG-6); EC-20 rejected false.## Design Notes
 
 Pack analysis result (field names are code-owned; the shape binds):
 

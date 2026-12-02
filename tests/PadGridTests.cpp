@@ -395,6 +395,50 @@ TEST_CASE ("the tier strip: the fed tier renders the amber accent on the active 
 }
 
 //==============================================================================
+// Story 16a (D6): the bank row renders the fed display names; an empty name
+// renders "Bank N" (the BankRow's fallback — pixel-identical to the untouched
+// default).
+//==============================================================================
+
+TEST_CASE ("story 16a: the bank row renders the fed display names (empty renders \"Bank N\")")
+{
+    GridFixture f;
+
+    const auto paint = [&] ()
+    {
+        juce::Image image (juce::Image::ARGB, GridGeometry::width, GridGeometry::height, true);
+        juce::Graphics g (image);
+        f.grid.paint (g);
+        return image;
+    };
+
+    // Bank 0's cell (the second row), where its centred label is drawn.
+    const auto cell = juce::Rectangle<int> (0, f.geometry.rowHeight + 4,
+                                            f.geometry.bankCellWidth, f.geometry.rowHeight);
+    const auto countDiffs = [&] (const juce::Image& a, const juce::Image& b)
+    {
+        int diffs = 0;
+        for (int y = cell.getY(); y < cell.getBottom(); ++y)
+            for (int x = cell.getX(); x < cell.getRight(); ++x)
+                if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                    ++diffs;
+        return diffs;
+    };
+
+    const auto defaultImage = paint();   // empty names render "Bank 0"
+
+    std::array<juce::String, gc::core::kPadBanks> names {};
+    names[0] = "Alpha Kit";
+    f.grid.setBankNames (names);
+    CHECK (countDiffs (defaultImage, paint()) > 0);   // the fed name reached the row
+
+    // An all-empty feed restores the "Bank N" fallback (pixel-identical to the
+    // untouched default — the fallback is the same rendering).
+    f.grid.setBankNames ({});
+    CHECK (countDiffs (defaultImage, paint()) == 0);
+}
+
+//==============================================================================
 // Triage #30: a non-left-button mouseDown is not a pad touch — on the Windows
 // test bed a right-click would otherwise fire an audible hit.
 //==============================================================================

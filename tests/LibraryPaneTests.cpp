@@ -464,8 +464,15 @@ TEST_CASE ("story 16a: the import control, the tag chips + filter, the tag edito
     REQUIRE (pane.tagEditorIsOpen());
     REQUIRE (pane.overlayHash() == juce::String::repeatedString ("a", 64));
     const int draftTags = pane.overlayTagCount();
-    if (draftTags > 0)
-        pane.tapOverlayTagRemove (0);
+    REQUIRE (draftTags > 0);
+    const juce::String removedTag = pane.overlayTag (0);
+    pane.tapOverlayTagRemove (0);
+    CHECK (pane.overlayTagCount() == draftTags - 1);
+    bool stillThere = false;
+    for (int i = 0; i < pane.overlayTagCount(); ++i)
+        if (pane.overlayTag (i) == removedTag)
+            stillThere = true;
+    CHECK_FALSE (stillThere);
     pane.tagAddEditor().setText ("snares", false);
     pane.tapOverlayTagAdd();
     CHECK (pane.overlayTag (pane.overlayTagCount() - 1) == "snares");
@@ -481,6 +488,15 @@ TEST_CASE ("story 16a: the import control, the tag chips + filter, the tag edito
     REQUIRE (listener.tagSets.size() == 1);
     CHECK (listener.tagSets[0].first == juce::String::repeatedString ("a", 64));
     CHECK (listener.tagSets[0].second.contains ("snares", true));
+
+    // The entry's REMOVE gesture inside the tag editor leaves through the
+    // listener (D9: the shell owns the confirmation / the cascade).
+    pane.mouseDown (makeMouseEvent (pane, pane.rowTagCell (0).getCentre().toFloat(), 1120));
+    REQUIRE (pane.tagEditorIsOpen());
+    pane.tapOverlayRemoveEntry();
+    CHECK_FALSE (pane.tagEditorIsOpen());
+    REQUIRE (listener.removeRequests.size() == 1);
+    CHECK (listener.removeRequests[0] == juce::String::repeatedString ("a", 64));
 
     // The removal gesture: the confirmation overlay (the cascade text is the
     // shell's feed), CANCEL commits nothing, CONFIRM is the explicit proceed

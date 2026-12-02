@@ -3602,13 +3602,17 @@ public:
         for (const auto& asset : assets)
             assetArray.add (asset.hashHex);
         object->setProperty ("assets", assetArray);
-        // The assets the FORWARD added on its own apply (the
-        // remove-if-added fact — the factory's inverse reads it). Absent on
-        // a not-yet-applied command.
-        juce::Array<juce::var> addedArray;
-        for (const auto& hash : addedAssetsIfForward)
-            addedArray.add (hash);
-        object->setProperty ("addedAssets", addedArray);
+        // The assets the FORWARD added on its own apply (the remove-if-added
+        // fact — the factory's inverse reads it). Written only once the
+        // forward has applied: an empty list is omitted, and the factory's
+        // isVoid() branch treats the absent key as "nothing to remove".
+        if (! addedAssetsIfForward.empty())
+        {
+            juce::Array<juce::var> addedArray;
+            for (const auto& hash : addedAssetsIfForward)
+                addedArray.add (hash);
+            object->setProperty ("addedAssets", addedArray);
+        }
         juce::Array<juce::var> slotArray;
         for (const auto& slot : slots)
         {
@@ -3795,12 +3799,10 @@ public:
                 // command does NOT restore still carrying the hash means the
                 // doc diverged from the linear history this inverse encodes —
                 // refuse visibly, never guess (the SetPadProgramCommand
-                // inverse's scan, batched). The slots' own before-programs
-                // cannot reference an ADDED hash (it would have pre-existed),
-                // The pads this command DOES restore are excluded: their before-programs
-                // cannot reference an ADDED hash (the forward only adds a hash
-                // absent from doc.assets, and the invariant guarantees any
-                // referenced hash pre-exists).
+                // inverse's scan, batched). The pads this command DOES restore
+                // are excluded: their before-programs cannot reference an ADDED
+                // hash (the forward only adds a hash absent from doc.assets,
+                // and the invariant guarantees any referenced hash pre-exists).
                 for (const auto& program : doc.pads)
                 {
                     bool slotPad = false;
