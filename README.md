@@ -4,7 +4,7 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 ## Status
 
-**Stories 1–14 of 19 complete.** The repository builds and runs on both targets today:
+**Stories 1–15 of 19 complete.** The repository builds and runs on both targets today:
 
 | Done | Capability |
 |---|---|
@@ -22,10 +22,11 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 | 12 | Melodic instrument — multisampled zones, shared filter/env, NOTE mode, the note lane (CAP-7, CAP-5) |
 | 13 | Mixer and built-in effects — typed insert chains, master bus, send returns, pad→track routing, mute/solo (CAP-12) |
 | 14 | Clips and arrangement capture — per-track clip launch/stop at bar boundaries, follows, armed capture into the timeline, arrangement playback (CAP-10) |
+| 15 | Audio tracks — timeline regions on the 8 mixer strips: bar-aligned placement, sample-accurate trim/fade/loop, disk streaming through per-track rings, no voice-budget cost (CAP-11) |
 
-The project container is at **format_version 9** (stories 7/9/10/12/13/14 each migrated it; older files load and re-stamp).
+The project container is at **format_version 10** (stories 7/9/10/12/13/14/15 each migrated it; older files load and re-stamp).
 
-**Next:** story 15, audio tracks. The full top-to-bottom list is [`stories.yaml`](_bmad-output/specs/spec-grid-controller/stories.yaml).
+**Next:** story 16, the Export card. The full top-to-bottom list is [`stories.yaml`](_bmad-output/specs/spec-grid-controller/stories.yaml).
 
 New session? Start with [`_bmad-output/HANDOFF.md`](_bmad-output/HANDOFF.md).
 
@@ -53,7 +54,7 @@ A browser-viewable UI mockup shows the **target state** of the finished instrume
 *Fold7: unfolded (8.0″) keeps pads, sequencer and program visible together in the Perform view; folded (6.5″) runs the same seven tabs as one column.*
 
 - **The seven tabs are identical everywhere:** **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange.
-- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–14, and all seven tabs are live (Session and Arrange are real panes, not placeholders).
+- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–15, and all seven tabs are live (Session and Arrange are real panes, not placeholders).
 - The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
@@ -113,12 +114,12 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 ## Verification today
 
-- 230 core test cases / 18,753 assertions and 68 UI cases / 727 assertions green; release `ctest` 100% pass.
+- 251 core test cases / 219,849 assertions and 71 UI cases / 757 assertions green; release `ctest` 100% pass.
 - Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 mean 0.08 / max 2.00 ms (1536-frame grant); Windows mean 0.21 / max 3.40 ms (3840-frame grant, buffer-grant decision still open).
-- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement legs); the on-device `engine_tests` ARM64 golden re-run remains the owner's adb step.
+- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track legs incl. the stream-cache mint, assign, trim/move/loop and the save/reload bar-grid alignment); the on-device `engine_tests` ARM64 golden re-run remains the owner's adb step.
 
-Owner hands-checks still outstanding: the per-story device passes recorded in [`HANDOFF.md`](_bmad-output/HANDOFF.md)'s owner-residual rows (pad/mute/tier/sequencer/record/capture/NOTE-mode/mixer/session/arrange legs by ear and by touch, plus the ARM64 test runs).
+Owner hands-checks still outstanding: the per-story device passes recorded in [`HANDOFF.md`](_bmad-output/HANDOFF.md)'s owner-residual rows (pad/mute/tier/sequencer/record/capture/NOTE-mode/mixer/session/arrange/audio-track legs by ear and by touch, plus the ARM64 test runs).
 
 ## Tooling
 
