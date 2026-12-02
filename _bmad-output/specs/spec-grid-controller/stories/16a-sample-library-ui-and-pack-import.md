@@ -224,3 +224,7 @@ Import commit = { per-WAV import results (hash per sampleName), program slots pe
 - `grid-controller-windows.exe` — exit 0; the seven pack legs green as above.
 - The Fold7 device legs (SAF picker by hand, the pack import by ear, `adb logcat -s GridController`) remain the owner's device run — not executable in this environment.
 - The overwrite-confirmation NAMING (the shell's preview walk listing every affected pad with the current sample names) is the `--ui` hands-check; the pane's overlay state/geometry is headless-tested.
+
+**Run 2026-12-02 (owner crash report, post-commit):**
+- The owner's `--ui` session aborted (WER `c0000409` FAST_FAIL_FATAL_APP_EXIT; `ucrtbase!terminate` whose return address resolved inside `UiSession::beginImport`). Root cause: the pack-analysis REFUSAL path ended on the worker (`finishImportThread(); return;`), so the message thread never joined the phase-1 thread; the NEXT import click destroyed a still-joinable `std::thread` - `std::terminate`. Fixed in both shells: every import thread starts through `startImportThread` (joins the previous thread first), and the Windows refusal now lands on the message thread (join + feed + `endImportFlow`) like every other result.
+- `cmake --build build` - zero warnings/errors; `ctest` 2/2 suites green; `grid-controller-windows.exe` exit 0 with the seven pack legs; `gradlew assembleDebug` - BUILD SUCCESSFUL.

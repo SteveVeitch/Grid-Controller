@@ -37,6 +37,7 @@
 #include <map>
 #include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "AudioPort.h"
@@ -2710,8 +2711,8 @@ public:
             pendingImportFeed_ = feed;
             importFeedDirty_ = true;
         }
-        importThread_ = std::make_unique<std::thread> ([this, uris = juce::StringArray (documentUris),
-                                                        treeUri = juce::StringArray (treeUri), fromTree]
+        startImportThread ([this, uris = juce::StringArray (documentUris),
+                            treeUri = juce::StringArray (treeUri), fromTree]
         {
             importThreadRun (uris, treeUri, fromTree);
         });
@@ -2917,7 +2918,7 @@ public:
             pendingImportFeed_ = feed;
             importFeedDirty_ = true;
         }
-        importThread_ = std::make_unique<std::thread> ([this, analysis = analysis, targets = targets]
+        startImportThread ([this, analysis = analysis, targets = targets]
         {
             packCommitThread (analysis, targets);
         });
@@ -3186,6 +3187,17 @@ public:
         if (importThread_ != nullptr && importThread_->joinable())
             importThread_->join();
         importThread_.reset();
+    }
+
+    // Story 16a: the ONE thread start. std::thread's destructor terminates on a
+    // joinable thread, so a start must never overwrite one: join the previous
+    // thread first (every path that reaches here has already finished it, or
+    // is about to).
+    template <typename Work>
+    void startImportThread (Work&& work)
+    {
+        joinImportThread();
+        importThread_ = std::make_unique<std::thread> (std::forward<Work> (work));
     }
 
     void finishImportThread()

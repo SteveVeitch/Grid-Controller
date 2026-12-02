@@ -24,6 +24,7 @@
 #include <map>
 #include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "Constants.h"
@@ -3526,7 +3527,7 @@ private:
             pendingImportFeed_ = feed;
             importFeedDirty_ = true;
         }
-        importThread_ = std::make_unique<std::thread> ([this, picks = juce::StringArray (picks)]
+        startImportThread ([this, picks = juce::StringArray (picks)]
         {
             importThreadRun (picks);
         });
@@ -3573,12 +3574,16 @@ private:
             gc::ui::LibraryPane::ImportFeed feed;
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
             feed.refusalLines.add (reason);
+            // The refusal lands on the message thread like every other result
+            // (the join + the state reset are its own — a worker-side return
+            // used to leave the thread joinable, and the next import click
+            // then destroyed it joinable: std::terminate).
+            juce::MessageManager::callAsync ([this, feed] ()
             {
-                const std::lock_guard<std::mutex> lock (importFeedMutex_);
-                pendingImportFeed_ = feed;
-                importFeedDirty_ = true;
-            }
-            finishImportThread();
+                joinImportThread();
+                pushImportFeedToPane (feed);
+                endImportFlow();
+            });
             return;
         }
         // The targeting (D5) is the message thread's (the doc is its own);
@@ -3676,7 +3681,7 @@ private:
             pendingImportFeed_ = feed;
             importFeedDirty_ = true;
         }
-        importThread_ = std::make_unique<std::thread> ([this, analysis = analysis, targets = targets]
+        startImportThread ([this, analysis = analysis, targets = targets]
         {
             packCommitThread (analysis, targets);
         });
@@ -3979,9 +3984,15 @@ private:
         importThread_.reset();
     }
 
-    void finishImportThread()
+    // Story 16a: the ONE thread start. std::thread's destructor terminates on a
+    // joinable thread, so a start must never overwrite one: join the previous
+    // thread first (every path that reaches here has already finished it, or
+    // is about to).
+    template <typename Work>
+    void startImportThread (Work&& work)
     {
-        importThreadAlive_.store (false);
+        joinImportThread();
+        importThread_ = std::make_unique<std::thread> (std::forward<Work> (work));
     }
 
     void endImportFlow()
