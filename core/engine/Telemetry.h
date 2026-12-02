@@ -373,7 +373,8 @@ struct ArrangeSpanRow
 // Story 15 (AD-24): one audio-region row (the doc's persisted shape, the
 // fields the Arrange overview and the region card render — value-only; the
 // trim/fades/loop ride the card's own edit feed through the commands, not the
-// overview's row).
+// overview's row; the waveform PEAKS are the shells' own bounded cache — the
+// D7 one home — never an engine payload).
 struct ArrangeRegionRow
 {
     std::int64_t regionId = 0;
@@ -382,7 +383,6 @@ struct ArrangeRegionRow
     int startBar = 0;
     int lengthBars = gc::core::kMinRegionLengthBars;
     int loop = 0;                 // 0/1 (D8)
-    float peaks[64] {};           // the bounded 64-bucket peak feed (the shells' readPeaks cache; 0 = flat)
 
     bool operator== (const ArrangeRegionRow& other) const
     {
@@ -392,17 +392,16 @@ struct ArrangeRegionRow
         for (int i = 0; i < 33; ++i)
             if (name[i] != other.name[i])
                 return false;
-        for (int i = 0; i < 64; ++i)
-            if (peaks[i] != other.peaks[i])
-                return false;
         return true;
     }
 };
 
-// The stream state (D12): idle (nothing to stream), preparing (the shell's
-// mint is in flight), ready (the cache is streaming), missing (the named
-// refusal + the "prepare" affordance). The underrun count is the honest,
-// counted starvation readout.
+// The stream state (D12): idle (nothing to stream at the playhead),
+// preparing (the row is ACTIVATED — the engine-thread fill has not reached
+// the region's span yet; the shell's mint happens at open/assign, before
+// this state), ready (the cache is streaming), missing (the named refusal +
+// the "prepare" affordance). The underrun count is the honest, counted
+// starvation readout.
 enum class StreamState : std::int8_t
 {
     idle = 0,

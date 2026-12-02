@@ -2,7 +2,7 @@
 title: 'Story 15 - Audio tracks (CAP-11)'
 type: 'feature'
 created: '2026-12-01'
-status: 'in-progress'
+status: 'in-review'
 baseline_commit: 'b561441952becf22a863a15ab727f74761b04e54'
 route: 'dispatch'
 review_loop_iteration: 0
@@ -128,6 +128,51 @@ context:
 ## Spec Change Log
 
 ## Review Triage Log
+
+Reviewed 2026-12-02, three layers (blind hunter, edge-case hunter, verification gap) over the diff from `b5614419`. Verdicts verified against the tree by the orchestrator.
+
+- VG-1 factory region-cascade branches untested — **medium** (pre-verified: 0 `removedRegions` matches in tests; a broken read loses cascaded regions on reload+undo, all green) — patch
+- VG-2 addRegion `addedAsset` round-trip untested — **medium** (pre-verified: the auto-add + remove-if-added fact never crosses save/reload) — patch
+- VG-3 assign placement helpers unverified — **medium** (pre-verified: 0 symbol matches; a floor-instead-of-ceil regression ships short regions with the suite green) — patch
+- VG-4 mint's stereo branch content-unverified — **medium** (pre-verified: every mint test is mono; the engine tests bypass the mint) — patch
+- VG-5 duplicated `resyncMirrorsFromFeed` in SpikeUi.cpp — **low** (verified: the prewarm insertion landed above the original call; the Windows shell calls once) — patch
+- BH-1 missing-cache recheck re-opens an always-empty path — **medium** (verified: `openPath_` is cleared by `closeCache` and never set on a failed open, so the D12 re-check can never recover) — patch
+- BH-2 non-loop short source repeats frame 0 at full gain past the trim end — **high** (verified: the else-if resets `sourceFrame` to the trim start and gain only reads fades — D8's silence-after is violated with audible wrong audio) — patch
+- BH-3 seqlock has no post-copy epoch validation — **medium** (verified: `mixInto` checks the epoch once before the copy; the re-anchor rewrite can land mid-copy) — patch
+- BH-4 producer read failures count one underrun per frame — **low** (verified: `fetch_add` with no contiguous-gap edge; the RT half counts per gap) — patch
+- BH-5 `playing` parameter is dead — **low** (verified: `juce::ignoreUnused (playing)`; the header comment claims otherwise) — patch
+- BH-6 `refreshRegionRows` bounds rows with `kMaxRegionsTotal`, not the per-track budget — **low** (verified: safe today, wrong constant in the one per-track walk) — patch
+- BH-7 `ArrangeRegionRow::peaks[64]` is a dead engine-feed payload — **low** (verified: never filled; the shells' peak cache is the D7 one home; ~256 dead bytes per row per copy) — patch
+- BH-8 `StreamState::preparing` has two contradictory comments — **low** (verified) — patch
+- BH-9 shell mint-form divergence (Windows mixes a fresh `Importer` and `captureImporter()` in one function) — **low** (verified: both bind the same library store, so it is consistency only) — patch
+- BH-10 prewarm blocks the message thread — **low** (real but bounded: mints are idempotent, so the cost is first-open/first-assign only; threading adds new machinery) — rejected
+- BH-11 stale paragraph text "…migrated, and the next save stamps 9." — **low** (verified at ProjectDoc.h:142) — patch
+- BH-12 `setFeed`'s change check omits `barFrames` — **low** (verified: the card's fade domain can go stale on a tempo-only change) — patch
+- BH-13 `regionSourceTotals` fallback is the trim end — **low** (verified: the cached index helper exists and should be the fallback) — patch
+- BH-14 unrelated churn (SafReadAdapter em-dash → hyphen) — **low** (verified) — patch
+- BH-15 spec doc record inconsistencies — **low** (the fix is editing the spec; the commands block is frozen) — rejected
+- BH-16 loader-level overlap/budget refusal never exercised through an actual v10 file — **low** (verified: the validator is tested directly, the load wiring is not) — patch
+- BH-17 `TestSupport` seek-failure injection never exercised — **low** — patch
+- BH-18 close-when-the-region-ends (D4) unpinned — **low** — patch
+- BH-19 mashed statements on one line in the missing-cache branch — **low** — patch
+- BH-20 "the next pass re-activates" comment (activation is same-pass) — **low** — patch
+- BH-21 cache handle held open while the transport is stopped — **low** (by design: the playhead may sit inside the region; D4's close discipline concerns the walk past the region end, which happens) — rejected
+- EC-1 service re-anchors on every cursor advance — **medium** (verified: `origin != fillPos_` fires each 1 ms call during playback; the ahead fill is rewritten every pass — engine-thread burn and the epoch churn behind BH-3) — patch
+- EC-2 torn block copied with no re-validation — same root as BH-3 — patch
+- EC-3 non-loop short source blares the trim's first sample — same root as BH-2 — patch
+- EC-4 retire leaves the cache handle open — **low** (verified: `retire()` never closes; the slot may never be reused) — patch
+- EC-5 `lastMissingRegion_` survives retire — **low** (verified: a remove/re-add cycle suppresses the named refusal) — patch
+- EC-6 `AddAssetCommand::apply` restores regions without the overlap/budget re-check — **medium** (verified: only id-uniqueness; the undo can produce a loader-refusing doc) — patch
+- EC-7 `RemoveRegionCommand::apply` erases the region before the remove-if-added asset check — **medium** (verified: the missing-asset failure path returns nullptr with the region already erased — half-mutated doc) — patch
+- EC-8 card trimIn clamp permits offset+length past the source total — **medium** (verified: only the span-internal clamp; the validator's cap is `kMaxDecodedSamples`, not the source; the matrix's "trim past the source refuses" is unmet) — patch
+- EC-9 peaks-only feed update leaves the open card stale — **low** (verified: the early-return branch skips the card Feed rebuild) — patch
+- EC-10 assign at a late playhead is always refused — **low** (real, but frozen D9 defines `lengthBars` = the source rounded UP; the named refusal is the specified behavior — changing it means renegotiating the owner decision) — rejected
+- EC-11 re-mint while the streamer holds the cache open (Windows sharing violation) — **low** (rare precondition — a corrupted cache re-mint during active streaming; the fix is retry/coordination machinery) — rejected
+- EC-12 "ids are unique, nonzero, never recycled" claim vs the max+1-over-existing allocator — **false** (the duplicate-id undo collision requires undoing out of LIFO order, which the stack forbids; the allocator matches the clip precedent) — rejected on refutation
+- EC-13 "the RT finishes the current buffer on the old bounds" claim vs the mid-buffer sub-block switch — **low** (verified: the version check runs per sub-block; the seam shape is unchanged, so this is a comment correction) — patch
+- EC-14 "a trim past the source refuses" claim vs the accepted trim — same root as EC-8 — patch
+
+Routing: no intent_gap, no bad_spec, no defer. All surviving groups are **patch**.
 
 ## Verification
 

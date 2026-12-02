@@ -4711,6 +4711,73 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash
     doc.tracks.push_back (makeTrack (1, "Kick"));
     doc.assets.push_back (gc::core::project::AssetRef { hash });
 }
+
+// A minimal but COMPLETE v10 container JSON around the given regions (the
+// load-level refusal legs' fixture; the codec's own writer is the other path).
+[[nodiscard]] juce::String regionContainerJson (const juce::String& hash, const juce::Array<juce::var>& regions)
+{
+    auto* object = new juce::DynamicObject();
+    object->setProperty ("format_version", 10);
+    object->setProperty ("sample_rate", 48000);
+    object->setProperty ("tempo", 120000);
+    object->setProperty ("capture_velocity", 90);
+    object->setProperty ("count_in_bars", 1);
+    object->setProperty ("quantise_strength", 100);
+    auto* track = new juce::DynamicObject();
+    track->setProperty ("id", (juce::int64) 1);
+    track->setProperty ("name", "Kick");
+    track->setProperty ("level", 1000);
+    track->setProperty ("pan", 0);
+    track->setProperty ("sends", juce::Array<juce::var> {});
+    juce::Array<juce::var> trackInserts;
+    for (int i = 0; i < gc::core::kMaxInsertsPerTrack; ++i)
+    {
+        auto* trackInsert = new juce::DynamicObject();
+        trackInsert->setProperty ("slot", i);
+        trackInsert->setProperty ("type", 0);
+        juce::Array<juce::var> trackParams;
+        for (int p = 0; p < 4; ++p)
+            trackParams.add (0);
+        trackInsert->setProperty ("params", trackParams);
+        trackInserts.add (juce::var (trackInsert));
+    }
+    track->setProperty ("inserts", trackInserts);
+    juce::Array<juce::var> tracks;
+    tracks.add (juce::var (track));
+    object->setProperty ("tracks", tracks);
+    auto* master = new juce::DynamicObject();
+    master->setProperty ("level", 1000);
+    juce::Array<juce::var> masterInserts;
+    for (int i = 0; i < gc::core::kMaxMasterInserts; ++i)
+    {
+        auto* insert = new juce::DynamicObject();
+        insert->setProperty ("slot", i);
+        insert->setProperty ("type", 0);
+        juce::Array<juce::var> params;
+        for (int p = 0; p < 4; ++p)
+            params.add (0);
+        insert->setProperty ("params", params);
+        masterInserts.add (juce::var (insert));
+    }
+    master->setProperty ("inserts", masterInserts);
+    object->setProperty ("master", juce::var (master));
+    auto* asset = new juce::DynamicObject();
+    asset->setProperty ("hash", hash);
+    juce::Array<juce::var> assets;
+    assets.add (juce::var (asset));
+    object->setProperty ("assets", assets);
+    object->setProperty ("pads", juce::Array<juce::var> {});
+    auto* pattern = new juce::DynamicObject();
+    pattern->setProperty ("length", 16);
+    pattern->setProperty ("swing", 50);
+    pattern->setProperty ("seed", (juce::int64) 1);
+    pattern->setProperty ("steps", juce::Array<juce::var> {});
+    object->setProperty ("patterns", juce::var (pattern));
+    object->setProperty ("clips", juce::Array<juce::var> {});
+    object->setProperty ("arrangement", juce::Array<juce::var> {});
+    object->setProperty ("regions", regions);
+    return juce::JSON::toString (juce::var (object));
+}
 } // namespace
 
 TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them empty and the save stamps 10")
@@ -4963,5 +5030,203 @@ TEST_CASE ("story 15: the region records rebuild through the factory and survive
     CHECK (reloaded.regions[0] == before);
     REQUIRE (restoredStack.redo().ok);
     CHECK (reloaded.regions[0] == after);
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 15: the wrapped cascade records rebuild through the factory; the rebuilt sides replay the cascade")
+{
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    ProjectDoc doc;
+    seedRegionDoc (doc, hash);
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, hash, 0, 1))).ok);
+
+    // The track removal's wrapped record carries removedRegions.
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (doc.tracks[0])).ok);
+    CHECK (doc.regions.empty());
+    juce::String reason;
+    {
+        // The stack's persisted history: the wrapped removeTrack record.
+        const auto historyVar = stack.historyToVar();
+        auto* object = historyVar.getDynamicObject();
+        REQUIRE (object != nullptr);
+        const auto* entries = object->getProperty ("entries").getArray();
+        REQUIRE (entries != nullptr);
+        REQUIRE (entries->size() == 2);
+        const auto removeTrack = (*entries)[1];
+        REQUIRE (removeTrack.getDynamicObject() != nullptr);
+        CHECK (removeTrack.getDynamicObject()->getProperty ("op").toString() == "removeTrack");
+        const auto record = removeTrack.getDynamicObject()->getProperty ("record");
+        auto* recordObject = record.getDynamicObject();
+        REQUIRE (recordObject != nullptr);
+        const auto* regions = recordObject->getProperty ("removedRegions").getArray();
+        REQUIRE (regions != nullptr);
+        CHECK (regions->size() == 1);
+
+        // The factory rebuilds the pair; the rebuilt INVERSE restores the
+        // region on undo, and the rebuilt FORWARD re-removes it on redo.
+        gc::core::undo::CommandPair pair;
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeTrack", record, pair, reason));
+        REQUIRE (pair.inverse != nullptr);
+        REQUIRE (pair.forward != nullptr);
+        juce::String applyReason;
+        auto inverseBack = pair.inverse->apply (doc, applyReason);
+        REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
+        CHECK (doc.tracks.size() == 1);
+        REQUIRE (doc.regions.size() == 1);
+        CHECK (doc.regions[0].trackId == 1);
+        auto forwardBack = pair.forward->apply (doc, applyReason);
+        REQUIRE_MESSAGE (forwardBack != nullptr, applyReason);
+        CHECK (doc.tracks.empty());
+        CHECK (doc.regions.empty());
+    }
+
+    // The asset removal's wrapped record carries removedRegions too.
+    REQUIRE (stack.undo().ok);   // the track restore (the redo side clears — the re-push below is fresh)
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { hash })).ok);
+    CHECK (doc.regions.empty());
+    {
+        const auto historyVar = stack.historyToVar();
+        auto* object = historyVar.getDynamicObject();
+        REQUIRE (object != nullptr);
+        const auto* entries = object->getProperty ("entries").getArray();
+        REQUIRE (entries != nullptr);
+        REQUIRE (entries->size() == 2);
+        const auto removeAsset = (*entries)[1];
+        REQUIRE (removeAsset.getDynamicObject() != nullptr);
+        CHECK (removeAsset.getDynamicObject()->getProperty ("op").toString() == "removeAsset");
+        const auto record = removeAsset.getDynamicObject()->getProperty ("record");
+        auto* recordObject = record.getDynamicObject();
+        REQUIRE (recordObject != nullptr);
+        const auto* regions = recordObject->getProperty ("removedRegions").getArray();
+        REQUIRE (regions != nullptr);
+        CHECK (regions->size() == 1);
+
+        gc::core::undo::CommandPair pair;
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", record, pair, reason));
+        juce::String applyReason;
+        auto inverseBack = pair.inverse->apply (doc, applyReason);
+        REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
+        CHECK (doc.assets.size() == 1);
+        REQUIRE (doc.regions.size() == 1);
+        CHECK (doc.regions[0].hashHex == hash);
+        auto forwardBack = pair.forward->apply (doc, applyReason);
+        REQUIRE_MESSAGE (forwardBack != nullptr, applyReason);
+        CHECK (doc.assets.empty());
+        CHECK (doc.regions.empty());
+    }
+}
+
+TEST_CASE ("story 15: an addRegion record's addedAsset round-trips save/reload; the rebuilt undo removes exactly the auto-added asset")
+{
+    const juce::String fresh = juce::String::repeatedString ("b", 64);
+    ProjectDoc doc;
+    seedRegionDoc (doc, juce::String::repeatedString ("a", 64));   // the doc's asset is NOT the region's hash
+    gc::core::undo::UndoStack stack (doc);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, fresh, 0, 1))).ok);
+    REQUIRE (doc.assets.size() == 2);
+    CHECK (doc.assets[1].hashHex == fresh);   // the auto-add
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("region-added-asset");
+    const auto file = dir.getChildFile ("proj.gcp");
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    ProjectDoc reloaded;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, &history, reason).ok);
+
+    gc::core::undo::UndoStack restoredStack (reloaded);
+    REQUIRE (restoredStack.restoreHistory (history, reason).ok);
+    REQUIRE (restoredStack.depth() == 1);
+    // The rebuilt undo removes exactly the auto-added asset with the region.
+    REQUIRE (restoredStack.undo().ok);
+    CHECK (reloaded.regions.empty());
+    REQUIRE (reloaded.assets.size() == 1);
+    CHECK (reloaded.assets[0].hashHex == juce::String::repeatedString ("a", 64));
+    // The rebuilt redo re-adds both.
+    REQUIRE (restoredStack.redo().ok);
+    REQUIRE (reloaded.regions.size() == 1);
+    REQUIRE (reloaded.assets.size() == 2);
+    CHECK (reloaded.assets[1].hashHex == fresh);
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 15: the assign flow's helpers - the floored project-rate conversion and the whole-bar round-UP")
+{
+    // 24,000 frames at a 48 kHz store rate at a 48 kHz project: identity.
+    CHECK (gc::core::undo::regionSourceFramesAtProjectRate (24000, 48000, 48000) == 24000);
+    // 24,000 stored frames at a 24 kHz source at a 48 kHz project: ×2.
+    CHECK (gc::core::undo::regionSourceFramesAtProjectRate (24000, 24000, 48000) == 48000);
+    // 12,000 stored at 48 kHz into a 24 kHz project: the FLOOR (half).
+    CHECK (gc::core::undo::regionSourceFramesAtProjectRate (12000, 48000, 24000) == 6000);
+    // A 6,001-frame source at a 44,100 Hz store at 48 kHz: floored.
+    const std::int64_t floored = 6001 * 48000 / 44100;
+    CHECK (gc::core::undo::regionSourceFramesAtProjectRate (6001, 44100, 48000) == floored);
+
+    // 96 BPM (96,000 milli-BPM) at 48 kHz: one bar = 16 × 48000·15000/96000
+    // = 120,000 frames. 240,000 project frames = exactly 2 bars (round-up = 2).
+    CHECK (gc::core::undo::regionLengthBarsForSource (240000, 48000, 96000) == 2);
+    // 120,001 frames: just over one bar — rounds UP to 2.
+    CHECK (gc::core::undo::regionLengthBarsForSource (120001, 48000, 96000) == 2);
+    // 120,000 frames: exactly one bar — 1 (no spurious second bar).
+    CHECK (gc::core::undo::regionLengthBarsForSource (120000, 48000, 96000) == 1);
+    // 1 frame: the minimum (a whole bar).
+    CHECK (gc::core::undo::regionLengthBarsForSource (1, 48000, 96000) == 1);
+    // The zero/negative guards.
+    CHECK (gc::core::undo::regionLengthBarsForSource (0, 48000, 96000) == gc::core::kMinRegionLengthBars);
+    CHECK (gc::core::undo::regionSourceFramesAtProjectRate (0, 48000, 48000) == 0);
+}
+
+TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track budget) is refused by the load naming the field")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("v10-region-refusals");
+    const auto file = dir.getChildFile ("proj.gcp");
+    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const auto regionVar = [] (std::int64_t id, int startBar)
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("id", (juce::int64) id);
+        object->setProperty ("trackId", (juce::int64) 1);
+        object->setProperty ("name", juce::String ("Region ") + juce::String ((int) id));
+        object->setProperty ("hash", juce::String::repeatedString ("a", 64));
+        object->setProperty ("startBar", startBar);
+        object->setProperty ("lengthBars", 2);
+        object->setProperty ("sourceOffsetFrames", (juce::int64) 0);
+        object->setProperty ("sourceLengthFrames", (juce::int64) 48000);
+        object->setProperty ("fadeInFrames", (juce::int64) 0);
+        object->setProperty ("fadeOutFrames", (juce::int64) 0);
+        object->setProperty ("loop", 0);
+        return juce::var (object);
+    };
+
+    // The overlap: two regions on one track sharing bar time.
+    {
+        juce::Array<juce::var> regions;
+        regions.add (regionVar (1, 0));
+        regions.add (regionVar (2, 1));
+        auto container = regionContainerJson (hash, regions);
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), container).ok);
+        ProjectDoc doc;
+        juce::String reason;
+        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+        CHECK (reason.contains ("overlap"));
+        CHECK (reason.contains ("Region 1"));
+    }
+
+    // The per-track budget: 17 non-overlapping regions on one track.
+    {
+        juce::Array<juce::var> regions;
+        for (int i = 0; i < gc::core::kMaxRegionsPerTrack + 1; ++i)
+            regions.add (regionVar (i + 1, i * 4));
+        auto container = regionContainerJson (hash, regions);
+        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), container).ok);
+        ProjectDoc doc;
+        juce::String reason;
+        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+        CHECK (reason.contains ("16-region budget"));
+    }
+
     dir.deleteRecursively();
 }

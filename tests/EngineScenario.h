@@ -176,6 +176,10 @@ public:
         return PortStatus::success();
     }
 
+    // Story 15 (CAP-11): the store carries no open handles after playback
+    // passes a region's end (the D4 close — the idle pass closes the cache).
+    [[nodiscard]] int openHandleCount() const noexcept { return (int) open_.size(); }
+
 private:
     struct Open
     {

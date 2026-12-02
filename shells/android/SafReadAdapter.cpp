@@ -130,6 +130,6 @@ PortStatus SafReadAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
 {
     juce::ignoreUnused (handle);
     juce::ignoreUnused (offsetBytes);
-    return PortStatus::failure ("SAF read adapter: seek refused - the adapter is import-only (the streaming reads live in AppFsAdapter, story 15)");
+    return PortStatus::failure ("SAF read adapter: seek refused — the adapter is import-only (the streaming reads live in AppFsAdapter, story 15)");
 }
 } // namespace gc::shell::android

@@ -3105,11 +3105,10 @@ private:
                 if (hasEngine && engineFrame.docRevision != session.lastSeenDocRevision)
                 {
                     session.lastSeenDocRevision = engineFrame.docRevision;
-                session.resyncMirrorsFromFeed (engineFrame.patternFeed);
-                // Story 15 (D12): the prewarm rides the doc-revision change —
-                // a newly assigned region's cache mints on the next tick.
-                session.prewarmRegionCaches();
                     session.resyncMirrorsFromFeed (engineFrame.patternFeed);
+                    // Story 15 (D12): the prewarm rides the doc-revision change —
+                    // a newly assigned region's cache mints on the next tick.
+                    session.prewarmRegionCaches();
                 }
 
                 // Story 12: the stale program mirrors' reseed retry (the

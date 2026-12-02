@@ -367,6 +367,12 @@ public:
                     after.sourceOffsetFrames =
                         juce::jlimit (std::int64_t { 0 },
                                       after.sourceOffsetFrames + after.sourceLengthFrames - 1, frame);
+                    // The in-handle drags the trim start: the length shrinks with
+                    // it, so offset + length never passes the card's source total.
+                    after.sourceLengthFrames =
+                        juce::jlimit (std::int64_t { 1 },
+                                      std::max<std::int64_t> (1, cardFeed.sourceFramesTotal - after.sourceOffsetFrames),
+                                      after.sourceLengthFrames);
                     break;
                 case Drag::trimOut:
                     after.sourceLengthFrames =
@@ -465,14 +471,17 @@ public:
                              || newFeed.regionStreamStates != feed.regionStreamStates
                              || newFeed.trackStreamStates != feed.trackStreamStates
                              || newFeed.selectedRegionId != feed.selectedRegionId
+                             || newFeed.barFrames != feed.barFrames
                              || newFeed.hint != feed.hint;
         if (! changed)
         {
             // The peaks ride their own change check (the shells' cache updates
-            // on a doc revision; the array compare is cheap at ≤ 64 regions).
+            // on a doc revision; the array compare is cheap at ≤ 64 regions) —
+            // and the open card's Feed rebuilds with them.
             if (newFeed.regionPeaks != feed.regionPeaks)
             {
                 feed.regionPeaks = newFeed.regionPeaks;
+                refreshRegionCard();
                 repaint();
             }
             return;
@@ -480,6 +489,17 @@ public:
         feed = newFeed;
         // The card follows its region's doc mirror while open (the command
         // record moves it; an unchanged feed repaints nothing).
+        refreshRegionCard();
+        resized();
+        repaint();
+    }
+
+private:
+    // The open card's Feed rebuild (the region's doc mirror + the shells'
+    // peak cache + the bar-grid domain — called on any feed change that can
+    // move the card's fields, including a tempo-only `barFrames` change).
+    void refreshRegionCard()
+    {
         if (feed.selectedRegionId != 0)
         {
             regionCard.setVisible (true);
@@ -502,9 +522,9 @@ public:
         {
             regionCard.setVisible (false);
         }
-        resized();
-        repaint();
     }
+
+public:
 
     //==========================================================================
     // Layout geometry, computed once per resize — shared with the headless

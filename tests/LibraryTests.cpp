@@ -1307,8 +1307,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     juce::String cachePath2;
     std::int64_t cacheFrames2 = 0;
     REQUIRE (importer.mintStreamCache (hash, 48000, cachePath2, cacheFrames2, reason).ok);
-    CHECK (cacheFrames2 == cacheFrames);
-    std::vector<char> cacheBytes2;
+    CHECK (cacheFrames2 == cacheFrames);    std::vector<char> cacheBytes2;
     {
         gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
         REQUIRE (fs.open (cachePath2, gc::core::io::FileAccessMode::read, handle).ok);
@@ -1382,7 +1381,87 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     const auto* halfFloats = reinterpret_cast<const float*> (halfBytes.data());
     CHECK (halfFloats[1000] > 0.4f);   // past the interpolator's ramp-in, the values sit near the source's constant
     CHECK (halfFloats[1000] < 0.6f);
+    CHECK (halfFloats[1001] == halfFloats[1000]);   // mono duplicates channel 0 in the cache
     juce::ignoreUnused (halfFloats);
+
+    // The STEREO sources: the cache's interleaved right channel is the
+    // source's channel 1 (same-rate AND rate-conversion).
+    {
+        const std::size_t stereoFrames = 2000;
+        std::vector<float> leftChannel (stereoFrames, 0.3f);
+        std::vector<float> rightChannel (stereoFrames, 0.7f);
+        std::vector<const float*> planar { leftChannel.data(), rightChannel.data() };
+        std::vector<char> stereoContainer;
+        REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar.data(), (std::int64_t) stereoFrames,
+                                                                 2, 48000, stereoContainer).ok);
+        const juce::String stereoHash = juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString().toLowerCase();
+        REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (stereoHash).getFullPathName(),
+                                                     stereoContainer.data(), stereoContainer.size()).ok);
+        juce::String stereoPath;
+        std::int64_t stereoOut = 0;
+        REQUIRE (importer.mintStreamCache (stereoHash, 48000, stereoPath, stereoOut, reason).ok);
+        CHECK (stereoOut == (std::int64_t) stereoFrames);
+        std::vector<char> stereoBytes;
+        {
+            gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+            REQUIRE (fs.open (stereoPath, gc::core::io::FileAccessMode::read, handle).ok);
+            char chunk[4096];
+            for (;;)
+            {
+                std::size_t got = 0;
+                REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+                if (got == 0)
+                    break;
+                stereoBytes.insert (stereoBytes.end(), chunk, chunk + got);
+            }
+            REQUIRE (fs.close (handle).ok);
+        }
+        REQUIRE (stereoBytes.size() == (std::size_t) stereoOut * 8);
+        const auto* stereoFloats = reinterpret_cast<const float*> (stereoBytes.data());
+        // The known frame: interleaved [2k] = ch0, [2k+1] = ch1.
+        constexpr std::size_t kFrame = 1234;
+        CHECK (stereoFloats[kFrame * 2] == 0.3f);
+        CHECK (stereoFloats[kFrame * 2 + 1] == 0.7f);
+    }
+    {
+        // The rate-conversion leg: a 24 kHz STEREO source doubles to 48 kHz.
+        const std::size_t stereoFrames = 1500;
+        std::vector<float> leftChannel (stereoFrames, 0.2f);
+        std::vector<float> rightChannel (stereoFrames, 0.8f);
+        std::vector<const float*> planar { leftChannel.data(), rightChannel.data() };
+        std::vector<char> stereoContainer;
+        REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar.data(), (std::int64_t) stereoFrames,
+                                                                 2, 24000, stereoContainer).ok);
+        const juce::String stereoHash = juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString().toLowerCase();
+        REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (stereoHash).getFullPathName(),
+                                                     stereoContainer.data(), stereoContainer.size()).ok);
+        juce::String stereoPath;
+        std::int64_t stereoOut = 0;
+        REQUIRE (importer.mintStreamCache (stereoHash, 48000, stereoPath, stereoOut, reason).ok);
+        CHECK (stereoOut == (std::int64_t) stereoFrames * 2);
+        std::vector<char> stereoBytes;
+        {
+            gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+            REQUIRE (fs.open (stereoPath, gc::core::io::FileAccessMode::read, handle).ok);
+            char chunk[4096];
+            for (;;)
+            {
+                std::size_t got = 0;
+                REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+                if (got == 0)
+                    break;
+                stereoBytes.insert (stereoBytes.end(), chunk, chunk + got);
+            }
+            REQUIRE (fs.close (handle).ok);
+        }
+        REQUIRE (stereoBytes.size() == (std::size_t) stereoOut * 8);
+        const auto* stereoFloats = reinterpret_cast<const float*> (stereoBytes.data());
+        // Past the ramp-in, both channels sit near their source constants.
+        CHECK (stereoFloats[2000] > 0.1f);
+        CHECK (stereoFloats[2000] < 0.3f);
+        CHECK (stereoFloats[2001] > 0.7f);
+        CHECK (stereoFloats[2001] < 0.9f);
+    }
 
     // A missing stream directory is a visible refusal naming the path.
     const auto otherStore = dir.getChildFile ("nostore");

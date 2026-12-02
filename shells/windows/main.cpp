@@ -1575,7 +1575,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         std::int64_t cacheFrames = 0;
         juce::String mintReason;
         const int projectRate = controller.doc().sampleRate;
-        if (! gc::core::project::Importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).mintStreamCache (imported.hashHex, projectRate, cachePath, cacheFrames, mintReason).ok)
+        if (! importer.mintStreamCache (imported.hashHex, projectRate, cachePath, cacheFrames, mintReason).ok)
             return fail15 ("the story-15 leg's stream cache mint failed");
         if (cacheFrames <= 0)
             return fail15 ("the story-15 leg's stream cache mint produced no frames");
@@ -3988,7 +3988,7 @@ private:
         juce::String cachePath;
         std::int64_t cacheFrames = 0;
         juce::String mintReason;
-        if (auto status = gc::core::project::Importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).mintStreamCache (canonical, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
+        if (auto status = captureImporter().mintStreamCache (canonical, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
         {
             // A failed mint is a NAMED refusal (D12), never a silent gap.
             sessionHintText = "stream cache: " + mintReason;
@@ -4044,7 +4044,7 @@ private:
             juce::String cachePath;
             std::int64_t cacheFrames = 0;
             juce::String mintReason;
-            if (auto status = gc::core::project::Importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).mintStreamCache (region.hashHex, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
+            if (auto status = captureImporter().mintStreamCache (region.hashHex, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
             {
                 // A failed mint is a named refusal naming the asset and the
                 // stage; the streamer's missing state carries the track side.

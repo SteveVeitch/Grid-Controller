@@ -3363,7 +3363,7 @@ void Engine::refreshRegionRows()
         int count = 0;
         for (const auto& region : doc.regions)
         {
-            if (region.trackId != track.id || count >= kMaxRegionsTotal)
+            if (region.trackId != track.id || count >= kMaxRegionsPerTrack)
                 continue;
             auto& row = regionRows_[t][(std::size_t) count];
             row.regionId = region.id;
@@ -3394,17 +3394,17 @@ void Engine::serviceStreamers()
     RtTelemetryFrame rt;
     const bool haveRt = rtTelemetry_.read (rt);
     const std::int64_t playhead = haveRt ? rtEffectivePlayhead (rt) : 0;
-    const bool playing = rtPlayingNow();
     for (int strip = 0; strip < kMaxTracks; ++strip)
     {
         if (strip >= desired_.stripCount)
         {
-            streamers_[strip].retire();
+            streamers_[strip].retire (storeFs_);
+            lastMissingRegion_[strip] = 0;   // the latch clears with the retire (a re-add re-names)
             continue;
         }
         streamers_[strip].service (storeFs_,
                                    regionCachePaths_[strip], regionRows_[strip], regionRowCount_[strip],
-                                   playing, playhead,
+                                   playhead,
                                    desired_.streamRateHz, desired_.tempoMilliBpm);
         // D12: a missing cache is a NAMED refusal (once per region) — the track
         // stays silent with the stream state carrying it; never a silent gap.

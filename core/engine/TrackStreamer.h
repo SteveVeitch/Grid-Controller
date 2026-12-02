@@ -80,14 +80,13 @@ public:
     //==========================================================================
     // ENGINE THREAD (the 1 ms poll): fills the pool ahead of the RT cursor.
     // `rows`/`cachePaths` are the track's regions (parallel arrays); the fill
-    // picks the row covering each position as it advances. `playing` and
-    // `playheadTransport` (the honest playhead — a locate's target while its
-    // application is pending) drive the fill origin while the transport is
-    // stopped.
+    // picks the row covering each position as it advances. `playheadTransport`
+    // (the honest playhead — a locate's target while its application is
+    // pending) anchors the fill origin while the transport is stopped.
     //==========================================================================
     void service (io::IFileAccessPort& fs,
                   const juce::String* cachePaths, const RegionRow* rows, int count,
-                  bool playing, std::int64_t playheadTransport, int rateHz, int tempoMilliBpm);
+                  std::int64_t playheadTransport, int rateHz, int tempoMilliBpm);
 
     // ENGINE THREAD: a transport op (play/stop/locate) re-anchors the reads —
     // a version bump so the RT switches with the defined seam, the fill
@@ -95,8 +94,8 @@ public:
     void reanchor();
 
     // ENGINE THREAD: the doc no longer names this track (a removal) — the fill
-    // stops, the state goes idle.
-    void retire();
+    // stops, the state goes idle, and the open cache handle closes.
+    void retire (io::IFileAccessPort& fs);
 
     //==========================================================================
     // RT (audio callback): copy the pool's frames for
@@ -147,12 +146,16 @@ private:
     std::atomic<std::int32_t> underruns_ { 0 };
 
     // Producer-side fill state.
+    std::int64_t lastOrigin_ = -1;      // the previous fill origin (a BACKWARD move re-anchors)
     std::int64_t fillPos_ = 0;          // the next transport position to produce
     std::uint32_t fillVersion_ = 0;     // the bounds version of the frames being produced
     RegionRow activeRow_ {};            // the row the current reads serve (invalid = none)
     bool activeRowValid_ = false;
     bool cacheMissing_ = false;         // the named refusal's latch (re-checked periodically)
     int missingRecheck_ = 0;            // the missing-state re-check cadence
+    juce::String requestedCachePath_ {};   // the ACTIVE row's real cache path (survives a failed open —
+                                           // the missing-state re-check re-opens THIS path)
+    bool producerGapOpen_ = false;      // the producer's read-failure per-gap edge (the RT's pattern)
     std::int64_t fileCursorBytes_ = -1; // the open handle's byte cursor (seeks only on a real jump)
     bool fileOpen_ = false;
     io::FileHandle fileHandle_ = io::kInvalidFileHandle;

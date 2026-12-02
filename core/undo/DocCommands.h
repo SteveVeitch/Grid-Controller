@@ -1981,11 +1981,15 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
         if (auto* current = findPad (doc, patch.bank, patch.pad); current != nullptr)
             *current = patch.from;
 
-    // Story 15 (D11): the cleared regions restore (their ids must be absent —
-    // the removal took them with the asset; the canonical id-ascending
-    // insertion restores the doc's sparse order exactly).
-    for (const auto& region : removedRegions)
+    // Story 15 (D11): the cleared regions restore — against the CURRENT doc
+    // (the budgets and the D6 overlap rule re-checked; a restored region
+    // colliding with a doc entry added after the removal refuses naming both,
+    // so the doc never lands in a state the loader refuses). Their ids must
+    // be absent — the removal took them with the asset; the canonical
+    // id-ascending insertion restores the doc's sparse order exactly.
+    for (std::size_t i = 0; i < removedRegions.size(); ++i)
     {
+        const auto& region = removedRegions[i];
         for (const auto& existing : doc.regions)
             if (existing.id == region.id)
             {
@@ -1993,6 +1997,71 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
                                 + juce::String ((juce::int64) region.id) + " already exists";
                 return nullptr;
             }
+        for (std::size_t j = 0; j < i; ++j)
+            if (removedRegions[j].id == region.id)
+            {
+                outReason = juce::String ("the asset record carries a duplicate region id ")
+                                + juce::String ((juce::int64) region.id);
+                return nullptr;
+            }
+        // The budgets (all-or-nothing, AD-5, named with the numbers).
+        int trackRegions = 0;
+        for (const auto& existing : doc.regions)
+            if (existing.trackId == region.trackId)
+                ++trackRegions;
+        for (std::size_t j = 0; j < i; ++j)
+            if (removedRegions[j].trackId == region.trackId)
+                ++trackRegions;
+        if (trackRegions + 1 > gc::core::kMaxRegionsPerTrack)
+        {
+            outReason = juce::String ("refused region restore: track id ")
+                            + juce::String ((juce::int64) region.trackId) + " carries "
+                            + juce::String (trackRegions) + " regions and the restore would add one, above the "
+                            + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
+            return nullptr;
+        }
+        if (doc.regions.size() + i + 1 > (std::size_t) gc::core::kMaxRegionsTotal)
+        {
+            outReason = juce::String ("refused region restore: the doc carries ")
+                            + juce::String ((int) doc.regions.size()) + " regions and the restore would add "
+                            + juce::String ((int) (i + 1)) + ", above the "
+                            + juce::String (gc::core::kMaxRegionsTotal) + "-region budget";
+            return nullptr;
+        }
+        // The D6 overlap rule vs the current doc AND the batch's earlier entries.
+        for (const auto& existing : doc.regions)
+        {
+            if (existing.trackId != region.trackId)
+                continue;
+            if (existing.startBar < region.startBar + region.lengthBars
+                && region.startBar < existing.startBar + existing.lengthBars)
+            {
+                outReason = juce::String ("refused region restore: '") + existing.name + "' (bars "
+                                + juce::String (existing.startBar) + ".."
+                                + juce::String (existing.startBar + existing.lengthBars) + ") and '"
+                                + region.name + "' (bars " + juce::String (region.startBar) + ".."
+                                + juce::String (region.startBar + region.lengthBars)
+                                + ") would overlap on one track";
+                return nullptr;
+            }
+        }
+        for (std::size_t j = 0; j < i; ++j)
+        {
+            const auto& other = removedRegions[j];
+            if (other.trackId != region.trackId)
+                continue;
+            if (other.startBar < region.startBar + region.lengthBars
+                && region.startBar < other.startBar + other.lengthBars)
+            {
+                outReason = juce::String ("refused region restore: '") + other.name + "' (bars "
+                                + juce::String (other.startBar) + ".."
+                                + juce::String (other.startBar + other.lengthBars) + ") and '"
+                                + region.name + "' (bars " + juce::String (region.startBar) + ".."
+                                + juce::String (region.startBar + region.lengthBars)
+                                + ") would overlap on one track";
+                return nullptr;
+            }
+        }
         insertRegionCanonical (doc.regions, region);
     }
 
@@ -3304,6 +3373,25 @@ public:
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
     {
+        // The remove-if-added asset's presence is verified BEFORE the region
+        // leaves the doc: a half-mutated doc (the region gone, the refusal
+        // returned) is never handed back (the pre-state discipline).
+        if (removeAssetHex.isNotEmpty())
+        {
+            bool assetFound = false;
+            for (const auto& asset : doc.assets)
+                if (asset.hashHex == removeAssetHex)
+                {
+                    assetFound = true;
+                    break;
+                }
+            if (! assetFound)
+            {
+                outReason = juce::String ("the region's added asset '") + removeAssetHex
+                                + "' is missing from the doc";
+                return nullptr;
+            }
+        }
         for (auto it = doc.regions.begin(); it != doc.regions.end(); ++it)
         {
             if (it->id != region.id)
@@ -3855,6 +3943,11 @@ constexpr int kHistoryRecordLenientVersion = 6;
                 outReason = "the asset record carries both the legacy 'pads' shape and the story-7 'whole'/'patches' shape; such a record is ambiguous";
                 return false;
             }
+            if (! project::assetFromVar (object->getProperty ("asset"), asset, outReason))
+            {
+                outReason = "bad asset record: " + outReason;
+                return false;
+            }
             // The story-7 shape's optional region cascade (story 15): a
             // PRESENT key must be an array; every region must name the
             // record's asset (the cascade that produced the record cleared
@@ -3888,11 +3981,6 @@ constexpr int kHistoryRecordLenientVersion = 6;
                         return false;
                     }
                 removedRegions.push_back (std::move (region));
-            }
-            if (! project::assetFromVar (object->getProperty ("asset"), asset, outReason))
-            {
-                outReason = "bad asset record: " + outReason;
-                return false;
             }
             // The two story-7 payload keys are each optional (a cascade may
             // carry only whole entries, only patches, or both — the dispatch

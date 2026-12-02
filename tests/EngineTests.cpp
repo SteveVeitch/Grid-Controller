@@ -6999,3 +6999,145 @@ TEST_CASE ("story 15: a locate INSIDE a region starts at the loop-aware source f
         }
     }
 }
+
+
+TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per contiguous span and the stream recovers")
+{
+    // The store-side injection: the streamers' reads ride an InjectingFs
+    // wrapping the harness's MemoryFs (the TestSupport injection — the seek
+    // AND the read refuse, the producer counts the edge, and the recovery
+    // restores the stream). The engine, controller and store all bind the
+    // injecting wrapper; the doc container never seeks mid-take.
+    MemoryFs fs;
+    gc::testsupport::InjectingFs store (fs);
+    gc::testsupport::LogRecorder services;
+    services.appData = "appdata";
+    gc::core::project::ProjectController controller (store, services);
+    auto engine = std::make_unique<Engine> (controller, store, services);
+    juce::ignoreUnused (controller.create ("engine-injection.gcp"));
+
+    const juce::String hashHex = juce::String::repeatedString ("7", 64);
+    REQUIRE (engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    {
+        auto track = makeTrack (1, "Kick");
+        track.level = 1000;
+        REQUIRE (engine->executeDocCommand (std::make_unique<gc::core::undo::AddTrackCommand> (track)).ok);
+    }
+
+    // The canonical cache (stereo interleaved float32; the mint's layout).
+    {
+        std::vector<float> pcm ((std::size_t) 48000 * 2);
+        for (std::int64_t k = 0; k < 48000; ++k)
+        {
+            pcm[(std::size_t) k * 2] = cacheFrameValue (k);
+            pcm[(std::size_t) k * 2 + 1] = cacheFrameValue (k);
+        }
+        const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+        const juce::String path = gc::core::project::Importer::streamCachePathFor (storeDirectory, hashHex, 48000);
+        REQUIRE (gc::core::project::writeAtomically (store, path, pcm.data(), pcm.size() * sizeof (float)).ok);
+    }
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 4;
+    region.sourceLengthFrames = 48000;
+    region.loop = 1;   // the loop keeps the reads alive past the cache's end
+    REQUIRE (engine->executeDocCommand (std::make_unique<gc::core::undo::AddRegionCommand> (region)).ok);
+    engine->runEngineLoopOnce();
+    REQUIRE (engine->transportPlay().ok);
+    engine->runEngineLoopOnce();
+
+    // The pull driver (the harness's shape, bound to the manual engine).
+    const auto pull = [&] (std::int64_t streamPosition)
+    {
+        juce::AudioBuffer<float> buffer (2, kPullFrames);
+        engine->processAudio (buffer, streamPosition);
+        return buffer.getSample (0, 0);
+    };
+
+    // Warm the path: the reads are healthy.
+    std::int64_t pos = 0;
+    for (int i = 0; i < 16; ++i)
+    {
+        juce::ignoreUnused (pull (pos));
+        engine->runEngineLoopOnce();
+        pos += kPullFrames;
+    }
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (engine->readEngineTelemetry (frame));
+    CHECK (frame.trackAudioFeed.tracks[0].state == gc::core::engine::StreamState::ready);
+    CHECK (frame.trackAudioFeed.tracks[0].underruns == 0);
+
+    // Arm the injection: every seek/read refuses. The producer's read
+    // failures trail silence with ONE counted underrun per contiguous
+    // failing span — never one per frame.
+    store.failRead = true;
+    for (int i = 0; i < 12; ++i)
+    {
+        juce::ignoreUnused (pull (pos));
+        engine->runEngineLoopOnce();
+        pos += kPullFrames;
+    }
+    REQUIRE (engine->readEngineTelemetry (frame));
+    CHECK (frame.trackAudioFeed.tracks[0].underruns <= 4);   // the per-gap edge (one contiguous span)
+
+    // The injection off: the reads recover, the state returns to ready, and
+    // no NEW underruns appear (the edge closed with the failing span).
+    const auto underrunsAtFailure = frame.trackAudioFeed.tracks[0].underruns;
+    store.failRead = false;
+    for (int i = 0; i < 8; ++i)
+    {
+        juce::ignoreUnused (pull (pos));
+        engine->runEngineLoopOnce();
+        pos += kPullFrames;
+    }
+    REQUIRE (engine->readEngineTelemetry (frame));
+    CHECK (frame.trackAudioFeed.tracks[0].state == gc::core::engine::StreamState::ready);
+    CHECK (frame.trackAudioFeed.tracks[0].underruns == underrunsAtFailure);
+    juce::ignoreUnused (engine->transportStop());
+}
+
+TEST_CASE ("story 15: after playback passes a region's end and stops, the store carries no open handles (the D4 close)"){
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("8", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    // One bar (24,000 frames at the test's 480 BPM), loop OFF, the source
+    // shorter than the bar: the region ends and the reads close.
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 1;
+    region.sourceLengthFrames = 48000;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // The baseline: the project's own lock handle rides the session (AD-11).
+    const auto baseline = harness.fs.openHandleCount();
+    CHECK (baseline >= 1);
+
+    // Pull past the region's end (24,000 frames + slack): the idle pass
+    // closes the region's own handle (D4).
+    std::int64_t pos = 0;
+    for (int i = 0; i < 120; ++i)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+        pos += kPullFrames;
+    }
+    REQUIRE (harness.engine->transportStop().ok);
+    harness.runEngine();
+    harness.runEngine();
+    CHECK (harness.fs.openHandleCount() == baseline);   // no cache handle stays open
+}

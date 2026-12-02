@@ -139,7 +139,7 @@ namespace gc::core::project
 // as arrays (a dropped key is malformed, never defaulted), every clip/span
 // record passes the ONE validators (duplicate clip ids refuse; a span naming
 // an unknown clip refuses; an out-of-range value refuses naming the field),
-// migrated, and the next save stamps 9.
+// and the next save stamps 9.
 //
 // Story 15 (AD-9): the version becomes 10 with the audio REGIONS (CAP-11) —
 // the typed `regions` array joins the clips/arrangement pattern: a region is

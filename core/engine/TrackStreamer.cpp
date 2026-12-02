@@ -145,9 +145,8 @@ void TrackStreamer::writeFrames (const float* interleaved, std::int64_t startPos
 
 void TrackStreamer::service (io::IFileAccessPort& fs,
                              const juce::String* cachePaths, const RegionRow* rows, int count,
-                             bool playing, std::int64_t playheadTransport, int rateHz, int tempoMilliBpm)
+                             std::int64_t playheadTransport, int rateHz, int tempoMilliBpm)
 {
-    juce::ignoreUnused (playing);
     const std::int64_t barFrames = Transport::barLengthSamples (rateHz, tempoMilliBpm);
     if (barFrames <= 0)
         return;
@@ -156,24 +155,33 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     // reads re-issue from validated bounds), and while the transport is
     // stopped the honest playhead anchors the prewarm (D5: a play from a
     // stopped position inside a region starts at the located source frame,
-    // sample-exact — the fill pre-reads from there).
+    // sample-exact — the fill pre-reads from there). The fill re-anchors ONLY
+    // on a BACKWARD origin move (a transport op / locate), on the first
+    // service call, or when no row is active (the transport op's
+    // invalidation, or the walk ended in idle silence) — never merely because
+    // the RT cursor advanced (that would discard and rewrite the whole ahead
+    // fill every pass; the walking transition re-activates its row within
+    // the same pass, so the ahead fill survives region-to-region).
     const std::int64_t cursor = rtCursor_.load (std::memory_order_acquire);
     std::int64_t origin = std::max (cursor, playheadTransport);
-    if (origin != fillPos_ || (! activeRowValid_ && ! cacheMissing_))
+    if (origin < lastOrigin_ || lastOrigin_ < 0 || ! activeRowValid_)
     {
-        // A moved origin (a transport op, or the first service call) re-anchors.
         fillPos_ = origin;
         activeRowValid_ = false;
         state_ = StreamState::idle;
         activeRegionId_ = 0;
+        producerGapOpen_ = false;
     }
+    lastOrigin_ = origin;
 
     // The lookahead cap: the ring is kStreamRingFrames deep, so a 2-bar
     // lookahead at a very slow tempo must never exceed half the ring (the
-    // producer would otherwise lap the RT's unread frames).
+    // producer would otherwise lap the RT's unread frames). The fill horizon
+    // is the PLAY POSITION + lookahead — never fillPos_ + lookahead (the
+    // fill must stay bounded ahead of the RT cursor, never lap the ring).
     const std::int64_t lookaheadFrames = std::min (kStreamLookaheadBars * barFrames,
                                                    (std::int64_t) kStreamRingFrames / 2);
-    std::int64_t target = fillPos_ + lookaheadFrames;
+    std::int64_t target = origin + lookaheadFrames;
 
     // All of a track's rows share the revision's version (the engine's
     // derivation); the silence blocks carry it too, so crossing in and out of
@@ -221,7 +229,7 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
         {
             if (activeRow_.regionId != row->regionId)
             {
-                activeRowValid_ = false;   // the transition: the next pass re-activates the new row
+                activeRowValid_ = false;   // the transition: the same walk re-activates the new row below
             }
             else if (activeRow_.version != row->version
                      || activeRow_.startSample != row->startSample || activeRow_.endSample != row->endSample
@@ -274,20 +282,21 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
             activeRowValid_ = true;
             activeRegionId_ = row->regionId;
             scratchCount_ = 0;
-            openCache (fs, cachePaths != nullptr ? cachePaths[rowIndex] : juce::String());
+            requestedCachePath_ = cachePaths != nullptr ? cachePaths[rowIndex] : juce::String();
+            openCache (fs, requestedCachePath_);
             state_ = cacheMissing_ ? StreamState::missing : StreamState::preparing;
         }
 
         // The honest missing state: a missing cache is a named refusal, never
         // silent audio loss (D12). The track is silent with the state; the
         // shell's "prepare" affordance re-mints, and the fill re-checks
-        // periodically.
+        // periodically by re-opening the ACTIVE row's real path.
         if (cacheMissing_)
         {
             if (++missingRecheck_ >= 64)
             {
                 missingRecheck_ = 0;
-                openCache (fs, openPath_);
+                openCache (fs, requestedCachePath_);
                 if (! cacheMissing_)
                     state_ = StreamState::preparing;
             }
@@ -296,7 +305,8 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
                 state_ = StreamState::missing;
                 const std::int64_t blockStart = (fillPos_ / kEngineSubBlockFrames) * kEngineSubBlockFrames;
                 const int frames = (int) std::min<std::int64_t> (kEngineSubBlockFrames - (fillPos_ - blockStart),
-                                                                 target - fillPos_);                beginBlock (blockStart);
+                                                                 target - fillPos_);
+                beginBlock (blockStart);
                 const float silence[kStreamChannels] = { 0.0f, 0.0f };
                 for (int i = 0; i < frames; ++i)
                     writeFrames (silence, fillPos_ + i, 1);
@@ -340,14 +350,15 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
             const std::int64_t position = fillPos_ + (std::int64_t) i;
             // The source frame (D8's loop semantics): on = the trimmed source
             // repeats from the trim start until lengthBars elapse (the last
-            // repetition truncates at the region end); off = plays once, cut
-            // at the region end.
+            // repetition truncates at the region end); off = plays once, and
+            // positions past the trimmed source end trail SILENCE.
             std::int64_t sourceFrame = activeRow_.sourceOffsetFrames + (position - activeRow_.startSample);
+            const bool pastSource = activeRow_.loop == 0
+                                        && sourceFrame >= activeRow_.sourceOffsetFrames
+                                                           + activeRow_.sourceLengthFrames;
             if (activeRow_.loop != 0 && activeRow_.sourceLengthFrames > 0)
                 sourceFrame = activeRow_.sourceOffsetFrames
                                   + ((position - activeRow_.startSample) % activeRow_.sourceLengthFrames);
-            else if (sourceFrame >= activeRow_.sourceOffsetFrames + activeRow_.sourceLengthFrames)
-                sourceFrame = activeRow_.sourceOffsetFrames;   // beyond the source: silence (the fade read below clamps to 0 gain)
             // The outer-edge fades (D8): linear over the region's OUTER
             // timeline edges, clamped to the region's total frames; loop
             // repetitions carry no internal fades (the fade is a function of
@@ -370,16 +381,31 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
             // The cache read: sequential within the region (a bounded chunk in
             // the scratch), a seek on any jump (the region start, a loop wrap,
             // a re-anchor — the port's story-15 seek).
-            if (! readSourceFrames (fs, sourceFrame, 1))
+            if (pastSource)
             {
-                // A read failure publishes a counted underrun and the track
-                // continues on the ring's remaining frames, then silence (the
-                // I/O matrix's read-failure row).
-                underruns_.fetch_add (1, std::memory_order_acq_rel);
+                // D8: the source played once and ended — the region's tail is
+                // SILENCE (authored, never a counted underrun).
+                producerGapOpen_ = false;
                 const float silence[kStreamChannels] = { 0.0f, 0.0f };
                 writeFrames (silence, position, 1);
                 continue;
             }
+            if (! readSourceFrames (fs, sourceFrame, 1))
+            {
+                // A read failure publishes a counted underrun (ONE per
+                // contiguous failing span — the RT's gap-edge pattern) and the
+                // track continues on the ring's remaining frames, then silence
+                // (the I/O matrix's read-failure row).
+                if (! producerGapOpen_)
+                {
+                    producerGapOpen_ = true;
+                    underruns_.fetch_add (1, std::memory_order_acq_rel);
+                }
+                const float silence[kStreamChannels] = { 0.0f, 0.0f };
+                writeFrames (silence, position, 1);
+                continue;
+            }
+            producerGapOpen_ = false;
             const std::size_t index = (std::size_t) (sourceFrame - scratchStartFrame_) * 2;
             const float left = sourceScratch_[index] * gain;
             const float right = sourceScratch_[index + 1] * gain;
@@ -388,6 +414,42 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
         }
         commitBlock (blockStart);
         fillPos_ += frames;
+    }
+
+    // The honest state reflects the PLAYHEAD's context (D12): the walk's own
+    // end state can differ (the fill may sit past the region's end while the
+    // playhead is still inside it, or vice versa). The playhead's covering
+    // row decides:
+    //   none            → idle;
+    //   not the reads'  → preparing (the fill has not reached the playhead's
+    //     row yet) — its own activation decides the missing refusal;
+    //   the active row  → the row's own state: missing (the named refusal)
+    //     or ready (the fill is at/ahead of the playhead).
+    std::int64_t coveringIndex = -1;
+    for (int i = 0; i < count; ++i)
+        if (rows[i].startSample <= origin && origin < rows[i].endSample)
+        {
+            coveringIndex = i;
+            break;
+        }
+    if (coveringIndex < 0)
+    {
+        state_ = StreamState::idle;
+        activeRegionId_ = 0;
+    }
+    else if (! activeRowValid_ || activeRow_.regionId != rows[coveringIndex].regionId)
+    {
+        // The playhead's row is not the reads' active row: the fill either
+        // already walked past it (the playhead's frame is on the ring — the
+        // lookahead's next region holds the reads) or has not reached it yet.
+        state_ = fillPos_ > origin ? StreamState::ready : StreamState::preparing;
+        activeRegionId_ = rows[coveringIndex].regionId;
+    }
+    else
+    {
+        state_ = cacheMissing_ ? StreamState::missing
+                                : (fillPos_ >= origin ? StreamState::ready : StreamState::preparing);
+        activeRegionId_ = activeRow_.regionId;
     }
 }
 
@@ -399,14 +461,19 @@ void TrackStreamer::reanchor()
     fillPos_ = std::max (rtCursor_.load (std::memory_order_acquire), fillPos_);
     ++fillVersion_;
     activeRowValid_ = false;   // the next service re-derives the reads
+    producerGapOpen_ = false;
     state_ = StreamState::idle;
     activeRegionId_ = 0;
 }
 
-void TrackStreamer::retire()
+void TrackStreamer::retire (io::IFileAccessPort& fs)
 {
+    closeCache (fs);   // a removed track's handle closes (never leaked until slot reuse)
     fillPos_ = rtCursor_.load (std::memory_order_acquire);
     activeRowValid_ = false;
+    producerGapOpen_ = false;
+    cacheMissing_ = false;
+    missingRecheck_ = 0;
     state_ = StreamState::idle;
     activeRegionId_ = 0;
 }
@@ -489,29 +556,67 @@ void TrackStreamer::mixInto (int stripIndex, MixerGraph& mixer, std::int64_t tra
         const int blockOffset = (int) (position - blockStart);
         const int run = (int) std::min<std::int64_t> (kEngineSubBlockFrames - blockOffset,
                                                       (std::int64_t) (frames - done));
-        for (int i = 0; i < run; ++i)
+        // The staged copy (the seqlock read): the blended values are computed
+        // BEFORE any side effect; the epoch re-check after the copy validates
+        // the read — a producer rewrite landing mid-copy re-reads once, then
+        // degrades to silence (counted) rather than committing torn samples.
+        // The seam counter advances only on the COMMIT (a re-read re-blends
+        // from the same window). Stack locals only — no allocation (AD-3).
+        float staged[2][kEngineSubBlockFrames];
+        int committed = 0;
+        for (int pass = 0; pass < 2; ++pass)
         {
-            float left = block.samples[0][(std::size_t) (blockOffset + i)];
-            float right = block.samples[1][(std::size_t) (blockOffset + i)];
-            if (seamRemaining_ > 0)
+            const std::uint32_t epochBefore = block.epoch.load (std::memory_order_acquire);
+            if ((epochBefore % 2) != 0 || block.startPos != blockStart || block.version == 0)
+                break;   // became unstable between the pre-check and here: the gap path below
+            for (int i = 0; i < run; ++i)
             {
-                // Old tail out, new in: a fixed linear crossfade over the
-                // defined seam window.
-                const int seamIndex = kStreamSeamFrames - seamRemaining_;
-                const float w = (float) (seamIndex + 1) / (float) kStreamSeamFrames;
-                left = seamCapture_[0][seamIndex] * (1.0f - w) + left * w;
-                right = seamCapture_[1][seamIndex] * (1.0f - w) + right * w;
-                --seamRemaining_;
+                float left = block.samples[0][(std::size_t) (blockOffset + i)];
+                float right = block.samples[1][(std::size_t) (blockOffset + i)];
+                if (seamRemaining_ > 0)
+                {
+                    // Old tail out, new in: a fixed linear crossfade over the
+                    // defined seam window (computed, not yet consumed).
+                    const int seamIndex = kStreamSeamFrames - seamRemaining_;
+                    const float w = (float) (seamIndex + 1) / (float) kStreamSeamFrames;
+                    left = seamCapture_[0][seamIndex] * (1.0f - w) + left * w;
+                    right = seamCapture_[1][seamIndex] * (1.0f - w) + right * w;
+                }
+                staged[0][i] = left;
+                staged[1][i] = right;
             }
-            const int frame = done + i;
-            mixer.addToStrip (stripIndex, 0, frame, left);
-            mixer.addToStrip (stripIndex, 1, frame, right);
-            // The rolling tail (the next seam's old side).
-            seamTail_[0][seamTailPos_] = left;
-            seamTail_[1][seamTailPos_] = right;
-            seamTailPos_ = (seamTailPos_ + 1) % kStreamSeamFrames;
-            tailCount_ = std::min (tailCount_ + 1, kStreamSeamFrames);
-            tailPrimed_ = true;
+            const std::uint32_t epochAfter = block.epoch.load (std::memory_order_acquire);
+            if (epochAfter == epochBefore)
+            {
+                // The read is clean: commit the side effects.
+                for (int i = 0; i < run; ++i)
+                {
+                    const int frame = done + i;
+                    mixer.addToStrip (stripIndex, 0, frame, staged[0][i]);
+                    mixer.addToStrip (stripIndex, 1, frame, staged[1][i]);
+                    // The rolling tail (the next seam's old side).
+                    seamTail_[0][seamTailPos_] = staged[0][i];
+                    seamTail_[1][seamTailPos_] = staged[1][i];
+                    seamTailPos_ = (seamTailPos_ + 1) % kStreamSeamFrames;
+                    tailCount_ = std::min (tailCount_ + 1, kStreamSeamFrames);
+                    tailPrimed_ = true;
+                    if (seamRemaining_ > 0)
+                        --seamRemaining_;
+                }
+                committed = run;
+                gapOpen_ = false;
+                break;
+            }
+            // Torn: pass 2 re-reads; a second torn read degrades to silence
+            // for this run (counted — the same gap edge).
+        }
+        if (committed == 0)
+        {
+            if (! gapOpen_)
+            {
+                gapOpen_ = true;
+                underruns_.fetch_add (1, std::memory_order_acq_rel);
+            }
         }
         position += run;
         done += run;
