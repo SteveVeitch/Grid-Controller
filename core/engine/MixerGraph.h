@@ -56,6 +56,23 @@ public:
     void process (juce::AudioBuffer<float>& buffer, const EngineSnapshot& snapshot,
                   int bufferOffset, int frames) noexcept;
 
+    //==========================================================================
+    // Story 16 (CAP-13/AD-16): the stem tap — OFF on the live path (the
+    // exporter turns it on for its own render pass). When enabled, each
+    // strip's post-fader/post-insert contribution (exactly what that strip
+    // hands the master bus, BEFORE the send returns and the master inserts) is
+    // copied into a preallocated per-strip accumulator inside process(); the
+    // reading side copies it straight after (off the accumulation loop).
+    // Master-routed voices never enter a strip, so a Master-only pad sounds in
+    // the mix and in no stem (the card states it). A disabled tap writes
+    // nothing — the live render is untouched (AD-7's golden identity).
+    //==========================================================================
+    void setStemCapture (bool enabled) noexcept { stemCapture_ = enabled; }
+
+    // RT (sub-block end, after process): copy strip `stripIndex`'s captured
+    // contribution for this sub-block. `frames` matches the process() call.
+    void readStemBlock (int stripIndex, float* left, float* right, int frames) const noexcept;
+
 private:
     // One slot's preallocated per-type instance table (AD-5: one instance per
     // built-in type per slot; the row's type selects one) plus the slot's
@@ -94,6 +111,10 @@ private:
     float strips_[gc::core::kMaxTracks][2][gc::core::kEngineSubBlockFrames] {};
     float sends_[gc::core::kMaxSendBuses][2][gc::core::kEngineSubBlockFrames] {};
     float master_[2][gc::core::kEngineSubBlockFrames] {};
+    // Story 16: the stem tap's preallocated accumulator (AD-5: fixed capacity,
+    // never allocated on the render path; written only while enabled).
+    float stems_[gc::core::kMaxTracks][2][gc::core::kEngineSubBlockFrames] {};
+    bool stemCapture_ = false;
 
     std::unique_ptr<StateBlock> state_;   // reserved once (AD-5)
     bool returnsPrepared_ = false;   // the fixed returns prepare once (their rows never change)

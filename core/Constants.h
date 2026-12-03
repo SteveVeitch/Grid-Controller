@@ -872,4 +872,46 @@ static_assert (kMaxBankNameChars >= 1 && kMaxBankNameChars <= 64,
                 "a bank display name's bound stays inside the fixed feed slots that carry it");
 static_assert (kMaxKitsPerPackImport >= 1 && kMaxKitsPerPackImport * kPadsPerBank <= kPadCount,
                 "the kit cap's worst case (one bank per kit) fits the pad-grid bank budget");
+
+
+//==============================================================================
+// Story 16 (CAP-13: export and the null-test harness) - AD-8: every export
+// format constant and the render driver's bounded chunk live exactly once,
+// here; the exporter (core/export/MixdownExporter), both shells' export flows
+// and the tests all read the same values.
+//==============================================================================
+// The deliverable bit depths (D3): 16- and 24-bit integer PCM WAV. 32-bit
+// float export is a permanent non-goal (SPEC's non-goals).
+inline constexpr int kExportBitDepth16 = 16;
+inline constexpr int kExportBitDepth24 = 24;
+// The deliverable sample rates (D3). The project rate is 48 kHz; 44.1 kHz is
+// the ONE sink-side conversion (the declared rates, nothing else).
+inline constexpr int kExportRate44100 = 44100;
+inline constexpr int kExportRate48000 = 48000;
+// The arrangement export's tail: whole bars past the last arranged bar so the
+// effect/send returns decay INSIDE the file (the card states it). At the
+// timeline's last bar the tail shrinks (never past kMaxArrangementBars).
+inline constexpr int kExportTailBars = 2;
+// The render driver's per-pass frame cap: each message-thread chunk renders at
+// most this many frames, so the busy feed paints and no UI command can land
+// mid-render (the story-16a bounded-chunk posture).
+inline constexpr int kExportChunkFrames = 16384;
+// The stems' file-name bound (the fixed feed/buffer conventions): a sanitized
+// track name shorter than this always fits the writer's name assembly.
+inline constexpr int kExportStemNameChars = 64;
+
+// The story-16 pins: the format set is exactly the two declared depths and
+// rates, the tail is short and legal, and the chunk nests under the RT's
+// sub-block discipline (a chunk is a whole number of sub-blocks).
+static_assert (kExportBitDepth16 == 16 && kExportBitDepth24 == 24,
+                "the export depths are the two declared integer PCM depths");
+static_assert (kExportRate44100 == 44100 && kExportRate48000 == 48000,
+                "the export rates are the two declared deliverable rates");
+static_assert (kExportTailBars >= 0 && kExportTailBars <= 8,
+                "the export tail is a short, legal bar count");
+static_assert (kExportChunkFrames > 0 && kEngineSubBlockFrames > 0
+                   && kExportChunkFrames % kEngineSubBlockFrames == 0,
+                "the export chunk is a whole number of RT sub-blocks (the one block discipline)");
+static_assert (kExportStemNameChars >= kMaxRegionNameChars,
+                "the stem name bound covers the longest persisted track-ish name");
 } // namespace gc::core

@@ -248,6 +248,18 @@ public:
     void processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
 
     //==========================================================================
+    // Story 16 (CAP-13/AD-16): the export render pass — the LIVE processAudio
+    // body with an optional per-strip stem tap (the mixer's stem accumulator).
+    // Only the offline exporter calls this, on its own Engine instance with no
+    // engine thread running; the caller supplies `stemCount` buffers, one per
+    // snapshot strip (each ≥ 2 channels, ≥ the buffer's frame count), and
+    // reads the strip's post-fader/post-insert contribution for this call.
+    // processAudio itself is bit-identical to before (the tap stays off).
+    //==========================================================================
+    void processAudioForExport (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                                juce::AudioBuffer<float>* stemBuffers, int stemCount);
+
+    //==========================================================================
     // Deterministic test seam: one engine-thread iteration (drain commands,
     // notice revisions, hydrate, publish, reclaim, telemetry) without a thread.
     // Only for pull-driver tests and while no engine thread is running.
@@ -534,6 +546,10 @@ private:
     void serviceStreamers();
     void reanchorStreamers();
     void refreshTrackAudioFeed();
+    // Story 16 (AD-16): the ONE buffer-render body shared by processAudio (the
+    // live path, no stem tap) and processAudioForExport (the exporter's pass).
+    void renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                      juce::AudioBuffer<float>* stemBuffers, int stemCount);
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
     void pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp);

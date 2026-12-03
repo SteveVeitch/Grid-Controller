@@ -10,6 +10,7 @@ import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.util.Log;
 import android.view.Display;
 import android.view.WindowInsets;
@@ -190,6 +191,18 @@ public class MainActivity extends Activity
     protected void onActivityResult (int requestCode, int resultCode, Intent data)
     {
         super.onActivityResult (requestCode, resultCode, data);
+
+        // Story 16: the export destinations.
+        if (requestCode == SAF_CREATE_REQUEST_CODE || requestCode == SAF_EXPORT_TREE_REQUEST_CODE)
+        {
+            final boolean tree = requestCode == SAF_EXPORT_TREE_REQUEST_CODE;
+            final String uri = (resultCode == RESULT_OK && data != null && data.getData() != null)
+                                   ? data.getData().toString() : "";
+            Log.i (TAG, "saf export picked: " + (uri.isEmpty() ? "cancelled" : uri) + " (tree=" + tree + ")");
+            onSafExportPicked (tree, uri);
+            return;
+        }
+
         if (requestCode != SAF_DOCUMENT_REQUEST_CODE && requestCode != SAF_TREE_REQUEST_CODE)
             return;
 
@@ -212,6 +225,102 @@ public class MainActivity extends Activity
 
     /** The JNI bridge (the C++ side exports the native method). */
     private static native void onSafPicked (boolean tree, String[] uriStrings);
+
+    //==============================================================================
+    // Story 16 (CAP-13/AD-16): the export destination glue. The mix uses
+    // ACTION_CREATE_DOCUMENT (one WAV the system creates at the user's chosen
+    // location); stems use ACTION_OPEN_DOCUMENT_TREE and then a child document
+    // per track created through DocumentsContract. The results come back
+    // through the JNI bridge (onSafExportPicked), which feeds the C++ export
+    // flow's SafWriteAdapter (write-only; every failure names its stage).
+    //==============================================================================
+    private static final int SAF_CREATE_REQUEST_CODE = 11603;
+    private static final int SAF_EXPORT_TREE_REQUEST_CODE = 11604;
+
+    /** Called from the C++ export flow for the mix. */
+    @SuppressWarnings ("unused")
+    public static void launchSafCreateDocument (String suggestedName)
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+        {
+            Log.i (TAG, "saf create: no activity to launch from (the export stays inert)");
+            return;
+        }
+        final Intent intent = new Intent (Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory (Intent.CATEGORY_OPENABLE);
+        intent.setType ("audio/wav");
+        intent.putExtra (Intent.EXTRA_TITLE, suggestedName);
+        try
+        {
+            activity.startActivityForResult (intent, SAF_CREATE_REQUEST_CODE);
+            Log.i (TAG, "saf create: launched (" + suggestedName + ")");
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "saf create: the picker could not launch: " + e.getMessage());
+        }
+    }
+
+    /** Called from the C++ export flow for the stems' destination folder. */
+    @SuppressWarnings ("unused")
+    public static void launchSafExportTree()
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+        {
+            Log.i (TAG, "saf export tree: no activity to launch from (the export stays inert)");
+            return;
+        }
+        try
+        {
+            activity.startActivityForResult (new Intent (Intent.ACTION_OPEN_DOCUMENT_TREE),
+                                             SAF_EXPORT_TREE_REQUEST_CODE);
+            Log.i (TAG, "saf export tree: launched");
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "saf export tree: the picker could not launch: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Called from the C++ export flow: create one child WAV document inside
+     * the picked tree and return its URI (empty on failure, logged).
+     */
+    @SuppressWarnings ("unused")
+    public static String createDocumentInTree (String treeUriString, String displayName)
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+        {
+            Log.i (TAG, "saf stem create: no activity (the stem cannot be created)");
+            return "";
+        }
+        try
+        {
+            final Uri treeUri = Uri.parse (treeUriString);
+            final Uri treeDocument = DocumentsContract.buildDocumentUriUsingTree (
+                    treeUri, DocumentsContract.getTreeDocumentId (treeUri));
+            final Uri child = DocumentsContract.createDocument (activity.getContentResolver(), treeDocument,
+                                                                "audio/wav", displayName);
+            if (child == null)
+            {
+                Log.i (TAG, "saf stem create: the provider returned no document for '" + displayName + "'");
+                return "";
+            }
+            Log.i (TAG, "saf stem create: '" + displayName + "' created");
+            return child.toString();
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "saf stem create: '" + displayName + "' failed: " + e.getMessage());
+            return "";
+        }
+    }
+
+    /** The JNI bridge for the export destinations (mix document / stems tree). */
+    private static native void onSafExportPicked (boolean tree, String uri);
 
     //==============================================================================
     private void logDisplaySnapshot (String when)

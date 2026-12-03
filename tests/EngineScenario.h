@@ -25,6 +25,7 @@
 #include "engine/Engine.h"
 #include "engine/EngineSnapshot.h"
 #include "engine/SamplePool.h"
+#include "export/MixdownExporter.h"
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
 #include "io/PortStatus.h"
@@ -405,6 +406,125 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
         result.playheadAtEnd = finalFrame.playheadSamples;
 
     result.hash = hashFloats (result.interleaved);
+    return result;
+}
+
+//==============================================================================
+// Story 16 (CAP-13): the shared EXPORT scenario — the cross-platform null
+// test's subject. The Windows gc_core_tests and the on-device engine_tests
+// executable both build this one-bar arrangement (a routed pad with a
+// programmed step, one clip, one one-bar span), export it 24-bit/48 kHz
+// through the exporter's own Engine, and compare the FNV-1a of the WHOLE WAV
+// file against the pinned golden below. Bit-identity across targets is the
+// acceptance criterion (AD-7); a differing hash means the build is wrong.
+//==============================================================================
+inline std::uint64_t hashFileBytes (const std::vector<char>& bytes) noexcept
+{
+    std::uint64_t hash = 0xcbf29ce484222325ull;
+    for (const char byte : bytes)
+    {
+        hash ^= (std::uint64_t) (std::uint8_t) byte;
+        hash *= 0x100000001b3ull;
+    }
+    return hash;
+}
+
+struct ExportScenarioResult
+{
+    std::vector<char> wavBytes;
+    std::uint64_t hash = 0;
+    bool ok = false;
+};
+
+// Pinned from the Windows run (story-16 verification). If this constant ever
+// changes, the exported file is no longer bit-identical across targets — the
+// build is wrong; the change must be justified, never silently accepted.
+inline constexpr std::uint64_t kGoldenExportHash = 0x87a86aeb5a008909ull;      // 24-bit/48 kHz, story-16 verification run, Windows x64 2026-12-03
+inline constexpr std::uint64_t kGoldenExportHash44100 = 0x1e4528859f1d50faull; // 24-bit/44.1 kHz (the one declared-rate conversion), Windows x64 2026-12-03
+
+inline ExportScenarioResult runExportScenario (gc::core::io::IPlatformServicesPort& services,
+                                               int rateHz = gc::core::kExportRate48000)
+{
+    using gc::core::project::ProjectController;
+
+    ExportScenarioResult result;
+    MemoryFs fs;
+    const auto wavBytes = makeScenarioWavBytes();
+    const juce::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
+    if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+                                              wavBytes.data(), wavBytes.size()).ok)
+        return result;
+
+    ProjectController controller (fs, services);
+    if (! controller.create ("export-scenario.gcp").ok)
+        return result;
+
+    gc::core::project::Track kick;
+    kick.id = 1;
+    kick.name = "Kick";
+    if (! controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (kick)).ok
+        || ! controller.undo().push (std::make_unique<gc::core::undo::AddAssetCommand> (
+               gc::core::project::AssetRef { hashHex })).ok)
+        return result;
+
+    gc::core::project::PadProgram program;
+    program.bank = 0;
+    program.pad = 0;
+    program.outputTrackId = 1;
+    gc::core::project::PadLayer layer;
+    layer.hashHex = hashHex;
+    program.layers.push_back (layer);
+    if (! controller.undo().push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+            0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+            gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok)
+        return result;
+
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 0;
+    step.on = 1;
+    step.velocity = 120;
+    if (! controller.undo().push (std::make_unique<gc::core::undo::SetStepCommand> (
+            0, 0, 0, gc::core::undo::SetStepCommand::Slot {},
+            gc::core::undo::SetStepCommand::Slot { true, step })).ok)
+        return result;
+
+    if (! controller.undo().push (std::make_unique<gc::core::undo::AddClipCommand> (1, "Clip 1")).ok
+        || controller.doc().clips.empty())
+        return result;
+    const auto clipId = controller.doc().clips.back().id;
+
+    gc::core::undo::SetSpanCommand::SpanSlot span;
+    span.present = true;
+    span.span.clipId = clipId;
+    span.span.startBar = 0;
+    span.span.endBar = 1;
+    if (! controller.undo().push (std::make_unique<gc::core::undo::SetSpanCommand> (
+            gc::core::undo::SetSpanCommand::SpanSlot {}, span)).ok)
+        return result;
+
+    gc::core::mixdown::ExportRequest request;
+    request.bitDepth = gc::core::kExportBitDepth24;
+    request.sampleRateHz = rateHz;
+    gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
+    if (! exporter.begin (request, "/out/scenario.wav", {}).ok)
+        return result;
+
+    gc::core::mixdown::ExportProgress progress;
+    for (int guard = 0; guard < 100000; ++guard)
+        if (exporter.renderChunk (gc::core::kExportChunkFrames, progress))
+            break;
+    if (! exporter.result().ok)
+        return result;
+
+    const auto found = fs.files.find ("/out/scenario.wav");
+    if (found == fs.files.end() || found->second.empty())
+        return result;
+    result.wavBytes = found->second;
+    result.hash = hashFileBytes (result.wavBytes);
+    result.ok = true;
     return result;
 }
 } // namespace gc::testsupport

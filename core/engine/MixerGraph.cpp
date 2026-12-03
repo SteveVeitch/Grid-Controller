@@ -108,6 +108,11 @@ void MixerGraph::process (juce::AudioBuffer<float>& buffer, const EngineSnapshot
         {
             const float outL = strips_[s][0][f] * gainL;
             const float outR = strips_[s][1][f] * gainR;
+            if (stemCapture_)
+            {
+                stems_[s][0][f] = outL;
+                stems_[s][1][f] = outR;
+            }
             master_[0][f] += outL;
             master_[1][f] += outR;
             for (int b = 0; b < kMaxSendBuses; ++b)
@@ -186,6 +191,17 @@ void MixerGraph::process (juce::AudioBuffer<float>& buffer, const EngineSnapshot
         float* out = buffer.getWritePointer (ch, bufferOffset);
         for (int f = 0; f < frames; ++f)
             out[f] = master_[source][f];
+    }
+}
+void MixerGraph::readStemBlock (int stripIndex, float* left, float* right, int frames) const noexcept
+{
+    if (stripIndex < 0 || stripIndex >= gc::core::kMaxTracks)
+        return;
+    const int count = std::min (frames, (int) gc::core::kEngineSubBlockFrames);
+    for (int f = 0; f < count; ++f)
+    {
+        left[f] = stems_[stripIndex][0][f];
+        right[f] = stems_[stripIndex][1][f];
     }
 }
 } // namespace gc::core::engine

@@ -33,6 +33,8 @@ add_library (gc_core STATIC
     project/Container.cpp
     project/ProjectController.h
     project/ProjectController.cpp
+    export/MixdownExporter.h
+    export/MixdownExporter.cpp
     undo/UndoCommand.h
     undo/QuiescenceGate.h
     undo/DocCommands.h

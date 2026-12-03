@@ -1,0 +1,61 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+
+#include <map>
+#include <memory>
+
+#include "io/IFileAccessPort.h"
+#include "io/PortStatus.h"
+
+namespace gc::shell::android
+{
+//==============================================================================
+// Story 16 (CAP-13/AD-16): the export's WRITE-side SAF adapter. The shell
+// creates the platform documents up front — ACTION_CREATE_DOCUMENT for the mix
+// (one document) and DocumentsContract.createDocument inside the picked tree for
+// stems (one document per track) — and binds each LOGICAL output path to its
+// document. The exporter then writes through this adapter exactly as it writes
+// through PlainFsAdapter or AppFsAdapter, so AD-11 holds: no raw platform path
+// ever enters the core, and every failure is a visible PortStatus naming the
+// path and the operation.
+//
+// Read-only operations and every path operation other than the bound writes
+// refuse visibly (this is the deliverable side; it never reads back).
+//==============================================================================
+class SafWriteAdapter final : public gc::core::io::IFileAccessPort
+{
+public:
+    SafWriteAdapter() = default;
+    ~SafWriteAdapter() override;
+
+    // Binds one logical output path to a writable SAF document URL. Refused
+    // (visibly, naming the path) for a non-document or non-writable URL.
+    [[nodiscard]] gc::core::io::PortStatus bind (const juce::String& logicalPath, const juce::URL& documentUrl);
+
+    [[nodiscard]] gc::core::io::PortStatus open (const juce::String& logicalPath, gc::core::io::FileAccessMode mode, gc::core::io::FileHandle& outHandle) override;
+    [[nodiscard]] gc::core::io::PortStatus read (gc::core::io::FileHandle handle, void* destinationBytes, std::size_t maxBytes, std::size_t& outBytesRead) override;
+    [[nodiscard]] gc::core::io::PortStatus write (gc::core::io::FileHandle handle, const void* sourceBytes, std::size_t numBytes) override;
+    [[nodiscard]] gc::core::io::PortStatus close (gc::core::io::FileHandle handle) override;
+    [[nodiscard]] gc::core::io::PortStatus enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames) override;
+
+    [[nodiscard]] gc::core::io::PortStatus flush (gc::core::io::FileHandle handle) override;
+    [[nodiscard]] gc::core::io::PortStatus exists (const juce::String& logicalPath, bool& outExists) override;
+    [[nodiscard]] gc::core::io::PortStatus entryType (const juce::String& logicalPath, gc::core::io::EntryType& outType) override;
+    [[nodiscard]] gc::core::io::PortStatus rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus remove (const juce::String& logicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus openExclusiveCreate (const juce::String& logicalPath, gc::core::io::FileHandle& outHandle) override;
+    [[nodiscard]] gc::core::io::PortStatus seek (gc::core::io::FileHandle handle, std::int64_t offsetBytes) override;
+
+private:
+    struct Session
+    {
+        juce::String path;
+        std::unique_ptr<juce::OutputStream> stream;
+    };
+
+    std::map<juce::String, juce::AndroidDocument> documents_;
+    std::map<gc::core::io::FileHandle, Session> streams_;
+    gc::core::io::FileHandle nextHandle_ = 1;
+};
+} // namespace gc::shell::android

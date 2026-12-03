@@ -108,6 +108,20 @@ struct ArrangeListenerRecorder final : public gc::ui::ArrangeTimeline::Listener
     {
         regionEdits.push_back ({ before, after });
     }
+    // Story 16: the Export card's gestures.
+    struct ExportAsk
+    {
+        bool stems = false;
+        int bitDepth = 0;
+        int sampleRateHz = 0;
+    };
+    std::vector<ExportAsk> exportRequests;
+    int exportCancels = 0;
+    void arrangeExportRequested (bool stems, int bitDepth, int sampleRateHz) override
+    {
+        exportRequests.push_back ({ stems, bitDepth, sampleRateHz });
+    }
+    void arrangeExportCancelled() override { ++exportCancels; }
 };
 
 [[nodiscard]] gc::core::engine::SessionFeed feedWithTwoClips()
@@ -574,4 +588,183 @@ TEST_CASE ("story 15: the assign chooser gains the TRACK targets (D9) - a track 
     editor.mouseDown (makeSessionMouseEvent (editor, cell.getCentre().toFloat()));
     CHECK (recorder.lastHash == entry.hashHex);
     CHECK (recorder.lastTrackId == 22);
+}
+
+//==============================================================================
+// Story 16 (CAP-13): the Export card lives INSIDE Arrange (§1 — never a tab).
+// The pane owns the UI-transient choice; EXPORT fires exactly ONE shell
+// request; the busy feed renders progress and CANCEL is the one action; the
+// 44 dp floor holds on every cell and nothing scrolls horizontally.
+//==============================================================================
+TEST_CASE ("story 16: the Export card is a card inside Arrange - one request per EXPORT tap")
+{
+    ArrangeListenerRecorder listener;
+    gc::ui::ArrangeTimeline pane (listener);
+    pane.setSize (720, 480);
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds.push_back (1);
+    feed.trackNames.add ("Kick");
+    pane.setFeed (feed);
+
+    const auto geo = pane.geometry();
+    CHECK (geo.exportToggle().getHeight() >= 44);
+    CHECK (geo.exportToggle().getRight() <= 720);
+
+    // The header toggle opens the card (UI-transient).
+    CHECK_FALSE (pane.exportOpen());
+    pane.mouseDown (makeSessionMouseEvent (pane, geo.exportToggle().getCentre().toFloat()));
+    pane.mouseUp (makeSessionMouseEvent (pane, geo.exportToggle().getCentre().toFloat()));
+    CHECK (pane.exportOpen());
+    auto& card = pane.exportCard();
+    CHECK (card.isVisible());
+
+    // The §5 geometry: every card cell clears the 44 dp floor and fits.
+    const juce::Rectangle<int> cells[] = { card.mixCell(), card.stemsCell(), card.depth16Cell(),
+                                           card.depth24Cell(), card.rate44Cell(), card.rate48Cell(),
+                                           card.exportCell(), card.closeCell() };
+    for (const auto& cell : cells)
+    {
+        CHECK (cell.getHeight() >= 44);
+        CHECK (cell.getWidth() >= 44);
+        CHECK (cell.getRight() <= pane.getWidth());
+    }
+
+    // The choices are pane state: a tap updates the card and issues nothing.
+    card.mouseDown (makeSessionMouseEvent (card, card.stemsCell().getCentre().toFloat()));
+    CHECK (card.feed().stems);
+    CHECK (listener.exportRequests.empty());
+    card.mouseDown (makeSessionMouseEvent (card, card.depth16Cell().getCentre().toFloat()));
+    CHECK (card.feed().bitDepth == 16);
+    card.mouseDown (makeSessionMouseEvent (card, card.rate44Cell().getCentre().toFloat()));
+    CHECK (card.feed().sampleRateHz == 44100);
+
+    // EXPORT fires exactly ONE request carrying the chosen set.
+    card.mouseDown (makeSessionMouseEvent (card, card.exportCell().getCentre().toFloat()));
+    REQUIRE (listener.exportRequests.size() == 1);
+    CHECK (listener.exportRequests[0].stems);
+    CHECK (listener.exportRequests[0].bitDepth == 16);
+    CHECK (listener.exportRequests[0].sampleRateHz == 44100);
+
+    // Busy: the card is a progress readout; CANCEL is the only action and a
+    // second EXPORT tap issues nothing.
+    auto busy = feed;
+    busy.exportState.busy = true;
+    busy.exportState.framesDone = 50;
+    busy.exportState.framesTotal = 200;
+    pane.setFeed (busy);
+    CHECK (card.feed().busy);
+    card.mouseDown (makeSessionMouseEvent (card, card.cancelCell().getCentre().toFloat()));
+    CHECK (listener.exportCancels == 1);
+    card.mouseDown (makeSessionMouseEvent (card, card.exportCell().getCentre().toFloat()));
+    CHECK (listener.exportRequests.size() == 1);
+
+    // Done: the result stands; CLOSE hides the card.
+    auto done = busy;
+    done.exportState.busy = false;
+    done.exportState.done = true;
+    done.exportState.message = "wrote 1 file(s)";
+    pane.setFeed (done);
+    CHECK_FALSE (card.feed().busy);
+    CHECK (card.feed().message == "wrote 1 file(s)");
+    card.mouseDown (makeSessionMouseEvent (card, card.closeCell().getCentre().toFloat()));
+    CHECK_FALSE (pane.exportOpen());
+    CHECK_FALSE (card.isVisible());
+}
+
+TEST_CASE ("story 16: the Export choice survives a feed refresh (the pane owns the UI-transient set)")
+{
+    ArrangeListenerRecorder listener;
+    gc::ui::ArrangeTimeline pane (listener);
+    pane.setSize (720, 480);
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds.push_back (1);
+    feed.trackNames.add ("Kick");
+    pane.setFeed (feed);
+    pane.mouseDown (makeSessionMouseEvent (pane, pane.geometry().exportToggle().getCentre().toFloat()));
+    REQUIRE (pane.exportOpen());
+    auto& card = pane.exportCard();
+
+    // A full choice: STEM / 16-BIT / 44.1 kHz.
+    card.mouseDown (makeSessionMouseEvent (card, card.stemsCell().getCentre().toFloat()));
+    card.mouseDown (makeSessionMouseEvent (card, card.depth16Cell().getCentre().toFloat()));
+    card.mouseDown (makeSessionMouseEvent (card, card.rate44Cell().getCentre().toFloat()));
+    REQUIRE (card.feed().stems);
+    REQUIRE (card.feed().bitDepth == 16);
+    REQUIRE (card.feed().sampleRateHz == 44100);
+
+    // A feed refresh with a changed exportState (busy progress, then the
+    // result) must not erase the pane's choice — only the shell's state legs.
+    auto busy = feed;
+    busy.exportState.busy = true;
+    busy.exportState.framesDone = 25;
+    busy.exportState.framesTotal = 100;
+    pane.setFeed (busy);
+    CHECK (card.feed().stems);
+    CHECK (card.feed().bitDepth == 16);
+    CHECK (card.feed().sampleRateHz == 44100);
+    CHECK (card.feed().busy);
+
+    auto done = busy;
+    done.exportState.busy = false;
+    done.exportState.done = true;
+    done.exportState.message = "wrote 2 file(s)";
+    pane.setFeed (done);
+    CHECK (card.feed().stems);
+    CHECK (card.feed().bitDepth == 16);
+    CHECK (card.feed().sampleRateHz == 44100);
+    CHECK_FALSE (card.feed().busy);
+    CHECK (card.feed().message == "wrote 2 file(s)");
+
+    // The surviving choice is the one the next EXPORT sends.
+    card.mouseDown (makeSessionMouseEvent (card, card.exportCell().getCentre().toFloat()));
+    REQUIRE (listener.exportRequests.size() == 1);
+    CHECK (listener.exportRequests[0].stems);
+    CHECK (listener.exportRequests[0].bitDepth == 16);
+    CHECK (listener.exportRequests[0].sampleRateHz == 44100);
+}
+
+TEST_CASE ("story 16: while busy, CLOSE is not offered and its cell does not close the card")
+{
+    ArrangeListenerRecorder listener;
+    gc::ui::ArrangeTimeline pane (listener);
+    pane.setSize (720, 480);
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds.push_back (1);
+    feed.trackNames.add ("Kick");
+    pane.setFeed (feed);
+    pane.mouseDown (makeSessionMouseEvent (pane, pane.geometry().exportToggle().getCentre().toFloat()));
+    REQUIRE (pane.exportOpen());
+    auto& card = pane.exportCard();
+
+    auto busy = feed;
+    busy.exportState.busy = true;
+    busy.exportState.framesDone = 10;
+    busy.exportState.framesTotal = 100;
+    pane.setFeed (busy);
+    REQUIRE (card.feed().busy);
+    // The cell's geometry is still laid out, but the busy branch's hit test
+    // handles only CANCEL — a tap on the CLOSE cell must leave the card open.
+    const auto close = card.closeCell();
+    CHECK (close.getWidth() >= 44);
+    CHECK (close.getHeight() >= 44);
+    card.mouseDown (makeSessionMouseEvent (card, close.getCentre().toFloat()));
+    CHECK (pane.exportOpen());
+    CHECK (card.isVisible());
+    CHECK (listener.exportCancels == 0);   // not the CANCEL cell either
+
+    // The CANCEL cell is the one live action while busy.
+    card.mouseDown (makeSessionMouseEvent (card, card.cancelCell().getCentre().toFloat()));
+    CHECK (listener.exportCancels == 1);
+    CHECK (pane.exportOpen());   // cancelling does not close the pane's card
+
+    // Once the result lands, CLOSE is offered again and works.
+    auto done = busy;
+    done.exportState.busy = false;
+    done.exportState.done = true;
+    pane.setFeed (done);
+    card.mouseDown (makeSessionMouseEvent (card, close.getCentre().toFloat()));
+    CHECK_FALSE (pane.exportOpen());
 }

@@ -1053,6 +1053,9 @@ struct ArrangeListenerStub final : public gc::ui::ArrangeTimeline::Listener
     void arrangeRegionMove (const gc::core::project::AudioRegion&, int) override {}
     void arrangeRegionRemove (const gc::core::project::AudioRegion&) override {}
     void arrangeRegionEdit (const gc::core::project::AudioRegion&, const gc::core::project::AudioRegion&) override {}
+    // Story 16: the Export card's gestures.
+    void arrangeExportRequested (bool, int, int) override {}
+    void arrangeExportCancelled() override {}
 };
 } // namespace
 

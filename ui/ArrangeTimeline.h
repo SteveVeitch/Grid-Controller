@@ -36,6 +36,12 @@ namespace gc::ui
 // commits nothing). The timeline fits ALL kMaxArrangementBars across the
 // width — no horizontal scroll anywhere (§5; the vertical lane scroll on the
 // cover is the pane host's).
+//
+// Story 16 (CAP-13/AD-16): the EXPORT CARD lives inside this pane (ui-framework
+// §1 — export is not a tab). A header toggle opens the card overlay: mix or
+// stems, 16/24-bit, 44.1/48 kHz, EXPORT, and the shell's busy/progress/result
+// line. The card commits nothing; the shell opens the platform's destination
+// picker and drives the exporter (the choice is UI-transient, the pane's).
 //==============================================================================
 class ArrangeTimeline final : public juce::Component
 {
@@ -69,6 +75,15 @@ public:
         // before/after whole regions.
         virtual void arrangeRegionEdit (const gc::core::project::AudioRegion& before,
                                         const gc::core::project::AudioRegion& after) = 0;
+
+        //======================================================================
+        // Story 16 (CAP-13/AD-16): the Export card's gestures. The shell opens
+        // the platform's destination picker (a file for the mix, a directory
+        // for stems), drives the exporter in bounded chunks, and reports the
+        // busy/progress/result through the Feed. The choice is UI-transient.
+        //======================================================================
+        virtual void arrangeExportRequested (bool stems, int bitDepth, int sampleRateHz) = 0;
+        virtual void arrangeExportCancelled() = 0;
     };
 
     // The one-home feed (message thread; guarded repaints).
@@ -99,6 +114,22 @@ public:
         std::int64_t barFrames = 0;            // Transport::barLengthSamples at the current rate/tempo
         std::int64_t selectedRegionId = 0;     // UI-transient (AD-24)
         juce::String hint;                     // the shell's refusal/hint line (empty = none)
+
+        // Story 16: the Export card's shell-owned state — the busy/progress/
+        // result line (the choice and the card's open state are the pane's
+        // UI-transient state).
+        struct ExportState
+        {
+            bool busy = false;
+            bool done = false;                 // a finished export's result stands
+            std::int64_t framesDone = 0;
+            std::int64_t framesTotal = 0;
+            int filesWritten = 0;
+            juce::String message;              // result/refusal text (empty while busy)
+
+            bool operator== (const ExportState&) const = default;
+        };
+        ExportState exportState;
     };
 
     //==========================================================================
@@ -446,15 +477,218 @@ public:
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RegionCard)
     };
 
+    //==========================================================================
+    // Story 16 (CAP-13/AD-16): the EXPORT CARD (ui-framework §1 — export is a
+    // card inside Arrange, never a tab). Mix or stems, 16/24-bit, 44.1/48 kHz,
+    // EXPORT, and the shell's busy/progress/result line. Every cell clears the
+    // 44 dp floor; the card overlays the lane area and never scrolls
+    // horizontally. The pane owns the choice + the open state (UI-transient);
+    // the shell owns the render and the feed.
+    //==========================================================================
+    class ExportCard final : public juce::Component
+    {
+    public:
+        struct State
+        {
+            bool stems = false;
+            int bitDepth = gc::core::kExportBitDepth24;
+            int sampleRateHz = gc::core::kExportRate48000;
+            bool busy = false;
+            bool done = false;
+            std::int64_t framesDone = 0;
+            std::int64_t framesTotal = 0;
+            int filesWritten = 0;
+            juce::String message;
+
+            bool operator== (const State&) const = default;
+        };
+
+        class CardListener
+        {
+        public:
+            virtual ~CardListener() = default;
+            virtual void exportChoiceChanged (bool stems, int bitDepth, int sampleRateHz) = 0;
+            virtual void exportStartRequested() = 0;
+            virtual void exportCancelRequested() = 0;
+            virtual void exportCloseRequested() = 0;
+        };
+
+        explicit ExportCard (CardListener& listenerIn) : listener (listenerIn)
+        {
+            setOpaque (false);
+            setWantsKeyboardFocus (false);
+        }
+
+        void setState (const State& newState)
+        {
+            if (newState == state)
+                return;
+            state = newState;
+            repaint();
+        }
+
+        [[nodiscard]] const State& feed() const noexcept { return state; }
+
+        //======================================================================
+        // Geometry (the tests drive the gestures by position; ≥ 44 dp rows).
+        //======================================================================
+        static constexpr int rowH = 48;
+        static constexpr int cellW = 120;
+
+        [[nodiscard]] juce::Rectangle<int> row (int index) const
+        {
+            return getLocalBounds().withTrimmedTop (index * rowH).removeFromTop (rowH).reduced (8, 0);
+        }
+        [[nodiscard]] juce::Rectangle<int> cell (int rowIndex, int column) const
+        {
+            auto r = row (rowIndex).withTrimmedLeft (100);
+            r.removeFromLeft (column * (cellW + 6));
+            return r.removeFromLeft (cellW).reduced (2, 2);
+        }
+        [[nodiscard]] juce::Rectangle<int> formatRow() const { return row (0); }
+        [[nodiscard]] juce::Rectangle<int> mixCell() const { return cell (0, 0); }
+        [[nodiscard]] juce::Rectangle<int> stemsCell() const { return cell (0, 1); }
+        [[nodiscard]] juce::Rectangle<int> depthRow() const { return row (1); }
+        [[nodiscard]] juce::Rectangle<int> depth16Cell() const { return cell (1, 0); }
+        [[nodiscard]] juce::Rectangle<int> depth24Cell() const { return cell (1, 1); }
+        [[nodiscard]] juce::Rectangle<int> rateRow() const { return row (2); }
+        [[nodiscard]] juce::Rectangle<int> rate44Cell() const { return cell (2, 0); }
+        [[nodiscard]] juce::Rectangle<int> rate48Cell() const { return cell (2, 1); }
+        [[nodiscard]] juce::Rectangle<int> actionRow() const { return row (3); }
+        [[nodiscard]] juce::Rectangle<int> exportCell() const
+        {
+            return actionRow().withTrimmedLeft (100).removeFromLeft (150).reduced (2, 2);
+        }
+        [[nodiscard]] juce::Rectangle<int> cancelCell() const { return exportCell(); }
+        [[nodiscard]] juce::Rectangle<int> closeCell() const
+        {
+            return actionRow().removeFromRight (110).reduced (2, 2);
+        }
+        [[nodiscard]] juce::Rectangle<int> messageRow() const { return row (4); }
+
+        //======================================================================
+        void paint (juce::Graphics& g) override
+        {
+            using Pad = PadUiColours;
+            g.fillAll (juce::Colour (Pad::paneBackground));
+            g.setColour (juce::Colour (Pad::detailText));
+            g.drawRect (getLocalBounds(), 1);
+
+            const auto chip = [&] (juce::Rectangle<int> rect, const juce::String& text, bool active,
+                                   juce::uint32 activeColour)
+            {
+                g.setColour (juce::Colour (active ? activeColour : Pad::buttonIdle));
+                g.fillRect (rect);
+                g.setColour (juce::Colour (Pad::text));
+                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f,
+                                                          juce::Font::plain)));
+                g.drawText (text, rect, juce::Justification::centred);
+            };
+            const auto label = [&] (juce::Rectangle<int> rect, const juce::String& text)
+            {
+                g.setColour (juce::Colour (Pad::detailText));
+                g.setFont (12.0f);
+                g.drawText (text, rect, juce::Justification::centredLeft);
+            };
+
+            label (formatRow(), "FORMAT");
+            chip (mixCell(), "MIX", ! state.stems, Pad::tierActive);
+            chip (stemsCell(), "STEMS", state.stems, Pad::tierActive);
+            label (depthRow(), "BIT DEPTH");
+            chip (depth16Cell(), "16-BIT", state.bitDepth == gc::core::kExportBitDepth16, Pad::tierActive);
+            chip (depth24Cell(), "24-BIT", state.bitDepth == gc::core::kExportBitDepth24, Pad::tierActive);
+            label (rateRow(), "SAMPLE RATE");
+            chip (rate44Cell(), "44.1 kHz", state.sampleRateHz == gc::core::kExportRate44100, Pad::tierActive);
+            chip (rate48Cell(), "48 kHz", state.sampleRateHz == gc::core::kExportRate48000, Pad::tierActive);
+
+            if (state.busy)
+                chip (cancelCell(), "CANCEL", false, Pad::tierActive);
+            else
+                chip (exportCell(), "EXPORT", true, Pad::tierActive);
+            if (! state.busy)
+            {
+                g.setColour (juce::Colour (Pad::buttonIdle));
+                g.fillRect (closeCell());
+                g.setColour (juce::Colour (Pad::text));
+                g.setFont (12.0f);
+                g.drawText ("CLOSE", closeCell(), juce::Justification::centred);
+            }
+
+            // The status line: the live progress while busy, the result or
+            // refusal when done, the one-line explanation otherwise (mono
+            // numbers, §3).
+            auto message = messageRow();
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f,
+                                                      juce::Font::plain)));
+            g.setColour (juce::Colour (state.busy ? Pad::rtTeal
+                                                  : state.done ? Pad::tierActive : Pad::detailText));
+            juce::String text = state.message;
+            if (state.busy)
+            {
+                const int percent = state.framesTotal > 0
+                                        ? (int) ((state.framesDone * 100) / state.framesTotal)
+                                        : 0;
+                text = "RENDERING " + juce::String (percent) + " % · "
+                       + juce::String ((juce::int64) state.framesDone) + " / "
+                       + juce::String ((juce::int64) state.framesTotal) + " frames";
+            }
+            else if (state.done && text.isEmpty())
+                text = "wrote " + juce::String (state.filesWritten) + " file(s) · "
+                       + juce::String ((juce::int64) state.framesTotal) + " frames";
+            else if (text.isEmpty())
+                text = "bar 0 to the arrangement's end + tail · mix or stems · "
+                       + juce::String (state.bitDepth) + "-bit · " + juce::String (state.sampleRateHz) + " Hz";
+            g.drawText (text, message, juce::Justification::centredLeft, true);
+        }
+
+        void mouseDown (const juce::MouseEvent& event) override
+        {
+            const auto position = event.position.toInt();
+            if (state.busy)
+            {
+                if (cancelCell().contains (position))
+                    listener.exportCancelRequested();
+                return;
+            }
+            if (mixCell().contains (position))
+                listener.exportChoiceChanged (false, state.bitDepth, state.sampleRateHz);
+            else if (stemsCell().contains (position))
+                listener.exportChoiceChanged (true, state.bitDepth, state.sampleRateHz);
+            else if (depth16Cell().contains (position))
+                listener.exportChoiceChanged (state.stems, gc::core::kExportBitDepth16, state.sampleRateHz);
+            else if (depth24Cell().contains (position))
+                listener.exportChoiceChanged (state.stems, gc::core::kExportBitDepth24, state.sampleRateHz);
+            else if (rate44Cell().contains (position))
+                listener.exportChoiceChanged (state.stems, state.bitDepth, gc::core::kExportRate44100);
+            else if (rate48Cell().contains (position))
+                listener.exportChoiceChanged (state.stems, state.bitDepth, gc::core::kExportRate48000);
+            else if (exportCell().contains (position))
+                listener.exportStartRequested();
+            else if (closeCell().contains (position))
+                listener.exportCloseRequested();
+        }
+
+    private:
+        CardListener& listener;
+        State state {};
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ExportCard)
+    };
+
     explicit ArrangeTimeline (Listener& listenerIn)
         : listener (listenerIn)
         , cardForward (listenerIn)
         , regionCard (cardForward)
+        , exportForward (*this)
+        , exportCardPanel (exportForward)
     {
         setOpaque (true);
         setWantsKeyboardFocus (false);
         addAndMakeVisible (regionCard);
         regionCard.setVisible (false);
+        addChildComponent (exportCardPanel);
+        exportCardPanel.setVisible (false);
+        refreshExportCard();
     }
 
     void setFeed (const Feed& newFeed)
@@ -472,6 +706,7 @@ public:
                              || newFeed.trackStreamStates != feed.trackStreamStates
                              || newFeed.selectedRegionId != feed.selectedRegionId
                              || newFeed.barFrames != feed.barFrames
+                             || newFeed.exportState != feed.exportState
                              || newFeed.hint != feed.hint;
         if (! changed)
         {
@@ -490,6 +725,7 @@ public:
         // The card follows its region's doc mirror while open (the command
         // record moves it; an unchanged feed repaints nothing).
         refreshRegionCard();
+        refreshExportCard();
         resized();
         repaint();
     }
@@ -498,8 +734,7 @@ private:
     // The open card's Feed rebuild (the region's doc mirror + the shells'
     // peak cache + the bar-grid domain — called on any feed change that can
     // move the card's fields, including a tempo-only `barFrames` change).
-    void refreshRegionCard()
-    {
+    void refreshRegionCard()    {
         if (feed.selectedRegionId != 0)
         {
             regionCard.setVisible (true);
@@ -551,6 +786,12 @@ public:
         {
             return header().removeFromLeft (110).reduced (2, 4);
         }
+        // Story 16: the Export card's header toggle (>= 44 dp; the header row).
+        static constexpr int exportToggleW = 110;
+        [[nodiscard]] juce::Rectangle<int> exportToggle() const
+        {
+            return header().removeFromRight (exportToggleW).reduced (2, 0);
+        }
         [[nodiscard]] juce::Rectangle<int> ruler() const
         {
             return { nameW, headerH, juce::jmax (1, width - nameW), rulerH };
@@ -600,6 +841,12 @@ public:
             constexpr int cardH = 3 * cardRowH + cardWaveH + 48 + cardRowH;
             return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (280, width - 16), cardH };
         }
+        // Story 16: the Export card overlays the same lane area (5 rows).
+        [[nodiscard]] juce::Rectangle<int> exportCardRect() const
+        {
+            constexpr int cardH = 5 * ExportCard::rowH;
+            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (320, width - 16), cardH };
+        }
     };
 
     [[nodiscard]] Geometry geometry() const
@@ -617,6 +864,9 @@ public:
     [[nodiscard]] const gc::core::project::AudioRegion* draggedRegion() const { return regionDragActive ? &dragRegion : nullptr; }
     // The card child (the headless tests drive its gestures by position).
     [[nodiscard]] RegionCard& card() noexcept { return regionCard; }
+    // Story 16: the Export card child + its open state (the tests drive it).
+    [[nodiscard]] ExportCard& exportCard() noexcept { return exportCardPanel; }
+    [[nodiscard]] bool exportOpen() const noexcept { return exportOpen_; }
 
     //==========================================================================
     // juce::Component
@@ -625,6 +875,8 @@ public:
     void resized() override
     {
         regionCard.setBounds (geometry().cardRect());
+        exportCardPanel.setBounds (geometry().exportCardRect());
+        exportCardPanel.setVisible (exportOpen_);
         repaint();
     }
 
@@ -632,6 +884,15 @@ public:
     {
         const auto position = event.position.toInt();
         const auto g = geometry();
+
+        // Story 16: the Export card's header toggle (a UI-transient open/close).
+        if (g.exportToggle().contains (position))
+        {
+            exportOpen_ = ! exportOpen_;
+            exportCardPanel.setVisible (exportOpen_);
+            repaint();
+            return;
+        }
 
         // The card overlays the pane: its own mouse handling runs first (the
         // child's events do not reach the pane).
@@ -880,6 +1141,30 @@ private:
         Listener& listener;
     };
 
+    // Story 16: the Export card's forward — the pane owns the UI-transient
+    // choice and the open state; the shell owns the render (the start/cancel
+    // gestures reach it verbatim).
+    struct ExportForward final : ExportCard::CardListener
+    {
+        explicit ExportForward (ArrangeTimeline& paneIn) : pane (paneIn) {}
+        void exportChoiceChanged (bool stems, int bitDepth, int sampleRateHz) override
+        {
+            pane.applyExportChoice (stems, bitDepth, sampleRateHz);
+        }
+        void exportStartRequested() override
+        {
+            pane.listener.arrangeExportRequested (pane.exportStems_, pane.exportBitDepth_, pane.exportRate_);
+        }
+        void exportCancelRequested() override { pane.listener.arrangeExportCancelled(); }
+        void exportCloseRequested() override
+        {
+            pane.exportOpen_ = false;
+            pane.exportCardPanel.setVisible (false);
+            pane.repaint();
+        }
+        ArrangeTimeline& pane;
+    };
+
     // The feed's span row → the project shape (the listeners' surface).
     [[nodiscard]] static gc::core::project::ArrangementSpan toProjectSpan (const gc::core::engine::ArrangeSpanRow& row)
     {
@@ -936,9 +1221,41 @@ private:
         return {};
     }
 
+    // Story 16: the pane's Export choice (UI-transient) folded into the card's
+    // state with the shell's busy/progress/result.
+    void applyExportChoice (bool stems, int bitDepth, int sampleRateHz)
+    {
+        exportStems_ = stems;
+        exportBitDepth_ = bitDepth;
+        exportRate_ = sampleRateHz;
+        refreshExportCard();
+    }
+
+    void refreshExportCard()
+    {
+        ExportCard::State state;
+        state.stems = exportStems_;
+        state.bitDepth = exportBitDepth_;
+        state.sampleRateHz = exportRate_;
+        state.busy = feed.exportState.busy;
+        state.done = feed.exportState.done;
+        state.framesDone = feed.exportState.framesDone;
+        state.framesTotal = feed.exportState.framesTotal;
+        state.filesWritten = feed.exportState.filesWritten;
+        state.message = feed.exportState.message;
+        exportCardPanel.setState (state);
+    }
+
     Listener& listener;
     CardForward cardForward;
     RegionCard regionCard;
+    ExportForward exportForward;
+    ExportCard exportCardPanel;
+    // Story 16: the Export card's UI-transient choice + open state.
+    bool exportOpen_ = false;
+    bool exportStems_ = false;
+    int exportBitDepth_ = gc::core::kExportBitDepth24;
+    int exportRate_ = gc::core::kExportRate48000;
     Feed feed {};
     bool dragActive = false;
     DragMode dragMode = DragMode::none;

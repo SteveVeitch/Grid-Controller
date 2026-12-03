@@ -36,6 +36,8 @@
 #include "io/InputLatency.h"
 #include "io/TestToneSource.h"
 #include "PlainFsAdapter.h"
+#include "engine/Transport.h"
+#include "export/MixdownExporter.h"
 #include "project/AtomicFile.h"
 #include "project/Importer.h"
 #include "project/LibraryIndex.h"
@@ -351,8 +353,215 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
 // trip), the re-import's idempotence, a mid-pack abort with no partial project
 // state, and the v10-to-v11 bank-name migration. Returns false when any leg
 // fails; every refusal logs a visible reason.
-bool runPackSmoke (gc::core::io::IPlatformServicesPort& services)
+//==============================================================================
+// Story 16 (CAP-13/AD-16): the export smoke — the shell's OWN path (the real
+// PlainFsAdapter, an absolute destination): a one-bar arrangement exported as
+// 24-bit/48 kHz (the header and the exact frame count), a 16-bit stems export
+// into a chosen folder, the cancel gesture removing the partial file, and the
+// named refusals. The cross-platform null test is the pinned export golden in
+// tests/EngineScenario.h (gc_core_tests here, engine_tests on the Fold7).
+//==============================================================================
+bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
 {
+    using namespace gc::core::project;
+    using namespace gc::core::undo;
+    gc::shell::windows::PlainFsAdapter fs;
+
+    if (! juce::File (ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    {
+        services.log (gc::core::io::LogSeverity::error, "export smoke: could not create the store directory");
+        return false;
+    }
+
+    const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getChildFile ("GridControllerStory16ExportSmoke");
+    smokeDir.deleteRecursively();
+    if (! smokeDir.createDirectory().wasOk())
+    {
+        services.log (gc::core::io::LogSeverity::error, "export smoke: could not create the smoke directory");
+        return false;
+    }
+
+    const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
+    const auto sampleFile = smokeDir.getChildFile ("export-source.wav");
+    if (! writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+    {
+        services.log (gc::core::io::LogSeverity::error, "export smoke: could not write the synthesized source");
+        return false;
+    }
+
+    LibraryIndex index;
+    Importer importer (fs, fs, ProjectController::libraryStoreDirectoryFor (services));
+    Importer::Result imported;
+    if (auto status = importer.import (sampleFile.getFullPathName(), "export smoke one-shot", index, imported); ! status.ok)
+    {
+        services.log (gc::core::io::LogSeverity::error, "export smoke: the import failed: " + status.reason);
+        return false;
+    }
+
+    ProjectController controller (fs, services);
+    if (! controller.create (smokeDir.getChildFile ("export-project.gcp").getFullPathName()).ok)
+    {
+        services.log (gc::core::io::LogSeverity::error, "export smoke: the project refused to create");
+        return false;
+    }
+
+    const auto push = [&] (std::unique_ptr<UndoCommand> command) -> bool
+    {
+        const auto status = controller.undo().push (std::move (command));
+        if (! status.ok)
+            services.log (gc::core::io::LogSeverity::error, "export smoke: a doc command refused: " + status.reason);
+        return status.ok;
+    };
+
+    Track kick;
+    kick.id = 1;
+    kick.name = "Kick";
+    PadProgram program;
+    program.bank = 0;
+    program.pad = 0;
+    program.outputTrackId = 1;
+    PadLayer layer;
+    layer.hashHex = imported.hashHex;
+    program.layers.push_back (layer);
+    PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 0;
+    step.on = 1;
+    step.velocity = 120;
+
+    bool ok = push (std::make_unique<AddTrackCommand> (kick))
+              && push (std::make_unique<AddAssetCommand> (AssetRef { imported.hashHex }))
+              && push (std::make_unique<SetPadProgramCommand> (0, 0, SetPadProgramCommand::Slot {},
+                                                               SetPadProgramCommand::Slot { true, program }))
+              && push (std::make_unique<SetStepCommand> (0, 0, 0, SetStepCommand::Slot {},
+                                                         SetStepCommand::Slot { true, step }))
+              && push (std::make_unique<AddClipCommand> (1, "Clip 1"));
+    if (! ok || controller.doc().clips.empty())
+    {
+        services.log (gc::core::io::LogSeverity::error, "export smoke: could not build the arrangement");
+        return false;
+    }
+    SetSpanCommand::SpanSlot span;
+    span.present = true;
+    span.span.clipId = controller.doc().clips.back().id;
+    span.span.startBar = 0;
+    span.span.endBar = 1;
+    if (! push (std::make_unique<SetSpanCommand> (SetSpanCommand::SpanSlot {}, span)))
+        return false;
+
+    const auto runToEnd = [&] (gc::core::mixdown::MixdownExporter& exporter) {
+        gc::core::mixdown::ExportProgress progress;
+        for (int guard = 0; guard < 100000; ++guard)
+            if (exporter.renderChunk (gc::core::kExportChunkFrames, progress))
+                return exporter.result().ok;
+        return false;
+    };
+
+    // ---- the mix (24-bit, 48 kHz) ----
+    const auto mixPath = smokeDir.getChildFile ("mix.wav").getFullPathName();
+    gc::core::mixdown::ExportRequest mixRequest;
+    {
+        gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
+        if (! exporter.begin (mixRequest, mixPath, {}).ok || ! runToEnd (exporter))
+        {
+            services.log (gc::core::io::LogSeverity::error, "export smoke: the mix export failed: " + exporter.result().reason);
+            return false;
+        }
+    }
+    const auto mixBytesSize = juce::File (mixPath).getSize();
+    const int totalBars = 1 + (int) gc::core::kExportTailBars;
+    const std::int64_t expectedFrames = (std::int64_t) totalBars
+                                        * gc::core::engine::Transport::barLengthSamples ((int) gc::core::kDefaultSampleRateHz,
+                                                                                         120000);
+    if ((std::int64_t) mixBytesSize != 44 + expectedFrames * 6)
+    {
+        services.log (gc::core::io::LogSeverity::error,
+                      "export smoke: the mix file is " + juce::String ((juce::int64) mixBytesSize) + " bytes, expected "
+                          + juce::String ((juce::int64) (44 + expectedFrames * 6)));
+        return false;
+    }
+    services.log (gc::core::io::LogSeverity::info,
+                  "export smoke: the mix is 24-bit/48 kHz, " + juce::String ((juce::int64) expectedFrames)
+                      + " frames (bar 0 to the arrangement's end + " + juce::String ((int) gc::core::kExportTailBars)
+                      + "-bar tail)");
+
+    // ---- the stems (16-bit, 44.1 kHz) into the chosen folder ----
+    const auto stemsDir = smokeDir.getChildFile ("stems");
+    if (! stemsDir.createDirectory().wasOk())
+    {
+        services.log (gc::core::io::LogSeverity::error, "export smoke: could not create the stems folder");
+        return false;
+    }
+    gc::core::mixdown::ExportRequest stemRequest;
+    stemRequest.stems = true;
+    stemRequest.bitDepth = gc::core::kExportBitDepth16;
+    stemRequest.sampleRateHz = gc::core::kExportRate44100;
+    {
+        gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
+        if (! exporter.begin (stemRequest, {}, stemsDir.getFullPathName()).ok || ! runToEnd (exporter))
+        {
+            services.log (gc::core::io::LogSeverity::error, "export smoke: the stems export failed: " + exporter.result().reason);
+            return false;
+        }
+        if (exporter.filesWritten() != 1)
+        {
+            services.log (gc::core::io::LogSeverity::error, "export smoke: expected one stem file, got "
+                                                               + juce::String (exporter.filesWritten()));
+            return false;
+        }
+    }
+    services.log (gc::core::io::LogSeverity::info, "export smoke: the stems landed (one track, 16-bit/44.1 kHz)");
+
+    // ---- cancel removes the partial file ----
+    const auto cancelPath = smokeDir.getChildFile ("cancel.wav").getFullPathName();
+    {
+        gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
+        if (! exporter.begin (mixRequest, cancelPath, {}).ok)
+            return false;
+        gc::core::mixdown::ExportProgress progress;
+        juce::ignoreUnused (exporter.renderChunk (gc::core::kExportChunkFrames, progress));
+        exporter.cancel();
+        if (juce::File (cancelPath).existsAsFile())
+        {
+            services.log (gc::core::io::LogSeverity::error, "export smoke: cancel left the partial file behind");
+            return false;
+        }
+    }
+    services.log (gc::core::io::LogSeverity::info, "export smoke: cancel removed the partial output");
+
+    // ---- the named refusals ----
+    ProjectController empty (fs, services);
+    if (! empty.create (smokeDir.getChildFile ("empty-project.gcp").getFullPathName()).ok)
+        return false;
+    {
+        gc::core::mixdown::MixdownExporter exporter (empty, fs, services);
+        const auto status = exporter.begin (mixRequest, smokeDir.getChildFile ("nothing.wav").getFullPathName(), {});
+        if (status.ok || ! status.reason.contains ("nothing arranged"))
+        {
+            services.log (gc::core::io::LogSeverity::error, "export smoke: the empty arrangement was not refused");
+            return false;
+        }
+    }
+    {
+        gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
+        gc::core::mixdown::ExportRequest bad;
+        bad.bitDepth = 32;
+        const auto status = exporter.begin (bad, smokeDir.getChildFile ("bad.wav").getFullPathName(), {});
+        if (status.ok || ! status.reason.contains ("16 or 24"))
+        {
+            services.log (gc::core::io::LogSeverity::error, "export smoke: the bad format was not refused");
+            return false;
+        }
+    }
+    services.log (gc::core::io::LogSeverity::info, "export smoke: the refusals name their reasons");
+
+    services.log (gc::core::io::LogSeverity::info, "export smoke: all legs green");
+    return true;
+}
+
+bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     using namespace gc::core;
     using namespace gc::core::project;
     using namespace gc::core::undo;
@@ -2279,6 +2488,8 @@ public:
         // controller.
         tickTimer.stopTimer();
         latencyLegTimer.stopTimer();
+        exportTimer_.stopTimer();   // story 16: the export chunk driver stops first
+        exporter_.reset();
         // Story 16a: the import thread joins first (its callAsync closures
         // touch everything below).
         importAbort_.store (true);
@@ -5220,6 +5431,135 @@ private:
     }
 
     //==========================================================================
+    // gc::ui::ArrangeTimeline::Listener — the Export card (story 16, CAP-13/
+    // AD-16): the shell opens the platform picker (a file for the mix, a
+    // folder for stems) and drives the exporter on the message thread in
+    // bounded chunks (the story-16a posture — no worker thread, no doc race).
+    //==========================================================================
+    void arrangeExportRequested (bool stems, int bitDepth, int sampleRateHz) override
+    {
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen() || exportBusy_)
+            return;
+        exportStems_ = stems;
+        exportBitDepth_ = bitDepth;
+        exportRate_ = sampleRateHz;
+
+        const auto initial = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                 .getChildFile (stems ? "stems" : "mixdown.wav");
+        exportChooser_ = std::make_unique<juce::FileChooser> (stems ? "Choose the stems' folder" : "Export the mix",
+                                                             initial, stems ? "" : "*.wav", true);
+        const int flags = stems
+                              ? (juce::FileBrowserComponent::openMode
+                                 | juce::FileBrowserComponent::canSelectDirectories)
+                              : (juce::FileBrowserComponent::saveMode
+                                 | juce::FileBrowserComponent::canSelectFiles
+                                 | juce::FileBrowserComponent::warnAboutOverwriting);
+        exportChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
+        {
+            const auto chosen = chooser.getResult();
+            if (chosen == juce::File())
+                return;
+            if (exportStems_)
+                startExport (chosen.getFullPathName(), chosen.getFullPathName());
+            else
+                startExport (chosen.getFullPathName(), {});
+        });
+    }
+
+    void arrangeExportCancelled() override
+    {
+        if (exporter_ != nullptr)
+            exporter_->cancel();
+        finishExport (/* cancelled */ true);
+    }
+
+    // Opens the export's own render engine and the destination writers; on a
+    // refusal the pane's card shows the named reason (never a silent no-op).
+    void startExport (const juce::String& outputPath, const juce::String& stemDirectory)
+    {
+        if (exportBusy_ || engine == nullptr || controller == nullptr)
+            return;
+        exporter_ = std::make_unique<gc::core::mixdown::MixdownExporter> (*controller, fs, services);
+        gc::core::mixdown::ExportRequest request;
+        request.stems = exportStems_;
+        request.bitDepth = exportBitDepth_;
+        request.sampleRateHz = exportRate_;
+        gc::core::engine::EngineTelemetryFrame frame;
+        if (engine->readEngineTelemetry (frame))
+            request.trackFlags = frame.trackFlags;   // the live mute/solo state carries over
+
+        const auto status = exporter_->begin (request, outputPath, stemDirectory);
+        if (! status.ok)
+        {
+            exportMessage_ = status.reason;
+            exportDone_ = true;
+            exportBusy_ = false;
+            exporter_.reset();
+            pushExportFeed();
+            services.log (LogSeverity::warning, "export: " + status.reason);
+            return;
+        }
+        exportBusy_ = true;
+        exportDone_ = false;
+        exportMessage_ = {};
+        exportFramesDone_ = 0;
+        exportFramesTotal_ = 0;
+        exportFilesWritten_ = 0;
+        exportTimer_.startTimerHz (60);
+        pushExportFeed();
+    }
+
+    // One bounded chunk per timer callback: the message thread stays responsive
+    // and no UI command can interleave with the exporter's doc reads.
+    void tickExport()
+    {
+        if (! exportBusy_ || exporter_ == nullptr)
+        {
+            exportTimer_.stopTimer();
+            return;
+        }
+        gc::core::mixdown::ExportProgress progress;
+        const bool finished = exporter_->renderChunk (gc::core::kExportChunkFrames, progress);
+        exportFramesDone_ = progress.framesDone;
+        exportFramesTotal_ = progress.framesTotal;
+        exportFilesWritten_ = progress.filesWritten;
+        if (! finished)
+        {
+            pushExportFeed();
+            return;
+        }
+        const bool ok = exporter_->result().ok;
+        exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) · "
+                                  + juce::String ((juce::int64) progress.framesTotal) + " frames · "
+                                  + juce::String (exportBitDepth_) + "-bit / " + juce::String (exportRate_) + " Hz"
+                            : exporter_->result().reason;
+        finishExport (/* cancelled */ false);
+    }
+
+    void finishExport (bool cancelled)
+    {
+        juce::ignoreUnused (cancelled);
+        exportBusy_ = false;
+        exportDone_ = true;
+        exporter_.reset();
+        exportTimer_.stopTimer();
+        pushExportFeed();
+    }
+
+    // The Arrange feed is rebuilt every 10 Hz tick; the export state rides it
+    // (the card's busy/progress/result line — the shell's one copy).
+    void pushExportFeed()
+    {
+        exportFeedState_.busy = exportBusy_;
+        exportFeedState_.done = exportDone_;
+        exportFeedState_.framesDone = exportFramesDone_;
+        exportFeedState_.framesTotal = exportFramesTotal_;
+        exportFeedState_.filesWritten = exportFilesWritten_;
+        exportFeedState_.message = exportMessage_;
+        pushArrangeFeed();
+    }
+
+    //==========================================================================
     // gc::ui::LibraryPane::Listener — the assign-to-track leg (story 15, D9):
     // the cache mints (or is reused) FIRST, then ONE AddRegionCommand — a
     // region at the playhead's bar (0 when stopped and unmoved), lengthBars =
@@ -5412,6 +5752,8 @@ private:
         arrangeFeed.captureArmed = engineFrame.sessionFeed.captureArmed;
         arrangeFeed.captureActive = engineFrame.sessionFeed.captureActive;
         arrangeFeed.hint = sessionHintText;
+        // Story 16: the Export card's shell-owned state rides the same feed.
+        arrangeFeed.exportState = exportFeedState_;
     }
 
     // The region gestures' re-push (a fresh engine frame; the tick covers the
@@ -5665,6 +6007,23 @@ private:
 
         UiSession& session;
         juce::String lastPollReason;
+    };
+
+    //==========================================================================
+    // Story 16 (CAP-13/AD-16): the export chunk driver — one bounded chunk per
+    // 60 Hz callback on the MESSAGE thread, so no UI command can interleave
+    // with the exporter's doc reads (the story-16a bounded-chunk posture).
+    //==========================================================================
+    class ExportTimer final : private juce::Timer
+    {
+    public:
+        explicit ExportTimer (UiSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::startTimerHz;
+        using juce::Timer::stopTimer;
+
+    private:
+        void timerCallback() override { session.tickExport(); }
+        UiSession& session;
     };
 
     // The automated latency leg (AD-4): 16th notes at 180 BPM for 60 s through
@@ -6050,6 +6409,22 @@ private:
     juce::String packTitle_;
     std::map<juce::String, juce::StringArray> packSampleTags_;
     int ignoredLoosePicks_ = 0;   // a mixed pack+loose pick: the loose count (stated in the summary)
+    // Story 16 (CAP-13/AD-16): the export driver's homes — the destination
+    // chooser, the exporter (message-thread bounded chunks), and the
+    // busy/progress/result the Export card reads through the Arrange feed.
+    std::unique_ptr<juce::FileChooser> exportChooser_;
+    std::unique_ptr<gc::core::mixdown::MixdownExporter> exporter_;
+    ExportTimer exportTimer_ { *this };
+    gc::ui::ArrangeTimeline::Feed::ExportState exportFeedState_ {};
+    bool exportBusy_ = false;
+    bool exportDone_ = false;
+    bool exportStems_ = false;
+    int exportBitDepth_ = gc::core::kExportBitDepth24;
+    int exportRate_ = gc::core::kExportRate48000;
+    std::int64_t exportFramesDone_ = 0;
+    std::int64_t exportFramesTotal_ = 0;
+    int exportFilesWritten_ = 0;
+    juce::String exportMessage_;
     juce::String captureOpenRefusal_;
     bool captureCommitFailed_ = false;
     int takeCounter_ = 1;
@@ -6180,6 +6555,14 @@ int main (int argc, char* argv[])
         if (! runPackSmoke (services))
         {
             services.log (gc::core::io::LogSeverity::error, "pack smoke failed");
+            exitCode = 1;
+        }
+
+        // Story 16 export smoke: the shell's own path (absolute destination,
+        // PlainFsAdapter), the header/length, stems, cancel and the refusals.
+        if (! runExportSmoke (services))
+        {
+            services.log (gc::core::io::LogSeverity::error, "export smoke failed");
             exitCode = 1;
         }
 

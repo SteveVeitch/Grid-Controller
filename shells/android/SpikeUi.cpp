@@ -46,6 +46,7 @@
 #include "PlatformServices.h"
 #include "SafReadAdapter.h"
 #include "SafTreeAdapter.h"
+#include "SafWriteAdapter.h"
 #include "project/PackImporter.h"
 
 #include "Constants.h"
@@ -62,6 +63,7 @@
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
 #include "engine/Engine.h"
+#include "export/MixdownExporter.h"
 #include "ui/MainView.h"
 #include "ui/PadGrid.h"
 
@@ -309,10 +311,106 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
         }
     }
 
+    //============================================================================
+    // Story 16 consume leg (CAP-13/AD-16): the export render path on the
+    // app-scoped store — a one-bar arrangement exported 16-bit/44.1 kHz through
+    // the ONE renderer (the pinned cross-platform golden runs in engine_tests;
+    // this leg proves the Android shell's write path and the exact container).
+    //============================================================================
+    {
+        const auto exportProject = juce::File (appData).getChildFile ("story16-export.gcp").getFullPathName();
+        juce::ignoreUnused (fs.remove (exportProject));
+        juce::ignoreUnused (fs.remove (exportProject + ".lock"));
+        juce::ignoreUnused (fs.remove (gc::core::project::ProjectController::autosavePathFor (services, exportProject)));
+        gc::core::project::ProjectController controller (fs, services);
+        if (! controller.create (exportProject).ok)
+        {
+            services.log (LogSeverity::error, "story16 smoke: the export project refused to create");
+            return;
+        }
+        gc::core::project::Track kick = makeTrack (1, "Kick");
+        gc::core::project::PadProgram program;
+        program.bank = 0;
+        program.pad = 0;
+        program.outputTrackId = 1;
+        gc::core::project::PadLayer layer;
+        layer.hashHex = imported.hashHex;
+        program.layers.push_back (layer);
+        gc::core::project::PatternStep step;
+        step.bank = 0;
+        step.pad = 0;
+        step.step = 0;
+        step.on = 1;
+        step.velocity = 120;
+        const auto push = [&] (std::unique_ptr<gc::core::undo::UndoCommand> command) -> bool
+        {
+            return controller.undo().push (std::move (command)).ok;
+        };
+        bool ok = push (std::make_unique<gc::core::undo::AddTrackCommand> (kick))
+                  && push (std::make_unique<gc::core::undo::AddAssetCommand> (
+                         gc::core::project::AssetRef { imported.hashHex }))
+                  && push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                         0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+                         gc::core::undo::SetPadProgramCommand::Slot { true, program }))
+                  && push (std::make_unique<gc::core::undo::SetStepCommand> (
+                         0, 0, 0, gc::core::undo::SetStepCommand::Slot {},
+                         gc::core::undo::SetStepCommand::Slot { true, step }))
+                  && push (std::make_unique<gc::core::undo::AddClipCommand> (1, "Clip 1"));
+        if (! ok || controller.doc().clips.empty())
+        {
+            services.log (LogSeverity::error, "story16 smoke: could not build the export arrangement");
+            return;
+        }
+        gc::core::undo::SetSpanCommand::SpanSlot span;
+        span.present = true;
+        span.span.clipId = controller.doc().clips.back().id;
+        span.span.startBar = 0;
+        span.span.endBar = 1;
+        if (! push (std::make_unique<gc::core::undo::SetSpanCommand> (gc::core::undo::SetSpanCommand::SpanSlot {}, span)))
+        {
+            services.log (LogSeverity::error, "story16 smoke: the span was refused");
+            return;
+        }
+
+        const auto outPath = juce::File (appData).getChildFile ("story16-export.wav").getFullPathName();
+        juce::ignoreUnused (fs.remove (outPath));
+        gc::core::mixdown::ExportRequest request;
+        request.bitDepth = gc::core::kExportBitDepth16;
+        request.sampleRateHz = gc::core::kExportRate44100;
+        gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
+        if (auto status = exporter.begin (request, outPath, {}); ! status.ok)
+        {
+            services.log (LogSeverity::error, "story16 smoke: the export was refused: " + status.reason);
+            return;
+        }
+        gc::core::mixdown::ExportProgress progress;
+        for (int guard = 0; guard < 100000; ++guard)
+            if (exporter.renderChunk (gc::core::kExportChunkFrames, progress))
+                break;
+        if (! exporter.result().ok)
+        {
+            services.log (LogSeverity::error, "story16 smoke: the export failed: " + exporter.result().reason);
+            return;
+        }
+        const auto frames = ((std::int64_t) (1 + gc::core::kExportTailBars)
+                             * gc::core::engine::Transport::barLengthSamples ((int) gc::core::kDefaultSampleRateHz, 120000)
+                             * (std::int64_t) gc::core::kExportRate44100)
+                            / (std::int64_t) gc::core::kDefaultSampleRateHz;
+        const auto expectedSize = 44 + frames * 4;
+        if ((std::int64_t) juce::File (outPath).getSize() != expectedSize)
+        {
+            services.log (LogSeverity::error, "story16 smoke: the exported file is "
+                                                  + juce::String ((juce::int64) juce::File (outPath).getSize())
+                                                  + " bytes, expected " + juce::String ((juce::int64) expectedSize));
+            return;
+        }
+        services.log (LogSeverity::info, "story16 smoke: the 16-bit/44.1 kHz export landed ("
+                                             + juce::String ((juce::int64) frames) + " frames)");
+    }
+
     // Create + edit + save via commands, then reopen through a FRESH port
     // instance and compare.
-    const gc::core::project::ProjectDoc expectedDoc = [&]
-    {
+    const gc::core::project::ProjectDoc expectedDoc = [&]    {
         gc::core::project::ProjectDoc d;
         d.tempoMilliBpm = 132000;
         d.tracks.push_back (makeTrack (1, "Kick")); // the command adds a default track (level 100, pan 0)
@@ -1264,6 +1362,9 @@ public:
         // controller.
         tickTimer.stopTimer();
         latencyLegTimer.stopTimer();
+        exportTimer_.stopTimer();   // story 16: the export chunk driver stops first
+        exporter_.reset();
+        exportFs_.reset();
         // Story 16a: the import thread joins first (its callAsync closures touch everything below).
         importAbort_.store (true);
         joinImportThread();
@@ -4094,6 +4195,22 @@ private:
     // beyond it logs a visible FAIL and the leg ends with a FAIL verdict; an
     // APK has no process exit code, so the logcat verdict plus the app quitting
     // itself (the run ends visibly on failure) is the fail-fast contract.
+    //==========================================================================
+    // Story 16 (CAP-13/AD-16): the export chunk driver — one bounded chunk per
+    // 60 Hz callback on the MESSAGE thread (the Windows shell's twin).
+    //==========================================================================
+    class ExportTimer final : private juce::Timer
+    {
+    public:
+        explicit ExportTimer (PadSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::startTimerHz;
+        using juce::Timer::stopTimer;
+
+    private:
+        void timerCallback() override { session.tickExport(); }
+        PadSession& session;
+    };
+
     class LatencyLegTimer final : private juce::Timer
     {
     public:
@@ -4705,6 +4822,8 @@ private:
         arrangeFeed.captureArmed = engineFrame.sessionFeed.captureArmed;
         arrangeFeed.captureActive = engineFrame.sessionFeed.captureActive;
         arrangeFeed.hint = sessionHintText;
+        // Story 16: the Export card's shell-owned state rides the same feed.
+        arrangeFeed.exportState = exportFeedState_;
     }
 
     // The region gestures' re-push (a fresh engine frame; the tick covers the
@@ -4773,6 +4892,242 @@ private:
         }
         else
             sessionHintText = "";
+    }
+
+    //==========================================================================
+    // gc::ui::ArrangeTimeline::Listener — the Export card (story 16, CAP-13/
+    // AD-16). The mix goes to ACTION_CREATE_DOCUMENT; stems to a picked tree
+    // (one child document per track, created up front through
+    // DocumentsContract). The SafWriteAdapter binds each LOGICAL output path to
+    // its document, so the exporter writes through the port exactly as on
+    // Windows (AD-11). The render is chunked on the message thread.
+    //==========================================================================
+    void arrangeExportRequested (bool stems, int bitDepth, int sampleRateHz) override
+    {
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen() || exportBusy_)
+            return;
+        exportStems_ = stems;
+        exportBitDepth_ = bitDepth;
+        exportRate_ = sampleRateHz;
+        if (stems)
+            launchSafExportTreeOnActivity();
+        else
+            launchSafCreateDocumentOnActivity ("mixdown.wav");
+    }
+
+    void arrangeExportCancelled() override
+    {
+        if (exporter_ != nullptr)
+            exporter_->cancel();
+        finishExport();
+    }
+
+    // Called from the JNI bridge (the Activity's onActivityResult).
+public:
+    void onSafExportPicked (bool tree, const juce::String& uri)
+    {
+        if (uri.isEmpty() || exportBusy_)
+            return;
+        if (tree)
+            startStemExport (uri);
+        else
+            startMixExport (uri);
+    }
+
+private:
+    void startMixExport (const juce::String& uri)
+    {
+        auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
+        if (auto status = adapter->bind ("export/mix.wav", juce::URL (uri)); ! status.ok)
+        {
+            exportMessage_ = status.reason;
+            exportDone_ = true;
+            pushExportFeed();
+            services.log (LogSeverity::warning, "export: " + status.reason);
+            return;
+        }
+        exportFs_ = std::move (adapter);
+        startExportTo ("export/mix.wav", {});
+    }
+
+    void startStemExport (const juce::String& treeUri)
+    {
+        if (controller == nullptr)
+            return;
+        auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
+        const auto& doc = controller->doc();
+        const int trackCount = std::min ((int) doc.tracks.size(), (int) gc::core::kMaxTracks);
+        for (int i = 0; i < trackCount; ++i)
+        {
+            const auto name = gc::core::mixdown::MixdownExporter::stemFileNameFor (
+                i, doc.tracks[(std::size_t) i].name);
+            const auto childUri = createDocumentInTreeOnActivity (treeUri, name);
+            if (childUri.isEmpty())
+            {
+                exportMessage_ = "export refused: the stem '" + name
+                                 + "' could not be created in the chosen folder";
+                exportDone_ = true;
+                pushExportFeed();
+                services.log (LogSeverity::warning, exportMessage_);
+                return;
+            }
+            const auto logical = juce::File ("export/stems").getChildFile (name).getFullPathName();
+            if (auto status = adapter->bind (logical, juce::URL (childUri)); ! status.ok)
+            {
+                exportMessage_ = status.reason;
+                exportDone_ = true;
+                pushExportFeed();
+                services.log (LogSeverity::warning, "export: " + status.reason);
+                return;
+            }
+        }
+        exportFs_ = std::move (adapter);
+        startExportTo ({}, "export/stems");
+    }
+
+    void startExportTo (const juce::String& outputPath, const juce::String& stemDirectory)
+    {
+        if (exportFs_ == nullptr || engine == nullptr || controller == nullptr)
+            return;
+        exporter_ = std::make_unique<gc::core::mixdown::MixdownExporter> (*controller, fs, services, exportFs_.get());
+        gc::core::mixdown::ExportRequest request;
+        request.stems = exportStems_;
+        request.bitDepth = exportBitDepth_;
+        request.sampleRateHz = exportRate_;
+        gc::core::engine::EngineTelemetryFrame frame;
+        if (engine->readEngineTelemetry (frame))
+            request.trackFlags = frame.trackFlags;
+        if (auto status = exporter_->begin (request, outputPath, stemDirectory); ! status.ok)
+        {
+            exportMessage_ = status.reason;
+            exportDone_ = true;
+            exportBusy_ = false;
+            exporter_.reset();
+            exportFs_.reset();
+            pushExportFeed();
+            services.log (LogSeverity::warning, "export: " + status.reason);
+            return;
+        }
+        exportBusy_ = true;
+        exportDone_ = false;
+        exportMessage_ = {};
+        exportFramesDone_ = 0;
+        exportFramesTotal_ = 0;
+        exportFilesWritten_ = 0;
+        exportTimer_.startTimerHz (60);
+        pushExportFeed();
+    }
+
+    void tickExport()
+    {
+        if (! exportBusy_ || exporter_ == nullptr)
+        {
+            exportTimer_.stopTimer();
+            return;
+        }
+        gc::core::mixdown::ExportProgress progress;
+        const bool finished = exporter_->renderChunk (gc::core::kExportChunkFrames, progress);
+        exportFramesDone_ = progress.framesDone;
+        exportFramesTotal_ = progress.framesTotal;
+        exportFilesWritten_ = progress.filesWritten;
+        if (! finished)
+        {
+            pushExportFeed();
+            return;
+        }
+        const bool ok = exporter_->result().ok;
+        exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) · "
+                                  + juce::String ((juce::int64) progress.framesTotal) + " frames · "
+                                  + juce::String (exportBitDepth_) + "-bit / " + juce::String (exportRate_) + " Hz"
+                            : exporter_->result().reason;
+        finishExport();
+    }
+
+    void finishExport()
+    {
+        exportBusy_ = false;
+        exportDone_ = true;
+        exporter_.reset();
+        exportFs_.reset();
+        exportTimer_.stopTimer();
+        pushExportFeed();
+    }
+
+    void pushExportFeed()
+    {
+        exportFeedState_.busy = exportBusy_;
+        exportFeedState_.done = exportDone_;
+        exportFeedState_.framesDone = exportFramesDone_;
+        exportFeedState_.framesTotal = exportFramesTotal_;
+        exportFeedState_.filesWritten = exportFilesWritten_;
+        exportFeedState_.message = exportMessage_;
+        pushArrangeFeed();
+    }
+
+    // The JNI bridges (MainActivity's static methods).
+    static void launchSafCreateDocumentOnActivity (const juce::String& suggestedName)
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return;
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return;
+        jmethodID mid = env->GetStaticMethodID (cls, "launchSafCreateDocument", "(Ljava/lang/String;)V");
+        if (mid != nullptr)
+        {
+            jstring name = env->NewStringUTF (suggestedName.toRawUTF8());
+            env->CallStaticVoidMethod (cls, mid, name);
+            if (name != nullptr)
+                env->DeleteLocalRef (name);
+        }
+        env->DeleteLocalRef (cls);
+    }
+
+    static void launchSafExportTreeOnActivity()
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return;
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return;
+        jmethodID mid = env->GetStaticMethodID (cls, "launchSafExportTree", "()V");
+        if (mid != nullptr)
+            env->CallStaticVoidMethod (cls, mid);
+        env->DeleteLocalRef (cls);
+    }
+
+    static juce::String createDocumentInTreeOnActivity (const juce::String& treeUri, const juce::String& displayName)
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return {};
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return {};
+        jmethodID mid = env->GetStaticMethodID (cls, "createDocumentInTree",
+                                                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+        juce::String result;
+        if (mid != nullptr)
+        {
+            jstring tree = env->NewStringUTF (treeUri.toRawUTF8());
+            jstring name = env->NewStringUTF (displayName.toRawUTF8());
+            auto* returned = (jstring) env->CallStaticObjectMethod (cls, mid, tree, name);
+            if (returned != nullptr)
+            {
+                const char* chars = env->GetStringUTFChars (returned, nullptr);
+                result = juce::String (chars);
+                env->ReleaseStringUTFChars (returned, chars);
+                env->DeleteLocalRef (returned);
+            }
+            if (tree != nullptr)
+                env->DeleteLocalRef (tree);
+            if (name != nullptr)
+                env->DeleteLocalRef (name);
+        }
+        env->DeleteLocalRef (cls);
+        return result;
     }
 
     // Story 15 (D9): the assign-to-track leg — the cache mints first, then
@@ -4997,6 +5352,22 @@ private:
     // Story 16a (D6): the banks' display-name mirror (fed by the accepted
     // ImportPadKitCommand).
     std::array<juce::String, gc::core::kPadBanks> bankNamesMirror {};
+    // Story 16 (CAP-13/AD-16): the export driver's homes — the write-side
+    // adapter (the SAF documents the user chose), the exporter (message-thread
+    // chunks), and the busy/progress/result the Export card reads.
+    std::unique_ptr<gc::core::io::IFileAccessPort> exportFs_;
+    std::unique_ptr<gc::core::mixdown::MixdownExporter> exporter_;
+    ExportTimer exportTimer_ { *this };
+    gc::ui::ArrangeTimeline::Feed::ExportState exportFeedState_ {};
+    bool exportBusy_ = false;
+    bool exportDone_ = false;
+    bool exportStems_ = false;
+    int exportBitDepth_ = gc::core::kExportBitDepth24;
+    int exportRate_ = gc::core::kExportRate48000;
+    std::int64_t exportFramesDone_ = 0;
+    std::int64_t exportFramesTotal_ = 0;
+    int exportFilesWritten_ = 0;
+    juce::String exportMessage_;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PadSession)
 };
 } // namespace
@@ -5100,5 +5471,29 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafPicked (JNIEnv* env, jclass
     {
         if (gc::shell::android::livePadSession_ != nullptr)
             gc::shell::android::livePadSession_->onSafPicked (tree == JNI_TRUE, uris);
+    });
+}
+
+//==============================================================================
+// Story 16 (CAP-13/AD-16): the export destination bridge — the Activity's
+// onActivityResult for ACTION_CREATE_DOCUMENT (the mix) and
+// ACTION_OPEN_DOCUMENT_TREE (the stems' folder) lands here and routes to the
+// live session's export flow (the SafWriteAdapter's documents).
+//==============================================================================
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onSafExportPicked (JNIEnv* env, jclass /*clazz*/,
+                                                                   jboolean tree, jstring uri)
+{
+    juce::String target;
+    if (uri != nullptr)
+    {
+        const char* chars = env->GetStringUTFChars (uri, nullptr);
+        target = juce::String (chars);
+        env->ReleaseStringUTFChars (uri, chars);
+    }
+    juce::MessageManager::callAsync ([tree, target]
+    {
+        if (gc::shell::android::livePadSession_ != nullptr)
+            gc::shell::android::livePadSession_->onSafExportPicked (tree == JNI_TRUE, target);
     });
 }

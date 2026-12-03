@@ -4483,6 +4483,18 @@ void Engine::pushRecordedHit (int padId, int velocity, std::int64_t captureTrans
 
 void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition)
 {
+    renderBlock (buffer, samplePosition, nullptr, 0);
+}
+
+void Engine::processAudioForExport (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                                    juce::AudioBuffer<float>* stemBuffers, int stemCount)
+{
+    renderBlock (buffer, samplePosition, stemBuffers, stemCount);
+}
+
+void Engine::renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                          juce::AudioBuffer<float>* stemBuffers, int stemCount)
+{
     const int totalFrames = buffer.getNumSamples();
     if (totalFrames <= 0)
         return;
@@ -4633,7 +4645,19 @@ void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t sample
                 streamers_[strip].mixInto (strip, mixer_, transportStart, chunk);
         }
         voices_.render (mixer_, snapshot, chunk);
+        // Story 16 (CAP-13/AD-16): the stem tap is enabled only for this call's
+        // sub-blocks and copied out straight after the mixer accumulates the
+        // strip contributions (exactly what each strip hands the master).
+        const bool tapStems = stemBuffers != nullptr && stemCount > 0;
+        mixer_.setStemCapture (tapStems);
         mixer_.process (buffer, snapshot, done, chunk);
+        if (tapStems)
+        {
+            const int stemLimit = std::min (stemCount, snapshot.stripCount);
+            for (int s = 0; s < stemLimit; ++s)
+                mixer_.readStemBlock (s, stemBuffers[s].getWritePointer (0, done),
+                                      stemBuffers[s].getWritePointer (1, done), chunk);
+        }
         done += chunk;
     }
 

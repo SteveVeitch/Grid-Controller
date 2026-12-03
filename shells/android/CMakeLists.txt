@@ -71,6 +71,7 @@ target_sources (grid_controller_android PRIVATE
     AaudioCapturePort.cpp
     PlatformServices.cpp
     SafReadAdapter.cpp
+    SafWriteAdapter.cpp
     SafTreeAdapter.h
     SafTreeAdapter.cpp
     SpikeUi.cpp)

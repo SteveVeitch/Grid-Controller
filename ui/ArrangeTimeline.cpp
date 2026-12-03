@@ -38,8 +38,17 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.setFont (12.0f);
         g.drawText (feed.hint.isNotEmpty() ? feed.hint
                                            : juce::String ("tap a lane to place the selected clip · drag to move · drag the edge to resize · X removes"),
-                    geo.header().withTrimmedLeft (300).reduced (4, 0),
+                    geo.header().withTrimmedLeft (300).withTrimmedRight (116).reduced (4, 0),
                     juce::Justification::centredRight);
+
+        // Story 16: the Export card's toggle (a card inside Arrange — never a
+        // tab; §1).
+        const auto exportButton = geo.exportToggle();
+        g.setColour (juce::Colour (exportOpen_ ? Pad::buttonActive : Pad::buttonIdle));
+        g.fillRect (exportButton);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (13.0f);
+        g.drawText ("EXPORT", exportButton, juce::Justification::centred);
     }
 
     // ---- the ruler (numbered bars — every 16) ----

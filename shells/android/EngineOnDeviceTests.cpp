@@ -419,6 +419,29 @@ int main()
     //==========================================================================
     runProgramLegs (services);
 
+    //==========================================================================
+    // Story 16 (CAP-13/AD-16): the cross-platform EXPORT golden — the shared
+    // export scenario rendered through the exporter's own engine; the whole WAV
+    // file must hash to the pinned Windows value at both declared rates (AD-7).
+    //==========================================================================
+    {
+        const auto exported = gc::testsupport::runExportScenario (services);
+        leg (exported.ok, "export scenario rendered (24-bit/48 kHz)",
+             "the exporter refused (see the LOG lines)");
+        leg (exported.hash == gc::testsupport::kGoldenExportHash,
+             "export golden (bit-identical with Windows)",
+             "hash " + juce::String::toHexString ((juce::int64) exported.hash) + " != golden "
+                 + juce::String::toHexString ((juce::int64) gc::testsupport::kGoldenExportHash));
+
+        const auto exported441 = gc::testsupport::runExportScenario (services, gc::core::kExportRate44100);
+        leg (exported441.ok, "export scenario rendered (24-bit/44.1 kHz)",
+             "the exporter refused the declared-rate conversion");
+        leg (exported441.hash == gc::testsupport::kGoldenExportHash44100,
+             "export golden at 44.1 kHz (bit-identical with Windows)",
+             "hash " + juce::String::toHexString ((juce::int64) exported441.hash) + " != golden "
+                 + juce::String::toHexString ((juce::int64) gc::testsupport::kGoldenExportHash44100));
+    }
+
     std::printf ("%d legs, %d failed\n", legsRun, legsFailed);
     std::fflush (stdout);
     return legsFailed == 0 ? 0 : 1;
