@@ -1,0 +1,335 @@
+---
+status: approved
+stepsCompleted: [1, 2, 3, 4]
+inputDocuments:
+  - '{project-root}/_bmad-output/specs/spec-grid-controller/SPEC.md'
+  - '{project-root}/_bmad-output/specs/spec-grid-controller/capability-scope.md'
+  - '{project-root}/_bmad-output/specs/spec-grid-controller/platform-targets.md'
+  - '{project-root}/_bmad-output/specs/spec-grid-controller/ui-framework.md'
+  - '{project-root}/_bmad-output/specs/spec-grid-controller/velocity-model.md'
+  - '{project-root}/_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md'
+---
+
+# Grid Controller — Product Breakdown
+
+## Overview
+
+This is the single-epic breakdown for **Grid Controller v1**. Every story in the
+project lives in **Epic 1**; the epic closes when the spec's success signal is met
+on the Samsung Galaxy Z Fold7.
+
+The epic narrative is here. The machine-readable story registry is
+[`stories.yaml`](../../specs/spec-grid-controller/stories.yaml) (sibling of
+`SPEC.md`, consumed by the story authoring/`bmad-build` folder+story-id mode).
+Live status is tracked in
+[`sprint-status.yaml`](../../implementation-artifacts/sprint-status.yaml).
+
+> **Story identity.** Story numbers are project-wide and stable (`1`…`19`, plus
+> `16a` inserted between `15` and `16`). They are *not* epic-relative. This is
+> deliberate: the spec, memlog, deferred-work ledger and commit history all refer
+> to these ids, so renumbering to `1.N` would break every cross-reference. The
+> `Story 1.<id>` headings below encode the canonical id in the minor position.
+
+## Requirements Inventory
+
+### Functional / capability requirements
+
+The spec defines 15 capabilities (CAP-1…CAP-15). They are covered by the stories
+in the map below; the acceptance detail lives in each story file, not here.
+
+### Non-functional requirements
+
+- **Budgets:** 64 stereo voices (32 per program), 8 stereo audio tracks, 4 track
+  inserts + 2 master inserts, 4 send buses, 512 MB sample pool, 44.1/48 kHz only,
+  32-bit float DSP.
+- **Latency:** ≤ 200 ms audition; round-trip ≤ 10 ms Windows / ≤ 20 ms Fold7 at
+  128–256 frame buffers (worst 15/25 ms), measured at 48 kHz with the default kit
+  and two inserts per track.
+- **Responsiveness:** cold start ≤ 6 s; project load ≤ 5 s; 500-file import;
+  30 min at 50 % voice budget with no dropout.
+- **Input:** touch only (no pen/pressure). Velocity is authored. Targets ≥ 44 dp;
+  up to 16 simultaneous touches; ±5 ms pad timing.
+- **Determinism:** export renders through the live engine; export-vs-live is
+  sample-identical and cross-platform exports null to ±1 LSB.
+- **Robustness:** transport survives focus loss, calls, screen-off and
+  fold/unfold; process death restores the last autosave; every refusal names a
+  visible reason and a latency miss reports its numbers.
+
+### Additional requirements
+
+- **Touch-only and permanently standalone.** No controllers, MIDI I/O, MIDI
+  clock, MPE, sync protocols, network or accounts — permanently.
+- **The Fold7 sets the ceiling.** Windows 11 is a rehearsal test bed held to the
+  same limits, never a second product.
+- **Sampling sources:** built-in microphone and file import only. No USB audio
+  input or external interfaces.
+- **Bluetooth is playback-review only.** Persistent timing warning; performance
+  and microphone recording are disabled while it is the output.
+- **No third-party product names or trade dress.**
+- **One UI contract:** [`ui-framework.md`](../../specs/spec-grid-controller/ui-framework.md)
+  is binding for every story that renders a screen. Extend the shared `ui/` tree,
+  never fork it per shell.
+
+## FR Coverage Map
+
+| Capability | Covered by |
+|---|---|
+| CAP-1 Project container, undo, autosave, relink | Story 3 |
+| CAP-2 Sample library and import | Stories 4, 16a |
+| CAP-3 Microphone sampling | Story 11 |
+| CAP-4 Pad grid and performance ingress | Story 6 |
+| CAP-5 Velocity authoring (tiers + lanes) | Stories 8, 9 (step lane), 10, 12 (note lane) |
+| CAP-6 Drum program | Story 7 |
+| CAP-7 Melodic instrument | Story 12 |
+| CAP-8 Step sequencer | Story 9 |
+| CAP-9 Real-time record and quantise | Story 10 |
+| CAP-10 Clips and arrangement capture | Story 14 |
+| CAP-11 Audio tracks and regions | Story 15 |
+| CAP-12 Mixer and built-in effects | Story 13 |
+| CAP-13 Export and null-test harness | Story 16 |
+| CAP-14 Fold lifecycle | Story 17 |
+| CAP-15 Bluetooth playback review | Story 18 |
+| Success-signal acceptance | Story 19 |
+| Build topology, ports, first sound | Story 1 |
+| Android shell and on-device spike | Story 2 |
+| Engine core (voices, mixer graph, transport) | Story 5 |
+
+## Epics
+
+- **Epic 1 — Grid Controller v1: touch-only beatmaking workstation**
+
+---
+
+## Epic 1: Grid Controller v1 — Touch-Only Beatmaking Workstation
+
+**Goal.** Build Grid Controller v1: a standalone, touch-only beatmaking
+workstation for the owner's Samsung Galaxy Z Fold7 — one platform-neutral core
+behind thin Windows (test-bed) and Android (APK) shells. This single epic spans
+the full v1 capability set, from container and library through instruments,
+sequencer, recording, arrangement, mixer and export to fold lifecycle and
+Bluetooth playback. It closes at the spec's success signal: on the phone alone,
+an empty project becomes an 8-track, two-minute arrangement (drums, bass, chords,
+a recorded vocal chop) exported as 24-bit WAV that nulls against the test bed,
+with no dropout across the session. A personal instrument, not a product:
+offline, undistributed, no third-party trade dress or bundled content.
+
+### Story 1.1: Core/shell skeleton and first sound
+
+**Status:** done · **File:** [1-core-shell-skeleton-and-first-sound.md](../../specs/spec-grid-controller/stories/1-core-shell-skeleton-and-first-sound.md)
+
+As the owner, I want the build topology, port interfaces and fixed thread
+inventory in place with a test tone playing through WASAPI exclusive mode, so
+that every later capability has a proven core/shell seam and audio path.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.2: Android bring-up and on-device spike
+
+**Status:** done · **File:** [2-android-bring-up-and-on-device-spike.md](../../specs/spec-grid-controller/stories/2-android-bring-up-and-on-device-spike.md)
+
+As the owner, I want the Gradle+CMake Android shell and the same tone through
+AAudio, plus an on-device JUCE UI spike, so that the APK path and fold-state
+layout constraints are proven before feature work.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.3: Project container, undo and autosave
+
+**Status:** done · **File:** [3-project-container-undo-and-autosave.md](../../specs/spec-grid-controller/stories/3-project-container-undo-and-autosave.md)
+
+As the owner, I want a versioned project file, a bounded undo stack of inverse
+diffs, atomic autosaves at quiescent points, and cross-platform reopen with
+asset relink, so that my work is durable and reversible.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.4: Sample library and import
+
+**Status:** done · **File:** [4-sample-library-and-import.md](../../specs/spec-grid-controller/stories/4-sample-library-and-import.md)
+
+As the owner, I want WAV/AIFF/MP3 import through one defensive importer, a
+content-addressed store and a core-owned library index with tags and audition,
+so that my samples are safe, deduplicated and findable.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.5: Engine core — voices, mixer graph, transport
+
+**Status:** done · **File:** [5-engine-core-voices-mixer-graph-transport.md](../../specs/spec-grid-controller/stories/5-engine-core-voices-mixer-graph-transport.md)
+
+As the owner, I want the fixed-capacity mixer graph, voice pool and transport on
+the RT/non-RT boundary, so that playback is deterministic and allocation-free.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.6: Pad grid and performance ingress
+
+**Status:** done · **File:** [6-pad-grid-and-performance-ingress.md](../../specs/spec-grid-controller/stories/6-pad-grid-and-performance-ingress.md)
+
+As the performer, I want the 4×4 pad grid across 8 banks with 16-point
+multitouch entering through one note-ingress port, so that playing feels
+immediate and pad state has one owner.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.7: Drum program
+
+**Status:** done · **File:** [7-drum-program.md](../../specs/spec-grid-controller/stories/7-drum-program.md)
+
+As the sound designer, I want up to four layers per pad with per-layer
+level/pan/tune/filter/envelope, velocity switching and choke/mute groups, so that
+I can build expressive kits.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.8: Velocity authoring
+
+**Status:** done · **File:** [8-velocity-authoring.md](../../specs/spec-grid-controller/stories/8-velocity-authoring.md)
+
+As the touch-only performer, I want three capture tiers (Soft 50 / Medium 90 /
+Hard 120) and velocity-lane foundations, so that dynamics are authored reliably
+without pressure sensing.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.9: Step sequencer
+
+**Status:** done · **File:** [9-step-sequencer.md](../../specs/spec-grid-controller/stories/9-step-sequencer.md)
+
+As the producer, I want a 16-step grid with per-step velocity, probability,
+ratchet, length, swing and variable pattern length resolved by one scheduler, so
+that patterns are expressive and deterministic.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.10: Real-time record and quantise
+
+**Status:** done · **File:** [10-real-time-record-and-quantise.md](../../specs/spec-grid-controller/stories/10-real-time-record-and-quantise.md)
+
+As the performer, I want count-in, metronome, note repeat and adjustable
+post-take quantise with exact undo, so that I can capture ideas and fix timing.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.11: Microphone sampling
+
+**Status:** done · **File:** [11-microphone-sampling.md](../../specs/spec-grid-controller/stories/11-microphone-sampling.md)
+
+As the producer, I want to record from the built-in microphone, trim, normalise
+and assign the result in one flow, so that capturing my own sounds is fast.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.12: Melodic instrument
+
+**Status:** done · **File:** [12-melodic-instrument.md](../../specs/spec-grid-controller/stories/12-melodic-instrument.md)
+
+As the player, I want multisampled key/velocity zones with per-zone tuning and
+loop points and a shared filter/amp envelope, played polyphonically from note
+mode, so that I can play melodic parts.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.13: Mixer and built-in effects
+
+**Status:** done · **File:** [13-mixer-and-built-in-effects.md](../../specs/spec-grid-controller/stories/13-mixer-and-built-in-effects.md)
+
+As the mix engineer, I want per-track level/pan/sends, a master bus and six
+built-in inserts within the 4+2 capacity, so that I can mix and shape the sound
+in the app.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.14: Clips and arrangement capture
+
+**Status:** done · **File:** [14-clips-and-arrangement-capture.md](../../specs/spec-grid-controller/stories/14-clips-and-arrangement-capture.md)
+
+As the producer, I want per-track clip launch/stop with follows and live capture
+into the linear arrangement, so that I can jam and capture a performance.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.15: Audio tracks
+
+**Status:** done · **File:** [15-audio-tracks.md](../../specs/spec-grid-controller/stories/15-audio-tracks.md)
+
+As the producer, I want 8 stereo tracks with streaming regions trimmed, faded,
+moved and looped against the grid, so that long audio sits sample-accurately in
+the arrangement.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.16a: Sample library end-user UI and kit-pack import
+
+**Status:** done · **File:** [16a-sample-library-ui-and-pack-import.md](../../specs/spec-grid-controller/stories/16a-sample-library-ui-and-pack-import.md)
+
+As the owner, I want platform file-picker import, tag editing/filtering, honest
+empty/busy/error states, removal, and kit-pack import landing named pad banks,
+so that the library is usable end to end.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.16: Export and null-test harness
+
+**Status:** in review · **File:** [16-export-and-null-test-harness.md](../../specs/spec-grid-controller/stories/16-export-and-null-test-harness.md)
+
+As the producer, I want the arrangement or stems exported as 16/24-bit WAV at
+44.1/48 kHz through the live render path, plus the null tests, so that the result
+is usable outside the app and provably correct.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.17: Fold lifecycle
+
+**Status:** in review · **File:** [17-fold-lifecycle.md](../../specs/spec-grid-controller/stories/17-fold-lifecycle.md)
+
+As the owner, I want the full workflow on the cover screen, a denser unfolded
+layout, and uninterrupted playback/UI state across fold/unfold and backgrounding,
+so that the Fold7's form factor is an advantage, not a break.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.18: Bluetooth playback review
+
+**Status:** backlog · **File:** [18-bluetooth-playback-review.md](../../specs/spec-grid-controller/stories/18-bluetooth-playback-review.md)
+
+As the owner, I want Bluetooth as sole output for playback review with a
+persistent timing warning and performance/mic input disabled, restoring without
+restarting playback, so that reviewing on headphones is safe and honest.
+
+**Acceptance criteria:** in the story file.
+
+### Story 1.19: Success-signal acceptance run
+
+**Status:** ready-for-dev · **File:** [19-success-signal-acceptance-run.md](../../specs/spec-grid-controller/stories/19-success-signal-acceptance-run.md)
+
+As the owner, I want the spec's success signal run end to end on the Fold7 —
+empty project to an 8-track two-minute arrangement exported as 24-bit WAV that
+nulls against the test bed with no dropout — so that the epic is demonstrably
+complete.
+
+**Acceptance criteria:** in the story file and SPEC.md.
+
+---
+
+## Sequencing & dependencies
+
+- Stories 1 and 2 establish build topology, ports, the Android shell and the
+  on-device UI spike before feature work.
+- Story 3 underlies all state mutation; story 4 feeds pad assignment, sampling
+  and instruments; story 5 is the substrate for playback, sequencer, recording,
+  programs, mixer, clips, audio tracks and export.
+- Story 16a (library UI + kit-pack import) executes between stories 15 and 16.
+- Story 17 waits on story 2's spike outcome (the deferred fold-layout gate).
+- Story 16 exercises the single render path and is a prerequisite for story 19.
+- Story 19 closes the epic.
+
+## Status at a glance
+
+- **Done:** 1–15, 16a (16 stories)
+- **In review:** 16 (export), 17 (fold lifecycle)
+- **Remaining:** 18 (Bluetooth playback review), 19 (success-signal acceptance run)
+
+The authoritative live status is
+[`sprint-status.yaml`](../../implementation-artifacts/sprint-status.yaml). Update
+it (or let `bmad-build` sync it) when a story changes state.

@@ -1,5 +1,8 @@
-# Story breakdown for spec-grid-controller — derived from .memlog.md on 2026-11-26.
+# Canonical story registry for spec-grid-controller — derived from .memlog.md on 2026-11-26.
 # Stories run top to bottom. spec_checkpoint / done_checkpoint set by the owner.
+# Human-facing epic view: ../../planning-artifacts/epics/epic-1.md (Epic 1 holds every story).
+# Live status: ../../implementation-artifacts/sprint-status.yaml.
+# Story ids are project-wide and stable (1…19 plus 16a); they are NOT epic-relative.
 - id: "1"
   title: Core/shell skeleton and first sound
   description: >-
