@@ -147,6 +147,7 @@ public:
           arrangeTimeline (arrangeListener)
     {
         setOpaque (true);
+        compactDensity = compact;
         addAndMakeVisible (padGrid);
         addAndMakeVisible (programEditor);
         programEditor.setVisible (false);
@@ -154,8 +155,18 @@ public:
         sequencer.setVisible (false);
         addAndMakeVisible (libraryPane);
         libraryPane.setVisible (false);
-        addAndMakeVisible (mixer);
-        mixer.setVisible (false);
+        // Story 17 (DG1): the Mixer is hosted in a vertical-only viewport —
+        // 8 compact rows (132 dp each) + master + the insert card exceed the
+        // cover's pane height, and horizontal scrolling is never allowed. The
+        // density is width-derived below.
+        addChildComponent (mixerViewport);
+        mixerViewport.setViewedComponent (&mixer, false);
+        mixerViewport.setScrollBarsShown (true, false, true, false);
+        mixerViewport.setScrollBarThickness (44);
+        mixerViewport.setSingleStepSizes (44, 44);
+        mixerViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+        mixer.onContentHeightChanged = [this] { fitMixerToViewport(); };
+        mixerViewport.setVisible (false);
         // Story 14: the Session/Arrange panes are the shared SessionGrid and
         // ArrangeTimeline children (the placeholder labels retired).
         addAndMakeVisible (sessionGrid);
@@ -193,6 +204,23 @@ public:
     }
 
     [[nodiscard]] Tab getTab() const noexcept { return tabIndex; }
+
+    // Story 17 (DG1): the density is derived from the pane width (the Fold7
+    // cover ~355–411 logical px is compact; the unfolded 748 and the Windows
+    // 1180 stay expanded above the threshold). A fold transition is a resize,
+    // so the same content reflows — nothing restarts (AD-2).
+    void setCompactMode (bool shouldBeCompact)
+    {
+        if (compactDensity == shouldBeCompact)
+            return;
+        compactDensity = shouldBeCompact;
+        mixer.setCompact (shouldBeCompact);
+        layoutPanes();
+        repaint();
+    }
+    [[nodiscard]] bool isCompactDensity() const noexcept { return compactDensity; }
+    [[nodiscard]] bool mixerScrollsHorizontally() const noexcept { return mixerViewport.canScrollHorizontally(); }
+    [[nodiscard]] int mixerViewportWidth() const noexcept { return mixerViewport.getWidth(); }
 
     // The panes the shells wire into (owned here; the children outlive feeds).
     [[nodiscard]] PadGrid& performGrid() noexcept { return padGrid; }
@@ -388,6 +416,25 @@ private:
     // Story 10: the Q drawer's running drag kinds.
     enum class DrawerDrag { none, countIn, strength };
 
+    // Story 17: the Mixer's content is taller than the pane; the viewport is
+    // the only scroller and it never scrolls horizontally.
+    void fitMixerToViewport()
+    {
+        const int w = juce::jmax (1, mixerViewport.getMaximumVisibleWidth());
+        const int h = juce::jmax (mixerViewport.getMaximumVisibleHeight(), mixer.contentHeight());
+        if (mixer.getWidth() != w || mixer.getHeight() != h)
+            mixer.setSize (w, h);
+    }
+
+    void applyDensityForWidth()
+    {
+        const bool shouldBeCompact = getWidth() < Mixer::Geometry::expandedMinWidth;
+        if (shouldBeCompact == compactDensity)
+            return;
+        compactDensity = shouldBeCompact;
+        mixer.setCompact (shouldBeCompact);
+    }
+
     void layoutPanes()
     {
         auto bounds = getLocalBounds();
@@ -429,7 +476,11 @@ private:
         }
         else if (tabIndex == Tab::mix)
         {
-            mixer.setBounds (pane.reduced (4));   // story 13: the shared Mixer pane
+            // Story 17 (DG1): the shared Mixer pane inside the vertical-only
+            // viewport (the compact rows + master + insert card scroll; the
+            // width is always the pane's — no horizontal scroll).
+            mixerViewport.setBounds (pane.reduced (4));
+            fitMixerToViewport();
         }
         else if (tabIndex == Tab::session)
         {
@@ -452,7 +503,7 @@ private:
         padGrid.setVisible (tabIndex == Tab::perform);
         programEditor.setVisible (tabIndex == Tab::program || (tabIndex == Tab::perform && widePerform));
         sequencer.setVisible (tabIndex == Tab::steps);
-        mixer.setVisible (tabIndex == Tab::mix);
+        mixerViewport.setVisible (tabIndex == Tab::mix);
         libraryPane.setVisible (tabIndex == Tab::library);
         sessionGrid.setVisible (tabIndex == Tab::session);   // story 14
         arrangeTimeline.setVisible (tabIndex == Tab::arrange);   // story 14
@@ -537,6 +588,8 @@ private:
     ProgramEditor programEditor;   // the Program pane (+ the wide inspector)
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
     Mixer mixer;                   // story 13: the Mix pane (CAP-12)
+    juce::Viewport mixerViewport;  // story 17: the Mix pane's vertical-only host
+    bool compactDensity = false;   // story 17: width-derived (see setCompactMode)
     LibraryPane libraryPane;       // story 11: the Library pane (CAP-3 + the CAP-2 surface)
     SessionGrid sessionGrid;       // story 14: the Session pane (CAP-10)
     ArrangeTimeline arrangeTimeline;   // story 14: the Arrange pane (CAP-10's capture/playback)

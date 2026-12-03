@@ -22,6 +22,15 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
 
+    <!-- Story 17 (CAP-14 / AD-25): screen-lock playback. The foreground
+         service keeps the process alive while the transport is playing; its
+         type is mediaPlayback (Android 14+ requires the typed permission).
+         POST_NOTIFICATIONS is deliberately NOT requested: the foreground
+         notification is a service obligation, not a user-facing channel, and
+         the service still runs when the notification is hidden. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+
     <application
         android:name="com.rmsl.juce.JuceApp"
         android:label="Grid Controller"
@@ -39,6 +48,38 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+
+            <!-- Story 17 (CAP-2/AD-21, re-targeted from story 6): the share
+                 sheet. Another app shares one or many audio files (or a kit
+                 pack archive) and the ONE importer lands them in the library
+                 through the existing SAF read path. singleTask routes a warm
+                 share to onNewIntent. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/zip"/>
+                <data android:mimeType="application/x-zip-compressed"/>
+                <data android:mimeType="application/octet-stream"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="content"/>
+                <data android:scheme="file"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/zip"/>
+                <data android:mimeType="application/x-zip-compressed"/>
+                <data android:mimeType="application/octet-stream"/>
+            </intent-filter>
         </activity>
+
+        <!-- Story 17 (AD-25): the playback keep-alive foreground service. -->
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"/>
     </application>
 </manifest>

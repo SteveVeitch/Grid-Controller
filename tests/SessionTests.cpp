@@ -768,3 +768,175 @@ TEST_CASE ("story 16: while busy, CLOSE is not offered and its cell does not clo
     card.mouseDown (makeSessionMouseEvent (card, close.getCentre().toFloat()));
     CHECK_FALSE (pane.exportOpen());
 }
+
+//==============================================================================
+// Story 17 (DG1): the 256-bar overview makes a 1-bar span/region ~1 px wide.
+// The widened hit rect lets a tap SELECT it, and the span/region cards give
+// bar-precise ±1 steppers (one command per tap) — the DG1 settle, with no
+// horizontal scroll.
+//==============================================================================
+
+namespace
+{
+gc::ui::ArrangeTimeline::Feed coverArrangeFeed()
+{
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds = { 1 };
+    feed.trackNames.add ("Kick");
+    feed.clipIds = { 7 };
+    feed.clipNames.add ("Clip 7");
+    feed.clipLengths = { 1 };
+    feed.clipTracks = { 1 };
+    feed.selectedClipId = 7;
+    feed.arrange.arrangementPlay = false;
+    feed.barFrames = 96000;
+    return feed;
+}
+} // namespace
+
+TEST_CASE ("the Arrange pane (story 17): a 1-bar span is selectable on the cover and the span card moves/resizes/removes it")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (401, 667);
+
+    auto feed = coverArrangeFeed();
+    feed.arrange.spanCount = 1;
+    feed.arrange.spans[0] = { 7, 137, 138 };
+    timeline.setFeed (feed);
+
+    const auto geo = timeline.geometry();
+    const auto raw = geo.spanRect (0, 137, 138);
+    CHECK (raw.getWidth() < gc::ui::ArrangeTimeline::Geometry::minHitW);
+    CHECK (geo.hitRect (raw, 0).getWidth() >= gc::ui::ArrangeTimeline::Geometry::minHitW);
+
+    // A tap on the widened hit rect selects the span and opens the card.
+    const auto tap = geo.hitRect (raw, 0).getCentre().toFloat();
+    timeline.mouseDown (makeSessionMouseEvent (timeline, tap));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, tap));
+    CHECK (timeline.spanCardVisible());
+    CHECK (timeline.selectedSpanClipId() == 7);
+    CHECK (timeline.selectedSpanStartBar() == 137);
+    CHECK (recorder.moveBars.empty());   // a tap commits nothing
+
+    auto& card = timeline.spanCardEditor();
+    card.mouseDown (makeSessionMouseEvent (card, card.startPlus().getCentre().toFloat()));
+    REQUIRE (recorder.moveBars.size() == 1);
+    CHECK (recorder.moveBars[0].first == 138);
+    CHECK (recorder.moveBars[0].second == 139);
+
+    // The doc mirror moves; the selection follows it.
+    feed.arrange.spans[0] = { 7, 138, 139 };
+    timeline.setFeed (feed);
+    CHECK (timeline.selectedSpanStartBar() == 138);
+
+    card.mouseDown (makeSessionMouseEvent (card, card.lengthPlus().getCentre().toFloat()));
+    REQUIRE (recorder.resizeEnds.size() == 1);
+    CHECK (recorder.resizeEnds[0] == 140);   // 138 + (1 + 1)
+
+    // START clamps at bar 0 (a tap at the bound is an honest no-op).
+    feed.arrange.spans[0] = { 7, 0, 2 };
+    timeline.setFeed (feed);
+    card.mouseDown (makeSessionMouseEvent (card, card.startMinus().getCentre().toFloat()));
+    CHECK (recorder.moveBars.size() == 1);   // no second move
+
+    // REMOVE is one command.
+    card.mouseDown (makeSessionMouseEvent (card, card.removeCell().getCentre().toFloat()));
+    REQUIRE (recorder.removals.size() == 1);
+    CHECK (recorder.removals[0].clipId == 7);
+    CHECK (recorder.removals[0].startBar == 0);
+}
+
+TEST_CASE ("the Arrange pane (story 17): a 1-bar region selects by touch and its START stepper moves it")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (401, 667);
+
+    gc::core::project::AudioRegion region;
+    region.id = 5;
+    region.trackId = 1;
+    region.name = "take.wav";
+    region.startBar = 200;
+    region.lengthBars = 1;
+    region.sourceOffsetFrames = 0;
+    region.sourceLengthFrames = 48000;
+
+    auto feed = coverArrangeFeed();
+    feed.regionRecords = { region };
+    feed.regionPeaks = { std::array<float, 64> {} };
+    feed.regionSourceTotals = { 48000 };
+    feed.regionStreamStates = { 0 };
+    feed.trackStreamStates = { 0 };
+    timeline.setFeed (feed);
+
+    const auto geo = timeline.geometry();
+    const auto raw = geo.regionRect (0, 200, 1);
+    CHECK (raw.getWidth() < gc::ui::ArrangeTimeline::Geometry::minHitW);
+    const auto tap = geo.hitRect (raw, 0).getCentre().toFloat();
+    timeline.mouseDown (makeSessionMouseEvent (timeline, tap));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, tap));
+    REQUIRE (recorder.regionSelects.size() == 1);
+    CHECK (recorder.regionSelects[0] == 5);
+    CHECK (recorder.regionRemovals.empty());   // the raw 1 px block has no remove zone
+
+    // The shell opens the card with its selection; START −/+ is bar-precise.
+    feed.selectedRegionId = 5;
+    timeline.setFeed (feed);
+    REQUIRE (timeline.card().isVisible());
+    timeline.card().mouseDown (makeSessionMouseEvent (timeline.card(),
+                                                      timeline.card().startMinus().getCentre().toFloat()));
+    REQUIRE (recorder.regionEdits.size() == 1);
+    CHECK (recorder.regionEdits[0].first.startBar == 200);
+    CHECK (recorder.regionEdits[0].second.startBar == 199);
+    CHECK (recorder.regionEdits[0].second.lengthBars == 1);
+
+    // A tap on the raw left edge is a SELECT (not an invisible remove).
+    timeline.mouseDown (makeSessionMouseEvent (timeline, raw.getTopLeft().toFloat()));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, raw.getTopLeft().toFloat()));
+    CHECK (recorder.regionRemovals.empty());
+}
+
+TEST_CASE ("the Arrange pane (story 17): the region/span/export cards fit the cover with 44 dp cells")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (401, 667);
+    auto feed = coverArrangeFeed();
+    timeline.setFeed (feed);
+    timeline.resized();
+    const auto geo = timeline.geometry();
+
+    // The card's cells are LOCAL to the card component; the card itself is
+    // placed by the pane's geometry.
+    auto insideCard = [] (const juce::Rectangle<int>& card, const juce::Rectangle<int>& cell)
+    {
+        const juce::Rectangle<int> local (0, 0, card.getWidth(), card.getHeight());
+        return cell.getWidth() >= 44 && cell.getHeight() >= 44
+               && local.contains (cell);
+    };
+
+    CHECK (geo.cardRect().getRight() <= 401);
+    CHECK (geo.spanCardRect().getRight() <= 401);
+    CHECK (geo.exportCardRect().getRight() <= 401);
+    CHECK (geo.cardRect().getBottom() <= 667);
+    CHECK (geo.spanCardRect().getBottom() <= 667);
+    CHECK (geo.exportCardRect().getBottom() <= 667);
+
+    auto& regionCard = timeline.card();
+    CHECK (insideCard (geo.cardRect(), regionCard.startMinus()));
+    CHECK (insideCard (geo.cardRect(), regionCard.startPlus()));
+    CHECK (insideCard (geo.cardRect(), regionCard.lengthMinus()));
+    CHECK (insideCard (geo.cardRect(), regionCard.lengthPlus()));
+    CHECK (insideCard (geo.cardRect(), regionCard.loopCell()));
+    CHECK (insideCard (geo.cardRect(), regionCard.removeCell()));
+    CHECK (insideCard (geo.cardRect(), regionCard.closeCell()));
+
+    auto& spanCard = timeline.spanCardEditor();
+    CHECK (insideCard (geo.spanCardRect(), spanCard.startMinus()));
+    CHECK (insideCard (geo.spanCardRect(), spanCard.startPlus()));
+    CHECK (insideCard (geo.spanCardRect(), spanCard.lengthMinus()));
+    CHECK (insideCard (geo.spanCardRect(), spanCard.lengthPlus()));
+    CHECK (insideCard (geo.spanCardRect(), spanCard.removeCell()));
+    CHECK (insideCard (geo.spanCardRect(), spanCard.closeCell()));
+}

@@ -172,6 +172,79 @@ void Mixer::paint (juce::Graphics& g)
         g.drawText ("Sends: A reverb · B delay · C filter · D saturation (post-fader, unity return)",
                     card.reduced (8, 0), juce::Justification::centredLeft);
     }
+
+    // ---- story 17 (DG1): the compact insert parameter card. Before this,
+    // the compact rows showed the insert type labels only, so parameter
+    // editing was unreachable on the 6.5" cover. The card follows the
+    // editor-card precedent (the RegionCard/ExportCard shape) and stays
+    // width-bound (no horizontal scroll). ----
+    if (insertCardVisible())
+    {
+        const auto card = geometry.insertCard();
+        g.setColour (juce::Colour (Pad::rowStripe));
+        g.fillRect (card);
+        g.setColour (juce::Colour (Pad::detailText));
+        g.drawRect (card, 1);
+
+        const bool master = insertSelTrackId == -1;
+        const int type = master ? feed.mixer.masterInserts[insertSelSlot].type
+                                : [&] {
+                                      for (int i = 0; i < feed.mixer.trackCount; ++i)
+                                          if (feed.mixer.tracks[i].trackId == insertSelTrackId)
+                                              return feed.mixer.tracks[i].inserts[insertSelSlot].type;
+                                      return gc::core::kEffectNone;
+                                  }();
+
+        auto paintCell = [&] (juce::Rectangle<int> cell, const juce::String& text, bool active)
+        {
+            g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+            g.fillRect (cell);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (12.0f);
+            g.drawText (text, cell, juce::Justification::centred);
+        };
+        paintCell (geometry.insertTrackPrev(), "< TRK", false);
+        paintCell (geometry.insertTrackNext(), "TRK >", false);
+        paintCell (geometry.insertSlotPrev(), "< SLOT", false);
+        paintCell (geometry.insertSlotNext(), "SLOT >", false);
+        paintCell (geometry.insertTypeCell(),
+                   juce::String (master ? "MASTER " : "") + typeName (type) + "  (tap = next type)", true);
+
+        const int paramCount = type >= 1 && type <= gc::core::kEffectTypeCount
+                                   ? gc::core::kEffectParamCounts[type - 1]
+                                   : 0;
+        for (int p = 0; p < gc::core::kInsertParamCount; ++p)
+        {
+            auto cell = geometry.insertCardParamCell (p);
+            const bool draggingHere = drag == Drag::insertParam && dragSlot == insertSelSlot && dragParam == p
+                                      && dragTarget == (master ? 1 : 0);
+            g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
+            g.fillRect (cell);
+            if (p < paramCount)
+            {
+                g.setColour (juce::Colour (Pad::detailText));
+                g.setFont (9.0f);
+                g.drawText (paramLabel (type, p), cell.removeFromTop (12), juce::Justification::centred);
+                g.setColour (juce::Colour (Pad::text));
+                g.setFont (13.0f);
+                const int value = master ? feed.mixer.masterInserts[insertSelSlot].params[p]
+                                         : [&] {
+                                               for (int i = 0; i < feed.mixer.trackCount; ++i)
+                                                   if (feed.mixer.tracks[i].trackId == insertSelTrackId)
+                                                       return feed.mixer.tracks[i].inserts[insertSelSlot].params[p];
+                                               return 0;
+                                           }();
+                g.drawText (draggingHere ? juce::String (dragPreview) : juce::String (value),
+                            cell, juce::Justification::centred);
+            }
+            else
+            {
+                g.setColour (juce::Colour (Pad::detailText));
+                g.setFont (12.0f);
+                g.drawText ("-", cell, juce::Justification::centred);
+            }
+        }
+    }
 }
 
 //==============================================================================
@@ -189,6 +262,99 @@ void Mixer::mouseDown (const juce::MouseEvent& event)
     tapSlot = -1;
     drag = Drag::none;
     dragTarget = 0;
+
+    // Story 17 (DG1): the compact insert parameter card's gestures. The card
+    // sits below the strips, so it never conflicts with a row hit. The
+    // steppers move the selection only; the type cell cycles (ONE command);
+    // a parameter drag reuses the expanded strip's preview/commit path.
+    if (insertCardVisible() && geometry.insertCard().contains (position))
+    {
+        const bool master = insertSelTrackId == -1;
+        const int slotCount = master ? gc::core::kMaxMasterInserts : gc::core::kMaxInsertsPerTrack;
+
+        auto moveTrack = [&] (int direction)
+        {
+            // The order: the doc tracks, then the master.
+            int index = feed.mixer.trackCount;   // master
+            for (int i = 0; i < feed.mixer.trackCount; ++i)
+                if (feed.mixer.tracks[i].trackId == insertSelTrackId)
+                    index = i;
+            index = juce::jlimit (0, feed.mixer.trackCount, index + direction);
+            if (index == feed.mixer.trackCount)
+                insertSelTrackId = -1;
+            else if (index >= 0 && index < feed.mixer.trackCount)
+                insertSelTrackId = feed.mixer.tracks[index].trackId;
+            insertSelSlot = juce::jlimit (0, (insertSelTrackId == -1 ? gc::core::kMaxMasterInserts
+                                                                     : gc::core::kMaxInsertsPerTrack) - 1,
+                                          insertSelSlot);
+            repaint();
+        };
+
+        if (geometry.insertTrackPrev().contains (position)) { moveTrack (-1); return; }
+        if (geometry.insertTrackNext().contains (position)) { moveTrack (1); return; }
+        if (geometry.insertSlotPrev().contains (position))
+        {
+            insertSelSlot = juce::jlimit (0, slotCount - 1, insertSelSlot - 1);
+            repaint();
+            return;
+        }
+        if (geometry.insertSlotNext().contains (position))
+        {
+            insertSelSlot = juce::jlimit (0, slotCount - 1, insertSelSlot + 1);
+            repaint();
+            return;
+        }
+
+        const int type = master ? feed.mixer.masterInserts[insertSelSlot].type
+                                : [&] {
+                                      for (int i = 0; i < feed.mixer.trackCount; ++i)
+                                          if (feed.mixer.tracks[i].trackId == insertSelTrackId)
+                                              return feed.mixer.tracks[i].inserts[insertSelSlot].type;
+                                      return gc::core::kEffectNone;
+                                  }();
+
+        if (geometry.insertTypeCell().contains (position))
+        {
+            pendingTap = Tap::insertType;
+            tapTrackIndex = -1;
+            if (! master)
+                for (int i = 0; i < feed.mixer.trackCount; ++i)
+                    if (feed.mixer.tracks[i].trackId == insertSelTrackId)
+                        tapTrackIndex = i;
+            tapSlot = insertSelSlot;
+            dragTarget = master ? 1 : 0;
+            return;
+        }
+
+        const int paramCount = type >= 1 && type <= gc::core::kEffectTypeCount
+                                   ? gc::core::kEffectParamCounts[type - 1]
+                                   : 0;
+        for (int p = 0; p < gc::core::kInsertParamCount; ++p)
+            if (geometry.insertCardParamCell (p).contains (position))
+            {
+                if (type == gc::core::kEffectNone || p >= paramCount)
+                    return;
+                const int value = master ? feed.mixer.masterInserts[insertSelSlot].params[p]
+                                         : [&] {
+                                               for (int i = 0; i < feed.mixer.trackCount; ++i)
+                                                   if (feed.mixer.tracks[i].trackId == insertSelTrackId)
+                                                       return feed.mixer.tracks[i].inserts[insertSelSlot].params[p];
+                                               return 0;
+                                           }();
+                drag = Drag::insertParam;
+                dragTrackId = master ? 0 : insertSelTrackId;
+                dragSlot = insertSelSlot;
+                tapSlot = insertSelSlot;   // the commit reads tapSlot (the drag path's existing shape)
+                dragParam = p;
+                dragType = type;
+                dragTarget = master ? 1 : 0;
+                dragStart = event.position;
+                dragStartValue = value;
+                dragPreview = value;
+                return;
+            }
+        return;
+    }
 
     // The header's add control (D1: the shell derives the name/id).
     if (geometry.addCell().contains (position))
@@ -251,6 +417,14 @@ void Mixer::mouseDown (const juce::MouseEvent& event)
         {
             if (geometry.insertCell (i, slot).contains (position))
             {
+                // Story 17: a compact-row insert tap also selects the slot for
+                // the parameter card (UI-transient; the type cycle still
+                // commits its ONE command).
+                if (compact)
+                {
+                    insertSelTrackId = row.trackId;
+                    insertSelSlot = slot;
+                }
                 pendingTap = Tap::insertType;
                 tapTrackIndex = i;
                 tapSlot = slot;
@@ -297,6 +471,11 @@ void Mixer::mouseDown (const juce::MouseEvent& event)
     for (int slot = 0; slot < gc::core::kMaxMasterInserts; ++slot)
         if (geometry.masterInsertCell (slot).contains (position))
         {
+            if (compact)
+            {
+                insertSelTrackId = -1;
+                insertSelSlot = slot;
+            }
             pendingTap = Tap::insertType;
             tapTrackIndex = -1;
             tapSlot = slot;

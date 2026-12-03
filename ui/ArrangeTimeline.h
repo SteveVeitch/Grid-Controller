@@ -192,18 +192,24 @@ public:
         // Geometry (the tests drive the gestures by position; ≥ 44 dp rows).
         //======================================================================
         [[nodiscard]] juce::Rectangle<int> nameRow() const { return getLocalBounds().removeFromTop (rowH()).reduced (8, 0); }
-        [[nodiscard]] juce::Rectangle<int> lengthRow() const { return getLocalBounds().withTrimmedTop (rowH()).removeFromTop (rowH()).reduced (8, 0); }
+        // Story 17 (DG1): the START row — a bar-precise stepper, so a 1-bar
+        // region at bar 200 is movable by touch even though the 256-bar
+        // overview renders it 1 px wide.
+        [[nodiscard]] juce::Rectangle<int> startRow() const { return getLocalBounds().withTrimmedTop (rowH()).removeFromTop (rowH()).reduced (8, 0); }
+        [[nodiscard]] juce::Rectangle<int> startMinus() const { return startRow().removeFromLeft (48); }
+        [[nodiscard]] juce::Rectangle<int> startPlus() const { return startRow().removeFromRight (48); }
+        [[nodiscard]] juce::Rectangle<int> lengthRow() const { return getLocalBounds().withTrimmedTop (2 * rowH()).removeFromTop (rowH()).reduced (8, 0); }
         [[nodiscard]] juce::Rectangle<int> lengthMinus() const { return lengthRow().removeFromLeft (48); }
         [[nodiscard]] juce::Rectangle<int> lengthPlus() const { return lengthRow().removeFromRight (48); }
         [[nodiscard]] juce::Rectangle<int> waveStrip() const
         {
-            return getLocalBounds().withTrimmedTop (2 * rowH()).removeFromTop (waveH()).reduced (8, 6);
+            return getLocalBounds().withTrimmedTop (3 * rowH()).removeFromTop (waveH()).reduced (8, 6);
         }
         // The fade strip: the REGION's outer edges (D8) — its own row, the
         // fade handles live at their linear positions inside it.
         [[nodiscard]] juce::Rectangle<int> fadeStrip() const
         {
-            return getLocalBounds().withTrimmedTop (2 * rowH() + waveH()).removeFromTop (48).reduced (8, 6);
+            return getLocalBounds().withTrimmedTop (3 * rowH() + waveH()).removeFromTop (48).reduced (8, 6);
         }
         [[nodiscard]] int trimInX() const
         {
@@ -254,6 +260,14 @@ public:
         }
         [[nodiscard]] juce::Rectangle<int> loopCell() const { return bottomRow().removeFromLeft (110).reduced (2, 2); }
         [[nodiscard]] juce::Rectangle<int> removeCell() const { return bottomRow().removeFromRight (110).reduced (2, 2); }
+        // Story 17: the card's CLOSE affordance (UI-transient; the pane owns
+        // the selection, so the card asks it to clear).
+        [[nodiscard]] juce::Rectangle<int> closeCell() const
+        {
+            auto row = bottomRow();
+            return row.withSizeKeepingCentre (110, row.getHeight()).reduced (2, 2);
+        }
+        std::function<void()> onClose;
 
         //======================================================================
         // juce::Component
@@ -269,6 +283,13 @@ public:
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText ("REGION", nameRow().removeFromLeft (60), juce::Justification::centredLeft);
+
+            // Start row (whole bars — the −/+ steppers; story 17's bar-precise
+            // control for a 1 px-wide overview region).
+            g.drawText ("START (BAR)", startRow().removeFromLeft (110), juce::Justification::centredLeft);
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+            g.drawText (juce::String (cardFeed.region.startBar), startRow(), juce::Justification::centred);
+            g.setFont (12.0f);
 
             // Length row (whole bars, D2 — the −/+ steppers, ONE command per tap).
             g.drawText ("LENGTH (BARS)", lengthRow().removeFromLeft (110), juce::Justification::centredLeft);
@@ -322,6 +343,8 @@ public:
             g.drawText (cardFeed.region.loop != 0 ? "LOOP ON" : "LOOP OFF", loopCell(), juce::Justification::centred);
             g.setColour (juce::Colour (Pad::dangerRefusal));
             g.drawText ("REMOVE", removeCell(), juce::Justification::centred);
+            g.setColour (juce::Colour (Pad::text));
+            g.drawText ("CLOSE", closeCell(), juce::Justification::centred);
         }
 
         void resized() override
@@ -365,7 +388,11 @@ public:
                 dragBefore = cardFeed.region;
                 return;
             }
-            if (lengthMinus().contains (position))
+            if (startMinus().contains (position))
+                commitStart (cardFeed.region.startBar - 1);
+            else if (startPlus().contains (position))
+                commitStart (cardFeed.region.startBar + 1);
+            else if (lengthMinus().contains (position))
                 commitLength (cardFeed.region.lengthBars - 1);
             else if (lengthPlus().contains (position))
                 commitLength (cardFeed.region.lengthBars + 1);
@@ -373,6 +400,11 @@ public:
                 commitLoop (cardFeed.region.loop == 0 ? 1 : 0);
             else if (removeCell().contains (position))
                 listener.arrangeRegionRemove (cardFeed.region);
+            else if (closeCell().contains (position))
+            {
+                if (onClose != nullptr)
+                    onClose();
+            }
         }
 
         void mouseDrag (const juce::MouseEvent& event) override
@@ -445,6 +477,15 @@ public:
                                                  / (double) std::max (1, strip.getWidth()) * (double) total));
         }
 
+        void commitStart (int startBar)
+        {
+            auto after = cardFeed.region;
+            after.startBar = juce::jlimit (0, gc::core::kMaxArrangementBars - after.lengthBars, startBar);
+            if (after.startBar == cardFeed.region.startBar)
+                return;
+            listener.arrangeRegionEdit (cardFeed.region, after);
+            repaint();
+        }
         void commitLength (int lengthBars)
         {
             auto after = cardFeed.region;
@@ -475,6 +516,126 @@ public:
         std::int64_t dragFrame = 0;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RegionCard)
+    };
+
+    //==========================================================================
+    // Story 17 (DG1): the SPAN CARD — the bar-precise editor for a selected
+    // clip span. A 1-bar span is 1 px wide on the 256-bar overview, so the
+    // remove/resize/move gestures are unreachable by touch there; this card
+    // gives START and LENGTH ±1-bar steppers (each a ≥ 44 dp cell) that issue
+    // the SAME ONE SetSpanCommand per gesture. The pane owns the selection
+    // (UI-transient) and shows/hides the card.
+    //==========================================================================
+    class SpanCard final : public juce::Component
+    {
+    public:
+        struct Feed
+        {
+            gc::core::project::ArrangementSpan span {};
+            juce::String clipName;
+
+            bool operator== (const Feed& other) const
+            {
+                return span == other.span && clipName == other.clipName;
+            }
+        };
+
+        explicit SpanCard (Listener& listenerIn) : listener (listenerIn)
+        {
+            setOpaque (false);
+            setWantsKeyboardFocus (false);
+        }
+
+        void setFeed (const Feed& newFeed)
+        {
+            if (newFeed == cardFeed)
+                return;
+            cardFeed = newFeed;
+            repaint();
+        }
+        [[nodiscard]] const Feed& feed() const noexcept { return cardFeed; }
+
+        static constexpr int rowH = 48;
+
+        [[nodiscard]] juce::Rectangle<int> row (int index) const
+        {
+            return getLocalBounds().withTrimmedTop (index * rowH).removeFromTop (rowH).reduced (8, 0);
+        }
+        [[nodiscard]] juce::Rectangle<int> removeCell() const { return row (0).removeFromLeft (110).reduced (2, 2); }
+        [[nodiscard]] juce::Rectangle<int> closeCell() const { return row (0).removeFromRight (110).reduced (2, 2); }
+        [[nodiscard]] juce::Rectangle<int> startMinus() const { return row (1).removeFromLeft (48).reduced (2, 2); }
+        [[nodiscard]] juce::Rectangle<int> startPlus() const { return row (1).removeFromRight (48).reduced (2, 2); }
+        [[nodiscard]] juce::Rectangle<int> lengthMinus() const { return row (2).removeFromLeft (48).reduced (2, 2); }
+        [[nodiscard]] juce::Rectangle<int> lengthPlus() const { return row (2).removeFromRight (48).reduced (2, 2); }
+
+        void paint (juce::Graphics& g) override
+        {
+            using Pad = PadUiColours;
+            g.fillAll (juce::Colour (Pad::paneBackground));
+            g.setColour (juce::Colour (Pad::detailText));
+            g.drawRect (getLocalBounds(), 1);
+            g.setFont (12.0f);
+            g.setColour (juce::Colour (Pad::text));
+            g.drawText ("SPAN " + cardFeed.clipName, row (0).withTrimmedLeft (118).withTrimmedRight (118),
+                        juce::Justification::centredLeft, true);
+            g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.drawText ("REMOVE", removeCell(), juce::Justification::centred);
+            g.setColour (juce::Colour (Pad::text));
+            g.drawText ("CLOSE", closeCell(), juce::Justification::centred);
+
+            g.drawText ("START (BAR)", row (1).removeFromLeft (110), juce::Justification::centredLeft);
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+            g.drawText (juce::String (cardFeed.span.startBar), row (1), juce::Justification::centred);
+            g.setFont (12.0f);
+            g.drawText ("LENGTH (BARS)", row (2).removeFromLeft (110), juce::Justification::centredLeft);
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+            g.drawText (juce::String (cardFeed.span.endBar - cardFeed.span.startBar), row (2),
+                        juce::Justification::centred);
+        }
+
+        void mouseDown (const juce::MouseEvent& event) override
+        {
+            const auto position = event.position.toInt();
+            if (startMinus().contains (position))
+                commitStart (cardFeed.span.startBar - 1);
+            else if (startPlus().contains (position))
+                commitStart (cardFeed.span.startBar + 1);
+            else if (lengthMinus().contains (position))
+                commitLength (lengthBars() - 1);
+            else if (lengthPlus().contains (position))
+                commitLength (lengthBars() + 1);
+            else if (removeCell().contains (position))
+                listener.arrangeSpanRemove (cardFeed.span);
+            else if (closeCell().contains (position))
+            {
+                if (onClose != nullptr)
+                    onClose();
+            }
+        }
+
+        std::function<void()> onClose;
+
+    private:
+        [[nodiscard]] int lengthBars() const { return juce::jmax (1, cardFeed.span.endBar - cardFeed.span.startBar); }
+
+        void commitStart (int startBar)
+        {
+            const int length = lengthBars();
+            const int s = juce::jlimit (0, gc::core::kMaxArrangementBars - length, startBar);
+            if (s == cardFeed.span.startBar)
+                return;
+            listener.arrangeSpanMove (cardFeed.span, s, s + length);
+        }
+        void commitLength (int newLength)
+        {
+            const int length = juce::jlimit (1, gc::core::kMaxArrangementBars - cardFeed.span.startBar, newLength);
+            if (length == lengthBars())
+                return;
+            listener.arrangeSpanResize (cardFeed.span, cardFeed.span.startBar + length);
+        }
+
+        Listener& listener;
+        Feed cardFeed {};
     };
 
     //==========================================================================
@@ -679,6 +840,7 @@ public:
         : listener (listenerIn)
         , cardForward (listenerIn)
         , regionCard (cardForward)
+        , spanCard (listenerIn)
         , exportForward (*this)
         , exportCardPanel (exportForward)
     {
@@ -686,6 +848,14 @@ public:
         setWantsKeyboardFocus (false);
         addAndMakeVisible (regionCard);
         regionCard.setVisible (false);
+        regionCard.onClose = [this] { listener.arrangeRegionSelected (0); };
+        addChildComponent (spanCard);
+        spanCard.setVisible (false);
+        spanCard.onClose = [this]
+        {
+            clearSpanSelection();
+            repaint();
+        };
         addChildComponent (exportCardPanel);
         exportCardPanel.setVisible (false);
         refreshExportCard();
@@ -717,14 +887,16 @@ public:
             {
                 feed.regionPeaks = newFeed.regionPeaks;
                 refreshRegionCard();
+                refreshSpanCard();
                 repaint();
             }
             return;
         }
         feed = newFeed;
-        // The card follows its region's doc mirror while open (the command
-        // record moves it; an unchanged feed repaints nothing).
+        // The cards follow their doc mirrors while open (the command record
+        // moves them; an unchanged feed repaints nothing).
         refreshRegionCard();
+        refreshSpanCard();
         refreshExportCard();
         resized();
         repaint();
@@ -759,6 +931,81 @@ private:
         }
     }
 
+    // Story 17 (DG1): the selected span follows its doc mirror — a drag or a
+    // card commit moves it, and the feed's new start re-seeds the selection.
+    // If the span leaves the feed, the selection clears and the card closes.
+    void refreshSpanCard()
+    {
+        if (selectedSpanClipId_ == 0)
+        {
+            spanCard.setVisible (false);
+            return;
+        }
+        if (feed.selectedRegionId != 0)
+        {
+            // One editor card at a time: the region selection owns the overlay.
+            spanCard.setVisible (false);
+            return;
+        }
+        // A moved span is followed only when the clip has exactly ONE span —
+        // with siblings, a removed/moved selection clears rather than silently
+        // re-targeting a span the user did not pick.
+        int spansForClip = 0;
+        for (int i = 0; i < feed.arrange.spanCount; ++i)
+            if (toProjectSpan (feed.arrange.spans[(std::size_t) i]).clipId == selectedSpanClipId_)
+                ++spansForClip;
+
+        bool hasFound = false;
+        gc::core::project::ArrangementSpan found {};
+        for (int i = 0; i < feed.arrange.spanCount; ++i)
+        {
+            const auto span = toProjectSpan (feed.arrange.spans[(std::size_t) i]);
+            if (span.clipId != selectedSpanClipId_)
+                continue;
+            if (span.startBar == selectedSpanStart_)
+            {
+                found = span;
+                hasFound = true;
+                break;
+            }
+            if (! hasFound && spansForClip == 1)
+            {
+                found = span;   // the clip's only span moved: follow its new start
+                hasFound = true;
+            }
+        }
+        if (! hasFound)
+        {
+            clearSpanSelection();
+            return;
+        }
+        selectedSpanStart_ = found.startBar;
+        SpanCard::Feed cardFeed;
+        cardFeed.span = found;
+        cardFeed.clipName = clipName (found.clipId);
+        spanCard.setFeed (cardFeed);
+        spanCard.setVisible (true);
+    }
+
+    void clearSpanSelection() noexcept
+    {
+        selectedSpanClipId_ = 0;
+        selectedSpanStart_ = 0;
+        spanCard.setVisible (false);
+    }
+
+    void selectSpan (const gc::core::project::ArrangementSpan& span)
+    {
+        // The region card and the span card share the overlay: opening a span
+        // clears the region selection through the shell (its one home).
+        if (feed.selectedRegionId != 0)
+            listener.arrangeRegionSelected (0);
+        selectedSpanClipId_ = span.clipId;
+        selectedSpanStart_ = span.startBar;
+        refreshSpanCard();
+        repaint();
+    }
+
 public:
 
     //==========================================================================
@@ -776,6 +1023,11 @@ public:
         static constexpr int streamChipW = 34;      // the stream-state chip (D12)
         static constexpr int cardRowH = 48;         // a card row clears 44 dp
         static constexpr int cardWaveH = 96;        // the card's waveform strip
+        // Story 17 (DG1): a 1-bar item is 1 px wide on the 256-bar overview;
+        // its hit target is widened to a touchable minimum (clamped to the
+        // lane body's x range) so it can at least be SELECTED there — the
+        // card's steppers then do the bar-precise work.
+        static constexpr int minHitW = 44;
 
         int trackCount = 0;
         int width = 0;
@@ -834,12 +1086,30 @@ public:
             return { barToX (startBar), lane (trackIndex).getY() + 2,
                      juce::jmax (1, lengthBars * barWidth()), laneH - 4 };
         }
+        // A hit rect widened to the minimum touch width, clamped to the lane
+        // body (one hit test for spans and regions — story 17 DG1).
+        [[nodiscard]] juce::Rectangle<int> hitRect (juce::Rectangle<int> rect, int laneIndex) const
+        {
+            const auto body = laneBody (laneIndex);
+            const int centre = rect.getCentreX();
+            const int w = juce::jmax (minHitW, rect.getWidth());
+            int x = centre - w / 2;
+            x = juce::jlimit (body.getX(), juce::jmax (body.getX(), body.getRight() - w), x);
+            return { x, rect.getY(), w, rect.getHeight() };
+        }
         // The region card overlays the lane area's bottom (the editor-card
-        // precedent; it never scrolls horizontally).
+        // precedent; it never scrolls horizontally). Story 17 adds the START
+        // row (six 48 dp rows + the waveform strip).
         [[nodiscard]] juce::Rectangle<int> cardRect() const
         {
-            constexpr int cardH = 3 * cardRowH + cardWaveH + 48 + cardRowH;
-            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (280, width - 16), cardH };
+            constexpr int cardH = 6 * cardRowH + cardWaveH;
+            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (336, width - 16), cardH };
+        }
+        // Story 17: the span card (three 48 dp rows) overlays the same area.
+        [[nodiscard]] juce::Rectangle<int> spanCardRect() const
+        {
+            constexpr int cardH = 3 * SpanCard::rowH;
+            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (336, width - 16), cardH };
         }
         // Story 16: the Export card overlays the same lane area (5 rows).
         [[nodiscard]] juce::Rectangle<int> exportCardRect() const
@@ -862,8 +1132,12 @@ public:
     // null = none).
     [[nodiscard]] const gc::core::project::ArrangementSpan* draggedSpan() const { return dragActive ? &dragSpan : nullptr; }
     [[nodiscard]] const gc::core::project::AudioRegion* draggedRegion() const { return regionDragActive ? &dragRegion : nullptr; }
-    // The card child (the headless tests drive its gestures by position).
+    // The card children (the headless tests drive their gestures by position).
     [[nodiscard]] RegionCard& card() noexcept { return regionCard; }
+    [[nodiscard]] SpanCard& spanCardEditor() noexcept { return spanCard; }
+    [[nodiscard]] bool spanCardVisible() const noexcept { return spanCard.isVisible(); }
+    [[nodiscard]] std::int64_t selectedSpanClipId() const noexcept { return selectedSpanClipId_; }
+    [[nodiscard]] int selectedSpanStartBar() const noexcept { return selectedSpanStart_; }
     // Story 16: the Export card child + its open state (the tests drive it).
     [[nodiscard]] ExportCard& exportCard() noexcept { return exportCardPanel; }
     [[nodiscard]] bool exportOpen() const noexcept { return exportOpen_; }
@@ -875,6 +1149,7 @@ public:
     void resized() override
     {
         regionCard.setBounds (geometry().cardRect());
+        spanCard.setBounds (geometry().spanCardRect());
         exportCardPanel.setBounds (geometry().exportCardRect());
         exportCardPanel.setVisible (exportOpen_);
         repaint();
@@ -884,6 +1159,7 @@ public:
     {
         const auto position = event.position.toInt();
         const auto g = geometry();
+        tapSpanPending = false;
 
         // Story 16: the Export card's header toggle (a UI-transient open/close).
         if (g.exportToggle().contains (position))
@@ -919,8 +1195,11 @@ public:
             const auto& region = feed.regionRecords[(std::size_t) i];
             if (trackIndexOfRegion (region) != laneIndex)
                 continue;
-            auto rect = g.regionRect (laneIndex, region.startBar, region.lengthBars);
-            if (region.id == feed.selectedRegionId)
+            const auto rawRect = g.regionRect (laneIndex, region.startBar, region.lengthBars);
+            auto rect = rawRect;
+            // The remove zone only exists when the block is wide enough to
+            // hold it honestly; a tiny block selects and edits through the card.
+            if (region.id == feed.selectedRegionId && rawRect.getWidth() >= Geometry::minHitW)
             {
                 if (rect.removeFromLeft (Geometry::removeZonePx).contains (position))
                 {
@@ -928,7 +1207,7 @@ public:
                     return;
                 }
             }
-            if (rect.contains (position))
+            if (g.hitRect (rawRect, laneIndex).contains (position))
             {
                 regionDragActive = true;
                 dragRegion = region;
@@ -948,8 +1227,10 @@ public:
             const int spanTrack = trackIndexOfSpan (span.clipId);
             if (spanTrack != laneIndex)
                 continue;
-            auto rect = g.spanRect (spanTrack, span.startBar, span.endBar);
-            if (span.clipId == feed.selectedClipId)
+            const auto rawRect = g.spanRect (spanTrack, span.startBar, span.endBar);
+            auto rect = rawRect;
+            const bool wideEnough = rawRect.getWidth() >= Geometry::minHitW;
+            if (span.clipId == feed.selectedClipId && wideEnough)
             {
                 // The remove zone (the selected span's left-edge cross).
                 if (rect.removeFromLeft (Geometry::removeZonePx).contains (position))
@@ -967,12 +1248,17 @@ public:
                     return;
                 }
             }
-            if (rect.contains (position))
+            if (g.hitRect (rawRect, spanTrack).contains (position))
             {
+                // Story 17: a tap (no drag) selects the span and opens the
+                // span card; a drag still moves it. A 1 px span is reachable
+                // through the widened hit rect.
                 dragActive = true;
                 dragSpan = span;
                 dragMode = DragMode::move;
                 dragAnchorBar = g.xToBar (position.x) - span.startBar;
+                tapSpan = span;
+                tapSpanPending = true;
                 return;
             }
         }
@@ -1063,7 +1349,22 @@ public:
             return;
         const auto g = geometry();
         const bool dragged = event.getDistanceFromDragStart() > 2;
+        const bool spanTap = tapSpanPending && dragMode == DragMode::move;
+        const auto tappedSpan = tapSpan;
+        tapSpanPending = false;
         dragActive = false;
+
+        // Story 17 (DG1): a tap on a span selects it and opens the span card
+        // (the tiny-overview reachability path). An unchanged move commits
+        // nothing, exactly as before.
+        if (spanTap && ! dragged)
+        {
+            dragMode = DragMode::none;
+            dragPreviewStart = 0;
+            dragPreviewEnd = 0;
+            selectSpan (tappedSpan);
+            return;
+        }
 
         if (dragMode == DragMode::place)
         {
@@ -1249,6 +1550,13 @@ private:
     Listener& listener;
     CardForward cardForward;
     RegionCard regionCard;
+    SpanCard spanCard;
+    // Story 17: the selected span (UI-transient; the pane owns it — AD-24) and
+    // the tap-vs-drag latch.
+    std::int64_t selectedSpanClipId_ = 0;
+    int selectedSpanStart_ = 0;
+    gc::core::project::ArrangementSpan tapSpan {};
+    bool tapSpanPending = false;
     ExportForward exportForward;
     ExportCard exportCardPanel;
     // Story 16: the Export card's UI-transient choice + open state.

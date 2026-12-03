@@ -2797,12 +2797,12 @@ public:
             beginImport (uriStrings, {}, false);
     }
 
-    void beginImport (const juce::StringArray& documentUris, const juce::StringArray& treeUri,
+    bool beginImport (const juce::StringArray& documentUris, const juce::StringArray& treeUri,
                       bool fromTree)
     {
         bool expected = false;
         if (! importThreadAlive_.compare_exchange_strong (expected, true))
-            return;
+            return false;
         importAbort_.store (false);
         {
             const std::lock_guard<std::mutex> lock (importFeedMutex_);
@@ -2817,6 +2817,136 @@ public:
         {
             importThreadRun (uris, treeUri, fromTree);
         });
+        return true;
+    }
+
+    // Story 17 (D3): the share-sheet receive (ACTION_SEND / SEND_MULTIPLE /
+    // VIEW). The URIs flow through the SAME beginImport → SAF read path as the
+    // picker (one importer, AD-9); a busy importer refuses visibly instead of
+    // silently dropping the share.
+    void onSharedReceived (const juce::StringArray& uris, const juce::StringArray& displayNames)
+    {
+        juce::ignoreUnused (displayNames);
+        if (uris.isEmpty())
+            return;
+        if (! beginImport (uris, {}, false))
+        {
+            // Visible refusal (not just logcat): the Library pane's import
+            // card shows the error line; the running import's next progress
+            // tick replaces it, so the busy state is still honest.
+            const juce::String reason = "an import is already running — the shared file was not imported";
+            services.log (LogSeverity::warning, "share receive: " + reason);
+            failImportFeed (reason);
+            if (mainView != nullptr)
+                mainView->setTab (gc::ui::MainView::Tab::library);
+            return;
+        }
+        services.log (LogSeverity::info, "share receive: importing " + juce::String (uris.size())
+                                             + " shared document(s) through the one importer");
+        if (mainView != nullptr)
+            mainView->setTab (gc::ui::MainView::Tab::library);
+    }
+
+    //==========================================================================
+    // Story 17 (CAP-14/D1): the fold's display move. MainActivity signals the
+    // new display/bounds; signals are coalesced (a fold fires several) and the
+    // window re-attaches to the current display. The engine, transport and
+    // selection are untouched — the activity is never recreated (AD-2).
+    //==========================================================================
+    void onDisplayChanged (int displayId, int widthPx, int heightPx, float density)
+    {
+        if (displayId == lastDisplayId_ && widthPx == lastDisplayWidth_
+            && heightPx == lastDisplayHeight_ && density == lastDisplayDensity_)
+            return;
+        lastDisplayId_ = displayId;
+        lastDisplayWidth_ = widthPx;
+        lastDisplayHeight_ = heightPx;
+        lastDisplayDensity_ = density;
+        services.log (LogSeverity::info,
+                      "display settle: signal received (display=" + juce::String (displayId)
+                          + " " + juce::String (widthPx) + "x" + juce::String (heightPx)
+                          + " density=" + juce::String (density, 2) + ")");
+        displaySettleTimer.startTimer (150);   // single-shot (the callback stops it)
+    }
+
+    void reattachToCurrentDisplay()
+    {
+        displaySettleTimer.stopTimer();
+        if (mainWindow == nullptr)
+            return;
+        auto* peer = mainWindow->getPeer();
+        if (peer == nullptr)
+        {
+            services.log (LogSeverity::warning, "display settle: no window peer (nothing to re-attach)");
+            return;
+        }
+
+        // The diagnostics that settle risk R2 on the device: if the activity
+        // itself stayed on the old display, the re-attach cannot fix it.
+        if (auto* primary = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            services.log (LogSeverity::info,
+                          "display settle: JUCE display id=" + juce::String (primary->isMain ? "main" : "secondary")
+                              + " bounds=" + primary->userBounds.toString()
+                              + " scale=" + juce::String (primary->scale, 2));
+        const auto before = mainWindow->getBounds();
+        const int styleFlags = peer->getStyleFlags();
+
+        // Recreating the heavyweight window makes JUCE resolve the CURRENT
+        // activity's WindowManager (the fold's display) — the story-2 finding
+        // was that the existing window stayed on the inner display.
+        mainWindow->removeFromDesktop();
+        mainWindow->addToDesktop (styleFlags);
+        mainWindow->setVisible (true);
+        // The new peer starts non-fullscreen (JUCE only re-applies the old
+        // peer's state when one existed); force it on the peer itself.
+        if (auto* newPeer = mainWindow->getPeer())
+            newPeer->setFullScreen (true);
+
+        services.log (LogSeverity::info,
+                      "display settle: window re-attached (flags=" + juce::String (styleFlags)
+                          + " bounds before=" + before.toString()
+                          + " after=" + mainWindow->getBounds().toString() + ")");
+        if (mainView != nullptr)
+            mainView->resized();
+    }
+
+    // Story 17 (AD-25): a focus loss pauses playback (position preserved);
+    // nothing resumes automatically. This is the same stop path the transport
+    // strip's Stop uses, so a take commits rather than being lost.
+    void onAudioFocusLost (int kind)
+    {
+        services.log (LogSeverity::warning,
+                      "audio focus loss (" + juce::String (kind)
+                          + "): pausing the transport, position preserved (no auto-resume)");
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->transportStop(); ! status.ok)
+            services.log (LogSeverity::error, "audio focus loss: the stop was refused: " + status.reason);
+    }
+
+    // Story 17 (D2): the foreground service follows the RT transport state
+    // (telemetry, never a commanded overlay). The 10 Hz tick calls this; the
+    // rising edge starts the service + requests audio focus, the falling edge
+    // stops both.
+    void updatePlaybackForegroundState (bool playing)
+    {
+        if (playing == playbackForeground_)
+            return;
+        playbackForeground_ = playing;
+        if (playing)
+        {
+            services.log (LogSeverity::info,
+                          "playback: RT transport playing — starting the foreground service (AD-25)");
+            callMainActivityVoid ("startPlaybackService");
+            callMainActivityVoid ("requestAudioFocus");
+        }
+        else
+        {
+            services.log (LogSeverity::info,
+                          "playback: RT transport stopped — stopping the foreground service");
+            callMainActivityVoid ("stopPlaybackService");
+            callMainActivityVoid ("abandonAudioFocus");
+        }
     }
 
     void importThreadRun (const juce::StringArray& uris, const juce::StringArray& treeUri, bool fromTree)
@@ -4019,6 +4149,22 @@ private:
         return out;
     }
 
+    // Story 17: one coalesced display settle (a fold fires several signals).
+    class DisplaySettleTimer final : private juce::Timer
+    {
+    public:
+        explicit DisplaySettleTimer (PadSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::startTimer;
+        using juce::Timer::stopTimer;
+
+    private:
+        void timerCallback() override
+        {
+            session.reattachToCurrentDisplay();
+        }
+        PadSession& session;
+    };
+
     class TickTimer final : private juce::Timer
     {
     public:
@@ -4080,6 +4226,11 @@ private:
                     state.quantiseStrength = engineFrame.patternFeed.quantiseStrength;
                 }
                 session.mainView->setTransportState (state);
+
+                // Story 17 (D2/AD-25): the foreground service + audio focus
+                // follow the RT transport state (telemetry, not a commanded
+                // overlay).
+                session.updatePlaybackForegroundState (hasRt && rt.playing);
 
                 // Story 10 (AD-24): the mirror re-sync — on a doc-revision
                 // change the shells' pattern/count-in/strength/tier mirrors
@@ -4398,6 +4549,13 @@ private:
     std::unique_ptr<MainWindow> mainWindow;
     TickTimer tickTimer { *this };
     LatencyLegTimer latencyLegTimer { *this };
+    // Story 17: the display-settle coalescer and the foreground/focus latch.
+    DisplaySettleTimer displaySettleTimer { *this };
+    int lastDisplayId_ = -1;
+    int lastDisplayWidth_ = 0;
+    int lastDisplayHeight_ = 0;
+    float lastDisplayDensity_ = 0.0f;
+    bool playbackForeground_ = false;
 
     // Story 12: the program digest mirror + the stale flags (the Windows
     // session's twin) - the pattern feed's per-pad digest compared on every
@@ -5098,6 +5256,23 @@ private:
         env->DeleteLocalRef (cls);
     }
 
+    // Story 17: the no-argument MainActivity static calls (the playback
+    // service + audio focus; every bridge resolves its method id each time —
+    // the story-2 pattern, and a missing id is logged once at setup).
+    static void callMainActivityVoid (const char* methodName)
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return;
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return;
+        jmethodID mid = env->GetStaticMethodID (cls, methodName, "()V");
+        if (mid != nullptr)
+            env->CallStaticVoidMethod (cls, mid);
+        env->DeleteLocalRef (cls);
+    }
+
     static juce::String createDocumentInTreeOnActivity (const juce::String& treeUri, const juce::String& displayName)
     {
         JNIEnv* env = juce::getEnv();
@@ -5377,6 +5552,24 @@ private:
 // bridge routes the SAF picker's documents into the session's import flow).
 PadSession* livePadSession_ = nullptr;
 
+// Story 17 (D3): a share-sheet launch can arrive before JUCE's session exists
+// (the Activity's onCreate runs before the application's initialise). The
+// bridge queues the URIs on the message thread and initialise() delivers them;
+// message-thread only, so no lock is needed.
+juce::StringArray pendingSharedUris_;
+juce::StringArray pendingSharedNames_;
+
+static void deliverPendingShared (PadSession& session)
+{
+    if (pendingSharedUris_.isEmpty())
+        return;
+    auto uris = pendingSharedUris_;
+    auto names = pendingSharedNames_;
+    pendingSharedUris_.clear();
+    pendingSharedNames_.clear();
+    session.onSharedReceived (uris, names);
+}
+
 class SpikeApplication final : public juce::JUCEApplication
 {
 public:
@@ -5408,6 +5601,11 @@ public:
             livePadSession_ = nullptr;
             padSession.reset();
             quit();
+        }
+        else
+        {
+            // Story 17 (D3): a cold share-sheet launch queued its URIs.
+            deliverPendingShared (*padSession);
         }
     }
 
@@ -5495,5 +5693,86 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafExportPicked (JNIEnv* env, 
     {
         if (gc::shell::android::livePadSession_ != nullptr)
             gc::shell::android::livePadSession_->onSafExportPicked (tree == JNI_TRUE, target);
+    });
+}
+
+//==============================================================================
+// Story 17 (CAP-14/D1): the fold's display-change bridge. The Activity's
+// DisplayManager listener and onConfigurationChanged both report the new
+// display/bounds; the session coalesces them and re-attaches the window.
+//==============================================================================
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onDisplayChanged (JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                  jint displayId, jint widthPx,
+                                                                  jint heightPx, jfloat density)
+{
+    juce::MessageManager::callAsync ([displayId, widthPx, heightPx, density]
+    {
+        if (gc::shell::android::livePadSession_ != nullptr)
+            gc::shell::android::livePadSession_->onDisplayChanged ((int) displayId, (int) widthPx,
+                                                                   (int) heightPx, (float) density);
+    });
+}
+
+//==============================================================================
+// Story 17 (AD-25): the audio-focus loss bridge (permanent = 1, transient = 2).
+// The session pauses the transport; nothing resumes automatically.
+//==============================================================================
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onAudioFocusLost (JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                  jint kind)
+{
+    juce::MessageManager::callAsync ([kind]
+    {
+        if (gc::shell::android::livePadSession_ != nullptr)
+            gc::shell::android::livePadSession_->onAudioFocusLost ((int) kind);
+    });
+}
+
+//==============================================================================
+// Story 17 (D3): the share-sheet bridge. Queued when the session does not
+// exist yet; otherwise delivered through the one import path.
+//==============================================================================
+static juce::StringArray readStringArray (JNIEnv* env, jobjectArray array)
+{
+    juce::StringArray result;
+    if (array == nullptr)
+        return result;
+    const jsize count = env->GetArrayLength (array);
+    for (jsize i = 0; i < count; ++i)
+    {
+        auto* js = (jstring) env->GetObjectArrayElement (array, i);
+        if (js == nullptr)
+        {
+            result.add ({});
+            continue;
+        }
+        const char* chars = env->GetStringUTFChars (js, nullptr);
+        result.add (juce::String (chars));
+        env->ReleaseStringUTFChars (js, chars);
+        env->DeleteLocalRef (js);
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onSharedReceived (JNIEnv* env, jclass /*clazz*/,
+                                                                  jobjectArray uriArray,
+                                                                  jobjectArray nameArray)
+{
+    const auto uris = readStringArray (env, uriArray);
+    const auto names = readStringArray (env, nameArray);
+    if (uris.isEmpty())
+        return;
+    juce::MessageManager::callAsync ([uris, names]
+    {
+        if (gc::shell::android::livePadSession_ != nullptr)
+            gc::shell::android::livePadSession_->onSharedReceived (uris, names);
+        else
+        {
+            // Cold share: the Activity's onCreate ran before the session.
+            gc::shell::android::pendingSharedUris_.addArray (uris);
+            gc::shell::android::pendingSharedNames_.addArray (names);
+        }
     });
 }

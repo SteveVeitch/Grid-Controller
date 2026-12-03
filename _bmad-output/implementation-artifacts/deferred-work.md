@@ -207,3 +207,35 @@
 - source_spec: `_bmad-output/specs/spec-grid-controller/stories/16-export-and-null-test-harness.md`
   summary: A 44.1 kHz export is the converted deliverable; the export-vs-live identity criterion is asserted at the project rate (48 kHz) only. The 44.1 path's cross-platform identity is covered by its own pinned whole-file golden.
   evidence: Story-16 implementation (2026-12-03) - the mixer/render path runs at the doc rate by construction (the pool hydrates at the project rate), so a 44.1 export is the ONE sink-side Catmull-Rom conversion of the identical 48 kHz stream; `kGoldenExportHash44100` pins it on Windows and ARM64. A within-1-LSB comparison at 44.1 would compare converted audio against itself, so the pinned hash is the meaningful check.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/9-step-sequencer.md`
+  summary: SETTLED (story 17, 2026-12-03) - the Steps grid's cover-screen cell sizing (DG1). The 16/64-column grid fits the 401 px cover width with no horizontal overflow; the fixed interactive rows stay >= 44 dp and the grid cells are data-display (the 44 dp step editor corrects a mis-tap). Pinned by `tests/SequencerTests.cpp`'s story-17 cover-fit case. The memlog records the data-display interpretation.
+  evidence: `gc_ui_tests` case "the sequencer pane (story 17): the cover width fits every step column and keeps the controls at 44 dp"; story-17 memlog decision.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/14-clips-and-arrangement-capture.md`
+  summary: SETTLED (story 17, 2026-12-03) - the 1-bar span's near-unreachable move/resize/remove gestures on the 256-bar overview. `Geometry::hitRect` widens a tiny block to >= 44 px for selection (clamped to the lane body), the remove/resize zones appear only when the raw block is wide enough, and the new SpanCard gives START/LENGTH +/-1-bar steppers (one command per tap). Pinned by the story-17 Arrange cases.
+  evidence: `gc_ui_tests` "a 1-bar span is selectable on the cover and the span card moves/resizes/removes it"; the buttons are 44 dp cells inside the 401 px pane.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/16-export-and-null-test-harness.md`
+  summary: SETTLED (story 17, 2026-12-03) - the Export card's cover geometry. It already fits at 401 x 667; the story-17 card-fit case pins the Export/region/span cards and their cells at >= 44 dp inside the pane width/height. The physical-cover hands check remains the owner's (as for every pane).
+  evidence: `gc_ui_tests` "the Arrange pane (story 17): the region/span/export cards fit the cover with 44 dp cells".
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/17-fold-lifecycle.md`
+  summary: A shared kit-pack archive whose SAF URI does not carry an `.xpa` suffix is treated as a loose document (the URI suffix is the archive-detection rule; display names are passed to C++ but not consulted). The import refuses at the audio stage and names it.
+  evidence: Story-17 implementation (MainActivity passes display names; `importThreadRun` still partitions on the URI suffix). Settle by threading the display-name array into the partition or by sniffing the ZIP magic through the read port.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/17-fold-lifecycle.md`
+  summary: The Java shell and JNI bridges have no automated test target - the foreground service, audio-focus pause, share-intent handling and display-move re-attach are compile-checked (`gradlew assembleDebug`/`assembleRelease`) and device-verified only (the standing shell-harness ledger class from stories 8/10/11/16a).
+  evidence: Story-17 implementation (2026-12-03); the Fold7 legs are the owner's. Settle with a shell UI/JNI harness or instrumented tests.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/17-fold-lifecycle.md`
+  summary: Display-move risk R2 - JUCE's peer is re-created against the current Activity display, but if the Activity itself does not move to the cover display on a fold, the re-attach cannot make the UI follow. The shell logs the Activity/decor/JUCE display ids before and after every settle.
+  evidence: Story-17 implementation; the physical Fold7 fold leg decides. Escalate with the logcat evidence if the Activity stays on the inner display (a relaunch onto the cover would break D1's no-recreation rule).
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/17-fold-lifecycle.md`
+  summary: The unfolded Fold7 (748 logical px) shows the compact Mix rows, superseding ui-framework section 3's "strips on unfolded" wording because expanded strips need 1152 px and no horizontal scroll is allowed. Recorded as a memlog decision (story 17, 2026-12-03); owner acknowledgement is the device pass.
+  evidence: Story-17 memlog entry; `mixerScrollsHorizontally()` is false at 748 and 411 px in `gc_ui_tests`.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/17-fold-lifecycle.md`
+  summary: An audio-focus loss during a recording take stops the transport through the Stop path, so the take commits truncated; the exact end-to-end behaviour (focus event while capturing) is device-only, and the platform-targets "screen-off continues if the user enabled it" implies a setting the story does not define (continue-on-lock is the default per the AC).
+  evidence: Story-17 memlog interruption decision; owner device leg (a call during playback/record).

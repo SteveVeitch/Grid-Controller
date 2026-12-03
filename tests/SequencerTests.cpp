@@ -152,6 +152,46 @@ TEST_CASE ("the sequencer pane's interactive rows clear 44 dp at every length")
 }
 
 //==============================================================================
+// Story 17 (DG1): the Steps grid on the 6.5" cover — the 16 (and 64) columns
+// fit the pane width with no horizontal overflow; the interactive rows keep
+// their 44 dp floor. The grid cells are data-display (a 16-column grid cannot
+// also be 44 dp wide on a 400 px pane without horizontal scrolling), so the
+// correctness rule is reachability: every column lies inside the pane and the
+// 44 dp editor corrects a mis-tap.
+//==============================================================================
+TEST_CASE ("the sequencer pane (story 17): the cover width fits every step column and keeps the controls at 44 dp")
+{
+    for (const int length : { 16, 64 })
+    {
+        const auto g = gc::ui::Sequencer::Geometry::compute (401, 667, length);
+        CHECK (g.width == 401);
+        CHECK (g.gridCell (0, 0).getX() >= 0);
+        CHECK (g.gridCell (15, length - 1).getRight() <= 401);
+        CHECK (g.laneBar (length - 1).getRight() <= 401);
+        for (int c = 1; c < length; ++c)
+            CHECK (g.gridCell (0, c).getX() >= g.gridCell (0, c - 1).getX());
+        for (int b = 0; b < gc::core::kPadBanks; ++b)
+        {
+            CHECK (g.bankCell (b).getHeight() >= 44);
+            CHECK (g.bankCell (b).getRight() <= 401);
+        }
+        CHECK (g.lengthCell().getHeight() >= 44);
+        CHECK (g.swingCell().getHeight() >= 44);
+        for (int i = 0; i < gc::ui::Sequencer::Geometry::recordCells; ++i)
+        {
+            CHECK (g.recordCell (i).getHeight() >= 44);
+            CHECK (g.recordCell (i).getRight() <= 401);
+        }
+        for (int i = 0; i < gc::ui::Sequencer::Geometry::editorCells; ++i)
+        {
+            CHECK (g.editorCell (i).getHeight() >= 44);
+            CHECK (g.editorCell (i).getRight() <= 401);
+        }
+        CHECK (g.editorCell (gc::ui::Sequencer::Geometry::editorCells - 1).getBottom() <= 667);
+    }
+}
+
+//==============================================================================
 // The tap → listener contract: an EMPTY slot's tap leaves through the listener
 // (the shell programs it); a programmed slot's tap is selection only.
 //==============================================================================

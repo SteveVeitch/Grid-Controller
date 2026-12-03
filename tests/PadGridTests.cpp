@@ -1115,6 +1115,119 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     CHECK_FALSE (editor->isVisible());
 }
 
+//==============================================================================
+// Story 17 (DG1): the cover-screen density + the Mix pane's vertical-only
+// viewport (no horizontal scroll anywhere) and the fold's reflow preserving
+// state (a resize, never a restart — AD-2).
+//==============================================================================
+TEST_CASE ("the main view (story 17): the cover widths are compact with every strip/tab control >= 44 dp")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    // Eight fed tracks (the maximum) so the Mix viewport's vertical scrollbar
+    // is visible and the geometry is laid out in the narrower visible width —
+    // the 355 px case QA flagged is the honest worst case.
+    gc::ui::Mixer::Feed mixerFeed;
+    mixerFeed.mixer.trackCount = 8;
+    for (int i = 0; i < 8; ++i)
+        mixerFeed.mixer.tracks[(std::size_t) i].trackId = i + 1;
+    mixerFeed.mixer.docRevision = 1;
+    view.mixerPane().setFeed (mixerFeed);
+
+    for (const auto size : { juce::Point<int> (355, 795), juce::Point<int> (409, 795),
+                             juce::Point<int> (411, 960), juce::Point<int> (748, 804) })
+    {
+        view.setBounds (0, 0, size.x, size.y);
+        view.resized();
+        CHECK (view.isCompactDensity());
+
+        // The seven tabs: each cell clears 44 x 44 and stays in the width.
+        const auto bar = view.getLocalBounds().removeFromBottom (48);
+        const int cellW = bar.getWidth() / gc::ui::MainView::tabCount;
+        CHECK (cellW >= 44);
+        CHECK (cellW * gc::ui::MainView::tabCount <= size.x);
+
+        // The transport strip's six buttons clear 44 dp and fit.
+        CHECK (gc::core::kTransportStripButtonWidth >= 44);
+        CHECK (6 * gc::core::kTransportStripButtonWidth + 8 <= size.x);
+
+        // The Mix pane is hosted in the viewport: its width is the visible
+        // width, its content may be taller (vertical only), never wider.
+        view.setTab (gc::ui::MainView::Tab::mix);
+        view.resized();
+        const auto& g = view.mixerPane().geometry_();
+        CHECK (g.width > 0);
+        CHECK (g.width <= view.mixerViewportWidth());
+        CHECK_FALSE (view.mixerScrollsHorizontally());
+        for (int i = 0; i < g.trackCount; ++i)
+        {
+            CHECK (g.nameCell (i).getRight() <= g.width);
+            CHECK (g.routingCell (i).getRight() <= g.width);
+            CHECK (g.muteCell (i).getRight() <= g.width);
+            CHECK (g.soloCell (i).getRight() <= g.width);
+            CHECK (g.levelCell (i).getRight() <= g.width);
+            CHECK (g.panCell (i).getRight() <= g.width);
+            for (int b = 0; b < gc::core::kMaxSendBuses; ++b)
+                CHECK (g.sendCell (i, b).getRight() <= g.width);
+            for (int slot = 0; slot < gc::core::kMaxInsertsPerTrack; ++slot)
+                CHECK (g.insertCell (i, slot).getRight() <= g.width);
+        }
+        CHECK (g.masterLevelCell().getRight() <= g.width);
+        CHECK (g.masterInsertCell (1).getRight() <= g.width);
+        view.setTab (gc::ui::MainView::Tab::perform);
+    }
+}
+
+TEST_CASE ("the main view (story 17): Windows/unfolded widths stay expanded and a fold reflow keeps the pane state")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    view.setBounds (0, 0, 1180, 900);
+    view.resized();
+    CHECK_FALSE (view.isCompactDensity());
+    view.setTab (gc::ui::MainView::Tab::mix);
+    view.resized();
+    CHECK (view.mixerPane().geometry_().width == view.mixerViewportWidth());
+
+    // The fold: a resize to the cover reflows the SAME view — the tab, the
+    // mix feed and the transport mirror survive untouched.
+    view.setTab (gc::ui::MainView::Tab::mix);
+    gc::ui::MainView::TransportState transport;
+    transport.tempoBpm = 123.0;
+    transport.playheadSamples = 4567;
+    view.setTransportState (transport);
+    view.setBounds (0, 0, 411, 960);
+    view.resized();
+    CHECK (view.isCompactDensity());
+    CHECK (view.getTab() == gc::ui::MainView::Tab::mix);
+    CHECK (view.mixerPane().isCompact());
+    CHECK_FALSE (view.mixerScrollsHorizontally());
+    CHECK (view.mixerPane().geometry_().width <= view.mixerViewportWidth());
+
+    // Back to the unfolded width: the same content re-expands.
+    view.setBounds (0, 0, 1180, 900);
+    view.resized();
+    CHECK_FALSE (view.isCompactDensity());
+    CHECK_FALSE (view.mixerPane().isCompact());
+    CHECK (view.getTab() == gc::ui::MainView::Tab::mix);
+}
+
 TEST_CASE ("the main view: the transport strip issues explicit target end-states")
 {
     ShellListener mainListener;

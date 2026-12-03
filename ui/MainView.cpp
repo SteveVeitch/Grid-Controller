@@ -12,6 +12,10 @@ using Pad = PadUiColours;
 //==============================================================================
 void MainView::resized()
 {
+    // Story 17 (DG1): the density follows the pane width (a fold transition
+    // is a resize — the same content reflows, nothing restarts). Then the
+    // panes lay out against the new bounds.
+    applyDensityForWidth();
     layoutPanes();
 }
 

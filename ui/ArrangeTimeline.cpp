@@ -161,6 +161,13 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             g.fillRect (rect);
             g.setColour (juce::Colour (trackColour));
             g.drawRect (rect, 1);
+            // Story 17: the span card's selection is visible (a widened hit
+            // rect must not make the target ambiguous).
+            if (span.clipId == selectedSpanClipId_ && span.startBar == selectedSpanStart_)
+            {
+                g.setColour (juce::Colour (Pad::tierActive));
+                g.drawRect (rect, 2);
+            }
             g.setColour (juce::Colour (0xff101418));
             g.setFont (11.0f);
             g.drawText (clipName (span.clipId), rect.reduced (3, 0), juce::Justification::centred, 1);

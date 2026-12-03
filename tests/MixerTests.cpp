@@ -238,3 +238,141 @@ TEST_CASE ("the Mixer pane geometry: every row and cell clears the 44 dp touch t
     CHECK (gc::ui::Mixer::Geometry::stripH >= 44);
     CHECK (gc::ui::Mixer::Geometry::rowH >= 44);
 }
+
+//==============================================================================
+// Story 17 (DG1): the compact rows are a three-line layout that FITS the 6.5"
+// cover (the old single-line row needed 1152 px and clipped everything past
+// the sends), and the compact insert card makes parameter editing reachable.
+//==============================================================================
+
+namespace
+{
+void checkMixerFitsWidth (gc::ui::Mixer& mixer, int width)
+{
+    const auto& g = mixer.geometry_();
+    CHECK (g.width == width);
+    auto inside = [width] (const juce::Rectangle<int>& r)
+    {
+        return r.getX() >= 0 && r.getRight() <= width && r.getWidth() >= 44 && r.getHeight() >= 44;
+    };
+    for (int i = 0; i < g.trackCount; ++i)
+    {
+        CHECK (inside (g.removeCell (i)));
+        CHECK (inside (g.nameCell (i)));
+        CHECK (inside (g.muteCell (i)));
+        CHECK (inside (g.soloCell (i)));
+        CHECK (inside (g.routingCell (i)));
+        CHECK (inside (g.levelCell (i)));
+        CHECK (inside (g.panCell (i)));
+        for (int b = 0; b < gc::core::kMaxSendBuses; ++b)
+            CHECK (inside (g.sendCell (i, b)));
+        for (int s = 0; s < gc::core::kMaxInsertsPerTrack; ++s)
+            CHECK (inside (g.insertCell (i, s)));
+    }
+    CHECK (inside (g.masterLevelCell()));
+    CHECK (inside (g.masterInsertCell (0)));
+    CHECK (inside (g.masterInsertCell (1)));
+    CHECK (g.sendsCard().getRight() <= width);
+    CHECK (g.insertCard().getRight() <= width);
+    CHECK (g.insertCard().getBottom() <= g.contentHeight());
+}
+} // namespace
+
+TEST_CASE ("the Mixer pane (story 17): the compact rows fit the cover width with every control >= 44 dp")
+{
+    for (const int width : { 401, 355 })
+    {
+        MixerListenerRecorder listener;
+        gc::ui::Mixer mixer (listener, /*compact*/ true);
+        mixer.setFeed (makeMixerFeed (false));
+        mixer.setBounds (0, 0, width, 900);
+        checkMixerFitsWidth (mixer, width);
+    }
+}
+
+TEST_CASE ("the Mixer pane (story 17): the expanded routing cell is on-screen at the strip's lower right")
+{
+    MixerListenerRecorder listener;
+    gc::ui::Mixer mixer (listener, /*compact*/ false);
+    mixer.setFeed (makeMixerFeed (false));
+    mixer.setBounds (0, 0, 1200, 900);
+
+    const auto& g = mixer.geometry_();
+    REQUIRE (g.trackCount == 2);
+    const auto routing = g.routingCell (0);
+    CHECK (routing.getRight() <= g.width);
+    CHECK (routing.getX() < g.width);
+    // The lower half of the strip (the parameter row's end).
+    CHECK (routing.getY() >= g.strip (0).getY() + gc::ui::Mixer::Geometry::stripH / 2);
+    CHECK (routing.getWidth() >= 44);
+    CHECK (routing.getHeight() >= 44);
+}
+
+TEST_CASE ("the Mixer pane (story 17): the compact insert card selects a slot and edits its parameters")
+{
+    MixerListenerRecorder listener;
+    gc::ui::Mixer mixer (listener, /*compact*/ true);
+    mixer.setFeed (makeMixerFeed (false));
+    mixer.setBounds (0, 0, 401, 900);
+    const auto& g = mixer.geometry_();
+
+    // A tap on track 0's slot 2 cycles its type (ONE command) and selects it.
+    const auto insertCell = g.insertCell (0, 2);
+    mixer.mouseDown (makeMixerMouseEvent (mixer, insertCell.getCentre().toFloat()));
+    mixer.mouseUp (makeMixerMouseEvent (mixer, insertCell.getCentre().toFloat()));
+    REQUIRE (listener.insertTypeCommits.size() == 1);
+    CHECK (listener.insertTypeCommits[0].slot == 2);
+    CHECK (listener.insertTypeCommits[0].target == 1);
+    CHECK (mixer.insertCardVisible());
+    CHECK (mixer.selectedInsertTrackId() == 1);
+    CHECK (mixer.selectedInsertSlot() == 2);
+
+    // The card's slot stepper moves the selection only (no command).
+    mixer.mouseDown (makeMixerMouseEvent (mixer, g.insertSlotPrev().getCentre().toFloat()));
+    mixer.mouseUp (makeMixerMouseEvent (mixer, g.insertSlotPrev().getCentre().toFloat()));
+    CHECK (mixer.selectedInsertSlot() == 1);
+    CHECK (listener.insertTypeCommits.size() == 1);
+
+    // The selected slot is empty (slot 1), so a parameter drag is a no-op;
+    // select slot 0 (the filter) and drag its CUT parameter: preview + commit.
+    mixer.mouseDown (makeMixerMouseEvent (mixer, g.insertSlotNext().getCentre().toFloat()));
+    mixer.mouseUp (makeMixerMouseEvent (mixer, g.insertSlotNext().getCentre().toFloat()));
+    CHECK (mixer.selectedInsertSlot() == 2);
+
+    // Choose the filter slot explicitly (slot 0) through the insert row.
+    mixer.mouseDown (makeMixerMouseEvent (mixer, g.insertCell (0, 0).getCentre().toFloat()));
+    mixer.mouseUp (makeMixerMouseEvent (mixer, g.insertCell (0, 0).getCentre().toFloat()));
+    // The first tap on slot 0 already set it; the slot-2 selection was only a
+    // side-effect of the cycle above. Select slot 0 again (the cycle runs once
+    // more; the assertion below only needs the selection).
+    CHECK (mixer.selectedInsertSlot() == 0);
+
+    const auto paramCell = g.insertCardParamCell (0);
+    const auto start = paramCell.getCentre().toFloat();
+    mixer.mouseDown (makeMixerMouseEvent (mixer, start));
+    mixer.mouseDrag (makeMixerMouseEvent (mixer, start - juce::Point<float> (0.0f, 5.0f)));
+    mixer.mouseUp (makeMixerMouseEvent (mixer, start - juce::Point<float> (0.0f, 5.0f)));
+    REQUIRE (listener.paramCommits.size() == 1);
+    CHECK (listener.paramCommits[0].slot == 0);
+    CHECK (listener.paramCommits[0].paramId == 0);
+    CHECK (listener.paramCommits[0].target == 1);
+}
+
+TEST_CASE ("the Mixer pane (story 17): switching density re-lays the same content inside the new width")
+{
+    MixerListenerRecorder listener;
+    gc::ui::Mixer mixer (listener, /*compact*/ false);
+    mixer.setFeed (makeMixerFeed (false));
+    mixer.setBounds (0, 0, 1200, 900);
+    CHECK_FALSE (mixer.isCompact());
+
+    mixer.setCompact (true);
+    mixer.setBounds (0, 0, 401, 900);
+    CHECK (mixer.isCompact());
+    checkMixerFitsWidth (mixer, 401);
+    CHECK (mixer.contentHeight() > 500);   // the cover scrolls vertically
+
+    mixer.setCompact (false);
+    CHECK_FALSE (mixer.isCompact());
+    CHECK (mixer.geometry_().routingCell (0).getRight() <= mixer.getWidth());
+}

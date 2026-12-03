@@ -2,15 +2,21 @@ package uk.steveveitch.gridcontroller;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+import android.database.Cursor;
 import android.util.Log;
 import android.view.Display;
 import android.view.WindowInsets;
@@ -44,6 +50,19 @@ public class MainActivity extends Activity
     private int lastLoggedInsetLeft = -1;
     private int lastLoggedInsetRight = -1;
 
+    // Story 17 (CAP-14/D1): the display-move trigger. A fold swaps the
+    // activity's display; this listener reports it so the C++ shell can
+    // re-attach JUCE's heavyweight window to the current display. The
+    // activity itself is never recreated (the manifest's configChanges).
+    private DisplayManager displayManager = null;
+    private DisplayManager.DisplayListener displayListener = null;
+
+    // Story 17 (AD-25): audio focus. Playback requests GAIN when it starts and
+    // abandons it when it stops; a loss pauses (never auto-resumes).
+    private AudioManager audioManager = null;
+    private AudioFocusRequest focusRequest = null;
+    private boolean hasAudioFocus = false;
+
     @Override
     protected void onCreate (Bundle savedInstanceState)
     {
@@ -67,12 +86,46 @@ public class MainActivity extends Activity
         currentActivity = this;
         logDisplaySnapshot ("onCreate");
         logInsetSnapshot ("onCreate");
+
+        // Story 17 (D1): the display-move listener (a fold's display swap).
+        displayManager = getSystemService (DisplayManager.class);
+        if (displayManager != null)
+        {
+            displayListener = new DisplayManager.DisplayListener()
+            {
+                @Override public void onDisplayAdded (int displayId) {}
+                @Override public void onDisplayRemoved (int displayId) {}
+                @Override public void onDisplayChanged (int displayId)
+                {
+                    signalDisplayChange ("DisplayListener display=" + displayId);
+                }
+            };
+            displayManager.registerDisplayListener (displayListener, null);
+        }
+
+        // Story 17 (D3): a cold share-sheet launch. The C++ side queues the
+        // URIs until its session exists (JUCE initialises on resume).
+        handleShareIntent (getIntent());
+    }
+
+    @Override
+    protected void onNewIntent (Intent intent)
+    {
+        super.onNewIntent (intent);
+        setIntent (intent);
+        // Story 17 (D3): a warm share (singleTask routes it here).
+        handleShareIntent (intent);
     }
 
     @Override
     protected void onDestroy()
     {
         Log.i (TAG, "activity lifecycle: onDestroy (playback must not depend on this)");
+        if (displayManager != null && displayListener != null)
+            displayManager.unregisterDisplayListener (displayListener);
+        displayListener = null;
+        displayManager = null;
+        abandonAudioFocus();
         currentActivity = null;
         super.onDestroy();
     }
@@ -106,7 +159,198 @@ public class MainActivity extends Activity
 
         logDisplaySnapshot ("onConfigurationChanged");
         logInsetSnapshot ("onConfigurationChanged");
+        signalDisplayChange ("onConfigurationChanged");
     }
+
+    //==============================================================================
+    // Story 17 (CAP-14/D1): the display-move signal. The C++ side coalesces
+    // these and re-attaches JUCE's window to the current display; every signal
+    // is logged with the activity/decor display ids so the Fold7 leg can tell
+    // an activity that moved from an activity that did not (risk R2).
+    //==============================================================================
+    private void signalDisplayChange (String when)
+    {
+        final Display display = getDisplay();
+        final int displayId = display != null ? display.getDisplayId() : -1;
+        final Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+        final float density = getResources().getDisplayMetrics().density;
+        int decorDisplayId = -1;
+        if (getWindow() != null && getWindow().getDecorView() != null
+            && getWindow().getDecorView().getDisplay() != null)
+            decorDisplayId = getWindow().getDecorView().getDisplay().getDisplayId();
+        Log.i (TAG, "display change (" + when + "): activity display=" + displayId
+                    + " decor display=" + decorDisplayId + " bounds=" + bounds.width() + "x" + bounds.height()
+                    + " density=" + density);
+        onDisplayChanged (displayId, bounds.width(), bounds.height(), density);
+    }
+
+    //==============================================================================
+    // Story 17 (AD-25/D2): the playback foreground service + audio focus.
+    // Called from the C++ shell on the transport's playing transitions.
+    //==============================================================================
+    @SuppressWarnings ("unused")
+    public static void startPlaybackService()
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+        {
+            Log.i (TAG, "playback service: no activity (not started)");
+            return;
+        }
+        PlaybackService.start (activity);
+    }
+
+    @SuppressWarnings ("unused")
+    public static void stopPlaybackService()
+    {
+        final Activity activity = currentActivity;
+        if (activity != null)
+            PlaybackService.stop (activity);
+    }
+
+    @SuppressWarnings ("unused")
+    public static void requestAudioFocus()
+    {
+        final MainActivity activity = currentActivity instanceof MainActivity
+                                          ? (MainActivity) currentActivity : null;
+        if (activity == null)
+            return;
+        final AudioManager manager = activity.getSystemService (AudioManager.class);
+        if (manager == null)
+        {
+            Log.i (TAG, "audio focus: no AudioManager (focus not requested)");
+            return;
+        }
+        activity.audioManager = manager;
+        final AudioAttributes attributes = new AudioAttributes.Builder()
+            .setUsage (AudioAttributes.USAGE_MEDIA)
+            .setContentType (AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build();
+        activity.focusRequest = new AudioFocusRequest.Builder (AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes (attributes)
+            .setWillPauseWhenDucked (false)
+            .setOnAudioFocusChangeListener (change ->
+            {
+                if (change == AudioManager.AUDIOFOCUS_GAIN)
+                {
+                    // AD-25: a gain never auto-resumes — the user presses play.
+                    Log.i (TAG, "audio focus: gained (playback does not auto-resume)");
+                    return;
+                }
+                if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+                {
+                    Log.i (TAG, "audio focus: transient-can-duck (ignored)");
+                    return;
+                }
+                final int kind = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ? 2 : 1;
+                Log.i (TAG, "audio focus: LOST (" + kind + ") — pausing playback, position preserved (AD-25)");
+                onAudioFocusLost (kind);
+            })
+            .build();
+        final int result = manager.requestAudioFocus (activity.focusRequest);
+        activity.hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        Log.i (TAG, "audio focus: request " + (activity.hasAudioFocus ? "GRANTED" : "DENIED")
+                    + " (a denial is treated as a loss)");
+        if (! activity.hasAudioFocus)
+            onAudioFocusLost (1);
+    }
+
+    @SuppressWarnings ("unused")
+    public static void abandonAudioFocus()
+    {
+        final MainActivity activity = currentActivity instanceof MainActivity
+                                          ? (MainActivity) currentActivity : null;
+        if (activity == null || activity.audioManager == null || activity.focusRequest == null)
+            return;
+        activity.audioManager.abandonAudioFocusRequest (activity.focusRequest);
+        activity.hasAudioFocus = false;
+        Log.i (TAG, "audio focus: abandoned (transport stopped)");
+    }
+
+    //==============================================================================
+    // Story 17 (D3): the share-sheet receive. ACTION_SEND / SEND_MULTIPLE /
+    // VIEW collect their URIs here and hand them to the C++ side, which feeds
+    // the ONE importer through the existing SAF read path (never a second
+    // importer). The C++ side queues until the session exists.
+    //==============================================================================
+    private void handleShareIntent (Intent intent)
+    {
+        if (intent == null)
+            return;
+        final String action = intent.getAction();
+        if (! Intent.ACTION_SEND.equals (action) && ! Intent.ACTION_SEND_MULTIPLE.equals (action)
+            && ! Intent.ACTION_VIEW.equals (action))
+            return;
+
+        final ArrayList<Uri> uris = new ArrayList<>();
+        if (intent.getData() != null)
+            uris.add (intent.getData());
+        final ClipData clip = intent.getClipData();
+        if (clip != null)
+            for (int i = 0; i < clip.getItemCount(); ++i)
+                if (clip.getItemAt (i).getUri() != null)
+                    uris.add (clip.getItemAt (i).getUri());
+
+        if (uris.isEmpty())
+        {
+            Log.i (TAG, "share receive: " + action + " carried no URI (nothing imported)");
+            return;
+        }
+
+        final int flags = intent.getFlags();
+        final String[] uriStrings = new String[uris.size()];
+        final String[] names = new String[uris.size()];
+        for (int i = 0; i < uris.size(); ++i)
+        {
+            final Uri uri = uris.get(i);
+            uriStrings[i] = uri.toString();
+            names[i] = displayNameFor (uri);
+            // Take a persistable read grant when the intent offers one, so a
+            // slow import never loses the document.
+            if ((flags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0)
+            {
+                try
+                {
+                    getContentResolver().takePersistableUriPermission (
+                        uri, intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                }
+                catch (Exception e)
+                {
+                    Log.i (TAG, "share receive: no persistable grant for " + uri + " (" + e.getMessage() + ")");
+                }
+            }
+        }
+        Log.i (TAG, "share receive: " + uriStrings.length + " document(s) from " + action);
+        onSharedReceived (uriStrings, names);
+    }
+
+    private String displayNameFor (Uri uri)
+    {
+        try (Cursor cursor = getContentResolver().query (uri, null, null, null, null))
+        {
+            if (cursor != null && cursor.moveToFirst())
+            {
+                final int index = cursor.getColumnIndex (OpenableColumns.DISPLAY_NAME);
+                if (index >= 0)
+                {
+                    final String name = cursor.getString (index);
+                    if (name != null && ! name.isEmpty())
+                        return name;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "share receive: display name unavailable for " + uri + " (" + e.getMessage() + ")");
+        }
+        final String last = uri.getLastPathSegment();
+        return last != null ? last : "shared";
+    }
+
+    // The native bridges (the C++ side exports them).
+    private static native void onDisplayChanged (int displayId, int widthPx, int heightPx, float density);
+    private static native void onAudioFocusLost (int kind);
+    private static native void onSharedReceived (String[] uris, String[] displayNames);
 
     //==============================================================================
     // Story 11 (CAP-3): the mic permission's runtime request + result logging.
