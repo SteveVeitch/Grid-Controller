@@ -4,7 +4,7 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 ## Status
 
-**Epic 1 — 16 of 20 stories done, 2 in review, 2 remaining.** Both targets build
+**Epic 1 — 16 of 20 stories done, 3 in review, 1 remaining.** Both targets build
 and run today:
 
 | Story | Status | Capability |
@@ -27,7 +27,7 @@ and run today:
 | 16a | done | Library end-user UI and kit-pack import — platform pickers, tag editing/filtering, MPC kit packs as named banks (CAP-2) |
 | 16 | in review | Export and null-test harness — 16/24-bit WAV at 44.1/48 through the live render path, stems, export-vs-live null (CAP-13) |
 | 17 | in review | Fold lifecycle — display move, foreground service, share-sheet receive, cover-screen geometry (CAP-14) |
-| 18 | next | Bluetooth playback review — route detection, timing warning, performance/mic disabled (CAP-15) |
+| 18 | in review | Bluetooth playback review — engine-owned playback-only gate, route detection in both shells, persistent timing warning, performance/mic disabled (CAP-15) |
 | 19 | remaining | Success-signal acceptance run on the Fold7 |
 
 The project container is at **format_version 11** (stories 7/9/10/12/13/14/15/16a
@@ -56,7 +56,7 @@ decisions.
 
 ## Target state — what the finished app looks like
 
-A browser-viewable UI mockup shows the **target state** of the finished instrument — stories 1–17 as built today, plus everything the spec still holds. Open
+A browser-viewable UI mockup shows the **target state** of the finished instrument — stories 1–18 as built today, plus everything the spec still holds. Open
 [`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server) for the interactive version. Rendered views:
 
 ![Windows 11 test bed — Perform view with bottom tab bar](_bmad-output/ux/target-ui/shots/windows.jpeg)
@@ -68,7 +68,7 @@ A browser-viewable UI mockup shows the **target state** of the finished instrume
 *Fold7: unfolded (8.0″) keeps pads, sequencer and program visible together in the Perform view; folded (6.5″) runs the same seven tabs as one column.*
 
 - **The seven tabs are identical everywhere:** **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange.
-- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–17, and all seven tabs are live (Session and Arrange are real panes, not placeholders).
+- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–18, and all seven tabs are live (Session and Arrange are real panes, not placeholders).
 - The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
@@ -121,18 +121,18 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 |---|---|
 | `core/` | Platform-neutral C++20: `engine/` (RT voices, mixer, transport, telemetry), `project/`, `seq/`, `undo/`, `io/` (ports, latency model, capture, audition) |
 | `ui/` | Shared headless-testable components (`PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `Mixer`, `SessionGrid`, `ArrangeTimeline`, `MainView`) — all pane choreography lives here |
-| `shells/windows/` | WASAPI-exclusive adapter, plain filesystem, console smoke + `--ui` |
-| `shells/android/` | AAudio adapter, SAF/app-scoped files, activity + pad session, on-device tests |
+| `shells/windows/` | WASAPI-exclusive adapter, output-route classifier (test-bed name heuristic), plain filesystem, console smoke + `--ui` |
+| `shells/android/` | AAudio adapter + output-route classifier (JNI/AudioManager), SAF/app-scoped files, activity + pad session, on-device tests |
 | `tests/` | doctest suites: `gc_core_tests`, `gc_ui_tests` |
 | `_bmad-output/` | Spec, Epic 1 + all stories, architecture spine, handoff, sprint status, deferred-work ledger. Start at [`_bmad-output/README.md`](_bmad-output/README.md). |
 
 ## Verification today
 
-- 278 core test cases / 220,153 assertions and 87 UI cases / 1,724 assertions green; release `ctest` 100% pass.
+- 288 core test cases / 222,463 assertions and 91 UI cases / 1,788 assertions green; release `ctest` 100% pass.
 - Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5.
 - Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 mean 0.08 / max 2.00 ms (1536-frame grant); Windows mean 0.21 / max 3.40 ms (3840-frame grant, buffer-grant decision still open).
-- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track legs incl. the stream-cache mint, assign, trim/move/loop, save/reload bar-grid alignment, and the export legs); the on-device `engine_tests` ARM64 golden re-run remains the owner's adb step.
+- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track, export and playback-only/Bluetooth legs incl. the stream-cache mint, assign, trim/move/loop, save/reload bar-grid alignment); the on-device `engine_tests` ARM64 golden re-run remains the owner's adb step.
 
 Owner hands-checks still outstanding: the per-story device passes recorded in [`HANDOFF.md`](_bmad-output/HANDOFF.md)'s owner-residual rows (pad/mute/tier/sequencer/record/capture/NOTE-mode/mixer/session/arrange/audio-track legs by ear and by touch, plus the ARM64 test runs).
 
