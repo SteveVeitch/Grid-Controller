@@ -4,7 +4,7 @@ type: 'feature'
 created: '2026-12-03'
 status: 'in-review'
 route: 'dispatch'
-baseline_commit: 0000000000000000000000000000000000000000
+baseline_commit: a76c6c5406379be2a88dc7390156cb2deec47a76
 review_loop_iteration: 0
 context:
   - '{project-root}/_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md'
