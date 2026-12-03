@@ -1,17 +1,30 @@
 {
-  "$schema": "https://opencode.ai/config.json",
+  "$schema": "https://opencode.ai",
   "default_agent": "plan",
   "model": "opencode-go/deepseek-v4.1-flash",
+  "instructions": [
+    "_bmad-output/HANDOFF.md",
+    "_bmad-output/specs/*.md",
+    "_bmad-output/planning-artifacts/architecture/*.md"
+  ],
   "agents": {
     "plan": {
-      "model": "opencode-go/glm-5.3#high"
+      "model": "opencode-go/glm-5.3#high",
+      "permissions": [
+        { "action": "edit", "resource": "core/**", "effect": "deny" },
+        { "action": "edit", "resource": "shells/**", "effect": "deny" },
+        { "action": "edit", "resource": "ui/**", "effect": "deny" },
+        { "action": "edit", "resource": "tests/**", "effect": "deny" },
+        { "action": "edit", "resource": "CMakeLists.txt", "effect": "deny" },
+        { "action": "edit", "resource": "_bmad-output/**", "effect": "allow" }
+      ]
     },
     "build": {
       "model": "opencode-go/deepseek-v4.1-flash"
     },
     "explore": {
       "mode": "subagent",
-      "model": "opencode-go/qwen3.8-flash",
+      "model": "opencode-go/mimo-v2.6-flash",
       "permissions": [
         { "action": "edit", "resource": "*", "effect": "deny" },
         { "action": "shell", "resource": "*", "effect": "deny" }
