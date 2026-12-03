@@ -28,6 +28,17 @@
 
 namespace gc::core::engine
 {
+// Story 18 (AD-12/AD-21): the ingress source of a pad-carrying hit. A
+// PERFORMANCE hit is live performance input and is refused while the output is
+// playback-only (Bluetooth); an AUDITION hit is a preview of stored audio
+// (band/key-zone auditions) and is playback, so it always sounds. Hash-level
+// hits (padId -1) have no performance identity and always sound.
+enum class IngressSource : std::uint8_t
+{
+    performance = 0,
+    audition = 1
+};
+
 // AD-2/AD-3: THE engine. One engine thread (the ThreadRole::engineThread slot of
 // the fixed thread inventory) drains the bounded SPSC command channel (sequence
 // numbers, explicit target states — AD-22), notices doc revisions through the
@@ -153,6 +164,16 @@ public:
     // bumps no generation). NOT a seqDirty_ op: the gate touches no musical
     // time. Default allowed; story 18's route detection drives it for real.
     [[nodiscard]] io::PortStatus setMicCaptureAllowed (bool allowed);
+    // Story 18 (AD-12/AD-21/AD-22): the playback-only output mode (Bluetooth)
+    // — ONE engine-owned flag with an explicit target end-state (the
+    // padMuteSet pattern). While set, the RT drops live performance ingress
+    // (a visible performanceRefused), suppresses the note-repeat firings and
+    // the published mic gate reads closed (the SAME flag story 11 built — no
+    // second gate); a capture in progress is finalised at activation
+    // (committed truncated) and an armed record/capture is disarmed, with
+    // record-arm/capture-arm commands refused while the mode holds. Playback,
+    // transport position, audition, mixer and doc commands are untouched.
+    [[nodiscard]] io::PortStatus setPlaybackOnly (bool enabled);
     // Story 14 (AD-22/AD-24): the clip layer's ENGINE target states — the
     // padMuteSet pattern with explicit target end-states (never persisted,
     // never undoable). setClipState targets one track's active clip
@@ -210,7 +231,8 @@ public:
     // staleness — unbounded by design; the ring bounds waiting, not stamp age —
     // is exactly what the published delta shows (triage #10).
     [[nodiscard]] io::PortStatus triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity,
-                                                int padId, std::int64_t captureStreamPosition);
+                                                int padId, std::int64_t captureStreamPosition,
+                                                IngressSource source = IngressSource::performance);
 
     // Story 12 (AD-23): the NOTE-QUALIFIED ingress — the same SPSC channel
     // beside triggerSample. `padId` is the INSTRUMENT pad (the voice's
@@ -227,7 +249,8 @@ public:
     // whole (the existing channel) and starts at the boundary after the
     // publish.
     [[nodiscard]] io::PortStatus triggerPadNote (int padId, int note, int velocity,
-                                                 std::int64_t captureStreamPosition);
+                                                 std::int64_t captureStreamPosition,
+                                                 IngressSource source = IngressSource::performance);
     // Story 12: the note-off — the release half of a NOTE-mode hold, through
     // the same ingress channel (one performance-input port, AD-23). Every
     // active melodic voice of (padId, note) enters the authored release at
@@ -295,6 +318,7 @@ private:
         std::int64_t captureStreamPosition = 0;
         std::int16_t note = (std::int16_t) kNoteUnset;
         bool release = false;
+        bool audition = false;   // story 18: playback preview, never refused by playbackOnly
     };
 
     // RT-only retry slot: a hit whose data the pool has not hydrated yet waits
@@ -447,8 +471,17 @@ private:
         // change, so telemetry never fabricates a change); and the pending
         // audition-stop request (the latest one wins; every request applies
         // at most once on the RT side by its own sequence watermark).
-        bool micCaptureAllowed = true;
+        // Story 18: `micCaptureRequested` is the story-11 command's target;
+        // the PUBLISHED gate is requested && ! playbackOnly (refreshMicGate —
+        // the one place that composes them, so a disconnect never re-opens a
+        // gate something else closed).
+        bool micCaptureRequested = true;
+        bool micCaptureAllowed = true;   // the PUBLISHED value: requested && ! playbackOnly
         std::uint32_t micCaptureGateGeneration = 0;
+        // Story 18 (AD-12/AD-21/AD-22): the playback-only output mode — ONE
+        // engine-owned flag (the padMuteSet pattern) with its own generation.
+        bool playbackOnly = false;
+        std::uint32_t playbackOnlyGeneration = 0;
         std::uint64_t stopHashSeq = 0;
         char stopHashHex[65] {};
         std::uint64_t opPlaySeq = 0;
@@ -480,6 +513,10 @@ private:
     void engineLoop();
     void drainCommands();
     void applyCommand (EngineCommand& command);
+    // Story 18 (AD-21): composes the published mic gate from the story-11
+    // command target and the playback-only mode. Generation counts CHANGES of
+    // the published value only.
+    void refreshMicGate();
     bool noticeDocRevision();
     [[nodiscard]] bool drainHydrateRequests();
     bool hydrateHash (const char* hashHex);   // false + a visible refusal when the hydration fails
@@ -772,6 +809,10 @@ private:
     std::uint64_t relayedEngineRefusalStamp_ = 0;   // the last engine refusal relayed into telemetry
     Refusal rtRefusal_ {};
     std::int32_t droppedHydrateRequests_ = 0;
+    // Story 18 (AD-21): the cumulative count of performance hits dropped by
+    // the playback-only mode (refusal numberA — playback audition/sequenced
+    // hits are never counted).
+    std::int32_t droppedPerformanceHits_ = 0;
     PendingHit pendingHits_[kMaxPendingHits] {};
     int pendingHitCount_ = 0;
     // Story 10 RT state: capture is open (the RT executing the engine's

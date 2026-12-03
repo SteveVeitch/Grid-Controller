@@ -291,7 +291,7 @@ so that the Fold7's form factor is an advantage, not a break.
 
 ### Story 1.18: Bluetooth playback review
 
-**Status:** backlog · **File:** [18-bluetooth-playback-review.md](../../specs/spec-grid-controller/stories/18-bluetooth-playback-review.md)
+**Status:** review · **File:** [18-bluetooth-playback-review.md](../../specs/spec-grid-controller/stories/18-bluetooth-playback-review.md)
 
 As the owner, I want Bluetooth as sole output for playback review with a
 persistent timing warning and performance/mic input disabled, restoring without

@@ -7141,3 +7141,474 @@ TEST_CASE ("story 15: after playback passes a region's end and stops, the store 
     harness.runEngine();
     CHECK (harness.fs.openHandleCount() == baseline);   // no cache handle stays open
 }
+
+//==============================================================================
+// Story 18 (CAP-15): the Bluetooth playback-only review — the engine-owned gate
+// (AD-12/AD-21), its composition with the story-11 mic gate, the visible RT
+// refusal of live performance ingress while audition/sequenced playback and the
+// transport survive, and the capture finalisation on activation.
+//==============================================================================
+
+TEST_CASE ("story 18: the playback-only gate is a target-state command - idempotent, generation counts changes, and drives the mic gate")
+{
+    EngineHarness harness;
+    EngineTelemetryFrame frame;
+
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.playbackOnly);
+    CHECK (frame.playbackOnlyGeneration == 0);
+    CHECK (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 0);
+
+    REQUIRE (harness.engine->setPlaybackOnly (true).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.playbackOnly);
+    CHECK (frame.playbackOnlyGeneration == 1);
+    CHECK_FALSE (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 1);
+
+    REQUIRE (harness.engine->setPlaybackOnly (true).ok);   // a route flap re-applies the target
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.playbackOnlyGeneration == 1);            // no fabrication on identity
+    CHECK (frame.micCaptureGateGeneration == 1);
+
+    REQUIRE (harness.engine->setPlaybackOnly (false).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.playbackOnly);
+    CHECK (frame.playbackOnlyGeneration == 2);
+    CHECK (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 2);
+}
+
+TEST_CASE ("story 18: an independent mic-gate close survives a Bluetooth disconnect")
+{
+    EngineHarness harness;
+    EngineTelemetryFrame frame;
+
+    // Another owner closed the mic gate (story 11's command). The Bluetooth
+    // disconnect must NOT silently reopen it: the published gate composes both
+    // owners, and its generation counts changes of the PUBLISHED value only.
+    REQUIRE (harness.engine->setMicCaptureAllowed (false).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 1);
+
+    REQUIRE (harness.engine->setPlaybackOnly (true).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.playbackOnly);
+    CHECK_FALSE (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 1);   // already closed: no change
+
+    REQUIRE (harness.engine->setPlaybackOnly (false).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.playbackOnly);
+    CHECK_FALSE (frame.micCaptureAllowed);          // the independent close survives
+    CHECK (frame.micCaptureGateGeneration == 1);
+
+    REQUIRE (harness.engine->setMicCaptureAllowed (true).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.micCaptureAllowed);
+    CHECK (frame.micCaptureGateGeneration == 2);
+}
+
+TEST_CASE ("story 18: live pad and note hits are refused at the next buffer while playback-only; audition and sequenced steps continue")
+{
+    // A FRESH harness for the refusal leg: no earlier voice is ringing, so an
+    // all-zero buffer proves the dropped hit never sounded (a pad one-shot
+    // plays its full sample, not just its release tail).
+    RecordHarness h (120000);
+    REQUIRE (h.harness.engine->setPlaybackOnly (true).ok);
+    h.harness.runEngine();
+    h.pull (0);
+    h.harness.runEngine();
+
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    const std::int64_t dropsBefore = rt.refusal.numberA;
+
+    // A live pad hit is dropped at the consuming boundary, VISIBLY, and does
+    // not sound (all-zero output over that buffer).
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 100, 0, kPullFrames).ok);
+    const auto dropped = h.harness.pull (kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.refusal.code == gc::core::engine::RefusalCode::performanceRefused);
+    CHECK (rt.refusal.numberA >= dropsBefore + 1);
+    CHECK (rt.refusal.numberB == 0);             // the refused pad's id
+    for (float sample : dropped)
+        CHECK (sample == 0.0f);
+
+    // A note-qualified live hit on the same pad is dropped by the same gate and
+    // bumps the cumulative number (a second live performance event).
+    REQUIRE (h.harness.engine->triggerPadNote (0, 60, 100, 2 * kPullFrames).ok);
+    const auto droppedNote = h.harness.pull (2 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.refusal.code == gc::core::engine::RefusalCode::performanceRefused);
+    CHECK (rt.refusal.numberA >= dropsBefore + 2);
+    for (float sample : droppedNote)
+        CHECK (sample == 0.0f);
+
+    // The audition path (a playback preview of stored audio) and a hash-level
+    // hit (no pad identity) both still sound and never count as refusals.
+    REQUIRE (h.harness.readRt (rt));
+    const std::int64_t dropsBeforePlayback = rt.refusal.numberA;
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 100, 0, 3 * kPullFrames,
+                                              gc::core::engine::IngressSource::audition).ok);
+    auto out = h.harness.pull (3 * kPullFrames);
+    h.harness.runEngine();
+    float auditionPeak = 0.0f;
+    for (float sample : out)
+        auditionPeak = juce::jmax (auditionPeak, std::abs (sample));
+    CHECK (auditionPeak > 0.0f);
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.refusal.numberA == dropsBeforePlayback);
+
+    // A fresh harness for the hash-level leg (no ringing audition voice).
+    {
+        RecordHarness hashH (120000);
+        REQUIRE (hashH.harness.engine->setPlaybackOnly (true).ok);
+        hashH.harness.runEngine();
+        hashH.pull (0);
+        hashH.harness.runEngine();
+        REQUIRE (hashH.harness.readRt (rt));
+        const std::int64_t beforeHash = rt.refusal.numberA;
+        REQUIRE (hashH.harness.engine->triggerSample (hashH.hashHex, gc::core::kNoTrackId, 100, -1, kPullFrames).ok);
+        out = hashH.harness.pull (kPullFrames);
+        hashH.harness.runEngine();
+        float hashPeak = 0.0f;
+        for (float sample : out)
+            hashPeak = juce::jmax (hashPeak, std::abs (sample));
+        CHECK (hashPeak > 0.0f);                      // no pad identity: never refused
+        REQUIRE (hashH.harness.readRt (rt));
+        CHECK (rt.refusal.numberA == beforeHash);
+    }
+
+    // An authored step is playback, not performance: it still fires through
+    // the ONE enforcement point while the gate holds. Pin it by the trigger
+    // sequence (a sequenced event's publication is the same as the live hit's).
+    gc::core::project::PatternStep step;
+    step.bank = 0;
+    step.pad = 0;
+    step.step = 0;
+    step.on = 1;
+    step.velocity = 100;
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 0, 0, gc::core::undo::SetStepCommand::Slot {},
+        gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.readRt (rt));
+    const std::uint32_t sequenceBeforeStep = rt.lastTriggerSequence;
+    // The play op lands at the next boundary; the step's grid line at 0 fires
+    // in the first playing sub-block (sample-exact, offset 0).
+    for (std::int64_t pos = 4 * kPullFrames; pos < 6 * kPullFrames; pos += kPullFrames)
+    {
+        juce::ignoreUnused (h.harness.pull (pos));
+        h.harness.runEngine();
+    }
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.lastTriggerSequence > sequenceBeforeStep);   // the authored step sounded
+    CHECK (rt.refusal.numberA == dropsBeforePlayback);      // no performance drop counted
+    CHECK (rt.playing);
+
+    // Disconnect restores live performance without touching the transport:
+    // use a FRESH harness so the post-restore hit's sound is unambiguous.
+    RecordHarness restoreH (120000);
+    REQUIRE (restoreH.harness.engine->setPlaybackOnly (true).ok);
+    restoreH.harness.runEngine();
+    restoreH.pull (0);
+    restoreH.harness.runEngine();
+    REQUIRE (restoreH.harness.readRt (rt));
+    const std::int64_t dropsBeforeRestore = rt.refusal.numberA;
+    REQUIRE (restoreH.harness.engine->triggerSample (restoreH.hashHex, gc::core::kNoTrackId, 100, 0, kPullFrames).ok);
+    const auto whileClosed = restoreH.harness.pull (kPullFrames);
+    restoreH.harness.runEngine();
+    REQUIRE (restoreH.harness.readRt (rt));
+    CHECK (rt.refusal.numberA > dropsBeforeRestore);
+    for (float sample : whileClosed)
+        CHECK (sample == 0.0f);
+
+    REQUIRE (restoreH.harness.engine->setPlaybackOnly (false).ok);
+    restoreH.harness.runEngine();
+    REQUIRE (restoreH.harness.readRt (rt));
+    const std::int64_t clearDropCount = rt.refusal.numberA;
+    REQUIRE (restoreH.harness.engine->triggerSample (restoreH.hashHex, gc::core::kNoTrackId, 100, 0, 2 * kPullFrames).ok);
+    out = restoreH.harness.pull (2 * kPullFrames);
+    restoreH.harness.runEngine();
+    float restoredPeak = 0.0f;
+    for (float sample : out)
+        restoredPeak = juce::jmax (restoredPeak, std::abs (sample));
+    CHECK (restoredPeak > 0.0f);
+    REQUIRE (restoreH.harness.readRt (rt));
+    CHECK (rt.refusal.numberA == clearDropCount);          // no new drop
+}
+TEST_CASE ("story 18: note repeat is suppressed while playback-only and resumes on restore")
+{
+    RecordHarness h (120000);
+    constexpr std::int64_t kSixteenth = 6000;
+    REQUIRE (h.harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (h.harness.engine->setPadHeld (0, true, 90).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    RtTelemetryFrame rt;
+    const auto countFirings = [&] (std::int64_t from, std::int64_t to)
+    {
+        // Start from the CURRENT watermark — a stale sequence in the seqlock
+        // is not a new firing (the observe-per-sequence discipline).
+        REQUIRE (h.harness.readRt (rt));
+        std::uint32_t last = rt.lastTriggerSequence;
+        int fired = 0;
+        for (std::int64_t pos = from; pos < to; pos += kPullFrames)
+        {
+            juce::ignoreUnused (h.harness.pull (pos));
+            h.harness.runEngine();
+            REQUIRE (h.harness.readRt (rt));
+            while (rt.lastTriggerSequence != last)
+            {
+                last = rt.lastTriggerSequence;
+                ++fired;
+            }
+        }
+        return fired;
+    };
+
+    // Repeat-on baseline: the held pad re-fires on the 16th grid.
+    const int withRepeat = countFirings (0, 8 * kSixteenth);
+    CHECK (withRepeat >= 7);
+
+    REQUIRE (h.harness.engine->setPlaybackOnly (true).ok);
+    h.harness.runEngine();
+    const int whilePlaybackOnly = countFirings (8 * kSixteenth, 16 * kSixteenth);
+    CHECK (whilePlaybackOnly == 0);                 // the repeat window is suppressed
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.refusal.numberA == 0);                // suppressed repeats are not even counted as hits
+
+    REQUIRE (h.harness.engine->setPlaybackOnly (false).ok);
+    h.harness.runEngine();
+    const int afterRestore = countFirings (16 * kSixteenth, 24 * kSixteenth);
+    CHECK (afterRestore >= 7);                      // the held pad resumes firing
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.playing);
+}
+
+TEST_CASE ("story 18: record arm and arrangement capture arm are refused while playback-only, naming the reason; disarm is allowed")
+{
+    EngineHarness harness;
+    REQUIRE (harness.engine->setPlaybackOnly (true).ok);
+    harness.runEngine();
+
+    REQUIRE (harness.engine->setRecordArm (true).ok);   // the port accepts; the engine refuses visibly
+    REQUIRE (harness.engine->setCaptureArm (true).ok);
+    harness.runEngine();
+
+    EngineTelemetryFrame frame;
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.recordArmed);
+    CHECK_FALSE (frame.sessionFeed.captureArmed);
+    CHECK (frame.refusal.code == gc::core::engine::RefusalCode::commandRefused);
+    CHECK (harness.services.hasLine ("playback-only"));
+    CHECK (harness.services.hasLine ("record arm refused"));
+    CHECK (harness.services.hasLine ("arrangement capture arm refused"));
+
+    // Disarming is always allowed (the mode owns the disarm).
+    REQUIRE (harness.engine->setRecordArm (false).ok);
+    REQUIRE (harness.engine->setCaptureArm (false).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK_FALSE (frame.playbackOnly == false);   // the gate still holds
+    CHECK_FALSE (frame.recordArmed);
+    CHECK_FALSE (frame.sessionFeed.captureArmed);
+}
+
+TEST_CASE ("story 18: activation disarms an armed record and a later play press opens no capture")
+{
+    RecordHarness h (96000);
+    h.pull (0);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    h.harness.runEngine();
+    EngineTelemetryFrame frame;
+    REQUIRE (h.harness.readEngine (frame));
+    CHECK (frame.recordArmed);
+
+    REQUIRE (h.harness.engine->setPlaybackOnly (true).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.readEngine (frame));
+    CHECK_FALSE (frame.recordArmed);             // the activation disarms the take
+
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    RtTelemetryFrame rt;
+    for (std::int64_t pos = kPullFrames; pos < 8 * kPullFrames; pos += kPullFrames)
+    {
+        juce::ignoreUnused (h.harness.pull (pos));
+        h.harness.runEngine();
+    }
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.playing);
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::idle);   // no capture opened
+}
+
+TEST_CASE ("story 18: a capturing take is committed truncated when the gate closes")
+{
+    constexpr int tempo = 90000;
+    constexpr std::int64_t kSixteenth = 8000;
+    RecordHarness h (tempo);
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    const std::int64_t revisionBefore = h.harness.controller->undo().revision();
+    h.pull (0);   // the play op applies; capture opens (0 bars)
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    REQUIRE (rt.capturePhase == gc::core::engine::CapturePhase::capturing);
+
+    // One live hit during the capture — note the gate is still open here.
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, kSixteenth).ok);
+    juce::ignoreUnused (h.harness.pull (36 * kPullFrames));
+    h.harness.runEngine();
+
+    // The gate closes mid-take: the take commits truncated in ONE undoable
+    // command, the phase goes idle, and the record arm is dropped.
+    REQUIRE (h.harness.engine->setPlaybackOnly (true).ok);
+    h.harness.runEngine();
+    // The RT publishes its phase against the NEXT buffer it renders; pull one
+    // more (the engine-side phase is already idle after the commit).
+    juce::ignoreUnused (h.harness.pull (37 * kPullFrames));
+    h.harness.runEngine();
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::idle);
+    EngineTelemetryFrame frame;
+    REQUIRE (h.harness.readEngine (frame));
+    CHECK_FALSE (frame.recordArmed);
+    CHECK (h.harness.controller->undo().revision() == revisionBefore + 1);
+    CHECK_FALSE (h.harness.controller->doc().pattern.steps.empty());
+    bool found = false;
+    for (const auto& step : h.harness.controller->doc().pattern.steps)
+        if (step.pad == 0)
+        {
+            found = true;
+            CHECK (step.velocity == 90);
+            CHECK (step.offset == 0);
+        }
+    CHECK (found);
+}
+
+TEST_CASE ("story 18: a take in its count-in is rolled back when the gate closes")
+{
+    RecordHarness h (96000);   // 1-bar count-in by default
+    h.pull (0);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    juce::ignoreUnused (h.harness.pull (kPullFrames));   // the RT renders against the count-in snapshot
+    h.harness.runEngine();
+    const std::int64_t revisionBefore = h.harness.controller->undo().revision();
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    REQUIRE (rt.capturePhase == gc::core::engine::CapturePhase::countIn);
+
+    REQUIRE (h.harness.engine->setPlaybackOnly (true).ok);
+    h.harness.runEngine();
+    juce::ignoreUnused (h.harness.pull (4 * kPullFrames));
+    h.harness.runEngine();
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::idle);
+    CHECK_FALSE (rt.playing);    // the count-in never started the transport
+    CHECK (h.harness.controller->undo().revision() == revisionBefore);
+    CHECK (h.harness.controller->doc().pattern.steps.empty());
+    EngineTelemetryFrame frame;
+    REQUIRE (h.harness.readEngine (frame));
+    CHECK_FALSE (frame.recordArmed);
+}
+
+TEST_CASE ("story 18: an armed arrangement capture commits its open launches when the gate closes")
+{
+    ClipHarness h;
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    h.harness.runEngine();
+
+    // Cross bar 1 so the launch is OPEN in the take table.
+    h.pullBig (0, 131072);
+    h.harness.runEngine();
+    EngineTelemetryFrame frame;
+    REQUIRE (h.harness.readEngine (frame));
+    REQUIRE (frame.sessionFeed.captureArmed);
+    const std::int64_t revisionBefore = h.harness.controller->undo().revision();
+    const int spansBefore = (int) h.harness.controller->doc().arrangement.size();
+
+    REQUIRE (h.harness.engine->setPlaybackOnly (true).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.readEngine (frame));
+    CHECK_FALSE (frame.sessionFeed.captureArmed);
+    CHECK (h.harness.controller->undo().revision() == revisionBefore + 1);
+    REQUIRE ((int) h.harness.controller->doc().arrangement.size() == spansBefore + 1);
+    CHECK (h.harness.controller->doc().arrangement.back().clipId == clipId);
+    CHECK (h.harness.controller->doc().arrangement.back().startBar == 1);
+}
+
+TEST_CASE ("story 18: restore keeps the transport - the playhead is continuous across a gate close and reopen")
+{
+    EngineHarness harness;
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    std::int64_t pos = 0;
+    for (int i = 0; i < 4; ++i)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+        pos += kPullFrames;
+    }
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    REQUIRE (rt.playing);
+    const std::int64_t beforeClose = rt.playheadSamples;
+
+    REQUIRE (harness.engine->setPlaybackOnly (true).ok);
+    harness.runEngine();
+    for (int i = 0; i < 4; ++i)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+        pos += kPullFrames;
+    }
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.playing);
+    const std::int64_t whileClosed = rt.playheadSamples;
+    CHECK (whileClosed > beforeClose);
+
+    REQUIRE (harness.engine->setPlaybackOnly (false).ok);
+    harness.runEngine();
+    for (int i = 0; i < 4; ++i)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+        pos += kPullFrames;
+    }
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.playing);
+    CHECK (rt.playheadSamples > whileClosed);
+    // Eight more rendered buffers (four while closed, four after restore):
+    // the playhead advances continuously — no reset, no restart, no re-anchor.
+    CHECK (rt.playheadSamples == beforeClose + 8 * kPullFrames);
+}

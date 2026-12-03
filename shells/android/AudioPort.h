@@ -47,6 +47,9 @@ public:
     [[nodiscard]] gc::core::io::StreamOpenResult open (const gc::core::io::AudioStreamConfig& config, gc::core::io::AudioClientCallback& client) override;
     void close() override;
     [[nodiscard]] gc::core::io::AudioStreamInfo currentInfo() const override;
+    // Story 18 (AD-12): the live stream's device id (the route classifier's
+    // primary input), or -1 while no stream is open. Non-RT (message thread).
+    [[nodiscard]] std::int32_t currentDeviceId() const;
     gc::core::io::PortStatus pollDeviceChange() override;
     [[nodiscard]] std::int64_t renderedSamplePosition() const override;
 

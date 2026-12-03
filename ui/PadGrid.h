@@ -247,6 +247,19 @@ public:
         repaint();
     }
 
+    // Story 18 (AD-12/AD-21): the playback-only performance-disabled outline —
+    // the grid is still shown (playback review) but live hits are refused by
+    // the engine; this is the visible surface, not the enforcement. Changes no
+    // geometry (the cell rects and touch targets stay identical).
+    void setPerformanceDisabled (bool disabled)
+    {
+        if (disabled == performanceDisabled)
+            return;
+        performanceDisabled = disabled;
+        repaint();
+    }
+    [[nodiscard]] bool isPerformanceDisabled() const noexcept { return performanceDisabled; }
+
     // Story 8: the capture tier's one-home feed (AD-24) — the shells push the
     // doc-mirror tier. Guarded like the other feeds: an unchanged or
     // out-of-set value repaints nothing (the shells only feed accepted
@@ -528,6 +541,7 @@ public:
     [[nodiscard]] bool isNotePressed (int padId) const noexcept { return notePressedMask.test (padId); }
 
 private:
+    bool performanceDisabled = false;   // story 18: playback-only outline (never the enforcement)
     void setMode (Mode newMode)
     {
         if (mode == newMode)

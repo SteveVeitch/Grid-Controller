@@ -53,6 +53,20 @@ void MainView::paint (juce::Graphics& g)
                     peek, juce::Justification::centred);
     }
 
+    // ---- story 18 (AD-12/AD-21): the persistent playback-only warning band.
+    // One line, full width, the §2 danger token — the UI-framework's "every
+    // device" rule (wide and cover both read it; the pane area is trimmed by
+    // layoutPanes so nothing overlaps).
+    if (transport.playbackOnly)
+    {
+        const auto band = warningBounds();
+        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.fillRect (band);
+        g.setColour (juce::Colour (Pad::background));
+        g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
+        g.drawText (warningText(), band.reduced (8, 0), juce::Justification::centred);
+    }
+
     // ---- the transport strip (telemetry only, AD-4) ----
     {
         auto strip = bounds.withTrimmedBottom (tabBarH).removeFromBottom (transportH);
@@ -79,10 +93,12 @@ void MainView::paint (juce::Graphics& g)
                     // Story 10: armed = the Accent amber (an action's active
                     // state); CAPTURING = the §2 Playing teal — reserved
                     // exclusively for RT telemetry (the capture phase is RT
-                    // telemetry; AD-4).
-                    fill = transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing ? Pad::rtTeal
-                                : transport.recordArmed ? Pad::tierActive
-                                                        : Pad::buttonIdle;
+                    // telemetry; AD-4). Story 18: playback-only dims the
+                    // affordance (the engine refuses the arm with its reason).
+                    fill = transport.playbackOnly ? Pad::buttonIdle
+                           : transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing ? Pad::rtTeal
+                           : transport.recordArmed ? Pad::tierActive
+                                                   : Pad::buttonIdle;
                     label = "Rec";
                     break;
                 case TransportButton::quantise:
@@ -123,9 +139,11 @@ void MainView::paint (juce::Graphics& g)
         juce::String tempo (juce::String::formatted ("%.1f BPM", transport.tempoBpm));
         juce::String rate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
         juce::String voices (juce::String (transport.activeVoices) + "/" + juce::String (transport.maxVoices) + " voices");
-        juce::String latency = transport.hasTouchDelta
-                                   ? juce::String::formatted ("touch %.1fms", transport.lastTouchDeltaMs)
-                                   : juce::String ("touch --");
+        juce::String latency = transport.playbackOnly
+                                   ? juce::String ("BT route")
+                                   : transport.hasTouchDelta
+                                         ? juce::String::formatted ("touch %.1fms", transport.lastTouchDeltaMs)
+                                         : juce::String ("touch --");
         const juce::String output = "Master";
         // Story 10: the record/count-in phase readout (RT telemetry, mono).
         juce::String phase ("REC --");
@@ -144,11 +162,13 @@ void MainView::paint (juce::Graphics& g)
         g.drawText (output, line1, juce::Justification::centredRight);
 
         g.drawText (voices, line2.removeFromLeft (110), juce::Justification::centredLeft);
+        g.setColour (juce::Colour (transport.playbackOnly ? Pad::dangerRefusal : Pad::text));
         g.drawText (latency, line2.removeFromLeft (110), juce::Justification::centredLeft);
+        g.setColour (juce::Colour (Pad::text));
         g.drawText (phase, line2.removeFromLeft (120), juce::Justification::centredLeft);
         // The refusal readout (the visible reason — stale-but-honest until the
         // next refusal replaces it, matching the story-6 telemetry honesty).
-        g.setColour (juce::Colour (0xffff6f61));
+        g.setColour (juce::Colour (Pad::dangerRefusal));
         g.drawText (transport.refusalText, line2, juce::Justification::centredLeft);
     }
 

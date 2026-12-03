@@ -98,6 +98,15 @@ void PadGrid::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (Pad::background));
 
+    // Story 18 (AD-12/AD-21): the playback-only performance-disabled outline —
+    // a 2 px inner danger frame, no geometry change (the cells and their 44 dp
+    // targets stay exactly where they were).
+    if (performanceDisabled)
+    {
+        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.drawRect (getLocalBounds().reduced (1), 2);
+    }
+
     // Story 12: the fourth segment's label and its disabled truth — the
     // enable derives from the SELECTED pad's kind (the component's own rule;
     // the disabled tap paints the reason). The segment still renders (never

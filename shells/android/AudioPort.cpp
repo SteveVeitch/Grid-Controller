@@ -374,6 +374,11 @@ AudioStreamInfo AaudioAudioPort::currentInfo() const
     return info_;
 }
 
+std::int32_t AaudioAudioPort::currentDeviceId() const
+{
+    return stream_ != nullptr ? (std::int32_t) AAudioStream_getDeviceId (stream_) : -1;
+}
+
 std::int64_t AaudioAudioPort::renderedSamplePosition() const
 {
     return continuousSamplePosition_.load (std::memory_order_relaxed);

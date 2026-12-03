@@ -131,6 +131,11 @@ public:
         int quantiseStrength = gc::core::kDefaultQuantiseStrength;
         int capturePhase = 0;            // the engine's CapturePhase values (0 idle / 1 countIn / 2 capturing)
         int countInBeat = 0;             // the count-in beat in progress (1-based; 0 = none)
+        // Story 18 (AD-12/AD-21): the playback-only output mode (Bluetooth) —
+        // the engine's reflected flag. The transport strip shows the persistent
+        // timing warning (replacing the latency chip) and dims the record
+        // affordance; the pad grid paints its performance-disabled outline.
+        bool playbackOnly = false;
     };
 
     MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener,
@@ -188,9 +193,13 @@ public:
             && state.hasTouchDelta == transport.hasTouchDelta && state.refusalText == transport.refusalText
             && state.recordArmed == transport.recordArmed && state.noteRepeat == transport.noteRepeat
             && state.countInBars == transport.countInBars && state.quantiseStrength == transport.quantiseStrength
-            && state.capturePhase == transport.capturePhase && state.countInBeat == transport.countInBeat)
+            && state.capturePhase == transport.capturePhase && state.countInBeat == transport.countInBeat
+            && state.playbackOnly == transport.playbackOnly)
             return;
+        const bool warningChanged = state.playbackOnly != transport.playbackOnly;
         transport = state;
+        if (warningChanged)
+            layoutPanes();   // story 18: the warning band changes the pane height
         repaint();
     }
 
@@ -221,6 +230,26 @@ public:
     [[nodiscard]] bool isCompactDensity() const noexcept { return compactDensity; }
     [[nodiscard]] bool mixerScrollsHorizontally() const noexcept { return mixerViewport.canScrollHorizontally(); }
     [[nodiscard]] int mixerViewportWidth() const noexcept { return mixerViewport.getWidth(); }
+
+    //==========================================================================
+    // Story 18 (AD-12/AD-21) — the playback-only warning surface's test seams
+    // (the paint path reads exactly these).
+    //==========================================================================
+    [[nodiscard]] bool warningVisible() const noexcept { return transport.playbackOnly; }
+    [[nodiscard]] bool latencyChipVisible() const noexcept { return ! transport.playbackOnly; }
+    [[nodiscard]] bool recordButtonDimmed() const noexcept { return transport.playbackOnly; }
+    [[nodiscard]] static const char* warningText() noexcept
+    {
+        return "BLUETOOTH: PLAYBACK ONLY - TIMING UNRELIABLE";
+    }
+    [[nodiscard]] juce::Rectangle<int> warningBounds() const
+    {
+        if (! transport.playbackOnly)
+            return {};
+        return getLocalBounds()
+            .withTrimmedBottom (tabBarH + transportH + (quantiseDrawerOpen ? drawerH : 0))
+            .removeFromBottom (warningH);
+    }
 
     // The panes the shells wire into (owned here; the children outlive feeds).
     [[nodiscard]] PadGrid& performGrid() noexcept { return padGrid; }
@@ -300,6 +329,15 @@ public:
                         return;
                     case TransportButton::record:
                     {
+                        // Story 18 (AD-21): while the output is playback-only
+                        // the tap forwards the ARM target (the engine refuses
+                        // with its visible reason) but never flips the
+                        // commanded overlay — the mode owns the disarm.
+                        if (transport.playbackOnly)
+                        {
+                            listener.mainViewRecordSet (true);
+                            return;
+                        }
                         // The explicit target derives from what this view last
                         // COMMANDED (the loopback-1 discipline) — never from
                         // the possibly-stale rendered telemetry, so a double
@@ -445,7 +483,8 @@ private:
         // open — a layout reflow only, nothing restarts) and the tab bar; the
         // transport sits above the tabs and never moves (the framework's
         // contract; the cover-screen placement is story 17's refinement).
-        auto pane = bounds.withTrimmedBottom (transportH + tabBarH + (quantiseDrawerOpen ? drawerH : 0));
+        auto pane = bounds.withTrimmedBottom (transportH + tabBarH + (quantiseDrawerOpen ? drawerH : 0)
+                                              + (transport.playbackOnly ? warningH : 0));
 
         const bool widePerform = getWidth() >= minInspectorWidth;
         if (tabIndex == Tab::perform)
@@ -571,6 +610,7 @@ private:
     static constexpr int transportH = 72;   // two data lines; the buttons clear 44 px
     static constexpr int tabBarH = 48;      // the seven tabs clear 44 dp
     static constexpr int drawerH = 48;      // the Q drawer's compact row (≥ 44 dp)
+    static constexpr int warningH = 26;     // story 18: the persistent playback-only warning band
 
     Listener& listener;
     TransportState transport {};

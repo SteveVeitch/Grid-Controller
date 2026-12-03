@@ -8,6 +8,8 @@ add_executable (grid-controller-windows
     WasapiAudioPort.cpp
     WasapiCapturePort.h
     WasapiCapturePort.cpp
+    WasapiOutputRouteSource.h
+    WasapiOutputRouteSource.cpp
     PlainFsAdapter.h
     PlainFsAdapter.cpp)
 

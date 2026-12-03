@@ -69,6 +69,7 @@ target_sources (grid_controller_android PRIVATE
     AppFsAdapter.cpp
     AudioPort.cpp
     AaudioCapturePort.cpp
+    AaudioOutputRouteSource.cpp
     PlatformServices.cpp
     SafReadAdapter.cpp
     SafWriteAdapter.cpp

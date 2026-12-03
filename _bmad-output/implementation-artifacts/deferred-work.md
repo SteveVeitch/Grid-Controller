@@ -239,3 +239,19 @@
 - source_spec: `_bmad-output/specs/spec-grid-controller/stories/17-fold-lifecycle.md`
   summary: An audio-focus loss during a recording take stops the transport through the Stop path, so the take commits truncated; the exact end-to-end behaviour (focus event while capturing) is device-only, and the platform-targets "screen-off continues if the user enabled it" implies a setting the story does not define (continue-on-lock is the default per the AC).
   evidence: Story-17 memlog interruption decision; owner device leg (a call during playback/record).
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/18-bluetooth-playback-review.md`
+  summary: The Windows output-route classifier is a NAME heuristic (the default console render endpoint's friendly/interface/instance name must carry a Bluetooth marker), not a platform route query. It reports unknown on a failed query and logs the matched name on every change; a Bluetooth device whose endpoint name omits every marker classifies as wired.
+  evidence: Story-18 implementation (2026-12-03) - CAP-15 binds the Fold7; Windows is the test bed and only exercises the warning plumbing. Settle if a real Bluetooth endpoint is misclassified: query the endpoint's form factor via IPropertyStore/PKEY_AudioEndpoint_FormFactor or a Bluetooth-specific device property instead of the name.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/18-bluetooth-playback-review.md`
+  summary: The Android route classifier (`MainActivity.classifyOutputRoute`/`describeOutputRoute` + `AaudioOutputRouteSource`) has no automated test target - it is compile-checked by `assembleDebug`/`assembleRelease` and device-verified only (the standing shell-harness ledger class). The device-id match against `AudioManager.getDevices` and the attributes fallback are the parts most worth an instrumented test.
+  evidence: Story-18 implementation (2026-12-03); the Fold7 Bluetooth connect/disconnect legs are the owner's. Settle with an instrumented shell/JNI harness.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/18-bluetooth-playback-review.md`
+  summary: AAudio may or may not flag the output stream on a Bluetooth route change; the shell relies on `pollDeviceChange` reopening when it does and classifies the live device id on every tenth tick regardless. If a route switch does not reopen the stream, playback continues on the old route until the next natural reopen - the classifier still flips the gate/warning, but the audio path lags the route.
+  evidence: Story-18 implementation (2026-12-03); the Fold7 connect/disconnect leg decides (logcat shows the reopen or its absence). Settle by forcing a `pollDeviceChange` reopen on a classified route CHANGE if the device evidence shows no AAudio flag.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/18-bluetooth-playback-review.md`
+  summary: SETTLED (story 18 QA, 2026-12-03) - an `unknown` route classification no longer clears the playback-only gate. The shells keep the last KNOWN gate state (sticky); only a positive bluetooth/wired classification moves it, so a failed query or classifier exception can never re-enable performance/mic while Bluetooth may still be the output.
+  evidence: QA flagged the original `unknown` = not-Bluetooth mapping as an AC1 hole; both shells now `return` on unknown after logging the reason. The classifier's `changed` flag still reports the transition so the log stays honest.

@@ -278,6 +278,37 @@ io::PortStatus Engine::setMicCaptureAllowed (bool allowed)
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::setPlaybackOnly (bool enabled)
+{
+    // Story 18 (AD-12/AD-21/AD-22): the playback-only output mode — explicit
+    // target end-state (the padMuteSet pattern), engine-owned; the shells
+    // report the route but never enforce the gate.
+    EngineCommand command;
+    command.kind = CommandKind::playbackOnlySet;
+    command.enable = enabled;
+    return pushCommand (std::move (command));
+}
+
+void Engine::refreshMicGate()
+{
+    // Story 18 (AD-21): the ONE composition point. The published gate is the
+    // story-11 command target ANDed with the playback-only mode; the
+    // generation counts changes of the PUBLISHED value only, so a Bluetooth
+    // disconnect never re-opens a gate the story-11 command closed (and the
+    // story-11 generation contract survives unchanged).
+    const bool published = desired_.micCaptureRequested && ! desired_.playbackOnly;
+    if (published == desired_.micCaptureAllowed)
+        return;
+    desired_.micCaptureAllowed = published;
+    ++desired_.micCaptureGateGeneration;
+    services_.log (io::LogSeverity::info,
+                   juce::String ("mic capture gate ")
+                       + (published ? "opened (capture allowed)" : "closed (capture disabled)")
+                       + " (engine state, explicit target end-state, generation "
+                       + juce::String (desired_.micCaptureGateGeneration)
+                       + (desired_.playbackOnly ? "; playback-only output mode is active)" : ")"));
+}
+
 io::PortStatus Engine::setClipState (std::int64_t trackId, std::int64_t clipId)
 {
     // Story 14 (AD-22/AD-24): the target-state command — the engine validates
@@ -471,7 +502,7 @@ io::PortStatus Engine::executeDocCommand (std::unique_ptr<undo::UndoCommand> com
 }
 
 io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity,
-                                      int padId, std::int64_t captureStreamPosition)
+                                      int padId, std::int64_t captureStreamPosition, IngressSource source)
 {
     const juce::String canonical = hashHex.toLowerCase();
     if (canonical.length() != 64)
@@ -497,6 +528,7 @@ io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t 
     event.velocity = velocity;
     event.padId = padId;
     event.captureStreamPosition = captureStreamPosition;
+    event.audition = source == IngressSource::audition;   // story 18: playback preview, never refused
 
     if (! ingress_.push (event))
         return io::PortStatus::failure (juce::String ("note ingress ring full (")
@@ -505,7 +537,8 @@ io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t 
     return io::PortStatus::success();
 }
 
-io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity, std::int64_t captureStreamPosition)
+io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity,
+                                       std::int64_t captureStreamPosition, IngressSource source)
 {
     // Story 12 (AD-23): the note-qualified ingress — the same SPSC channel.
     // The pad id is the INSTRUMENT pad (0..kPadCount-1; a hash-level hit has
@@ -530,6 +563,7 @@ io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity, std::i
     event.captureStreamPosition = captureStreamPosition;
     event.note = (std::int16_t) note;
     event.release = false;
+    event.audition = source == IngressSource::audition;   // story 18: playback preview, never refused
 
     if (! ingress_.push (event))
         return io::PortStatus::failure (juce::String ("note ingress ring full (")
@@ -699,7 +733,7 @@ void Engine::applyCommand (EngineCommand& command)
                                "record: play pressed while the count-in is pending (the count's completion owns the transport start)");
                 break;
             }
-            if (desired_.recordArmed && ! rtPlayingNow() && capturePending_ == false)
+            if (desired_.recordArmed && ! desired_.playbackOnly && ! rtPlayingNow() && capturePending_ == false)
             {
                 const auto& doc = controller_.doc();   // engine thread only (AD-3)
                 if (juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars) > 0)
@@ -822,6 +856,15 @@ void Engine::applyCommand (EngineCommand& command)
             // padMuteSet pattern. Disarming while a capture session is
             // pending commits or cancels it exactly like a stop; arming while
             // the transport plays schedules the mid-play next-bar launch.
+            // Story 18 (AD-21): arming is refused while the output is
+            // playback-only — the reason is visible; the disarm always works.
+            if (command.enable && desired_.playbackOnly)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   "engine: record arm refused: the output is playback-only (Bluetooth) - "
+                                   "recording is disabled while that route is active");
+                break;
+            }
             desired_.recordArmed = command.enable;
             if (! command.enable)
             {
@@ -885,18 +928,56 @@ void Engine::applyCommand (EngineCommand& command)
             // counts CHANGES, so a shell never re-finalises on a stale frame).
             // NOT a seqDirty_ op: the gate touches no musical time — the
             // sequencer's grid never re-scopes for it.
-            if (desired_.micCaptureAllowed != command.enable)
-            {
-                desired_.micCaptureAllowed = command.enable;
-                ++desired_.micCaptureGateGeneration;
-                services_.log (io::LogSeverity::info,
-                               juce::String ("mic capture gate ")
-                                   + (command.enable ? "opened (capture allowed)" : "closed (capture disabled)")
-                                   + " (engine state, explicit target end-state, generation "
-                                   + juce::String (desired_.micCaptureGateGeneration) + ")");
-            }
+            // Story 18: the command writes the REQUESTED target; the
+            // published value (and the generation) is composed in
+            // refreshMicGate with the playback-only mode.
+            desired_.micCaptureRequested = command.enable;
+            refreshMicGate();
             dirty_ = true;
             break;
+
+        case CommandKind::playbackOnlySet:
+        {
+            // Story 18 (AD-12/AD-21/AD-22/AD-24): the playback-only output
+            // mode (Bluetooth) — commanded ENGINE state, the padMuteSet
+            // pattern; idempotent, generation on CHANGE only. Activation
+            // finalises an open capture (committed truncated; a count-in is
+            // rolled back — nothing accumulated) and disarms the record and
+            // arrangement captures, so no half-open session survives the
+            // mode. Restore changes nothing but the flags: the transport is
+            // untouched and playback continues.
+            if (desired_.playbackOnly == command.enable)
+            {
+                dirty_ = true;
+                break;
+            }
+            desired_.playbackOnly = command.enable;
+            ++desired_.playbackOnlyGeneration;
+            if (command.enable)
+            {
+                if (capturePending_)
+                {
+                    if (captureWithPlay_ || lastStreamPosition_ >= captureStartStream_)
+                        commitTake();   // committed truncated, stated
+                    else
+                        cancelCaptureSchedule();   // the count-in rolled back
+                }
+                if (sessionCaptureArmed_)
+                {
+                    commitArrangementTake();
+                    sessionCaptureArmed_ = false;
+                }
+                desired_.recordArmed = false;
+            }
+            refreshMicGate();
+            services_.log (io::LogSeverity::info,
+                           juce::String ("output mode: ")
+                               + (command.enable ? "playback-only (Bluetooth) - performance and recording disabled"
+                                                 : "full (Bluetooth cleared) - performance and recording restored")
+                               + " (engine state, generation " + juce::String (desired_.playbackOnlyGeneration) + ")");
+            dirty_ = true;
+            break;
+        }
 
         case CommandKind::stopHashVoices:
             // Story 11 (AD-18/AD-22): the audition-stop request lands in the
@@ -1009,6 +1090,15 @@ void Engine::applyCommand (EngineCommand& command)
             // the record-arm pattern. Disarming commits the take as ONE
             // undoable command (an empty take commits nothing); arming while
             // the transport plays starts recording immediately.
+            // Story 18 (AD-21): arming is refused while the output is
+            // playback-only; the disarm always works.
+            if (command.enable && desired_.playbackOnly)
+            {
+                noteEngineRefusal (RefusalCode::commandRefused,
+                                   "engine: arrangement capture arm refused: the output is playback-only "
+                                   "(Bluetooth) - recording is disabled while that route is active");
+                break;
+            }
             sessionCaptureArmed_ = command.enable;
             if (! command.enable)
                 commitArrangementTake();
@@ -3555,6 +3645,10 @@ void Engine::publishSnapshot()
     // request's watermark + hash.
     snapshot.micCaptureAllowed = desired_.micCaptureAllowed;
     snapshot.micCaptureGateGeneration = desired_.micCaptureGateGeneration;
+    // Story 18 (AD-12/AD-21): the playback-only mode the RT evaluates per
+    // buffer (performance ingress drop + note-repeat suppression).
+    snapshot.playbackOnly = desired_.playbackOnly;
+    snapshot.playbackOnlyGeneration = desired_.playbackOnlyGeneration;
     snapshot.stopHashSeq = desired_.stopHashSeq;
     copyHashHex (snapshot.stopHashHex, desired_.stopHashHex);
 
@@ -3823,6 +3917,10 @@ void Engine::publishEngineTelemetry()
     // runs finalises it; a generation already seen never re-finalises).
     frame.micCaptureAllowed = desired_.micCaptureAllowed;
     frame.micCaptureGateGeneration = desired_.micCaptureGateGeneration;
+    // Story 18 (AD-12/AD-21/AD-24): the playback-only mode's reflected state
+    // and generation — the transport strip's persistent warning feed.
+    frame.playbackOnly = desired_.playbackOnly;
+    frame.playbackOnlyGeneration = desired_.playbackOnlyGeneration;
     engineTelemetry_.publish (frame);
 }
 
@@ -4342,6 +4440,21 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
             continue;
         }
 
+        // Story 18 (AD-12/AD-21): live performance input is refused at the
+        // buffer boundary while the output is playback-only (Bluetooth).
+        // Audition (a preview of stored audio) still sounds, and hash-level
+        // hits (padId -1) have no performance identity. The drop is VISIBLE:
+        // the refusal carries the cumulative count (never a silent drop).
+        if (snapshot.playbackOnly && event.padId >= 0 && ! event.audition)
+        {
+            rtRefusal_.code = RefusalCode::performanceRefused;
+            rtRefusal_.stamp = ++rtRefusalStamp_;
+            rtRefusal_.numberA = ++droppedPerformanceHits_;
+            rtRefusal_.numberB = event.padId;
+            rtRefusal_.setDetail ("");
+            continue;   // never records, never triggers
+        }
+
         // Story 10 (AD-4/AD-23): the recorded hit's timing comes from the
         // event's latency-model stamp (the ONE input-latency model — never a
         // second one), mapped through the transport's own derivation; a stamp
@@ -4628,8 +4741,13 @@ void Engine::renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t sampleP
         {
             consumeResolvedEvents (snapshot.seqWindow, snapshot, samplePosition + done, chunk,
                                    /* fromRepeatWindow */ false);
-            consumeResolvedEvents (snapshot.repeatWindow, snapshot, samplePosition + done, chunk,
-                                   /* fromRepeatWindow */ true);
+            // Story 18 (AD-21): the note-repeat firings are performance
+            // input — suppressed while the output is playback-only (the
+            // sequencer keeps playing; the held-pad state is untouched and
+            // resumes on restore).
+            if (! snapshot.playbackOnly)
+                consumeResolvedEvents (snapshot.repeatWindow, snapshot, samplePosition + done, chunk,
+                                       /* fromRepeatWindow */ true);
         }
         // Story 15 (AD-6/D4/D5): the audio regions are timeline audio — they
         // play whenever the transport plays (NOT gated by the arrangement-play

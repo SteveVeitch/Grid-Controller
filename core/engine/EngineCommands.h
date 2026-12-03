@@ -96,6 +96,14 @@ enum class CommandKind : std::uint8_t
     clipStateSet,
     captureArmSet,
     arrangementPlaySet,
+    // Story 18 (AD-12/AD-21/AD-22/AD-24): the playback-only output mode —
+    // ONE engine-owned flag (the padMuteSet pattern), driven by the shells'
+    // route detection. While set, live performance input is refused, the
+    // note-repeat firings are suppressed, the mic-capture gate is closed
+    // through the SAME published flag (no second gate) and an in-progress
+    // capture is finalised at the activation boundary. Playback (transport,
+    // regions, audition, mixer, doc commands) is untouched.
+    playbackOnlySet,
     docCommand          // apply the carried project command on the engine thread
 };
 

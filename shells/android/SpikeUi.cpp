@@ -42,6 +42,7 @@
 
 #include "AudioPort.h"
 #include "AaudioCapturePort.h"
+#include "AaudioOutputRouteSource.h"
 #include "AppFsAdapter.h"
 #include "PlatformServices.h"
 #include "SafReadAdapter.h"
@@ -2040,7 +2041,8 @@ private:
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
         if (auto status = engine->triggerSample (program.layers[(std::size_t) layer].hashHex, gc::core::kNoTrackId,
-                                                 velocity, padId, capture); ! status.ok)
+                                                 velocity, padId, capture,
+                                                 gc::core::engine::IngressSource::audition); ! status.ok)
         {
             services.log (LogSeverity::warning, "band audition refused: " + status.reason);
             return;
@@ -2189,7 +2191,8 @@ private:
         const auto streamInfo = audioPort.currentInfo();
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
-        if (auto status = engine->triggerPadNote (selectedPadId, note, gc::core::kAuditionVelocity, capture); ! status.ok)
+        if (auto status = engine->triggerPadNote (selectedPadId, note, gc::core::kAuditionVelocity, capture,
+                                                 gc::core::engine::IngressSource::audition); ! status.ok)
             services.log (LogSeverity::warning, "key audition refused: " + status.reason);
     }
 
@@ -3610,6 +3613,28 @@ public:
             services.log (LogSeverity::error, "the library index could not be saved: " + status.reason);
     }
 
+    // Story 18 (AD-12/AD-21): route classification → the engine's playback-only
+    // gate (the shell reports; the engine owns the truth).
+    void applyOutputRoute (const gc::core::io::OutputRouteChange& change)
+    {
+        if (! change.changed)
+            return;
+        if (change.reason.isNotEmpty())
+            services.log (LogSeverity::info, change.reason);
+        // Story 18 (AD-21): an UNKNOWN classification never moves the gate —
+        // a failed query must not re-enable performance/mic while Bluetooth
+        // may still be the output. Only a positive bluetooth/wired result
+        // moves it (sticky last-known).
+        if (change.route == gc::core::io::OutputRoute::unknown)
+            return;
+        if (engine != nullptr)
+        {
+            const bool playbackOnly = change.route == gc::core::io::OutputRoute::bluetooth;
+            if (auto status = engine->setPlaybackOnly (playbackOnly); ! status.ok)
+                services.log (LogSeverity::error, "output mode command refused: " + status.reason);
+        }
+    }
+
     void startMicCapture()
     {
         if (engine == nullptr)
@@ -3820,8 +3845,10 @@ public:
         else if (hasEngine && ! engineFrame.micCaptureAllowed)
         {
             feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
-            feed.disabledReason = juce::String ("the mic-capture gate is closed (engine generation ")
-                                      + juce::String (engineFrame.micCaptureGateGeneration) + ")";
+            feed.disabledReason = engineFrame.playbackOnly
+                                      ? juce::String ("Bluetooth output is active - mic recording disabled (playback only)")
+                                      : juce::String ("the mic-capture gate is closed (engine generation ")
+                                            + juce::String (engineFrame.micCaptureGateGeneration) + ")";
         }
         mainView->library().setCaptureFeed (feed);
     }
@@ -3850,9 +3877,11 @@ public:
                 gc::core::engine::EngineTelemetryFrame engineFrame;
                 if (engine != nullptr && engine->readEngineTelemetry (engineFrame) && ! engineFrame.micCaptureAllowed)
                 {
-                    commitMicCapture (juce::String ("the mic-capture gate closed (engine generation ")
-                                          + juce::String (engineFrame.micCaptureGateGeneration)
-                                          + ") - the take was committed truncated");
+                    commitMicCapture (engineFrame.playbackOnly
+                                          ? juce::String ("Bluetooth output became active - the take was committed truncated")
+                                          : juce::String ("the mic-capture gate closed (engine generation ")
+                                                + juce::String (engineFrame.micCaptureGateGeneration)
+                                                + ") - the take was committed truncated");
                 }
                 else
                 {
@@ -4188,6 +4217,8 @@ private:
                     session.mainView->performGrid().setPlayingMask (rt.padActiveMask);
                 if (hasEngine)
                     session.mainView->performGrid().setMutedMask (engineFrame.padMuteMask);
+                if (hasEngine)
+                    session.mainView->performGrid().setPerformanceDisabled (engineFrame.playbackOnly);   // story 18
 
                 // The selection's one home is the grid; the shell's editor feed
                 // mirrors it every tick (an Assign/Mute-mode tap moves the
@@ -4224,6 +4255,7 @@ private:
                     state.noteRepeat = engineFrame.noteRepeatEnabled;
                     state.countInBars = engineFrame.patternFeed.countInBars;
                     state.quantiseStrength = engineFrame.patternFeed.quantiseStrength;
+                    state.playbackOnly = engineFrame.playbackOnly;   // story 18: the persistent warning's feed
                 }
                 session.mainView->setTransportState (state);
 
@@ -4321,6 +4353,15 @@ private:
                 lastPollReason = poll.reason;
             }
 
+            // Story 18 (AD-12/AD-21): the output-route classification — every
+            // tenth tick (1 Hz) and immediately after a reopen (the new
+            // stream's device).
+            if (poll.reason.contains ("reopened") || ++routePollCountdown >= 10)
+            {
+                routePollCountdown = 0;
+                session.applyOutputRoute (session.outputRoute.pollOutputRoute());
+            }
+
             // Story 11: the capture flow's tick — the drain, the card feed and
             // the finalise paths ride the shell's existing 10 Hz tick (no new
             // thread roles, AD-3).
@@ -4332,6 +4373,7 @@ private:
 
         PadSession& session;
         juce::String lastPollReason;
+        int routePollCountdown = 0;   // story 18: route classification every tenth tick (1 Hz)
     };
 
     // The automated latency leg (AD-4): 16th notes at 180 BPM for 60 s through
@@ -4497,6 +4539,10 @@ private:
     std::unique_ptr<gc::core::project::ProjectController> controller;
     std::unique_ptr<gc::core::engine::Engine> engine;
     AaudioAudioPort audioPort { services };
+    // Story 18 (AD-12/AD-21): the output-route classifier (the live stream's
+    // device id through the Java AudioManager glue; the engine's gate is the
+    // truth).
+    AaudioOutputRouteSource outputRoute { audioPort };
     juce::String projectPath;
 
     // Story 11 (AD-24): the mic-capture flow's homes — the capture DEVICE is
@@ -5505,6 +5551,9 @@ private:
                                                 (int) refusal.numberA, (int) refusal.numberB);
             case gc::core::engine::RefusalCode::commandRefused:
                 return juce::String ("refused: ") + juce::String (refusal.detail);
+            case gc::core::engine::RefusalCode::performanceRefused:
+                return juce::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
+                                                (int) refusal.numberA);
             case gc::core::engine::RefusalCode::none:
             default:
                 return {};

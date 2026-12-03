@@ -229,6 +229,12 @@ struct EngineSnapshot
     // the RT decides).
     bool micCaptureAllowed = true;
     std::uint32_t micCaptureGateGeneration = 0;
+    // Story 18 (AD-12/AD-21): the playback-only output mode (Bluetooth),
+    // evaluated by the RT every buffer. While set the RT drops live
+    // performance ingress (audition still sounds) and suppresses the
+    // note-repeat window. The flag is engine-owned; shells never enforce it.
+    bool playbackOnly = false;
+    std::uint32_t playbackOnlyGeneration = 0;
     std::uint64_t stopHashSeq = 0;
     char stopHashHex[65] {};
 

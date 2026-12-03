@@ -31,6 +31,6 @@ development_status:
   1-16a-sample-library-end-user-ui-and-kit-pack-import: done
   1-16-export-and-null-test-harness: review
   1-17-fold-lifecycle: review
-  1-18-bluetooth-playback-review: backlog
+  1-18-bluetooth-playback-review: review
   1-19-success-signal-acceptance-run: ready-for-dev
   epic-1-retrospective: optional

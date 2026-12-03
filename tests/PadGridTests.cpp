@@ -1876,3 +1876,163 @@ TEST_CASE ("story 12: the melodic card's geometry clears 44 dp on its interactiv
     f.up (addRow.getCentre());
     CHECK (f.listener.zoneAdds.empty());
 }
+
+//==============================================================================
+// Story 18 (CAP-15): the persistent Bluetooth playback-only warning — a danger
+// band replaces the latency chip, fits the cover widths without a horizontal
+// scroll, dims the capture affordance without changing the command, and paints
+// the pad grid's performance-disabled outline without moving a touch target.
+//==============================================================================
+
+namespace
+{
+// The story-18 view's owned construction site (MainView is a Component —
+// neither copyable nor movable; each test builds its own in place).
+#define GC_STORY18_VIEW(view)                                                                              \
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,        \
+                           sessionListener, arrangeListener)
+} // namespace
+
+TEST_CASE ("story 18: the transport strip replaces the latency chip with a persistent danger warning")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    GC_STORY18_VIEW (view);
+
+    view.setBounds (0, 0, 748, 960);
+    view.resized();
+
+    CHECK_FALSE (view.warningVisible());
+    CHECK (view.latencyChipVisible());
+    CHECK_FALSE (view.recordButtonDimmed());
+    CHECK (view.warningBounds().isEmpty());
+
+    gc::ui::MainView::TransportState state;
+    state.playbackOnly = true;
+    view.setTransportState (state);
+    CHECK (view.warningVisible());
+    CHECK_FALSE (view.latencyChipVisible());
+    CHECK (view.recordButtonDimmed());
+    const auto band = view.warningBounds();
+    CHECK_FALSE (band.isEmpty());
+    CHECK (band.getHeight() > 0);
+    CHECK (band.getWidth() > 0);
+    CHECK (view.getLocalBounds().contains (band));
+    CHECK (juce::String (gc::ui::MainView::warningText()).isNotEmpty());
+
+    // The same state pushed again stays visible (a persistent warning, not a
+    // one-shot toast) — and clearing the route restores the latency chip.
+    view.setTransportState (state);
+    CHECK (view.warningVisible());
+    state.playbackOnly = false;
+    view.setTransportState (state);
+    CHECK_FALSE (view.warningVisible());
+    CHECK (view.latencyChipVisible());
+    CHECK_FALSE (view.recordButtonDimmed());
+    CHECK (view.warningBounds().isEmpty());
+}
+
+TEST_CASE ("story 18: the warning band fits the cover widths with no horizontal overflow")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    GC_STORY18_VIEW (view);
+
+
+    for (int width : { 355, 409, 411, 748, 1180 })
+    {
+        view.setBounds (0, 0, width, 960);
+        view.resized();
+        gc::ui::MainView::TransportState state;
+        state.playbackOnly = true;
+        view.setTransportState (state);
+
+        const auto band = view.warningBounds();
+        REQUIRE_FALSE (band.isEmpty());
+        CHECK (band.getX() >= 0);
+        CHECK (band.getRight() <= width);
+        CHECK (band.getHeight() > 0);
+        CHECK (view.getLocalBounds().contains (band));
+
+        // The text is drawn into band.reduced(8, 0) with the paint path's
+        // 12.5 pt bold font — measure it with that exact font and require it
+        // to fit the band's inner width (no clipped danger text on the cover).
+        juce::Font font (juce::FontOptions (12.5f, juce::Font::bold));
+        const float innerWidth = (float) (band.getWidth() - 16);
+        CHECK (juce::GlyphArrangement::getStringWidth (font, gc::ui::MainView::warningText()) <= innerWidth);
+    }
+}
+
+TEST_CASE ("story 18: the record button is dimmed and its tap still issues the arm target without flipping the overlay")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    GC_STORY18_VIEW (view);
+
+    view.setBounds (0, 0, 1100, 900);
+    view.resized();
+
+    gc::ui::MainView::TransportState state;
+    state.playbackOnly = true;
+    view.setTransportState (state);
+    CHECK (view.recordButtonDimmed());
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    const auto playCell = view.getLocalBounds().withTrimmedBottom (48)
+                              .removeFromBottom (72)
+                              .removeFromRight (6 * buttonW + 8).removeFromLeft (buttonW);
+    const auto recordCell = playCell.translated (2 * buttonW, 0);
+    for (int tap = 0; tap < 2; ++tap)
+    {
+        view.mouseDown (makeMouseEvent (view, recordCell.getCentre().toFloat(), 5000 + tap));
+        REQUIRE (mainListener.records.size() == (std::size_t) (tap + 1));
+        // The engine refuses the arm while playback-only ("playback-only" is
+        // in its visible reason) — the UI never flips its commanded overlay,
+        // so each tap sends the SAME explicit ARM target.
+        CHECK (mainListener.records[(std::size_t) tap] == true);
+    }
+}
+
+TEST_CASE ("story 18: the pad grid performance-disabled flag paints without changing geometry")
+{
+    GridFixture f;
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" } });
+
+    const auto boundsBefore = f.grid.getBounds();
+    CHECK_FALSE (f.grid.isPerformanceDisabled());
+    f.grid.touchDown (0, 0, 6000);
+    REQUIRE (f.listener.hits.size() == 1);
+
+    f.grid.setPerformanceDisabled (true);
+    CHECK (f.grid.isPerformanceDisabled());
+    CHECK (f.grid.getBounds() == boundsBefore);
+    CHECK (f.geometry.tierRowHeight >= 44);   // the same 44 dp touch targets
+    CHECK (f.geometry.tierCellWidth >= 44);
+
+    // The SAME cell at the SAME point still routes the same touch: the flag is
+    // an outline over unchanged geometry (the engine owns the refusal).
+    f.grid.touchDown (0, 0, 6001);
+    REQUIRE (f.listener.hits.size() == 2);
+    CHECK (f.listener.hits[1].bank == 0);
+    CHECK (f.listener.hits[1].pad == 0);
+    CHECK (f.listener.hits[1].eventMs == 6001);
+
+    f.grid.setPerformanceDisabled (false);
+    CHECK_FALSE (f.grid.isPerformanceDisabled());
+    CHECK (f.grid.getBounds() == boundsBefore);
+}

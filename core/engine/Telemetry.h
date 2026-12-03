@@ -82,7 +82,12 @@ enum class RefusalCode : std::int32_t
     // Story 10 (AD-5): the note-repeat resolved window refused whole — the
     // held pads' horizon produced more repeat events than the fixed capacity.
     // numberA: the events the horizon attempted; numberB: the capacity.
-    repeatWindowOverflow
+    repeatWindowOverflow,
+    // Story 18 (AD-12/AD-21): a live performance hit was refused because the
+    // output is playback-only (Bluetooth). numberA: the cumulative count of
+    // dropped performance hits (audition and sequenced events are never
+    // counted — they still sound).
+    performanceRefused
 };
 
 struct Refusal
@@ -576,6 +581,13 @@ struct EngineTelemetryFrame
     // stale state, and a generation it has already seen never re-finalises).
     bool micCaptureAllowed = true;
     std::uint32_t micCaptureGateGeneration = 0;
+    // Story 18 (AD-12/AD-21/AD-24): the playback-only output mode (Bluetooth)
+    // — the engine's reflected target state and its own generation (bumped
+    // only on a CHANGE, so a route flap never fabricates transitions). The
+    // transport strip shows the persistent timing warning from this flag and
+    // dims the capture affordances.
+    bool playbackOnly = false;
+    std::uint32_t playbackOnlyGeneration = 0;
 };
 
 // A single-writer seqlock: one producer publishes a frame with two sequence

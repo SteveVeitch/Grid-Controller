@@ -10,6 +10,7 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -430,6 +431,79 @@ public class MainActivity extends Activity
     }
 
     private static Activity currentActivity = null;
+
+    //==========================================================================
+    // Story 18 (AD-12/AD-21): the output-route classification glue. The C++
+    // shell polls this every tenth UI tick and immediately after a reopen; the
+    // ENGINE owns the playback-only gate. Classification is by the LIVE
+    // stream's device id when AAudio reports one (the actual route), with the
+    // attributes/default-device list as fallbacks. 0 unknown, 1 other,
+    // 2 Bluetooth; a failure is unknown (treated as not-Bluetooth).
+    //==========================================================================
+    public static int classifyOutputRoute (int audioDeviceId)
+    {
+        final AudioDeviceInfo device = findOutputDevice (audioDeviceId);
+        if (device == null)
+            return 0;
+        return isBluetoothOutputType (device.getType()) ? 2 : 1;
+    }
+
+    public static String describeOutputRoute (int audioDeviceId)
+    {
+        final AudioDeviceInfo device = findOutputDevice (audioDeviceId);
+        if (device == null)
+            return "unknown";
+        return device.getProductName() != null ? device.getProductName().toString() : "unnamed";
+    }
+
+    private static AudioDeviceInfo findOutputDevice (int audioDeviceId)
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+            return null;
+        final AudioManager manager = activity.getSystemService (AudioManager.class);
+        if (manager == null)
+            return null;
+        try
+        {
+            if (audioDeviceId >= 0)
+            {
+                // The AAudio stream's device id is the actual route — match it
+                // against the connected output devices (the strongest signal).
+                final AudioDeviceInfo[] outputsForId = manager.getDevices (AudioManager.GET_DEVICES_OUTPUTS);
+                for (AudioDeviceInfo output : outputsForId)
+                    if (output.getId() == audioDeviceId)
+                        return output;
+            }
+
+            final AudioAttributes attributes = new AudioAttributes.Builder()
+                .setUsage (AudioAttributes.USAGE_MEDIA)
+                .setContentType (AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+            final java.util.List<AudioDeviceInfo> preferred = manager.getAudioDevicesForAttributes (attributes);
+            if (preferred != null && ! preferred.isEmpty())
+                return preferred.get (0);
+
+            final AudioDeviceInfo[] outputs = manager.getDevices (AudioManager.GET_DEVICES_OUTPUTS);
+            for (AudioDeviceInfo output : outputs)
+                if (output.isSink())
+                    return output;
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "output route: classification failed: " + e.getMessage());
+        }
+        return null;
+    }
+
+    private static boolean isBluetoothOutputType (int type)
+    {
+        return type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+            || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            || type == AudioDeviceInfo.TYPE_BLE_HEADSET
+            || type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            || type == AudioDeviceInfo.TYPE_BLE_BROADCAST;
+    }
 
     @Override
     protected void onActivityResult (int requestCode, int resultCode, Intent data)

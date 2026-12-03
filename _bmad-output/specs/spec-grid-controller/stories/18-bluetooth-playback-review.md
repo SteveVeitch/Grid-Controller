@@ -2,9 +2,9 @@
 title: 'Story 18 — Bluetooth playback review'
 type: 'feature'
 created: '2026-12-03'
-status: 'backlog'
+status: 'review'
 route: 'dispatch'
-baseline_commit: 0000000000000000000000000000000000000000
+baseline_commit: edbc9fc
 review_loop_iteration: 0
 context:
   - '{project-root}/_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md'
@@ -63,11 +63,27 @@ context:
 ## Implementation Notes
 
 - Output-route-change reopen deferred from story 2 settles here (ledger alternate path).
+- **D1/D2 (gate composition):** `Engine::setPlaybackOnly(bool)` is ONE engine-owned target-state command (the `padMuteSet` pattern; idempotent, `playbackOnlyGeneration` bumps on CHANGE only). The story-11 mic gate is composed in one place, `refreshMicGate()`: published `micCaptureAllowed = micCaptureRequested && ! playbackOnly`, so a Bluetooth disconnect never re-opens a gate something else closed; the mic generation counts changes of the published value only. The story-11 smoke/telemetry contract is unchanged.
+- **Activation (engine thread, `applyCommand`):** a capturing take commits truncated (`commitTake`), a count-in rolls back (`cancelCaptureSchedule`), an armed arrangement capture commits and disarms (`commitArrangementTake`), and `recordArmed` is cleared. The `transportPlay` arm branch is also guarded, so no play press can open a capture under the gate.
+- **Performance refusal (AD-21/AD-23):** `drainIngress` drops a live, pad-carrying, non-audition event before recording/triggering and publishes `RefusalCode::performanceRefused` with the cumulative count (`numberA`) and the pad id (`numberB`). Note-off releases always pass (a refused release would sustain a looped note). `IngressSource::audition` tags the shared-UI previews (band + key-zone) and hash-level hits (padId −1) so playback previews still sound. Sequenced events and note-repeat suppression: `renderBlock` skips the repeat window while the flag is set; the sequencer window keeps playing.
+- **Record/capture refusal:** `recordArmSet(true)` and `captureArmSet(true)` refuse with `commandRefused` naming "playback-only (Bluetooth)"; disarms always work. Mic capture is refused through the existing story-11 gate (the shells' cards and finalise paths now name Bluetooth as the reason); an open mic take is finalised truncated by the existing 10 Hz gate observation.
+- **Route detection (AD-12):** new core port `io::IOutputRouteSource` classifies only — it never reopens and never enforces. `shells/windows/WasapiOutputRouteSource` reads the default console render endpoint's friendly/interface/instance names (positive Bluetooth marker match; `unknown` on a failed query, treated as not-Bluetooth). `shells/android/AaudioOutputRouteSource` calls `MainActivity.classifyOutputRoute`/`describeOutputRoute` (static JNI, the established pattern) with the live AAudio stream's device id (`AaudioAudioPort::currentDeviceId`) matched against `AudioManager.getDevices(GET_DEVICES_OUTPUTS)` and the attributes/default list as fallbacks; any `TYPE_BLUETOOTH_*`/`TYPE_BLE_*` classifies as Bluetooth. Both shells poll every tenth 10 Hz tick (1 Hz) and immediately after a reopen, and send `setPlaybackOnly` only on a classified change. An `unknown` classification (a failed query or a classifier exception) is NOT evidence of a wired route: the shells keep the last KNOWN gate state (sticky), so a transient failure never re-enables performance/mic while Bluetooth may still be the output; only a positive bluetooth/wired result moves the gate. Reopening stays in `pollDeviceChange` (AD-12), so transport position is untouched.
+- **UI (shared `ui/`, AD-1):** `MainView::TransportState` gains `playbackOnly`; a full-width §2 danger band ("BLUETOOTH: PLAYBACK ONLY - TIMING UNRELIABLE", `warningH` 26 px) shows on every device, the latency chip is replaced by a danger "BT route" cell, and the Rec button is dimmed. A record tap under the mode forwards the ARM target without flipping the commanded overlay (the engine's refusal is the visible reason). `PadGrid::setPerformanceDisabled` paints a 2 px danger outline and changes no geometry. The pane area is trimmed by the band height on activation (a reflow only — nothing restarts).
+- The Windows heuristic is a test-bed convenience (CAP-15 binds the Fold7) and is ledgered; the Java/JNI classifier is compile-checked only (standing shell-harness ledger class).
+
+## Verification
+
+- `build-windows.bat test` green (2026-12-03): `gc_core_tests` **288 cases / 222,463 assertions** (+10 story-18 cases in `tests/EngineTests.cpp`), `gc_ui_tests` **91 cases / 1,788 assertions** (+4 story-18 cases in `tests/PadGridTests.cpp`), deterministic golden `affb3e0eddf2a747` unchanged.
+- Windows smoke exe (no args) exit 0, including the new playback-only leg (gate + generation, mic-gate close, record-arm refusal, a pad hit refused with the count, clean restore).
+- `gradlew assembleDebug` and `assembleRelease` green (VS dev shell + Studio JBR) — the Java classifier + JNI source compile for arm64-v8a.
+
+**Owner device legs still open (why this stays in review):** `build-fold7.bat install`; connect Bluetooth during playback (warning band appears, pad hits and Rec refuse with the stated reason, audio/transport continue with no restart), disconnect (gate clears, transport position preserved), a call/focus loss while gated, a 10-minute Bluetooth mix with no dropout, the cover-screen warning band, and the ARM64 `engine_tests` golden re-run (`affb3e0eddf2a747`).
 
 ## Spec Change Log
 
 - 2026-12-03: sharded from stories.yaml id 18.
+- 2026-12-03: implemented (CAP-15; AD-12/AD-21/AD-22/AD-24); gate composition recorded in the memlog (one published mic gate = request AND NOT playback-only; audition tagged through the ingress source).
 
 ## Review Triage Log
 
-(none yet)
+(none yet — implementation verified by the test/QA phase; a formal review loop is the next step if requested)
