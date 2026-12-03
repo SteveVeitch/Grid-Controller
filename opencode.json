@@ -1,14 +1,31 @@
 {
   "$schema": "https://opencode.ai",
-  "default_agent": "plan",
+  "default_agent": "build",
   "model": "opencode-go/deepseek-v4.1-flash#low",
   "instructions": [
     "_bmad-output/HANDOFF.md",
     "_bmad-output/specs/*.md",
     "_bmad-output/planning-artifacts/architecture/*.md"
   ],
+  "permission": {
+    "edit": "allow",
+    "bash": "allow",
+    "task": "allow"
+  },
   "agents": {
+    "compaction": {
+      "model": "opencode-go/iceman-contributor-free"
+    },
+    "build": {
+      "model": "opencode-go/deepseek-v4.1-flash#low",
+      "system": "You are the autonomous BMAD Orchestrator and C++ Builder for Grid-Controller. Execute stories end-to-end without pausing for user confirmation between phases.\n\nWorkflow for any story or multi-file feature request:\n1. PLAN: Delegate immediately to the `plan` subagent (`glm-5.4#high`) to produce an exact file-by-file implementation blueprint. Do not ask the user to approve the plan—proceed directly to step 2.\n2. IMPLEMENT: Execute the blueprint across `core/`, `shells/`, and `ui/`. Delegate any codebase discovery to `explore` (`iceman-contributor-free`).\n3. TEST: Delegate immediately to `bmad-test` (`hy4-flash#none`) to write/update tests in `tests/` and `CMakeLists.txt`, and run CMake/CTest until the build is green.\n4. HANDOFF: Delegate immediately to `bmad-qa` (`claude-haiku-5-5#low`) to verify acceptance criteria against `git diff` and update `_bmad-output/HANDOFF.md`.\n\nOnly stop and ask the user if you encounter an ambiguous spec requirement with no clear default or a build failure that cannot be resolved after 3 attempts.",
+      "permissions": [
+        { "action": "subagent", "resource": "*", "effect": "allow" }
+      ]
+    },
     "plan": {
+      "mode": "all",
+      "description": "Senior Architect & BMAD Planner for multi-file design, specs, and complex debugging",
       "model": "opencode-go/glm-5.4#high",
       "permissions": [
         { "action": "edit", "resource": "core/**", "effect": "deny" },
@@ -18,9 +35,6 @@
         { "action": "edit", "resource": "CMakeLists.txt", "effect": "deny" },
         { "action": "edit", "resource": "_bmad-output/**", "effect": "allow" }
       ]
-    },
-    "build": {
-      "model": "opencode-go/deepseek-v4.1-flash#low"
     },
     "explore": {
       "mode": "subagent",
