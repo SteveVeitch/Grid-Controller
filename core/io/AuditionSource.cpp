@@ -152,7 +152,11 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
         while (done < decodedLength)
         {
             const int chunk = (int) std::min<std::int64_t> (4096, decodedLength - done);
-            float* const* pointers = decoded.getArrayOfWritePointers();
+            // The reader writes at the destination pointers' index 0, so the
+            // pointers advance with `done` (a fixed start pointer would leave
+            // all but the first chunk uninitialised - static).
+            float* pointers[2] { decoded.getWritePointer (0) + done,
+                                 channels > 1 ? decoded.getWritePointer (1) + done : nullptr };
             if (! reader->read (pointers, channels, done, chunk))
                 return PortStatus::failure (juce::String ("audition of '") + blobLogicalPath + "': decode failed mid-stream at sample "
                                                 + juce::String ((juce::int64) done));

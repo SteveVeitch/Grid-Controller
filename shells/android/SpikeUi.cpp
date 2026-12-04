@@ -2213,6 +2213,40 @@ private:
     // SetPadProgramCommand the Mixer strip's routing row commits (the two
     // surfaces, one command; the commitProgram discipline stores back only on
     // success).
+    void programEditorKindToggle() override
+    {
+        if (selectedPadId < 0 || engine == nullptr)
+            return;
+        auto after = programs[(std::size_t) selectedPadId];
+        if (after.kind == gc::core::kPadProgramKindMelodic)
+        {
+            if (after.zones.empty())
+                return;
+            gc::core::project::PadLayer layer;
+            layer.hashHex = after.zones.front().hashHex;
+            layer.tune = after.zones.front().tune;
+            after.kind = gc::core::kPadProgramKindDrum;
+            after.layers = { layer };
+            after.zones.clear();
+        }
+        else
+        {
+            if (after.layers.empty())
+                return;
+            gc::core::project::InstrumentZone zone;
+            zone.hashHex = after.layers.front().hashHex;
+            zone.tune = after.layers.front().tune;
+            after.kind = gc::core::kPadProgramKindMelodic;
+            after.zones = { zone };
+            after.layers.clear();
+        }
+        commitProgram (selectedPadId, after);
+        services.log (LogSeverity::info, "pad kind converted (ONE SetPadProgramCommand; the payload collapsed to the first "
+                                           + juce::String (after.kind == gc::core::kPadProgramKindMelodic ? "layer -> a full-range zone"
+                                                                                                         : "zone -> one layer")
+                                           + ", undoable)");
+    }
+
     void programEditorOutputCommit (std::int64_t trackId) override
     {
         if (selectedPadId < 0 || engine == nullptr)

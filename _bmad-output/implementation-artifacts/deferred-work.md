@@ -255,3 +255,35 @@
 - source_spec: `_bmad-output/specs/spec-grid-controller/stories/18-bluetooth-playback-review.md`
   summary: SETTLED (story 18 QA, 2026-12-03) - an `unknown` route classification no longer clears the playback-only gate. The shells keep the last KNOWN gate state (sticky); only a positive bluetooth/wired classification moves it, so a failed query or classifier exception can never re-enable performance/mic while Bluetooth may still be the output.
   evidence: QA flagged the original `unknown` = not-Bluetooth mapping as an AC1 hole; both shells now `return` on unknown after logging the reason. The classifier's `changed` flag still reports the transition so the log stays honest.
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: SETTLED/FIXED (hands-check 2026-12-04). Track mute/solo lit the UI and telemetry but never reached the RT: `trackMuteSet`/`trackSoloSet` updated `desired_.trackFlags` without calling `applyTrackFlagsToDesired()`, so the exchanged strips kept `muted=false`/`soloed=false`. The command path now applies the flags; a regression test asserts audible silence/isolation.
+  evidence: Windows hands-check W67/W68; engine log `route diag` proved pad 0 -> strip 0; after the fix the muted track's dry stopped while the send returns continued. `gc_core_tests` 292 cases green.
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: OPEN (hands-check 2026-12-04). The engine program feed and the shell program mirror can be one publish out of phase: `programKey` alternated between two values on successive ticks after an Out/routing edit, flagging the mirror stale each tick. The re-seed is now idempotent (only writes when the doc differs), so the functional churn is gone; the root phase difference (and the per-tick repaint it causes) remains.
+  evidence: hands-check log "digest diag" lines showed route-stable keys alternating feed/mirror; re-seed count went to 0 after the idempotent guard. Settle with a proper feed/doc-version handshake or by suppressing the re-seed while a shell-issued command is in flight.
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: OPEN (hands-check 2026-12-04). The chrome still omits the OS output route, the output latency/buffer (the AD-13 overage), and the autosave state. `MainView` draws position/tempo/rate/"Master"/voices/touch-delta only; `Master` is the program bus, not the device route, and the 3840-frame overage is console-only.
+  evidence: hands-check W06 F/W08 F with screenshots; `MainView.cpp` data cells. Settle with chrome cells for the device route, output latency/buffer and autosave state (the ui-framework §4 contract).
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: OPEN/LIMITATION (hands-check 2026-12-04). A real MPC project `.xpa` (a zip holding `.xpj` + `[ProjectData]/...`, no `Expansion.xml` at the root) is refused at the archive stage. The expansion-style `.xpa` path expects `Expansion.xml`; the loose folder (with `Expansion.xml` + `.xpm`) imports correctly.
+  evidence: hands-check W14; `pack diag`/analysis reason "the archive holds no such entry (a kit pack needs its expansion manifest)". Settle by either documenting the loose-layout requirement or adding the project-archive shape (read the `.xpj`/`Drum.xpm` + `[ProjectData]` samples).
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: OPEN/POLICY (hands-check 2026-12-04). A real pack whose 909 kit references a missing sample (`909-Rim-F9 Trinity 909 Rim`, absent from the loose folder and the `.xpa`) refuses the whole composite import, so no kits land. The library samples are kept (D6), but the user gets nothing on the pads.
+  evidence: hands-check W14; the repaired copy (with a silent stand-in + no `Cache.json`) imported 3 kits. Settle with a policy choice: import the mappable kits and state the refused one, skip the dangling layer, or keep all-or-nothing with the now-visible error card.
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: OPEN (hands-check 2026-12-04). Two abrupt exits occurred while interacting with the Mix/Program routing surfaces. No WER report and no terminate message were produced; the app now installs a terminate handler + crash file (`%TEMP%\gc-crash.txt`) and WER local dumps, and the re-seed was made idempotent. The crash did not reproduce after that.
+  evidence: hands-check 2026-12-04; the log ended at an autosave with no "stream closed". Keep the crash instrumentation for the next run and chase any recurrence with the dump.
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: APPLIED (hands-check 2026-12-04). The missing melodic authoring path: a DRUM/MELODIC chip in the Program header converts the selected program (first layer -> one full-range zone, or first zone -> one layer) as ONE undoable `SetPadProgramCommand`. W41 is testable; W42-W47 remain to be run.
+  evidence: hands-check "Program header - works as described"; both shells implement the listener (Windows + Android).
+
+- source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
+  summary: OPEN/N-A (hands-check 2026-12-04). The insert over-budget refusal is not reachable from the Mix UI (it exposes only the legal 4 track / 2 master slots), so the visible-refusal acceptance can only be exercised through the core command.
+  evidence: hands-check W71 N/A; the `SetInsertCommand` validator refuses over-budget rows. Settle if a UI surface can ever request an over-budget slot.

@@ -775,3 +775,69 @@ TEST_CASE ("story 16a: the composite command refuses malformed slots")
     }
     CHECK (doc == ProjectDoc {});   // no refusal landed anything
 }
+
+//==============================================================================
+// MPC 2.x nested layout regression: real .xpm files wrap the pad instruments
+// in <Instruments>, and the sample file's name carries a trailing space before
+// the extension while the .xpm's SampleName is trimmed. The old parser only
+// scanned direct children of <Program> (0 kits); the old map key kept the
+// file's trailing space (refused the layer). Both are pinned here.
+//==============================================================================
+TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing-space sample-name mapping")
+{
+    SmokeHarness h ("nested-trailing");
+    const auto nested = h.dir.getChildFile ("nested");
+    nested.createDirectory();
+    auto fs = PlainFsAdapter();
+
+    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Expansion.xml").getFullPathName(),
+                                         juce::String ("<expansion><identifier>x</identifier><title>Nested Pack</title></expansion>")));
+    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Cache.json").getFullPathName(),
+                                         juce::String ("{ \"value0\": { \"programs\": [ \"Nested Kit.xpm\" ], "
+                                                       "\"samples\": [ \"Kick .WAV\" ] } }")));
+    // MPC 2.x shape: <Instruments><Instrument number="1"><Layers><Layer ...
+    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Nested Kit.xpm").getFullPathName(),
+                                         juce::String ("<?xml version=\"1.0\"?>\n"
+                                                       "<MPCVObject><Program type=\"Drum\">"
+                                                       "<ProgramName>Nested Kit</ProgramName>"
+                                                       "<Instruments>"
+                                                       "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>"
+                                                       "<Layers>"
+                                                       "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
+                                                       "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
+                                                       "<SampleName>Kick</SampleName></Layer>"
+                                                       "</Layers></Instrument>"
+                                                       "</Instruments>"
+                                                       "</Program></MPCVObject>")));
+    // The file's bare name has a trailing space before the extension: "Kick .WAV".
+    const auto kick = wavBytes (4800);
+    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Kick .WAV").getFullPathName(),
+                                         kick.data(), kick.size()));
+
+    PackImporter::Analysis analysis;
+    juce::String reason;
+    REQUIRE_MESSAGE (h.pack.analyze (nested.getFullPathName(), analysis, reason).ok, reason);
+
+    // The nested layout must produce the same kit as the flat fixture: 1 kit,
+    // 1 pad, 1 layer mapping SampleName "Kick".
+    REQUIRE (analysis.kits.size() == 1);
+    CHECK (analysis.kits[0].programName == "Nested Kit");
+    REQUIRE (analysis.kits[0].pads.size() == 1);
+    REQUIRE (analysis.kits[0].pads[0].layers.size() == 1);
+    CHECK (analysis.kits[0].pads[0].layers[0].sampleName == "Kick");
+    REQUIRE (analysis.wavFiles.size() == 1);
+    CHECK (analysis.wavFiles[0].endsWith ("Kick .WAV"));
+
+    // The commit must map the trimmed SampleName onto the trailing-space file
+    // (the old map key retained the space, so the lookup refused).
+    PackImporter::Commit commit;
+    REQUIRE_MESSAGE (h.pack.commit (analysis, { 0 }, h.index, commit, reason).ok, reason);
+    CHECK (commit.kitsImported == 1);
+    CHECK (commit.wavsImported == 1);
+    REQUIRE (commit.programs.size() == 1);
+    REQUIRE (commit.programs[0].layers.size() == 1);
+    CHECK (commit.programs[0].layers[0].hashHex.isNotEmpty());
+    CHECK (h.index.size() == 1);
+
+    h.dir.deleteRecursively();
+}

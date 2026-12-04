@@ -59,6 +59,18 @@ void ProgramEditor::paint (juce::Graphics& g)
                     header.removeFromLeft (header.getWidth() / 2).reduced (8, 0),
                     juce::Justification::centredLeft);
 
+        // Story 12 authoring gap: the kind chip (the explicit conversion).
+        {
+            const auto kind = geometry.kindCell();
+            g.setColour (juce::Colour (program.kind == gc::core::kPadProgramKindMelodic ? Pad::buttonActive
+                                                                                       : Pad::buttonIdle));
+            g.fillRect (kind);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (12.0f);
+            g.drawText (program.kind == gc::core::kPadProgramKindMelodic ? "MELODIC" : "DRUM",
+                        kind, juce::Justification::centred);
+        }
+
         // Story 13 (D5): the Out selector (the same chip the melodic card's
         // header paints — Master + the doc's tracks).
         auto chip = header.removeFromRight (110).reduced (4, 6);

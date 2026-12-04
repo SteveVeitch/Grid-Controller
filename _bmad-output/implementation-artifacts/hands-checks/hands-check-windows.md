@@ -1,0 +1,298 @@
+# Hands-Check — Windows 11 Rehearsal (Stories 1–18)
+
+> **Purpose:** rehearse every user-facing surface of stories 1–18 on the Windows test bed
+> before the Fold7 session. The desktop deliberately mimics the Fold7 **unfolded** layout.
+> Every row is one instruction. Record P/F/B/N and a note per row.
+
+**Session header**
+
+| Field | Value |
+|---|---|
+| Date | |
+| Tester | |
+| Head commit (`git log -1 --format=%h`) | |
+| `build-windows.bat test` result | |
+| Audio device / driver | |
+| Bluetooth device (if used) | |
+| Windows build | |
+
+**Result codes:** `P` pass · `F` fail · `B` blocked (could not test) · `N` not applicable.
+**Rule:** do not edit code during the run. Note the item id and observed behaviour; stop a
+section only if the app becomes unusable.
+
+---
+
+## 0. Pre-flight (stories 1–5, 16)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W01 | From the repo root run `build-windows.bat test` | Build succeeds; ctest green; note case/assertion counts printed | P | 288 core / 222,463 assertions; 91 UI / 1,788 assertions; 2/2 targets green |
+| W02 | Confirm the golden engine hash in the test output | `affb3e0eddf2a747` unchanged | P | printed by EngineTests: `deterministic scenario hash: affb3e0eddf2a747 (29184 samples)` |
+| W03 | Run `grid-controller-windows.exe` with no arguments | Console smoke exits 0, prints no visible-reason lines | P | exit 0; exclusive 48 kHz, 3840-frame grant with the AD-13 warning; 0 device errors |
+| W04 | Run `build-windows.bat ui` | Seven-tab UI opens at a sensible size | P | window opened, responding; **new project** created, but the shell seeds a demo pad 0 ("smoke kick renamed", 1 layer) + 2 undo entries — not empty |
+| W05 | Look at the bottom tab bar | Exactly 7 tabs in order: Perform, Steps, Mix, Program, Session, Arrange, Library | P | 7 tabs, correct order |
+| W06 | Look at the chrome | Sample rate, latency/buffer, voice count, output route, autosave state visible; numbers in mono | **F** | 48.0 kHz and 0/64 voices present; **output route absent** ("Master" is the program bus, not the OS device); **autosave state absent** |
+| W07 | Resize the window to ≈748×804 and then ≈411×960, then back | Layout reflows; no horizontal scroll on the narrow shape; tabs stay | P | reflowed clean at both sizes, no horizontal scrollbar |
+| W08 | Note the output-device line | If the grant is 3840 frames (or not 128–256), the visible warning names the numbers (expected on this test bed) | **F** | no output-latency/buffer chip and no AD-13 overage text in the UI; only `touch 0.0ms` (the CAP-4 input delta). Console prints the 3840-frame warning |
+
+## 1. Library — import, tags, removal (stories 4, 16a)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W09 | Library tab → import a WAV through the file picker | Row appears with name/size/duration; recorded-origin chip says imported | P | 808 Kick row, 44.1 kHz / 1 s, imported chip |
+| W10 | Audition the imported WAV | Preview plays; stop works | P | played and stopped. Earlier "clipped" timbre was the AuditionSource chunked-read bug (fixed); the 808 now auditions correctly |
+| W11 | Import an MP3 and an AIFF | Both import; duration plausible; no crash | P / B | AIFF imports after the test file was regenerated valid (the first file was malformed big-endian). MP3 blocked — no file provided |
+| W12 | Try a deliberately corrupt/truncated WAV | Refused with a stated reason; nothing half-imported | **F** | Refusal itself is correct (log: "decodes to no samples (claimed length 0)", no entry), but the error card is painted **behind the rows** — `LibraryPane` draws rows after the card (LibraryPane.cpp:694), so its text and CLOSE are hidden; only the card's bottom border shows |
+| W13 | Import the same WAV again | Idempotent: no duplicate row (or duplicate is obvious and harmless) | P | re-imported 808 Kick; still 3 rows |
+| W14 | Import a kit pack (`.xpa` file or loose kit folder) | Lands as named pad bank(s); bank name visible in Perform/Program | P* | Repaired copy lands **3 kits on banks 1–3**. Real findings: (a) the original pack's 909 kit references a missing `909-Rim-F9 Trinity 909 Rim` sample (also absent from the `.xpa`), (b) the composite import is all-or-nothing, so one dangling sample blocks every kit, (c) the error card is hidden by the paint-order bug, and (d) the `.xpa` here is an MPC *project* archive without `Expansion.xml`, so the `.xpa` path refuses |
+| W15 | Edit a sample's tags, then filter by a tag chip | Tag persists; filter narrows the list | P | tag added via the TAG editor; filter works; row suffix rendered correctly |
+| W16 | Remove one sample that is not in use | Row disappears | P | `test-tone` removed via TAG → REMOVE ENTRY |
+| W17 | Remove a sample assigned to a pad | Refused or cascades as designed; the pad's state stays consistent | P | 909 Clap assigned to pad 1, then removed via TAG → REMOVE ENTRY; confirmation named the cascade and cleared pads 0 + 1 (both shared the asset) |
+
+## 2. Microphone capture — record, trim, normalise, assign (story 11)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W18 | Capture card → arm/record ~5 s, then stop | Elapsed/dropped counters move; stop commits a take | | |
+| W19 | Note the input mode line (exclusive vs shared) | If shared fallback, its reason/impact is stated (expected on many Windows devices) | | |
+| W20 | Trim the take with the in/out handles, then normalise | Trim applies; normalise mints a new take; source intact | | |
+| W21 | Assign the take to a pad, then play it | Sample plays; assignment survives save/reload | | |
+| W22 | Assign the take to an audio track | A region appears on that track at the playhead bar (cache mints first) | | |
+| W23 | Try normalise on silence / already-at-target | Refused naming why | | |
+
+## 3. Perform — pads, assignment, tiers, mute (stories 6, 7, 8)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W24 | Hit pads | Samples play; no clicks at start/stop | P | after the hydrate/audition chunk fix: all pads sound correct across banks 0–3 |
+| W25 | Assign a sample to a pad via Assign mode | Pad shows the assignment; save/reload keeps it | P | assigned from the Assign list; plays correctly. (Save/reload check deferred to W109) |
+| W26 | Add a pad assignment then remove the asset | Assignment disappears cleanly (cascade) | | |
+| W27 | Tap Soft / Medium / Hard, hitting a pad each time | Audible velocity difference; active tier is amber; re-tapping same tier does nothing | P | levels differ as expected; amber follows the active tier; same-tier re-tap is inert |
+| W28 | Mute a pad while its sample is ringing | Sound cuts at the next buffer; unmute does not resurrect the cut voice | | retest with the 10 s tone (kit one-shots decay too fast) |
+| W29 | Start transport, enable/disable metronome | Click audible; silent while stopped | P | clicks heard; silent when stopped |
+| W30 | Stop and locate elsewhere, then play | Transport starts from the located position | | |
+| W31 | Play a 16th-note pattern for ~30 s while watching latency | No dropouts; measured delta reported within ±5 ms where the UI shows it | | |
+| W32 | Check the buffer/latency numbers shown | Record the grant and warning text verbatim for the buffer-grant decision | | |
+
+## 4. Program — drum layers, bands, choke/mute, routing (stories 7, 13)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W33 | Open a pad in Program; add 3 layers with different samples | All layers sound together | P | three layers added and sounding |
+| W34 | Change a layer's level, pan, tune, filter and envelope | Changes audible; preview follows the drag | P | all fields audible and numeric while dragging |
+| W35 | Narrow the velocity bands and hit at different tiers | Layer selection changes with velocity as authored | | guidance clarified (band edges on the 1–127 strip) |
+| W36 | Put two hat-like pads in one choke group | The second cuts the first | P | CHOKE is per layer (C1–C8); two long-tone pads both on C1: the second hit cut the first |
+| W37 | Put two pads in one mute group and mute one | Group behaviour matches the design; unmute restores | P | MUTE membership (M1–M8) is per layer; with M1 on the sounding layer(s), the G1 activity chip silences the pad and releases on the second tap |
+| W38 | Use the Out selector to route the pad to a track | Pad now sounds through that track's strip | | deferred — no tracks exist until Mix (W63) |
+| W39 | Save/reload | Layers, bands, groups and routing all persist | | deferred to W109 |
+| W40 | Undo a program edit | Grid badges/editor re-seed from the digest (no stale badge) | P | undo reverted the edit and the badges/editor followed |
+| W41 | Switch a pad to melodic (NOTE mode) | Kind change accepted; drum-only controls explain why they are unavailable | **B** | **no UI control exists to create/convert a melodic program**; the editor only renders an already-melodic pad. Blocked unless a gesture is missing |
+| W42 | Add 1–3 zones and drag the zone edges | Zones show; edges land where released | **B** | blocked — no melodic program reachable |
+| W43 | Audition a middle key of a zone | Correct sample/pitch region sounds | **B** | blocked |
+| W44 | Play a note outside every zone | It clamps to the nearest boundary and still sounds | **B** | blocked |
+| W45 | Hold a looped note and release it | Clean loop, clean release, no click or stuck voice | **B** | blocked |
+| W46 | Edit the shared filter/envelope card | Both audible on the instrument (shared by design) | **B** | blocked |
+| W47 | Save/reload, then play the same notes | Zones, loop points and shared settings persist; pitch matches | **B** | blocked |
+
+## 5. Program — melodic (story 12)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+
+## 6. Steps — sequencer, lanes, swing, gate (stories 9, 12)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W48 | Program a 16-step pattern across 2 pads | Steps fire; playhead follows the click | | |
+| W49 | Change pattern length and swing | Length respected; swing shifts the feel audibly | | |
+| W50 | Set probability, ratchet and gate on individual steps | Ratchets repeat; short gates cut; 100% gate is natural decay | | |
+| W51 | Edit the step velocity lane | Values persist across save/reload; a 127 lane step stays 127 | | |
+| W52 | In NOTE mode, add a chord as several note records on one slot | Chord plays; each note is independently editable | | |
+| W53 | Move/resize a note in the note editor | One command per gesture; undo restores exactly | | |
+| W54 | On the narrow (cover-width) window, inspect the grid | Cells are data-display; fixed rows/controls still clear 44 px; no horizontal scroll | | |
+| W55 | Delete a step and undo | Exact restoration | | |
+
+## 7. Record / count-in / quantise / note repeat (story 10)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W56 | Set count-in to 1 bar and quantise to 100%, arm Record | Record arms (amber) | | |
+| W57 | Press Play and play 4–8 pads during the count-in and first bar | Count-in clicks; transport and capture start together; hits land on the grid | | |
+| W58 | Stop, then quantise at 50% | Offsets move halfway to the line; feel changes | | |
+| W59 | Undo the quantise | Exact pre-quantise offsets restored | | |
+| W60 | Enable note repeat and hold a pad | Re-fires on the 16th grid; release stops it; second tap disables | | |
+| W61 | While a take is pending commit, try a manual save | Refused, naming the pending take; autosave retries later | | |
+| W62 | Change count-in/strength, save/reload | Values persist | | |
+
+## 8. Mix — strips, inserts, sends, routing, master (story 13)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W63 | Mix tab → add two tracks | Named "Track N"; strips appear | | |
+| W64 | Drag level and pan on a strip | Audible; one command per gesture; an unchanged drag commits nothing | | |
+| W65 | Undo a level drag | Exact previous level | | |
+| W66 | Raise sends A–D | A=reverb, B=delay, C=filter, D=saturation tails audible | | |
+| W67 | Mute a track that is sending to reverb | Dry stops but the reverb tail continues | | |
+| W68 | Solo one of two sounding tracks | Only the soloed track (plus returns) sounds | | |
+| W69 | Cycle insert types through all six and set parameters | Each effect audible; parameter edits don't reset the tail | | |
+| W70 | Switch an insert's TYPE | New effect starts clean (state reset at the buffer boundary) | | |
+| W71 | Add inserts up to the track budget (4) and master budget (2), then one more | Refusal names the budget | | |
+| W72 | Change master level; edit both master inserts | Both audible | | |
+| W73 | Route a pad from the strip routing row, then check Program's Out | Both surfaces show the same route | | |
+| W74 | Remove a track that has a routed pad | Pad re-routes to Master; undo restores track + route | | |
+| W75 | Save/reload | Tracks, sends, inserts, master and routing all persist | | |
+
+## 9. Session — clips and capture (story 14)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W76 | Session tab → capture a clip from a routed pad's pattern | Clip lands with an auto name; appears in the 8×6 grid | | |
+| W77 | Launch the clip while the transport plays | Launch and stop land at the next bar boundary | | |
+| W78 | Set follow to `nextInTrack`, then launch | The follow fires at the boundary | | |
+| W79 | Arm capture, launch/stop clips for a few bars, disarm | Capture chip amber→teal; spans land bar-aligned under ONE undo | | |
+| W80 | Undo the captured arrangement | All captured spans removed in one step | | |
+| W81 | Delete the followed clip, then launch the follower | Refusal names the missing target; the playing clip continues | | |
+| W82 | Save/reload | Clips and spans persist | | |
+
+## 10. Arrange — spans, regions, streaming (stories 14, 15)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W83 | Arrange tab → place, move and remove a clip span | Gestures hit; one undo per gesture | | |
+| W84 | Resize a 1-bar span at the 1–3 px/bar scale | The ≥44 px hit rect makes it reachable; record if not | | |
+| W85 | Toggle play | Playhead reproduces the timeline | | |
+| W86 | Assign a WAV to a track from Library at the playhead bar | A region block appears on that lane | | |
+| W87 | Play; move a region by one bar; play again | Audio starts sample-exact; move stays sample-aligned | | |
+| W88 | Open the region card: trim in/out, fades, loop length | Each edit is one command; unchanged commits nothing; undo exact | | |
+| W89 | Save, close, relaunch | Alignment survives independently of the app clock | | |
+| W90 | Delete a stream cache file from disk, then reopen the project | The lane shows MISS; the prepare affordance recovers it after a re-mint | | |
+| W91 | Play 8 regions on 8 tracks from the same bar for several minutes | No dropouts; note any underruns shown | | |
+
+## 11. Export (story 16)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W92 | Arrange → Export card → mix, 24-bit, 48 kHz, choose a path | Render completes; file plays; progress shown | | |
+| W93 | Export a 16-bit / 44.1 kHz mix | Renders; duration and rate as chosen | | |
+| W94 | Export stems into a chosen folder | One file per track, named `Stem N - <track>.wav` | | |
+| W95 | Cancel a mix mid-render | Partial file is removed | | |
+| W96 | Try export with nothing arranged | Refused, naming why | | |
+| W97 | Arm a take and immediately try export | Refused while capture is pending | | |
+| W98 | Compare the export against live playback (null test) | Exact sample identity (or ±1 LSB at worst) | | |
+
+## 12. Lifecycle rehearsal — Windows equivalents (story 17)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W99 | Play, then minimise and restore the window | Audio continues; transport/playhead do not restart | | |
+| W100 | Alt-tab away and back during playback | No transport reset; UI resumes correctly | | |
+| W101 | Lock the workstation (Win+L) with playback running, then unlock | Record actual behaviour (Windows has no AD-25 service; this is a baseline, not a requirement) | | |
+| W102 | Resize the window during playback | Transport, playhead and selection survive the reflow | | |
+| W103 | Note: share-sheet receive is Android-only | Mark N/A on Windows | | |
+
+## 13. Bluetooth playback-review rehearsal (story 18, optional)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W104 | Connect a Bluetooth output and select it | Route chip switches to Bluetooth; persistent "playback only / timing unreliable" warning band appears | | |
+| W105 | Hit pads and press Record while on Bluetooth | Performance and record are refused naming Bluetooth; transport/audition continue | | |
+| W106 | Disconnect Bluetooth and return to the previous output | Warning clears; performance/mic available again; transport position preserved | | |
+| W107 | Note the classifier | Windows uses a default-endpoint-name heuristic (test-bed convenience); record what it said | | |
+
+## 14. Persistence and honesty (all stories)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W108 | Build a project touching every tab, then close the app | Autosave state shown; clean close | | |
+| W109 | Relaunch | Project restores (prefer autosave); no lost work | | |
+| W110 | Force-quit mid-edit and relaunch | Restores the last complete autosave; no corrupt file | | |
+| W111 | Check every refusal you saw | Each named a reason; no silent downgrade | | |
+| W112 | Check every number in the chrome | Mono, plausible, and matches the device reality | | |
+
+---
+
+## Session result and sign-off
+
+| Count | Value |
+|---|---|
+| Passed | |
+| Failed | |
+| Blocked | |
+| N/A | |
+
+**Open questions / defects (id + one-line description):**
+
+1.
+2.
+3.
+
+**Buffer-grant observation (verbatim warning text + reported frames):**
+
+**Sign-off:** ____________________  **Date:** ____________
+
+> Give feedback by replying with the item ids and `P/F/B/N` + a short note, e.g.
+> `W27 P - sounded different; Hard noticeably louder` or `W70 F - tail cut on param edit too`.
+
+---
+
+# Session log — 2026-12-04 (partial: paused before Session)
+
+**Build:** post-fix working tree (44.1 kHz decode, pack parser, autosave restore, import
+card, send labels, tag suffix, empty refusal, track mute/solo RT application, melodic
+kind chip). 292 core / 263,797 assertions + 91 UI / 1,788 assertions green; golden
+`affb3e0eddf2a747` unchanged.
+
+## Results
+
+| Section | Result |
+|---|---|
+| 0. Pre-flight | W01–W05, W07 P; **W06 F** (no OS output route or autosave state in the chrome); **W08 F** (no output latency/buffer or AD-13 overage in the UI; console only) |
+| 1. Library | W09–W17 **P**; W11 AIFF P / MP3 **B** (no file); W12 **P after the card fix**; W14 **P*** on the repaired copy (original pack's 909 kit references a missing `909-Rim…` sample; `.xpa` is an MPC project archive, refused) |
+| 2. Mic capture | **Not tested** (W18–W23) |
+| 3. Perform | W24–W29 **P**; W30 deferred to Arrange; W31 **P** (715 hits, min 0.00 / mean 0.28 / max 2.35 ms); W32 **P** (3840-frame grant; UI gap = W08) |
+| 4. Program — drum | W33–W37 **P**; W38 deferred (needs tracks); W39 → W109; W40 **P** |
+| 5. Program — melodic | W41 **P** via the new DRUM/MELODIC kind chip; W42–W47 **pending** |
+| 6. Steps | W48–W51, W54, W55 **P**; W52/W53 pending (now unblocked by the kind chip) |
+| 7. Record | W56–W60 **P**; W61 **N/A** (no manual save control); W62 → W109 |
+| 8. Mix | W63–W70, W72, W73, W74 **P**; W71 **N/A** (UI exposes only legal slots); W75 → W109 |
+| 9. Session | **Not tested** (W76–W82) |
+| 10–12. Arrange, regions, export | **Not tested** (W83–W98) |
+| 12. Lifecycle (Windows) | **Not tested** (W99–W103) |
+| 13. Bluetooth (Windows) | **Blocked** (no BT hardware; same as the Fold7 list) |
+| 14. Persistence | **Not tested** (W108–W112) |
+
+## Defects found and fixed this session
+
+1. **44.1 kHz resample static**: `SamplePool::hydrate` and `AuditionSource` read every 4096-frame chunk into the buffer start (tail uninitialised). Fixed both; regression tests added.
+2. **MPC `.xpm` parsing**: pads nest under `<Instruments>` in MPC 2.x; parser scanned only direct `<Program>` children. Fixed; regression test added.
+3. **Trailing-space sample names**: the pack map kept the file's trailing space while the `.xpm` value is trimmed. Fixed (trim both sides); regression test added.
+4. **Autosave-only restore**: the shell called `create` whenever the main `.gcp` was absent, bypassing `openOrRestore` (which restores a lone autosave). Fixed.
+5. **Import card hidden**: the busy/error/summary card painted before the rows and was covered. Now painted after the rows.
+6. **Mix send labels**: `juce::String(char)` promoted to int, showing 65–68. Now `charToString`.
+7. **Tag suffix mojibake**: `%s` was passed a `juce::String`. Now string concatenation.
+8. **Empty refusal**: a `commandRefused` with no detail rendered `refused:`. Now `command refused`.
+9. **Track mute/solo did nothing**: the commands updated the flag table/telemetry but never called `applyTrackFlagsToDesired`, so the RT strips stayed unmuted. Fixed; regression test added.
+10. **No melodic authoring path**: added a DRUM/MELODIC chip in the Program header (ONE undoable command; first layer → full-range zone, first zone → one layer).
+11. **Re-seed churn**: the digest re-seed now only touches the mirror when the doc actually differs (idempotent). Root feed/doc phase churn remains open.
+12. **Crash reports**: a `std::set_terminate` handler + crash file (`%TEMP%\gc-crash.txt`) and WER local dumps are installed; the last crashes left no managed record. Not reproduced after the idempotent re-seed fix.
+
+## Open findings / limitations (see deferred-work.md)
+
+- Chrome honesty: OS output route, output latency/buffer, AD-13 overage and autosave state are still absent from the UI (W06/W08).
+- Digest key churn between the engine feed and the shell mirror (functional impact removed; performance/root cause open).
+- Real MPC project `.xpa` archives (`.xpj` + `[ProjectData]`, no `Expansion.xml`) are refused; the loose folder is the supported path.
+- A pack with one dangling sample refuses **all** kits (the composite is all-or-nothing) and the error was hidden (card fixed, policy open).
+- Tag suffix rendering is fixed, but tagged rows still showed mojibake in one earlier screenshot; recheck after the fix.
+- `W71` (insert over-budget refusal) is not reachable from the UI; core-tested only.
+
+## Artifacts for the next session
+
+- Test pack (loose, works): `…\F9 Trinity Kits Standalone V2.44\F9 Trinity Kits Standalone\F9 Trinity Kits`
+- Repaired pack (adds the missing rim): `C:\Users\steve\Downloads\F9 Trinity Kits Repaired` (no `Cache.json`, so folder enumeration is used)
+- Corrupt import fixture: `C:\Users\steve\Downloads\gc-handscheck\corrupt-truncated.wav`
+- Valid AIFF: `…\gc-handscheck\test-tone.aiff`; long tone: `test-tone-long.wav`
+- App data (autosave): `%APPDATA%\GridController\ui-grid.gcp-*.autosave`
+
+## Resume point
+
+**Windows W76 (Session).** Then Arrange/regions/export (W83–W98), the Windows lifecycle rehearsal (W99–W103), and persistence (W108–W112). The Fold7 session has not started (list ready; Bluetooth pre-marked blocked).

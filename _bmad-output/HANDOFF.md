@@ -14,6 +14,18 @@ Read this first when starting a new session on this project. It exists so a fres
 - Spec complete as of commit `a3677e0` (CAP-15); architecture spine complete 2026-11-26; check `git log -1` for the current head.
 - **Device fact:** the acceptance Fold7 runs Android 17 (API 37) / One UI 9.0 — the spec's "Android 16, One UI 8" was the shipping baseline; corrected 2026-11-26.
 
+## Hands-check + fix pass — 2026-12-04 (paused mid-Windows pass)
+
+A Windows hands-check (stories 1–18) was run and paused **before the Session pane**. Two checklists live in `_bmad-output/implementation-artifacts/hands-checks/` (Windows + Fold7); the Windows file carries the full session log and resume point.
+
+**Resume at Windows W76 (Session).** Status unchanged: stories 1–15/16a done; 16/17/18 in review; 19 ready-for-dev.
+
+**Fixed during the pass** (see `deferred-work.md` for the open items): 44.1 kHz resample/audition chunk decode (static); MPC `.xpm` nested `<Instruments>` + trailing-space sample mapping; autosave-only restore on launch; import busy/error/summary card hidden behind rows; Mix send labels 65–68 → A–D; tag-suffix `%s` mojibake; empty `refused:` text; **track mute/solo never applied to the RT strips** (`applyTrackFlagsToDesired` missing); a Program-header **DRUM/MELODIC kind chip** (the missing melodic authoring path); idempotent program re-seed.
+
+**Still open:** the chrome does not surface the OS output route, output latency/buffer, AD-13 overage or autosave state (W06/W08); engine-feed/shell digest churn (functional impact removed, root cause open); real MPC project `.xpa` archives are refused (loose folder works); an all-or-nothing pack with one dangling sample blocks every kit (policy open); the two earlier crashes left no managed crash record and did not reproduce after the idempotent re-seed fix (terminate handler + WER local dumps are installed).
+
+**Gate at pause:** 292 core cases / 263,797 assertions + 91 UI cases / 1,788 assertions green; golden `affb3e0eddf2a747` unchanged; `build-windows.bat` clean.
+
 ## Epic structure & navigation
 
 All work is tracked as **Epic 1** — the single v1 epic; every story lives in it.

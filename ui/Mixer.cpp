@@ -87,7 +87,7 @@ void Mixer::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::detailText));
             g.setFont (9.0f);
-            g.drawText (juce::String ((char) ('A' + b)), cell.removeFromTop (12), juce::Justification::centred);
+            g.drawText (juce::String::charToString ((juce::juce_wchar) ('A' + b)), cell.removeFromTop (12), juce::Justification::centred);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
             g.drawText (draggingHere ? juce::String (dragPreview) : juce::String (row.sends[b]),

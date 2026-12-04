@@ -265,7 +265,14 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
 
     std::set<int> seenInstruments;
 
-    for (const auto* instrumentElement : programElement->getChildIterator())
+    // MPC 2.x nests the pad instruments under <Instruments>; older fixtures
+    // (and some exporters) put them directly under <Program>. Accept both -
+    // the same per-instrument parse, one code path.
+    const juce::XmlElement* instrumentsElement = programElement->getChildByName ("Instruments");
+    if (instrumentsElement == nullptr)
+        instrumentsElement = programElement;
+
+    for (const auto* instrumentElement : instrumentsElement->getChildIterator())
     {
         if (instrumentElement == nullptr || instrumentElement->getTagName() != "Instrument")
             continue;
@@ -978,7 +985,7 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
             return io::PortStatus::failure (outReason);
         }
 
-        sampleNameToHash[displayName.toUpperCase()] = imported.hashHex;
+        sampleNameToHash[displayName.trim().toUpperCase()] = imported.hashHex;
         AssetRef asset { imported.hashHex };
         bool known = false;
         for (const auto& existing : out.assets)
@@ -1049,14 +1056,14 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
             program.kind = gc::core::kPadProgramKindDrum;
             for (const auto& layer : pad.layers)
             {
-                auto hashIt = sampleNameToHash.find (layer.sampleName.toUpperCase());
+                auto hashIt = sampleNameToHash.find (layer.sampleName.trim().toUpperCase());
                 if (hashIt == sampleNameToHash.end())
                 {
                     // The .xpm's SampleName may carry the file extension (or
                     // otherwise not match the stripped display name): retry the
                     // extension-stripped form before refusing, and count the
                     // normalisation (D4: stated, never silent).
-                    hashIt = sampleNameToHash.find (sansExtension (layer.sampleName).toUpperCase());
+                    hashIt = sampleNameToHash.find (sansExtension (layer.sampleName).trim().toUpperCase());
                     if (hashIt != sampleNameToHash.end())
                         countKind (out.unsupported, "sample-name extension normalisation (matched by bare name)", 1);
                 }

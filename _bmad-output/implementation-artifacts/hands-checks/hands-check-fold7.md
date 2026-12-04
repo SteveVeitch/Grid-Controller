@@ -1,0 +1,257 @@
+# Hands-Check — Samsung Galaxy Z Fold7 (Stories 1–18)
+
+> **Purpose:** the acceptance-device pass, ordered to match the Windows rehearsal so the
+> two sessions can be compared row-for-row. Every row is one instruction.
+> **Bluetooth is BLOCKED for this session** (no BT hardware available) — section 13 is
+> deferred and must be run later before story 18 is stamped done.
+> The cross-device container round trip is deferred to story 19.
+
+**Session header**
+
+| Field | Value |
+|---|---|
+| Date | |
+| Tester | |
+| Head commit (`git log -1 --format=%h`) | |
+| APK build (`build-fold7.bat install` / `release`) | |
+| Device serial (`adb devices`) | |
+| Android / One UI version | |
+| Bluetooth device (if used) | **blocked — none this session** |
+
+**Result codes:** `P` pass · `F` fail · `B` blocked · `N` not applicable.
+**Rule:** no code changes during the run; note the id + observation. Keep a second terminal
+running `adb logcat -s GridController` (clear it first) so failures carry evidence.
+
+---
+
+## 0. Pre-flight and on-device tests (stories 1, 2, 4, 5, 16)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F01 | Connect the Fold7 with USB debugging; `adb devices` | Device listed as `device` | | |
+| F02 | Run `build-fold7.bat install` | Build + install + launch succeed | | |
+| F03 | In the logcat terminal, look for the audio-open line | Exclusive AAudio, 48 kHz, stereo; record buffer/capacity/burst (expect 1536 / 3072 / 96) | | |
+| F04 | Look for the AD-13 budget warning | It names the numbers (1536 frames ≈ 32 ms); no silent clamp | | |
+| F05 | Note the RECORD_AUDIO permission prompt at launch | Known ledgered behaviour: prompt fires at launch, not first record — grant it | | |
+| F06 | Confirm the app is not asking for POST_NOTIFICATIONS | Deliberately not requested — note it (affects F113) | | |
+| F07 | Locate `engine_tests` under `shells/android/app/.cxx/**/arm64-v8a/`; `adb push` it to `/data/local/tmp/`; run `adb shell /data/local/tmp/engine_tests` | Exit 0, all legs pass; note leg count | | |
+| F08 | In its output, confirm the engine golden | `affb3e0eddf2a747` | | |
+| F09 | Confirm the two export goldens printed by the suite | 24/48 `0x87a86aeb5a008909`; 24/44.1 `0x1e4528859f1d50fa` | | |
+| F10 | Run `adb shell /data/local/tmp/appfs_adapter_tests` (from the prior build) | Exit 0, 5 legs, 0 failed | | |
+
+## 1. Library — SAF import, share sheet, packs (stories 4, 16a, 17)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F11 | Library → import a WAV through the SAF picker | Row appears with duration/size; imported-origin chip | | |
+| F12 | Audition it | Preview plays and stops | | |
+| F13 | Import an MP3 and an AIFF | Both import; honest durations | | |
+| F14 | Try a corrupt/truncated WAV | Refused with a stated reason | | |
+| F15 | Import the kit pack `.xpa` at `…\F9 Trinity Kits Standalone\F9 Trinity Kits\F9 Trinity Kits.xpa` | Lands as named banks (808 / 80s / 909); bank name visible | | |
+| F16 | Import the loose kit folder `…\F9 Trinity Kits Standalone\F9 Trinity Kits` (fresh project, or accept the overwrite prompt) | Loose layout imports; if it re-imports the same kits, the overwrite confirmation names them | | |
+| F17 | Import from a cloud/other provider via the SAF picker (if available) | Streamed read works or refuses visibly | | |
+| F18 | Edit tags and filter by tag chip | Persists; filtering works | | |
+| F19 | Remove an unused sample | Row disappears | | |
+| F20 | Remove a sample used by a pad | Cascades/refuses as designed; no orphan | | |
+| F21 | **Cold share:** close the app fully, then share a WAV from another app to Grid Controller | App launches, imports, opens the Library tab | | |
+| F22 | **Cold share:** repeat with the `.xpa` | Imports as a pack/bank | | |
+| F23 | **Warm share:** with the app running, share a WAV from another app | `onNewIntent` receives it, imports, opens Library | | |
+| F24 | Share a file while an import is already running | Refused visibly (busy importer) | | |
+
+## 2. Microphone capture (story 11)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F25 | Capture → record ~10 s, then stop | Elapsed/dropped counters honest; take committed | | |
+| F26 | Look at the input-mode line | Exclusive AAudio input expected; if shared fallback, reason + impact stated | | |
+| F27 | Background the app mid-capture, then return | Capture finalises truncated and says so (no corrupt take) | | |
+| F28 | Trim in/out and normalise | Trim applies; normalise mints a new take; source intact | | |
+| F29 | Assign the take to a pad and play against the metronome | Sample-accurate; audible | | |
+| F30 | Assign the take to a track (region) | Region lands at the playhead bar | | |
+
+## 3. Perform — pads, tiers, mute, latency (stories 6, 8)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F31 | Hit pads; press as many fingers as you can (up to the panel's report) | All report; no crash; the app imposes no cap below 16 | | |
+| F32 | Assign a sample to a pad via Assign mode; save/reload | Persists | | |
+| F33 | Tap Soft / Medium / Hard and hit a pad each time | Tiers audibly different; amber active; same-tier re-tap does nothing | | |
+| F34 | Mute a ringing pad | Cut at the next buffer; unmute does not resurrect | | |
+| F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | | |
+| F36 | Check the tier strip on the cover | Reachable, no horizontal scroll | | |
+| F37 | Start/stop transport; toggle metronome | Click works; silent while stopped; no clicks/pops | | |
+| F38 | Check the tier strip and transport on the unfolded display | Same layout contract; 44 dp | | |
+| F39 | Check the buffer/latency numbers shown | Record the grant and warning text verbatim for the buffer-grant decision | | |
+
+## 4. Program — drum layers, bands, choke/mute, routing (stories 7, 13)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F40 | Build a 3-layer pad | Layers stack | | |
+| F41 | Edit per-layer level/pan/tune/filter/env | Audible; preview follows | | |
+| F42 | Narrow velocity bands; hit at each tier | Band selection switches layers | | |
+| F43 | Choke a hat pair | Second cuts first | | |
+| F44 | Mute group across two pads | Group mutes as designed | | |
+| F45 | Route the pad to a track via Out; check Mix strip routing row | Both show the same route | | |
+| F46 | Save/reload | All program state persists | | |
+| F47 | Undo a program edit | Grid badges/editor re-seed (digest) | | |
+
+## 5. Program — melodic NOTE mode (story 12)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F48 | Switch a pad to melodic | Kind accepted; drum-only controls name why unavailable | | |
+| F49 | Add zones and drag edges | Edges land correctly by touch | | |
+| F50 | Audition a middle key | Correct zone sounds | | |
+| F51 | Play outside all zones | Clamps to nearest boundary and sounds | | |
+| F52 | Hold a looped note and release | Clean loop and release; no stuck voice | | |
+| F53 | Check zone-instrument layout on the cover (8 zones) | No horizontal scroll; if it overflows, note it (ledgered DG1 risk) | | |
+| F54 | Save/reload and replay | Pitch and loop points match | | |
+
+## 6. Steps — sequencer, lanes, swing, gate (stories 9, 12)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F55 | Program a pattern; play against the click | Steps fire; playhead tracks | | |
+| F56 | Change length and swing | Audible swing shift; length respected | | |
+| F57 | Set probability/ratchet/gate | Behaviours match; short gate cuts | | |
+| F58 | Edit the velocity lane; save/reload | A 127 step stays 127 | | |
+| F59 | NOTE mode: record a chord as multiple note records | Chord plays; notes independently editable | | |
+| F60 | Move/resize notes; undo | One command per gesture; exact undo | | |
+| F61 | Inspect the grid on the cover | Cells are data-display; fixed controls clear 44 dp; no horizontal scroll | | |
+| F62 | Undo a steps edit and watch the mirror | Steps card reflects restored state | | |
+
+## 7. Record, count-in, quantise, note repeat (story 10)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F63 | Count-in 1 bar, quantise 100%, arm Record, then Play | Count-in clicks; transport and capture start together | | |
+| F64 | Play pads; stop | Hits captured; take commits as one command | | |
+| F65 | Quantise 50%, then undo | Feel changes, then restores exactly | | |
+| F66 | Enable note repeat, hold a pad | Re-fires on the 16th grid; release stops; second tap disables | | |
+| F67 | Check the transport strip + Q drawer on the cover | Six buttons fit; Q drawer cells clear 44 dp | | |
+| F68 | Try a manual save with a take pending | Refused naming the pending take | | |
+
+## 8. Mix — strips, inserts, sends, master (story 13)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F69 | Add two tracks | "Track N" names; strips appear | | |
+| F70 | Drag level/pan; undo | One command per gesture; unchanged commits nothing; undo exact | | |
+| F71 | Raise sends A–D | Reverb / delay / filter / saturation tails audible | | |
+| F72 | Mute a sending track | Dry stops; reverb tail continues | | |
+| F73 | Solo one of two tracks | Correct isolation | | |
+| F74 | Cycle all six insert types; edit params | Each audible; parameter edit keeps the tail | | |
+| F75 | Switch an insert TYPE | Tail resets at the buffer boundary | | |
+| F76 | Exceed track (4) and master (2) insert budgets | Refusal names the budget | | |
+| F77 | Master level + both master inserts | Audible | | |
+| F78 | On the cover, open the Mix pane | Compact rows fit; the insert parameter card is reachable | | |
+| F79 | Route a pad from the strip row and from Program's Out | Same route on both | | |
+| F80 | Remove a routed track; undo | Pad falls back to Master; undo restores exactly | | |
+| F81 | Save/reload | All mixer state persists | | |
+
+## 9. Session — clips and capture (story 14)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F82 | Capture a clip from a routed pad's pattern | Auto-named clip in the 8×6 grid | | |
+| F83 | Launch/stop while playing | Bar-boundary launch and stop | | |
+| F84 | Follow `nextInTrack` | Follow fires at the boundary | | |
+| F85 | Arm capture, launch/stop for a few bars, disarm | Chip amber→teal; bar-aligned spans under ONE undo | | |
+| F86 | Undo the captured arrangement | All spans removed in one step | | |
+| F87 | Delete the followed clip, launch the follower | Refusal names the missing clip; playing clip continues | | |
+| F88 | Session pane on the cover | Slots, editor card and capture chip usable; no horizontal scroll | | |
+
+## 10. Arrange — spans, regions, streaming (stories 14, 15)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F89 | Place/move/remove clip spans | Gestures land; one undo per gesture | | |
+| F90 | Touch a 1-bar span / tiny region | The ≥44 px selection rect makes the card reachable | | |
+| F91 | Open a SpanCard; use START/LENGTH steppers | Span moves/resizes by whole bars | | |
+| F92 | Open a RegionCard; use START stepper and CLOSE | Works by touch; CLOSE dismisses | | |
+| F93 | Play the timeline | Playhead and audio match | | |
+| F94 | Assign a WAV to a track at the playhead bar | Region appears, sample-aligned | | |
+| F95 | Play a region through its strip | Level/pan/sends/inserts apply | | |
+| F96 | Trim/fade/loop in the RegionCard; move by 1 bar; save/reload | Edits commit per gesture; alignment survives reload | | |
+| F97 | Delete a stream cache, then reopen | Lane shows MISS; prepare recovers after re-mint | | |
+| F98 | 8 regions on 8 tracks from the same bar, 30 min sustained | No dropouts; record any underruns | | |
+| F99 | Check the 256-bar overview on the cover | Fits without horizontal scroll | | |
+
+## 11. Export (story 16)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F100 | Arrange → Export card on the cover | Reachable; ≥44 dp; no horizontal scroll; header EXPORT toggle works | | |
+| F101 | Export a 24-bit / 48 kHz mix via `ACTION_CREATE_DOCUMENT` | Picker opens; render completes; file plays | | |
+| F102 | Export a 16-bit / 44.1 kHz mix | Correct rate/bit depth | | |
+| F103 | Export stems into a picked folder (`ACTION_OPEN_DOCUMENT_TREE`) | One `Stem N - <track>.wav` per track; provider accepts the creates | | |
+| F104 | Cancel mid-render | Partial output is removed | | |
+| F105 | Export with nothing arranged | Refused naming why | | |
+| F106 | Export while a take/capture is pending | Refused | | |
+
+## 12. Fold lifecycle and focus (story 17)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F107 | With playback running, fold the device | Audio continues uninterrupted; log shows one `display settle: window re-attached`; no Activity recreation | | |
+| F108 | With playback running, unfold | Same: continuous audio, one settle, no restart; position preserved | | |
+| F109 | Repeat fold/unfold several times quickly | Coalesced settles; no crash, no stuck blank window | | |
+| F110 | Fold/unfold while stopped | Layout correct; nothing restarts | | |
+| F111 | Lock the screen during playback | Playback continues (foreground service); record whether any notification is visible | | |
+| F112 | Unlock | App resumes correctly; position preserved | | |
+| F113 | Trigger a call or otherwise force audio-focus loss during playback | Transport stops, position preserved, no auto-resume | | |
+| F114 | Return to the app after focus loss | No auto-resume; Play resumes from the preserved position | | |
+
+## 13. Bluetooth playback-review — **BLOCKED THIS SESSION** (story 18)
+
+> Owner decision: no Bluetooth hardware available. Run this section before story 18 is
+> stamped done. Rows are pre-filled `B`.
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F115 | Start playback on the speaker, then connect a Bluetooth output | Route chip changes; persistent warning band appears; audio continues with no restart | B | blocked — no BT hardware |
+| F116 | Hit pads while on Bluetooth | Refused with the stated reason; `performanceRefused` count observable | B | blocked |
+| F117 | Press Record (and arm arrangement capture) on Bluetooth | Refused naming Bluetooth; the arm never sticks | B | blocked |
+| F118 | Audition a sample on Bluetooth | Audition still sounds (audition is allowed) | B | blocked |
+| F119 | Sequenced steps on Bluetooth | Continue to play | B | blocked |
+| F120 | Check the cover while gated | Warning band visible; pads outlined; Rec dimmed but the tap still forwards and is refused | B | blocked |
+| F121 | Disconnect Bluetooth mid-playback | Warning clears; performance and mic re-enable; transport position preserved | B | blocked |
+| F122 | Take a call / lose focus while gated | Transport stops cleanly; no auto-resume; gate state stays correct | B | blocked |
+| F123 | Play a 10-minute mix over Bluetooth | No dropouts or stalls | B | blocked |
+| F124 | Reconnect Bluetooth after a disconnect | Gate re-engages; no stuck state | B | blocked |
+
+## 14. Persistence, honesty and recovery
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F125 | Build a project touching every tab, then background and return | Autosave state visible; no loss | | |
+| F126 | Force-stop the app and relaunch | Restores the last complete autosave | | |
+| F127 | Kill the app mid-save (if reproducible) | No corrupt project; safe refusal or recovery | | |
+| F128 | Check every refusal seen during the session | Names a reason; no silent downgrade | | |
+| F129 | Check every number in the chrome on both displays | Mono, plausible, matches reality | | |
+
+---
+
+## Session result and sign-off
+
+| Count | Value |
+|---|---|
+| Passed | |
+| Failed | |
+| Blocked | 10 (Bluetooth section) |
+| N/A | |
+
+**Open questions / defects (id + one-line description):**
+
+1.
+2.
+3.
+
+**Measured numbers (grant / latency / underruns / export hashes):**
+
+**Fold-transition log evidence (the settle line + absence of `onCreate`):**
+
+**Sign-off:** ____________________  **Date:** ____________
+
+> Feedback format: one line per item id, e.g. `F108 P — audio continuous, one settle line`.

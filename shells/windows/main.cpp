@@ -14,6 +14,12 @@
 // wires touch → ingress through the one input-latency model (AD-4), and drives
 // the engine + ProjectController::tick() from a timer.
 
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <fstream>
+#include <string>
+
 #include <juce_core/juce_core.h>
 
 #include <objbase.h>
@@ -2650,8 +2656,20 @@ public:
             services.log (LogSeverity::error, "ui: could not check the project path: " + s.reason);
             return false;
         }
+        // A lone autosave is a real project state (the normal case after a
+        // clean quit that only autosaved): openOrRestore prefers it. Only a
+        // first run with neither file creates a new project.
+        bool autosaveExists = false;
+        if (auto s = fs.exists (gc::core::project::ProjectController::autosavePathFor (services, projectPath),
+                                autosaveExists);
+            ! s.ok)
+        {
+            services.log (LogSeverity::error, "ui: could not check the autosave path: " + s.reason);
+            return false;
+        }
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
-        const auto opened = projectExists ? controller->openOrRestore (projectPath) : controller->create (projectPath);
+        const auto opened = (projectExists || autosaveExists) ? controller->openOrRestore (projectPath)
+                                                              : controller->create (projectPath);
         if (! opened.ok)
         {
             services.log (LogSeverity::error, "ui: could not open the project: " + opened.reason);
@@ -3176,6 +3194,40 @@ private:
     // SetPadProgramCommand the Mixer strip's routing row commits (the two
     // surfaces, one command; the commitProgram discipline stores back only on
     // success).
+    void programEditorKindToggle() override
+    {
+        if (selectedPadId < 0 || engine == nullptr)
+            return;
+        auto after = programs[(std::size_t) selectedPadId];
+        if (after.kind == gc::core::kPadProgramKindMelodic)
+        {
+            if (after.zones.empty())
+                return;
+            gc::core::project::PadLayer layer;
+            layer.hashHex = after.zones.front().hashHex;
+            layer.tune = after.zones.front().tune;
+            after.kind = gc::core::kPadProgramKindDrum;
+            after.layers = { layer };
+            after.zones.clear();
+        }
+        else
+        {
+            if (after.layers.empty())
+                return;
+            gc::core::project::InstrumentZone zone;
+            zone.hashHex = after.layers.front().hashHex;
+            zone.tune = after.layers.front().tune;
+            after.kind = gc::core::kPadProgramKindMelodic;
+            after.zones = { zone };
+            after.layers.clear();
+        }
+        commitProgram (selectedPadId, after);
+        services.log (LogSeverity::info, "pad kind converted (ONE SetPadProgramCommand; the payload collapsed to the first "
+                                           + juce::String (after.kind == gc::core::kPadProgramKindMelodic ? "layer -> a full-range zone"
+                                                                                                         : "zone -> one layer")
+                                           + ", undoable)");
+    }
+
     void programEditorOutputCommit (std::int64_t trackId) override
     {
         if (selectedPadId < 0 || engine == nullptr)
@@ -4237,6 +4289,14 @@ private:
     //==========================================================================
     void pushImportFeedToPane (const gc::ui::LibraryPane::ImportFeed& feed)
     {
+        // A terminal feed (done/error) must not be overwritten by a stale
+        // "importing" snapshot the 10 Hz tick may still hold: clear the
+        // pending slot in the same step that shows the terminal state.
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            pendingImportFeed_ = {};
+            importFeedDirty_ = false;
+        }
         if (mainView != nullptr)
             mainView->library().setImportFeed (feed);
     }
@@ -6400,27 +6460,36 @@ private:
         if (! controller->undo().gate().isQuiescent())
             return;   // a command is mid-application: the next tick retries
         const auto& doc = controller->doc();
+        bool changed = false;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
             if (! programMirrorStale[(std::size_t) padId])
                 continue;
             const int bank = padId / gc::core::kPadsPerBank;
             const int pad = padId % gc::core::kPadsPerBank;
-            bool found = false;
+            const gc::core::project::PadProgram* docProgram = nullptr;
             for (const auto& program : doc.pads)
                 if (program.bank == bank && program.pad == pad)
                 {
-                    programs[(std::size_t) padId] = program;
-                    found = true;
+                    docProgram = &program;
                     break;
                 }
-            if (! found)
-                programs[(std::size_t) padId] = gc::core::project::PadProgram {};
+            const gc::core::project::PadProgram emptyProgram {};
+            const auto& resolved = docProgram != nullptr ? *docProgram : emptyProgram;
+            // The digest and the doc can be one publish apart; only touch the
+            // mirror when the doc's program ACTUALLY differs (an idempotent
+            // re-seed - a feed/doc phase difference must not loop forever).
+            if (! (programs[(std::size_t) padId] == resolved))
+            {
+                programs[(std::size_t) padId] = resolved;
+                changed = true;
+            }
             programMirrorStale[(std::size_t) padId] = false;
         }
-        services.log (LogSeverity::info,
-                      "program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; "
-                      "undone program edits surface here)");
+        if (changed)
+            services.log (LogSeverity::info,
+                          "program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; "
+                          "undone program edits surface here)");
     }
 
     // Story 12: the source card's peaks feed — the SELECTED ZONE's blob read
@@ -6490,7 +6559,11 @@ private:
                 return juce::String::formatted ("note-repeat window overflow: %d events against %d capacity - refused",
                                                 (int) refusal.numberA, (int) refusal.numberB);
             case gc::core::engine::RefusalCode::commandRefused:
-                return juce::String ("refused: ") + juce::String (refusal.detail);
+            {
+                const juce::String detail (refusal.detail);
+                return detail.isNotEmpty() ? juce::String ("refused: ") + detail
+                                           : juce::String ("command refused");
+            }
             case gc::core::engine::RefusalCode::performanceRefused:
                 return juce::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
                                                 (int) refusal.numberA);
@@ -6629,8 +6702,43 @@ private:
 };
 } // namespace
 
+namespace
+{
+void writeCrashLine (const std::string& line)
+{
+    char* temp = nullptr;
+    size_t tempLen = 0;
+    _dupenv_s (&temp, &tempLen, "TEMP");
+    const std::string dir = temp != nullptr ? std::string (temp) : std::string (".");
+    std::free (temp);
+    std::ofstream out (dir + "\\gc-crash.txt", std::ios::app);
+    if (out)
+    {
+        out << line << '\n';
+        out.flush();
+    }
+    std::fprintf (stderr, "%s\n", line.c_str());
+    std::fflush (stderr);
+}
+} // namespace
+
 int main (int argc, char* argv[])
 {
+    std::set_terminate ([]()
+    {
+        if (auto e = std::current_exception())
+        {
+            try { std::rethrow_exception (e); }
+            catch (const std::exception& ex) { writeCrashLine (std::string ("TERMINATE std::exception: ") + ex.what()); }
+            catch (...) { writeCrashLine ("TERMINATE unknown exception"); }
+        }
+        else
+        {
+            writeCrashLine ("TERMINATE (no current exception)");
+        }
+        std::abort();
+    });
+
     CoInitializeEx (nullptr, COINIT_MULTITHREADED);
     timeBeginPeriod (1); // stabilise the RT pump's wait granularity (winmm)
 

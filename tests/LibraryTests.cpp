@@ -17,6 +17,7 @@
 #include <juce_cryptography/juce_cryptography.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -720,6 +721,65 @@ TEST_CASE ("audition: one-time linear rate conversion when the decoded rate diff
     CHECK (finished);
     CHECK (frames >= 4800); // 2400 source frames doubled by the 24k -> 48k conversion
     CHECK (frames < 4800 + 256);
+
+    dir.deleteRecursively();
+}
+
+// Regression: audition's chunked decode used to write every 4096-frame chunk
+// at the PCM buffer's index 0, leaving the tail uninitialised. A long ramp
+// must be non-silent and finite even in its last 1024 frames.
+TEST_CASE ("audition: a >4096-frame source decodes the tail (chunk-offset regression)")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("audition-chunked");
+
+    // 10000 frames at 44.1 kHz spans three 4096-frame chunks; no rate
+    // conversion (the blob rate equals the stream rate) so the expected PCM
+    // ramp is known exactly.
+    const auto bytes = makeWavBytes (2, 44100, 10000);
+    const auto blob = dir.getChildFile ("blob-long");
+    REQUIRE (gc::core::project::writeAtomically (fs, blob.getFullPathName(), bytes.data(), bytes.size()).ok);
+
+    gc::core::io::AuditionSource source;
+    REQUIRE (source.load (fs, blob.getFullPathName(), 44100.0).ok);
+    CHECK (source.isPlaying());
+
+    juce::AudioBuffer<float> buffer (2, 256);
+    std::vector<float> leftPcm;
+    leftPcm.reserve (10000);
+    int frames = 0;
+    while (frames < 10000 && ! source.isFinished())
+    {
+        source.processAudio (buffer, frames);
+        const int take = std::min (buffer.getNumSamples(), 10000 - frames);
+        for (int i = 0; i < take; ++i)
+            leftPcm.push_back (buffer.getSample (0, i));
+        frames += take;
+    }
+    REQUIRE ((int) leftPcm.size() == 10000);
+    CHECK (source.isFinished());
+
+    // The tail (last 1024 frames) must carry the same ramp signal as the head,
+    // not uninitialised memory. The fixture's sample n is ((n % 1000) * 32
+    // - 16000) / 32768; with the 90-degree offset on odd (right-channel)
+    // interleaved samples the left channel's value at frame n is the same
+    // formula applied to n.
+    double headRms = 0.0, tailRms = 0.0;
+    for (int i = 0; i < 1024; ++i)
+    {
+        const float head = leftPcm[(std::size_t) i];
+        const float tail = leftPcm[(std::size_t) (10000 - 1024 + i)];
+        CHECK (std::isfinite (head));
+        CHECK (std::isfinite (tail));
+        headRms += (double) head * (double) head;
+        tailRms += (double) tail * (double) tail;
+    }
+    headRms = std::sqrt (headRms / 1024.0);
+    tailRms = std::sqrt (tailRms / 1024.0);
+    CHECK (headRms > 0.2);
+    CHECK (tailRms > 0.2);          // fails on the old uninitialised tail
+    CHECK (tailRms > headRms * 0.5);
+    CHECK (tailRms < headRms * 2.0);
 
     dir.deleteRecursively();
 }

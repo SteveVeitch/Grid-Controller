@@ -618,67 +618,8 @@ void LibraryPane::paint (juce::Graphics& g)
 
     const auto rows = rowsArea();
 
-    // ---- the empty / busy / error states (D8 — honest, never a blank pane,
-    // never a silent stall) ----
-    if (import_.phase == ImportFeed::Phase::analyzing || import_.phase == ImportFeed::Phase::importing)
-    {
-        // The busy card: the mono progress numbers (processed/total), the
-        // stage, and the last summary line — never a silent stall.
-        auto card = importCard();
-        g.setColour (juce::Colour (Pad::paneBackground));
-        g.fillRect (card);
-        g.setColour (juce::Colour (Pad::tierActive));
-        g.drawRect (card);
-        g.setColour (juce::Colour (Pad::text));
-        g.setFont (13.0f);
-        g.drawText (import_.busyWhat.isNotEmpty() ? import_.busyWhat : "importing", card.removeFromTop (28).reduced (8, 0),
-                    juce::Justification::centredLeft);
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
-        g.drawText (juce::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal),
-                    card.removeFromTop (24).reduced (8, 0), juce::Justification::centredLeft);
-        for (const auto& line : import_.summaryLines)
-        {
-            auto lineRect = card.removeFromTop (18).reduced (8, 0);
-            if (lineRect.isEmpty())
-                break;
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
-            g.setColour (juce::Colour (Pad::detailText));
-            g.drawText (line, lineRect, juce::Justification::centredLeft);
-        }
-    }
-    else if (import_.phase == ImportFeed::Phase::done || import_.phase == ImportFeed::Phase::error)
-    {
-        // The summary card (done) / the error card (every refusal with its
-        // path + stage — D8's per-file list).
-        auto card = importCard();
-        g.setColour (juce::Colour (Pad::paneBackground));
-        g.fillRect (card);
-        g.setColour (juce::Colour (import_.phase == ImportFeed::Phase::error ? 0xffff6f61 : Pad::tierActive));
-        g.drawRect (card);
-
-        const auto closeCell = importCloseCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
-        g.fillRect (closeCell);
-        g.setColour (juce::Colour (Pad::text));
-        g.setFont (12.0f);
-        g.drawText ("CLOSE", closeCell, juce::Justification::centred);
-
-        auto text = card.withTrimmedBottom (closeCell.getHeight() + 4).reduced (8, 2);
-        g.setFont (13.0f);
-        g.drawText (import_.phase == ImportFeed::Phase::error ? "IMPORT REFUSED:" : "IMPORT SUMMARY:",
-                    text.removeFromTop (24).reduced (0, 0), juce::Justification::centredLeft);
-        const auto& lines = import_.phase == ImportFeed::Phase::error ? import_.refusalLines : import_.summaryLines;
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
-        for (const auto& line : lines)
-        {
-            auto lineRect = text.removeFromTop (18);
-            if (lineRect.isEmpty())
-                break;
-            g.setColour (juce::Colour (Pad::text));
-            g.drawText (line, lineRect, juce::Justification::centredLeft);
-        }
-    }
-    else if (numVisibleRows() == 0)
+    // ---- the empty state (only while no import card is showing) ----
+    if (import_.phase == ImportFeed::Phase::idle && numVisibleRows() == 0)
     {
         // The empty state (D8): "import a sample" with the import affordance
         // visible above (the IMPORT control is always in the top band).
@@ -688,6 +629,71 @@ void LibraryPane::paint (juce::Graphics& g)
                                   : "no entries match the search or tag filter",
                     rows.reduced (8), juce::Justification::centred);
     }
+
+    // The import card is painted AFTER the rows (it overlays them): painting
+    // it before let the rows cover its text and CLOSE cell (the hidden-error
+    // defect the hands-check found).
+    auto paintImportCard = [&]
+    {
+        if (import_.phase == ImportFeed::Phase::analyzing || import_.phase == ImportFeed::Phase::importing)
+        {
+            // The busy card: the mono progress numbers (processed/total), the
+            // stage, and the last summary line — never a silent stall.
+            auto card = importCard();
+            g.setColour (juce::Colour (Pad::paneBackground));
+            g.fillRect (card);
+            g.setColour (juce::Colour (Pad::tierActive));
+            g.drawRect (card);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (13.0f);
+            g.drawText (import_.busyWhat.isNotEmpty() ? import_.busyWhat : "importing", card.removeFromTop (28).reduced (8, 0),
+                        juce::Justification::centredLeft);
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
+            g.drawText (juce::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal),
+                        card.removeFromTop (24).reduced (8, 0), juce::Justification::centredLeft);
+            for (const auto& line : import_.summaryLines)
+            {
+                auto lineRect = card.removeFromTop (18).reduced (8, 0);
+                if (lineRect.isEmpty())
+                    break;
+                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+                g.setColour (juce::Colour (Pad::detailText));
+                g.drawText (line, lineRect, juce::Justification::centredLeft);
+            }
+        }
+        else if (import_.phase == ImportFeed::Phase::done || import_.phase == ImportFeed::Phase::error)
+        {
+            // The summary card (done) / the error card (every refusal with its
+            // path + stage — D8's per-file list).
+            auto card = importCard();
+            g.setColour (juce::Colour (Pad::paneBackground));
+            g.fillRect (card);
+            g.setColour (juce::Colour (import_.phase == ImportFeed::Phase::error ? 0xffff6f61 : Pad::tierActive));
+            g.drawRect (card);
+
+            const auto closeCell = importCloseCell();
+            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.fillRect (closeCell);
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (12.0f);
+            g.drawText ("CLOSE", closeCell, juce::Justification::centred);
+
+            auto text = card.withTrimmedBottom (closeCell.getHeight() + 4).reduced (8, 2);
+            g.setFont (13.0f);
+            g.drawText (import_.phase == ImportFeed::Phase::error ? "IMPORT REFUSED:" : "IMPORT SUMMARY:",
+                        text.removeFromTop (24).reduced (0, 0), juce::Justification::centredLeft);
+            const auto& lines = import_.phase == ImportFeed::Phase::error ? import_.refusalLines : import_.summaryLines;
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+            for (const auto& line : lines)
+            {
+                auto lineRect = text.removeFromTop (18);
+                if (lineRect.isEmpty())
+                    break;
+                g.setColour (juce::Colour (Pad::text));
+                g.drawText (line, lineRect, juce::Justification::centredLeft);
+            }
+        }
+    };
 
     // ---- the rows (the §3 inventory: name, mono meta, tags, the audition
     // cell, the TAGS cell, the recorded-source chip) ----
@@ -736,8 +742,8 @@ void LibraryPane::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
         g.setColour (juce::Colour (Pad::detailText));
         const double seconds = entry.sampleRate > 0 ? (double) entry.lengthSamples / (double) entry.sampleRate : 0.0;
-        g.drawText (juce::String::formatted ("%.1fkHz %ds%s", (double) entry.sampleRate / 1000.0,
-                                             (int) (seconds + 0.5), tags),
+        g.drawText (juce::String::formatted ("%.1fkHz %ds", (double) entry.sampleRate / 1000.0,
+                                             (int) (seconds + 0.5)) + tags,
                     textArea.reduced (8, 0),
                     juce::Justification::centredLeft);
 
@@ -753,6 +759,11 @@ void LibraryPane::paint (juce::Graphics& g)
         }
     }
     g.restoreState();
+
+    // The import card overlays the rows (painted after them so its text and
+    // CLOSE cell are never covered by the list).
+    if (import_.phase != ImportFeed::Phase::idle)
+        paintImportCard();
 
     // ---- the overlays (one at a time; painted LAST, over everything) ----
     if (overlay_ == Overlay::tagEditor)

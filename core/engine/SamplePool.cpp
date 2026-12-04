@@ -263,7 +263,12 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
         while (done < srcLength)
         {
             const int chunk = (int) std::min<std::int64_t> (4096, srcLength - done);
-            float* const* pointers = decoded.getArrayOfWritePointers();
+            // The reader writes at the destination pointers' index 0, so the
+            // pointers must advance with `done` (the same discipline as the
+            // direct branch). Reading every chunk into the start would leave
+            // all but the first chunk's region uninitialised (static).
+            float* pointers[2] { decoded.getWritePointer (0) + done,
+                                 guarded.channels > 1 ? decoded.getWritePointer (1) + done : nullptr };
             if (! guarded.reader->read (pointers, guarded.channels, done, chunk))
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex
                                                 + "': decode failed mid-stream at sample " + juce::String ((juce::int64) done));

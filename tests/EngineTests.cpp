@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -608,6 +609,123 @@ TEST_CASE ("story 13: a program routed to track 2 renders through track 2's stri
 }
 
 //==============================================================================
+// Regression: track mute/solo commands used to update desired_.trackFlags and
+// telemetry but NOT the exchanged snapshot's strip flags (the missing
+// applyTrackFlagsToDesired() call). The UI lit up while audio was unaffected
+// until an unrelated doc revision. Each phase uses a FRESH harness so a
+// ringing one-shot from an earlier phase cannot contaminate the next.
+//==============================================================================
+namespace
+{
+struct TrackFlagHarness
+{
+    EngineHarness harness;
+    juce::String hashHex;
+
+    TrackFlagHarness()
+        : hashHex (harness.writeBlob (makeScenarioWavBytes()))
+    {
+        harness.addTrack (1, "Track 1", 1000, 0);
+        harness.addTrack (2, "Track 2", 1000, 0);
+        REQUIRE (harness.engine->executeDocCommand (
+            std::make_unique<gc::core::undo::AddAssetCommand> (
+                gc::core::project::AssetRef { hashHex })).ok);
+
+        // Pad 0 -> track 1, pad 1 -> track 2 (the ONE SetPadProgramCommand).
+        for (int pad = 0; pad < 2; ++pad)
+        {
+            auto program = gc::core::project::migrateLegacyPadProgram (0, pad, hashHex);
+            program.outputTrackId = pad + 1;
+            REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                0, pad,
+                gc::core::undo::SetPadProgramCommand::Slot {},
+                gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
+        }
+        harness.runEngine();
+    }
+
+    // Triggers one routed pad and renders a single 256-frame buffer.
+    [[nodiscard]] float renderPeak (int pad)
+    {
+        juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, pad, 0));
+        const auto out = harness.pull (0);
+        float peak = 0.0f;
+        for (float sample : out)
+            peak = juce::jmax (peak, std::abs (sample));
+        return peak;
+    }
+};
+} // namespace
+
+TEST_CASE ("track mute/solo commands reach the exchanged snapshot strips (the RT audio regression)")
+{
+    // ---- Baseline: both routed pads sound. ----
+    {
+        TrackFlagHarness h;
+        CHECK (h.renderPeak (0) > 0.0f);   // track 1's pad
+        CHECK (h.renderPeak (1) > 0.0f);   // track 2's pad
+    }
+
+    // ---- Mute track 1: its pad is silent, track 2's still sounds. ----
+    {
+        TrackFlagHarness h;
+        REQUIRE (h.harness.engine->setTrackMute (1, true).ok);
+        h.harness.runEngine();   // drain the command AND publish the snapshot
+        CHECK (h.renderPeak (0) == 0.0f);  // track 1 muted — fails on the old code
+        CHECK (h.renderPeak (1) > 0.0f);
+    }
+
+    // ---- Unmute restores sound. ----
+    {
+        TrackFlagHarness h;
+        REQUIRE (h.harness.engine->setTrackMute (1, true).ok);
+        h.harness.runEngine();
+        REQUIRE (h.harness.engine->setTrackMute (1, false).ok);
+        h.harness.runEngine();
+        CHECK (h.renderPeak (0) > 0.0f);
+    }
+
+    // ---- Solo track 1: track 1's pad sounds, track 2's is silent. ----
+    // Each pad gets its OWN harness so the soloed pad's ringing voice cannot
+    // contaminate the measurement of the non-soloed pad.
+    {
+        TrackFlagHarness h;
+        REQUIRE (h.harness.engine->setTrackSolo (1, true).ok);
+        h.harness.runEngine();
+        EngineTelemetryFrame frame;
+        REQUIRE (h.harness.readEngine (frame));
+        bool soloFound = false;
+        for (int i = 0; i < frame.trackFlags.count; ++i)
+            if (frame.trackFlags.ids[i] == 1 && frame.trackFlags.soloed[i])
+                soloFound = true;
+        CHECK (soloFound);
+        CHECK (h.renderPeak (0) > 0.0f);   // soloed track 1 sounds
+    }
+    {
+        TrackFlagHarness h;
+        REQUIRE (h.harness.engine->setTrackSolo (1, true).ok);
+        h.harness.runEngine();
+        CHECK (h.renderPeak (1) == 0.0f);  // track 2 not soloed — fails on the old code
+    }
+
+    // ---- Unsolo restores both. ----
+    {
+        TrackFlagHarness h;
+        REQUIRE (h.harness.engine->setTrackSolo (1, true).ok);
+        h.harness.runEngine();
+        REQUIRE (h.harness.engine->setTrackSolo (1, false).ok);
+        h.harness.runEngine();
+        CHECK (h.renderPeak (0) > 0.0f);
+    }
+    {
+        TrackFlagHarness h;
+        REQUIRE (h.harness.engine->setTrackSolo (1, false).ok);
+        h.harness.runEngine();
+        CHECK (h.renderPeak (1) > 0.0f);
+    }
+}
+
+//==============================================================================
 // Story 13 review patches: the mute/solo engine flags' landing, the preview
 // sentinels' strictness, the staged send/insert overlays and the mixer feed
 // (the EngineHarness pattern), plus the reverb's pinned comb decay and the EQ
@@ -1050,6 +1168,101 @@ TEST_CASE ("sample pool resamples off-rate sources to the project rate once")
     // Hydrating again is a no-op (decoded ONCE at first use, never per voice).
     REQUIRE (pool.hydrate (harness.fs, storeDirectory, hashHex, 48000).ok);
     CHECK (pool.entryFor (gc::core::engine::fnv1a64 (hashHex.toRawUTF8())) == entry);
+}
+
+// Regression: the 44.1 kHz resample path used to write every 4096-frame decode
+// chunk at the buffer's index 0, leaving all but the first chunk's region
+// uninitialised. A long ramp signal must have comparable RMS in its first and
+// last quarters; a truncated/garbage tail fails this.
+std::vector<char> makeStereo44100RampWav (int numFrames)
+{
+    std::vector<char> bytes;
+    const auto pushU32 = [&bytes] (std::uint32_t v)
+    {
+        for (int shift : { 0, 8, 16, 24 })
+            bytes.push_back ((char) ((v >> shift) & 0xFFu));
+    };
+    const auto pushU16 = [&bytes] (std::uint16_t v)
+    {
+        bytes.push_back ((char) (v & 0xFFu));
+        bytes.push_back ((char) ((v >> 8) & 0xFFu));
+    };
+
+    constexpr int channels = 2;
+    constexpr int sampleRate = 44100;
+    const std::uint32_t dataBytes = (std::uint32_t) numFrames * channels * 2u;
+    bytes.insert (bytes.end(), { 'R', 'I', 'F', 'F' });
+    pushU32 (36u + dataBytes);
+    bytes.insert (bytes.end(), { 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ' });
+    pushU32 (16u);
+    pushU16 (1u);
+    pushU16 ((std::uint16_t) channels);
+    pushU32 ((std::uint32_t) sampleRate);
+    pushU32 ((std::uint32_t) ((double) sampleRate * channels * 2.0));
+    pushU16 ((std::uint16_t) (channels * 2));
+    pushU16 (16u);
+    bytes.insert (bytes.end(), { 'd', 'a', 't', 'a' });
+    pushU32 (dataBytes);
+    for (int i = 0; i < numFrames * channels; ++i)
+    {
+        // A 1000-frame sawtooth, amplitude ~ +/-0.3, never silent; the second
+        // channel is offset by 90 degrees (250 frames) so both carry signal.
+        const int phase = (i + (i % 2 == 0 ? 0 : 250)) % 1000;
+        const int value = phase * 12 - 3000;
+        pushU16 ((std::uint16_t) (std::int16_t) value);
+    }
+    return bytes;
+}
+
+TEST_CASE ("sample pool: 44.1 kHz resample fills the whole buffer (chunk-offset regression)")
+{
+    EngineHarness harness;
+    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
+
+    // 12000 frames spans three 4096-frame decode chunks; the old bug only
+    // filled the first chunk and left the rest uninitialised.
+    const int sourceFrames = 12000;
+    const auto wav = makeStereo44100RampWav (sourceFrames);
+    const auto hashHex = juce::SHA256 (wav.data(), wav.size()).toHexString().toLowerCase();
+    REQUIRE (gc::core::project::writeAtomically (harness.fs,
+                                                 juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+                                                 wav.data(), wav.size()).ok);
+
+    gc::core::engine::SamplePool pool (gc::core::kSamplePoolBytes);
+    REQUIRE (pool.hydrate (harness.fs, storeDirectory, hashHex, 48000).ok);
+    const auto* entry = pool.entryFor (gc::core::engine::fnv1a64 (hashHex.toRawUTF8()));
+    REQUIRE (entry != nullptr);
+    REQUIRE (entry->hydrated);
+    CHECK (entry->channels == 2);
+    CHECK (entry->storedRateHz == 44100);
+    const std::int64_t outLen = (std::int64_t) sourceFrames * 48000 / 44100;
+    CHECK (entry->lengthSamples == outLen);
+
+    const auto rmsOfQuarter = [&] (int channel, int quarter)
+    {
+        const std::int64_t start = outLen * quarter / 4;
+        const std::int64_t end = outLen * (quarter + 1) / 4;
+        double sumSquares = 0.0;
+        for (std::int64_t i = start; i < end; ++i)
+        {
+            const float sample = entry->channelData[channel][i];
+            CHECK (std::isfinite (sample));
+            CHECK (sample >= -1.0f);
+            CHECK (sample <= 1.0f);
+            sumSquares += (double) sample * (double) sample;
+        }
+        return std::sqrt (sumSquares / (double) (end - start));
+    };
+
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const double first = rmsOfQuarter (ch, 0);
+        const double last = rmsOfQuarter (ch, 3);
+        CHECK (first > 0.1);    // non-trivial signal at the head
+        CHECK (last > 0.1);     // and at the tail (fails on the old uninitialised tail)
+        CHECK (last > first * 0.5);
+        CHECK (last < first * 2.0);
+    }
 }
 
 //==============================================================================

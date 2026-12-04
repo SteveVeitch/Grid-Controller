@@ -116,6 +116,11 @@ public:
         // SetPadProgramCommand per change; the Mixer strip's routing row
         // commits the same command (the two surfaces, one home).
         virtual void programEditorOutputCommit (std::int64_t trackId) = 0;
+    // Story 12 authoring gap: an explicit drum<->melodic conversion (ONE
+    // undoable SetPadProgramCommand). The chip is the kind's visible truth;
+    // the shell collapses the payload (first layer -> one full-range zone, or
+    // first zone -> one layer) so the program stays valid.
+    virtual void programEditorKindToggle() {}
     };
 
     // One layer's persisted values + its display name (the index's — AD-26).
@@ -201,6 +206,15 @@ public:
         [[nodiscard]] juce::Rectangle<int> header() const
         {
             return { 6, 0, width - 12, headerH };
+        }
+
+        // The kind chip (left of the Out chip): the DRUM/MELODIC truth and the
+        // one explicit conversion gesture (story 12's authoring gap).
+        [[nodiscard]] juce::Rectangle<int> kindCell() const
+        {
+            auto h = header();
+            h.removeFromRight (110);   // the Out chip
+            return h.removeFromRight (96).reduced (4, 6);
         }
 
         [[nodiscard]] juce::Rectangle<int> rowArea (int layer) const
@@ -560,6 +574,13 @@ public:
         if (! event.mods.isLeftButtonDown())
             return;
         const auto position = event.position.toInt();
+
+        // Story 12 authoring gap: the kind chip conversion (ONE command).
+        if (geometry.kindCell().contains (position))
+        {
+            listener.programEditorKindToggle();
+            return;
+        }
 
         // Story 13 (D5): the Out selector chip (the header's right cell —
         // BOTH cards' headers paint it). A tap cycles Master → the doc's

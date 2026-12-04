@@ -1283,6 +1283,10 @@ void Engine::applyCommand (EngineCommand& command)
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("engine: track mute refused: all ")
                                        + juce::String (kMaxTracks) + " flag slots are in use");
+            // The RT reads the STRIP's muted flag: the flag table alone only
+            // lights the telemetry. Apply it to the desired strips before the
+            // snapshot exchange (the missing call was the mute-did-nothing bug).
+            applyTrackFlagsToDesired();
             dirty_ = true;
             break;
         }
@@ -1322,6 +1326,7 @@ void Engine::applyCommand (EngineCommand& command)
                                            juce::String ("engine: track solo refused: all ")
                                                + juce::String (kMaxTracks) + " flag slots are in use");
                 }
+                applyTrackFlagsToDesired();   // the RT reads the strip's soloed flag (the mute fix's twin)
                 dirty_ = true;
             }
             break;
