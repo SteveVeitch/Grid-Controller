@@ -51,7 +51,18 @@ PortStatus SafReadAdapter::read (FileHandle handle, void* destinationBytes, std:
 
     const int got = it->second->read (destinationBytes, (int) maxBytes);
     if (got < 0)
+    {
+        // JUCE's AndroidDocument stream reports -1 at EOF on this platform;
+        // the port contract is 0 bytes read at the end of the document, so an
+        // exhausted stream is a clean reads-0, never a stream error (a real
+        // error leaves the stream unexhausted).
+        if (it->second->isExhausted())
+        {
+            outBytesRead = 0;
+            return PortStatus::success();
+        }
         return PortStatus::failure ("SAF read adapter: stream error after " + juce::String ((juce::int64) it->second->getPosition()) + " bytes");
+    }
     outBytesRead = (std::size_t) got;
     return PortStatus::success();
 }

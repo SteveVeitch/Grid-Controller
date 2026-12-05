@@ -3175,16 +3175,30 @@ public:
         }
 
         // The single/multi-document pick: an .xpa drives the pack flow, loose
-        // documents import through the ONE importer.
+        // documents import through the ONE importer. The classification reads
+        // the URI suffix AND the document's display name — a Downloads-provider
+        // id (e.g. `.../document/msf%3A1234`) carries no file name, so the URI
+        // alone misreads an .xpa as a loose document (and a zip through the
+        // audio importer can stall the thread).
         juce::StringArray looseUris;
         juce::String archiveUri;
         for (const auto& uri : uris)
         {
-            if (uri.fromLastOccurrenceOf (".", false, true).equalsIgnoreCase ("xpa"))
+            bool isArchive = uri.fromLastOccurrenceOf (".", false, true).equalsIgnoreCase ("xpa");
+            if (! isArchive)
+            {
+                auto probe = juce::AndroidDocument::fromDocument (juce::URL (uri));
+                if (probe.hasValue() && probe.getInfo().getName().endsWithIgnoreCase (".xpa"))
+                    isArchive = true;
+            }
+            if (isArchive)
                 archiveUri = uri;
             else
                 looseUris.add (uri);
         }
+        services.log (LogSeverity::info,
+                      "import pick: " + juce::String (looseUris.size()) + " loose document(s); archive "
+                          + (archiveUri.isNotEmpty() ? "present" : "absent"));
 
         if (archiveUri.isNotEmpty())
         {
@@ -3203,8 +3217,19 @@ public:
             gc::core::project::PackImporter pack (*threadFs, importer);
             gc::core::project::PackImporter::Analysis analysis;
             juce::String reason;
-            if (! pack.analyze ("<saf .xpa>", analysis, reason).ok)
+            // The archive path's logical name MUST end in ".xpa" (both
+            // PackImporter::analyze's dispatch and readArchiveBytes' suffix
+            // guard read it). Use the document's real name when it carries the
+            // suffix, else a `<saf-pick>.xpa` placeholder — never a
+            // non-suffixed "<saf .xpa>", which would refuse as "neither a pack
+            // folder nor an .xpa archive".
+            const auto archiveName = archiveDoc.getInfo().getName();
+            const juce::String archiveLogical = archiveName.endsWithIgnoreCase (".xpa")
+                                                    ? archiveName
+                                                    : juce::String ("<saf-pick>.xpa");
+            if (! pack.analyze (archiveLogical, analysis, reason).ok)
             {
+                services.log (LogSeverity::error, "pack analysis refused: " + reason);
                 failImportFeed (reason);
                 finishImportThread();
                 return;
