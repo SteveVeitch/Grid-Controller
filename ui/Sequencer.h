@@ -43,7 +43,11 @@ namespace gc::ui
 // defaults through ONE SetStepCommand); a vertical drag on a lane bar or an
 // editor/settings cell previews locally and commits exactly ONE command on
 // release (AD-10: one command per gesture; intermediate drag values are never
-// heard and never persist).
+// heard and never persist). The step editor's STEP cell keeps the on/off
+// toggle (a silenced record keeps its authored fields); the sixth DEL cell
+// deletes the selected record for real (ONE SetStepCommand to an absent slot
+// — the slot loses the record, a re-program starts from the defaults, and
+// undo restores every field exactly).
 //==============================================================================
 class Sequencer final : public juce::Component
 {
@@ -92,6 +96,12 @@ public:
         // Story 12: `note` qualifies the record (the drum sentinel for the
         // drum rows — a melodic row's selected record's note).
         virtual void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value, int note = gc::core::kNoteUnset) = 0;
+        // The step editor's DEL: delete the selected record for real — ONE
+        // note-qualified SetStepCommand to an absent slot (the shell removes
+        // the mirror record on success; undo restores it exactly). The
+        // component hands exactly the record the editor is displaying
+        // (the drum sentinel or the melodic row's selected note).
+        virtual void sequencerStepDeleted (int bank, int pad, int stepIndex, int note = gc::core::kNoteUnset) = 0;
         // The pattern settings' drag commits: ONE command per gesture.
         virtual void sequencerLengthSet (int length) = 0;
         virtual void sequencerSwingSet (int swing) = 0;
@@ -169,7 +179,8 @@ public:
         static constexpr int minRowH = 14;       // the grid rows' floor (data display)
         static constexpr int gap = 4;
         static constexpr int nameCellW = 56;     // the grid row's pad-id label
-        static constexpr int editorCells = 5;    // velocity / probability / ratchet / gate / on-off
+        static constexpr int editorCells = 6;    // velocity / probability / ratchet / gate / on-off / delete
+        static constexpr int editorDeleteIndex = 5;
         static constexpr int recordCells = 4;    // story 10: count-in / strength / repeat / quantise-now
 
         int width = 0;

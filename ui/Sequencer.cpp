@@ -183,7 +183,7 @@ void Sequencer::paint (juce::Graphics& g)
     g.drawText ("VEL", velLabel, juce::Justification::centred);
 
     // ---- the step editor row: the selected step's fields ----
-    static const char* editorNames[Geometry::editorCells] = { "VEL", "PROB", "RATCH", "GATE", "STEP" };
+    static const char* editorNames[Geometry::editorCells] = { "VEL", "PROB", "RATCH", "GATE", "STEP", "DEL" };
     // Story 12: a melodic row's selected RECORD (note-qualified) drives the
     // editor row; the drum selection reads the slot's drum record.
     const auto* selected = (rowMelodic && selectedNote_ != gc::core::kNoteUnset)
@@ -208,10 +208,19 @@ void Sequencer::paint (juce::Graphics& g)
             text = juce::String ("RATCH ") + juce::String (drag == Drag::editorRatchet ? dragPreview : selected->ratchet);
         else if (i == 3)
             text = juce::String ("GATE ") + juce::String (drag == Drag::editorGate ? dragPreview : selected->gate) + "%";
-        else
+        else if (i == 4)
         {
             text = selected->on != 0 ? "ON" : "OFF";
             g.setColour (juce::Colour (selected->on != 0 ? Pad::buttonActive : Pad::buttonIdle));
+        }
+        else
+        {
+            // The DEL cell: live only with a selection (a destructive cell is
+            // never ambiguous), drawn in the danger token the ui-framework
+            // reserves for refusals/destructive actions.
+            text = editorNames[i];
+            if (selected != nullptr)
+                g.setColour (juce::Colour (Pad::dangerRefusal));
         }
         g.drawText (text, cell, juce::Justification::centred);
     }
@@ -355,6 +364,10 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
             {
                 selectedRow = row;
                 selectedStep = col;
+                // A grid tap addresses the SLOT: the note editor's stale
+                // record selection (a melodic row's earlier note-strip pick)
+                // must not keep the editor pointed at another record.
+                selectedNote_ = gc::core::kNoteUnset;
                 if (findStep (bank, row, col) == nullptr)
                     listener.sequencerCellTapped (bank, row, col);
                 repaint();
@@ -422,6 +435,13 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     if (selected == nullptr)
         return;
     const int editNote = selected->note;   // the selected record's note (the sentinel for drums)
+    if (geometry.editorCell (Geometry::editorDeleteIndex).contains (position))
+    {
+        // DEL: remove exactly the record the editor is showing (one
+        // note-qualified SetStepCommand to an absent slot — undoable).
+        listener.sequencerStepDeleted (bank, selectedRow, selectedStep, editNote);
+        return;
+    }
     if (geometry.editorCell (4).contains (position))
     {
         listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::on,

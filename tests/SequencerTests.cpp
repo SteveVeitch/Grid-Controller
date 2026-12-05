@@ -23,6 +23,7 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     struct Edit { int bank; int pad; int stepIndex; int field; int value; int note; };
     struct NoteLane { int bank; int pad; int stepIndex; int note; int velocity; };
     struct NoteMove { int bank; int pad; int stepIndex; int note; int newNote; };
+    struct Delete { int bank; int pad; int stepIndex; int note; };
 
     std::vector<Tap> taps;
     std::vector<Lane> lanes;
@@ -35,6 +36,7 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     int quantiseNows = 0;           // story 10
     std::vector<NoteLane> noteLanes;   // story 12: the note lane's commits
     std::vector<NoteMove> noteMoves;   // story 12: the note moves
+    std::vector<Delete> deletes;       // the step editor's DEL gesture
 
     void sequencerCellTapped (int bank, int pad, int stepIndex) override
     {
@@ -47,6 +49,10 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     void sequencerStepEdited (int bank, int pad, int stepIndex, int field, int value, int note) override
     {
         edits.push_back ({ bank, pad, stepIndex, field, value, note });
+    }
+    void sequencerStepDeleted (int bank, int pad, int stepIndex, int note = gc::core::kNoteUnset) override
+    {
+        deletes.push_back ({ bank, pad, stepIndex, note });
     }
     void sequencerLengthSet (int length) override { lengths.push_back (length); }
     void sequencerSwingSet (int swing) override { swings.push_back (swing); }
@@ -679,5 +685,190 @@ TEST_CASE ("story 12: the note move - the cell's vertical drag hands the identit
     REQUIRE (drum.listener.lanes.size() == 1);   // the drum lane's ONE command (the story-10 path, unchanged)
     CHECK (drum.listener.noteLanes.empty());
     CHECK (drum.listener.noteMoves.empty());
+}
+
+//==============================================================================
+// The step editor's sixth cell (DEL): one note-qualified removal per tap, never
+// the on/off toggle and never a cell tap. An unselected editor is inert.
+//==============================================================================
+
+TEST_CASE ("the step editor: DEL hands the selected record's identity once per tap; an unselected editor's DEL is inert")
+{
+    SequencerFixture f;
+    f.feedPattern();
+
+    // No selection: the DEL cell is inert (no record the editor is showing).
+    f.mouseDownAt (f.geometry.editorCell (gc::ui::Sequencer::Geometry::editorDeleteIndex).toFloat().getCentre());
+    CHECK (f.listener.deletes.empty());
+    CHECK (f.listener.edits.empty());
+    CHECK (f.listener.taps.empty());
+
+    // Select a programmed drum step: one tap on DEL hands the drum identity
+    // exactly once, and NEITHER the toggle nor the grid tap fires.
+    f.feedStep (0, 3, 5, 90);
+    f.mouseDownAt (f.geometry.gridCell (3, 5).toFloat().getCentre());
+    CHECK (f.listener.taps.empty());
+    f.mouseDownAt (f.geometry.editorCell (gc::ui::Sequencer::Geometry::editorDeleteIndex).toFloat().getCentre());
+    REQUIRE (f.listener.deletes.size() == 1);
+    CHECK (f.listener.deletes[0].bank == 0);
+    CHECK (f.listener.deletes[0].pad == 3);
+    CHECK (f.listener.deletes[0].stepIndex == 5);
+    CHECK (f.listener.deletes[0].note == gc::core::kNoteUnset);
+    CHECK (f.listener.edits.empty());
+    CHECK (f.listener.taps.empty());
+
+    // A second tap hands a second (identical) delete gesture — one per tap.
+    f.mouseDownAt (f.geometry.editorCell (gc::ui::Sequencer::Geometry::editorDeleteIndex).toFloat().getCentre());
+    CHECK (f.listener.deletes.size() == 2);
+    CHECK (f.listener.edits.empty());
+    CHECK (f.listener.taps.empty());
+}
+
+TEST_CASE ("the step editor: STEP stays the on/off toggle and DEL is a separate sixth cell at 44 dp")
+{
+    CHECK (gc::ui::Sequencer::Geometry::editorCells == 6);
+    CHECK (gc::ui::Sequencer::Geometry::editorDeleteIndex == 5);
+
+    for (const auto width : { 1000, 401, 355 })
+    {
+        for (const int length : { 16, 64 })
+        {
+            const auto g = gc::ui::Sequencer::Geometry::compute (width, 667, length);
+            const auto stepCell = g.editorCell (4);
+            const auto delCell = g.editorCell (5);
+            for (int i = 0; i < gc::ui::Sequencer::Geometry::editorCells; ++i)
+            {
+                const auto cell = g.editorCell (i);
+                CHECK (cell.getWidth() >= 44);
+                CHECK (cell.getHeight() >= 44);
+                CHECK (cell.getRight() <= width);
+                CHECK (cell.getY() == stepCell.getY());
+                CHECK (cell.getHeight() == stepCell.getHeight());
+                CHECK (cell.getWidth() == stepCell.getWidth());   // all six share the row width
+            }
+            CHECK (delCell.getX() > stepCell.getX());   // DEL is a distinct cell, not the toggle
+            CHECK (delCell.getX() >= stepCell.getRight());
+            CHECK (g.editorCell (gc::ui::Sequencer::Geometry::editorCells - 1).getRight() <= width);
+        }
+    }
+
+    // The STEP toggle's existing contract is unchanged: a tap hands an edit
+    // carrying the on target, NOT a delete.
+    SequencerFixture f;
+    f.feedPattern();
+    f.feedStep (0, 1, 3, 90);
+    f.mouseDownAt (f.geometry.gridCell (1, 3).toFloat().getCentre());
+    f.mouseDownAt (f.geometry.editorCell (4).toFloat().getCentre());
+    REQUIRE (f.listener.edits.size() == 1);
+    CHECK (f.listener.edits[0].field == (int) gc::ui::Sequencer::StepField::on);
+    CHECK (f.listener.deletes.empty());
+}
+
+TEST_CASE ("story 12: DEL on a melodic row is note-qualified - the chord sibling is never addressed")
+{
+    SequencerFixture f;
+    f.feedPattern();
+
+    // A chord: two note-keyed records on one slot (notes 60 and 67).
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    for (const int note : { 60, 67 })
+    {
+        gc::ui::Sequencer::StepCell record;
+        record.bank = 0;
+        record.pad = 2;
+        record.stepIndex = 4;
+        record.on = 1;
+        record.velocity = note == 60 ? 90 : 50;
+        record.note = note;
+        summary.steps.push_back (record);
+    }
+    f.sequencer.setPattern (summary);
+    f.sequencer.setNoteEditorFeeds (true, 60);
+
+    // Select the grid row, then scroll the note-60 record into view.
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 60, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+    const auto cell60 = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60));   // selection only
+    REQUIRE (f.sequencer.selectedNote() == 60);
+
+    f.mouseDownAt (f.geometry.editorCell (gc::ui::Sequencer::Geometry::editorDeleteIndex).toFloat().getCentre());
+    REQUIRE (f.listener.deletes.size() == 1);
+    CHECK (f.listener.deletes[0].bank == 0);
+    CHECK (f.listener.deletes[0].pad == 2);
+    CHECK (f.listener.deletes[0].stepIndex == 4);
+    CHECK (f.listener.deletes[0].note == 60);   // the chord sibling 67 is NEVER addressed
+    CHECK (f.listener.deletes[0].note != 67);
+
+    // Select the sibling: its own identity is handed next.
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 67, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+    const auto cell67 = f.geometry.noteCell (4, 67, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell67);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell67));
+    REQUIRE (f.sequencer.selectedNote() == 67);
+    f.mouseDownAt (f.geometry.editorCell (gc::ui::Sequencer::Geometry::editorDeleteIndex).toFloat().getCentre());
+    REQUIRE (f.listener.deletes.size() == 2);
+    CHECK (f.listener.deletes[1].note == 67);
+    CHECK (f.listener.edits.empty());
+    CHECK (f.listener.noteMoves.empty());
+}
+
+TEST_CASE ("a grid-cell tap clears the stale note selection so the editor addresses the tapped slot")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    feedMelodicRecords (f);   // the note-60 / note-72 chord on (pad 2, step 4)
+
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 60, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+    const auto cell60 = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60));
+    REQUIRE (f.sequencer.selectedNote() == 60);   // the stale note selection
+
+    // Select a note first, then re-feed a mirror that ALSO holds a programmed
+    // drum record on a different slot: a grid tap addresses that slot and
+    // clears the note selection (no stale note moves with it).
+    gc::ui::Sequencer::PatternSummary combined;
+    combined.length = 16;
+    combined.swing = 50;
+    gc::ui::Sequencer::StepCell record;
+    record.bank = 0;
+    record.pad = 1;
+    record.stepIndex = 3;
+    record.on = 1;
+    record.velocity = 90;
+    combined.steps.push_back (record);
+    for (const int note : { 60, 72 })
+    {
+        auto noteCell = record;
+        noteCell.pad = 2;
+        noteCell.stepIndex = 4;
+        noteCell.note = note;
+        combined.steps.push_back (noteCell);
+    }
+    f.sequencer.setPattern (combined);
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    f.mouseDownAt (cell60);
+    REQUIRE (f.sequencer.selectedNote() == 60);
+    f.mouseDownAt (f.geometry.gridCell (1, 3).toFloat().getCentre());
+    CHECK (f.sequencer.selectedNote() == gc::core::kNoteUnset);
+    CHECK (f.sequencer.getSelectedRow() == 1);
+    CHECK (f.sequencer.getSelectedStep() == 3);
+
+    f.mouseDownAt (f.geometry.editorCell (gc::ui::Sequencer::Geometry::editorDeleteIndex).toFloat().getCentre());
+    REQUIRE (f.listener.deletes.size() == 1);
+    CHECK (f.listener.deletes[0].pad == 1);
+    CHECK (f.listener.deletes[0].stepIndex == 3);
+    CHECK (f.listener.deletes[0].note == gc::core::kNoteUnset);   // never the stale 60
 }
 

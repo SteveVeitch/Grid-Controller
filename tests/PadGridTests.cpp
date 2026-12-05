@@ -1016,6 +1016,7 @@ struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener{
     void sequencerCellTapped (int, int, int) override {}
     void sequencerLaneCommitted (int, int, int, int) override {}
     void sequencerStepEdited (int, int, int, int, int, int = gc::core::kNoteUnset) override {}
+    void sequencerStepDeleted (int, int, int, int = gc::core::kNoteUnset) override {}
     void sequencerLengthSet (int) override {}
     void sequencerSwingSet (int) override {}
     void sequencerCountInSet (int) override {}

@@ -120,6 +120,9 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 | F60 | Move/resize notes; undo | One command per gesture; exact undo | | |
 | F61 | Inspect the grid on the cover | Cells are data-display; fixed controls clear 44 dp; no horizontal scroll | | |
 | F62 | Undo a steps edit and watch the mirror | Steps card reflects restored state | | |
+| F63 | Select a programmed step, tap DEL in the step editor, then undo | The cell empties and the editor goes inert; undo restores every field exactly | | |
+| F64 | Melodic row: select one note of a chord, tap DEL, then undo | Only that note goes; the sibling still sounds; undo exact | | |
+| F65 | Tap STEP twice on a programmed step | It silences with the record KEPT; the second tap restores the fields | | |
 
 ## 7. Record, count-in, quantise, note repeat (story 10)
 

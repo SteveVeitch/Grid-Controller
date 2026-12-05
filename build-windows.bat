@@ -37,7 +37,14 @@ if /i "%~1"=="test" (
 
 if /i "%~1"=="ui" (
     echo [build-windows] launching the UI shell...
-    "%EXE%" --ui
+    rem `ui latency-leg` opts into the 60 s automated latency measurement
+    rem (16th notes at 180 BPM from the app's own touch entry point); the
+    rem default launch is silent.
+    if /i "%~2"=="latency-leg" (
+        "%EXE%" --ui --latency-leg
+    ) else (
+        "%EXE%" --ui
+    )
     exit /b %errorlevel%
 )
 

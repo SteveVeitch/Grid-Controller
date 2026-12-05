@@ -2550,8 +2550,8 @@ class UiSession final : public gc::ui::PadGrid::Listener
                         , public gc::ui::ArrangeTimeline::Listener
 {
 public:
-    explicit UiSession (ConsolePlatformServices& servicesIn)
-        : services (servicesIn) {}
+    explicit UiSession (ConsolePlatformServices& servicesIn, bool latencyLegIn = false)
+        : services (servicesIn), latencyLegEnabled (latencyLegIn) {}
 
     ~UiSession() override
     {
@@ -2774,7 +2774,12 @@ public:
         // ProjectController::tick() (the story-3 deferred-work ledger settle)
         // alongside the telemetry reads and the device poll (AD-12).
         tickTimer.startTimerHz (10);
-        latencyLegTimer.start();
+        // The automated latency leg is OPT-IN (--latency-leg): it taps 16th
+        // notes at 180 BPM for 60 s from the app's own touch entry point, which
+        // is exactly what the buffer-grant measurement wants and exactly what
+        // an ordinary launch must not do. Manual hands-checks pass the flag.
+        if (latencyLegEnabled)
+            latencyLegTimer.start();
         services.log (LogSeverity::info, "ui: seven-tab shell up - tap pads in Perform, pick the capture tier in the strip "
                                           "below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program "
                                           "(drag the layer cells, drag the band edges, cycle the choke/mute cells); "
@@ -2785,8 +2790,9 @@ public:
                                           "boundary, arm the capture chip to record the arrangement) and place/move/"
                                           "resize the spans in Arrange (the play toggle replays them); the transport "
                                           "strip's record/Q/undo arm a count-in take, open the quantise drawer and "
-                                          "undo the last doc command; the automated latency leg taps 16th notes at "
-                                          "180 BPM for 60 s and prints every measured delta");
+                                          "undo the last doc command; pass --latency-leg alongside --ui for the automated "
+                                          "latency measurement (16th notes at 180 BPM for 60 s, every measured delta printed; "
+                                          "off by default so an ordinary launch is silent)");
         return true;
     }
 
@@ -3305,6 +3311,14 @@ private:
             commitNoteStep (bank, pad, stepIndex, note, after);
     }
 
+    void sequencerStepDeleted (int bank, int pad, int stepIndex, int note) override
+    {
+        // The DEL cell: delete exactly the record the editor showed (the drum
+        // sentinel or the melodic row's selected note), one note-qualified
+        // SetStepCommand to an ABSENT slot — undo restores every field.
+        removeStepRecord (bank, pad, stepIndex, note);
+    }
+
     void sequencerLengthSet (int length) override
     {
         if (engine == nullptr)
@@ -3494,6 +3508,49 @@ private:
         pushProgramsToViews();
         if (successLog.isNotEmpty())
             services.log (LogSeverity::info, successLog);
+    }
+
+    // The step record's true delete (the step editor's DEL): ONE undoable
+    // SetStepCommand whose after slot is ABSENT (the command's own delete
+    // shape — there is no RemoveStep command; a leaf record is removed by a
+    // Set with an absent target, the SetPadProgramCommand/empty-span idiom).
+    // The mirror forgets the record only on success.
+    void removeStepRecord (int bank, int pad, int stepIndex, int note)
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetStepCommand::Slot beforeSlot;
+        const gc::core::project::PatternStep* current = note == gc::core::kNoteUnset
+                                                            ? findStep (patternMirror, bank, pad, stepIndex)
+                                                            : findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        if (current == nullptr)
+        {
+            // The mirror lags (or the record is gone): a stale-mirror DEL must
+            // not be invisible.
+            services.log (LogSeverity::warning,
+                          juce::String ("step delete: no record in the mirror at ") + juce::String (bank) + "/"
+                              + juce::String (pad) + " step " + juce::String (stepIndex) + " note " + juce::String (note));
+            return;
+        }
+        beforeSlot.present = true;
+        beforeSlot.step = *current;
+
+        gc::core::undo::SetStepCommand::Slot afterSlot;   // absent
+        auto command = std::make_unique<gc::core::undo::SetStepCommand> (bank, pad, stepIndex, note, beforeSlot, afterSlot);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "step delete refused: " + status.reason);
+            return;
+        }
+        if (note == gc::core::kNoteUnset)
+            eraseNoteRecord (patternMirror, bank, pad, stepIndex, gc::core::kNoteUnset);
+        else
+            eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        pushProgramsToViews();
+        services.log (LogSeverity::info,
+                      juce::String ("step deleted at ") + juce::String (bank) + "/" + juce::String (pad)
+                          + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+                          + " (SetStepCommand to an absent slot on the engine thread; undoable, AD-10)");
     }
 
     //==========================================================================
@@ -6695,6 +6752,7 @@ private:
 
     gc::ui::MainView* mainView = nullptr;   // owned by the window's content
     std::unique_ptr<MainWindow> window;
+    bool latencyLegEnabled = false;         // --latency-leg (never a launch default)
     TickTimer tickTimer { *this };
     LatencyLegTimer latencyLegTimer { *this };
 
@@ -6744,9 +6802,15 @@ int main (int argc, char* argv[])
 
     int exitCode = 0;
     bool uiMode = false;
+    bool latencyLeg = false;
     for (int i = 1; i < argc; ++i)
-        if (juce::String::fromUTF8 (argv[i]) == "--ui")
+    {
+        const auto arg = juce::String::fromUTF8 (argv[i]);
+        if (arg == "--ui")
             uiMode = true;
+        else if (arg == "--latency-leg")
+            latencyLeg = true;
+    }
 
     if (uiMode)
     {
@@ -6760,7 +6824,7 @@ int main (int argc, char* argv[])
                       "launch/capture grid, the Arrange pane's spans/playback, record/Q/undo; no args keeps the console "
                       "smokes and the exit-0 contract)");
 
-        UiSession session (services);
+        UiSession session (services, latencyLeg);
         if (session.setup())
             session.runMessageLoop();
         else

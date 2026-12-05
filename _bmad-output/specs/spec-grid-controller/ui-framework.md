@@ -43,7 +43,7 @@ Rules:
 | Panel line | `#232e3a` (borders `1px`) | Consistent 6–11 px corner radii |
 | Accent (selection / actions) | Amber `#ffb454`, soft bg `rgba(255,180,84,.12)` | Selected pad, active tab, capture tier, export |
 | Playing (real-time) | Teal `#4dd4c6` | Reserved exclusively for RT telemetry |
-| Danger / refusal | `#ff6f61` | Budget refusals, Bluetooth warning, muted hatching |
+| Danger / refusal | `#ff6f61` | Budget refusals, Bluetooth warning, muted hatching, destructive delete (the Steps step editor's DEL cell — UI-framework decision 2026-12-05) |
 | Track colours | Kick `#ffb454` · Snare `#ff8f6b` · Hats `#ffd27a` · Perc `#9be5b4` · Bass `#6aa9ff` · Chords `#b48cff` · Vox `#ff9ecb` · FX `#7fe0d8` | Shared by sequencer, session grid, arrange, mixer strips |
 | Type | System sans; sizes 8.5–13 px in mocks; uppercase letter-spaced micro-labels | Mock sizes scale per device; use dp-relative sizes in the app |
 | Touch targets | ≥ 44 dp (constraint, SPEC) | Tab bars, mixer rows, mode buttons must all clear it at device density |

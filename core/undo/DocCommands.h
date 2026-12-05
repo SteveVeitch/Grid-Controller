@@ -178,7 +178,7 @@ public:
         return juce::String ("set step ") + juce::String (bank) + "/" + juce::String (pad)
              + " step " + juce::String (stepIndex) + " note " + juce::String (note)
              + (after.present ? juce::String (" (velocity ") + juce::String (after.step.velocity) + juce::String (")")
-                              : juce::String (" (off)"));
+                              : juce::String (" (removed)"));
     }
 
     [[nodiscard]] juce::String op() const override { return "setStep"; }

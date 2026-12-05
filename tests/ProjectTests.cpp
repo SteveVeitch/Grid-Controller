@@ -2193,6 +2193,181 @@ TEST_CASE ("the step commands: one undoable field move - undo and redo restore e
     CHECK (doc.pattern.steps[0].probability == 75);
 }
 
+//==============================================================================
+// The step delete: the DEL gesture reuses SetStepCommand's present→absent
+// shape. The removal is one undoable command; the record (including its
+// note-qualified identity and every authored field) comes back byte-exact.
+//==============================================================================
+
+TEST_CASE ("the step delete: a present-to-absent SetStepCommand removes exactly one record; undo and redo restore it exactly")
+{
+    using Command = gc::core::undo::SetStepCommand;
+    using Slot = Command::Slot;
+
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+
+    // The target carries non-default fields; a neighbour shares the step's
+    // row so the removal must be precisely one record.
+    gc::core::project::PatternStep target;
+    target.bank = 0; target.pad = 3; target.step = 2; target.on = 0;
+    target.velocity = 111; target.offset = -37; target.probability = 65;
+    target.ratchet = 3; target.gate = 42;
+    gc::core::project::PatternStep neighbour;
+    neighbour.bank = 0; neighbour.pad = 5; neighbour.step = 2; neighbour.on = 1;
+    neighbour.velocity = 90;
+    REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, Slot {}, Slot { true, target })).ok);
+    REQUIRE (stack.push (std::make_unique<Command> (0, 5, 2, Slot {}, Slot { true, neighbour })).ok);
+    const ProjectDoc beforeDelete = doc;
+    REQUIRE (doc.pattern.steps.size() == 2);
+
+    const int depthBefore = stack.depth();
+    auto deleteCommand = std::make_unique<Command> (0, 3, 2, Slot { true, target }, Slot {});
+    CHECK (deleteCommand->label().contains ("removed"));
+    REQUIRE (stack.push (std::move (deleteCommand)).ok);
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0] == neighbour);
+
+    // The exact pre-delete doc comes back on undo; redo removes again.
+    REQUIRE (stack.undo().ok);
+    CHECK (doc == beforeDelete);
+    REQUIRE (stack.redo().ok);
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0] == neighbour);
+
+    // Note-qualified leg: deleting (0,3,2,note 60) leaves the 67 sibling.
+    gc::core::project::PatternStep note60;
+    note60.bank = 0; note60.pad = 3; note60.step = 2; note60.on = 1;
+    note60.velocity = 90; note60.note = 60;
+    gc::core::project::PatternStep note67 = note60;
+    note67.note = 67; note67.velocity = 55;
+    REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, 60, Slot {}, Slot { true, note60 })).ok);
+    REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, 67, Slot {}, Slot { true, note67 })).ok);
+    const ProjectDoc beforeNoteDelete = doc;
+    REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, 60, Slot { true, note60 }, Slot {})).ok);
+    REQUIRE (doc.pattern.steps.size() == 2);   // neighbour + the 67 sibling
+    for (const auto& step : doc.pattern.steps)
+        CHECK (step.note != 60);
+    REQUIRE (stack.undo().ok);
+    CHECK (doc == beforeNoteDelete);
+    REQUIRE (doc.pattern.steps.size() == 3);
+    CHECK (doc.pattern.steps[0].note == 60);   // the canonical element-wise order
+    CHECK (doc.pattern.steps[1].note == 67);
+    CHECK (doc.pattern.steps[0].velocity == 90);
+    CHECK (doc.pattern.steps[1].velocity == 55);
+
+    // A drifted before-slot refuses, leaving the undo depth untouched.
+    auto driftedStep = note60;
+    driftedStep.velocity = 101;
+    REQUIRE ((int) stack.depth() >= depthBefore);
+    const int depthBeforeRefusals = stack.depth();
+    auto drifted = stack.push (std::make_unique<Command> (0, 3, 2, 60, Slot { true, driftedStep }, Slot {}));
+    CHECK_FALSE (drifted.ok);
+    CHECK (drifted.reason.contains ("no longer matches the recorded pre-state"));
+    CHECK (stack.depth() == depthBeforeRefusals);
+
+    // An absent→absent command is an identity no-op (no undo entry).
+    auto absent = stack.push (std::make_unique<Command> (0, 7, 9, Slot {}, Slot {}));
+    CHECK_FALSE (absent.ok);
+    CHECK (absent.reason.contains ("identical"));
+    CHECK (stack.depth() == depthBeforeRefusals);
+}
+
+TEST_CASE ("the step delete survives save/reload: the before-only setStep record rebuilds through the factory and the restored undo re-creates the step")
+{
+    using Command = gc::core::undo::SetStepCommand;
+    using Slot = Command::Slot;
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("step-delete-history");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+    gc::core::project::PatternStep authored;
+    authored.bank = 0; authored.pad = 3; authored.step = 2; authored.on = 0;
+    authored.velocity = 77; authored.offset = -19; authored.probability = 80;
+    authored.ratchet = 2; authored.gate = 55;
+    REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, Slot {}, Slot { true, authored })).ok);
+    const ProjectDoc withStep = doc;
+    REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, Slot { true, authored }, Slot {})).ok);
+    CHECK (doc.pattern.steps.empty());
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+
+    ProjectDoc loaded;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
+    CHECK (loaded.pattern.steps.empty());   // the deletion is the saved state
+
+    gc::core::undo::UndoStack restored (loaded);
+    REQUIRE (restored.restoreHistory (history, reason).ok);
+    CHECK (restored.depth() == 2);
+    CHECK (restored.redoDepth() == 0);
+    REQUIRE (restored.undo().ok);
+    CHECK (loaded == withStep);   // every authored field restored exactly
+    REQUIRE (loaded.pattern.steps.size() == 1);
+    CHECK (loaded.pattern.steps[0] == authored);
+    REQUIRE (restored.redo().ok);
+    CHECK (loaded.pattern.steps.empty());
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), loaded, &restored).ok);
+    ProjectDoc reloaded;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    CHECK (reloaded == loaded);
+
+    // Hand-build the before-only record: the factory rebuilds both directions.
+    auto* record = new juce::DynamicObject();
+    record->setProperty ("bank", 0);
+    record->setProperty ("pad", 3);
+    record->setProperty ("step", 2);
+    record->setProperty ("before", gc::core::project::patternStepToVar (authored));
+    gc::core::undo::CommandPair pair;
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (record), pair, reason));
+    // The before-only shape's forward applies to a doc carrying the step.
+    ProjectDoc replay;
+    replay.pattern.steps.push_back (authored);
+    REQUIRE (pair.forward->apply (replay, reason) != nullptr);
+    CHECK (replay.pattern.steps.empty());   // the saved deletion
+    REQUIRE (pair.inverse->apply (replay, reason) != nullptr);
+    REQUIRE (replay.pattern.steps.size() == 1);
+    CHECK (replay.pattern.steps[0] == authored);
+
+    // A record with NEITHER key is an identity and is refused.
+    auto* emptyRecord = new juce::DynamicObject();
+    emptyRecord->setProperty ("bank", 0);
+    emptyRecord->setProperty ("pad", 3);
+    emptyRecord->setProperty ("step", 2);
+    gc::core::undo::CommandPair emptyPair;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (emptyRecord), emptyPair, reason));
+    CHECK (reason.contains ("identity"));
+
+    // The note-keyed variant carries its identity through the same shape.
+    auto note60 = authored;
+    note60.bank = 0; note60.pad = 4; note60.step = 5; note60.note = 60;
+    gc::core::undo::UndoStack noteStack (doc);
+    REQUIRE (noteStack.push (std::make_unique<Command> (0, 4, 5, 60, Slot {}, Slot { true, note60 })).ok);
+    REQUIRE (noteStack.push (std::make_unique<Command> (0, 4, 5, 60, Slot { true, note60 }, Slot {})).ok);
+    auto* noteObject = new juce::DynamicObject();
+    noteObject->setProperty ("bank", 0);
+    noteObject->setProperty ("pad", 4);
+    noteObject->setProperty ("step", 5);
+    noteObject->setProperty ("note", 60);
+    noteObject->setProperty ("before", gc::core::project::patternStepToVar (note60));
+    const juce::var noteRecord (noteObject);
+    CHECK ((int) noteObject->getProperty ("note") == 60);
+    CHECK_FALSE (noteObject->hasProperty ("after"));
+    gc::core::undo::CommandPair notePair;
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", noteRecord, notePair, reason));
+    ProjectDoc noteReplay (doc);
+    noteReplay.pattern.steps.clear();
+    REQUIRE (notePair.inverse->apply (noteReplay, reason) != nullptr);
+    REQUIRE (noteReplay.pattern.steps.size() == 1);
+    CHECK (noteReplay.pattern.steps[0].note == 60);
+    CHECK (noteReplay.pattern.steps[0] == note60);
+
+    dir.deleteRecursively();
+}
+
 TEST_CASE ("the step command refuses identity edits, drifted pre-states, out-of-range proposals and a full pattern")
 {
     ProjectDoc doc;

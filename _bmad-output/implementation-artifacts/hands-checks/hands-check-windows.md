@@ -71,7 +71,7 @@ section only if the app becomes unusable.
 | W28 | Mute a pad while its sample is ringing | Sound cuts at the next buffer; unmute does not resurrect the cut voice | | retest with the 10 s tone (kit one-shots decay too fast) |
 | W29 | Start transport, enable/disable metronome | Click audible; silent while stopped | P | clicks heard; silent when stopped |
 | W30 | Stop and locate elsewhere, then play | Transport starts from the located position | | |
-| W31 | Play a 16th-note pattern for ~30 s while watching latency | No dropouts; measured delta reported within ±5 ms where the UI shows it | | |
+| W31 | Play a 16th-note pattern for ~30 s while watching latency (`build-windows.bat ui latency-leg` runs the automated 60 s leg; the plain launch is silent) | No dropouts; measured delta reported within ±5 ms where the UI shows it | | |
 | W32 | Check the buffer/latency numbers shown | Record the grant and warning text verbatim for the buffer-grant decision | | |
 
 ## 4. Program — drum layers, bands, choke/mute, routing (stories 7, 13)
@@ -110,7 +110,9 @@ section only if the app becomes unusable.
 | W52 | In NOTE mode, add a chord as several note records on one slot | Chord plays; each note is independently editable | | |
 | W53 | Move/resize a note in the note editor | One command per gesture; undo restores exactly | | |
 | W54 | On the narrow (cover-width) window, inspect the grid | Cells are data-display; fixed rows/controls still clear 44 px; no horizontal scroll | | |
-| W55 | Delete a step and undo | Exact restoration | | |
+| W55 | Select a programmed step, tap **DEL** in the step editor, then undo | The cell empties and the editor goes inert; undo restores velocity/probability/ratchet/gate/on exactly; redo removes it again | | |
+| W55b | Melodic row: record a chord, select one note in the note strip, tap **DEL**, then undo | Only that note goes (the sibling still sounds); undo restores it exactly | | |
+| W55c | Tap **STEP** on a programmed step, then tap it again | It silences with the record KEPT; the second tap restores the authored fields (deleting is DEL only) | | |
 
 ## 7. Record / count-in / quantise / note repeat (story 10)
 
@@ -239,8 +241,8 @@ section only if the app becomes unusable.
 
 **Build:** post-fix working tree (44.1 kHz decode, pack parser, autosave restore, import
 card, send labels, tag suffix, empty refusal, track mute/solo RT application, melodic
-kind chip). 292 core / 263,797 assertions + 91 UI / 1,788 assertions green; golden
-`affb3e0eddf2a747` unchanged.
+kind chip, opt-in latency leg). 292 core / 263,797 assertions + 91 UI / 1,788 assertions
+green; golden `affb3e0eddf2a747` unchanged.
 
 ## Results
 
@@ -275,6 +277,7 @@ kind chip). 292 core / 263,797 assertions + 91 UI / 1,788 assertions green; gold
 10. **No melodic authoring path**: added a DRUM/MELODIC chip in the Program header (ONE undoable command; first layer → full-range zone, first zone → one layer).
 11. **Re-seed churn**: the digest re-seed now only touches the mirror when the doc actually differs (idempotent). Root feed/doc phase churn remains open.
 12. **Crash reports**: a `std::set_terminate` handler + crash file (`%TEMP%\gc-crash.txt`) and WER local dumps are installed; the last crashes left no managed record. Not reproduced after the idempotent re-seed fix.
+13. **60 s of pads at every launch**: the story-6/19 latency leg started automatically 5 s after `--ui` came up and tapped pad 0 at 12 Hz for 60 s. It is now opt-in (`--ui --latency-leg`, or `build-windows.bat ui latency-leg`); a plain launch is silent (0/64 voices at idle).
 
 ## Open findings / limitations (see deferred-work.md)
 

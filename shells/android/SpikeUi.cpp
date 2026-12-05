@@ -2323,6 +2323,14 @@ private:
             commitNoteStep (bank, pad, stepIndex, note, after);
     }
 
+    void sequencerStepDeleted (int bank, int pad, int stepIndex, int note) override
+    {
+        // The DEL cell: delete exactly the record the editor showed (the drum
+        // sentinel or the melodic row's selected note), one note-qualified
+        // SetStepCommand to an ABSENT slot - undo restores every field.
+        removeStepRecord (bank, pad, stepIndex, note);
+    }
+
     void sequencerLengthSet (int length) override
     {
         if (engine == nullptr)
@@ -2504,6 +2512,49 @@ private:
         pushProgramsToViews();
         if (successLog.isNotEmpty())
             services.log (LogSeverity::info, successLog);
+    }
+
+    // The step record's true delete (the step editor's DEL): ONE undoable
+    // SetStepCommand whose after slot is ABSENT (the command's own delete
+    // shape - there is no RemoveStep command; a leaf record is removed by a
+    // Set with an absent target, the SetPadProgramCommand/empty-span idiom).
+    // The mirror forgets the record only on success.
+    void removeStepRecord (int bank, int pad, int stepIndex, int note)
+    {
+        if (engine == nullptr)
+            return;
+        gc::core::undo::SetStepCommand::Slot beforeSlot;
+        const gc::core::project::PatternStep* current = note == gc::core::kNoteUnset
+                                                            ? findStep (patternMirror, bank, pad, stepIndex)
+                                                            : findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        if (current == nullptr)
+        {
+            // The mirror lags (or the record is gone): a stale-mirror DEL must
+            // not be invisible.
+            services.log (LogSeverity::warning,
+                          juce::String ("step delete: no record in the mirror at ") + juce::String (bank) + "/"
+                              + juce::String (pad) + " step " + juce::String (stepIndex) + " note " + juce::String (note));
+            return;
+        }
+        beforeSlot.present = true;
+        beforeSlot.step = *current;
+
+        gc::core::undo::SetStepCommand::Slot afterSlot;   // absent
+        auto command = std::make_unique<gc::core::undo::SetStepCommand> (bank, pad, stepIndex, note, beforeSlot, afterSlot);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "step delete refused: " + status.reason);
+            return;
+        }
+        if (note == gc::core::kNoteUnset)
+            eraseNoteRecord (patternMirror, bank, pad, stepIndex, gc::core::kNoteUnset);
+        else
+            eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        pushProgramsToViews();
+        services.log (LogSeverity::info,
+                      juce::String ("step deleted at ") + juce::String (bank) + "/" + juce::String (pad)
+                          + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+                          + " (SetStepCommand to an absent slot on the engine thread; undoable, AD-10)");
     }
 
     //==========================================================================
