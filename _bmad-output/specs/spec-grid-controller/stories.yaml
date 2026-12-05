@@ -221,6 +221,23 @@
     first - its ADs bind this story. One output device, transport position
     survives reopen (AD-12); the gate is engine-owned and continuous (AD-21);
     shells never duplicate the gate.
+- id: "18a"
+  title: Tempo control
+  description: >-
+    Make the project tempo editable from the transport strip: the tempo cell
+    (visible, 44 dp, mono value) opens a tempo drawer with -10 / -1 / +1 / +10
+    BPM cells, each ONE undoable SetTempoCommand derived from the shell's doc
+    mirror through the core's ONE nudge rule (inert at the control's 20-300 BPM
+    bounds, which are a UI reach and not a persisted-range change). Undo moves
+    the readout; the engine re-scopes grid and bar math on the doc revision.
+    Side effect: the cover-width strip now shows the tempo cell and a mm:ss
+    position; the wide strip keeps the full data line.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Tempo is project state (AD-24) mutated only
+    by the undoable doc-command channel applied on the engine thread (AD-22);
+    the transport strip is shared ui/ (AD-1), tokens only, 44 dp, no horizontal
+    scroll (ui-framework sections 2/3/5); every gesture is one command (AD-10).
 - id: "19"
   title: Success-signal acceptance run
   description: >-

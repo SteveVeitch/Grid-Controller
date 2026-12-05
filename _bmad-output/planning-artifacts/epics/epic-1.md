@@ -89,6 +89,7 @@ in the map below; the acceptance detail lives in each story file, not here.
 | CAP-13 Export and null-test harness | Story 16 |
 | CAP-14 Fold lifecycle | Story 17 |
 | CAP-15 Bluetooth playback review | Story 18 |
+| Tempo authoring (CAP-1's tempo state) | Story 18a |
 | Success-signal acceptance | Story 19 |
 | Build topology, ports, first sound | Story 1 |
 | Android shell and on-device spike | Story 2 |
@@ -299,6 +300,16 @@ restarting playback, so that reviewing on headphones is safe and honest.
 
 **Acceptance criteria:** in the story file.
 
+### Story 1.18a: Tempo control
+
+**Status:** implemented · **File:** [18a-tempo-control.md](../../specs/spec-grid-controller/stories/18a-tempo-control.md)
+
+As the owner, I want to change the project tempo from the transport strip
+(−10 / −1 / +1 / +10 BPM, one undoable command per tap), so that the project is
+not locked at the 120 BPM default.
+
+**Acceptance criteria:** in the story file.
+
 ### Story 1.19: Success-signal acceptance run
 
 **Status:** ready-for-dev · **File:** [19-success-signal-acceptance-run.md](../../specs/spec-grid-controller/stories/19-success-signal-acceptance-run.md)
@@ -327,7 +338,7 @@ complete.
 ## Status at a glance
 
 - **Done:** 1–15, 16a (16 stories)
-- **In review:** 16 (export), 17 (fold lifecycle)
+- **In review:** 16 (export), 17 (fold lifecycle), 18a (tempo control, implemented)
 - **Remaining:** 18 (Bluetooth playback review), 19 (success-signal acceptance run)
 
 The authoritative live status is

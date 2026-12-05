@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace gc::core
 {
@@ -331,6 +333,48 @@ static_assert (kMaxCountInClicks >= kMetronomeBeatsPerBar,
 // ui-framework §2/§5 checklist).
 inline constexpr int kTransportStripButtonWidth = 48;
 static_assert (kTransportStripButtonWidth >= 44, "the transport strip's buttons clear the 44 dp touch target");
+
+//==============================================================================
+// Tempo authoring (2026-12-05, owner request): CAP-1 makes the tempo PROJECT
+// state but v1 shipped no authoring surface — the transport strip's tempo cell
+// is now an editable control (tap opens the tempo drawer). The command is the
+// existing undoable SetTempoCommand; these constants are the CONTROL's reach
+// and its two nudge steps (a UI rule, not a persisted-range change: the loader
+// still accepts any positive integer tempo, and a doc loaded outside the reach
+// moves toward it by the step rather than jumping to the bound).
+//==============================================================================
+inline constexpr int kTempoNudgeFineMilliBpm = 1000;     // 1 BPM
+inline constexpr int kTempoNudgeCoarseMilliBpm = 10000;  // 10 BPM
+inline constexpr int kTempoControlMinMilliBpm = 20000;   // 20.0 BPM
+inline constexpr int kTempoControlMaxMilliBpm = 300000;  // 300.0 BPM
+inline constexpr int kDefaultTempoMilliBpm = 120000;     // 120.0 BPM — the project's default tempo (ProjectDoc uses this)
+static_assert (kDefaultTempoMilliBpm >= kTempoControlMinMilliBpm
+                   && kDefaultTempoMilliBpm <= kTempoControlMaxMilliBpm,
+               "the default tempo must sit inside the control's reach");
+static_assert (kTempoControlMaxMilliBpm <= (std::numeric_limits<int>::max)() - kTempoNudgeCoarseMilliBpm,
+               "a coarse nudge at the top bound must not overflow");
+
+// The ONE nudge rule (the ui/ component and both shells' listeners read it):
+// moving at or beyond a bound in the delta's direction is inert; otherwise the
+// target is clamped into the reach. int64 arithmetic, no overflow at any doc
+// value the loader accepts. A doc tempo OUTSIDE the reach moves toward it one
+// nudge step at a time (never a jump to a bound).
+[[nodiscard]] constexpr int nudgedTempoMilliBpm (int baseMilliBpm, int deltaMilliBpm) noexcept
+{
+    if (deltaMilliBpm == 0)
+        return baseMilliBpm;   // the no-op nudge is inert whatever the base
+    const std::int64_t target = (std::int64_t) baseMilliBpm + (std::int64_t) deltaMilliBpm;
+    if (deltaMilliBpm > 0 && baseMilliBpm >= kTempoControlMaxMilliBpm)
+        return baseMilliBpm;
+    if (deltaMilliBpm < 0 && baseMilliBpm <= kTempoControlMinMilliBpm)
+        return baseMilliBpm;
+    if (baseMilliBpm > kTempoControlMaxMilliBpm && deltaMilliBpm < 0) return (int) std::max<std::int64_t> ((std::int64_t) kTempoControlMaxMilliBpm, target);
+    if (baseMilliBpm > kTempoControlMaxMilliBpm && deltaMilliBpm > 0) return baseMilliBpm;   // moving away: inert
+    if (baseMilliBpm < kTempoControlMinMilliBpm && deltaMilliBpm > 0) return (int) std::min<std::int64_t> ((std::int64_t) kTempoControlMinMilliBpm, target);
+    if (baseMilliBpm < kTempoControlMinMilliBpm && deltaMilliBpm < 0) return baseMilliBpm;   // moving away: inert
+    return (int) std::min<std::int64_t> ((std::int64_t) kTempoControlMaxMilliBpm,
+                                         std::max<std::int64_t> ((std::int64_t) kTempoControlMinMilliBpm, target));
+}
 
 //==============================================================================
 // Story 11: microphone sampling (CAP-3) — AD-8: every capture budget/constant

@@ -211,6 +211,16 @@ section only if the app becomes unusable.
 | W111 | Check every refusal you saw | Each named a reason; no silent downgrade | | |
 | W112 | Check every number in the chrome | Mono, plausible, and matches the device reality | | |
 
+## 15. Tempo control (story 18a, 2026-12-05)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| W113 | Tap the tempo cell, then +10 and −1 in the drawer | The readout follows each tap; the console logs one `SetTempoCommand` per tap; Undo restores the previous tempo exactly | | |
+| W114 | Drive the tempo to 20.0 and to 300.0, then tap the outward cells | The outward cells are dimmed and issue nothing (no command log) | | |
+| W115 | Shrink to ≈355 and ≈401 px | The tempo cell is visible and tappable (≥ 44 px); no horizontal scroll; the strip shows a mm:ss position beside it | | |
+| W116 | Change the tempo while the transport plays | The transport keeps running; the click and the grid follow the new tempo without a locate | | |
+| W117 | Save, reload, reopen | The tempo persists | | |
+
 ---
 
 ## Session result and sign-off

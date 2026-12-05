@@ -234,6 +234,15 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 | F128 | Check every refusal seen during the session | Names a reason; no silent downgrade | | |
 | F129 | Check every number in the chrome on both displays | Mono, plausible, matches reality | | |
 
+## 15. Tempo control (story 18a, 2026-12-05)
+
+| # | Do this | Expected result | Result | Notes |
+|---|---|---|---|---|
+| F130 | Tap the tempo cell, then +10 and −1 | The readout follows; one command per tap; Undo restores the previous tempo | | |
+| F131 | Drive to 20.0 and 300.0, tap the outward cells | Dimmed and inert (no command) | | |
+| F132 | Check the strip on the cover and unfolded | The tempo cell is at least 44 dp and always visible; no horizontal scroll | | |
+| F133 | Change tempo during playback, then save/reload | Transport keeps running, click/grid follow; the tempo persists | | |
+
 ---
 
 ## Session result and sign-off

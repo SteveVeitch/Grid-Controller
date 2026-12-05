@@ -965,6 +965,7 @@ struct ShellListener final : public gc::ui::MainView::Listener
     std::vector<int> strengths;
     std::vector<bool> noteRepeats;
     int quantiseNows = 0;
+    std::vector<int> tempoNudges;   // 2026-12-05: one entry per tempo-drawer nudge
     void mainViewPlayPressed() override { plays.push_back (true); }
     void mainViewStopPressed() override { stops.push_back (true); }
     void mainViewMetronomeSet (bool enabled) override { metronomes.push_back (enabled); }
@@ -974,6 +975,7 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void mainViewQuantiseStrengthSet (int strength) override { strengths.push_back (strength); }
     void mainViewNoteRepeatSet (bool enabled) override { noteRepeats.push_back (enabled); }
     void mainViewQuantiseNow() override { ++quantiseNows; }
+    void mainViewTempoNudged (int deltaMilliBpm) override { tempoNudges.push_back (deltaMilliBpm); }
     // Story 11: the Library pane's routed callbacks (the tests drive the pane
     // itself; the shell-side recorder is inert for these).
     void libraryRecordSet (bool) override {}
@@ -1210,7 +1212,7 @@ TEST_CASE ("the main view (story 17): Windows/unfolded widths stay expanded and 
     // mix feed and the transport mirror survive untouched.
     view.setTab (gc::ui::MainView::Tab::mix);
     gc::ui::MainView::TransportState transport;
-    transport.tempoBpm = 123.0;
+    transport.tempoMilliBpm = 123000;
     transport.playheadSamples = 4567;
     view.setTransportState (transport);
     view.setBounds (0, 0, 411, 960);
@@ -1376,6 +1378,238 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     view.mouseDown (makeMouseEvent (view, qCell.getCentre().toFloat(), 4015));
     view.mouseDown (makeMouseEvent (view, drawerCell (2).getCentre().toFloat(), 4016));
     CHECK (mainListener.noteRepeats.size() == 2);
+}
+
+//==============================================================================
+// 2026-12-05: the tempo control — the strip's visible 44 dp cell, the exclusive
+// tempo drawer, one nudge per tap with honest bounds, the fed readout, and the
+// drawer's exact one-row pane reflow.
+//==============================================================================
+
+TEST_CASE ("the main view: the tempo cell is a visible 44 dp affordance at every pinned width")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    for (const int width : { 355, 401, 411, 748, 1180 })
+    {
+        view.setBounds (0, 0, width, 820);
+        view.resized();
+
+        const auto strip = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72);
+        const auto cell = view.tempoCellBounds();
+        CHECK (cell.getWidth() >= 44);
+        CHECK (cell.getHeight() >= 44);
+        CHECK (strip.contains (cell));   // inside the strip, never over the tab bar or panes
+
+        const int buttonW = gc::core::kTransportStripButtonWidth;
+        auto buttonsArea = strip;
+        const auto buttons = buttonsArea.removeFromRight (6 * buttonW + 8);
+        CHECK_FALSE (cell.intersects (buttons));   // no overlap with the six transport cells
+        CHECK (view.tempoCellWide() == (width >= 596));
+    }
+}
+
+TEST_CASE ("the main view: the tempo cell toggles the tempo drawer and is exclusive with the Q drawer")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 1100, 900);
+    view.resized();
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    const auto qCell = view.getLocalBounds().withTrimmedBottom (48)
+                           .removeFromBottom (72)
+                           .removeFromRight (6 * buttonW + 8)
+                           .removeFromLeft (4 * buttonW).removeFromRight (buttonW);
+    CHECK_FALSE (view.isTempoDrawerOpen());
+    CHECK_FALSE (view.isQuantiseDrawerOpen());
+
+    view.mouseDown (makeMouseEvent (view, view.tempoCellBounds().getCentre().toFloat(), 5000));
+    CHECK (view.isTempoDrawerOpen());
+    CHECK_FALSE (view.isQuantiseDrawerOpen());
+
+    // The Q tap switches drawers (never both open at once).
+    view.mouseDown (makeMouseEvent (view, qCell.getCentre().toFloat(), 5001));
+    CHECK_FALSE (view.isTempoDrawerOpen());
+    CHECK (view.isQuantiseDrawerOpen());
+
+    // A tempo tap switches back.
+    view.mouseDown (makeMouseEvent (view, view.tempoCellBounds().getCentre().toFloat(), 5002));
+    CHECK (view.isTempoDrawerOpen());
+    CHECK_FALSE (view.isQuantiseDrawerOpen());
+
+    // A second tempo tap closes it.
+    view.mouseDown (makeMouseEvent (view, view.tempoCellBounds().getCentre().toFloat(), 5003));
+    CHECK_FALSE (view.isTempoDrawerOpen());
+    CHECK_FALSE (view.isQuantiseDrawerOpen());
+    CHECK (mainListener.tempoNudges.empty());   // toggling the drawer is a layout reflow, not a command
+}
+
+TEST_CASE ("the main view: one tempo-drawer tap issues one nudge and the bounds are inert")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 1100, 900);
+    view.resized();
+    view.mouseDown (makeMouseEvent (view, view.tempoCellBounds().getCentre().toFloat(), 5100));   // open
+    REQUIRE (view.isTempoDrawerOpen());
+
+    // The four cells carry -10 / -1 / +1 / +10 BPM, one call per tap.
+    const int deltas[4] = { -gc::core::kTempoNudgeCoarseMilliBpm, -gc::core::kTempoNudgeFineMilliBpm,
+                            gc::core::kTempoNudgeFineMilliBpm, gc::core::kTempoNudgeCoarseMilliBpm };
+    for (int i = 0; i < 4; ++i)
+    {
+        view.mouseDown (makeMouseEvent (view, view.tempoDrawerCell (i).getCentre().toFloat(), 5110 + i));
+        REQUIRE (mainListener.tempoNudges.size() == (std::size_t) (i + 1));
+        CHECK (mainListener.tempoNudges[(std::size_t) i] == deltas[i]);
+    }
+
+    // At the upper bound the two UP cells are inert (the paint says so).
+    gc::ui::MainView::TransportState fed;
+    fed.tempoMilliBpm = gc::core::kTempoControlMaxMilliBpm;
+    view.setTransportState (fed);
+    mainListener.tempoNudges.clear();
+    view.mouseDown (makeMouseEvent (view, view.tempoDrawerCell (2).getCentre().toFloat(), 5120));
+    view.mouseDown (makeMouseEvent (view, view.tempoDrawerCell (3).getCentre().toFloat(), 5121));
+    CHECK (mainListener.tempoNudges.empty());
+    // The DOWN cells still issue.
+    view.mouseDown (makeMouseEvent (view, view.tempoDrawerCell (0).getCentre().toFloat(), 5122));
+    REQUIRE (mainListener.tempoNudges.size() == 1);
+    CHECK (mainListener.tempoNudges[0] == deltas[0]);
+
+    // At the lower bound the two DOWN cells are inert; the UP cells still issue.
+    fed.tempoMilliBpm = gc::core::kTempoControlMinMilliBpm;
+    view.setTransportState (fed);
+    mainListener.tempoNudges.clear();
+    view.mouseDown (makeMouseEvent (view, view.tempoDrawerCell (0).getCentre().toFloat(), 5130));
+    view.mouseDown (makeMouseEvent (view, view.tempoDrawerCell (1).getCentre().toFloat(), 5131));
+    CHECK (mainListener.tempoNudges.empty());
+    view.mouseDown (makeMouseEvent (view, view.tempoDrawerCell (3).getCentre().toFloat(), 5132));
+    REQUIRE (mainListener.tempoNudges.size() == 1);
+    CHECK (mainListener.tempoNudges[0] == deltas[3]);
+}
+
+TEST_CASE ("the main view: the tempo readout follows the fed value after an undo with no shell wiring")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 1100, 900);
+    view.resized();
+
+    const auto paintCell = [&] ()
+    {
+        juce::Image image (juce::Image::ARGB, view.getWidth(), view.getHeight(), true);
+        {
+            juce::Graphics g (image);
+            view.paint (g);
+        }
+        return image;
+    };
+    const auto countDiffs = [&] (const juce::Image& a, const juce::Image& b)
+    {
+        const auto cell = view.tempoCellBounds();
+        int diffs = 0;
+        for (int y = cell.getY(); y < cell.getBottom(); ++y)
+            for (int x = cell.getX(); x < cell.getRight(); ++x)
+                if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                    ++diffs;
+        return diffs;
+    };
+
+    const auto defaultImage = paintCell();   // 120.0 BPM default
+    gc::ui::MainView::TransportState fed;
+    fed.tempoMilliBpm = 90000;
+    view.setTransportState (fed);
+    const auto undoImage = paintCell();
+    CHECK (countDiffs (defaultImage, undoImage) > 0);   // 90.0 BPM actually reached the readout
+
+    fed.tempoMilliBpm = gc::core::kDefaultTempoMilliBpm;
+    view.setTransportState (fed);
+    const auto restoredImage = paintCell();
+    CHECK (countDiffs (defaultImage, restoredImage) == 0);   // the undo restored 120.0 BPM exactly
+    CHECK (mainListener.tempoNudges.empty());   // feeding the value never calls the listener
+}
+
+TEST_CASE ("the main view: the tempo drawer trims the pane by exactly one drawer row and nothing overlaps")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    for (const int width : { 355, 401, 411 })
+    {
+        view.setBounds (0, 0, width, 820);
+        view.resized();
+
+        const auto strip = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72);
+        const auto paneBefore = view.getLocalBounds().withTrimmedBottom (48 + 72);
+        view.mouseDown (makeMouseEvent (view, view.tempoCellBounds().getCentre().toFloat(), 5200 + width));
+        REQUIRE (view.isTempoDrawerOpen());
+
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto cell = view.tempoDrawerCell (i);
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getY() > paneBefore.getBottom() - 48);   // in the trimmed row band...
+            CHECK (cell.getBottom() <= strip.getY());            // ...strictly above the strip
+        }
+
+        // The pane reflows by exactly one drawer row (48): the grid's bottom
+        // moves up by that amount; the strip/tabs never move.
+        const auto paneAfter = view.getLocalBounds().withTrimmedBottom (48 + 72 + 48);
+        CHECK (paneBefore.getHeight() - paneAfter.getHeight() == 48);
+
+        // With playback-only on, the warning band takes its own 26 px and the
+        // drawer cells stay strictly above it.
+        gc::ui::MainView::TransportState fed;
+        fed.playbackOnly = true;
+        view.setTransportState (fed);
+        const auto warning = view.warningBounds();
+        REQUIRE_FALSE (warning.isEmpty());
+        for (int i = 0; i < 4; ++i)
+            CHECK_FALSE (view.tempoDrawerCell (i).intersects (warning));
+
+        view.mouseDown (makeMouseEvent (view, view.tempoCellBounds().getCentre().toFloat(), 5300 + width));
+        CHECK_FALSE (view.isTempoDrawerOpen());
+        fed.playbackOnly = false;
+        view.setTransportState (fed);
+    }
 }
 
 //==============================================================================

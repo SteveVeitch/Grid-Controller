@@ -476,7 +476,7 @@ struct ProjectDoc
 {
     int formatVersion = kCurrentFormatVersion;  // provenance: the loaded file's version (equality ignores it)
     int sampleRate = 48000;           // Hz
-    int tempoMilliBpm = 120000;       // thousandths of a BPM; 120000 = 120.000 BPM
+    int tempoMilliBpm = kDefaultTempoMilliBpm;   // thousandths of a BPM; 120000 = 120.000 BPM
     int captureVelocity = gc::core::kDefaultCaptureVelocity;   // story 8: the capture tier, one of the locked {50, 90, 120} (Medium the default)
     // Story 10 (AD-24): count-in bars and quantise strength are PROJECT state
     // (the capture-tier per-field template) — undoable through the

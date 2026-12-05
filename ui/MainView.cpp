@@ -20,6 +20,20 @@ void MainView::resized()
 }
 
 //==============================================================================
+// The tempo control's public readouts (the headless tests' seams — the same
+// geometry the paint and the gestures use).
+//==============================================================================
+juce::Rectangle<int> MainView::tempoCellBounds() const
+{
+    return tempoCellBoundsImpl();
+}
+
+juce::Rectangle<int> MainView::tempoDrawerCell (int index) const
+{
+    return tempoDrawerCellImpl (index);
+}
+
+//==============================================================================
 // Painting: the pane (Perform's pad grid and inspector are child components;
 // everything else is painted here), the transport strip (all numbers in the
 // mono face — position, latency, budget counts) and the tab bar.
@@ -102,7 +116,7 @@ void MainView::paint (juce::Graphics& g)
                     label = "Rec";
                     break;
                 case TransportButton::quantise:
-                    fill = quantiseDrawerOpen ? Pad::buttonActive : Pad::buttonIdle;
+                    fill = isQuantiseDrawerOpen() ? Pad::buttonActive : Pad::buttonIdle;
                     label = "Q";
                     break;
                 case TransportButton::undo:
@@ -121,12 +135,43 @@ void MainView::paint (juce::Graphics& g)
             g.drawText (label, cell, juce::Justification::centred);
         }
 
-        // The data cells (mono face): position, tempo, rate, voices, latency,
-        // output, the record/count-in phase readout — the honesty rules'
-        // chrome.
-        auto data = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8).reduced (8, 0);
-        auto line1 = data.removeFromTop (transportH / 2 - 4);
-        auto line2 = data;
+        // ---- the tempo cell (2026-12-05): a visible 44 dp button; a tap
+        // toggles the tempo drawer. The value is the fed doc/telemetry tempo
+        // (mono — an engine number), the caption names the control.
+        const auto tempoCell = tempoCellBoundsImpl();
+        const bool tempoWide = getWidth() >= tempoWideMinWidth;
+        {
+            g.setColour (juce::Colour (isTempoDrawerOpen() ? Pad::buttonActive : Pad::buttonIdle));
+            g.fillRect (tempoCell);
+            g.setColour (juce::Colour (Pad::text));
+            const juce::String value (juce::String::formatted ("%.1f BPM", (double) transport.tempoMilliBpm / 1000.0));
+            if (tempoWide)
+            {
+                auto v = tempoCell.reduced (4, 4);
+                auto caption = v.removeFromBottom (18);
+                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::plain)));
+                g.drawText (value, v, juce::Justification::centred);
+                g.setColour (juce::Colour (Pad::detailText));
+                g.setFont (11.0f);
+                g.drawText ("TEMPO", caption, juce::Justification::centred);
+            }
+            else
+            {
+                // Cover width: only the number fits (the unit and caption would
+                // clip) — the cell above the value names the control, and the
+                // drawer cells are BPM steps.
+                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+                g.drawText (juce::String::formatted ("%.1f", (double) transport.tempoMilliBpm / 1000.0),
+                            tempoCell, juce::Justification::centred);
+            }
+        }
+
+        // The data cells (mono face): position, rate, voices, latency, output,
+        // the record/count-in phase readout — the honesty rules' chrome.
+        auto data = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8);
+        if (tempoWide)
+            data.removeFromLeft (tempoCell.getRight() + 4 - strip.getX());
+        data = data.reduced (8, 0);
 
         // The position: playhead SAMPLES over the stream rate — seconds =
         // samples / rate (the playhead is samples, never ms).
@@ -136,7 +181,6 @@ void MainView::paint (juce::Graphics& g)
         const int secs = wholeSeconds % 60;
         const int ms = (int) ((seconds - (double) wholeSeconds) * 1000.0);
         juce::String position (juce::String::formatted ("%02d:%02d.%03d", minutes, secs, ms));
-        juce::String tempo (juce::String::formatted ("%.1f BPM", transport.tempoBpm));
         juce::String rate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
         juce::String voices (juce::String (transport.activeVoices) + "/" + juce::String (transport.maxVoices) + " voices");
         juce::String latency = transport.playbackOnly
@@ -156,27 +200,40 @@ void MainView::paint (juce::Graphics& g)
 
         g.setColour (juce::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
-        g.drawText (position, line1.removeFromLeft (110), juce::Justification::centredLeft);
-        g.drawText (tempo, line1.removeFromLeft (100), juce::Justification::centredLeft);
-        g.drawText (rate, line1.removeFromLeft (90), juce::Justification::centredLeft);
-        g.drawText (output, line1, juce::Justification::centredRight);
+        if (! tempoWide)
+        {
+            // Cover width: only the position fits beside the tempo cell and
+            // the buttons (mm:ss — the honest readout; the ms field clips).
+            auto top = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8)
+                           .removeFromTop (transportH - 48)
+                           .reduced (4, 0);
+            g.drawText (juce::String::formatted ("%02d:%02d", minutes, secs), top, juce::Justification::centredLeft);
+        }
+        else
+        {
+            auto line1 = data.removeFromTop (transportH / 2 - 4);
+            auto line2 = data;
+            g.drawText (position, line1.removeFromLeft (110), juce::Justification::centredLeft);
+            g.drawText (rate, line1.removeFromLeft (90), juce::Justification::centredLeft);
+            g.drawText (output, line1, juce::Justification::centredRight);
 
-        g.drawText (voices, line2.removeFromLeft (110), juce::Justification::centredLeft);
-        g.setColour (juce::Colour (transport.playbackOnly ? Pad::dangerRefusal : Pad::text));
-        g.drawText (latency, line2.removeFromLeft (110), juce::Justification::centredLeft);
-        g.setColour (juce::Colour (Pad::text));
-        g.drawText (phase, line2.removeFromLeft (120), juce::Justification::centredLeft);
-        // The refusal readout (the visible reason — stale-but-honest until the
-        // next refusal replaces it, matching the story-6 telemetry honesty).
-        g.setColour (juce::Colour (Pad::dangerRefusal));
-        g.drawText (transport.refusalText, line2, juce::Justification::centredLeft);
+            g.drawText (voices, line2.removeFromLeft (110), juce::Justification::centredLeft);
+            g.setColour (juce::Colour (transport.playbackOnly ? Pad::dangerRefusal : Pad::text));
+            g.drawText (latency, line2.removeFromLeft (110), juce::Justification::centredLeft);
+            g.setColour (juce::Colour (Pad::text));
+            g.drawText (phase, line2.removeFromLeft (120), juce::Justification::centredLeft);
+            // The refusal readout (the visible reason — stale-but-honest until
+            // the next refusal replaces it, matching the story-6 telemetry
+            // honesty).
+            g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.drawText (transport.refusalText, line2, juce::Justification::centredLeft);
+        }
     }
 
-    // ---- the Q drawer (story 10): the compact settings row above the
-    // transport strip while open — count-in bars, quantise strength, the
-    // note-repeat toggle, quantise-now (the same commands the Sequencer card
-    // issues). Numbers in the mono face.
-    if (quantiseDrawerOpen)
+    // ---- the strip drawers (one row above the transport strip while open:
+    // story 10's Q drawer and the 2026-12-05 tempo drawer — mutually
+    // exclusive). Numbers in the mono face.
+    if (openDrawer != Drawer::none)
     {
         auto drawer = bounds.withTrimmedBottom (tabBarH + transportH).removeFromBottom (drawerH);
         g.setColour (juce::Colour (Pad::rowStripe));
@@ -191,15 +248,36 @@ void MainView::paint (juce::Graphics& g)
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
             g.drawText (text, cell, juce::Justification::centred);
         };
-        const int countInValue = drawerDrag == DrawerDrag::countIn ? drawerPreview : transport.countInBars;
-        const int strengthValue = drawerDrag == DrawerDrag::strength ? drawerPreview : transport.quantiseStrength;
-        paintCell (drawerCountInCell(), juce::String::formatted ("IN %d", countInValue),
-                   Pad::buttonIdle, Pad::text);
-        paintCell (drawerStrengthCell(), juce::String::formatted ("Q %d%%", strengthValue),
-                   Pad::buttonIdle, Pad::text);
-        paintCell (drawerRepeatCell(), "REPEAT",
-                   transport.noteRepeat ? Pad::tierActive : Pad::buttonIdle, Pad::text);
-        paintCell (drawerQuantiseNowCell(), "Q>NOW", Pad::buttonIdle, Pad::tierActive);
+
+        if (openDrawer == Drawer::quantise)
+        {
+            const int countInValue = drawerDrag == DrawerDrag::countIn ? drawerPreview : transport.countInBars;
+            const int strengthValue = drawerDrag == DrawerDrag::strength ? drawerPreview : transport.quantiseStrength;
+            paintCell (drawerCountInCell(), juce::String::formatted ("IN %d", countInValue),
+                       Pad::buttonIdle, Pad::text);
+            paintCell (drawerStrengthCell(), juce::String::formatted ("Q %d%%", strengthValue),
+                       Pad::buttonIdle, Pad::text);
+            paintCell (drawerRepeatCell(), "REPEAT",
+                       transport.noteRepeat ? Pad::tierActive : Pad::buttonIdle, Pad::text);
+            paintCell (drawerQuantiseNowCell(), "Q>NOW", Pad::buttonIdle, Pad::tierActive);
+        }
+        else
+        {
+            // The tempo drawer: -10 / -1 / +1 / +10 BPM. A cell at the control's
+            // bound in its direction paints dimmed and issues nothing (the core
+            // nudge rule is the one home).
+            static constexpr int deltas[tempoDrawerCellsCount] = {
+                -gc::core::kTempoNudgeCoarseMilliBpm, -gc::core::kTempoNudgeFineMilliBpm,
+                gc::core::kTempoNudgeFineMilliBpm, gc::core::kTempoNudgeCoarseMilliBpm
+            };
+            for (int i = 0; i < tempoDrawerCellsCount; ++i)
+            {
+                const int base = transport.tempoMilliBpm;
+                const bool inert = gc::core::nudgedTempoMilliBpm (base, deltas[i]) == base;
+                paintCell (tempoDrawerCell (i), juce::String::formatted ("%+d", deltas[i] / 1000),
+                           Pad::buttonIdle, inert ? Pad::detailText : Pad::text);
+            }
+        }
     }
 
     // ---- the fixed bottom tab bar (the locked order and labels) ----

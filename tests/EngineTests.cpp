@@ -6778,6 +6778,89 @@ TEST_CASE ("story 15: regions play with the transport, sample-exact at the bar g
     CHECK (rt.activeVoices == 0);
 }
 
+TEST_CASE ("a tempo command mid-play re-derives an active region's bar bounds without a locate")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("c", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+
+    // 480 BPM: one bar = 4·48000·60000/480000 = 24,000 frames. The region is
+    // one bar long, so its OLD end is 24,000. Slower 96 BPM makes a bar
+    // 120,000 frames — the SAME region must then end at 120,000, re-derived
+    // from the doc on the command's revision with no locate.
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 130000);   // a source past the NEW bar end
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 1;
+    region.sourceLengthFrames = 130000;   // no loop: the end comes only from the bar grid
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // Settle into playback: 8 buffers = 2,048 frames, inside the old bar.
+    std::int64_t pos = 0;
+    for (int i = 0; i < 8; ++i)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+        pos += kPullFrames;
+    }
+    RtTelemetryFrame before;
+    REQUIRE (harness.readRt (before));
+    REQUIRE (before.playing);
+
+    // The ONE tempo command mid-play.
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetTempoCommand> (480000, 96000)).ok);
+    harness.runEngine();
+    harness.runEngine();   // the revision publishes new region rows to the streamers
+
+    EngineTelemetryFrame frame;
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.tempoMilliBpm == 96000);   // the engine frame reflects the new tempo
+
+    // Pull to just past the OLD bar end: the region is still sounding because
+    // its end re-derived to the new bar's 120,000-frame boundary.
+    constexpr std::int64_t kOldEnd = 24000;
+    constexpr std::int64_t kNewEnd = 120000;   // barLengthSamples(48000, 96000)
+    CHECK (gc::core::engine::Transport::barLengthSamples (48000, 96000) == kNewEnd);
+
+    bool audiblePastOldEnd = false;
+    std::int64_t pulled = 0;
+    for (; pos < kOldEnd + 4096; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        ++pulled;
+        for (int f = 0; f < kPullFrames; ++f)
+            if (pos >= kOldEnd && out[(std::size_t) f * 2] != 0.0f)
+                audiblePastOldEnd = true;
+    }
+    CHECK (audiblePastOldEnd);   // the old end no longer cuts the region
+
+    RtTelemetryFrame after;
+    REQUIRE (harness.readRt (after));
+    // The playhead is CONTINUOUS: no locate happened. It advanced by exactly
+    // the buffers pulled since the command, from the anchored pre-command
+    // derivation (the buffer-END read at `before`).
+    CHECK (after.playheadSamples == before.playheadSamples + pulled * kPullFrames);
+
+    // At the NEW bar end the region goes silent — proving the end really is
+    // the re-derived boundary, not merely a longer source.
+    const auto atEnd = harness.pull (kNewEnd);
+    harness.runEngine();
+    for (int f = 0; f < kPullFrames; ++f)
+        CHECK (atEnd[(std::size_t) f * 2] == 0.0f);
+}
+
 TEST_CASE ("story 15: eight regions on eight tracks start at the same bar-boundary sample")
 {
     EngineHarness harness;

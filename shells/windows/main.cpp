@@ -3661,6 +3661,57 @@ private:
             services.log (LogSeverity::info, "quantise applied (QuantiseCommand on the engine thread; undoable, AD-10)");
     }
 
+    // The tempo drawer (2026-12-05): ONE undoable SetTempoCommand per tap, the
+    // target derived from the doc mirror through the core's ONE nudge rule
+    // (at a bound the move is inert — the view already refuses to send one).
+    void mainViewTempoNudged (int deltaMilliBpm) override
+    {
+        if (engine == nullptr)
+            return;
+        const int target = gc::core::nudgedTempoMilliBpm (tempoMirrorMilli, deltaMilliBpm);
+        if (target == tempoMirrorMilli)
+            return;   // at the control's bound: nothing to command
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetTempoCommand> (tempoMirrorMilli, target)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "tempo command refused: " + status.reason);
+            return;
+        }
+        tempoMirrorMilli = target;
+        // The enqueue success is NOT the engine verdict (pushCommand is
+        // enqueue-only): keep the optimistic base for the next two UI ticks so
+        // rapid taps chain in order, then serviceTempoMirror adopts the feed's
+        // truth if the engine refused the command (the mirror can never stick).
+        tempoCommandsInFlight = 2;
+        services.log (LogSeverity::info, juce::String::formatted (
+                          "tempo %.1f BPM (one undoable SetTempoCommand on the engine thread, AD-10)",
+                          (double) target / 1000.0));
+    }
+
+    // The tempo mirror's verdict service (2026-12-05): with no tempo command
+    // outstanding the feed is the truth; for the two ticks after an enqueue the
+    // optimistic base is kept so rapid taps chain in order, then a still-
+    // differing feed value is adopted (an engine-side refusal, or a doc change
+    // this shell did not issue) so the mirror never sticks.
+    void serviceTempoMirror (int feedMilliBpm)
+    {
+        if (tempoCommandsInFlight <= 0)
+        {
+            tempoMirrorMilli = feedMilliBpm;
+            return;
+        }
+        if (--tempoCommandsInFlight > 0)
+            return;
+        if (tempoMirrorMilli != feedMilliBpm)
+        {
+            services.log (LogSeverity::warning,
+                          juce::String::formatted (
+                              "tempo mirror re-seeded from the feed (%d mBPM): the last tempo command was refused or superseded",
+                              feedMilliBpm));
+            tempoMirrorMilli = feedMilliBpm;
+        }
+    }
+
     //==========================================================================
     // gc::ui::MainView::Listener — story 11: the Library pane's capture/
     // editor/audition callbacks. The capture card reads the RECORDER (never
@@ -4867,6 +4918,7 @@ private:
         // Story 10 (AD-24): the record surfaces' doc mirrors seed in the SAME
         // read (count-in bars + quantise strength are PROJECT state).
         countInBarsMirror = controller->doc().countInBars;
+        tempoMirrorMilli = controller->doc().tempoMilliBpm;
         quantiseStrengthMirror = controller->doc().quantiseStrength;
         // Story 16a (D6): the bank names' doc mirror seeds in the SAME read.
         bankNamesMirror = controller->doc().bankNames;
@@ -6100,7 +6152,8 @@ private:
                 }
                 if (hasEngine)
                 {
-                    state.tempoBpm = (double) engineFrame.tempoMilliBpm / 1000.0;
+                    state.tempoMilliBpm = engineFrame.tempoMilliBpm;
+                    session.serviceTempoMirror (engineFrame.tempoMilliBpm);
                     state.metronome = engineFrame.metronomeEnabled;   // the engine's reflected target state
                     // Story 10 (AD-22/AD-24): the engine's reflected record
                     // arm / note repeat (the taps derive from the shell's
@@ -6720,6 +6773,8 @@ private:
     // seeded pre-start, updated from accepted commands and re-synced from the
     // engine's pattern feed on a doc-revision change (the undo surface).
     int countInBarsMirror = gc::core::kDefaultCountInBars;
+    int tempoMirrorMilli = gc::core::kDefaultTempoMilliBpm;   // the tempo drawer's doc mirror
+    int tempoCommandsInFlight = 0;      // ticks of optimistic tolerance after an enqueue
     int quantiseStrengthMirror = gc::core::kDefaultQuantiseStrength;
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)

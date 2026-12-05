@@ -5403,3 +5403,32 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
 
     dir.deleteRecursively();
 }
+
+//==============================================================================
+// 2026-12-05: the ONE tempo-nudge rule — the control bounds and the int64
+// arithmetic. The shell derives every drawer tap through this function, so an
+// out-of-range doc tempo must never jump back into the control range.
+//==============================================================================
+TEST_CASE ("nudgedTempoMilliBpm clamps at the control bounds and never jumps an out-of-range doc tempo")
+{
+    // A normal upward nudge from inside the range.
+    CHECK (gc::core::nudgedTempoMilliBpm (120000, gc::core::kTempoNudgeFineMilliBpm) == 121000);
+
+    // Clamped at the upper bound (290000 + 10000 = exactly the max).
+    CHECK (gc::core::nudgedTempoMilliBpm (290000, gc::core::kTempoNudgeCoarseMilliBpm)
+           == gc::core::kTempoControlMaxMilliBpm);
+
+    // An out-of-range doc tempo: a downward nudge clamps to the max, never
+    // jumps to the min; an upward nudge from an out-of-range base is inert.
+    CHECK (gc::core::nudgedTempoMilliBpm (480000, -gc::core::kTempoNudgeCoarseMilliBpm) == 470000);
+    CHECK (gc::core::nudgedTempoMilliBpm (480000, gc::core::kTempoNudgeFineMilliBpm) == 480000);
+
+    // The lower bound: a downward nudge is inert (no wrap, no jump).
+    CHECK (gc::core::nudgedTempoMilliBpm (gc::core::kTempoControlMinMilliBpm, -gc::core::kTempoNudgeFineMilliBpm)
+           == gc::core::kTempoControlMinMilliBpm);
+
+    // An out-of-range LOW doc tempo: a downward nudge moves away and is inert
+    // (never a jump up to the min); an upward nudge steps toward the range.
+    CHECK (gc::core::nudgedTempoMilliBpm (10000, -gc::core::kTempoNudgeFineMilliBpm) == 10000);
+    CHECK (gc::core::nudgedTempoMilliBpm (10000, gc::core::kTempoNudgeFineMilliBpm) == 11000);
+}

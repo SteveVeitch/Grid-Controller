@@ -298,3 +298,10 @@
 - source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
   summary: OPEN (2026-12-05, read-verified in both shells). `sequencerNoteMoved` builds the `after` record with the NEW note but passes the OLD note as the command's record identity, while `SetStepCommand::apply` refuses a record whose note differs from the command's note - so a note move in the note editor is likely always refused (W53 is still unrun, so this has not been seen on screen).
   evidence: Story-12 note-editor path; `DocCommands.h`'s note-mismatch refusal. Settle by building the move as a delete of the old note key plus an insert under the new one (two commands must become one undoable step, or a note-move command), then exercising W53.
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/18a-tempo-control.md`
+  summary: OPEN/POLICY (2026-12-05). The cover-width transport strip is over-subscribed: with the tempo cell added, 355/401 px show only the tempo cell and a mm:ss position - voices, latency, phase and the refusal text are not painted there (they were already clipped or invisible). The refusal text is the honesty-critical one.
+  evidence: Story 18a implementation; the wide strip (>= 596 px) keeps the full two-line data block. Settle with a third strip row (or a compact secondary line) on cover widths - an owner layout call, and a ui-framework section 3 amendment.
+
+- source_spec: `_bmad-output/specs/spec-grid-controller/stories/18a-tempo-control.md`
+  summary: OUT OF SCOPE v1 (2026-12-05). The tempo control has no 0.1 BPM granularity, no drag band and no press-and-hold auto-repeat; a large change takes several taps (-10 steps).
+  evidence: Story 18a D1/D2. Settle only if the owner wants finer authoring: a 0.1 mBPM step or a hold-repeat that coalesces into ONE command on release (AD-10).

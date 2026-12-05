@@ -241,6 +241,9 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
                 fillPos_ = cursor;
                 target = fillPos_ + lookaheadFrames;
                 activeRowValid_ = false;
+                // A bounds edit re-anchors the read cursor; the sliding source scratch must seek afresh (a stale window leaves rewritten blocks silent, with one counted underrun). AD-20.
+                scratchCount_ = 0;
+                scratchStartFrame_ = -1;
             }
         }
 

@@ -75,6 +75,10 @@ public:
         virtual void mainViewQuantiseStrengthSet (int strength) = 0;
         virtual void mainViewNoteRepeatSet (bool enabled) = 0;
         virtual void mainViewQuantiseNow() = 0;
+        // The tempo drawer's nudge (2026-12-05): ONE undoable SetTempoCommand
+        // per tap, derived from the shell's doc mirror + the core's ONE nudge
+        // rule (`nudgedTempoMilliBpm` — at a bound the move is inert).
+        virtual void mainViewTempoNudged (int deltaMilliBpm) = 0;
         // Story 11 (CAP-3): the Library pane's capture/editor/audition
         // callbacks (the LibraryPane::Listener surface, routed through this
         // one). The capture card's record/stop is an explicit target state
@@ -112,7 +116,7 @@ public:
     {
         std::int64_t playheadSamples = 0;
         int rateHz = (int) gc::core::kDefaultSampleRateHz;
-        double tempoBpm = 120.0;
+        int tempoMilliBpm = gc::core::kDefaultTempoMilliBpm;
         bool playing = false;
         bool metronome = false;
         int activeVoices = 0;
@@ -187,7 +191,7 @@ public:
     void setTransportState (const TransportState& state)
     {
         if (state.playheadSamples == transport.playheadSamples && state.rateHz == transport.rateHz
-            && state.tempoBpm == transport.tempoBpm && state.playing == transport.playing
+            && state.tempoMilliBpm == transport.tempoMilliBpm && state.playing == transport.playing
             && state.metronome == transport.metronome && state.activeVoices == transport.activeVoices
             && state.maxVoices == transport.maxVoices && state.lastTouchDeltaMs == transport.lastTouchDeltaMs
             && state.hasTouchDelta == transport.hasTouchDelta && state.refusalText == transport.refusalText
@@ -247,9 +251,20 @@ public:
         if (! transport.playbackOnly)
             return {};
         return getLocalBounds()
-            .withTrimmedBottom (tabBarH + transportH + (quantiseDrawerOpen ? drawerH : 0))
+            .withTrimmedBottom (tabBarH + transportH + (openDrawer != Drawer::none ? drawerH : 0))
             .removeFromBottom (warningH);
     }
+
+    //==========================================================================
+    // The tempo control (2026-12-05): the transport strip's tempo cell is a
+    // visible 44 dp button that toggles the tempo drawer (the Q drawer's
+    // sibling — mutually exclusive). Public readouts for the headless tests.
+    //==========================================================================
+    [[nodiscard]] juce::Rectangle<int> tempoCellBounds() const;
+    [[nodiscard]] juce::Rectangle<int> tempoDrawerCell (int index) const;
+    [[nodiscard]] bool isTempoDrawerOpen() const noexcept { return openDrawer == Drawer::tempo; }
+    [[nodiscard]] bool isQuantiseDrawerOpen() const noexcept { return openDrawer == Drawer::quantise; }
+    [[nodiscard]] bool tempoCellWide() const noexcept { return getWidth() >= tempoWideMinWidth; }
 
     // The panes the shells wire into (owned here; the children outlive feeds).
     [[nodiscard]] PadGrid& performGrid() noexcept { return padGrid; }
@@ -350,7 +365,7 @@ public:
                     case TransportButton::quantise:
                         // The Q drawer's visibility is UI-transient (AD-24):
                         // a layout reflow only, nothing restarts.
-                        quantiseDrawerOpen = ! quantiseDrawerOpen;
+                        openDrawer = openDrawer == Drawer::quantise ? Drawer::none : Drawer::quantise;
                         layoutPanes();
                         repaint();
                         return;
@@ -372,10 +387,41 @@ public:
                 }
             }
 
+        // The tempo cell (2026-12-05): a visible button left of the transport
+        // buttons. A tap toggles the tempo drawer (UI-transient — a layout
+        // reflow only, nothing restarts; the two drawers are exclusive).
+        if (tempoCellBounds().contains (position))
+        {
+            openDrawer = openDrawer == Drawer::tempo ? Drawer::none : Drawer::tempo;
+            layoutPanes();
+            repaint();
+            return;
+        }
+
+        // The tempo drawer's cells: -10 / -1 / +1 / +10 BPM, ONE undoable
+        // SetTempoCommand per tap (the shell derives the target from its doc
+        // mirror through the core's ONE nudge rule; at a bound the move is
+        // inert — the cell paints dimmed).
+        if (openDrawer == Drawer::tempo)
+        {
+            static constexpr int deltas[tempoDrawerCellsCount] = {
+                -gc::core::kTempoNudgeCoarseMilliBpm, -gc::core::kTempoNudgeFineMilliBpm,
+                gc::core::kTempoNudgeFineMilliBpm, gc::core::kTempoNudgeCoarseMilliBpm
+            };
+            for (int i = 0; i < tempoDrawerCellsCount; ++i)
+                if (tempoDrawerCell (i).contains (position))
+                {
+                    if (gc::core::nudgedTempoMilliBpm (transport.tempoMilliBpm, deltas[i]) == transport.tempoMilliBpm)
+                        return;   // at the bound: inert (the paint says so)
+                    listener.mainViewTempoNudged (deltas[i]);
+                    return;
+                }
+        }
+
         // The Q drawer's cells (story 10): the two drag cells arm; the toggle
         // and quantise-now are taps (the same commands the Sequencer card
         // issues — the doc value is the one home).
-        if (quantiseDrawerOpen)
+        if (openDrawer == Drawer::quantise)
         {
             if (drawerCountInCell().contains (position))
             {
@@ -451,6 +497,8 @@ public:
 
 private:
     enum class TransportButton { play, stop, record, quantise, undo, metronome };
+    // The drawers off the transport strip (mutually exclusive, one row each).
+    enum class Drawer { none, quantise, tempo };
     // Story 10: the Q drawer's running drag kinds.
     enum class DrawerDrag { none, countIn, strength };
 
@@ -483,7 +531,7 @@ private:
         // open — a layout reflow only, nothing restarts) and the tab bar; the
         // transport sits above the tabs and never moves (the framework's
         // contract; the cover-screen placement is story 17's refinement).
-        auto pane = bounds.withTrimmedBottom (transportH + tabBarH + (quantiseDrawerOpen ? drawerH : 0)
+        auto pane = bounds.withTrimmedBottom (transportH + tabBarH + (openDrawer != Drawer::none ? drawerH : 0)
                                               + (transport.playbackOnly ? warningH : 0));
 
         const bool widePerform = getWidth() >= minInspectorWidth;
@@ -607,6 +655,33 @@ private:
         repaint();
     }
 
+    // The tempo cell + drawer (2026-12-05). Wide: a 96 x 64 button at the
+    // strip's left, the data text follows it. Narrow (cover widths): the cell
+    // is the strip's lower-left region, 44 px tall — the only honest place a
+    // 44 dp target fits left of the six buttons.
+    static constexpr int tempoWideMinWidth = 596;
+    static constexpr int tempoCellW = 96;
+    static constexpr int tempoDrawerCellsCount = 4;
+
+    [[nodiscard]] juce::Rectangle<int> tempoCellBoundsImpl() const
+    {
+        const auto strip = getLocalBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH);
+        if (getWidth() >= tempoWideMinWidth)
+            return { strip.getX() + 4, strip.getY() + 4, tempoCellW, transportH - 8 };
+        const int rightReserve = 6 * gc::core::kTransportStripButtonWidth + 8;
+        const int w = juce::jmax (44, strip.getWidth() - rightReserve - 8);
+        return { strip.getX() + 4, strip.getBottom() - 44, w, 44 };
+    }
+
+    [[nodiscard]] juce::Rectangle<int> tempoDrawerCellImpl (int index) const
+    {
+        const auto row = getLocalBounds().withTrimmedBottom (tabBarH + transportH)
+                             .removeFromBottom (drawerH)
+                             .reduced (6, 2);
+        const int cellW = juce::jmax (44, (row.getWidth() - (tempoDrawerCellsCount - 1) * 4) / tempoDrawerCellsCount);
+        return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
+    }
+
     static constexpr int transportH = 72;   // two data lines; the buttons clear 44 px
     static constexpr int tabBarH = 48;      // the seven tabs clear 44 dp
     static constexpr int drawerH = 48;      // the Q drawer's compact row (≥ 44 dp)
@@ -617,7 +692,7 @@ private:
     bool commandedMetro = false;        // the metronome's commanded overlay (loopback-1)
     bool commandedRecordArm = false;    // story 10: the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // story 10: the note-repeat toggle's commanded overlay (loopback-1)
-    bool quantiseDrawerOpen = false;    // UI-transient: the Q drawer's visibility
+    Drawer openDrawer = Drawer::none;    // UI-transient: which strip drawer is open
     DrawerDrag drawerDrag = DrawerDrag::none;
     juce::Point<float> drawerDragStart;
     int drawerDragStartValue = 0;
