@@ -1334,13 +1334,33 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
 }
 
 //==============================================================================
+// The automated latency leg's opt-in flag (2026-12-05): MainActivity.onCreate
+// reads the `latency_leg` intent extra before the session exists and calls
+// setLatencyLegEnabled through the JNI bridge; a plain launch is silent. The
+// leg measures the buffer-grant decision, so the story-19 acceptance run
+// launches with `adb shell am start ... --ez latency_leg true`.
+//==============================================================================
+std::atomic<bool> latencyLegEnabled_ { false };
+
+void setLatencyLegEnabled (bool enabled) noexcept
+{
+    latencyLegEnabled_.store (enabled);
+}
+
+// The OS's reserved bottom area (2026-12-05): the Activity reports it at
+// resume and polls at 2 Hz (the One UI taskbar can show/hide without a config
+// change). The values are queued for a session that does not exist yet.
+std::atomic<int> pendingSafeAreaBottomPx_ { -1 };
+std::atomic<float> pendingSafeAreaDensity_ { 1.0f };
+
+//==============================================================================
 // Story 6: the pad grid session. The shared ui/ component tree (AD-1) becomes
 // the window content; the engine and the audio port stay JUCEApplication-owned
 // (AD-2: the engine outlives the Activity/Window, so configuration changes
 // re-attach without touching the stream). The session's timer drives the
 // telemetry reads (the flags render from their one homes, AD-24),
 // ProjectController::tick() (the story-3 deferred-work ledger settle) and the
-// shell-owned device poll (AD-12), and runs the automated latency leg.
+// shell-owned device poll (AD-12), and runs the automated latency leg (opt-in).
 //==============================================================================
 class PadSession final : public gc::ui::PadGrid::Listener
                          , public gc::ui::ProgramEditor::Listener
@@ -1518,6 +1538,10 @@ public:
         auto* view = new gc::ui::MainView (*this, *this, *this, *this, *this, *this, *this, /*compact*/ true);
         mainView = view;
         mainWindow.reset (new MainWindow (view));
+        // The OS's reserved bottom area may already be known (the Activity's
+        // onCreate/resume run before this session exists): apply it now.
+        if (const int pendingBottom = pendingSafeAreaBottomPx_.exchange (-1); pendingBottom >= 0)
+            applySafeAreaInsets (pendingBottom, pendingSafeAreaDensity_.load());
         pushProgramsToViews();
         mainView->performGrid().setLibraryEntries (libraryEntries());
         mainView->editor().setLibraryEntries (libraryEntries());
@@ -1529,7 +1553,11 @@ public:
         prewarmRegionCaches();
 
         tickTimer.startTimerHz (10);
-        latencyLegTimer.start();
+        if (latencyLegEnabled_.load())
+            latencyLegTimer.start();
+        else
+            services.log (LogSeverity::info,
+                          "latency leg: off (launch with --ez latency_leg true to run the 60 s measurement)");
 
         // Story 11: the Library pane's feeds, and the take auto-name's seed —
         // a restored index's "Take N" entries continue their numbering.
@@ -1542,8 +1570,9 @@ public:
         services.log (LogSeverity::info, "pad grid: up - tap pads in Perform, pick the capture tier in the strip "
                                           "below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program; "
                                           "program the pattern in Steps (tap a cell, drag its lane bar, set swing/length) "
-                                          "and play it against the click; the automated latency leg taps 16th notes at "
-                                          "180 BPM for 60 s and logs every measured delta");
+                                          "and play it against the click; the automated latency leg (opt-in: "
+                                          "am start --ez latency_leg true) taps 16th notes at 180 BPM for 60 s and "
+                                          "logs every measured delta");
         return true;
     }
 
@@ -3006,6 +3035,24 @@ public:
                           + " " + juce::String (widthPx) + "x" + juce::String (heightPx)
                           + " density=" + juce::String (density, 2) + ")");
         displaySettleTimer.startTimer (150);   // single-shot (the callback stops it)
+    }
+
+    // The OS's reserved bottom area (2026-12-05): the One UI navigation bar /
+    // unfolded taskbar overlays an edge-to-edge window, so the whole strip
+    // layout moves above it (the shared MainView owns the geometry; Windows
+    // passes nothing and keeps inset 0).
+    void applySafeAreaInsets (int bottomPx, float density)
+    {
+        const double scale = density > 0.0f ? (double) density : 1.0;
+        const int logical = (int) ((double) bottomPx / scale + 0.5);
+        if (logical == safeAreaBottomLogical_)
+            return;
+        safeAreaBottomLogical_ = logical;
+        if (mainView != nullptr)
+            mainView->setSafeAreaBottom (logical);
+        services.log (LogSeverity::info,
+                      juce::String ("safe area: bottom ") + juce::String (bottomPx) + "px -> "
+                          + juce::String (logical) + "dp (the strip layout moved above the OS overlay)");
     }
 
     void reattachToCurrentDisplay()
@@ -4740,6 +4787,7 @@ private:
     int lastDisplayId_ = -1;
     int lastDisplayWidth_ = 0;
     int lastDisplayHeight_ = 0;
+    int safeAreaBottomLogical_ = 0;   // the OS's reserved bottom area (logical px)
     float lastDisplayDensity_ = 0.0f;
     bool playbackForeground_ = false;
 
@@ -5741,6 +5789,10 @@ private:
 // bridge routes the SAF picker's documents into the session's import flow).
 PadSession* livePadSession_ = nullptr;
 
+// The automated latency leg's opt-in flag and setter live beside the session
+// (above, inside this namespace's unnamed block): MainActivity.onCreate sets it
+// through the JNI bridge below before the session exists.
+
 // Story 17 (D3): a share-sheet launch can arrive before JUCE's session exists
 // (the Activity's onCreate runs before the application's initialise). The
 // bridge queues the URIs on the message thread and initialise() delivers them;
@@ -5836,6 +5888,33 @@ private:
 // This macro generates the createInstance hook JUCE's Android lifecycle
 // machinery calls (juce_Messaging_android.cpp) when the activity resumes.
 START_JUCE_APPLICATION (gc::shell::android::SpikeApplication)
+
+// The latency leg's opt-in (2026-12-05): MainActivity reads `latency_leg` from
+// the launch intent before the session exists and sets the flag here.
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_setLatencyLegEnabled (JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                      jboolean enabled)
+{
+    gc::shell::android::setLatencyLegEnabled (enabled == JNI_TRUE);
+}
+
+// The OS's reserved bottom area (2026-12-05): queued for the session if it
+// does not exist yet, applied on the message thread otherwise.
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onSafeAreaInsetsChanged (JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                        jint bottomPx, jfloat density)
+{
+    gc::shell::android::pendingSafeAreaBottomPx_.store (bottomPx);
+    gc::shell::android::pendingSafeAreaDensity_.store (density);
+    const int bottom = bottomPx;
+    const float scale = density;
+    juce::MessageManager::callAsync ([bottom, scale]
+    {
+        if (gc::shell::android::livePadSession_ != nullptr)
+            gc::shell::android::livePadSession_->applySafeAreaInsets (bottom, scale);
+    });
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onSafPicked (JNIEnv* env, jclass /*clazz*/,
                                                              jboolean tree, jobjectArray uriArray)

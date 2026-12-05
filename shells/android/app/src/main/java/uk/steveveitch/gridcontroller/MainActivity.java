@@ -18,6 +18,8 @@ import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.database.Cursor;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.Display;
 import android.view.WindowInsets;
@@ -51,6 +53,22 @@ public class MainActivity extends Activity
     private int lastLoggedInsetLeft = -1;
     private int lastLoggedInsetRight = -1;
 
+    // The OS's reserved bottom area (the One UI navigation bar / unfolded
+    // taskbar overlays an edge-to-edge window). The C++ session moves the
+    // whole strip layout above it so the tabs stay tappable. Polled at 2 Hz
+    // while resumed because the taskbar can show/hide without a configuration
+    // change (WindowMetrics alone reports 0 here).
+    private int lastSafeAreaBottomPx = -1;
+    private final Handler safeAreaHandler = new Handler (Looper.getMainLooper());
+    private final Runnable safeAreaPoll = new Runnable()
+    {
+        @Override public void run()
+        {
+            reportSafeAreaInsets();
+            safeAreaHandler.postDelayed (this, 500);
+        }
+    };
+
     // Story 17 (CAP-14/D1): the display-move trigger. A fold swaps the
     // activity's display; this listener reports it so the C++ shell can
     // re-attach JUCE's heavyweight window to the current display. The
@@ -69,6 +87,16 @@ public class MainActivity extends Activity
     {
         Log.i (TAG, "activity lifecycle: onCreate instance=" + System.identityHashCode (this)
                     + " (a second onCreate without an app kill means the activity was RECREATED)");
+
+        // The automated latency leg is opt-in (2026-12-05): read the launch
+        // intent's `latency_leg` extra BEFORE JUCE's application initialise
+        // creates the session (the JNI library is loaded by JuceApp at process
+        // start, so the call is safe here). A plain launch is silent; the
+        // story-19 acceptance run passes `--ez latency_leg true`.
+        final boolean latencyLeg = getIntent() != null && getIntent().getBooleanExtra ("latency_leg", false);
+        setLatencyLegEnabled (latencyLeg);
+        Log.i (TAG, "latency leg: " + (latencyLeg ? "ENABLED (60 s measurement)" : "off (opt-in: --ez latency_leg true)"));
+
         super.onCreate (savedInstanceState);
 
         // Edge-to-edge (JuceActivity.initEdgeToEdge equivalent for API 35+).
@@ -138,12 +166,16 @@ public class MainActivity extends Activity
         Log.i (TAG, "activity lifecycle: onResume");
         logDisplaySnapshot ("onResume");
         logInsetSnapshot ("onResume");
+        reportSafeAreaInsets();
+        safeAreaHandler.removeCallbacks (safeAreaPoll);
+        safeAreaHandler.postDelayed (safeAreaPoll, 500);
     }
 
     @Override
     protected void onPause()
     {
         Log.i (TAG, "activity lifecycle: onPause");
+        safeAreaHandler.removeCallbacks (safeAreaPoll);
         super.onPause();
     }
 
@@ -350,6 +382,8 @@ public class MainActivity extends Activity
 
     // The native bridges (the C++ side exports them).
     private static native void onDisplayChanged (int displayId, int widthPx, int heightPx, float density);
+    private static native void setLatencyLegEnabled (boolean enabled);
+    private static native void onSafeAreaInsetsChanged (int bottomPx, float density);
     private static native void onAudioFocusLost (int kind);
     private static native void onSharedReceived (String[] uris, String[] displayNames);
 
@@ -659,6 +693,26 @@ public class MainActivity extends Activity
                     + " size=" + bounds.width() + "x" + bounds.height()
                     + " densityDpi=" + getResources().getConfiguration().densityDpi
                     + " rotation=" + display.getRotation());
+    }
+
+    // The OS's reserved bottom area (see the fields above). The root window
+    // insets report the navigation bar even when the One UI taskbar replaces it
+    // and WindowMetrics says 0; `getInsetsIgnoringVisibility` keeps the
+    // reserved height whether or not the bar is drawn.
+    private void reportSafeAreaInsets()
+    {
+        final WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+        if (insets == null)
+            return;
+        final int navBottom = insets.getInsetsIgnoringVisibility (WindowInsets.Type.navigationBars()).bottom;
+        final int sysBottom = insets.getInsets (WindowInsets.Type.systemBars()).bottom;
+        final int bottomPx = Math.max (navBottom, sysBottom);
+        if (bottomPx == lastSafeAreaBottomPx)
+            return;
+        lastSafeAreaBottomPx = bottomPx;
+        final float density = getResources().getDisplayMetrics().density;
+        Log.i (TAG, "safe area: bottom=" + bottomPx + "px (" + (bottomPx / density) + "dp)");
+        onSafeAreaInsetsChanged (bottomPx, density);
     }
 
     private void logInsetSnapshot (String when)

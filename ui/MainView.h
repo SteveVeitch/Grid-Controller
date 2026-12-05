@@ -250,7 +250,7 @@ public:
     {
         if (! transport.playbackOnly)
             return {};
-        return getLocalBounds()
+        return appBounds()
             .withTrimmedBottom (tabBarH + transportH + (openDrawer != Drawer::none ? drawerH : 0))
             .removeFromBottom (warningH);
     }
@@ -274,6 +274,21 @@ public:
     [[nodiscard]] Mixer& mixerPane() noexcept { return mixer; }   // story 13
     [[nodiscard]] SessionGrid& sessionPane() noexcept { return sessionGrid; }   // story 14
     [[nodiscard]] ArrangeTimeline& arrangePane() noexcept { return arrangeTimeline; }   // story 14
+
+    // Android system-bar / taskbar bottom inset (logical px; Windows passes 0).
+    // The Android shell reports the OS's reserved bottom area (One UI's
+    // navigation bar / unfolded taskbar overlays an edge-to-edge window), and
+    // the whole strip layout moves above it so every tab stays tappable.
+    void setSafeAreaBottom (int inset)
+    {
+        inset = juce::jmax (0, inset);
+        if (inset == safeAreaBottom)
+            return;
+        safeAreaBottom = inset;
+        layoutPanes();
+        repaint();
+    }
+    [[nodiscard]] int safeAreaBottomForTests() const noexcept { return safeAreaBottom; }
 
     //==========================================================================
     // LibraryPane::Listener — the pane's callbacks routed verbatim to the
@@ -496,6 +511,15 @@ public:
     }
 
 private:
+    // The whole strip/tab layout's bounds: the component minus the OS's
+    // reserved bottom area (the Android taskbar / navigation bar; 0 on
+    // Windows). Everything below (tab bar, transport, drawers, panes) uses
+    // this, so the 44 dp tab targets are never under the system overlay.
+    [[nodiscard]] juce::Rectangle<int> appBounds() const
+    {
+        return getLocalBounds().withTrimmedBottom (safeAreaBottom);
+    }
+
     enum class TransportButton { play, stop, record, quantise, undo, metronome };
     // The drawers off the transport strip (mutually exclusive, one row each).
     enum class Drawer { none, quantise, tempo };
@@ -523,7 +547,7 @@ private:
 
     void layoutPanes()
     {
-        auto bounds = getLocalBounds();
+        auto bounds = appBounds();
         if (bounds.isEmpty())
             return;
 
@@ -598,7 +622,7 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> tabCell (int index) const
     {
-        auto bar = getLocalBounds().removeFromBottom (tabBarH);
+        auto bar = appBounds().removeFromBottom (tabBarH);
         const int cellW = bar.getWidth() / tabCount;
         return bar.removeFromLeft (cellW * (index + 1)).removeFromRight (cellW).reduced (1, 1);
     }
@@ -609,7 +633,7 @@ private:
         // shared button-width constant — every cell clears the 44 dp touch
         // target and the strip never overflows the width (no horizontal
         // scroll anywhere; the cover-screen data density is story 17's).
-        auto cells = getLocalBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH)
+        auto cells = appBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH)
                          .removeFromRight (6 * gc::core::kTransportStripButtonWidth + 8);
         int index = 0;
         switch (button)
@@ -634,7 +658,7 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> drawerCellRect (int index) const
     {
-        const auto row = getLocalBounds().withTrimmedBottom (tabBarH + transportH)
+        const auto row = appBounds().withTrimmedBottom (tabBarH + transportH)
                              .removeFromBottom (drawerH)
                              .reduced (6, 2);
         const int cellW = juce::jmax (44, (row.getWidth() - (drawerCellsCount - 1) * 4) / drawerCellsCount);
@@ -665,7 +689,7 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> tempoCellBoundsImpl() const
     {
-        const auto strip = getLocalBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH);
+        const auto strip = appBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH);
         if (getWidth() >= tempoWideMinWidth)
             return { strip.getX() + 4, strip.getY() + 4, tempoCellW, transportH - 8 };
         const int rightReserve = 6 * gc::core::kTransportStripButtonWidth + 8;
@@ -675,7 +699,7 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> tempoDrawerCellImpl (int index) const
     {
-        const auto row = getLocalBounds().withTrimmedBottom (tabBarH + transportH)
+        const auto row = appBounds().withTrimmedBottom (tabBarH + transportH)
                              .removeFromBottom (drawerH)
                              .reduced (6, 2);
         const int cellW = juce::jmax (44, (row.getWidth() - (tempoDrawerCellsCount - 1) * 4) / tempoDrawerCellsCount);
@@ -693,6 +717,7 @@ private:
     bool commandedRecordArm = false;    // story 10: the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // story 10: the note-repeat toggle's commanded overlay (loopback-1)
     Drawer openDrawer = Drawer::none;    // UI-transient: which strip drawer is open
+    int safeAreaBottom = 0;              // the OS's reserved bottom area (Android); 0 elsewhere
     DrawerDrag drawerDrag = DrawerDrag::none;
     juce::Point<float> drawerDragStart;
     int drawerDragStartValue = 0;

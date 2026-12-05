@@ -42,7 +42,7 @@ void MainView::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (Pad::background));
 
-    auto bounds = getLocalBounds();
+    auto bounds = appBounds();
     auto paneArea = bounds.withTrimmedBottom (transportH + tabBarH);
 
     // ---- the pane: every tab hosts its shared child (the Steps pane the

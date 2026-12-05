@@ -85,3 +85,4 @@ Before marking a UI story done, verify:
 6. [ ] Fold transition keeps transport/playhead/selection; nothing restarts.
 7. [ ] Component extended in the shared `ui/` tree — no shell-specific fork (AD-1).
 8. [ ] Mockup updated or a follow-up UX note added when a story changes structure.
+9. [ ] On Android, the OS's reserved bottom area (navigation bar / One UI taskbar) is excluded: the tab bar and transport strip lay out above `MainView::setSafeAreaBottom` (UI-framework decision 2026-12-05 — the app never draws under the system menu, and never tries to sit above it).

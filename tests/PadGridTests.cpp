@@ -2271,3 +2271,262 @@ TEST_CASE ("story 18: the pad grid performance-disabled flag paints without chan
     CHECK_FALSE (f.grid.isPerformanceDisabled());
     CHECK (f.grid.getBounds() == boundsBefore);
 }
+
+//==============================================================================
+// Android safe-area bottom inset: the shared view trims EVERY strip/tab (and
+// its hit tests) above the OS's reserved bottom band. Windows passes 0 and
+// must stay pixel-identical; the Android shell reports the Fold7's 48 px taskbar.
+// The geometry mirrors below intentionally follow the same formulas as the
+// existing MainView tests (the view's own constants are private): change both
+// sides together if the strip layout moves.
+//==============================================================================
+
+namespace
+{
+struct SafeAreaFixture
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view { gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                            sessionListener, arrangeListener };
+
+    void resize (int width, int height)
+    {
+        view.setBounds (0, 0, width, height);
+        view.resized();
+    }
+
+    // The app area after the OS inset (MainView::appBounds() mirrored).
+    [[nodiscard]] juce::Rectangle<int> app (int inset) const
+    {
+        return view.getLocalBounds().withTrimmedBottom (inset);
+    }
+
+    [[nodiscard]] juce::Rectangle<int> tabBar (int inset) const
+    {
+        return app (inset).removeFromBottom (48);
+    }
+
+    [[nodiscard]] juce::Rectangle<int> tabCellAt (int inset, int index) const
+    {
+        auto bar = tabBar (inset);
+        const int cellW = bar.getWidth() / gc::ui::MainView::tabCount;
+        return bar.removeFromLeft (cellW * (index + 1)).removeFromRight (cellW).reduced (1, 1);
+    }
+
+    [[nodiscard]] juce::Rectangle<int> transportStrip (int inset) const
+    {
+        return app (inset).withTrimmedBottom (48).removeFromBottom (72);
+    }
+
+    // The six transport cells (MainView::transportButtonCell mirrored).
+    [[nodiscard]] juce::Rectangle<int> transportCellAt (int inset, int index) const
+    {
+        const int buttonW = gc::core::kTransportStripButtonWidth;
+        auto cells = transportStrip (inset).removeFromRight (6 * buttonW + 8);
+        return cells.removeFromLeft (buttonW * (index + 1)).removeFromRight (buttonW).reduced (2, 4);
+    }
+
+    // The Q drawer's row (MainView::drawerCellRect mirrored; the tempo drawer
+    // uses the SAME row formula — both are exposed via tempoDrawerCell()).
+    [[nodiscard]] juce::Rectangle<int> drawerCellAt (int inset, int index) const
+    {
+        const auto row = app (inset).withTrimmedBottom (48 + 72).removeFromBottom (48).reduced (6, 2);
+        const int cellW = juce::jmax (44, (row.getWidth() - 3 * 4) / 4);
+        return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
+    }
+
+    void tap (juce::Point<int> centre, juce::int64 stamp)
+    {
+        view.mouseDown (makeMouseEvent (view, centre.toFloat(), stamp));
+    }
+};
+} // namespace
+
+TEST_CASE ("the main view: the OS bottom inset moves every strip and tab above it")
+{
+    constexpr int inset = 48;
+    SafeAreaFixture f;
+
+    // The pinned cover/unfolded widths with BOTH device heights (the inset is
+    // a vertical concern — the geometry must hold at either pane height).
+    for (const auto size : { juce::Point<int> (355, 667), juce::Point<int> (401, 832),
+                             juce::Point<int> (748, 832), juce::Point<int> (1180, 832) })
+    {
+        f.resize (size.x, size.y);
+        f.view.setTab (gc::ui::MainView::Tab::perform);
+        f.view.setSafeAreaBottom (inset);
+        REQUIRE (f.view.safeAreaBottomForTests() == inset);
+
+        const auto app = f.app (inset);
+        CHECK (app.getBottom() == size.y - inset);
+
+        // The seven tab cells: each clears 44 x 44 and no cell enters the
+        // reserved band.
+        for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
+        {
+            const auto cell = f.tabCellAt (inset, t);
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getBottom() <= size.y - inset);
+            CHECK (cell.getRight() <= size.x);
+        }
+        CHECK (f.tabBar (inset).getBottom() == size.y - inset);
+
+        // The transport strip's six buttons and the tempo cell stay inside the
+        // app area (the inset is applied to the strip's shared bounds).
+        for (int b = 0; b < 6; ++b)
+        {
+            const auto cell = f.transportCellAt (inset, b);
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getBottom() <= size.y - inset);
+        }
+        CHECK (app.contains (f.view.tempoCellBounds()));
+        CHECK (f.view.tempoCellBounds().getBottom() <= size.y - inset);
+
+        // The drawer row moves with the rest of the layout.
+        f.tap (f.view.tempoCellBounds().getCentre(), 6000 + size.x);
+        REQUIRE (f.view.isTempoDrawerOpen());
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto cell = f.view.tempoDrawerCell (i);
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getBottom() <= size.y - inset);
+        }
+        f.tap (f.view.tempoCellBounds().getCentre(), 6100 + size.x);   // close it again
+
+        // The Perform pane's pad grid ends above the inset too (layoutPanes
+        // trims its pane from the SAME app bounds).
+        const auto gridBounds = f.view.performGrid().getBounds();
+        CHECK (gridBounds.getBottom() <= size.y - inset);
+        CHECK (gridBounds.getHeight() > 0);
+
+        // The hit test follows the geometry: a tap at the inset-adjusted PLAY
+        // cell centre issues PLAY; the old (pre-inset) centre is now inside
+        // the tab bar and must NOT.
+        f.tap (f.transportCellAt (inset, 0).getCentre(), 6200 + size.x);
+        REQUIRE (f.mainListener.plays.size() == 1);
+        f.tap (f.transportCellAt (0, 0).getCentre(), 6300 + size.x);
+        CHECK (f.mainListener.plays.size() == 1);
+
+        // A repeated identical inset is a no-op: same bounds, same geometry.
+        const auto tabBefore = f.tabCellAt (inset, 0);
+        const auto tempoBefore = f.view.tempoCellBounds();
+        const auto gridBefore = f.view.performGrid().getBounds();
+        f.view.setSafeAreaBottom (inset);
+        CHECK (f.view.safeAreaBottomForTests() == inset);
+        CHECK (f.view.tempoCellBounds() == tempoBefore);
+        CHECK (f.view.performGrid().getBounds() == gridBefore);
+        CHECK (f.tabCellAt (inset, 0) == tabBefore);
+
+        f.mainListener.plays.clear();
+    }
+
+    // A negative inset is clamped: Windows' "pass nothing" remains 0.
+    SafeAreaFixture clamped;
+    clamped.resize (401, 832);
+    clamped.view.setSafeAreaBottom (-10);
+    CHECK (clamped.view.safeAreaBottomForTests() == 0);
+}
+
+TEST_CASE ("the main view: inset 0 keeps the pre-inset layout exact")
+{
+    SafeAreaFixture f;
+
+    for (const auto size : { juce::Point<int> (355, 667), juce::Point<int> (401, 832),
+                             juce::Point<int> (748, 832), juce::Point<int> (1180, 832) })
+    {
+        f.resize (size.x, size.y);
+        CHECK (f.view.safeAreaBottomForTests() == 0);
+
+        // The unchanged contract: the tab bar reaches the component's bottom
+        // and the transport strip sits directly above it (the pre-inset pin).
+        CHECK (f.tabBar (0).getBottom() == size.y);
+        CHECK (f.transportStrip (0).getBottom() == size.y - 48);
+        CHECK (f.app (0).getBottom() == size.y);
+        for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
+            CHECK (f.tabCellAt (0, t).getBottom() == size.y - 1);   // the cell is reduced(1,1)
+
+        // The strip cells and the tempo cell are exactly where they were.
+        for (int b = 0; b < 6; ++b)
+        {
+            const auto cell = f.transportCellAt (0, b);
+            CHECK (cell.getBottom() == size.y - 48 - 4);
+        }
+        const auto tempoCell = f.view.tempoCellBounds();
+        CHECK (tempoCell.getBottom() <= size.y - 48);
+        // The wide/narrow cell formulas are unchanged by the inset.
+        if (size.x >= 596)
+            CHECK (tempoCell == juce::Rectangle<int> (4, size.y - 48 - 72 + 4, 96, 64));
+        else
+            CHECK (tempoCell.getBottom() == size.y - 48);   // the narrow cell is the strip's lower 44 px
+
+        // The pane's grid occupies the full pre-inset area.
+        const auto gridBounds = f.view.performGrid().getBounds();
+        CHECK (gridBounds.getBottom() <= size.y - 48 - 72);
+        CHECK (gridBounds.getBottom() > 0);
+    }
+}
+
+TEST_CASE ("the main view: the inset moves the playback-only warning band and the Q drawer too")
+{
+    constexpr int inset = 48;
+    SafeAreaFixture f;
+    f.resize (401, 832);
+    f.view.setSafeAreaBottom (inset);
+
+    gc::ui::MainView::TransportState fed;
+    fed.playbackOnly = true;
+    f.view.setTransportState (fed);
+    REQUIRE (f.view.warningVisible());
+
+    // The full-width danger band sits above the reserved area, clear of the
+    // tab cells, the transport buttons and the tempo affordance.
+    const auto warning = f.view.warningBounds();
+    REQUIRE_FALSE (warning.isEmpty());
+    CHECK (warning.getBottom() <= 832 - inset);
+    CHECK (warning.getRight() == 401);
+    for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
+        CHECK_FALSE (warning.intersects (f.tabCellAt (inset, t)));
+    for (int b = 0; b < 6; ++b)
+        CHECK_FALSE (warning.intersects (f.transportCellAt (inset, b)));
+    CHECK_FALSE (warning.intersects (f.view.tempoCellBounds()));
+
+    // The Q drawer: opened through the inset-adjusted Q cell (index 3), its
+    // mirrored cells clear 44 dp and stay above the band and the inset. One
+    // real tap in the row issues the shared count-in command, proving the hit
+    // test moved with the layout.
+    f.tap (f.transportCellAt (inset, 3).getCentre(), 7000);
+    REQUIRE (f.view.isQuantiseDrawerOpen());
+    // The band moves UP by one drawer row when a drawer opens — re-read it.
+    const auto warningWithDrawer = f.view.warningBounds();
+    REQUIRE_FALSE (warningWithDrawer.isEmpty());
+    CHECK (warningWithDrawer.getBottom() <= 832 - inset);
+    CHECK_FALSE (warningWithDrawer.intersects (f.view.tempoCellBounds()));
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto cell = f.drawerCellAt (inset, i);
+        CHECK (cell.getWidth() >= 44);
+        CHECK (cell.getHeight() >= 44);
+        CHECK (cell.getBottom() <= 832 - inset);
+        CHECK_FALSE (cell.intersects (warningWithDrawer));
+        // The two drawers share this row: the public tempo-drawer seams read
+        // the same inset-adjusted geometry while the Q drawer is open.
+        CHECK (f.view.tempoDrawerCell (i) == cell);
+    }
+    // A real drag in the IN cell commits ONE count-in command; the hit test
+    // follows the inset-adjusted drawer row.
+    const auto centre = f.drawerCellAt (inset, 0).getCentre().toFloat();
+    f.view.mouseDown (makeMouseEvent (f.view, centre, 7001));
+    f.view.mouseDrag (makeMouseEvent (f.view, centre + juce::Point<float> (0.0f, -48.0f), 7002));
+    f.view.mouseUp (makeMouseEvent (f.view, centre + juce::Point<float> (0.0f, -48.0f), 7003));
+    REQUIRE (f.mainListener.countIns.size() == 1);
+    CHECK (f.mainListener.countIns[0] == gc::core::kMaxCountInBars);
+}

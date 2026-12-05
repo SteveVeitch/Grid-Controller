@@ -233,6 +233,7 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 | F127 | Kill the app mid-save (if reproducible) | No corrupt project; safe refusal or recovery | | |
 | F128 | Check every refusal seen during the session | Names a reason; no silent downgrade | | |
 | F129 | Check every number in the chrome on both displays | Mono, plausible, matches reality | | |
+| F134 | Open the app on the unfolded display with the One UI taskbar shown, then on the cover | The seven tabs and the transport row sit clear of the system menu on both and every tab taps (the app reserves the OS bottom inset — 48 dp unfolded) | | |
 
 ## 15. Tempo control (story 18a, 2026-12-05)
 
