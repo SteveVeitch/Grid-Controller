@@ -7,10 +7,10 @@ namespace gc::ui
 using Pad = PadUiColours;   // the token alias the components use (MainView's pattern)
 
 //==============================================================================
-// Painting (tokens only, mono numbers — UI-framework §2/§5): the header (the
+// Painting (tokens only, mono numbers - UI-framework §2/§5): the header (the
 // add/remove controls), the strips (level, pan, sends A–D, the four insert
 // slots in chain order, M/S, the routing row), the master strip (level + its
-// two insert slots — no pan anywhere, D6) and the Sends summary card.
+// two insert slots - no pan anywhere, D6) and the Sends summary card.
 //==============================================================================
 void Mixer::paint (juce::Graphics& g)
 {
@@ -43,7 +43,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (0xffff6f61));
         g.drawText ("x", remove, juce::Justification::centred);
 
-        // M/S (D4: engine state — the flags' reflected overlay).
+        // M/S (D4: engine state - the flags' reflected overlay).
         const int flagIndex = flagIndexFor (row.trackId);
         const bool muted = flagIndex >= 0 && feed.flags.muted[flagIndex];
         const bool soloed = flagIndex >= 0 && feed.flags.soloed[flagIndex];
@@ -94,7 +94,7 @@ void Mixer::paint (juce::Graphics& g)
                         cell, juce::Justification::centred);
         }
 
-        // The four insert slots (chain order — AD-5's Never list: no
+        // The four insert slots (chain order - AD-5's Never list: no
         // reordering). The expanded strips show the parameter editors too.
         for (int slot = 0; slot < gc::core::kMaxInsertsPerTrack; ++slot)
         {
@@ -169,7 +169,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::rowStripe));
         g.fillRect (card);
         g.setColour (juce::Colour (Pad::detailText));
-        g.drawText ("Sends: A reverb · B delay · C filter · D saturation (post-fader, unity return)",
+        g.drawText ("Sends: A reverb | B delay | C filter | D saturation (post-fader, unity return)",
                     card.reduced (8, 0), juce::Justification::centredLeft);
     }
 
@@ -251,7 +251,7 @@ void Mixer::paint (juce::Graphics& g)
 // Gestures (AD-10): one command per gesture; drags preview through the
 // listener and commit once on release; an unchanged gesture commits nothing.
 // Taps: M/S are explicit engine target states derived from the COMMAND
-// overlay (loopback-1 — the same discipline the pad mute follows); the insert
+// overlay (loopback-1 - the same discipline the pad mute follows); the insert
 // type switch is ONE undoable command.
 //==============================================================================
 void Mixer::mouseDown (const juce::MouseEvent& event)
@@ -596,7 +596,7 @@ void Mixer::mouseUp (const juce::MouseEvent& event)
             const auto id = feed.mixer.tracks[trackIndex].trackId;
             const int flagIndex = flagIndexFor (id);
             // The explicit target derives from the COMMANDED overlay
-            // (loopback-1 — the same discipline the pad mute follows).
+            // (loopback-1 - the same discipline the pad mute follows).
             const bool enable = ! (flagIndex >= 0 && feed.flags.muted[flagIndex]);
             listener.mixerMuteSet (id, enable);
             break;
@@ -632,7 +632,7 @@ void Mixer::mouseUp (const juce::MouseEvent& event)
         }
         case Tap::routing:
         {
-            // Route the FIRST pad whose Out differs to THIS track (D5 — the
+            // Route the FIRST pad whose Out differs to THIS track (D5 - the
             // same SetPadProgramCommand either surface commits).
             if (trackIndex < 0 || trackIndex >= feed.mixer.trackCount)
                 break;

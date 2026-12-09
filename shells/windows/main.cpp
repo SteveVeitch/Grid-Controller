@@ -1872,7 +1872,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         if (! captureImporter.readPeaks (normalised.hashHex, 1, mintedPeaks).ok || mintedPeaks.empty()
             || std::abs (mintedPeaks[0].maxValue - gc::core::kNormaliseTargetLinear) > 1.0e-4f)
         {
-            services.log (LogSeverity::error, "engine smoke: the normalise mint's peak is not at the −1 dBFS target");
+            services.log (LogSeverity::error, "engine smoke: the normalise mint's peak is not at the -1 dBFS target");
             audioPort.close();
             engine->stop();
             return false;
@@ -2220,7 +2220,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
             engine->stop();
             return false;
         }
-        services.log (LogSeverity::info, "engine smoke: the undone melodic program's digest reverted (the shells' mirror re-seed trigger — the story-10 ledger item settles)");
+        services.log (LogSeverity::info, "engine smoke: the undone melodic program's digest reverted (the shells' mirror re-seed trigger - the story-10 ledger item settles)");
     }
 
     //==========================================================================
@@ -4291,7 +4291,7 @@ private:
         {
             const bool isNewOnReal = ! index.lookup (entry.hashHex);
             if (auto status = index.registerImported (entry.hashHex, entry.name, entry.meta); ! status.ok)
-                feed.refusalLines.add (entry.hashHex.substring (0, 12) + "… @ index merge: " + status.reason);
+                feed.refusalLines.add (entry.hashHex.substring (0, 12) + "... @ index merge: " + status.reason);
             if (isNewOnReal)
             {
                 juce::StringArray tags;
@@ -4303,7 +4303,7 @@ private:
                         tags.add (tag);
                 if (! tags.isEmpty())
                     if (auto tagStatus = index.setTags (entry.hashHex, tags); ! tagStatus.ok)
-                        feed.refusalLines.add (entry.hashHex.substring (0, 12) + "… @ tag registration: " + tagStatus.reason);
+                        feed.refusalLines.add (entry.hashHex.substring (0, 12) + "... @ tag registration: " + tagStatus.reason);
             }
         }
     }
@@ -4370,7 +4370,7 @@ private:
             // tags preserved); the display name rides the file (the picker's
             // name, D1).
             if (auto status = index.registerImported (hash, name, meta); ! status.ok)
-                feed.refusalLines.add (hash.substring (0, 12) + "… @ index merge: " + status.reason);
+                feed.refusalLines.add (hash.substring (0, 12) + "... @ index merge: " + status.reason);
             ++feed.filesProcessed;
         }
         persistIndex();
@@ -5799,8 +5799,8 @@ private:
             return;
         }
         const bool ok = exporter_->result().ok;
-        exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) · "
-                                  + juce::String ((juce::int64) progress.framesTotal) + " frames · "
+        exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) | "
+                                  + juce::String ((juce::int64) progress.framesTotal) + " frames | "
                                   + juce::String (exportBitDepth_) + "-bit / " + juce::String (exportRate_) + " Hz"
                             : exporter_->result().reason;
         finishExport (/* cancelled */ false);

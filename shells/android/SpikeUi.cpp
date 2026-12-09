@@ -1093,7 +1093,7 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
             if (! captureImporter.readPeaks (normalised.hashHex, 1, mintedPeaks).ok || mintedPeaks.empty()
                 || std::abs (mintedPeaks[0].maxValue - gc::core::kNormaliseTargetLinear) > 1.0e-4f)
             {
-                services.log (LogSeverity::error, "engine smoke: the normalise mint's peak is not at the −1 dBFS target");
+                services.log (LogSeverity::error, "engine smoke: the normalise mint's peak is not at the -1 dBFS target");
                 audioPort.close();
                 engine->stop();
                 return;
@@ -3002,7 +3002,7 @@ public:
             // Visible refusal (not just logcat): the Library pane's import
             // card shows the error line; the running import's next progress
             // tick replaces it, so the busy state is still honest.
-            const juce::String reason = "an import is already running — the shared file was not imported";
+            const juce::String reason = "an import is already running - the shared file was not imported";
             services.log (LogSeverity::warning, "share receive: " + reason);
             failImportFeed (reason);
             if (mainView != nullptr)
@@ -3122,14 +3122,14 @@ public:
         if (playing)
         {
             services.log (LogSeverity::info,
-                          "playback: RT transport playing — starting the foreground service (AD-25)");
+                          "playback: RT transport playing - starting the foreground service (AD-25)");
             callMainActivityVoid ("startPlaybackService");
             callMainActivityVoid ("requestAudioFocus");
         }
         else
         {
             services.log (LogSeverity::info,
-                          "playback: RT transport stopped — stopping the foreground service");
+                          "playback: RT transport stopped - stopping the foreground service");
             callMainActivityVoid ("stopPlaybackService");
             callMainActivityVoid ("abandonAudioFocus");
         }
@@ -3526,7 +3526,7 @@ public:
         {
             const bool isNewOnReal = ! index.lookup (entry.hashHex);
             if (auto status = index.registerImported (entry.hashHex, entry.name, entry.meta); ! status.ok)
-                feed.refusalLines.add (entry.hashHex.substring (0, 12) + "… @ index merge: " + status.reason);
+                feed.refusalLines.add (entry.hashHex.substring (0, 12) + "... @ index merge: " + status.reason);
             if (isNewOnReal)
             {
                 juce::StringArray tags;
@@ -3538,7 +3538,7 @@ public:
                         tags.add (tag);
                 if (! tags.isEmpty())
                     if (auto tagStatus = index.setTags (entry.hashHex, tags); ! tagStatus.ok)
-                        feed.refusalLines.add (entry.hashHex.substring (0, 12) + "… @ tag registration: " + tagStatus.reason);
+                        feed.refusalLines.add (entry.hashHex.substring (0, 12) + "... @ tag registration: " + tagStatus.reason);
             }
         }
     }
@@ -3567,7 +3567,7 @@ public:
             // The merge: the real index's registerImported (name/meta update,
             // tags preserved); the display name rides the file.
             if (auto status = index.registerImported (hash, name, meta); ! status.ok)
-                feed.refusalLines.add (hash.substring (0, 12) + "… @ index merge: " + status.reason);
+                feed.refusalLines.add (hash.substring (0, 12) + "... @ index merge: " + status.reason);
             ++feed.filesProcessed;
         }
         persistIndex();
@@ -5453,8 +5453,8 @@ private:
             return;
         }
         const bool ok = exporter_->result().ok;
-        exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) · "
-                                  + juce::String ((juce::int64) progress.framesTotal) + " frames · "
+        exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) | "
+                                  + juce::String ((juce::int64) progress.framesTotal) + " frames | "
                                   + juce::String (exportBitDepth_) + "-bit / " + juce::String (exportRate_) + " Hz"
                             : exporter_->result().reason;
         finishExport();

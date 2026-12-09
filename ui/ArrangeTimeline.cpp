@@ -10,7 +10,7 @@ using Pad = PadUiColours;
 // stream-state chip, D12) with the clip spans (coloured by track colour, the
 // clip name inside) and the audio REGIONS (track-coloured blocks with the
 // name and the bounded peak waveform, D7), the drag previews and the playhead
-// (telemetry — AD-4). Mono numbers; tokens only; no loop brace (D6).
+// (telemetry - AD-4). Mono numbers; tokens only; no loop brace (D6).
 //==============================================================================
 void ArrangeTimeline::paint (juce::Graphics& g)
 {
@@ -37,11 +37,11 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (12.0f);
         g.drawText (feed.hint.isNotEmpty() ? feed.hint
-                                           : juce::String ("tap a lane to place the selected clip · drag to move · drag the edge to resize · X removes"),
+                                           : juce::String ("tap a lane to place the selected clip | drag to move | drag the edge to resize | X removes"),
                     geo.header().withTrimmedLeft (300).withTrimmedRight (116).reduced (4, 0),
                     juce::Justification::centredRight);
 
-        // Story 16: the Export card's toggle (a card inside Arrange — never a
+        // Story 16: the Export card's toggle (a card inside Arrange - never a
         // tab; §1).
         const auto exportButton = geo.exportToggle();
         g.setColour (juce::Colour (exportOpen_ ? Pad::buttonActive : Pad::buttonIdle));
@@ -51,7 +51,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.drawText ("EXPORT", exportButton, juce::Justification::centred);
     }
 
-    // ---- the ruler (numbered bars — every 16) ----
+    // ---- the ruler (numbered bars - every 16) ----
     {
         g.setColour (juce::Colour (Pad::paneBackground));
         g.fillRect (geo.ruler());
@@ -78,7 +78,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.setFont (12.0f);
         g.drawText (feed.trackNames[t], nameCell.reduced (4, 0), juce::Justification::centredLeft);
 
-        // The stream-state chip (D12): idle/preparing/ready/missing — teal is
+        // The stream-state chip (D12): idle/preparing/ready/missing - teal is
         // RESERVED for RT playing telemetry (§2), so the chip reads
         // detailText (idle/ready), the amber (preparing) and the refusal
         // colour (missing) only.
@@ -104,7 +104,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
 
         // The audio REGIONS (track-coloured blocks with the name + the
         // bounded peak waveform; the drag's live shape overrides the fed
-        // position — the same preview-active disjunction the commit reads).
+        // position - the same preview-active disjunction the commit reads).
         for (std::size_t i = 0; i < feed.regionRecords.size(); ++i)
         {
             const auto& region = feed.regionRecords[i];
@@ -197,7 +197,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         }
     }
 
-    // ---- the playhead (telemetry; never a competing clock — AD-4) ----
+    // ---- the playhead (telemetry; never a competing clock - AD-4) ----
     {
         const int x = geo.barToX ((int) feed.arrange.playheadBar);
         const float bottom = (float) (geo.headerH + geo.rulerH + juce::jmax (geo.laneCount(), 0) * geo.laneH);

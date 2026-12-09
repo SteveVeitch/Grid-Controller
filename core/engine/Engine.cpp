@@ -3000,17 +3000,16 @@ void Engine::recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar
     // story-10 recorded-hit-ring pattern).
     if (launch)
     {
+        // S4: a launch at/after the timeline's end can never produce a legal
+        // span — count it and skip (the stop path below clamps at commit).
+        if (bar >= gc::core::kMaxArrangementBars)
+        {
+            noteSpanTakeDrop ("passed the timeline's end at bar " + juce::String ((juce::int64) bar));
+            return;
+        }
         if (openSpanLaunchCount_ >= kMaxClipsTotal)
         {
-            ++droppedSpanEvents_;
-            if (! spanTakeDropLogged_)
-            {
-                spanTakeDropLogged_ = true;
-                noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("session: the capture take is full (")
-                                       + juce::String (kMaxClipsTotal) + " open launches); further events drop ("
-                                       + juce::String (droppedSpanEvents_) + " dropped so far)");
-            }
+            noteSpanTakeDrop ("is full (" + juce::String (kMaxClipsTotal) + " open launches)");
             return;
         }
         openSpanLaunches_[openSpanLaunchCount_++] = OpenSpanLaunch { clipId, bar };
@@ -3034,22 +3033,50 @@ void Engine::recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar
             ++takenSpanCount_;
         }
         else
-        {
-            ++droppedSpanEvents_;
-            if (! spanTakeDropLogged_)
-            {
-                spanTakeDropLogged_ = true;
-                noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("session: the capture take is full (")
-                                       + juce::String (kMaxArrangementSpans) + " spans); further events drop ("
-                                       + juce::String (droppedSpanEvents_) + " dropped so far)");
-            }
-        }
+            noteSpanTakeDrop ("is full (" + juce::String (kMaxArrangementSpans) + " spans)");
         syncSessionTakeHold();
         return;
     }
     // A stop with no open launch: nothing to close (the clip launched before
     // the arm — its span is not part of this take).
+}
+
+void Engine::noteSpanTakeDrop (const juce::String& why)
+{
+    ++droppedSpanEvents_;
+    if (spanTakeDropLogged_)
+        return;
+    spanTakeDropLogged_ = true;
+    noteEngineRefusal (RefusalCode::commandRefused,
+                       juce::String ("session: the capture take ") + why + " ("
+                           + juce::String (droppedSpanEvents_) + " dropped so far)");
+}
+
+std::vector<project::ArrangementSpan>
+Engine::sanitizeArrangementTake (const std::vector<project::ArrangementSpan>& spans, ArrangeTakeTrim& trim)
+{
+    // S4: keep what fits the arrangement timeline. A span starting past the
+    // end cannot be placed; an overrunning end clamps to the last bar. A
+    // malformed span (endBar <= startBar) is left for the command validator
+    // to refuse — the sanitizer only bounds the timeline.
+    std::vector<project::ArrangementSpan> out;
+    out.reserve (spans.size());
+    for (const auto& span : spans)
+    {
+        if (span.startBar >= (int) gc::core::kMaxArrangementBars)
+        {
+            ++trim.droppedSpans;
+            continue;
+        }
+        auto kept = span;
+        if (kept.endBar > (int) gc::core::kMaxArrangementBars)
+        {
+            kept.endBar = (int) gc::core::kMaxArrangementBars;
+            ++trim.clampedSpans;
+        }
+        out.push_back (kept);
+    }
+    return out;
 }
 
 void Engine::commitArrangementTake()
@@ -3073,6 +3100,21 @@ void Engine::commitArrangementTake()
             ++droppedSpanEvents_;
     }
 
+    // S4: the take is sanitized against the arrangement timeline BEFORE the
+    // state-equivalent filter (a clamped span may already be in the doc).
+    std::vector<project::ArrangementSpan> taken;
+    taken.reserve ((std::size_t) takenSpanCount_);
+    for (int i = 0; i < takenSpanCount_; ++i)
+        taken.push_back (takenSpans_[i]);
+    ArrangeTakeTrim trim;
+    const auto sanitized = sanitizeArrangementTake (taken, trim);
+    if (trim.droppedSpans > 0 || trim.clampedSpans > 0)
+        services_.log (io::LogSeverity::info,
+                       juce::String ("session: the take ran past the timeline's end (bar ")
+                           + juce::String ((juce::int64) gc::core::kMaxArrangementBars) + "): "
+                           + juce::String (trim.droppedSpans) + " span(s) dropped, "
+                           + juce::String (trim.clampedSpans) + " clamped");
+
     // The state-equivalent spans: a span the doc ALREADY carries identically
     // (an undone take's re-capture) drops from the take — pushing it would
     // refuse the WHOLE commit all-or-nothing and discard every captured
@@ -3081,11 +3123,11 @@ void Engine::commitArrangementTake()
     int alreadyCaptured = 0;
     {
         const auto& doc = controller_.doc();   // engine thread only (AD-3)
-        for (int i = 0; i < takenSpanCount_; ++i)
+        for (const auto& candidate : sanitized)
         {
             bool exists = false;
             for (const auto& existing : doc.arrangement)
-                if (existing == takenSpans_[i])
+                if (existing == candidate)
                 {
                     exists = true;
                     break;
@@ -3095,7 +3137,7 @@ void Engine::commitArrangementTake()
                 ++alreadyCaptured;
                 continue;
             }
-            spans.push_back (takenSpans_[i]);
+            spans.push_back (candidate);
         }
     }
     if (alreadyCaptured > 0)
@@ -3104,8 +3146,15 @@ void Engine::commitArrangementTake()
                            + " span(s) already in the arrangement (state-equivalent) — dropped from the take");
     if (spans.empty())
     {
-        // An empty take: nothing to commit, no undo entry, no refusal — the
-        // capture session simply ends (the commitTake pattern).
+        // An empty take: nothing to commit, no undo entry — the capture
+        // session simply ends (the commitTake pattern). A take that was lost
+        // to the timeline trim states that in telemetry (S4) — otherwise the
+        // silence would read as a successful capture.
+        if (trim.droppedSpans > 0 || droppedSpanEvents_ > 0)
+            noteEngineRefusal (RefusalCode::commandRefused,
+                               juce::String ("engine: the arrangement take: nothing committed (")
+                                   + juce::String (juce::jmax (trim.droppedSpans, droppedSpanEvents_))
+                                   + " event(s) dropped - past the timeline's end or over the take table's limit)");
         droppedSpanEvents_ = 0;
         spanTakeDropLogged_ = false;
         syncSessionTakeHold();
@@ -3128,7 +3177,7 @@ void Engine::commitArrangementTake()
                        juce::String ("session: the take committed as ONE undoable command (")
                            + juce::String (capturedCount) + " span(s) captured"
                            + (droppedSpanEvents_ > 0
-                                  ? juce::String (", ") + juce::String (droppedSpanEvents_) + " dropped (the table was full)"
+                                  ? juce::String (", ") + juce::String (droppedSpanEvents_) + " dropped"
                                   : juce::String(""))
                            + ")");
     }

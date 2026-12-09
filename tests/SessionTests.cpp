@@ -1,4 +1,5 @@
-// Story 14: the Session and Arrange panes' gesture/feed/geometry cases
+// Story 14: the Session and Arrange panes' gesture/feed/geometry cases (with the
+// S1/S2 hands-check regressions for 2026-12-05 at the end)
 // (headless, no message loop — the components ARE the surface, the
 // MixerTests pattern). The doctest main lives in PadGridTests.cpp; this is a
 // case file. One command per gesture, unchanged commits nothing, the outlines
@@ -939,4 +940,97 @@ TEST_CASE ("the Arrange pane (story 17): the region/span/export cards fit the co
     CHECK (insideCard (geo.spanCardRect(), spanCard.lengthPlus()));
     CHECK (insideCard (geo.spanCardRect(), spanCard.removeCell()));
     CHECK (insideCard (geo.spanCardRect(), spanCard.closeCell()));
+}
+
+//==============================================================================
+// 2026-12-05 hands-check regressions: S1 (the clip editor's CLOSE cell no
+// longer sits under the name TextEditor) and S2 (queued vs playing are told
+// apart by a DASHED amber edge vs the solid track-colour edge — track 1's
+// colour IS the amber, so the dash is the only distinguishing cue).
+//==============================================================================
+
+TEST_CASE ("hands-check S1: the clip editor CLOSE cell is a 44x44 target clear of the name field")
+{
+    SessionListenerRecorder recorder;
+    gc::ui::SessionGrid grid (recorder);
+    grid.setSize (720, 480);
+
+    gc::ui::SessionGrid::Feed feed;
+    feed.session = feedWithTwoClips();
+    grid.setFeed (feed);
+
+    // Open the editor through the hold seam (the same gesture the owner used).
+    const auto cell0 = grid.geometry().slotCell (0, 0);
+    grid.mouseDown (makeSessionMouseEvent (grid, cell0.getCentre().toFloat()));
+    grid.triggerPendingHold();
+    REQUIRE (grid.editorClipId() == 7);
+
+    const auto closeCell = grid.editorCloseCellForTests();
+    const auto nameCell = grid.editorNameCellForTests();
+    CHECK (closeCell.getWidth() >= 44);
+    CHECK (closeCell.getHeight() >= 44);
+    CHECK_FALSE (closeCell.intersects (nameCell));
+    CHECK (nameCell.getWidth() >= 100);
+
+    // A tap on the close-cell centre closes the editor and commits no rename
+    // (the TextEditor no longer steals the gesture).
+    grid.mouseDown (makeSessionMouseEvent (grid, closeCell.getCentre().toFloat()));
+    CHECK (grid.editorClipId() == 0);
+    CHECK (recorder.renames.empty());
+    CHECK (recorder.removes.empty());
+}
+
+TEST_CASE ("hands-check S2: queued paints a dashed amber edge; playing paints the solid track edge")
+{
+    SessionListenerRecorder recorder;
+    gc::ui::SessionGrid grid (recorder);
+    grid.setSize (720, 480);
+
+    gc::ui::SessionGrid::Feed feed;
+    feed.session = feedWithTwoClips();
+    feed.session.tracks[0].slots[0].state = 2;   // playing
+    feed.session.tracks[0].slots[1].state = 1;   // queued
+    grid.setFeed (feed);
+
+    juce::Image image (juce::Image::ARGB, 720, 480, true);
+    {
+        juce::Graphics graphics (image);
+        grid.paint (graphics);
+    }
+
+    const auto trackColour = juce::Colour (gc::ui::PadUiColours::trackColours[0]).getARGB();
+    const auto geo = grid.geometry();
+    // The top edge, inset 1 px: the solid 2 px stroke covers every sampled x;
+    // the dashed one leaves 3 px gaps between its 5 px dashes.
+    const auto sampleTopEdge = [&] (int slot)
+    {
+        const auto cell = geo.slotCell (0, slot);
+        std::vector<juce::uint32> pixels;
+        for (int x = cell.getX() + 1; x < cell.getRight() - 1; ++x)
+            pixels.push_back (image.getPixelAt (x, cell.getY() + 1).getARGB());
+        return pixels;
+    };
+
+    const auto playing = sampleTopEdge (0);
+    REQUIRE_FALSE (playing.empty());
+    for (const auto pixel : playing)
+        CHECK (pixel == trackColour);
+
+    const auto queued = sampleTopEdge (1);
+    REQUIRE_FALSE (queued.empty());
+    bool sawDash = false;
+    bool sawGap = false;
+    for (const auto pixel : queued)
+    {
+        if (pixel == trackColour) sawDash = true;
+        else sawGap = true;
+    }
+    CHECK (sawDash);
+    CHECK (sawGap);
+
+    // An idle EMPTY slot carries no outline at all (the honest no-signal cell).
+    const auto idle = sampleTopEdge (2);
+    REQUIRE_FALSE (idle.empty());
+    for (const auto pixel : idle)
+        CHECK (pixel != trackColour);
 }

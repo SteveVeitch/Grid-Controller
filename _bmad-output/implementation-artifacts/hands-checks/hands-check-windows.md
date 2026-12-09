@@ -148,21 +148,21 @@ section only if the app becomes unusable.
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| W76 | Session tab → capture a clip from a routed pad's pattern | Clip lands with an auto name; appears in the 8×6 grid | | |
-| W77 | Launch the clip while the transport plays | Launch and stop land at the next bar boundary | | |
-| W78 | Set follow to `nextInTrack`, then launch | The follow fires at the boundary | | |
-| W79 | Arm capture, launch/stop clips for a few bars, disarm | Capture chip amber→teal; spans land bar-aligned under ONE undo | | |
-| W80 | Undo the captured arrangement | All captured spans removed in one step | | |
-| W81 | Delete the followed clip, then launch the follower | Refusal names the missing target; the playing clip continues | | |
-| W82 | Save/reload | Clips and spans persist | | |
+| W76 | Session tab → capture a clip from a routed pad's pattern | Clip lands with an auto name; appears in the 8×6 grid | P | Held an empty slot after routing pad 0 to a new Track 1 → "Clip 1", 1b, in the grid. **Finding S1**: the clip editor's CLOSE is under the name field (top-right overlap) |
+| W77 | Launch the clip while the transport plays | Launch and stop land at the next bar boundary | P | Log: `track 1 launched clip 1 at bar 2`, then `stopped at bar 8`. **Finding S2**: on Track 1 the queued and playing outlines are both 2 px `0xffffb454` (trackColours[0] == tierActive) — the wait cannot be read |
+| W78 | Set follow to `nextInTrack`, then launch | The follow fires at the boundary | P | FOLLOW chip + the log: clip 1 at bar 27 → clip 2 at bar 28. **Finding S3**: `→N`/`Â·`/`LOADÂ·LIVE` mojibake in the Session UI |
+| W79 | Arm capture, launch/stop clips for a few bars, disarm | Capture chip amber→teal; spans land bar-aligned under ONE undo | P | Chip teal "capturing"; log `the take committed as ONE undoable command (2 span(s) captured)`. **Finding S4**: a capture that runs past bar 256 refuses the whole take at commit (`bars 269..270 … inside 0..256`) — the take is lost |
+| W80 | Undo the captured arrangement | All captured spans removed in one step | P | One Undo → both spans gone |
+| W81 | Delete the followed clip, then launch the follower | Refusal names the missing target; the playing clip continues | P | Launch with the target present, delete the target before the fire → `the follow's target (clip id 2) was removed; the playing clip (id 1) continues`. (Delete-first resolves to "none" at launch by D3 — no refusal, playing continues) |
+| W82 | Save/reload | Clips and spans persist | P | Killed + relaunched: clip 1 and both spans restored from autosave; alignment intact |
 
 ## 10. Arrange — spans, regions, streaming (stories 14, 15)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| W83 | Arrange tab → place, move and remove a clip span | Gestures hit; one undo per gesture | | |
-| W84 | Resize a 1-bar span at the 1–3 px/bar scale | The ≥44 px hit rect makes it reachable; record if not | | |
-| W85 | Toggle play | Playhead reproduces the timeline | | |
+| W83 | Arrange tab → place, move and remove a clip span | Gestures hit; one undo per gesture | P | Place at bar 20 (one command), drag-move to bar 28 (one command), each undone in one step; the SPAN card's REMOVE then removed the span. (An earlier "card does not respond" note was my own coordinate error — S5 closed.) |
+| W84 | Resize a 1-bar span at the 1–3 px/bar scale | The ≥44 px hit rect makes it reachable; record if not | B | Uncertain: the drag widened the block, but a later card read-back said LENGTH 1; needs the owner's touch pass at this scale (4 px/bar) |
+| W85 | Toggle play | Playhead reproduces the timeline | P | PLAY-ON + transport play: the playhead walked the spans and the log shows `launched clip 1 at bar 3` from the arrangement |
 | W86 | Assign a WAV to a track from Library at the playhead bar | A region block appears on that lane | | |
 | W87 | Play; move a region by one bar; play again | Audio starts sample-exact; move stays sample-aligned | | |
 | W88 | Open the region card: trim in/out, fades, loop length | Each edit is one command; unchanged commits nothing; undo exact | | |
@@ -308,4 +308,48 @@ green; golden `affb3e0eddf2a747` unchanged.
 
 ## Resume point
 
-**Windows W76 (Session).** Then Arrange/regions/export (W83–W98), the Windows lifecycle rehearsal (W99–W103), and persistence (W108–W112). The Fold7 session has not started (list ready; Bluetooth pre-marked blocked).
+**Windows W86 (regions).** Session and the first Arrange rows are done (W76–W85); then regions (W86–W91), export (W92–W98), the Windows lifecycle rehearsal (W99–W103), and persistence (W108–W112). The Fold7 session has not started (list ready; Bluetooth pre-marked blocked).
+
+---
+
+# Session log — 2026-12-05 (continued: Session + first Arrange rows)
+
+**Build:** head `9741eb8` (tempo drawer, safe-area inset, `.xpa` fixes), `build-windows.bat test` green
+(core + UI 2/2). Driven with synthetic clicks + screenshots; the engine log was captured
+(`%TEMP%\gc-run*.log`), which is the authoritative evidence for the bar-boundary rows.
+
+## Results
+
+| Section | Result |
+|---|---|
+| 9. Session | W76–W82 **P** (see the per-row notes) |
+| 10. Arrange | W83 **P*** (place/move/undo), W84 **B** (resize ambiguous at 4 px/bar), W85 **P** |
+
+## Findings this pass — ALL FIXED 2026-12-05 (uncommitted at the time of writing)
+
+- **S1 — clip editor CLOSE occluded. FIXED.** The name field now leaves the top-right 44 px to
+  the close cell (unreduced 44 x 44 hit target; an inset paint cell draws the outline + X).
+- **S2 — queued == playing on track 1. FIXED.** Queued paints a dashed 2 px amber edge; playing
+  stays the solid 2 px track-colour edge (the dash survives track 1's identical colour).
+- **S3 — Session mojibake. FIXED.** Display strings are ASCII across `ui/` and both shells
+  (`§` remains in comments only; core refusal/log strings untouched).
+- **S4 — capture past bar 256 loses the take. FIXED.** The take is trimmed at commit: spans
+  starting past the end drop, overrunning ends clamp, the survivors commit as ONE undoable
+  command; an all-dropped take commits nothing and says so.
+
+Regression tests: `tests/SessionTests.cpp` (S1/S2), `tests/EngineSanitizerTests.cpp` (S4 pure),
+`tests/EngineTests.cpp` (S4 engine take). Gate: 299 core / 264,197 + 105 UI / 2,814, golden
+`affb3e0eddf2a747` unchanged. Owner re-run needed: W76/W77/W78/W79 on the new build.
+- **S5 — CLOSED, not a defect (automation measurement error).** An instrumented build showed
+  `spanCard.getBounds()` = `8,620,1156,144`; a pixel scan of the live window put the painted border
+  at exactly 655..799, and a click at row 0 (REMOVE) fired and removed the span. My screenshot
+  estimates were 38 px high (the capture is window-relative including the title bar). The card
+  works; no code change. The temporary debug prints were removed. W83/W84 can be re-run by touch,
+  but W83's remove leg is now verified.
+
+## Notes / non-findings
+
+- A mis-click on the Q drawer fired `QuantiseCommand`; its refusal (`strength 100 over 17
+  record(s) would move no offset`) is the correct honest no-op.
+- Deleting the follow target before the launch resolves to "none" at launch (D3) — no refusal,
+  which is why S-row W81 was run as launch-then-delete to exercise the refuse branch.

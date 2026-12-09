@@ -7908,3 +7908,117 @@ TEST_CASE ("story 18: restore keeps the transport - the playhead is continuous a
     // the playhead advances continuously — no reset, no restart, no re-anchor.
     CHECK (rt.playheadSamples == beforeClose + 8 * kPullFrames);
 }
+
+//==============================================================================
+// 2026-12-05 hands-check S4: a capture that runs past the arrangement's last
+// bar keeps the spans that fit (an overrunning END clamps to bar 256) instead
+// of losing the whole take, and an all-past-the-end take commits nothing and
+// says so. 480 BPM: one bar = 24,000 frames; locate to bar 254 keeps the pull
+// leg cheap while exercising the real bar-256 boundary.
+//==============================================================================
+
+TEST_CASE ("hands-check S4: a take crossing the timeline's end clamps its span; a past-end launch lands no span and the commit is ONE undo entry")
+{
+    ClipHarness h;
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    h.harness.runEngine();
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+
+    constexpr std::int64_t kBarFrames = 24000;
+    const std::int64_t before254 = 254 * kBarFrames;   // locate to bar 254
+    REQUIRE (h.harness.engine->transportLocate (before254).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    h.harness.runEngine();   // drain: the locate edge anchors the launch at bar 255
+
+    // Launch applies at bar 255; then the playhead walks past bar 256.
+    h.pullBig (before254, kBarFrames);
+    h.harness.runEngine();
+    h.pullBig (before254 + 2 * kBarFrames, kBarFrames);   // through bar 257
+    h.harness.runEngine();
+
+    // The stop is queued at bar 258: the span [255, 258) overruns the timeline
+    // and must be clamped to [255, 256).
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();
+    h.pullBig (before254 + 3 * kBarFrames, kBarFrames);
+    h.harness.runEngine();
+
+    // A launch AT/PAST bar 256 can never be placed: it is dropped with a
+    // visible reason, and its later stop closes into nothing.
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    h.harness.runEngine();
+    h.pullBig (before254 + 4 * kBarFrames, kBarFrames);   // through bar 259
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();
+    h.pullBig (before254 + 5 * kBarFrames, kBarFrames);
+    h.harness.runEngine();
+
+    const int undoBefore = h.harness.controller->undo().depth();
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE (doc.arrangement.size() == 1);
+    CHECK (doc.arrangement[0].clipId == clipId);
+    CHECK (doc.arrangement[0].startBar == 255);
+    CHECK (doc.arrangement[0].endBar == gc::core::kMaxArrangementBars);
+    CHECK (h.harness.controller->undo().depth() == undoBefore + 1);   // ONE command
+    CHECK (h.harness.services.hasLine ("ran past the timeline's end"));
+    CHECK (h.harness.services.hasLine ("passed the timeline's end"));
+    CHECK_FALSE (h.harness.services.hasLine ("commit was refused"));
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    REQUIRE (frame.arrangeFeed.spanCount == 1);
+    CHECK (frame.arrangeFeed.spans[0].endBar == gc::core::kMaxArrangementBars);
+
+    // One undo restores the empty arrangement.
+    REQUIRE (h.harness.engine->undoLastDocCommand().ok);
+    h.harness.runEngine();
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.arrangeFeed.spanCount == 0);
+}
+
+TEST_CASE ("hands-check S4: a take entirely past the timeline ends commits nothing and reports why")
+{
+    ClipHarness h;
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    h.harness.runEngine();
+    const std::int64_t clipId = h.captureClip (1);
+    REQUIRE (clipId != 0);
+
+    constexpr std::int64_t kBarFrames = 24000;
+    const std::int64_t before255 = 255 * kBarFrames;   // the launch lands at bar 256
+    REQUIRE (h.harness.engine->transportLocate (before255).ok);
+    REQUIRE (h.harness.engine->setCaptureArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    REQUIRE (h.harness.engine->setClipState (1, clipId).ok);
+    h.harness.runEngine();
+
+    h.pullBig (before255, 2 * kBarFrames);   // through bar 257
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setClipState (1, 0).ok);
+    h.harness.runEngine();
+    h.pullBig (before255 + 2 * kBarFrames, kBarFrames);
+    h.harness.runEngine();
+
+    const int undoBefore = h.harness.controller->undo().depth();
+    REQUIRE (h.harness.engine->setCaptureArm (false).ok);
+    h.harness.runEngine();
+
+    CHECK (h.harness.controller->doc().arrangement.empty());
+    CHECK (h.harness.controller->undo().depth() == undoBefore);
+    CHECK (h.harness.services.hasLine ("passed the timeline's end"));
+    CHECK (h.harness.services.hasLine ("nothing committed"));
+    CHECK_FALSE (h.harness.services.hasLine ("commit was refused"));
+
+    gc::core::engine::EngineTelemetryFrame frame;
+    REQUIRE (h.readSession (frame));
+    CHECK (frame.arrangeFeed.spanCount == 0);
+}

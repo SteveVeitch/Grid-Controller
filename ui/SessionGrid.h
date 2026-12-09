@@ -216,6 +216,8 @@ public:
     [[nodiscard]] juce::Rectangle<int> editorFollowCellForTests() const { return editorFollowCell(); }
     [[nodiscard]] juce::Rectangle<int> editorLoadCellForTests() const { return editorLoadCell(); }
     [[nodiscard]] juce::Rectangle<int> editorLengthCellForTests() const { return editorLengthCell(); }
+    [[nodiscard]] juce::Rectangle<int> editorCloseCellForTests() const { return editorCloseCell(); }
+    [[nodiscard]] juce::Rectangle<int> editorNameCellForTests() const { return editorNameCell(); }
 
     //==========================================================================
     // juce::Component
@@ -469,7 +471,11 @@ private:
     }
     [[nodiscard]] juce::Rectangle<int> editorNameCell() const
     {
-        return editorCardBounds().removeFromTop (44).removeFromRight (200).reduced (4, 6);
+        // S1 (hands-check 2026-12-05): the name field leaves the top-right
+        // 44 px to the CLOSE cell - the two used to overlap and the child
+        // TextEditor stole the close cell's clicks.
+        return editorCardBounds().removeFromTop (44).withTrimmedLeft (120)
+            .withTrimmedRight (44).reduced (4, 6);
     }
     [[nodiscard]] juce::Rectangle<int> editorLengthCell() const
     {
@@ -496,7 +502,13 @@ private:
     }
     [[nodiscard]] juce::Rectangle<int> editorCloseCell() const
     {
-        return editorCardBounds().removeFromTop (44).removeFromRight (44).reduced (4, 6);
+        // S1: the HIT cell is the full 44 x 44 touch target (the paint inset
+        // is editorClosePaintCell()) - never under the name field.
+        return editorCardBounds().removeFromTop (44).removeFromRight (44);
+    }
+    [[nodiscard]] juce::Rectangle<int> editorClosePaintCell() const
+    {
+        return editorCloseCell().reduced (4, 6);
     }
 
     Listener& listener;

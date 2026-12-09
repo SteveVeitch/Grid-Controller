@@ -289,6 +289,20 @@ public:
     //==========================================================================
     bool runEngineLoopOnce();
 
+    //==========================================================================
+    // S4 (hands-check 2026-12-05): the arrangement-take timeline sanitizer is
+    // a PURE function and public — the headless tests drive it directly. A
+    // take that runs past the arrangement timeline keeps what fits: spans
+    // starting past the end drop, spans overrunning it clamp.
+    //==========================================================================
+    struct ArrangeTakeTrim
+    {
+        int droppedSpans = 0;
+        int clampedSpans = 0;
+    };
+    [[nodiscard]] static std::vector<project::ArrangementSpan>
+        sanitizeArrangementTake (const std::vector<project::ArrangementSpan>& spans, ArrangeTakeTrim& trim);
+
 private:
     static constexpr std::size_t kCommandQueueCapacity = 256;   // power of two
     static constexpr std::size_t kNoteIngressCapacity  = 256;   // power of two
@@ -567,6 +581,7 @@ private:
     void walkArrangementSpans (std::int64_t curBar);
     void applySpanSetAt (std::int64_t bar);
     void recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar);
+    void noteSpanTakeDrop (const juce::String& why);
     void commitArrangementTake();
     void syncSessionTakeHold();
     void rebuildClipStatesFromDoc();

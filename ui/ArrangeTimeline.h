@@ -9,12 +9,12 @@
 #include "Constants.h"
 #include "engine/Telemetry.h"
 #include "project/ProjectDoc.h"
-#include "ui/AssignPane.h"   // PadUiColours — the shared tokens (§2)
+#include "ui/AssignPane.h"   // PadUiColours — the shared tokens (|2)
 
 namespace gc::ui
 {
 //==============================================================================
-// Story 14 (AD-1/UI-framework §3): the shared ArrangeTimeline — the Arrange
+// Story 14 (AD-1/UI-framework |3): the shared ArrangeTimeline — the Arrange
 // tab's one pane (no shell fork; both shells host it). The numbered bar
 // ruler, the 8 track lanes (track colour + name from the shells' tracks
 // mirror), the clip spans coloured by track colour with the clip name, the
@@ -34,11 +34,11 @@ namespace gc::ui
 // in/out handles, loop toggle and remove — each gesture is exactly ONE
 // undoable SetRegionCommand (the shell builds it; an unchanged gesture
 // commits nothing). The timeline fits ALL kMaxArrangementBars across the
-// width — no horizontal scroll anywhere (§5; the vertical lane scroll on the
+// width — no horizontal scroll anywhere (|5; the vertical lane scroll on the
 // cover is the pane host's).
 //
 // Story 16 (CAP-13/AD-16): the EXPORT CARD lives inside this pane (ui-framework
-// §1 — export is not a tab). A header toggle opens the card overlay: mix or
+// |1 — export is not a tab). A header toggle opens the card overlay: mix or
 // stems, 16/24-bit, 44.1/48 kHz, EXPORT, and the shell's busy/progress/result
 // line. The card commits nothing; the shell opens the platform's destination
 // picker and drives the exporter (the choice is UI-transient, the pane's).
@@ -522,7 +522,7 @@ public:
     // Story 17 (DG1): the SPAN CARD — the bar-precise editor for a selected
     // clip span. A 1-bar span is 1 px wide on the 256-bar overview, so the
     // remove/resize/move gestures are unreachable by touch there; this card
-    // gives START and LENGTH ±1-bar steppers (each a ≥ 44 dp cell) that issue
+    // gives START and LENGTH |1-bar steppers (each a ≥ 44 dp cell) that issue
     // the SAME ONE SetSpanCommand per gesture. The pane owns the selection
     // (UI-transient) and shows/hides the card.
     //==========================================================================
@@ -639,7 +639,7 @@ public:
     };
 
     //==========================================================================
-    // Story 16 (CAP-13/AD-16): the EXPORT CARD (ui-framework §1 — export is a
+    // Story 16 (CAP-13/AD-16): the EXPORT CARD (ui-framework |1 — export is a
     // card inside Arrange, never a tab). Mix or stems, 16/24-bit, 44.1/48 kHz,
     // EXPORT, and the shell's busy/progress/result line. Every cell clears the
     // 44 dp floor; the card overlays the lane area and never scrolls
@@ -777,7 +777,7 @@ public:
 
             // The status line: the live progress while busy, the result or
             // refusal when done, the one-line explanation otherwise (mono
-            // numbers, §3).
+            // numbers, |3).
             auto message = messageRow();
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f,
                                                       juce::Font::plain)));
@@ -789,16 +789,16 @@ public:
                 const int percent = state.framesTotal > 0
                                         ? (int) ((state.framesDone * 100) / state.framesTotal)
                                         : 0;
-                text = "RENDERING " + juce::String (percent) + " % · "
+                text = "RENDERING " + juce::String (percent) + " % | "
                        + juce::String ((juce::int64) state.framesDone) + " / "
                        + juce::String ((juce::int64) state.framesTotal) + " frames";
             }
             else if (state.done && text.isEmpty())
-                text = "wrote " + juce::String (state.filesWritten) + " file(s) · "
+                text = "wrote " + juce::String (state.filesWritten) + " file(s) | "
                        + juce::String ((juce::int64) state.framesTotal) + " frames";
             else if (text.isEmpty())
-                text = "bar 0 to the arrangement's end + tail · mix or stems · "
-                       + juce::String (state.bitDepth) + "-bit · " + juce::String (state.sampleRateHz) + " Hz";
+                text = "bar 0 to the arrangement's end + tail | mix or stems | "
+                       + juce::String (state.bitDepth) + "-bit | " + juce::String (state.sampleRateHz) + " Hz";
             g.drawText (text, message, juce::Justification::centredLeft, true);
         }
 
@@ -1069,7 +1069,7 @@ public:
                      juce::jmax (1, width - nameW), laneH };
         }
         // One bar's x span inside the lane body (all kMaxArrangementBars fit —
-        // no horizontal scroll, §5).
+        // no horizontal scroll, |5).
         [[nodiscard]] int barWidth() const { return juce::jmax (1, (width - nameW) / gc::core::kMaxArrangementBars); }
         [[nodiscard]] int barToX (int bar) const { return nameW + bar * barWidth(); }
         [[nodiscard]] int xToBar (int x) const
