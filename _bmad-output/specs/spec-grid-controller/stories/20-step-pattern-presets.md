@@ -178,6 +178,11 @@ How the parameters act (one bar = 16 sixteenths unless stated):
 - Defaults chosen: the refusal path for an unnamed bank (no fixed-order
   fallback); layer 0 names a multi-layer pad; an empty name is unmatched; the
   preset card starts at the family list every open.
+- Follow-up (2026-12-10, owner request): the pad-assign path pre-checks an
+  identical one-layer program and reports `Already assigned to Bn-p (sample)`
+  as a 3 s amber transport notice (`TransportState::noticeText`), with no
+  command, no red identity refusal and no history entry. Both shells; the
+  notice takes the wide strip's refusal slot while active.
 
 ## Verification (2026-12-09)
 

@@ -222,11 +222,16 @@ void MainView::paint (juce::Graphics& g)
             g.drawText (latency, line2.removeFromLeft (110), juce::Justification::centredLeft);
             g.setColour (juce::Colour (Pad::text));
             g.drawText (phase, line2.removeFromLeft (120), juce::Justification::centredLeft);
-            // The refusal readout (the visible reason — stale-but-honest until
+            // The notice (friendly, accent) takes the slot while active; then
+            // the refusal readout (the visible reason — stale-but-honest until
             // the next refusal replaces it, matching the story-6 telemetry
             // honesty).
-            g.setColour (juce::Colour (Pad::dangerRefusal));
-            g.drawText (transport.refusalText, line2, juce::Justification::centredLeft);
+            if (transport.noticeText.isNotEmpty())
+                g.setColour (juce::Colour (Pad::tierActive));
+            else
+                g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.drawText (transport.noticeText.isNotEmpty() ? transport.noticeText : transport.refusalText,
+                        line2, juce::Justification::centredLeft);
         }
     }
 

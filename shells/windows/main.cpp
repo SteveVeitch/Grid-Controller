@@ -2856,6 +2856,22 @@ private:
         // edited — and any destroyed layering comes back with undo).
         const int padId = bank * gc::core::kPadsPerBank + pad;
         auto after = gc::core::project::migrateLegacyPadProgram (bank, pad, hashHex);
+        // Friendly pre-check: choosing the sample already on the pad builds an
+        // identical program, which the doc would refuse as an identity command.
+        // Report it as a notice instead (no command, no red refusal, no entry).
+        if (padId >= 0 && padId < (int) programs.size() && programs[(std::size_t) padId] == after)
+        {
+            const auto sampleName = index.nameFor (hashHex);
+            assignNoticeText = juce::String ("Already assigned to B") + juce::String (bank) + "-"
+                               + juce::String (pad) + (sampleName.isNotEmpty() ? " (" + sampleName + ")" : "");
+            assignNoticeTicks = 30;
+            services.log (LogSeverity::info, juce::String ("assign no-op: '") + sampleName
+                                                 + "' is already on B" + juce::String (bank) + "-"
+                                                 + juce::String (pad));
+            return;
+        }
+        assignNoticeText.clear();
+        assignNoticeTicks = 0;
         commitProgram (padId, after);
         services.log (LogSeverity::info, juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
                                              + " assigned (SetPadProgramCommand applied on the engine thread; undoable, AD-10)");
@@ -6390,6 +6406,9 @@ private:
                     state.quantiseStrength = engineFrame.patternFeed.quantiseStrength;
                     state.playbackOnly = engineFrame.playbackOnly;   // story 18: the persistent warning's feed
                 }
+                if (session.assignNoticeTicks > 0 && --session.assignNoticeTicks == 0)
+                    session.assignNoticeText.clear();
+                state.noticeText = session.assignNoticeText;
                 session.mainView->setTransportState (state);
 
                 // Story 10 (AD-24): the mirror re-sync — on a doc-revision
@@ -7006,6 +7025,10 @@ private:
     int countInBarsMirror = gc::core::kDefaultCountInBars;
     int tempoMirrorMilli = gc::core::kDefaultTempoMilliBpm;   // the tempo drawer's doc mirror
     int tempoCommandsInFlight = 0;      // ticks of optimistic tolerance after an enqueue
+    // Story 20 follow-up: a short-lived friendly notice in the transport strip
+    // (e.g. "Already assigned to B3-0 (Virus Reese)"). UI-transient, 30 ticks.
+    juce::String assignNoticeText;
+    int assignNoticeTicks = 0;
     int quantiseStrengthMirror = gc::core::kDefaultQuantiseStrength;
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)

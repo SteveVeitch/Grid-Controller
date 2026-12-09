@@ -396,3 +396,8 @@ Run on the next Windows build; report one line per row (`W122 P - ...`).
 - **W127** - the card blocks the grid, lane, editor, settings, header pan and
   pinch while open; CLOSE returns to the normal Steps view; pinch still works
   after closing.
+
+- **W128** - re-assign the sample already on a pad (e.g. B3-0): an amber
+  "Already assigned to B3-0 (Virus Reese)" notice appears in the transport
+  strip for ~3 s, no red refusal, no undo entry. Assigning a different sample
+  still commits normally.

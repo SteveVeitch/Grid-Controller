@@ -124,6 +124,10 @@ public:
         double lastTouchDeltaMs = 0.0;   // the measured capture-to-RT delta (AD-4)
         bool hasTouchDelta = false;
         juce::String refusalText;        // the materialised refusal reason (empty = none)
+        // Story 20 follow-up: a short-lived friendly notice (e.g. an assign
+        // that is already the pad's state). Rendered in the accent token in
+        // place of the refusal while it is active; the shell expires it.
+        juce::String noticeText;
         // Story 10 (AD-22/AD-24): the record/Q/undo surface's feeds — record
         // arm + note repeat are the engine's reflected target states (the
         // taps derive from the shell's commanded overlays), the capture
@@ -195,6 +199,7 @@ public:
             && state.metronome == transport.metronome && state.activeVoices == transport.activeVoices
             && state.maxVoices == transport.maxVoices && state.lastTouchDeltaMs == transport.lastTouchDeltaMs
             && state.hasTouchDelta == transport.hasTouchDelta && state.refusalText == transport.refusalText
+            && state.noticeText == transport.noticeText
             && state.recordArmed == transport.recordArmed && state.noteRepeat == transport.noteRepeat
             && state.countInBars == transport.countInBars && state.quantiseStrength == transport.quantiseStrength
             && state.capturePhase == transport.capturePhase && state.countInBeat == transport.countInBeat

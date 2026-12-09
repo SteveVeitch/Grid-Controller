@@ -305,3 +305,7 @@ Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
   note any row you want retuned.
 - **F144** - save/reload keeps the applied pattern, swing and tempo; pinch/zoom
   and the note strip still work after closing the chooser.
+
+- **F145** - re-assign the sample already on a pad (unfolded/wide strip): the
+  amber "Already assigned to Bn-p (sample)" notice replaces the red refusal and
+  no undo entry is added.
