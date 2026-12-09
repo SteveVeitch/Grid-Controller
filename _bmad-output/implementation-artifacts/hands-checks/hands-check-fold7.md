@@ -268,3 +268,20 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 **Sign-off:** ____________________  **Date:** ____________
 
 > Feedback format: one line per item id, e.g. `F108 P — audio continuous, one settle line`.
+
+## Story 9a - Steps beat header + grid zoom (owner rows, 2026-12-09)
+
+Run by touch on the next Fold7 build; report one line per row (`F135 P - ...`).
+
+- **F135** - open Steps at length 16 and 64 on the cover: beat numbers, brighter
+  bar starts, the bar separator and the `x1.0` readout are legible and inside the
+  pane. Pinch over the grid: the focal column holds, pinch out returns to fit.
+- **F136** - a pinch whose first finger lands on an EMPTY step cell must not
+  program that step (the tap now commits on release and a magnify cancels it);
+  a plain tap on an empty cell still programs exactly one step. Report any
+  accidental programming as a defect.
+- **F137** - zoom in and pan by dragging the beat header: whole-column pan,
+  clamped, no undo entry, no programmed step; the note strip still scrolls
+  vertically on a melodic row.
+- **F138** - zoom in and press play: the playhead stays visible (minimal scroll,
+  loop wrap); stop and pan away; the stopped transport does not move the window.

@@ -133,6 +133,11 @@ struct SequencerFixture
     {
         sequencer.mouseDown (makeMouseEvent (sequencer, position));
     }
+    void mouseUpAt (juce::Point<float> position)
+    {
+        sequencer.mouseUp (makeMouseEvent (sequencer, position));
+    }
+    void clickAt (juce::Point<float> position) { mouseDownAt (position); mouseUpAt (position); }
 };
 } // namespace
 
@@ -151,7 +156,7 @@ TEST_CASE ("the sequencer pane's interactive rows clear 44 dp at every length")
         CHECK (g.swingCell().getHeight() >= 44);
         CHECK (g.editorCell (0).getHeight() >= 44);
         CHECK (gc::ui::Sequencer::Geometry::laneH >= 44);
-        // The grid stays inside the pane for every length (no scroll anywhere).
+        // The grid stays inside the pane at the default (fit) zoom — no horizontal overflow.
         CHECK (g.editorCell (4).getBottom() <= PaneGeometry::height);
         CHECK (g.laneBar (length - 1).getRight() <= PaneGeometry::width);
     }
@@ -198,11 +203,12 @@ TEST_CASE ("the sequencer pane (story 17): the cover width fits every step colum
 }
 
 //==============================================================================
-// The tap → listener contract: an EMPTY slot's tap leaves through the listener
-// (the shell programs it); a programmed slot's tap is selection only.
+// The tap → listener contract: an EMPTY slot's tap commits on RELEASE (so a
+// pinch whose first finger lands on the cell never programs a step); a
+// programmed slot's tap is selection only.
 //==============================================================================
 
-TEST_CASE ("the sequencer grid: an empty slot's tap raises one cellTapped; a programmed slot's tap is selection only")
+TEST_CASE ("the sequencer grid: an empty slot's tap commits on release; a programmed slot's tap is selection only")
 {
     SequencerFixture f;
     f.feedPattern();
@@ -210,6 +216,8 @@ TEST_CASE ("the sequencer grid: an empty slot's tap raises one cellTapped; a pro
 
     const auto emptyCell = f.geometry.gridCell (3, 5).toFloat().getCentre();
     f.mouseDownAt (emptyCell);
+    CHECK (f.listener.taps.empty());   // deferred: a press alone raises nothing
+    f.mouseUpAt (emptyCell);
     REQUIRE (f.listener.taps.size() == 1);
     CHECK (f.listener.taps[0].bank == 0);
     CHECK (f.listener.taps[0].pad == 3);
@@ -218,9 +226,10 @@ TEST_CASE ("the sequencer grid: an empty slot's tap raises one cellTapped; a pro
     CHECK (f.sequencer.getSelectedStep() == 5);
 
     // The same slot, now programmed (the mirror fed back): a tap is selection
-    // only — no second command, no no-op undo entry.
+    // only — no second command, no no-op undo entry. The deferred-release path
+    // is still exercised so a stale pending tap cannot leak a second command.
     f.feedStep (0, 3, 5, 90);
-    f.mouseDownAt (emptyCell);
+    f.clickAt (emptyCell);
     CHECK (f.listener.taps.size() == 1);
     CHECK (f.sequencer.getSelectedRow() == 3);
 
@@ -238,7 +247,7 @@ TEST_CASE ("the sequencer grid: a bank cell tap is UI-transient and re-targets t
     CHECK (f.sequencer.getBank() == 3);
 
     // The next empty-slot tap carries bank 3 (the pane's selected bank's pads).
-    f.mouseDownAt (f.geometry.gridCell (2, 0).toFloat().getCentre());
+    f.clickAt (f.geometry.gridCell (2, 0).toFloat().getCentre());
     REQUIRE (f.listener.taps.size() == 1);
     CHECK (f.listener.taps[0].bank == 3);
     CHECK (f.listener.taps[0].pad == 2);
@@ -469,7 +478,8 @@ TEST_CASE ("the record row: the geometry clears 44 dp and keeps every pane insid
         // placeholder's slot — the honest label retired for the real cells).
         CHECK (g.recordTop == gc::ui::Sequencer::Geometry::bankRowH + gc::ui::Sequencer::Geometry::gap
                                  + gc::ui::Sequencer::Geometry::settingsRowH + gc::ui::Sequencer::Geometry::gap);
-        CHECK (g.gridTop == g.recordTop + gc::ui::Sequencer::Geometry::settingsRowH + gc::ui::Sequencer::Geometry::gap);
+        CHECK (g.beatTop == g.recordTop + gc::ui::Sequencer::Geometry::settingsRowH + gc::ui::Sequencer::Geometry::gap);
+        CHECK (g.gridTop == g.beatTop + gc::ui::Sequencer::Geometry::beatHeaderH + gc::ui::Sequencer::Geometry::gap);
         // The panes stay inside the 1000x900 fixture (no scroll anywhere).
         CHECK (g.quantiseNowCell().getRight() <= PaneGeometry::width);
         CHECK (g.editorCell (4).getBottom() <= PaneGeometry::height);
@@ -870,5 +880,329 @@ TEST_CASE ("a grid-cell tap clears the stale note selection so the editor addres
     CHECK (f.listener.deletes[0].pad == 1);
     CHECK (f.listener.deletes[0].stepIndex == 3);
     CHECK (f.listener.deletes[0].note == gc::core::kNoteUnset);   // never the stale 60
+}
+
+//==============================================================================
+// Story 9a: the beat header and the opt-in grid zoom. Every pin reads the
+// PRODUCTION geometry / component state — no second copy of the layout or zoom
+// formulas. The DEFAULT (fit) zoom still fits every column for every length
+// (the cover-screen "no horizontal scroll" rule); zooming, panning and the
+// playhead's follow-scroll are UI-transient and issue no commands.
+//==============================================================================
+
+TEST_CASE ("the beat header: labels, boundaries and the band sit between the record row and the grid")
+{
+    using Geometry = gc::ui::Sequencer::Geometry;
+    CHECK (Geometry::beatNumberForColumn (0) == 1);
+    CHECK (Geometry::beatNumberForColumn (4) == 2);
+    CHECK (Geometry::beatNumberForColumn (15) == 4);
+    CHECK (Geometry::beatNumberForColumn (16) == 5);
+
+    CHECK (Geometry::isBeatBoundary (0) == true);
+    CHECK (Geometry::isBeatBoundary (1) == false);
+    CHECK (Geometry::isBeatBoundary (4) == true);
+    CHECK (Geometry::isBeatBoundary (15) == false);
+
+    CHECK (Geometry::isBarBoundary (0) == true);
+    CHECK (Geometry::isBarBoundary (15) == false);
+    CHECK (Geometry::isBarBoundary (16) == true);
+    CHECK (Geometry::isBarBoundary (32) == true);
+    CHECK (Geometry::isBarBoundary (8) == false);
+
+    const auto g = PaneGeometry::compute (16);
+    CHECK (g.beatTop == g.recordTop + Geometry::settingsRowH + Geometry::gap);
+    CHECK (g.gridTop == g.beatTop + Geometry::beatHeaderH + Geometry::gap);
+    CHECK (g.beatHeaderBounds().getBottom() <= g.gridTop);
+    CHECK (g.beatGroupCell (0).getRight() == g.laneBar (4).getX());
+
+    const auto shortG = PaneGeometry::compute (2);
+    CHECK (shortG.beatGroupCell (0).getRight() == shortG.laneBar (1).getRight());
+
+    const auto longG = PaneGeometry::compute (64);
+    CHECK (longG.beatGroupCell (60).getRight() == longG.laneBar (63).getRight());
+}
+
+TEST_CASE ("the beat header (story 9a): the 401 px cover fits the header and every beat group for every length 1..64 at the default zoom")
+{
+    using Geometry = gc::ui::Sequencer::Geometry;
+    for (int length = 1; length <= 64; ++length)
+    {
+        const auto g = Geometry::compute (401, 667, length);
+        CHECK (g.zoomed() == false);
+        CHECK (g.firstCol == 0);
+        CHECK (g.effectiveZoom() == 1.0f);
+
+        const auto header = g.beatHeaderBounds();
+        CHECK (header.getX() >= 0);
+        CHECK (header.getY() >= 0);
+        CHECK (header.getRight() <= 401);
+        CHECK (header.getBottom() <= 667);
+        for (int start = 0; start < length; start += gc::core::kSixteenthsPerBeat)
+        {
+            const auto cell = g.beatGroupCell (start);
+            CHECK (cell.getX() >= g.gridLeft());
+            CHECK (cell.getRight() <= 395);
+        }
+        CHECK (g.gridCell (15, length - 1).getRight() <= 401);
+    }
+}
+
+TEST_CASE ("the grid zoom: clamps - no zoom-out past fit, the column ceiling, firstCol clamps to the window")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+    const auto& g = f.sequencer.sequencerGeometry();
+    CHECK (g.fitColW == 20);
+
+    f.sequencer.setZoomFactor (0.5f);
+    CHECK (f.sequencer.zoomFactor() == 1.0f);
+    CHECK (f.sequencer.sequencerGeometry().colWidth() == 20);
+    CHECK (f.sequencer.firstVisibleColumn() == 0);
+
+    f.sequencer.setZoomFactor (2.0f);
+    CHECK (f.sequencer.sequencerGeometry().colWidth() == 40);
+    CHECK (f.sequencer.visibleColumns() == 8);
+
+    f.sequencer.setZoomFactor (100.0f);
+    CHECK (f.sequencer.sequencerGeometry().colWidth() == gc::ui::Sequencer::Geometry::maxColWidth);
+    CHECK (f.sequencer.visibleColumns() == 4);
+    CHECK (std::abs (f.sequencer.zoomFactor() - 3.6f) <= 0.001f);
+
+    f.sequencer.panColumns (-5);
+    CHECK (f.sequencer.firstVisibleColumn() == 0);
+    f.sequencer.panColumns (999);
+    CHECK (f.sequencer.firstVisibleColumn() == 12);
+
+    SequencerFixture shortF;
+    shortF.sequencer.setBounds (0, 0, 401, 667);
+    shortF.feedPattern (1);
+    shortF.sequencer.setZoomFactor (5.0f);
+    CHECK (shortF.sequencer.zoomFactor() == 1.0f);
+    CHECK (shortF.sequencer.sequencerGeometry().colWidth() == 333);
+    CHECK (shortF.sequencer.visibleColumns() == 1);
+}
+
+TEST_CASE ("the grid zoom: a pinch keeps the focal column under the focal x")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+
+    const auto& g0 = f.sequencer.sequencerGeometry();
+    const auto cell0 = g0.gridCell (0, 7).toFloat();
+    const float focalX = cell0.getCentreX();
+    CHECK (focalX == 212.0f);
+    const float y = cell0.getCentreY();
+
+    f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, { focalX, y }), 2.0f);
+    CHECK (f.sequencer.firstVisibleColumn() == 4);
+    CHECK (f.sequencer.sequencerGeometry().zoomed());
+    CHECK (f.sequencer.sequencerGeometry().gridCell (0, 7).toFloat().contains (juce::Point<float> (focalX, y)));
+
+    f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, { focalX, y }), 0.5f);
+    CHECK (f.sequencer.firstVisibleColumn() == 0);
+    CHECK (f.sequencer.zoomFactor() == 1.0f);
+
+    f.sequencer.setZoomFactor (1.0f);
+    const float focalX15 = f.sequencer.sequencerGeometry().gridCell (0, 15).toFloat().getCentreX();
+    CHECK (focalX15 == 372.0f);
+    f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, { focalX15, y }), 2.0f);
+    CHECK (f.sequencer.firstVisibleColumn() == 8);
+}
+
+TEST_CASE ("the grid zoom: zoomed hit-testing maps visible columns and ignores scrolled-out columns")
+{
+    SequencerFixture f;
+    f.feedPattern (32);
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.sequencer.setZoomFactor (3.0f);
+    CHECK (f.sequencer.sequencerGeometry().colWidth() == 30);
+    CHECK (f.sequencer.visibleColumns() == 11);
+    f.sequencer.panColumns (20);
+    CHECK (f.sequencer.firstVisibleColumn() == 20);
+
+    const auto& g = f.sequencer.sequencerGeometry();
+    f.clickAt (g.gridCell (3, 25).toFloat().getCentre());
+    REQUIRE (f.listener.taps.size() == 1);
+    CHECK (f.listener.taps[0].bank == 0);
+    CHECK (f.listener.taps[0].pad == 3);
+    CHECK (f.listener.taps[0].stepIndex == 25);
+    CHECK (f.sequencer.getSelectedStep() == 25);
+
+    f.listener.taps.clear();
+    const int stepBefore = f.sequencer.getSelectedStep();
+    f.mouseDownAt (g.rowLabel (3).toFloat().getCentre());
+    CHECK (f.listener.taps.empty());
+    CHECK (f.sequencer.getSelectedStep() == stepBefore);
+
+    f.mouseDownAt (g.laneBar (30).toFloat().getCentre());
+    CHECK (f.listener.lanes.empty());
+}
+
+TEST_CASE ("the grid zoom: a header drag pans with no command; at fit zoom the header is inert")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+    f.sequencer.setZoomFactor (3.0f);
+
+    const int start = f.sequencer.firstVisibleColumn();
+    const auto colW = f.sequencer.sequencerGeometry().colWidth();
+    const auto headerCentre = f.sequencer.sequencerGeometry().beatHeaderBounds().toFloat().getCentre();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, headerCentre));
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::pan);
+    const auto dragged = headerCentre + juce::Point<float> (-3.0f * (float) colW, 0.0f);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, dragged));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, dragged));
+
+    CHECK (f.sequencer.firstVisibleColumn() == start + 3);
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::none);
+    CHECK (f.listener.taps.empty());
+    CHECK (f.listener.lanes.empty());
+    CHECK (f.listener.edits.empty());
+    CHECK (f.listener.lengths.empty());
+    CHECK (f.listener.swings.empty());
+    CHECK (f.listener.noteLanes.empty());
+    CHECK (f.listener.noteMoves.empty());
+    CHECK (f.listener.deletes.empty());
+    CHECK (f.listener.quantiseNows == 0);
+
+    f.sequencer.setZoomFactor (1.0f);
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, headerCentre));
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::none);
+    CHECK (f.sequencer.firstVisibleColumn() == 0);
+}
+
+TEST_CASE ("the grid zoom: the wheel pans horizontally only when zoomed; the note axis keeps its vertical wheel")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+    f.sequencer.setZoomFactor (2.0f);
+    CHECK (f.sequencer.sequencerGeometry().colWidth() == 40);
+    f.sequencer.panColumns (0);
+
+    const auto centre = f.sequencer.sequencerGeometry().gridBounds().toFloat().getCentre();
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false, false, false });
+    CHECK (f.sequencer.firstVisibleColumn() == 1);
+
+    const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre, shift), { 0.0f, -1.0f, false, false, false });
+    CHECK (f.sequencer.firstVisibleColumn() == 2);
+
+    f.sequencer.setZoomFactor (1.0f);
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false, false, false });
+    CHECK (f.sequencer.firstVisibleColumn() == 0);
+
+    f.sequencer.setNoteEditorFeeds (true, 0);
+    const int firstBefore = f.sequencer.firstVisibleColumn();
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { 0.0f, -1.0f, false, false, false });
+    CHECK (f.sequencer.noteScrollYForTests() == 240);
+    CHECK (f.sequencer.firstVisibleColumn() == firstBefore);
+}
+
+TEST_CASE ("the grid zoom: the playhead follow-scrolls only while playing and zoomed")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+    f.sequencer.setZoomFactor (100.0f);
+    CHECK (f.sequencer.sequencerGeometry().colWidth() == 72);
+    CHECK (f.sequencer.visibleColumns() == 4);
+    f.sequencer.panColumns (8);
+    CHECK (f.sequencer.firstVisibleColumn() == 8);
+
+    f.sequencer.setPlayhead (18000, 48000, 120000, true);
+    CHECK (f.sequencer.playheadSlot() == 3);
+    CHECK (f.sequencer.firstVisibleColumn() == 3);
+
+    f.sequencer.setPlayhead (36000, 48000, 120000, true);
+    CHECK (f.sequencer.playheadSlot() == 6);
+    CHECK (f.sequencer.firstVisibleColumn() == 3);
+
+    f.sequencer.setPlayhead (90000, 48000, 120000, true);
+    CHECK (f.sequencer.playheadSlot() == 15);
+    CHECK (f.sequencer.firstVisibleColumn() == 12);
+
+    f.sequencer.setPlayhead (0, 48000, 120000, false);
+    CHECK (f.sequencer.firstVisibleColumn() == 12);
+
+    const auto headerCentre = f.sequencer.sequencerGeometry().beatHeaderBounds().toFloat().getCentre();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, headerCentre));   // arm a pan
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::pan);
+    f.sequencer.setPlayhead (0, 48000, 120000, true);
+    CHECK (f.sequencer.firstVisibleColumn() == 12);
+}
+
+TEST_CASE ("the grid zoom: a length change and a resize re-clamp the window")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+    f.sequencer.setZoomFactor (100.0f);
+    f.sequencer.panColumns (12);
+
+    f.feedPattern (8);
+    CHECK (f.sequencer.firstVisibleColumn() == 4);
+    CHECK (f.sequencer.visibleColumns() == 4);
+    CHECK (f.sequencer.sequencerGeometry().colWidth() == gc::ui::Sequencer::Geometry::maxColWidth);
+
+    f.sequencer.setBounds (0, 0, 1000, 900);
+    CHECK (f.sequencer.firstVisibleColumn() == 0);
+    CHECK (f.sequencer.visibleColumns() == 8);
+}
+
+TEST_CASE ("the grid zoom: magnify is ignored while a value drag is armed")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedStep (0, 0, 0, 90);
+    const auto barCentre = f.sequencer.sequencerGeometry().laneBar (0).toFloat().getCentre();
+    f.mouseDownAt (barCentre);
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::lane);
+
+    f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, barCentre), 2.0f);
+    CHECK (f.sequencer.zoomFactor() == 1.0f);
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::lane);
+}
+
+TEST_CASE ("the grid zoom: a pinch or a drag starting on an empty cell cancels the pending tap")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+
+    const auto centre = f.sequencer.sequencerGeometry().gridCell (3, 5).toFloat().getCentre();
+
+    // Press alone: the empty-slot tap is deferred (commits on release).
+    f.mouseDownAt (centre);
+    CHECK (f.listener.taps.empty());
+
+    // A pinch whose first finger landed on the cell cancels it — no step is
+    // programmed even though the pointer never left the cell.
+    f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, centre), 2.0f);
+    CHECK (f.sequencer.zoomFactor() > 1.0f);
+    f.mouseUpAt (centre);
+    CHECK (f.listener.taps.empty());
+
+    // Reset, then a drag beyond the slop cancels it too.
+    f.sequencer.setZoomFactor (1.0f);
+    CHECK (f.sequencer.zoomFactor() == 1.0f);
+    const auto resetCentre = f.sequencer.sequencerGeometry().gridCell (3, 5).toFloat().getCentre();
+    f.mouseDownAt (resetCentre);
+    CHECK (f.listener.taps.empty());
+    const auto dragged = resetCentre + juce::Point<float> (20.0f, 0.0f);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, dragged));
+    f.mouseUpAt (dragged);
+    CHECK (f.listener.taps.empty());
+
+    // A plain press+release on an empty cell still raises exactly one tap with
+    // the right identity.
+    f.clickAt (resetCentre);
+    REQUIRE (f.listener.taps.size() == 1);
+    CHECK (f.listener.taps[0].bank == 0);
+    CHECK (f.listener.taps[0].pad == 3);
+    CHECK (f.listener.taps[0].stepIndex == 5);
 }
 

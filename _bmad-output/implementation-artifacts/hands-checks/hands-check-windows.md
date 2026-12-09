@@ -353,3 +353,23 @@ Regression tests: `tests/SessionTests.cpp` (S1/S2), `tests/EngineSanitizerTests.
   record(s) would move no offset`) is the correct honest no-op.
 - Deleting the follow target before the launch resolves to "none" at launch (D3) — no refusal,
   which is why S-row W81 was run as launch-then-delete to exercise the refuse branch.
+
+## Story 9a - Steps beat header + grid zoom (owner rows, 2026-12-09)
+
+Run on the next Windows build; report one line per row (`W118 P - ...`).
+
+- **W118** - open Steps at length 16 and at length 64: the beat header shows the
+  absolute beat numbers (1,2,3,4 ... 16), bar starts are brighter, a bar separator
+  runs through grid and lane, and the zoom readout reads `x1.0`. Every label and
+  column is inside the pane.
+- **W119** - pinch on a trackpad over the grid: the column under the pinch stays
+  under the cursor; pinch out returns to `x1.0` with every column visible; the
+  column width never exceeds 72 px.
+- **W120** - zoom in, then drag the beat header: the window pans by whole columns
+  and clamps at both ends; the undo cell does nothing (no history entry) and no
+  step is programmed.
+- **W121** - zoom in, press play: the playhead column stays visible as it walks
+  (minimal scroll, wraps at the loop); stop, pan away, and the stopped transport
+  does not move the window.
+- **Note** - a melodic row's NOTE strip still scrolls vertically while zoomed;
+  the editor row stays reachable at the cover size (re-check W54).

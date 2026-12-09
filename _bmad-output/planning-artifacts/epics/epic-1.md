@@ -203,6 +203,16 @@ that patterns are expressive and deterministic.
 
 **Acceptance criteria:** in the story file.
 
+### Story 1.9a: Steps beat header and grid zoom
+
+**Status:** review · **File:** [9a-steps-beat-header-and-grid-zoom.md](../../specs/spec-grid-controller/stories/9a-steps-beat-header-and-grid-zoom.md)
+
+As the owner, I want beat numbers across the top of the Steps tab and a
+pinch-to-zoom step grid, so that I can tell which beat I am programming and place
+steps precisely as the pattern length grows.
+
+**Acceptance criteria:** in the story file.
+
 ### Story 1.10: Real-time record and quantise
 
 **Status:** done · **File:** [10-real-time-record-and-quantise.md](../../specs/spec-grid-controller/stories/10-real-time-record-and-quantise.md)
@@ -321,6 +331,17 @@ complete.
 
 **Acceptance criteria:** in the story file and SPEC.md.
 
+### Story 1.20: Step pattern presets (d&b / house / hardstyle)
+
+**Status:** backlog · **File:** [20-step-pattern-presets.md](../../specs/spec-grid-controller/stories/20-step-pattern-presets.md)
+
+As the owner, I want one-tap drum & bass, house and hardstyle starting patterns
+in the Steps pane, so that a genre feel is immediate and editable rather than
+programmed from an empty grid.
+
+**Acceptance criteria:** in the story file. Parked as backlog (2026-12-09); eight
+product questions need an owner answer before development.
+
 ---
 
 ## Sequencing & dependencies
@@ -333,13 +354,18 @@ complete.
 - Story 16a (library UI + kit-pack import) executes between stories 15 and 16.
 - Story 17 waits on story 2's spike outcome (the deferred fold-layout gate).
 - Story 16 exercises the single render path and is a prerequisite for story 19.
-- Story 19 closes the epic.
+- Story 19 closes the v1 acceptance; story 20 is a backlog follow-up and does not
+  gate it.
+- Story 9a extends the Steps pane after story 9 (owner request 2026-12-09); it
+  adds no command, container field or engine state.
 
 ## Status at a glance
 
 - **Done:** 1–15, 16a (16 stories)
-- **In review:** 16 (export), 17 (fold lifecycle), 18a (tempo control, implemented)
-- **Remaining:** 18 (Bluetooth playback review), 19 (success-signal acceptance run)
+- **In review:** 16 (export), 17 (fold lifecycle), 18 (Bluetooth playback review),
+  18a (tempo control), 9a (Steps beat header + grid zoom)
+- **Remaining:** 19 (success-signal acceptance run)
+- **Backlog:** 20 (step pattern presets)
 
 The authoritative live status is
 [`sprint-status.yaml`](../../implementation-artifacts/sprint-status.yaml). Update

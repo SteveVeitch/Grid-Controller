@@ -11,7 +11,28 @@ using Pad = PadUiColours;
 //==============================================================================
 void Sequencer::resized()
 {
-    geometry = Geometry::compute (getWidth(), getHeight(), pattern.length);
+    recomputeGeometry (geometry.firstCol);
+}
+
+//==============================================================================
+// Story 9a: the ONE geometry path. The raw zoom feeds Geometry::compute (which
+// clamps it and the window); the changed flag keeps repaints honest.
+//==============================================================================
+bool Sequencer::recomputeGeometry (int firstColIn)
+{
+    const int oldColWidth = geometry.colWidthPx;
+    const auto next = Geometry::compute (getWidth(), getHeight(), pattern.length, zoom, firstColIn);
+    const bool changed = next.colWidthPx != geometry.colWidthPx
+                         || next.firstCol != geometry.firstCol
+                         || next.width != geometry.width
+                         || next.height != geometry.height
+                         || next.length != geometry.length
+                         || next.gridTop != geometry.gridTop;
+    geometry = next;
+    zoom = geometry.zoom;   // the clamped raw factor (a length change re-clamps it)
+    if (geometry.colWidthPx != oldColWidth)
+        panWheelRemainder = 0.0f;
+    return changed;
 }
 
 //==============================================================================
@@ -93,7 +114,38 @@ void Sequencer::paint (juce::Graphics& g)
         g.drawText ("Q>NOW", nowCell, juce::Justification::centred);
     }
 
-    // ---- the step grid: 16 pad rows × the pattern's columns ----
+    // ---- Story 9a: the beat header (data display at 24 px — absolute beat
+    // numbers per beat group, bar starts in the text token, the effective zoom
+    // in the name cell). Clipped to the header's grid area so a scrolled group
+    // never paints over the row labels.
+    {
+        const auto readout = geometry.zoomReadoutCell();
+        g.setColour (juce::Colour (Pad::rowStripe));
+        g.fillRect (readout);
+        g.setColour (juce::Colour (geometry.zoomed() ? Pad::text : Pad::detailText));
+        g.setFont (monoFont (10.0f));
+        g.drawText (juce::String::formatted ("x%.1f", geometry.effectiveZoom()), readout,
+                    juce::Justification::centred);
+
+        const auto header = geometry.beatHeaderBounds().withTrimmedLeft (Geometry::nameCellW);
+        g.saveState();
+        g.reduceClipRegion (header);
+        const int firstBeatCol = (geometry.firstCol / gc::core::kSixteenthsPerBeat)
+                                     * gc::core::kSixteenthsPerBeat;
+        for (int start = firstBeatCol; start < pattern.length; start += gc::core::kSixteenthsPerBeat)
+        {
+            const auto cell = geometry.beatGroupCell (start);
+            if (cell.getWidth() <= 0)
+                continue;
+            g.setColour (juce::Colour (Geometry::isBarBoundary (start) ? Pad::text : Pad::detailText));
+            g.setFont (monoFont (10.0f));
+            g.drawText (juce::String (Geometry::beatNumberForColumn (start)), cell.reduced (2, 0),
+                        juce::Justification::centredLeft);
+        }
+        g.restoreState();
+    }
+
+    // ---- the step grid: 16 pad rows × the pattern's visible columns ----
     for (int row = 0; row < gc::core::kPadsPerBank; ++row)
     {
         g.setColour (juce::Colour (Pad::rowStripe));
@@ -104,8 +156,10 @@ void Sequencer::paint (juce::Graphics& g)
                     juce::Justification::centred);
     }
 
+    g.saveState();
+    g.reduceClipRegion (geometry.gridBounds());
     for (int row = 0; row < gc::core::kPadsPerBank; ++row)
-        for (int col = 0; col < pattern.length; ++col)
+        for (int col = geometry.firstCol; col <= geometry.lastVisibleColumn(); ++col)
         {
             const auto cell = geometry.gridCell (row, col);
             const auto* step = findStep (bank, row, col);
@@ -146,9 +200,12 @@ void Sequencer::paint (juce::Graphics& g)
                 g.drawRect (cell.toFloat().reduced (1.0f), 2.0f);
             }
         }
+    g.restoreState();
 
-    // ---- the velocity lane: one bar per column for the selected row ----
-    for (int col = 0; col < pattern.length; ++col)
+    // ---- the velocity lane: one bar per visible column for the selected row ----
+    g.saveState();
+    g.reduceClipRegion (geometry.laneBounds());
+    for (int col = geometry.firstCol; col <= geometry.lastVisibleColumn(); ++col)
     {
         const auto bar = geometry.laneBar (col);
         g.setColour (juce::Colour (Pad::rowStripe));
@@ -177,10 +234,27 @@ void Sequencer::paint (juce::Graphics& g)
             g.drawText (juce::String (velocity), label.reduced (2, 0), juce::Justification::centred);
         }
     }
+    g.restoreState();
     g.setColour (juce::Colour (Pad::detailText));
     g.setFont (11.0f);
     const juce::Rectangle<int> velLabel (6, geometry.laneTop, Geometry::nameCellW, geometry.laneH);
     g.drawText ("VEL", velLabel, juce::Justification::centred);
+
+    // ---- Story 9a: the bar separators (every 4 beats; drawn after the grid
+    // and lane so they stay visible) ----
+    {
+        const int barStride = gc::core::kSixteenthsPerBeat * gc::core::kMetronomeBeatsPerBar;
+        const int firstBarCol = (geometry.firstCol / barStride) * barStride;
+        g.saveState();
+        g.reduceClipRegion (geometry.columnsBounds());
+        for (int b = firstBarCol; b < pattern.length; b += barStride)
+        {
+            g.setColour (juce::Colour (Pad::text));
+            g.fillRect (geometry.columnLeft (b), geometry.beatTop, 1,
+                        geometry.laneTop + Geometry::laneH - geometry.beatTop);
+        }
+        g.restoreState();
+    }
 
     // ---- the step editor row: the selected step's fields ----
     static const char* editorNames[Geometry::editorCells] = { "VEL", "PROB", "RATCH", "GATE", "STEP", "DEL" };
@@ -246,7 +320,8 @@ void Sequencer::paint (juce::Graphics& g)
         // drags blind); its old row draws empty until the commit lands.
         for (const auto& record : pattern.steps)
         {
-            if (record.bank != bank || record.pad != selectedRow || record.note == gc::core::kNoteUnset)
+            if (record.bank != bank || record.pad != selectedRow || record.note == gc::core::kNoteUnset
+                || ! geometry.columnVisible (record.stepIndex))
                 continue;
             const bool beingMoved = drag == Drag::noteMove && record.stepIndex == dragTargetStep
                                         && record.note == dragTargetNote;
@@ -286,11 +361,14 @@ void Sequencer::paint (juce::Graphics& g)
     // ---- the playhead column (RT telemetry; the padPlaying token is reserved
     // for exactly this) ----
     const int slot = playheadSlot();
-    if (slot >= 0 && slot < pattern.length)
+    if (slot >= 0 && slot < pattern.length && geometry.columnVisible (slot))
     {
+        const int x = geometry.columnLeft (slot);
         g.setColour (juce::Colour (Pad::padPlaying));
-        g.fillRect (geometry.gridCell (0, slot).withHeight (gc::core::kPadsPerBank * Geometry::rowHeight (getHeight())).withWidth (2));
-        g.fillRect (geometry.laneBar (slot).withWidth (2));
+        // The header tick, the grid column and the lane bar share the one x.
+        g.fillRect (x, geometry.beatTop, 2, Geometry::beatHeaderH);
+        g.fillRect (x, geometry.gridTop, 2, gc::core::kPadsPerBank * Geometry::rowHeight (getHeight()));
+        g.fillRect (x, geometry.laneTop, 2, Geometry::laneH);
     }
 }
 
@@ -300,6 +378,8 @@ void Sequencer::paint (juce::Graphics& g)
 //==============================================================================
 void Sequencer::mouseDown (const juce::MouseEvent& event)
 {
+    // Story 9a: any new press invalidates a pending empty-slot tap.
+    pendingTap.valid = false;
     if (! event.mods.isLeftButtonDown())
         return;
     const auto position = event.position.toInt();
@@ -356,10 +436,21 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
+    // Story 9a: the beat header pans the zoomed grid (inert at fit zoom, where
+    // every column already fits). A pan is UI-transient — no command.
+    if (geometry.beatHeaderBounds().contains (position))
+    {
+        if (geometry.zoomed())
+            armDrag (Drag::pan, event.position, geometry.firstCol);
+        return;
+    }
+
     // The grid: a tap selects (and an EMPTY slot's tap leaves through the
-    // listener — the shell programs it with the documented defaults).
+    // listener — the shell programs it with the documented defaults). Only the
+    // VISIBLE window is hit-tested: an off-window column's rect can overlap the
+    // row-label gutter.
     for (int row = 0; row < gc::core::kPadsPerBank; ++row)
-        for (int col = 0; col < pattern.length; ++col)
+        for (int col = geometry.firstCol; col <= geometry.lastVisibleColumn(); ++col)
             if (geometry.gridCell (row, col).contains (position))
             {
                 selectedRow = row;
@@ -369,7 +460,12 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
                 // must not keep the editor pointed at another record.
                 selectedNote_ = gc::core::kNoteUnset;
                 if (findStep (bank, row, col) == nullptr)
-                    listener.sequencerCellTapped (bank, row, col);
+                {
+                    // Story 9a: commit the empty-slot tap on RELEASE (a pinch
+                    // whose first finger lands here cancels it in mouseMagnify;
+                    // a drag beyond the slop cancels it too).
+                    pendingTap = { true, bank, row, col, event.position };
+                }
                 repaint();
                 return;
             }
@@ -377,7 +473,7 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     // The velocity lane: a vertical drag on a programmed slot's bar.
     // Story 12: a MELODIC row with a selected note record drags the lane
     // NOTE-qualified (the record's velocity through the one command path).
-    for (int col = 0; col < pattern.length; ++col)
+    for (int col = geometry.firstCol; col <= geometry.lastVisibleColumn(); ++col)
         if (geometry.laneBar (col).contains (position))
         {
             if (rowMelodic && selectedNote_ != gc::core::kNoteUnset)
@@ -411,7 +507,8 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
         {
             for (const auto& record : pattern.steps)
             {
-                if (record.bank != bank || record.pad != selectedRow || record.note == gc::core::kNoteUnset)
+                if (record.bank != bank || record.pad != selectedRow || record.note == gc::core::kNoteUnset
+                    || ! geometry.columnVisible (record.stepIndex))
                     continue;
                 if (geometry.noteCell (record.stepIndex, record.note, noteKeyBase, noteScrollY).contains (position))
                 {
@@ -460,6 +557,14 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
 
 void Sequencer::mouseDrag (const juce::MouseEvent& event)
 {
+    // Story 9a: a press on an empty slot only becomes a tap if the pointer
+    // stays inside the slop (a drag away programs nothing).
+    if (pendingTap.valid)
+    {
+        if (event.position.getDistanceFrom (pendingTap.start) > Geometry::tapSlopPx)
+            pendingTap.valid = false;
+        return;
+    }
     if (drag == Drag::none)
         return;
     const auto dy = dragStart.getY() - event.position.getY();   // up increases
@@ -513,6 +618,15 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
             dragPreview = juce::jlimit (noteKeyBase, gc::core::kMaxNote,
                                         dragStartValue + (int) (dy / 8.0f + 0.5f));
             break;
+        case Drag::pan:
+        {
+            // Story 9a: the header drag moves the window by whole columns
+            // (leftward drag reveals later columns). UI-transient: no command.
+            const int deltaCols = (int) std::floor ((dragStart.getX() - event.position.getX())
+                                                        / (float) juce::jmax (1, geometry.colWidth()) + 0.5f);
+            recomputeGeometry (dragStartValue + deltaCols);
+            break;
+        }
         case Drag::none:
             break;
     }
@@ -521,6 +635,15 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
 
 void Sequencer::mouseUp (const juce::MouseEvent& event)
 {
+    // Story 9a: the deferred empty-slot tap fires here, on release, and only
+    // when the pointer stayed inside the slop.
+    if (pendingTap.valid)
+    {
+        const auto tap = pendingTap;
+        pendingTap.valid = false;
+        if (event.position.getDistanceFrom (tap.start) <= Geometry::tapSlopPx)
+            listener.sequencerCellTapped (tap.bank, tap.row, tap.step);
+    }
     const Drag kind = drag;
     if (kind == Drag::none)
         return;
@@ -591,6 +714,10 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
                 selectedNote_ = value;
             }
             break;
+        case Drag::pan:
+            // Story 9a: the pan already happened in mouseDrag; releasing ends
+            // the gesture without a listener call (UI-transient).
+            break;
         case Drag::none:
             break;
     }
@@ -614,9 +741,79 @@ bool Sequencer::armDrag (Drag kind, juce::Point<float> position, int startValue)
 //==============================================================================
 void Sequencer::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
+    // Story 9a: a horizontal wheel (or Shift+wheel) pans a zoomed grid. The
+    // remainder accumulates fractional smooth-wheel deltas so a slow swipe is
+    // never lost.
+    if (geometry.zoomed() && (wheel.deltaX != 0.0f || event.mods.isShiftDown()))
+    {
+        const float delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
+        panWheelRemainder += -delta;   // a leftward swipe reveals later columns
+        const int whole = (int) panWheelRemainder;
+        if (whole != 0)
+        {
+            panWheelRemainder -= (float) whole;
+            panColumns (geometry.firstCol + whole);
+        }
+        return;
+    }
     if (! rowMelodic)
         return;
     scrollNoteAxisTo (noteScrollY + (int) (-wheel.deltaY * 240.0f));
-    juce::ignoreUnused (event);
+}
+
+//==============================================================================
+// Story 9a: pinch zoom (JUCE synthesises a two-finger pinch as mouseMagnify on
+// Android and a trackpad pinch on Windows). One anchoring rule: the column
+// under the pinch stays under it.
+//==============================================================================
+void Sequencer::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
+{
+    // Story 9a: a pinch cancels a pending empty-slot tap (the first finger of
+    // a pinch must never program a step).
+    pendingTap.valid = false;
+    if (drag != Drag::none || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+        return;
+    applyZoomAt (event.position.getX(), zoom * scaleFactor);
+}
+
+void Sequencer::setZoomFactor (float newZoom)
+{
+    // Centre-anchored (the tests' and a future shell's one programmatic path).
+    const int fitWidth = juce::jmax (0, getWidth() - 12 - Geometry::nameCellW);
+    applyZoomAt ((float) geometry.gridLeft() + (float) fitWidth * 0.5f, newZoom);
+}
+
+void Sequencer::panColumns (int firstColIn)
+{
+    if (recomputeGeometry (firstColIn))
+        repaint();
+}
+
+void Sequencer::applyZoomAt (float focalX, float newZoom)
+{
+    const int left = geometry.gridLeft();
+    const int gridRight = left + juce::jmax (0, getWidth() - 12 - Geometry::nameCellW);
+    const int x = juce::jlimit (left, juce::jmax (left, gridRight - 1), (int) focalX);
+    const int focalCol = juce::jlimit (geometry.firstCol,
+                                       juce::jmax (geometry.firstCol, pattern.length - 1),
+                                       geometry.firstCol + (x - left) / juce::jmax (1, geometry.colWidthPx));
+    const float clamped = Geometry::clampedZoom (getWidth(), pattern.length, newZoom);
+    const int newW = Geometry::columnWidthFor (getWidth(), pattern.length, clamped);
+    if (newW == geometry.colWidthPx)
+        return;   // no layout change: nothing moves, nothing repaints
+
+    const int fitWidth = juce::jmax (0, getWidth() - 12 - Geometry::nameCellW);
+    int newFirst = 0;
+    if (fitWidth / newW < pattern.length)
+    {
+        // Column focalCol contains x after the zoom exactly when firstCol is
+        // the smallest integer >= focalCol - v (v = the focal x in the new
+        // column width) — no ±1 column drift on integer widths.
+        const double v = ((double) x - (double) left) / (double) newW;
+        newFirst = (int) std::ceil ((double) focalCol - v);
+    }
+    zoom = clamped;
+    recomputeGeometry (newFirst);
+    repaint();
 }
 } // namespace gc::ui

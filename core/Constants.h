@@ -240,6 +240,10 @@ inline constexpr int kMinStepVelocity        = 1;    // the lane convention's lo
 inline constexpr int kMinPatternLength       = 1;    // 16th slots in one pass, 1..64
 inline constexpr int kMaxPatternLength       = 64;
 inline constexpr int kDefaultPatternLength   = 16;   // one bar of 4/4
+// Story 9a: the beat header's grouping — the 16th slots per beat. The UI's ONE
+// beat/bar rule (the core's grid stays the scheduler's sixteenth math); pinned
+// so the default pattern is exactly one 4/4 bar.
+inline constexpr int kSixteenthsPerBeat      = 4;
 inline constexpr int kMinSwingPercent        = 50;   // MPC-style swing of the 16th pair, 50..100
 inline constexpr int kMaxSwingPercent        = 100;
 inline constexpr int kDefaultSwingPercent    = 50;   // straight (no swing)
@@ -268,6 +272,8 @@ static_assert (kMinStepGatePercent >= 1 && kMinStepGatePercent <= kDefaultStepGa
 static_assert (kMinPatternLength >= 1 && kMinPatternLength <= kDefaultPatternLength
                    && kDefaultPatternLength <= kMaxPatternLength,
                "the default pattern length sits inside 1..64");
+static_assert (kSixteenthsPerBeat > 0 && kSixteenthsPerBeat * kMetronomeBeatsPerBar == kDefaultPatternLength,
+               "the default pattern is exactly one 4/4 bar of 16ths");
 static_assert (kMinSwingPercent == 50 && kMinSwingPercent <= kDefaultSwingPercent
                    && kDefaultSwingPercent <= kMaxSwingPercent,
                "swing is an MPC-style 50..100 % (50 = straight)");

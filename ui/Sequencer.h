@@ -2,6 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cmath>
 #include <vector>
 
 #include "Constants.h"
@@ -48,6 +49,16 @@ namespace gc::ui
 // deletes the selected record for real (ONE SetStepCommand to an absent slot
 // — the slot loses the record, a re-program starts from the defaults, and
 // undo restores every field exactly).
+//
+// Story 9a (owner decision 2026-12-09): a beat header above the grid shows the
+// absolute beat number once per beat group, emphasises bar starts and carries
+// the zoom readout (data display at 24 px, not a control); the grid itself is
+// opt-in pinch-zoomable (pinch / header drag / wheel or Shift+wheel pan).
+// The zoom and the first visible column are UI-transient. The DEFAULT zoom
+// still fits every column at every length, so the cover-screen "no horizontal
+// scroll" success rule is unchanged — panning happens only inside the grid's
+// own bounds once the owner opts in. The playhead's follow-scroll derives from
+// the RT telemetry feed only (AD-4), never from a UI clock.
 //==============================================================================
 class Sequencer final : public juce::Component
 {
@@ -75,7 +86,10 @@ public:
         // and its note move (the cell's vertical drag). The SAME one-command
         // gesture path, note-qualified.
         noteLane,
-        noteMove
+        noteMove,
+        // Story 9a: the beat header's horizontal pan (UI-transient — no
+        // command, never persisted).
+        pan
     };
 
     class Listener
@@ -182,30 +196,59 @@ public:
         static constexpr int editorCells = 6;    // velocity / probability / ratchet / gate / on-off / delete
         static constexpr int editorDeleteIndex = 5;
         static constexpr int recordCells = 4;    // story 10: count-in / strength / repeat / quantise-now
+        // Story 9a: the beat header band — data display, never a control.
+        static constexpr int beatHeaderH = 24;
+        // Story 9a: the zoomed-in column ceiling (a UI rule, so it lives here,
+        // not in the core's Constants.h).
+        static constexpr int maxColWidth = 72;
+        // Story 9a: an empty-slot tap's release slop (a pinch / drag cancels).
+        static constexpr float tapSlopPx = 10.0f;
 
         int width = 0;
         int height = 0;
         int length = gc::core::kDefaultPatternLength;
+        int beatTop = 0;      // story 9a: the beat header's top
         int gridTop = 0;
         int laneTop = 0;
         int editorTop = 0;
         int recordTop = 0;
         int noteTop = 0;      // story 12: the note editor strip's top (the records surface)
         int noteH = 0;        // ... its height (the note axis scrolls within)
+        // Story 9a: the zoom/window state the layout used (the exposed zoom is
+        // always the EFFECTIVE one — colWidthPx / fitColW — never the raw feed).
+        float zoom = 1.0f;
+        int firstCol = 0;
+        int fitColW = 2;
+        int colWidthPx = 2;
+        int visibleColCount = 1;
 
         static constexpr int noteCellH = 44;   // the note editor's row (≥ 44 dp — the §5 pin)
 
-        [[nodiscard]] static Geometry compute (int widthIn, int heightIn, int lengthIn)
+        [[nodiscard]] static Geometry compute (int widthIn, int heightIn, int lengthIn,
+                                               float zoomIn = 1.0f, int firstColIn = 0)
         {
             Geometry g;
             g.width = widthIn;
             g.height = heightIn;
             g.length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, lengthIn);
 
+            // Story 9a: the column window (fit at zoom 1; the first visible
+            // column clamps to the window).
+            g.zoom = clampedZoom (widthIn, g.length, zoomIn);
+            g.fitColW = fitColumnWidth (widthIn, g.length);
+            g.colWidthPx = columnWidthFor (widthIn, g.length, g.zoom);
+            const int fitWidth = juce::jmax (0, widthIn - 12 - nameCellW);
+            g.visibleColCount = juce::jmax (1, fitWidth / g.colWidthPx);
+            g.firstCol = g.visibleColCount >= g.length
+                             ? 0
+                             : juce::jlimit (0, g.length - g.visibleColCount, firstColIn);
+
             // Story 10: the record/quantise row is a SECOND 44 dp settings band
             // (the story-9 placeholder retired for the real cells).
             g.recordTop = bankRowH + gap + settingsRowH + gap;
-            g.gridTop = g.recordTop + settingsRowH + gap;
+            // Story 9a: the beat header sits between the record row and the grid.
+            g.beatTop = g.recordTop + settingsRowH + gap;
+            g.gridTop = g.beatTop + beatHeaderH + gap;
             g.laneTop = g.gridTop + gc::core::kPadsPerBank * rowHeight (heightIn) + gap;
             g.editorTop = g.laneTop + laneH + gap;
             // Story 12: the note editor strip — whatever remains below the
@@ -221,14 +264,125 @@ public:
         // interactive rows are the fixed 44 dp bands).
         [[nodiscard]] static int rowHeight (int paneHeight)
         {
-            const int fixed = bankRowH + gap + settingsRowH + gap + settingsRowH + gap + gap + laneH + gap + editorRowH;
+            const int fixed = bankRowH + gap + settingsRowH + gap + settingsRowH + gap
+                              + beatHeaderH + gap + gap + laneH + gap + editorRowH;
             const int available = paneHeight - fixed;
             return juce::jlimit (minRowH, 80, available / gc::core::kPadsPerBank);
         }
 
-        [[nodiscard]] int colWidth() const
+        // Story 9a: the columns' ONE math (fit, ceiling, clamps). The ceiling is
+        // never below the fit width, so a short pattern (length 1) still shows
+        // one full-width column at zoom 1 (effectiveZoom stays 1).
+        [[nodiscard]] static int fitColumnWidth (int widthIn, int lengthIn) noexcept
         {
-            return juce::jmax (2, (width - 12 - nameCellW) / juce::jmax (1, length));
+            const int fitWidth = juce::jmax (0, widthIn - 12 - nameCellW);
+            return juce::jmax (2, fitWidth / juce::jmax (1, lengthIn));
+        }
+
+        [[nodiscard]] static float maxZoomFor (int widthIn, int lengthIn) noexcept
+        {
+            const int fit = fitColumnWidth (widthIn, lengthIn);
+            const int ceiling = juce::jmax (fit, maxColWidth);
+            return ceiling <= fit ? 1.0f : (float) ceiling / (float) fit;
+        }
+
+        [[nodiscard]] static float clampedZoom (int widthIn, int lengthIn, float zoomIn) noexcept
+        {
+            if (! std::isfinite (zoomIn) || zoomIn < 1.0f)
+                return 1.0f;
+            return juce::jmin (zoomIn, maxZoomFor (widthIn, lengthIn));
+        }
+
+        [[nodiscard]] static int columnWidthFor (int widthIn, int lengthIn, float zoomIn) noexcept
+        {
+            const int fit = fitColumnWidth (widthIn, lengthIn);
+            const int ceiling = juce::jmax (fit, maxColWidth);
+            return juce::jmax (2, juce::jmin (ceiling,
+                                              (int) std::lround ((double) fit * (double) zoomIn)));
+        }
+
+        // Story 9a: the beat/bar rule (the UI's display grouping only; the
+        // scheduler keeps its own sixteenth math).
+        [[nodiscard]] static int beatNumberForColumn (int col) noexcept
+        {
+            return col / gc::core::kSixteenthsPerBeat + 1;
+        }
+
+        [[nodiscard]] static bool isBeatBoundary (int col) noexcept
+        {
+            return col % gc::core::kSixteenthsPerBeat == 0;
+        }
+
+        [[nodiscard]] static bool isBarBoundary (int col) noexcept
+        {
+            return col % (gc::core::kSixteenthsPerBeat * gc::core::kMetronomeBeatsPerBar) == 0;
+        }
+
+        [[nodiscard]] int gridLeft() const noexcept { return 6 + nameCellW; }
+
+        // The column's x for the CURRENT window (off-window columns return
+        // out-of-band x, which the callers clip or bound).
+        [[nodiscard]] int columnLeft (int col) const noexcept
+        {
+            return gridLeft() + (col - firstCol) * colWidthPx;
+        }
+
+        [[nodiscard]] int lastVisibleColumn() const noexcept
+        {
+            return juce::jmin (length - 1, firstCol + visibleColCount - 1);
+        }
+
+        [[nodiscard]] bool columnVisible (int col) const noexcept
+        {
+            return col >= firstCol && col <= lastVisibleColumn();
+        }
+
+        [[nodiscard]] bool zoomed() const noexcept { return visibleColCount < length; }
+
+        // The displayed zoom = the EFFECTIVE one (integer column width over fit).
+        [[nodiscard]] float effectiveZoom() const noexcept
+        {
+            return (float) colWidthPx / (float) juce::jmax (1, fitColW);
+        }
+
+        [[nodiscard]] int colWidth() const { return colWidthPx; }
+
+        [[nodiscard]] juce::Rectangle<int> gridBounds() const
+        {
+            return { gridLeft(), gridTop, juce::jmax (0, width - 12 - nameCellW),
+                     gc::core::kPadsPerBank * rowHeight (height) };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> laneBounds() const
+        {
+            return { gridLeft(), laneTop, juce::jmax (0, width - 12 - nameCellW), laneH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> columnsBounds() const
+        {
+            return { gridLeft(), beatTop, juce::jmax (0, width - 12 - nameCellW),
+                     laneTop + laneH - beatTop };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> beatHeaderBounds() const
+        {
+            return { 6, beatTop, juce::jmax (0, width - 12), beatHeaderH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> zoomReadoutCell() const
+        {
+            return { 6, beatTop, nameCellW, beatHeaderH };
+        }
+
+        // The beat group's label cell (a beat boundary's column through the
+        // next beat boundary, clipped into the grid's width and the window).
+        [[nodiscard]] juce::Rectangle<int> beatGroupCell (int col) const
+        {
+            const int gridRight = gridLeft() + juce::jmax (0, width - 12 - nameCellW);
+            const int left = juce::jmax (gridLeft(), columnLeft (col));
+            const int right = juce::jmin (gridRight,
+                                          columnLeft (juce::jmin (length, col + gc::core::kSixteenthsPerBeat)));
+            return { left, beatTop, juce::jmax (0, right - left), beatHeaderH };
         }
 
         [[nodiscard]] juce::Rectangle<int> bankCell (int bank) const
@@ -263,9 +417,8 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> gridCell (int row, int col) const
         {
-            const int w = colWidth();
             const int rowH = rowHeight (height);
-            return { 6 + nameCellW + col * w, gridTop + row * rowH, w, rowH };
+            return { columnLeft (col), gridTop + row * rowH, colWidthPx, rowH };
         }
 
         [[nodiscard]] juce::Rectangle<int> rowLabel (int row) const
@@ -276,8 +429,7 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> laneBar (int col) const
         {
-            const int w = colWidth();
-            return { 6 + nameCellW + col * w, laneTop, w, laneH };
+            return { columnLeft (col), laneTop, colWidthPx, laneH };
         }
 
         [[nodiscard]] juce::Rectangle<int> editorCell (int index) const
@@ -294,11 +446,10 @@ public:
         // record.
         [[nodiscard]] juce::Rectangle<int> noteCell (int step, int note, int keyBase, int scrollY) const
         {
-            const int w = colWidth();
             const int mappedRows = juce::jmax (1, gc::core::kMaxNote - keyBase + 1);   // the mapped range's rows
             const int rowsFromTop = juce::jlimit (0, mappedRows - 1, mappedRows - 1 - (note - keyBase));   // the highest note on top; below-base clamps in
             const int y = noteTop + rowsFromTop * noteCellH - scrollY;
-            return { 6 + nameCellW + step * w, y, w, noteCellH };
+            return { columnLeft (step), y, colWidthPx, noteCellH };
         }
 
         [[nodiscard]] juce::Rectangle<int> noteLabel() const
@@ -347,7 +498,7 @@ public:
             return;
         pattern = summary;
         selectedStep = juce::jlimit (0, juce::jmax (0, pattern.length - 1), selectedStep);
-        geometry = Geometry::compute (getWidth(), getHeight(), pattern.length);   // the column width tracks the length
+        recomputeGeometry (geometry.firstCol);   // the column width tracks the length; the window re-clamps
         repaint();
     }
 
@@ -385,6 +536,17 @@ public:
             && playhead.tempoMilliBpm == tempoMilliBpm && playhead.playing == playing)
             return;
         playhead = { playheadSamples, rateHz, tempoMilliBpm, playing };
+        // Story 9a: follow the playhead on a ZOOMED grid (a pure function of
+        // the feed — no UI clock, AD-4). An owner pan (an armed Drag::pan) is
+        // never overridden; a stopped transport never scrolls on its own.
+        if (playing && geometry.zoomed() && drag != Drag::pan)
+        {
+            const int slot = playheadSlot();
+            if (slot >= 0 && ! geometry.columnVisible (slot))
+                recomputeGeometry (slot < geometry.firstCol
+                                       ? slot
+                                       : slot - geometry.visibleColCount + 1);
+        }
         repaint();
     }
 
@@ -410,10 +572,21 @@ public:
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
     void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    // Story 9a: the pinch gesture (JUCE synthesises it from two-finger touch on
+    // Android and from a trackpad pinch on Windows).
+    void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
 
     // The note axis's scroll target's observer (the tests' pin — the ONE
     // scroll path's clamp).
     [[nodiscard]] int noteScrollYForTests() const noexcept { return noteScrollY; }
+
+    // Story 9a: the zoom/window's observed state + the ONE programmatic path
+    // (the tests' pins; a shell need not call these).
+    [[nodiscard]] float zoomFactor() const noexcept { return geometry.effectiveZoom(); }
+    [[nodiscard]] int firstVisibleColumn() const noexcept { return geometry.firstCol; }
+    [[nodiscard]] int visibleColumns() const noexcept { return geometry.visibleColCount; }
+    void setZoomFactor (float newZoom);   // centre-anchored, clamped
+    void panColumns (int firstColIn);     // clamped, no command
 
     //==========================================================================
     // UI-transient state the headless tests observe (the PadGrid precedent).
@@ -461,6 +634,13 @@ private:
     // when armed.
     bool armDrag (Drag kind, juce::Point<float> position, int startValue);
 
+    // Story 9a: the ONE geometry path (recompute from the raw zoom + the
+    // requested first column; returns true when the layout changed).
+    bool recomputeGeometry (int firstColIn);
+    // Story 9a: the ONE zoom-anchoring path (pinch and setZoomFactor): keep the
+    // column under `focalX` under the same x after the zoom.
+    void applyZoomAt (float focalX, float newZoom);
+
     Listener& listener;
 
     // ---- UI-transient state (AD-24) ----
@@ -482,6 +662,23 @@ private:
     int noteKeyBase = 0;              // the instrument's lowest mapped key
     int selectedNote_ = gc::core::kNoteUnset;   // the selected record's note (-1: a drum selection)
     int noteScrollY = 0;              // the note axis's scroll offset (vertical only)
+    // Story 9a: the grid's zoom/window (UI-transient; never persisted, never
+    // a command, never engine state). `zoom` is the raw clamped factor feeding
+    // Geometry::compute; `panWheelRemainder` accumulates fractional wheel pan.
+    float zoom = 1.0f;
+    float panWheelRemainder = 0.0f;
+
+    // Story 9a: an EMPTY slot's tap commits on RELEASE, so a pinch whose first
+    // finger lands on the grid never programs a step (the magnify cancels it).
+    struct PendingTap
+    {
+        bool valid = false;
+        int bank = 0;
+        int row = 0;
+        int step = 0;
+        juce::Point<float> start;
+    };
+    PendingTap pendingTap {};
 
     // ---- the flags' one homes ----
     PatternSummary pattern {};

@@ -21,7 +21,7 @@ All devices use **pane switching** — never scroll-to-reveal navigation, never 
 **The seven tabs, in this order, identical on every device:**
 
 1. **Perform** — pad grid (CAP-4). On unfolded + Windows it also shows the program inspector and a compact mixer row; on folded it shows the pad grid with a program peek.
-2. **Steps** — 16-step sequencer + velocity lane (CAP-5, CAP-8).
+2. **Steps** — 16-step sequencer + velocity lane (CAP-5, CAP-8); a beat header (absolute beat numbers, bar starts emphasised, zoom readout — data display) and opt-in pinch-to-zoom with pan inside the grid's own bounds (UI-framework decision 2026-12-09).
 3. **Mix** — 8 track strips + master (CAP-12).
 4. **Program** — the selected pad's program editor (CAP-6, CAP-7).
 5. **Session** — clip launch grid (CAP-10).
@@ -59,7 +59,7 @@ Both shells render from the shared `ui/` tree (AD-1). Each component below exist
 - **BankRow / ModeRow (Play, Mute, Assign, Note) / TierRow** — capture tiers Soft 50 / Medium 90 / Hard 120 (velocity-model.md). Changing tier never alters recorded notes.
 - **AssignPane** — sample picker overlay on the pad grid; assignment is one undoable command.
 - **ProgramEditor** — up to 4 layer rows (level/pan/tuning/filter/env + envelope sketch), velocity-band strip with marker, key-zone strip (note mode), choke/mute groups, source card with waveform + loop points.
-- **Sequencer** — 16-step grid per track, per-step velocity/probability/ratchet badges, velocity lane, step editor (velocity/probability/ratchet/gate), pattern settings (swing, gate, humanise, length, count-in, quantise).
+- **Sequencer** — 16-step grid per track, per-step velocity/probability/ratchet badges, velocity lane, step editor (velocity/probability/ratchet/gate), pattern settings (swing, gate, humanise, length, count-in, quantise); a beat header (absolute beat numbers per beat group, bar starts emphasised, bar separator, zoom readout — data display at 24 px) and opt-in pinch-to-zoom with horizontal pan (pinch, header drag, wheel / Shift+wheel; default zoom fits all columns — UI-framework decision 2026-12-09); an empty-slot tap commits on release so a pinch never programs a step.
 - **Mixer** — strips (Windows/unfolded) and 44 dp rows (folded); level, pan, 4 sends A–D, inserts, M/S. A Sends summary card accompanies the folded + unfolded Mix panes.
 - **Transport** - play/stop/record/Q (count-in, quantise strength, note repeat)/metronome; position, tempo, 4/4; latency chip, sample rate, voice count, output meter. Tempo is an editable cell (tap opens the tempo row: −10 / −1 / +1 / +10 BPM, one undoable command per tap, the control reaching 20–300 BPM — UI-framework decision 2026-12-05). Bluetooth state replaces the latency chip with a persistent warning and disables capture (CAP-15) - visibly, on every device.
 - **SessionGrid** — 8 track rows × clip slots; playing/queued outlines; follow-action chips; capture-to-arrangement.
@@ -79,10 +79,11 @@ Before marking a UI story done, verify:
 
 1. [ ] Navigation only via the seven fixed tabs on every device (no new panes without a UI-framework decision).
 2. [ ] Palette/typography from §2; no new colours except by token decision.
-3. [ ] New controls ≥ 44 dp at device density; no horizontal scroll on the 6.5" screen.
+3. [ ] New controls ≥ 44 dp at device density; no horizontal scroll on the 6.5" screen at the default zoom (an owner-opted zoom may pan the Steps grid inside its own bounds — UI-framework decision 2026-12-09 — but a page or pane never scrolls horizontally).
 4. [ ] Pad states derive only from the four owners; playing accent not reused for anything else.
 5. [ ] New numbers (latency, budgets, counts) are visible in the chrome and rendered in mono.
 6. [ ] Fold transition keeps transport/playhead/selection; nothing restarts.
 7. [ ] Component extended in the shared `ui/` tree — no shell-specific fork (AD-1).
-8. [ ] Mockup updated or a follow-up UX note added when a story changes structure.
+8. [ ] Mockup updated or a follow-up UX note added when a story changes structure (the Steps beat header + grid zoom are not yet in `target-ui/index.html` — UX follow-up, 2026-12-09).
 9. [ ] On Android, the OS's reserved bottom area (navigation bar / One UI taskbar) is excluded: the tab bar and transport strip lay out above `MainView::setSafeAreaBottom` (UI-framework decision 2026-12-05 — the app never draws under the system menu, and never tries to sit above it).
+10. [ ] A data-display band that also carries a gesture (the Steps beat header's pan, 24 px) is a declared exception to the 44 dp control rule: the gesture is a secondary affordance and pinch-out returns to fit (UI-framework decision 2026-12-09).

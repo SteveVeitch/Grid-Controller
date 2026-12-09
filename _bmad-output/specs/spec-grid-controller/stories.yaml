@@ -106,6 +106,20 @@
     first - its ADs bind this story. Step semantics have one authority with
     render-scoped seeds (AD-15); the RT path consumes resolved events and never
     re-evaluates.
+- id: "9a"
+  title: Steps beat header and grid zoom
+  description: >-
+    Owner request 2026-12-09: add a beat header above the Steps step grid
+    (absolute beat numbers per beat group, bar starts emphasised, bar separator,
+    effective-zoom readout) and opt-in pinch-to-zoom with horizontal pan inside
+    the grid's own bounds. Default zoom still fits every column, so the cover
+    screen keeps no horizontal scrolling; zoom and window are UI-transient.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. The shared ui/ Sequencer is the one home
+    (AD-1); the playhead derives from RT telemetry only (AD-4); zoom/pan are
+    UI-transient and never commands (AD-24); tokens only, 44 dp controls, the
+    header is a declared data-display exception (ui-framework sections 1/3/5).
 - id: "10"
   title: Real-time record and quantise
   description: >-
@@ -250,3 +264,18 @@
     Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
     first - its ADs bind this story. Measure against the acceptance thresholds
     in SPEC.md and the spine's conventions; record results in the run log.
+- id: "20"
+  title: Step pattern presets (d&b / house / hardstyle)
+  description: >-
+    Owner request 2026-12-09, parked as backlog: one-tap fixed starting patterns
+    for drum & bass, house and hardstyle in the Steps pane, applied as ONE
+    undoable command over the existing pattern state (no container version bump),
+    with unassigned-pad honesty and no tempo change. Eight product questions
+    (pad map, bank target, length, tempo, confirmation, swing/gate, genres, CAP)
+    need an owner answer before development.
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. Pattern state is doc state mutated only by
+    the undoable command channel (AD-10/AD-22); presets are deterministic
+    constexpr tables (AD-15's seeded-stream posture); the Steps entry is shared
+    ui/ (AD-1), tokens only, 44 dp, no new tab or pane.
