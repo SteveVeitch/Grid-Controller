@@ -265,17 +265,21 @@
     first - its ADs bind this story. Measure against the acceptance thresholds
     in SPEC.md and the spine's conventions; record results in the run log.
 - id: "20"
-  title: Step pattern presets (d&b / house / hardstyle)
+  title: Step pattern presets (genre / subgenre)
   description: >-
-    Owner request 2026-12-09, parked as backlog: one-tap fixed starting patterns
-    for drum & bass, house and hardstyle in the Steps pane, applied as ONE
-    undoable command over the existing pattern state (no container version bump),
-    with unassigned-pad honesty and no tempo change. Eight product questions
-    (pad map, bank target, length, tempo, confirmation, swing/gate, genres, CAP)
-    need an owner answer before development.
+    CAP-16 (post-v1, owner request 2026-12-09): one-tap genre/subgenre starting
+    patterns in the Steps pane. 13 deterministic one-bar skeletons across Drum &
+    Bass (Liquid, Jungle, Neurofunk, Roller, Techstep, Halftime), House (Deep,
+    Tech, Chicago) and Hardstyle (Euphoric, Rawstyle, Hardcore, Gabba). Targets
+    the SELECTED bank, maps roles (kick/snare/clap/hats/perc/bass) from the
+    assigned SAMPLE names, writes length + swing + native tempo + the bank's
+    drum records as ONE undoable command (no container version bump), names
+    unmatched/silent roles, refuses a bank with no role match, and confirms an
+    overwrite with the danger token. No new tab or pane.
   invoke_dev_with: >-
     Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
     first - its ADs bind this story. Pattern state is doc state mutated only by
     the undoable command channel (AD-10/AD-22); presets are deterministic
     constexpr tables (AD-15's seeded-stream posture); the Steps entry is shared
-    ui/ (AD-1), tokens only, 44 dp, no new tab or pane.
+    ui/ (AD-1), tokens only, 44 dp, no new tab or pane; the shell resolves the
+    sample names and the core stays pure.

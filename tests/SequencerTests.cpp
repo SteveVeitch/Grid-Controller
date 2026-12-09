@@ -37,6 +37,7 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     std::vector<NoteLane> noteLanes;   // story 12: the note lane's commits
     std::vector<NoteMove> noteMoves;   // story 12: the note moves
     std::vector<Delete> deletes;       // the step editor's DEL gesture
+    std::vector<std::pair<int, int>> presets;   // story 20: (bank, presetId)
 
     void sequencerCellTapped (int bank, int pad, int stepIndex) override
     {
@@ -67,6 +68,10 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     void sequencerNoteMoved (int bank, int pad, int stepIndex, int note, int newNote) override
     {
         noteMoves.push_back ({ bank, pad, stepIndex, note, newNote });
+    }
+    void sequencerPresetChosen (int bank, int presetId) override
+    {
+        presets.push_back ({ bank, presetId });
     }
 };
 
@@ -1204,5 +1209,300 @@ TEST_CASE ("the grid zoom: a pinch or a drag starting on an empty cell cancels t
     CHECK (f.listener.taps[0].bank == 0);
     CHECK (f.listener.taps[0].pad == 3);
     CHECK (f.listener.taps[0].stepIndex == 5);
+}
+
+//==============================================================================
+// Story 20: the PRESET record cell and the two-level chooser card (families →
+// subgenres → optional overwrite confirm). UI-only: the card is modal, hands
+// ONE (bank, presetId) gesture over, and never issues a command itself.
+//==============================================================================
+
+TEST_CASE ("story 20: the record row has five cells at 44 dp or wider at 401, 355 and 748 px; PRESET is the fifth")
+{
+    using Geometry = gc::ui::Sequencer::Geometry;
+    CHECK (Geometry::recordCells == 5);
+    CHECK (Geometry::recordPresetIndex == 4);
+    for (const int width : { 401, 355, 748 })
+    {
+        const auto g = Geometry::compute (width, 667, 16);
+        for (int i = 0; i < Geometry::recordCells; ++i)
+        {
+            const auto cell = g.recordCell (i);
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() == Geometry::settingsRowH);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getRight() <= width);
+        }
+        CHECK (g.presetCell() == g.recordCell (4));
+    }
+}
+
+TEST_CASE ("story 20: the PRESET cell opens the chooser and CLOSE closes it; a bank cell tap is blocked while open")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    f.mouseDownAt (f.geometry.presetCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::families);
+
+    f.mouseDownAt (f.geometry.bankCell (3).toFloat().getCentre());
+    CHECK (f.sequencer.getBank() == 0);
+
+    f.mouseDownAt (f.sequencer.presetCloseCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::closed);
+}
+
+TEST_CASE ("story 20: the chooser is two-level - a family row reveals its subgenre chips and BACK returns")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    f.mouseDownAt (f.geometry.presetCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::families);
+
+    f.mouseDownAt (f.sequencer.presetFamilyCell (0).toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::subgenres);
+    const auto card = f.sequencer.presetCardBounds();
+    CHECK (f.sequencer.presetChipCell (5).getRight() <= card.getRight());
+    CHECK (f.sequencer.presetChipCell (5).getBottom() <= card.getBottom());
+    // The chip row count comes from the table: 6 DnB chips, 3 House, 4
+    // Hardstyle. The card's chip cells for each family's full count stay
+    // inside the card; a seventh DnB chip would wrap to the next cell row.
+    auto chipsInFamily = [] (gc::core::seq::StepPresetFamily family) {
+        int n = 0;
+        for (const auto& preset : gc::core::seq::kStepPresets)
+            n += preset.family == family ? 1 : 0;
+        return n;
+    };
+    CHECK (chipsInFamily (gc::core::seq::StepPresetFamily::drumAndBass) == 6);
+    CHECK (f.sequencer.presetChipCell (5).getRight() <= card.getRight());
+
+    f.mouseDownAt (f.sequencer.presetBackCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::families);
+    f.mouseDownAt (f.sequencer.presetFamilyCell (1).toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::subgenres);
+    CHECK (chipsInFamily (gc::core::seq::StepPresetFamily::house) == 3);
+    CHECK (f.sequencer.presetChipCell (2).getRight() <= card.getRight());
+    f.mouseDownAt (f.sequencer.presetBackCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.presetFamilyCell (2).toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::subgenres);
+    CHECK (chipsInFamily (gc::core::seq::StepPresetFamily::hardstyle) == 4);
+    CHECK (f.sequencer.presetChipCell (3).getRight() <= card.getRight());
+}
+
+TEST_CASE ("story 20: a chip tap on an empty bank pattern emits exactly one call carrying the id and the selected bank")
+{
+    {
+        SequencerFixture f;
+        f.feedPattern();
+        f.mouseDownAt (f.geometry.presetCell().toFloat().getCentre());
+        f.mouseDownAt (f.sequencer.presetFamilyCell (0).toFloat().getCentre());
+        f.mouseDownAt (f.sequencer.presetChipCell (0).toFloat().getCentre());
+        REQUIRE (f.listener.presets.size() == 1);
+        CHECK (f.listener.presets[0].first == 0);
+        CHECK (f.listener.presets[0].second == 0);
+    }
+    {
+        SequencerFixture f;
+        f.feedPattern();
+        f.mouseDownAt (f.geometry.bankCell (3).toFloat().getCentre());
+        CHECK (f.sequencer.getBank() == 3);
+        f.mouseDownAt (f.geometry.presetCell().toFloat().getCentre());
+        f.mouseDownAt (f.sequencer.presetFamilyCell (0).toFloat().getCentre());
+        f.mouseDownAt (f.sequencer.presetChipCell (0).toFloat().getCentre());
+        REQUIRE (f.listener.presets.size() == 1);
+        CHECK (f.listener.presets[0].first == 3);
+        CHECK (f.listener.presets[0].second == 0);
+    }
+}
+
+TEST_CASE ("story 20: a non-empty bank pattern asks for confirmation; OVERWRITE emits once and CANCEL emits nothing")
+{
+    SequencerFixture f;
+    f.feedStep (0, 0, 0, 90);
+    f.mouseDownAt (f.geometry.presetCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.presetFamilyCell (2).toFloat().getCentre());   // Hardstyle
+    f.mouseDownAt (f.sequencer.presetChipCell (0).toFloat().getCentre());    // Euphoric (id 9)
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::confirm);
+    CHECK (f.listener.presets.empty());
+    f.mouseDownAt (f.sequencer.presetCancelCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::subgenres);
+    CHECK (f.listener.presets.empty());
+    f.mouseDownAt (f.sequencer.presetChipCell (0).toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::confirm);
+    f.mouseDownAt (f.sequencer.presetConfirmCell().toFloat().getCentre());
+    REQUIRE (f.listener.presets.size() == 1);
+    CHECK (f.listener.presets[0].first == 0);
+    CHECK (f.listener.presets[0].second == 9);
+
+    // A note-keyed record ALONE is not a drum pattern: no confirmation.
+    SequencerFixture melodic;
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    gc::ui::Sequencer::StepCell note;
+    note.bank = 0;
+    note.pad = 2;
+    note.stepIndex = 4;
+    note.on = 1;
+    note.velocity = 90;
+    note.note = 60;
+    summary.steps.push_back (note);
+    melodic.sequencer.setPattern (summary);
+    melodic.mouseDownAt (melodic.geometry.presetCell().toFloat().getCentre());
+    melodic.mouseDownAt (melodic.sequencer.presetFamilyCell (0).toFloat().getCentre());
+    melodic.mouseDownAt (melodic.sequencer.presetChipCell (0).toFloat().getCentre());
+    CHECK (melodic.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::subgenres);
+    REQUIRE (melodic.listener.presets.size() == 1);
+    CHECK (melodic.listener.presets[0].second == 0);
+}
+
+TEST_CASE ("story 20: the kit report renders the matched and the unmatched roles; a zero-match bank names the missing roles")
+{
+    SequencerFixture f;
+    gc::ui::Sequencer::PresetKitReport report;
+    report.bank = 0;
+    report.available = true;
+    report.padForRole.fill (-1);
+    report.padForRole[0] = 0;
+    report.padForRole[1] = 2;
+    report.padForRole[3] = 4;
+    report.padForRole[5] = 6;
+    f.sequencer.setPresetKitReport (report);
+    CHECK (f.sequencer.presetStatusText().contains ("4 of 7"));
+    const auto missing = f.sequencer.presetMissingRoles();
+    CHECK (missing.contains ("Clap"));
+    CHECK (missing.contains ("Open Hat"));
+    CHECK (missing.contains ("Bass"));
+    CHECK_FALSE (missing.contains ("Kick"));
+    CHECK_FALSE (missing.contains ("Snare"));
+
+    report.available = false;
+    f.sequencer.setPresetKitReport (report);
+    CHECK (f.sequencer.presetStatusText().contains ("no kit data"));
+}
+
+TEST_CASE ("story 20: the result feed renders applied with the silent roles, and refused with the reason")
+{
+    SequencerFixture f;
+    gc::ui::Sequencer::PresetResult applied;
+    applied.outcome = gc::ui::Sequencer::PresetResult::Outcome::applied;
+    applied.presetId = 0;
+    applied.bank = 0;
+    applied.stepCount = 23;
+    applied.unmatchedRoleIds = { (int) gc::core::seq::StepPresetRole::clap };
+    f.sequencer.setPresetResult (applied);
+    CHECK (f.sequencer.presetStatusText().startsWith ("Applied"));
+    CHECK (f.sequencer.presetMissingRoles().contains ("Clap"));
+
+    gc::ui::Sequencer::PresetResult refused;
+    refused.outcome = gc::ui::Sequencer::PresetResult::Outcome::refused;
+    refused.reason = "no kit data on that bank";
+    refused.unmatchedRoleIds = { (int) gc::core::seq::StepPresetRole::perc };
+    f.sequencer.setPresetResult (refused);
+    CHECK (f.sequencer.presetStatusText().startsWith ("Not applied"));
+    CHECK (f.sequencer.presetMissingRoles().contains ("Perc"));
+}
+
+TEST_CASE ("story 20: while the chooser is open no grid, lane, editor, settings, header, pinch or wheel gesture reaches a command")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern();
+    f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+    const float zoomBefore = f.sequencer.zoomFactor();
+    const int firstBefore = f.sequencer.firstVisibleColumn();
+
+    const auto& g = f.sequencer.sequencerGeometry();
+    f.mouseDownAt (g.gridCell (3, 5).toFloat().getCentre());
+    f.mouseUpAt (g.gridCell (3, 5).toFloat().getCentre());
+    f.mouseDownAt (g.laneBar (5).toFloat().getCentre());
+    f.mouseDownAt (g.editorCell (0).toFloat().getCentre());
+    // The settings and header rows overlap the card's family cells; use points
+    // inside those cells but just left of the card bounds (x == 7 < 8) so the
+    // card does not consume them.
+    f.mouseDownAt ({ 7.0f, g.lengthCell().toFloat().getCentreY() });
+    f.mouseDownAt ({ 7.0f, g.beatHeaderBounds().toFloat().getCentreY() });
+    const auto centre = g.gridBounds().toFloat().getCentre();
+    f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, centre), 2.0f);
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false, false, false });
+
+    CHECK (f.listener.taps.empty());
+    CHECK (f.listener.lanes.empty());
+    CHECK (f.listener.edits.empty());
+    CHECK (f.listener.lengths.empty());
+    CHECK (f.listener.swings.empty());
+    CHECK (f.listener.noteLanes.empty());
+    CHECK (f.listener.noteMoves.empty());
+    CHECK (f.listener.deletes.empty());
+    CHECK (f.listener.quantiseNows == 0);
+    CHECK (f.listener.presets.empty());
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::none);
+    CHECK (f.sequencer.zoomFactor() == zoomBefore);
+    CHECK (f.sequencer.firstVisibleColumn() == firstBefore);
+}
+
+TEST_CASE ("story 20: the chooser's cells clear 44 dp at 401 px and stay inside the pane")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern();
+    f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+    const auto card = f.sequencer.presetCardBounds();
+    for (int i = 0; i < gc::core::seq::kStepPresetFamilyCount; ++i)
+    {
+        const auto cell = f.sequencer.presetFamilyCell (i);
+        CHECK (cell.getWidth() >= 44);
+        CHECK (cell.getHeight() >= 44);
+        CHECK (cell.getRight() <= card.getRight());
+        CHECK (cell.getBottom() <= card.getBottom());
+    }
+    CHECK (f.sequencer.presetBackCell().getWidth() >= 44);
+    CHECK (f.sequencer.presetCloseCell().getWidth() >= 44);
+    CHECK (f.sequencer.presetConfirmCell().getWidth() >= 44);
+    CHECK (f.sequencer.presetCancelCell().getWidth() >= 44);
+
+    for (int family = 0; family < gc::core::seq::kStepPresetFamilyCount; ++family)
+    {
+        f.mouseDownAt (f.sequencer.presetBackCell().toFloat().getCentre());   // → families
+        f.mouseDownAt (f.sequencer.presetFamilyCell (family).toFloat().getCentre());
+        int count = 0;
+        for (const auto& preset : gc::core::seq::kStepPresets)
+            count += preset.family == (gc::core::seq::StepPresetFamily) family ? 1 : 0;
+        for (int i = 0; i < count; ++i)
+        {
+            const auto cell = f.sequencer.presetChipCell (i);
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getRight() <= card.getRight());
+            CHECK (cell.getBottom() <= card.getBottom());
+        }
+    }
+}
+
+TEST_CASE ("story 20: closing the chooser leaves the zoom, window and note strip untouched and pinch still works")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 401, 667);
+    f.feedPattern (16);
+    f.sequencer.setZoomFactor (2.0f);
+    const float zoom = f.sequencer.zoomFactor();
+    const int first = f.sequencer.firstVisibleColumn();
+
+    f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardOpen());
+    f.mouseDownAt (f.sequencer.presetCloseCell().toFloat().getCentre());
+    CHECK_FALSE (f.sequencer.presetCardOpen());
+    CHECK (f.sequencer.zoomFactor() == zoom);
+    CHECK (f.sequencer.firstVisibleColumn() == first);
+
+    f.sequencer.setNoteEditorFeeds (true, 0);
+    CHECK (f.sequencer.rowIsMelodic());
+    f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardOpen());
+    f.mouseDownAt (f.sequencer.presetCloseCell().toFloat().getCentre());
+    CHECK (f.sequencer.rowIsMelodic());
+
+    const auto centre = f.sequencer.sequencerGeometry().gridBounds().toFloat().getCentre();
+    f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, centre), 2.0f);
+    CHECK (f.sequencer.zoomFactor() > zoom);
 }
 

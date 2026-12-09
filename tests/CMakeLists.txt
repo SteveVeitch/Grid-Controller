@@ -17,6 +17,7 @@ add_executable (gc_core_tests
     EngineTests.cpp
     EngineSanitizerTests.cpp
     ExportTests.cpp
+    StepPresetTests.cpp
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
 

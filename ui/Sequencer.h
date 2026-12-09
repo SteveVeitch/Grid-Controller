@@ -2,12 +2,14 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <cmath>
 #include <vector>
 
 #include "Constants.h"
 #include "ui/AssignPane.h"
 #include "seq/Sequencer.h"
+#include "seq/StepPresets.h"
 
 namespace gc::ui
 {
@@ -136,6 +138,10 @@ public:
         // SetStepCommands or the one move command; the component hands the
         // identity and the target).
         virtual void sequencerNoteMoved (int bank, int pad, int stepIndex, int note, int newNote) = 0;
+        // Story 20: the overwrite gesture confirmed (or an empty target chosen)
+        // — exactly once per apply; the shell resolves the bank's sample names,
+        // builds the steps and issues the ONE ApplyStepPresetCommand.
+        virtual void sequencerPresetChosen (int bank, int presetId) = 0;
     };
 
     // The doc mirror's step record (the shell's feed shape). Story 12: the
@@ -179,6 +185,29 @@ public:
         std::vector<StepCell> steps;
     };
 
+    // Story 20: the chooser's stage (UI-transient; never persisted).
+    enum class PresetCard : int { closed = 0, families, subgenres, confirm };
+
+    // The selected bank's live role mapping (the shell's feed; -1 = unmatched).
+    struct PresetKitReport
+    {
+        int bank = 0;
+        bool available = false;
+        std::array<int, gc::core::seq::kStepPresetRoleCount> padForRole {};
+    };
+
+    // The shell's apply verdict for the card's status row.
+    struct PresetResult
+    {
+        enum class Outcome : int { none = 0, applied, refused };
+        Outcome outcome = Outcome::none;
+        int presetId = -1;
+        int bank = 0;
+        int stepCount = 0;
+        std::vector<int> unmatchedRoleIds;
+        juce::String reason;
+    };
+
     //==========================================================================
     // Layout geometry, computed once per resize — shared with the headless
     // tests (the PadGrid/ProgramEditor pattern: if the layout changes, both
@@ -195,7 +224,8 @@ public:
         static constexpr int nameCellW = 56;     // the grid row's pad-id label
         static constexpr int editorCells = 6;    // velocity / probability / ratchet / gate / on-off / delete
         static constexpr int editorDeleteIndex = 5;
-        static constexpr int recordCells = 4;    // story 10: count-in / strength / repeat / quantise-now
+        static constexpr int recordCells = 5;    // story 10's four + story 20's PRESET
+        static constexpr int recordPresetIndex = 4;
         // Story 9a: the beat header band — data display, never a control.
         static constexpr int beatHeaderH = 24;
         // Story 9a: the zoomed-in column ceiling (a UI rule, so it lives here,
@@ -414,6 +444,7 @@ public:
         [[nodiscard]] juce::Rectangle<int> strengthCell() const { return recordCell (1); }
         [[nodiscard]] juce::Rectangle<int> repeatCell() const { return recordCell (2); }
         [[nodiscard]] juce::Rectangle<int> quantiseNowCell() const { return recordCell (3); }
+        [[nodiscard]] juce::Rectangle<int> presetCell() const { return recordCell (recordPresetIndex); }
 
         [[nodiscard]] juce::Rectangle<int> gridCell (int row, int col) const
         {
@@ -499,6 +530,29 @@ public:
         pattern = summary;
         selectedStep = juce::jlimit (0, juce::jmax (0, pattern.length - 1), selectedStep);
         recomputeGeometry (geometry.firstCol);   // the column width tracks the length; the window re-clamps
+        repaint();
+    }
+
+    // Story 20: the selected bank's role mapping (guarded; a feed that changes
+    // only one pad/availability must land).
+    void setPresetKitReport (const PresetKitReport& report)
+    {
+        if (report.bank == presetKit.bank && report.available == presetKit.available
+            && report.padForRole == presetKit.padForRole)
+            return;
+        presetKit = report;
+        repaint();
+    }
+
+    // Story 20: the shell's apply verdict (guarded).
+    void setPresetResult (const PresetResult& result)
+    {
+        if (result.outcome == presetResult.outcome && result.presetId == presetResult.presetId
+            && result.bank == presetResult.bank && result.stepCount == presetResult.stepCount
+            && result.unmatchedRoleIds == presetResult.unmatchedRoleIds
+            && result.reason == presetResult.reason)
+            return;
+        presetResult = result;
         repaint();
     }
 
@@ -588,6 +642,22 @@ public:
     void setZoomFactor (float newZoom);   // centre-anchored, clamped
     void panColumns (int firstColIn);     // clamped, no command
 
+    // Story 20: the preset card's observed state and cells (the headless tests'
+    // pins; the shells need none of these).
+    [[nodiscard]] bool presetCardOpen() const noexcept { return presetCard != PresetCard::closed; }
+    [[nodiscard]] PresetCard presetCardStage() const noexcept { return presetCard; }
+    [[nodiscard]] int presetFamily() const noexcept { return (int) presetFamily_; }
+    [[nodiscard]] int pendingPresetId() const noexcept { return presetPending; }
+    [[nodiscard]] juce::String presetStatusText() const;
+    [[nodiscard]] juce::String presetMissingRoles() const;
+    [[nodiscard]] juce::Rectangle<int> presetCardBounds() const;
+    [[nodiscard]] juce::Rectangle<int> presetFamilyCell (int index) const;
+    [[nodiscard]] juce::Rectangle<int> presetChipCell (int index) const;
+    [[nodiscard]] juce::Rectangle<int> presetBackCell() const;
+    [[nodiscard]] juce::Rectangle<int> presetCloseCell() const;
+    [[nodiscard]] juce::Rectangle<int> presetConfirmCell() const;
+    [[nodiscard]] juce::Rectangle<int> presetCancelCell() const;
+
     //==========================================================================
     // UI-transient state the headless tests observe (the PadGrid precedent).
     //==========================================================================
@@ -641,6 +711,11 @@ private:
     // column under `focalX` under the same x after the zoom.
     void applyZoomAt (float focalX, float newZoom);
 
+    // Story 20: the modal chooser's one press handler and its emit.
+    void handlePresetCardPress (juce::Point<int> position);
+    void emitPendingPreset();
+    void paintPresetCard (juce::Graphics& g) const;
+
     Listener& listener;
 
     // ---- UI-transient state (AD-24) ----
@@ -667,6 +742,13 @@ private:
     // Geometry::compute; `panWheelRemainder` accumulates fractional wheel pan.
     float zoom = 1.0f;
     float panWheelRemainder = 0.0f;
+
+    // Story 20: the preset chooser (UI-transient) and its two shell feeds.
+    PresetCard presetCard = PresetCard::closed;
+    gc::core::seq::StepPresetFamily presetFamily_ = gc::core::seq::StepPresetFamily::drumAndBass;
+    int presetPending = -1;
+    PresetKitReport presetKit {};
+    PresetResult presetResult {};
 
     // Story 9a: an EMPTY slot's tap commits on RELEASE, so a pinch whose first
     // finger lands on the grid never programs a step (the magnify cancels it).

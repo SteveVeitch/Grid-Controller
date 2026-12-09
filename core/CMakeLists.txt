@@ -41,6 +41,8 @@ add_library (gc_core STATIC
     undo/UndoStack.h
     seq/Sequencer.h
     seq/Sequencer.cpp
+    seq/StepPresets.h
+    seq/StepPresets.cpp
     engine/SpscQueue.h
     engine/EngineCommands.h
     engine/EngineSnapshot.h

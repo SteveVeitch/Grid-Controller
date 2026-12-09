@@ -24,6 +24,11 @@ constexpr int kMinPan = -100;             // pan -100..100
 constexpr int kMaxPan = 100;
 } // namespace
 
+// The lenient rebuild version used by the persisted-history factory and the
+// story-20 preset state codec: absent story-12 keys read the migrated defaults;
+// present keys parse strictly.
+constexpr int kHistoryRecordLenientVersion = 6;
+
 // Story 3 commands over the project doc: tempo, mixer move, track add/remove.
 // Story 4 adds the asset add/remove pair. Story 8 adds the capture tier's
 // SetCaptureTierCommand (the SetTempoCommand clone). Each carries the
@@ -759,6 +764,272 @@ private:
     }
 
     std::vector<Entry> entries;
+};
+
+//==============================================================================
+// Story 20 (CAP-16, post-v1): apply a genre/subgenre step preset.
+//
+// ONE undoable command writes the preset's length, swing, native tempo and the
+// SELECTED bank's drum-step records. It is deliberately not a chain of four
+// existing commands (that would be four history entries). The command carries
+// the exact before/after slice it mutates — an inverse diff, never a replay
+// log — and verifies the pre-state on apply: the doc's length/swing/tempo and
+// the target bank's drum (sentinel-note) records must still match. Note-keyed
+// records and every other bank are preserved by construction.
+//==============================================================================
+class ApplyStepPresetCommand final : public UndoCommand
+{
+public:
+    struct State
+    {
+        int length = gc::core::kDefaultPatternLength;
+        int swing = gc::core::kDefaultSwingPercent;
+        int tempoMilliBpm = gc::core::kDefaultTempoMilliBpm;
+        std::vector<project::PatternStep> bankSteps;   // the target bank's drum records, doc order
+
+        bool operator== (const State&) const = default;
+    };
+
+    ApplyStepPresetCommand (int bankIn, State beforeIn, State afterIn)
+        : bank (bankIn), before (std::move (beforeIn)), after (std::move (afterIn)) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("apply step preset to bank ") + juce::String (bank)
+               + " (" + juce::String ((int) after.bankSteps.size()) + " step(s), "
+               + juce::String (after.tempoMilliBpm / 1000) + "." + juce::String::formatted ("%03d", after.tempoMilliBpm % 1000)
+               + " BPM)";
+    }
+
+    [[nodiscard]] juce::String op() const override { return "applyStepPreset"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("bank", bank);
+        object->setProperty ("before", stateToVar (before));
+        object->setProperty ("after", stateToVar (after));
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (bank < 0 || bank >= gc::core::kPadBanks)
+        {
+            outReason = juce::String ("refused step preset: bank ") + juce::String (bank)
+                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1);
+            return nullptr;
+        }
+        if (! validScalars (after, outReason) || ! validScalars (before, outReason))
+        {
+            outReason = "refused step preset: " + outReason;
+            return nullptr;
+        }
+        if (! validBankSteps (bank, after, outReason) || ! validBankSteps (bank, before, outReason))
+        {
+            outReason = "refused step preset: " + outReason;
+            return nullptr;
+        }
+        if (before == after)
+        {
+            outReason = "refused step preset: the recorded before and after states are identical (a no-op is not a command)";
+            return nullptr;
+        }
+
+        // The pre-state: the doc must still be exactly what the command recorded.
+        if (doc.pattern.length != before.length || doc.pattern.swing != before.swing
+            || doc.tempoMilliBpm != before.tempoMilliBpm)
+        {
+            outReason = juce::String ("refused step preset: the pattern's length/swing or the tempo no longer matches the recorded pre-state");
+            return nullptr;
+        }
+        std::vector<project::PatternStep> currentBank;
+        for (const auto& step : doc.pattern.steps)
+            if (step.bank == bank && step.note == gc::core::kNoteUnset)
+                currentBank.push_back (step);
+        // The shell's mirror is append-ordered (commitStep pushes), the doc is
+        // canonical; the pre-state is a SET comparison, so sort copies.
+        auto sortCanonical = [] (std::vector<project::PatternStep>& steps)
+        {
+            std::sort (steps.begin(), steps.end(), [] (const project::PatternStep& a, const project::PatternStep& b)
+            {
+                if (a.step != b.step) return a.step < b.step;
+                if (a.bank != b.bank) return a.bank < b.bank;
+                if (a.pad != b.pad) return a.pad < b.pad;
+                return a.note < b.note;
+            });
+        };
+        auto currentSorted = currentBank;
+        auto beforeSorted = before.bankSteps;
+        sortCanonical (currentSorted);
+        sortCanonical (beforeSorted);
+        if (currentSorted != beforeSorted)
+        {
+            outReason = juce::String ("refused step preset: bank ") + juce::String (bank)
+                            + "'s drum step records no longer match the recorded pre-state";
+            return nullptr;
+        }
+
+        // All-or-nothing budget before anything moves (AD-5).
+        const int afterTotal = (int) doc.pattern.steps.size() - (int) before.bankSteps.size()
+                               + (int) after.bankSteps.size();
+        if (afterTotal > (int) gc::core::kMaxPatternSteps)
+        {
+            outReason = juce::String ("refused step preset: the pattern would carry ") + juce::String (afterTotal)
+                            + " records, above the " + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
+            return nullptr;
+        }
+
+        // The mutation: drop only the target bank's drum records, insert the
+        // preset's records, and keep the doc's canonical (step, bank, pad, note)
+        // order. Note-keyed records and every other bank survive untouched.
+        std::vector<project::PatternStep> merged;
+        merged.reserve ((std::size_t) afterTotal);
+        for (const auto& step : doc.pattern.steps)
+            if (! (step.bank == bank && step.note == gc::core::kNoteUnset))
+                merged.push_back (step);
+        for (const auto& step : after.bankSteps)
+            merged.push_back (step);
+        std::sort (merged.begin(), merged.end(), [] (const project::PatternStep& a, const project::PatternStep& b)
+        {
+            if (a.step != b.step) return a.step < b.step;
+            if (a.bank != b.bank) return a.bank < b.bank;
+            if (a.pad != b.pad) return a.pad < b.pad;
+            return a.note < b.note;
+        });
+        doc.pattern.steps = std::move (merged);
+        doc.pattern.length = after.length;
+        doc.pattern.swing = after.swing;
+        doc.tempoMilliBpm = after.tempoMilliBpm;
+
+        return std::make_unique<ApplyStepPresetCommand> (bank, after, before);   // the exact inverse
+    }
+
+    static juce::var stateToVar (const State& state)
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("length", state.length);
+        object->setProperty ("swing", state.swing);
+        object->setProperty ("tempo", state.tempoMilliBpm);
+        juce::Array<juce::var> steps;
+        for (const auto& step : state.bankSteps)
+            steps.add (project::patternStepToVar (step));
+        object->setProperty ("steps", steps);
+        return juce::var (object);
+    }
+
+    static bool stateFromVar (const juce::var& v, State& out, juce::String& outReason)
+    {
+        auto* object = v.getDynamicObject();
+        if (object == nullptr
+            || ! project::detail::varToInt (object->getProperty ("length"), out.length)
+            || ! project::detail::varToInt (object->getProperty ("swing"), out.swing)
+            || ! project::detail::varToInt (object->getProperty ("tempo"), out.tempoMilliBpm))
+        {
+            outReason = "the state lacks its integer length/swing/tempo fields";
+            return false;
+        }
+        if (! validScalars (out, outReason))
+            return false;
+        auto* steps = object->getProperty ("steps").getArray();
+        if (steps == nullptr)
+        {
+            outReason = "the state lacks a steps array";
+            return false;
+        }
+        out.bankSteps.clear();
+        out.bankSteps.reserve ((std::size_t) steps->size());
+        for (const auto& stepVar : *steps)
+        {
+            project::PatternStep step;
+            if (! project::patternStepFromVar (stepVar, step, outReason, kHistoryRecordLenientVersion))
+                return false;
+            if (! project::isValidPatternStep (step, outReason))
+                return false;
+            if (step.note != gc::core::kNoteUnset)
+            {
+                outReason = "a preset record carries a note-keyed step (only drum sentinel records are allowed)";
+                return false;
+            }
+            if (step.step >= out.length)
+            {
+                outReason = juce::String ("a preset record's step ") + juce::String (step.step)
+                                + " is outside the recorded length " + juce::String (out.length);
+                return false;
+            }
+            for (const auto& prior : out.bankSteps)
+                if (prior.pad == step.pad && prior.step == step.step)
+                {
+                    outReason = juce::String ("the preset state carries duplicate pad/step ")
+                                    + juce::String (step.pad) + "/" + juce::String (step.step);
+                    return false;
+                }
+            out.bankSteps.push_back (step);
+        }
+        return true;
+    }
+
+private:
+    static bool validScalars (const State& state, juce::String& outReason)
+    {
+        if (state.length < gc::core::kMinPatternLength || state.length > gc::core::kMaxPatternLength)
+        {
+            outReason = juce::String ("the length ") + juce::String (state.length) + " is outside "
+                            + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength);
+            return false;
+        }
+        if (state.swing < gc::core::kMinSwingPercent || state.swing > gc::core::kMaxSwingPercent)
+        {
+            outReason = juce::String ("the swing ") + juce::String (state.swing) + " is outside "
+                            + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+            return false;
+        }
+        if (state.tempoMilliBpm < kMinTempoMilliBpm)
+        {
+            outReason = juce::String ("the tempo ") + juce::String (state.tempoMilliBpm)
+                            + " is not a positive integer";
+            return false;
+        }
+        return true;
+    }
+
+    static bool validBankSteps (int bank, const State& state, juce::String& outReason)
+    {
+        for (const auto& step : state.bankSteps)
+        {
+            if (! project::isValidPatternStep (step, outReason))
+                return false;
+            if (step.bank != bank)
+            {
+                outReason = juce::String ("a preset step names bank ") + juce::String (step.bank)
+                                + " but the command targets bank " + juce::String (bank);
+                return false;
+            }
+            if (step.note != gc::core::kNoteUnset)
+            {
+                outReason = "a preset step carries a note key (only drum sentinel records are allowed)";
+                return false;
+            }
+            if (step.step < 0 || step.step >= state.length)
+            {
+                outReason = juce::String ("a preset step ") + juce::String (step.step)
+                                + " is outside the recorded length " + juce::String (state.length);
+                return false;
+            }
+            for (const auto& prior : state.bankSteps)
+                if (&prior != &step && prior.step == step.step && prior.pad == step.pad)
+                {
+                    outReason = juce::String ("the preset state carries duplicate pad/step ")
+                                    + juce::String (step.pad) + "/" + juce::String (step.step);
+                    return false;
+                }
+        }
+        return true;
+    }
+
+    int bank;
+    State before;
+    State after;
 };
 
 //==============================================================================
@@ -4013,10 +4284,6 @@ struct CommandPair
     std::unique_ptr<UndoCommand> inverse;
 };
 
-// The lenient rebuild version (see the comment above): absent kind/note keys
-// read the migrated defaults; present keys parse strictly.
-constexpr int kHistoryRecordLenientVersion = 6;
-
 [[nodiscard]] inline bool makeCommandPairFromRecord (const juce::String& op, const juce::var& record, CommandPair& outPair, juce::String& outReason)
 {
     if (op == "setTempo")
@@ -5560,6 +5827,41 @@ constexpr int kHistoryRecordLenientVersion = 6;
         }
         outPair.forward = std::make_unique<SetRegionCommand> (before, after);
         outPair.inverse = std::make_unique<SetRegionCommand> (after, before);
+        return true;
+    }
+
+    if (op == "applyStepPreset")
+    {
+        auto* object = record.getDynamicObject();
+        int bank = 0;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
+            || bank < 0 || bank >= gc::core::kPadBanks)
+        {
+            outReason = "the applyStepPreset record lacks a valid bank";
+            return false;
+        }
+        ApplyStepPresetCommand::State before, after;
+        if (! ApplyStepPresetCommand::stateFromVar (object->getProperty ("before"), before, outReason)
+            || ! ApplyStepPresetCommand::stateFromVar (object->getProperty ("after"), after, outReason))
+        {
+            outReason = "bad applyStepPreset record: " + outReason;
+            return false;
+        }
+        for (const auto* state : { &before, &after })
+            for (const auto& step : state->bankSteps)
+                if (step.bank != bank)
+                {
+                    outReason = juce::String ("the applyStepPreset record targets bank ") + juce::String (bank)
+                                    + " but carries a step on bank " + juce::String (step.bank);
+                    return false;
+                }
+        if (before == after)
+        {
+            outReason = "the applyStepPreset record is an identity (before == after); such a record is not a command";
+            return false;
+        }
+        outPair.forward = std::make_unique<ApplyStepPresetCommand> (bank, before, after);
+        outPair.inverse = std::make_unique<ApplyStepPresetCommand> (bank, after, before);
         return true;
     }
 

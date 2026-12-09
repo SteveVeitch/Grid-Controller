@@ -373,3 +373,24 @@ Run on the next Windows build; report one line per row (`W118 P - ...`).
   does not move the window.
 - **Note** - a melodic row's NOTE strip still scrolls vertically while zoomed;
   the editor row stays reachable at the cover size (re-check W54).
+
+## Story 20 - Step pattern presets (CAP-16, owner rows, 2026-12-09)
+
+Run on the next Windows build; report one line per row (`W122 P - ...`).
+
+- **W122** - import a named kit bank, select it in Steps, tap PRESET: the card
+  lists Drum & Bass (6), House (3), Hardstyle (4). Choose a subgenre on an empty
+  pattern: the grid fills, the tempo changes to the native BPM, and the undo cell
+  removes the whole preset in ONE step.
+- **W123** - with the pattern already carrying steps in the selected bank, choose
+  a preset: the overwrite confirmation appears in the danger colour; CANCEL
+  changes nothing; OVERWRITE applies as one undo entry.
+- **W124** - a partially named kit: the card's status names the matched count and
+  the silent roles; the applied result repeats the silent list.
+- **W125** - an unnamed/empty bank: choose a preset -> refused naming the missing
+  roles; nothing is written; the pattern/tempo are unchanged.
+- **W126** - after applying, save and reload: the pattern, swing and tempo persist
+  (no container version change); undo/redo still exact.
+- **W127** - the card blocks the grid, lane, editor, settings, header pan and
+  pinch while open; CLOSE returns to the normal Steps view; pinch still works
+  after closing.

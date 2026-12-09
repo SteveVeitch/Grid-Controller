@@ -3448,6 +3448,204 @@ private:
         commitNoteStep (bank, pad, stepIndex, note, after);
     }
 
+    // Story 20 (CAP-16): the preset chooser's ONE apply gesture. Resolve the
+    // selected bank's roles from the assigned SAMPLE names, build the concrete
+    // steps, and issue ONE ApplyStepPresetCommand (length + swing + tempo +
+    // the bank's drum records). The mirror is optimistic; the tick's verdict
+    // watcher confirms or restores it.
+    void sequencerPresetChosen (int bank, int presetId) override
+    {
+        pushPresetKitReport();
+        if (engine == nullptr)
+        {
+            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused, presetId, bank,
+                                                "engine unavailable"));
+            return;
+        }
+        const auto* preset = gc::core::seq::stepPresetById (presetId);
+        if (preset == nullptr)
+        {
+            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused, presetId, bank,
+                                                "unknown preset id"));
+            return;
+        }
+
+        const auto mapping = presetRoleMappingForBank (bank);
+        const auto build = gc::core::seq::buildPresetSteps (*preset, bank, mapping);
+        if (build.steps.empty())
+        {
+            juce::String missing;
+            for (std::size_t i = 0; i < build.unmatched.size(); ++i)
+                missing << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName (build.unmatched[i]);
+            const auto reason = juce::String ("refused: bank ") + juce::String (bank)
+                                + " has no recognisable role names - missing: " + missing;
+            services.log (LogSeverity::warning, reason);
+            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused, presetId, bank, reason));
+            return;
+        }
+
+        gc::core::undo::ApplyStepPresetCommand::State before;
+        before.length = patternMirror.length;
+        before.swing = patternMirror.swing;
+        before.tempoMilliBpm = tempoMirrorMilli;
+        for (const auto& step : patternMirror.steps)
+            if (step.bank == bank && step.note == gc::core::kNoteUnset)
+                before.bankSteps.push_back (step);
+
+        gc::core::undo::ApplyStepPresetCommand::State after;
+        after.length = preset->length;
+        after.swing = preset->swing;
+        after.tempoMilliBpm = preset->nativeMilliBpm;
+        after.bankSteps = build.steps;
+
+        auto command = std::make_unique<gc::core::undo::ApplyStepPresetCommand> (bank, before, after);
+        if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "preset refused: " + status.reason);
+            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused, presetId, bank,
+                                                "refused: " + status.reason));
+            return;
+        }
+
+        presetPending.active = true;
+        presetPending.presetId = presetId;
+        presetPending.bank = bank;
+        presetPending.revision = lastEngineDocRevision;
+        presetPending.stamp = lastRefusalStamp;
+        presetPending.ticks = 0;
+        presetPending.stepCount = (int) after.bankSteps.size();
+        presetPending.unmatched.clear();
+        for (const auto role : build.unmatched)
+            presetPending.unmatched.push_back ((int) role);
+        presetPending.beforePattern = patternMirror;
+        presetPending.beforeTempo = tempoMirrorMilli;
+
+        // The optimistic mirror: the command's exact end-state, canonically ordered.
+        patternMirror.length = after.length;
+        patternMirror.swing = after.swing;
+        std::vector<gc::core::project::PatternStep> merged;
+        merged.reserve (patternMirror.steps.size() + after.bankSteps.size());
+        for (const auto& step : patternMirror.steps)
+            if (! (step.bank == bank && step.note == gc::core::kNoteUnset))
+                merged.push_back (step);
+        for (const auto& step : after.bankSteps)
+            merged.push_back (step);
+        std::sort (merged.begin(), merged.end(), [] (const gc::core::project::PatternStep& a,
+                                                    const gc::core::project::PatternStep& b)
+        {
+            if (a.step != b.step) return a.step < b.step;
+            if (a.bank != b.bank) return a.bank < b.bank;
+            if (a.pad != b.pad) return a.pad < b.pad;
+            return a.note < b.note;
+        });
+        patternMirror.steps = std::move (merged);
+        tempoMirrorMilli = after.tempoMilliBpm;
+        tempoCommandsInFlight = 2;   // the story-18a optimistic window (the preset sets the tempo)
+        pushProgramsToViews();
+        services.log (LogSeverity::info, juce::String ("preset applied: ") + preset->label + " on bank "
+                                             + juce::String (bank) + " (" + juce::String ((int) after.bankSteps.size())
+                                             + " step(s), " + juce::String (preset->nativeMilliBpm / 1000)
+                                             + " BPM; ONE undoable command)");
+    }
+
+    // Story 20: the selected bank's role mapping from the assigned sample names
+    // (drum programs only; a melodic program's zones are not drum roles).
+    [[nodiscard]] gc::core::seq::RoleMapping presetRoleMappingForBank (int bank) const
+    {
+        std::array<juce::String, gc::core::kPadsPerBank> names {};
+        std::array<bool, gc::core::kPadsPerBank> eligible {};
+        for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
+        {
+            const int padId = bank * gc::core::kPadsPerBank + pad;
+            if (padId < 0 || padId >= (int) programs.size())
+                continue;
+            const auto& program = programs[(std::size_t) padId];
+            if (program.kind != gc::core::kPadProgramKindDrum || program.layers.empty())
+                continue;
+            names[(std::size_t) pad] = index.nameFor (program.layers.front().hashHex);
+            eligible[(std::size_t) pad] = names[(std::size_t) pad].isNotEmpty();
+        }
+        return gc::core::seq::mapPresetRoles (names, eligible);
+    }
+
+    void pushPresetKitReport()
+    {
+        if (mainView == nullptr)
+            return;
+        gc::ui::Sequencer::PresetKitReport report;
+        report.bank = mainView->stepsPane().getBank();
+        report.available = engine != nullptr;
+        report.padForRole.fill (-1);
+        if (report.available)
+        {
+            const auto mapping = presetRoleMappingForBank (report.bank);
+            report.padForRole = mapping.pad;
+        }
+        mainView->stepsPane().setPresetKitReport (report);
+    }
+
+    [[nodiscard]] gc::ui::Sequencer::PresetResult makePresetResult (gc::ui::Sequencer::PresetResult::Outcome outcome,
+                                                                     int presetId, int bank, const juce::String& reason = {})
+    {
+        gc::ui::Sequencer::PresetResult result;
+        result.outcome = outcome;
+        result.presetId = presetId;
+        result.bank = bank;
+        result.reason = reason;
+        return result;
+    }
+
+    void pushPresetResult (const gc::ui::Sequencer::PresetResult& result)
+    {
+        if (mainView != nullptr)
+            mainView->stepsPane().setPresetResult (result);
+    }
+
+    // Story 20: the tick verdict. The enqueue is not the verdict: a doc-revision
+    // move is the applied signal; a new commandRefused refusal (or a 3 s timeout)
+    // restores the mirror and reports the reason. This keeps the optimistic
+    // mirror honest without a UI-thread doc read.
+    void servicePresetVerdict (std::int64_t docRevision, const gc::core::engine::Refusal& refusal)
+    {
+        if (! presetPending.active)
+            return;
+        if (docRevision != presetPending.revision)
+        {
+            auto result = makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::applied,
+                                            presetPending.presetId, presetPending.bank);
+            result.stepCount = presetPending.stepCount;
+            result.unmatchedRoleIds = presetPending.unmatched;
+            pushPresetResult (result);
+            presetPending.active = false;
+            return;
+        }
+        if (refusal.code == gc::core::engine::RefusalCode::commandRefused && refusal.stamp != presetPending.stamp)
+        {
+            patternMirror = presetPending.beforePattern;
+            tempoMirrorMilli = presetPending.beforeTempo;
+            tempoCommandsInFlight = 0;
+            pushProgramsToViews();
+            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
+                                                presetPending.presetId, presetPending.bank,
+                                                refusalTextFor (refusal)));
+            services.log (LogSeverity::warning, "preset refused by the engine: " + refusalTextFor (refusal));
+            presetPending.active = false;
+            return;
+        }
+        if (++presetPending.ticks > 30)
+        {
+            patternMirror = presetPending.beforePattern;
+            tempoMirrorMilli = presetPending.beforeTempo;
+            tempoCommandsInFlight = 0;
+            pushProgramsToViews();
+            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
+                                                presetPending.presetId, presetPending.bank,
+                                                "no verdict from the engine within 3 s"));
+            services.log (LogSeverity::warning, "preset apply timed out (no doc revision, no refusal)");
+            presetPending.active = false;
+        }
+    }
+
     // One undoable SetStepCommand from the mirror's before to the candidate
     // after; on success the mirror stores what it commanded (and the optional
     // success line logs — never on a refusal). Story 12: the NOTE-QUALIFIED
@@ -6152,6 +6350,7 @@ private:
                 }
                 if (hasEngine)
                 {
+                    session.lastEngineDocRevision = engineFrame.docRevision;
                     state.tempoMilliBpm = engineFrame.tempoMilliBpm;
                     session.serviceTempoMirror (engineFrame.tempoMilliBpm);
                     state.metronome = engineFrame.metronomeEnabled;   // the engine's reflected target state
@@ -6182,6 +6381,12 @@ private:
                     // on the next tick, off the gesture path.
                     session.prewarmRegionCaches();
                 }
+                if (hasRt)
+                    session.lastRefusalStamp = rt.refusal.stamp;
+                if (hasEngine)
+                    session.servicePresetVerdict (engineFrame.docRevision, rt.refusal);
+                if (session.mainView != nullptr && session.mainView->stepsPane().presetCardOpen())
+                    session.pushPresetKitReport();
 
                 // Story 12: the stale program mirrors' reseed retry — a digest
                 // change whose gate-checked doc read was skipped (a command
@@ -6779,6 +6984,23 @@ private:
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
     std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark
+    // Story 20: the preset verdict watcher's last-known telemetry watermarks.
+    std::int64_t lastEngineDocRevision = -1;
+    std::uint64_t lastRefusalStamp = 0;
+    struct PresetApplyPending
+    {
+        bool active = false;
+        int presetId = -1;
+        int bank = 0;
+        std::int64_t revision = 0;
+        std::uint64_t stamp = 0;
+        int ticks = 0;
+        int stepCount = 0;
+        std::vector<int> unmatched;
+        gc::core::project::Pattern beforePattern {};
+        int beforeTempo = gc::core::kDefaultTempoMilliBpm;
+    };
+    PresetApplyPending presetPending;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
 
     // Story 12: the program digest mirror + the stale flags — the pattern

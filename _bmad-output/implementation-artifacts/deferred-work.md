@@ -354,3 +354,22 @@
 - source_spec: `_bmad-output/implementation-artifacts/hands-checks/hands-check-windows.md`
   summary: FIXED (2026-12-05). S4 - a capture that runs past bar 256 keeps what fits: Engine::sanitizeArrangementTake (public, pure) drops spans starting past kMaxArrangementBars and clamps overrunning ends; recordSpanEvent drops a past-end launch through noteSpanTakeDrop (counted, one refusal); commitArrangementTake sanitizes BEFORE the state-equivalent filter and still commits the survivors as ONE undoable CommitArrangementCommand. An all-dropped take commits nothing and states it ("nothing committed (N event(s) dropped ...)"). The old misleading "table was full" success note is gone. Malformed spans (endBar <= startBar) still reach the validator's refusal.
   evidence: tests/EngineSanitizerTests.cpp (pure sanitizer) and tests/EngineTests.cpp (crossing-end take clamps + one undo entry; all-past-end take commits nothing with the refusal; genuine refusal preserved); build-windows.bat test green (299 core / 264,197 assertions, 105 UI / 2,814); golden unchanged.
+
+- source_spec: story 20 (CAP-16) preset role matching
+  summary: LOW. Role matching is deliberately conservative - no "808" alias (ambiguous between kick and bass), multi-layer pads use layer 0's name only, and melodic programs are never role candidates. Retune by extending the alias table; no correctness risk.
+  evidence: core/seq/StepPresets.cpp roleForName; hands-check W124/F141.
+- source_spec: story 20 (CAP-16) preset feel table
+  summary: LOW. Two authored gates are implicit: D&B ghost snares other than Liquid's carry no explicit gate (read 100), and Liquid/Roller closed-hat accents take the role's base gate (45/40). These are one-line table edits if the owner wants them tighter.
+  evidence: core/seq/StepPresets.h kStepPresets; F143 audible check.
+- source_spec: story 20 (CAP-16) apply vs a pending capture
+  summary: LOW. A preset applied while a take is armed/pending can lose the pre-state race and be refused; the card shows "Not applied" and the owner re-taps. No special coordination was added.
+  evidence: ApplyStepPresetCommand pre-state check; core test 9.
+- source_spec: story 20 (CAP-16) shell verdict attribution
+  summary: LOW. The shell distinguishes applied from refused by doc revision and refusal stamp inside one tick window; a refusal from another command in that window could be attributed to the preset (the shell is the only commander, so this is theoretical).
+  evidence: servicePresetVerdict in both shells; no automated shell harness.
+- source_spec: story 20 (CAP-16) UI mockup
+  summary: LOW. `target-ui/index.html` does not show the PRESET cell or the genre chooser; a UX follow-up is needed per ui-framework §5 item 8.
+  evidence: ui-framework.md §5 item 8 note; story 20.
+- source_spec: story 20 (CAP-16) owner device legs
+  summary: OPEN. W122-W127 (Windows) and F139-F144 (Fold7) are unrun; the story stays in review until they run.
+  evidence: hands-check-windows.md / hands-check-fold7.md story 20 sections.

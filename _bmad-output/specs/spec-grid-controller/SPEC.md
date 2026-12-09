@@ -64,6 +64,12 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 - **CAP-15**
   - **intent:** The owner can play a project or exported mix over a connected Bluetooth device when private listening matters more than timing, with the app making clear that performance and recording are unavailable in that mode.
   - **success:** A 10-minute mix plays over Bluetooth with no dropout; a persistent unreliable-timing indicator is visible for the whole session; pad recording and microphone recording are disabled while Bluetooth is the active output; switching to speakers or USB-C restores both without restarting playback.
+- **CAP-16**
+  - **status:** POST-V1 BACKLOG. This capability is not part of v1 and does not alter the v1 success signal or any CAP-1 through CAP-15 text.
+  - **intent:** The owner can start a pattern in one tap by applying a genre or subgenre step preset to the selected bank in the Steps pane, writing a deterministic one-bar skeleton, the genre's time feel, and its native tempo as a single undoable command.
+  - **presets:** Drum & Bass - Liquid, Jungle, Neurofunk, Roller, Techstep, Halftime; House - Deep, Tech, Chicago; Hardstyle - Euphoric, Rawstyle, Hardcore, Gabba (13 total).
+  - **behaviour:** A preset targets the selected bank only and maps its roles (kick, snare, clap, closed hat, open hat, perc, bass) to pads from the assigned sample names, case-insensitive with specific aliases before generic; the bank name identifies the kit, not the roles. Unmatched roles are silent and named, and a bank whose samples match no role is refused naming the missing roles. A preset may set the pattern length and the native tempo in the same command, with no container version bump because pattern, swing, and tempo are existing doc state. It uses accent/ghost velocity pairs, House swing at 52-56, Drum & Bass ghost snares, a mapped Bass role for the Hardstyle offbeat bass, and probability 100 with ratchet 1 except the Hardstyle snare roll. Applying a preset over an existing pattern requires a danger-token overwrite confirmation.
+  - **success:** Applying any of the 13 presets to a bank whose assigned sample names resolve its roles writes one undoable command, and undo restores the prior pattern, swing, and tempo exactly; a bank with no role match is refused naming the missing roles; unmatched roles stay silent and are named; a second application requires the overwrite confirmation.
 
 ## Constraints
 

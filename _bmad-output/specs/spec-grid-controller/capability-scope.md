@@ -31,6 +31,7 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Stem separation | None | Deferred |
 | Plugin hosting | None — built-in instruments and effects only | Deferred |
 | DAW project interchange | WAV and stem export only | Deferred |
+| Pattern starting points (CAP-16) | One-tap genre/subgenre step presets: 13 one-bar skeletons by family and subgenre | Deferred (post-v1) |
 | External controllers, MIDI I/O, sync | None; internal clock only, permanently | Out |
 | Multi-channel audio interface role | None | Out |
 | CV/gate, DIN MIDI, analogue I/O | None | Out |
@@ -39,6 +40,10 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Bluetooth output | Playback review only: sole output, timing warning, performance and mic recording disabled | In, limited |
 | Split output (speakers plus Bluetooth cue) | None | Out |
 | Distribution to other users | None | Out |
+
+## Post-v1 backlog
+
+**CAP-16 - Pattern starting points.** One-tap step presets for the Steps pane: 13 deterministic one-bar skeletons across Drum & Bass (Liquid, Jungle, Neurofunk, Roller, Techstep, Halftime), House (Deep, Tech, Chicago), and Hardstyle (Euphoric, Rawstyle, Hardcore, Gabba). A preset writes the skeleton, the genre time feel, and the native tempo into the selected bank as one undoable command, mapping roles from the assigned sample names and naming every unmatched role. It is post-v1 only and is not part of the v1 success signal. Exclusions: no tempo or genre library beyond these 13 presets, no auto-arrangement, no melodic-zone presets, and no third-party sample or pattern content.
 
 ## What the ceiling costs
 

@@ -285,3 +285,22 @@ Run by touch on the next Fold7 build; report one line per row (`F135 P - ...`).
   vertically on a melodic row.
 - **F138** - zoom in and press play: the playhead stays visible (minimal scroll,
   loop wrap); stop and pan away; the stopped transport does not move the window.
+
+## Story 20 - Step pattern presets (CAP-16, owner rows, 2026-12-09)
+
+Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
+
+- **F139** - open Steps on a named kit, tap PRESET, choose a subgenre: the chooser
+  fits the cover width (every cell >= 44 dp), the grid fills, the tempo lands at
+  the native BPM, and undo removes it in one step.
+- **F140** - overwrite confirmation by touch: CANCEL is inert; OVERWRITE applies
+  once. An unnamed bank is refused naming the missing roles.
+- **F141** - a partially named kit names its silent roles in the card and the
+  result row.
+- **F142** - the two-level chooser is reachable by touch (family -> chips -> BACK /
+  CLOSE) and the modal blocks step edits while open.
+- **F143** - after applying, play it and judge each family audibly (D&B two-step,
+  house four-on-the-floor with offbeat hats, hardstyle kick + offbeat bass);
+  note any row you want retuned.
+- **F144** - save/reload keeps the applied pattern, swing and tempo; pinch/zoom
+  and the note strip still work after closing the chooser.

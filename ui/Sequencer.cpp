@@ -112,6 +112,14 @@ void Sequencer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::tierActive));
         g.setFont (monoFont (13.0f));
         g.drawText ("Q>NOW", nowCell, juce::Justification::centred);
+
+        // Story 20: the preset chooser's entry cell.
+        const auto presetCell = geometry.presetCell();
+        g.setColour (juce::Colour (presetCard == PresetCard::closed ? Pad::buttonIdle : Pad::buttonActive));
+        g.fillRect (presetCell);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (13.0f));
+        g.drawText ("PRESET", presetCell, juce::Justification::centred);
     }
 
     // ---- Story 9a: the beat header (data display at 24 px — absolute beat
@@ -370,6 +378,9 @@ void Sequencer::paint (juce::Graphics& g)
         g.fillRect (x, geometry.gridTop, 2, gc::core::kPadsPerBank * Geometry::rowHeight (getHeight()));
         g.fillRect (x, geometry.laneTop, 2, Geometry::laneH);
     }
+
+    // Story 20: the modal chooser paints last (it veils the pane).
+    paintPresetCard (g);
 }
 
 //==============================================================================
@@ -382,6 +393,11 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     pendingTap.valid = false;
     if (! event.mods.isLeftButtonDown())
         return;
+    if (presetCard != PresetCard::closed)
+    {
+        handlePresetCardPress (event.position.toInt());
+        return;
+    }
     const auto position = event.position.toInt();
 
     // The bank row (UI-transient; the selection's row/slot meaning re-targets
@@ -433,6 +449,20 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     if (geometry.quantiseNowCell().contains (position))
     {
         listener.sequencerQuantiseNow();
+        return;
+    }
+
+    // Story 20: the PRESET cell opens the chooser (a new press cancels any
+    // armed drag or pending tap first).
+    if (geometry.presetCell().contains (position))
+    {
+        drag = Drag::none;
+        dragPreview = 0;
+        pendingTap.valid = false;
+        presetCard = PresetCard::families;
+        presetPending = -1;
+        presetResult = {};
+        repaint();
         return;
     }
 
@@ -557,6 +587,8 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
 
 void Sequencer::mouseDrag (const juce::MouseEvent& event)
 {
+    if (presetCard != PresetCard::closed)
+        return;
     // Story 9a: a press on an empty slot only becomes a tap if the pointer
     // stays inside the slop (a drag away programs nothing).
     if (pendingTap.valid)
@@ -635,6 +667,8 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
 
 void Sequencer::mouseUp (const juce::MouseEvent& event)
 {
+    if (presetCard != PresetCard::closed)
+        return;
     // Story 9a: the deferred empty-slot tap fires here, on release, and only
     // when the pointer stayed inside the slop.
     if (pendingTap.valid)
@@ -741,6 +775,8 @@ bool Sequencer::armDrag (Drag kind, juce::Point<float> position, int startValue)
 //==============================================================================
 void Sequencer::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
+    if (presetCard != PresetCard::closed)
+        return;
     // Story 9a: a horizontal wheel (or Shift+wheel) pans a zoomed grid. The
     // remainder accumulates fractional smooth-wheel deltas so a slow swipe is
     // never lost.
@@ -769,9 +805,10 @@ void Sequencer::mouseWheelMove (const juce::MouseEvent& event, const juce::Mouse
 void Sequencer::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
 {
     // Story 9a: a pinch cancels a pending empty-slot tap (the first finger of
-    // a pinch must never program a step).
+    // a pinch must never program a step). Story 20: the modal card ignores it.
     pendingTap.valid = false;
-    if (drag != Drag::none || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+    if (presetCard != PresetCard::closed || drag != Drag::none
+        || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
         return;
     applyZoomAt (event.position.getX(), zoom * scaleFactor);
 }
@@ -787,6 +824,305 @@ void Sequencer::panColumns (int firstColIn)
 {
     if (recomputeGeometry (firstColIn))
         repaint();
+}
+
+//==============================================================================
+// Story 20: the preset chooser (a Sequencer-internal modal card, the
+// LibraryPane overlay precedent). The component renders the shell's feeds and
+// hands exactly one gesture over; it never reads the library or builds steps.
+//==============================================================================
+juce::Rectangle<int> Sequencer::presetCardBounds() const
+{
+    return getLocalBounds().reduced (8);
+}
+
+juce::Rectangle<int> Sequencer::presetFamilyCell (int index) const
+{
+    const auto area = presetCardBounds();
+    return { area.getX(), area.getY() + 52 + index * 52, area.getWidth(), 52 };
+}
+
+juce::Rectangle<int> Sequencer::presetChipCell (int index) const
+{
+    const auto area = presetCardBounds();
+    const int perRow = area.getWidth() < 620 ? 3 : 6;
+    const int w = juce::jmax (44, (area.getWidth() - (perRow - 1) * 4) / perRow);
+    return { area.getX() + (index % perRow) * (w + 4), area.getY() + 52 + (index / perRow) * 56, w, 52 };
+}
+
+juce::Rectangle<int> Sequencer::presetBackCell() const
+{
+    const auto area = presetCardBounds();
+    return { area.getX(), area.getY(), 96, 52 };
+}
+
+juce::Rectangle<int> Sequencer::presetCloseCell() const
+{
+    const auto area = presetCardBounds();
+    return { area.getRight() - 96, area.getY(), 96, 52 };
+}
+
+juce::Rectangle<int> Sequencer::presetConfirmCell() const
+{
+    const auto area = presetCardBounds();
+    return { area.getX(), area.getBottom() - 52, 140, 52 };
+}
+
+juce::Rectangle<int> Sequencer::presetCancelCell() const
+{
+    const auto area = presetCardBounds();
+    return { area.getRight() - 140, area.getBottom() - 52, 140, 52 };
+}
+
+namespace
+{
+[[nodiscard]] int presetCountInFamily (gc::core::seq::StepPresetFamily family)
+{
+    int n = 0;
+    for (const auto& preset : gc::core::seq::kStepPresets)
+        n += preset.family == family ? 1 : 0;
+    return n;
+}
+
+[[nodiscard]] int presetIdAtInFamily (gc::core::seq::StepPresetFamily family, int index)
+{
+    int seen = 0;
+    for (const auto& preset : gc::core::seq::kStepPresets)
+        if (preset.family == family && seen++ == index)
+            return preset.id;
+    return -1;
+}
+
+[[nodiscard]] juce::String familyLabel (gc::core::seq::StepPresetFamily family)
+{
+    switch (family)
+    {
+        case gc::core::seq::StepPresetFamily::drumAndBass: return "Drum & Bass";
+        case gc::core::seq::StepPresetFamily::house:       return "House";
+        case gc::core::seq::StepPresetFamily::hardstyle:   return "Hardstyle";
+    }
+    return "?";
+}
+} // namespace
+
+juce::String Sequencer::presetStatusText() const
+{
+    if (presetResult.outcome == PresetResult::Outcome::applied)
+    {
+        const auto* preset = gc::core::seq::stepPresetById (presetResult.presetId);
+        return juce::String ("Applied ") + (preset != nullptr ? juce::String (preset->label) : juce::String ("preset"));
+    }
+    if (presetResult.outcome == PresetResult::Outcome::refused)
+        return "Not applied";
+    if (! presetKit.available)
+        return "Bank " + juce::String (getBank()) + ": no kit data";
+    return juce::String ((presetKit.padForRole[0] >= 0 ? 1 : 0)
+                         + (presetKit.padForRole[1] >= 0 ? 1 : 0)
+                         + (presetKit.padForRole[2] >= 0 ? 1 : 0)
+                         + (presetKit.padForRole[3] >= 0 ? 1 : 0)
+                         + (presetKit.padForRole[4] >= 0 ? 1 : 0)
+                         + (presetKit.padForRole[5] >= 0 ? 1 : 0)
+                         + (presetKit.padForRole[6] >= 0 ? 1 : 0))
+           + " of 7 roles mapped";
+}
+
+juce::String Sequencer::presetMissingRoles() const
+{
+    std::vector<int> roles;
+    if (presetResult.outcome != PresetResult::Outcome::none && ! presetResult.unmatchedRoleIds.empty())
+        roles = presetResult.unmatchedRoleIds;
+    else
+        for (int r = 0; r < gc::core::seq::kStepPresetRoleCount; ++r)
+            if (presetKit.padForRole[(std::size_t) r] < 0)
+                roles.push_back (r);
+
+    juce::String joined;
+    for (std::size_t i = 0; i < roles.size(); ++i)
+        joined << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName ((gc::core::seq::StepPresetRole) roles[i]);
+    return joined;
+}
+
+void Sequencer::emitPendingPreset()
+{
+    if (presetPending < 0)
+        return;
+    listener.sequencerPresetChosen (getBank(), presetPending);
+    presetCard = PresetCard::subgenres;
+    presetResult = {};
+    repaint();
+}
+
+void Sequencer::handlePresetCardPress (juce::Point<int> position)
+{
+    if (presetCloseCell().contains (position))
+    {
+        presetCard = PresetCard::closed;
+        presetPending = -1;
+        presetResult = {};
+        repaint();
+        return;
+    }
+
+    if (presetCard == PresetCard::families)
+    {
+        for (int i = 0; i < gc::core::seq::kStepPresetFamilyCount; ++i)
+            if (presetFamilyCell (i).contains (position))
+            {
+                presetFamily_ = (gc::core::seq::StepPresetFamily) i;
+                presetCard = PresetCard::subgenres;
+                presetPending = -1;
+                repaint();
+                return;
+            }
+        return;
+    }
+
+    if (presetCard == PresetCard::confirm)
+    {
+        if (presetConfirmCell().contains (position))
+        {
+            emitPendingPreset();
+            return;
+        }
+        if (presetCancelCell().contains (position))
+        {
+            presetCard = PresetCard::subgenres;
+            repaint();
+            return;
+        }
+        return;
+    }
+
+    // subgenres
+    if (presetBackCell().contains (position))
+    {
+        presetCard = PresetCard::families;
+        repaint();
+        return;
+    }
+    const int count = presetCountInFamily (presetFamily_);
+    for (int i = 0; i < count; ++i)
+        if (presetChipCell (i).contains (position))
+        {
+            const int id = presetIdAtInFamily (presetFamily_, i);
+            if (id < 0)
+                return;
+            presetPending = id;
+            bool targetHasSteps = false;
+            for (const auto& step : pattern.steps)
+                if (step.bank == getBank() && step.note == gc::core::kNoteUnset)
+                {
+                    targetHasSteps = true;
+                    break;
+                }
+            if (targetHasSteps)
+                presetCard = PresetCard::confirm;
+            else
+                emitPendingPreset();
+            repaint();
+            return;
+        }
+}
+
+void Sequencer::paintPresetCard (juce::Graphics& g) const
+{
+    if (presetCard == PresetCard::closed)
+        return;
+
+    const auto area = presetCardBounds();
+    g.setColour (juce::Colour (Pad::padMutedOverlay));
+    g.fillAll();
+    g.setColour (juce::Colour (Pad::background));
+    g.fillRect (area);
+    g.setColour (juce::Colour (Pad::detailText));
+    g.drawRect (area, 2);
+
+    auto drawCell = [&] (juce::Rectangle<int> cell, const juce::String& text, bool active)
+    {
+        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        g.fillRect (cell.reduced (2));
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (13.0f));
+        g.drawFittedText (text, cell.reduced (8, 4), juce::Justification::centred, 1, 0.8f);
+    };
+
+    g.saveState();
+    g.reduceClipRegion (area);
+    drawCell (presetCloseCell(), "CLOSE", false);
+
+    if (presetCard == PresetCard::families)
+    {
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (15.0f));
+        g.drawFittedText ("PRESETS", { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
+                          juce::Justification::centredLeft, 1, 0.8f);
+        for (int i = 0; i < gc::core::seq::kStepPresetFamilyCount; ++i)
+        {
+            const auto family = (gc::core::seq::StepPresetFamily) i;
+            drawCell (presetFamilyCell (i),
+                      familyLabel (family) + " (" + juce::String (presetCountInFamily (family)) + ")", false);
+        }
+    }
+    else if (presetCard == PresetCard::subgenres)
+    {
+        drawCell (presetBackCell(), "BACK", false);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (15.0f));
+        g.drawFittedText (familyLabel (presetFamily_),
+                          { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
+                          juce::Justification::centred, 1, 0.8f);
+
+        const int count = presetCountInFamily (presetFamily_);
+        for (int i = 0; i < count; ++i)
+        {
+            const int id = presetIdAtInFamily (presetFamily_, i);
+            const auto* preset = gc::core::seq::stepPresetById (id);
+            drawCell (presetChipCell (i), preset != nullptr ? juce::String (preset->subgenre) : juce::String ("?"),
+                      id == presetPending);
+        }
+
+        const int perRow = area.getWidth() < 620 ? 3 : 6;
+        const int rows = (count + perRow - 1) / perRow;
+        int y = area.getY() + 52 + rows * 56;
+        g.setColour (juce::Colour (presetResult.outcome == PresetResult::Outcome::refused ? Pad::dangerRefusal
+                                                                                            : Pad::detailText));
+        g.setFont (monoFont (12.0f));
+        g.drawFittedText (presetStatusText(), { area.getX() + 8, y, area.getWidth() - 16, 26 },
+                          juce::Justification::centredLeft, 1, 0.8f);
+        juce::String second = presetResult.outcome == PresetResult::Outcome::refused
+                                  ? presetResult.reason
+                                  : (presetResult.outcome == PresetResult::Outcome::applied
+                                         ? juce::String (presetResult.stepCount) + " steps - silent: " + presetMissingRoles()
+                                         : (presetMissingRoles().isNotEmpty()
+                                                ? "Missing: " + presetMissingRoles()
+                                                : juce::String ("All roles mapped")));
+        g.drawFittedText (second, { area.getX() + 8, y + 24, area.getWidth() - 16, 26 },
+                          juce::Justification::centredLeft, 1, 0.8f);
+    }
+    else // confirm
+    {
+        const auto* preset = gc::core::seq::stepPresetById (presetPending);
+        int bankRecords = 0;
+        for (const auto& step : pattern.steps)
+            if (step.bank == getBank() && step.note == gc::core::kNoteUnset)
+                ++bankRecords;
+
+        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setFont (monoFont (15.0f));
+        g.drawFittedText ("OVERWRITE BANK " + juce::String (getBank()) + "?",
+                          { area.getX() + 12, area.getY(), area.getWidth() - 24, 52 },
+                          juce::Justification::centredLeft, 1, 0.8f);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (12.0f));
+        const juce::String summary = (preset != nullptr ? juce::String (preset->label) : juce::String ("preset"))
+                                     + ": " + juce::String (preset != nullptr ? preset->stepCount : 0)
+                                     + " step(s) replace " + juce::String (bankRecords) + " record(s).";
+        g.drawFittedText (summary, { area.getX() + 12, area.getY() + 52, area.getWidth() - 24, 80 },
+                          juce::Justification::centredLeft, 2, 0.8f);
+        drawCell (presetConfirmCell(), "OVERWRITE", true);
+        drawCell (presetCancelCell(), "CANCEL", false);
+    }
+    g.restoreState();
 }
 
 void Sequencer::applyZoomAt (float focalX, float newZoom)
