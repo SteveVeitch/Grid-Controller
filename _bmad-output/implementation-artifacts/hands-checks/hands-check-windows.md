@@ -384,7 +384,9 @@ Run on the next Windows build; report one line per row (`W122 P - ...`).
   removes the whole preset in ONE step.
 - **W123** - with the pattern already carrying steps in the selected bank, choose
   a preset: the overwrite confirmation appears in the danger colour; CANCEL
-  changes nothing; OVERWRITE applies as one undo entry.
+  changes nothing; OVERWRITE applies as one undo entry; re-applying the same
+  preset on the now-matching bank reports "Already matches" and adds no undo
+  entry.
 - **W124** - a partially named kit: the card's status names the matched count and
   the silent roles; the applied result repeats the silent list.
 - **W125** - an unnamed/empty bank: choose a preset -> refused naming the missing

@@ -294,7 +294,8 @@ Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
   fits the cover width (every cell >= 44 dp), the grid fills, the tempo lands at
   the native BPM, and undo removes it in one step.
 - **F140** - overwrite confirmation by touch: CANCEL is inert; OVERWRITE applies
-  once. An unnamed bank is refused naming the missing roles.
+  once; re-applying the same preset reports "Already matches" with no undo
+  entry. An unnamed bank is refused naming the missing roles.
 - **F141** - a partially named kit names its silent roles in the card and the
   result row.
 - **F142** - the two-level chooser is reachable by touch (family -> chips -> BACK /

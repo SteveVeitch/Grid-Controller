@@ -3498,6 +3498,32 @@ private:
         after.tempoMilliBpm = preset->nativeMilliBpm;
         after.bankSteps = build.steps;
 
+        // Friendly pre-check: a preset that already equals the bank's state is
+        // reported as "already matches" (no command, no history entry). The
+        // mirror is append-ordered, so compare the canonical step order.
+        std::sort (before.bankSteps.begin(), before.bankSteps.end(),
+                   [] (const gc::core::project::PatternStep& a, const gc::core::project::PatternStep& b)
+        {
+            if (a.step != b.step) return a.step < b.step;
+            if (a.bank != b.bank) return a.bank < b.bank;
+            if (a.pad != b.pad) return a.pad < b.pad;
+            return a.note < b.note;
+        });
+        if (before == after)
+        {
+            auto result = makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::unchanged,
+                                            presetId, bank,
+                                            juce::String ("bank ") + juce::String (bank)
+                                                + " already matches this preset - no change");
+            result.stepCount = (int) after.bankSteps.size();
+            for (const auto role : build.unmatched)
+                result.unmatchedRoleIds.push_back ((int) role);
+            pushPresetResult (result);
+            services.log (LogSeverity::info, juce::String ("preset already matches bank ")
+                                                 + juce::String (bank) + " - no command issued");
+            return;
+        }
+
         auto command = std::make_unique<gc::core::undo::ApplyStepPresetCommand> (bank, before, after);
         if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
         {

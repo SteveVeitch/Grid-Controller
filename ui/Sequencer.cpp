@@ -914,6 +914,11 @@ juce::String Sequencer::presetStatusText() const
     }
     if (presetResult.outcome == PresetResult::Outcome::refused)
         return "Not applied";
+    if (presetResult.outcome == PresetResult::Outcome::unchanged)
+    {
+        const auto* preset = gc::core::seq::stepPresetById (presetResult.presetId);
+        return juce::String ("Already matches ") + (preset != nullptr ? juce::String (preset->label) : juce::String ("this preset"));
+    }
     if (! presetKit.available)
         return "Bank " + juce::String (getBank()) + ": no kit data";
     return juce::String ((presetKit.padForRole[0] >= 0 ? 1 : 0)
@@ -1089,13 +1094,15 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
         g.setFont (monoFont (12.0f));
         g.drawFittedText (presetStatusText(), { area.getX() + 8, y, area.getWidth() - 16, 26 },
                           juce::Justification::centredLeft, 1, 0.8f);
-        juce::String second = presetResult.outcome == PresetResult::Outcome::refused
-                                  ? presetResult.reason
-                                  : (presetResult.outcome == PresetResult::Outcome::applied
-                                         ? juce::String (presetResult.stepCount) + " steps - silent: " + presetMissingRoles()
-                                         : (presetMissingRoles().isNotEmpty()
-                                                ? "Missing: " + presetMissingRoles()
-                                                : juce::String ("All roles mapped")));
+        juce::String second;
+        if (presetResult.outcome == PresetResult::Outcome::refused
+            || presetResult.outcome == PresetResult::Outcome::unchanged)
+            second = presetResult.reason;
+        else if (presetResult.outcome == PresetResult::Outcome::applied)
+            second = juce::String (presetResult.stepCount) + " steps - silent: " + presetMissingRoles();
+        else
+            second = presetMissingRoles().isNotEmpty() ? "Missing: " + presetMissingRoles()
+                                                       : juce::String ("All roles mapped");
         g.drawFittedText (second, { area.getX() + 8, y + 24, area.getWidth() - 16, 26 },
                           juce::Justification::centredLeft, 1, 0.8f);
     }

@@ -169,7 +169,9 @@ How the parameters act (one bar = 16 sixteenths unless stated):
   card blocks every grid/lane/editor/settings/header/pinch/wheel gesture while
   open. The shell builds the steps and issues the command.
 - Shell glue (both): `sequencerPresetChosen` maps roles, refuses an empty
-  mapping naming the missing roles, issues the command, updates the mirror
+  mapping naming the missing roles, **pre-checks an already-identical state and
+  reports `unchanged` ("Already matches <preset>") without issuing a command or
+  creating a history entry**, otherwise issues the command, updates the mirror
   optimistically, and a tick verdict watcher confirms on the doc revision or
   restores on a new `commandRefused` / a 3 s timeout. The preset's tempo uses
   the story-18a two-tick optimistic window.
@@ -182,7 +184,7 @@ How the parameters act (one bar = 16 sixteenths unless stated):
 - `build-windows.bat test` with `CMAKE_BUILD_PARALLEL_LEVEL=2` (MSVC ICEs under
   high parallelism on this machine): `gc_core_tests` **311 cases / 265,310
   assertions** (12 story-20 cases in `tests/StepPresetTests.cpp`); `gc_ui_tests`
-  **126 cases / 4,723 assertions** (10 story-20 cases in
+  **127 cases / 4,728 assertions** (11 story-20 cases in
   `tests/SequencerTests.cpp`); golden `affb3e0eddf2a747` unchanged (no engine
   change); Windows smoke exit 0; `build-fold7.bat` assembleDebug green.
 - Owner device legs (keeps the story in review): hands-checks W122-W127 /

@@ -199,7 +199,7 @@ public:
     // The shell's apply verdict for the card's status row.
     struct PresetResult
     {
-        enum class Outcome : int { none = 0, applied, refused };
+        enum class Outcome : int { none = 0, applied, refused, unchanged };
         Outcome outcome = Outcome::none;
         int presetId = -1;
         int bank = 0;

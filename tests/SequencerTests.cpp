@@ -1506,3 +1506,28 @@ TEST_CASE ("story 20: closing the chooser leaves the zoom, window and note strip
     CHECK (f.sequencer.zoomFactor() > zoom);
 }
 
+TEST_CASE ("story 20: the unchanged result renders as Already matches, not Not applied")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    f.sequencer.setBounds (0, 0, 1000, 900);
+
+    gc::ui::Sequencer::PresetResult r;
+    r.outcome = gc::ui::Sequencer::PresetResult::Outcome::unchanged;
+    r.presetId = 0;
+    r.bank = 1;
+    r.stepCount = 23;
+    r.unmatchedRoleIds = { (int) gc::core::seq::StepPresetRole::clap };
+    r.reason = "bank 1 already matches this preset - no change";
+    f.sequencer.setPresetResult (r);
+    CHECK (f.sequencer.presetStatusText().contains ("Already matches"));
+    CHECK (f.sequencer.presetStatusText().contains ("Liquid"));
+    CHECK (! f.sequencer.presetStatusText().contains ("Not applied"));
+    CHECK (f.sequencer.presetMissingRoles() == "Clap");
+
+    r.outcome = gc::ui::Sequencer::PresetResult::Outcome::refused;
+    r.reason = "refused: test";
+    f.sequencer.setPresetResult (r);
+    CHECK (f.sequencer.presetStatusText() == "Not applied");
+}
+
