@@ -5,7 +5,7 @@
 # STATUS: backlog | ready-for-dev | in-progress | review | done
 
 generated: 12-03-2026 22:22
-last_updated: 12-09-2026 18:00
+last_updated: 12-10-2026 05:55
 project: Grid Controller
 project_key: GRIDCTRL
 tracking_system: file-system
@@ -34,6 +34,6 @@ development_status:
   1-17-fold-lifecycle: done
   1-18-bluetooth-playback-review: done
   1-18a-tempo-control: done
-  1-19-success-signal-acceptance-run: ready-for-dev
+  1-19-success-signal-acceptance-run: review   # machine-side legs done 2026-12-10 (build/suites/latency/goldens/cross-device/export-null); owner legs pending: by-touch scenario A1-A7, mic F25-F30, picked-path export, grant ratification
   1-20-step-pattern-presets: done
   epic-1-retrospective: optional

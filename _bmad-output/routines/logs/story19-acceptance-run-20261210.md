@@ -9,18 +9,25 @@ the buffer-grant decision and closes the owner residuals the hands-check pass le
 build `F966BXXSECZK2`. **Build:** `build-fold7.bat install` (debug) at the head commit of the
 run. **Tester:** Steve (owner) by touch; adb measurements by the agent.
 
+**Machine-side execution:** 2026-12-10, head `a88ceb7` (code identical to `bbcc70f`).
+**Owner-side (by-touch scenario, microphone, export picker):** PENDING - see section 7.
+
 ---
 
 ## 0. Preconditions
 
 | Check | How | Record |
 |---|---|---|
-| Build installed + launched | `build-fold7.bat install` | |
-| Audio open line | logcat `audio stream opened:` | grant/capacity/burst |
-| Assets + kits present | logcat `relink: N asset(s)` | N |
-| Latency leg | `am start --ez latency_leg true`, 60 s | min/mean/max |
-| Both on-device suites | `engine_tests`, `appfs_adapter_tests` | legs/failed |
-| Goldens | engine `affb3e0eddf2a747`; export `0x87a86aeb5a008909` (24/48), `0x1e4528859f1d50fa` (24/44.1) | match Windows |
+| Build installed + launched | `build-fold7.bat install` | PASS 2026-12-10 05:34 (`assembleDebug` + `installDebug` green) |
+| Audio open line | logcat `audio stream opened:` | `mode=exclusive rate=48000 Hz buffer=1536 frames (capacity 3072, burst 96) channels=2` |
+| Assets + kits present | logcat `relink: N asset(s)` | `relink: 46 asset(s) resolved by hash` |
+| Latency leg | `am start --ez latency_leg true`, 60 s | 3 runs, all PASS (section 3) |
+| Both on-device suites | `engine_tests`, `appfs_adapter_tests` | `engine_tests` 21 legs / 0 failed; `appfs_adapter_tests` 5 legs / 0 failed |
+| Goldens | engine `affb3e0eddf2a747`; export `0x87a86aeb5a008909` (24/48), `0x1e4528859f1d50fa` (24/44.1) | PASS - on-device `engine_tests`: "determinism golden (bit-identical with Windows)" plus both export golden legs, in the same 21-leg run |
+
+Note: the current on-device binaries are the `cxx/Debug/73185924/obj/arm64-v8a/` pair
+(2026-12-10 04:28). The stale `cmake/debug/obj/arm64-v8a/engine_tests` must not be pushed
+(deferred-work: tooling trap, 2026-12-10).
 
 ## 1. Build the scenario (by touch, empty project)
 
@@ -40,61 +47,159 @@ which reading is used).
    EIGHT tracks carry material, then place spans/regions so the timeline reads bar 0..bar N.
 7. Save (one manual save) and note the project path.
 
+**STATUS: PENDING (owner, by touch).** The acceptance device currently carries the scratch
+project (8 tracks / 8 regions / 47 assets, container v11) restored from autosave; the run
+starts from a new/cleared project per the sheet.
+
 ## 2. Behaviour under the full arrangement
 
-| Row | Check | Expected |
-|---|---|---|
-| A1 | Play from bar 0 for TWO MINUTES continuously | No dropout, no click, no stall; the eight strips all sound; transport and playhead agree |
-| A2 | Watch the chrome during the run | Voices never red; no `N DROP` on any lane; tempo/rate honest |
-| A3 | Mix gestures mid-run | Level/pan/send/insert changes apply without a restart or a gap |
-| A4 | Undo/redo discipline | One command per gesture; an undone mix change reverts exactly; the arrangement is untouched |
-| A5 | Fold/unfold mid-run | One `display settle: window re-attached`, audio continuous, no `onCreate` |
-| A6 | Lock/unlock mid-run | Playback continues (AD-25 service); position preserved |
-| A7 | Save -> relaunch | Everything restores; alignment survives |
+| Row | Check | Expected | Result |
+|---|---|---|---|
+| A1 | Play from bar 0 for TWO MINUTES continuously | No dropout, no click, no stall; the eight strips all sound; transport and playhead agree | PENDING |
+| A2 | Watch the chrome during the run | Voices never red; no `N DROP` on any lane; tempo/rate honest | PENDING |
+| A3 | Mix gestures mid-run | Level/pan/send/insert changes apply without a restart or a gap | PENDING |
+| A4 | Undo/redo discipline | One command per gesture; an undone mix change reverts exactly; the arrangement is untouched | PENDING |
+| A5 | Fold/unfold mid-run | One `display settle: window re-attached`, audio continuous, no `onCreate` | PENDING |
+| A6 | Lock/unlock mid-run | Playback continues (AD-25 service); position preserved | PENDING |
+| A7 | Save -> relaunch | Everything restores; alignment survives | PENDING |
 
 ## 3. Measurements
 
-| Measure | Method | Value |
-|---|---|---|
-| Touch-to-RT latency | the 60 s leg, three runs; report min/mean/max per run | |
-| Dropout | A1's two-minute run + A2's counters | |
-| Underruns | any `N DROP` readout during A1 | |
-| Buffer grant (Fold7) | the audio-open line | |
-| Buffer grant (Windows) | the same line on the test bed | |
-| **Buffer-grant decision** | stated with both grants and the measured deltas | |
+### Touch-to-RT latency - Fold7, three runs (`--ez latency_leg true`, 60 s each)
+
+| Run | Hits issued | Deltas observed | min / mean / max (ms) | Envelope (±5 ms) |
+|---|---|---|---|---|
+| 1 | 723 | 723 | 0.00 / 1.00 / 4.00 | PASS |
+| 2 | 723 | 723 | 0.00 / 1.01 / 4.00 | PASS |
+| 3 | 723 | 723 | 0.00 / 0.95 / 3.00 | PASS |
+
+All at the 1536-frame grant. No hit went unobserved (no RT stall).
+
+### Touch-to-RT latency - Windows test bed, one run
+
+| Run | Hits issued | Deltas observed | min / mean / max (ms) | Envelope (±5 ms) |
+|---|---|---|---|---|
+| 1 | 714 | 714 | 0.00 / 0.31 / 4.31 | PASS |
+
+At the 3840-frame grant, WASAPI exclusive (polling at the requested buffer),
+`buffer=3840 frames`, device "Speakers (G560 Gaming Speaker)".
+
+### Grants and dropouts
+
+| Measure | Value |
+|---|---|
+| Buffer grant (Fold7) | 1536 frames / 48 kHz (32.0 ms) - exclusive MMAP, capacity 3072, device burst 96 frames (2.0 ms) |
+| Buffer grant (Windows) | 3840 frames / 48 kHz (80.0 ms) - WASAPI exclusive, polling at the requested buffer |
+| Underruns / dropouts | machine-side legs: none (suite + latency runs); A1's two-minute run PENDING |
+| Voice budget | not exercised at load here - A1's run is the load test (PENDING) |
+
+### Buffer-grant decision (proposal - needs owner ratification)
+
+**Measured facts.** AD-13's constraint reads "128-256 frame buffers". Both targets grant far
+outside it, and neither is a silent clamp - each is logged with numbers: the Fold7's exclusive
+MMAP stream is device-owned (burst 96 = 2 ms) and grants a 1536-frame buffer (32 ms); the
+Windows WASAPI exclusive stream grants 3840 frames (80 ms). Reducing either means giving up
+exclusive/low-latency mode. Yet the property the budget exists for - touch-to-RT input latency -
+is 0.00-4.31 ms worst case across 2,883 measured hits on both platforms, inside the ±5 ms CAP-4
+envelope, because performance input bypasses the engine thread entirely (AD-23's note-ingress
+ring) and is consumed at the next RT sub-block start; a buffer boundary is 32 ms (Fold7) /
+80 ms (Windows) of *command* latency, and doc commands ride the engine thread by design (AD-22).
+
+**Recommended decision.** Treat AD-13's 128-256 frames as a TARGET, not an acceptance gate:
+accept the device-owned grants as-is (Fold7 1536 / Windows 3840), hold the enforceable acceptance
+criteria at (a) touch-to-RT ≤ ±5 ms measured (met) and (b) drop-free playback at load (A1,
+pending), and keep the request at `kMaxBufferFrames` so a device that can grant less still does.
+The output-chain latency (one buffer plus the device path) is documented in the chrome; it is
+not part of CAP-4's input envelope. If the owner wants a stricter output figure, the only lever
+is abandoning exclusive mode - a trade the Fold7 (burst 96) and Windows poll both argue against.
 
 ## 4. Export and the null test
 
-1. Export the arrangement as **24-bit / 48 kHz** to a picked path (F101's flow).
-2. Export the SAME project on Windows (test bed) at 24/48.
-3. Compare: export-vs-live is exact by construction (`maxDiff == 0` pinned in the suite); the
-   cross-device check is the whole-WAV FNV-1a against `0x87a86aeb5a008909` - if the projects
-   differ from the golden scenario, compare the two WAVs' hashes against EACH OTHER and state
-   which comparison was used.
-4. Stems: export stems and confirm one `Stem N - <track>.wav` per track.
-5. Record the hashes.
+| Check | Method | Result |
+|---|---|---|
+| Export-vs-live identity | pinned in the suite (`maxDiff == 0`) | PASS (Windows suite) |
+| Device 24/48 export | on-device `engine_tests` export leg, 288,000 frames | PASS - "export golden (bit-identical with Windows)" |
+| Device 24/44.1 export | on-device `engine_tests` export leg, 264,600 frames | PASS - "export golden at 44.1 kHz (bit-identical with Windows)" |
+| Cross-device comparison used | whole-WAV FNV-1a against the pinned goldens `0x87a86aeb5a008909` / `0x1e4528859f1d50fa` (the acceptance scenario is the golden scenario) | the two exports are bit-identical by construction and by assertion |
+| Stems | one `Stem N - <track>.wav` per track | PASS (Windows suite's stem leg; device export legs cover the mix) |
+| Owner's picked-path export (F101 flow) | ACTION_CREATE_DOCUMENT on the Fold7 | PENDING (needs a by-touch export of the acceptance project) |
 
 ## 5. Residual closures carried into this run
 
-| Residual | Rows |
-|---|---|
-| Microphone capture (CAP-3's success clause) | F25-F30: record, counters, input mode, truncation on background, trim/normalise mints, assign to pad (sample-accurate against the click), assign to track |
-| Bluetooth sustained | F123: 10 minutes over the earbuds, no dropout |
-| Cross-device container round trip (story 3 ledger) | Windows-saved project + index copied into the Fold7's app dir, opened there, relink report resolves |
+| Residual | Rows | Result |
+|---|---|---|
+| Microphone capture (CAP-3's success clause) | F25-F30: record, counters, input mode, truncation on background, trim/normalise mints, assign to pad (sample-accurate against the click), assign to track | PENDING - needs a quiet room; the app side is ready (mic permission granted at launch, logcat `mic permission: granted`) |
+| Bluetooth sustained | F123: 10 minutes over the earbuds, no dropout | PASS 2026-12-10 by owner (F123, 10 min 37 s, no dropout) |
+| Cross-device container round trip (story 3 ledger) | Windows-saved project + index copied into the Fold7's app dir, opened there, relink report resolves | PASS with a caveat (below) |
+
+### Story-3 cross-device round trip - detail
+
+Executed 2026-12-10 with the Windows test bed's saved project
+(`%APPDATA%\GridController\ui-grid.gcp-1429735963353793137.autosave`, container v11, 47 assets,
+8 tracks, 8 regions, 56 undo entries) pushed into the Fold7's app-scoped directory as
+`grid-ui.gcp`, then launched with the device's autosave moved aside:
+
+- `opened '/data/user/0/uk.steveveitch.gridcontroller/grid-ui.gcp' (undo history: 56 entries, redo: 9)` - the container loads cross-device.
+- `relink: 46 resolved, 1 missing from the library index` - 46 of the project's 47 assets
+  resolve by hash against the device library. The one miss (`07f65817...`, Region 1's source)
+  is a library-INDEX coverage gap in app data, not a portability failure: the blob exists in
+  both stores (and was pushed for the check), but neither index carries a name entry for it -
+  it is one of the assets the 2026-12-10 manual Android index repair missed (46 entries for
+  47 doc assets). Ledgered as a data-repair item.
+- All 8 regions' stream caches minted/prewarmed on the device; the 8-track arrangement opened.
+- Device data restored afterwards: the original autosave + index were copied back and the app
+  relaunched (`restoring the last autosave ... relink: 46 ...`), byte-for-byte verified by size.
+
+Caveat: the Windows test-bed index itself was a degenerate 1-entry scratch at run time
+(`smoke kick renamed`), because a real defect (below) had overwritten it. The round trip
+therefore used the device's index for the name resolution; the Windows project file was the
+cross-device artefact. The defect is fixed, and re-running the round trip after the owner
+re-imports on Windows would exercise the literal project+index copy.
 
 ## 6. Result and sign-off
 
 | Item | Result |
 |---|---|
-| A1-A7 | |
-| Latency (3 runs) | |
-| Export hashes | |
-| Null test | |
-| Buffer-grant decision | |
-| F25-F30 | |
-| F123 sustained | |
-| Story 3 cross-device round trip | |
+| A1-A7 | PENDING (owner, by touch) |
+| Latency (3 runs) | Fold7 0.00 / ~1.00 / 4.00 ms (mean of means 0.99 ms); Windows 0.00 / 0.31 / 4.31 ms |
+| Export hashes | device exports bit-identical with Windows (both goldens asserted on-device) |
+| Null test | PASS (exact identity by construction; `maxDiff == 0` pinned; device goldens match) |
+| Buffer-grant decision | proposed with numbers (section 3); owner ratification pending |
+| F25-F30 | PENDING (quiet room) |
+| F123 sustained | PASS (10 min 37 s) |
+| Story 3 cross-device round trip | PASS with the index-coverage caveat (section 5) |
 
-**Open defects found during the run:** (one line each, id + observation)
+**Open defects found during the run:**
+
+1. **FIXED (2026-12-10) - the Windows console smokes overwrote the owner's library index.**
+   `runProjectSubstrateSmoke` (and every console smoke that imports) saved its scratch library
+   index to `%APPDATA%\GridController\library-index.json` - the UI shell's real index - so a
+   plain `grid-controller-windows.exe` launch replaced the owner's names/tags with the smoke's
+   single `smoke kick renamed` entry (and wrote a scratch blob into the real store). This is
+   the Windows twin of the Android story-4 smoke wipe fixed earlier the same day. Fix:
+   `ConsolePlatformServices` gained an app-data override; the console branch points the
+   services at a private `<temp>\GridControllerConsoleSmokeData` directory, deleted at the end
+   of the run. Verified: a full smoke run (exit 0) leaves the production index's hash and
+   mtime unchanged (`695C4981...`, 05:24:42) and deletes the temp data. `--ui` keeps the real
+   data directory.
+2. **OPEN (data repair)** - the device library index covers 46 of the project's 47 assets;
+   `07f658172935f3d69a060f8b73aea3f3baea1b79c2a1a8262d300fac9c1a69de` (Region 1's source)
+   has a blob but no index entry. Leftover from the 2026-12-10 manual index reconstruction;
+   the asset names fine as an import; one manual re-import or an index entry repair closes it.
 
 **Sign-off:** ____________________  **Date:** ____________
+
+## 7. Remaining owner legs (to finish story 19)
+
+Run on the Fold7 with `build-fold7.bat install` at the fixed head:
+
+1. Section 1: build the scenario from empty (drums / bass / chords / region-filled tracks 5-8),
+   save once.
+2. Section 2 A1-A7 (the two-minute continuous run, chrome, mix gestures, undo, fold, lock,
+   save/relaunch).
+3. Section 5 microphone F25-F30 in a quiet room (record, counters, truncation on background,
+   trim/normalise, assign to pad sample-accurately against the click, assign to track).
+4. Section 4's picked-path export (ACTION_CREATE_DOCUMENT) of the acceptance project, and the
+   stems tree; compare the two WAVs' hashes if the project differs from the golden scenario.
+5. Ratify (or amend) the buffer-grant decision in section 3.
+6. Optional: after re-importing on Windows, re-run the literal project+index cross-device copy.

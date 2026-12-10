@@ -74,10 +74,23 @@ public:
 
     [[nodiscard]] juce::String appDataDirectory() const override
     {
+        if (appDataOverride.isNotEmpty())
+            return appDataOverride;
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                    .getChildFile ("GridController")
                    .getFullPathName();
     }
+
+    // The console smokes must never write the owner's app-scoped data (the
+    // library index and blob store): the story-4 substrate smoke saves its
+    // one-entry scratch index, which used to overwrite the UI shell's real
+    // index on every plain launch (the Windows twin of the Android
+    // story-4 smoke wipe fixed 2026-12-10). The smoke branch points the
+    // services at a temp data directory instead; --ui keeps the real one.
+    void setAppDataDirectoryOverride (juce::String directory) { appDataOverride = std::move (directory); }
+
+private:
+    juce::String appDataOverride;
 };
 
 using gc::core::io::LogSeverity;
@@ -137,8 +150,10 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     gc::shell::windows::PlainFsAdapter fs;
 
     // The smoke lives in the temp dir; index and blob store live in the
-    // app-scoped directory exactly as the controller places them in real use.
-    // Directory setup is shell-owned (the file port has no mkdir — AD-11).
+    // services' app-data directory exactly as the controller places them in
+    // real use — which for a console smoke is the private temp data directory
+    // the caller installs (never the UI shell's real one; see the services'
+    // override). Directory setup is shell-owned (the file port has no mkdir — AD-11).
     if (! juce::File (services.appDataDirectory()).createDirectory().wasOk()
         || ! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
     {
@@ -7273,6 +7288,17 @@ int main (int argc, char* argv[])
     else
     {
         ConsolePlatformServices services;
+
+        // The console smokes own their app-scoped data (see the services'
+        // override comment): index + blob store live under a temp directory,
+        // deleted at the end, so a plain smoke launch never touches the UI
+        // shell's real library index or sample store.
+        const auto smokeDataDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                      .getChildFile ("GridControllerConsoleSmokeData");
+        smokeDataDir.deleteRecursively();
+        smokeDataDir.createDirectory();
+        services.setAppDataDirectoryOverride (smokeDataDir.getFullPathName());
+
         services.log (gc::core::io::LogSeverity::info,
                       "grid-controller windows test bed - story 14 (engine core, sequencer, pad ingress, drum programs, "
                       "real-time record and quantise, the clips/arrangement capture; pass --ui for the seven-tab window)");
@@ -7354,6 +7380,8 @@ int main (int argc, char* argv[])
                               + juce::String ((std::int64_t) audioPort.renderedSamplePosition())
                               + " rendered samples, exiting 0");
         }
+
+        smokeDataDir.deleteRecursively();
     }
 
     timeEndPeriod (1);
