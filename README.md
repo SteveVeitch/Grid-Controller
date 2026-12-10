@@ -4,8 +4,8 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 ## Status
 
-**Epic 1 — 16 of 20 stories done, 3 in review, 1 remaining.** Both targets build
-and run today:
+**Epic 1 — 16 of 23 story keys done, 6 in review, 1 remaining.** Both targets
+build and run today:
 
 | Story | Status | Capability |
 |---|---|---|
@@ -18,6 +18,7 @@ and run today:
 | 7 | done | Drum program — layers, velocity bands, choke/mute groups (CAP-6) |
 | 8 | done | Velocity authoring — capture tiers Soft 50 / Medium 90 / Hard 120 (CAP-5) |
 | 9 | done | Step sequencer — probability/ratchet/swing/length + the step velocity lane (CAP-8) |
+| 9a | in review | Steps beat header and grid zoom — absolute beat numbers, pinch/pan, playhead follow (UI-only) |
 | 10 | done | Real-time record and quantise — count-in, note repeat, exact undo (CAP-9) |
 | 11 | done | Microphone sampling — record, trim, normalise, assign (CAP-3) |
 | 12 | done | Melodic instrument — multisampled zones, shared filter/env, NOTE mode, the note lane (CAP-7, CAP-5) |
@@ -28,7 +29,12 @@ and run today:
 | 16 | in review | Export and null-test harness — 16/24-bit WAV at 44.1/48 through the live render path, stems, export-vs-live null (CAP-13) |
 | 17 | in review | Fold lifecycle — display move, foreground service, share-sheet receive, cover-screen geometry (CAP-14) |
 | 18 | in review | Bluetooth playback review — engine-owned playback-only gate, route detection in both shells, persistent timing warning, performance/mic disabled (CAP-15) |
-| 19 | remaining | Success-signal acceptance run on the Fold7 |
+| 18a | in review | Tempo control — editable transport tempo, ±1/±10 BPM drawer, one undoable command per tap |
+| 19 | ready | Success-signal acceptance run on the Fold7 |
+| 20 | in review | Step pattern presets — 13 built-in drum patterns matched to bank sample names (CAP-16, post-v1) |
+
+Every in-review story is implemented, tested and green; each awaits its
+owner-run device/hands-check legs (see `HANDOFF.md`).
 
 The project container is at **format_version 11** (stories 7/9/10/12/13/14/15/16a
 each migrated it; older files load and re-stamp).
@@ -56,7 +62,7 @@ decisions.
 
 ## Target state — what the finished app looks like
 
-A browser-viewable UI mockup shows the **target state** of the finished instrument — stories 1–18 as built today, plus everything the spec still holds. Open
+A browser-viewable UI mockup shows the **target state** of the finished instrument — every implemented story (1–18, plus 9a, 18a and the post-v1 preset story 20), plus everything the spec still holds. Open
 [`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server) for the interactive version. Rendered views:
 
 ![Windows 11 test bed — Perform view with bottom tab bar](_bmad-output/ux/target-ui/shots/windows.jpeg)
@@ -68,7 +74,7 @@ A browser-viewable UI mockup shows the **target state** of the finished instrume
 *Fold7: unfolded (8.0″) keeps pads, sequencer and program visible together in the Perform view; folded (6.5″) runs the same seven tabs as one column.*
 
 - **The seven tabs are identical everywhere:** **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange.
-- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements stories 1–18, and all seven tabs are live (Session and Arrange are real panes, not placeholders).
+- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements every story except the story 19 acceptance run, and all seven tabs are live (Session and Arrange are real panes, not placeholders). The mockup does not yet show the Steps beat header/zoom or the PRESET chooser (UX follow-up).
 - The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
@@ -86,10 +92,14 @@ Our code compiles under `/W4 /WX` on MSVC and `-Wall -Wextra -Werror` under the 
 From a VS dev shell (`vcvars64.bat`), at the repository root:
 
 ```bat
+set CMAKE_BUILD_PARALLEL_LEVEL=2
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+`CMAKE_BUILD_PARALLEL_LEVEL=2` is not cosmetic: MSVC intermittently ICEs at
+higher parallelism on this machine, so do not raise it.
 
 Run the app:
 
@@ -98,7 +108,7 @@ Run the app:
 .\build\shells\windows\grid-controller-windows.exe --ui     :: pad grid window
 ```
 
-The no-argument path is the exit-0 smoke (audio device, tone, import, engine legs). `--ui` opens the touch UI and runs the 60-second automated latency leg.
+The no-argument path is the exit-0 smoke (audio device, tone, import, engine legs). `--ui` opens the touch UI; a plain launch is silent, and the 60-second automated latency leg is opt-in (`--latency-leg`).
 
 ### Android (Fold7)
 
@@ -112,6 +122,8 @@ adb shell am start -n uk.steveveitch.gridcontroller/.MainActivity
 ```
 
 Debug builds are for iteration; release (`RelWithDebInfo` C++) is the only build whose pacing and latency numbers are meaningful.
+
+Diagnostic legs are opt-in on Android too: a plain launch is silent, `--ez latency_leg true` runs the latency leg, and `--ez startup_smokes true` runs the startup diagnostic smokes (they write scratch files and never touch the production library index).
 
 Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keystore `shells/android/keystore/grid-controller.jks`.
 
@@ -128,7 +140,7 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 ## Verification today
 
-- 288 core test cases / 222,463 assertions and 91 UI cases / 1,788 assertions green; release `ctest` 100% pass.
+- 311 core test cases / 265,310 assertions and 127 UI cases / 4,728 assertions green; release `ctest` 100% pass.
 - Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5.
 - Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 mean 0.08 / max 2.00 ms (1536-frame grant); Windows mean 0.21 / max 3.40 ms (3840-frame grant, buffer-grant decision still open).

@@ -31,8 +31,9 @@ point; each folder has a short `README.md` too.
 - **Story files:** [`specs/spec-grid-controller/stories/`](specs/spec-grid-controller/stories/) — one file per story, named `<id>-<slug>.md`
 - **Live status:** [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml)
 
-Story ids are project-wide and stable (`1`…`19`, plus `16a` inserted between
-`15` and `16`), **not** epic-relative. All stories are in Epic 1.
+Story ids are project-wide and stable (`1`…`20`, plus `9a`, `16a` and `18a`
+inserted where they were raised), **not** epic-relative. All stories are in
+Epic 1.
 
 ## Rules
 
@@ -44,8 +45,12 @@ Story ids are project-wide and stable (`1`…`19`, plus `16a` inserted between
   at the end. Never splice mid-file; never rewrite old entries.
 - **Story status:** update `sprint-status.yaml` when a story changes state.
 
-## Status at a glance (2026-12-03)
+## Status at a glance (2026-12-10)
 
 - **Done:** stories 1–15 and 16a
-- **In review:** stories 16 (export) and 17 (fold lifecycle)
-- **Remaining:** story 18 (Bluetooth playback review), story 19 (acceptance run)
+- **In review** (implemented and green; awaiting owner device/hands-check legs):
+  stories 9a (Steps beat header/zoom), 16 (export), 17 (fold lifecycle), 18
+  (Bluetooth playback review), 18a (tempo control), 20 (CAP-16 step presets,
+  post-v1)
+- **Ready for dev:** story 19 (success-signal acceptance run), gated behind the
+  device legs above
