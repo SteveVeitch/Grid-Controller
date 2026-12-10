@@ -273,18 +273,20 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 Run by touch on the next Fold7 build; report one line per row (`F135 P - ...`).
 
-- **F135** - open Steps at length 16 and 64 on the cover: beat numbers, brighter
-  bar starts, the bar separator and the `x1.0` readout are legible and inside the
-  pane. Pinch over the grid: the focal column holds, pinch out returns to fit.
-- **F136** - a pinch whose first finger lands on an EMPTY step cell must not
-  program that step (the tap now commits on release and a magnify cancels it);
-  a plain tap on an empty cell still programs exactly one step. Report any
-  accidental programming as a defect.
-- **F137** - zoom in and pan by dragging the beat header: whole-column pan,
-  clamped, no undo entry, no programmed step; the note strip still scrolls
-  vertically on a melodic row.
-- **F138** - zoom in and press play: the playhead stays visible (minimal scroll,
-  loop wrap); stop and pan away; the stopped transport does not move the window.
+- **F135** - **P 2026-12-10** (owner, by touch). Open Steps at length 16 and 64
+  on the cover: beat numbers, brighter bar starts, the bar separator and the
+  `x1.0` readout are legible and inside the pane. Pinch over the grid: the focal
+  column holds, pinch out returns to fit.
+- **F136** - **P 2026-12-10** (owner, by touch). A pinch whose first finger lands
+  on an EMPTY step cell must not program that step (the tap commits on release
+  and a magnify cancels it); a plain tap on an empty cell still programs exactly
+  one step. Report any accidental programming as a defect.
+- **F137** - **P 2026-12-10** (owner, by touch). Zoom in and pan by dragging the
+  beat header: whole-column pan, clamped, no undo entry, no programmed step; the
+  note strip still scrolls vertically on a melodic row.
+- **F138** - **P 2026-12-10** (owner, by touch). Zoom in and press play: the
+  playhead stays visible (minimal scroll, loop wrap); stop and pan away; the
+  stopped transport does not move the window.
 
 ## Story 20 - Step pattern presets (CAP-16, owner rows, 2026-12-09)
 
@@ -312,11 +314,11 @@ Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
 
 ## Story 9a - addendum row (added 2026-12-10)
 
-- **F146** - on the cover (`~355 px`), zoomed in: the step editor row stays
-  reachable by touch (select a step, edit velocity/gate, preview) inside the pane
-  with nothing clipped; the `xN.N` readout keeps updating; a pinch made while
-  already at `x1.0` does nothing (no zoom-out past fit, every column stays
-  visible).
+- **F146** - **P 2026-12-10** (owner, by touch). On the cover (`~355 px`), zoomed
+  in: the step editor row stays reachable by touch (select a step, edit
+  velocity/gate, preview) inside the pane with nothing clipped; the `xN.N`
+  readout keeps updating; a pinch made while already at `x1.0` does nothing (no
+  zoom-out past fit, every column stays visible).
 
 ## Transport rewind (2026-12-10) - the two new gestures
 
