@@ -6282,6 +6282,10 @@ private:
         for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
             arrangeFeed.trackStreamStates.push_back (
                 (int) engineFrame.trackAudioFeed.tracks[(std::size_t) t].state);
+        // 2026-12-10 (CAP-11 honesty): the counted underruns ride the same rows,
+        // so a dropout is visible on the lane, never silent.
+        for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
+            arrangeFeed.trackUnderruns.push_back (engineFrame.trackAudioFeed.tracks[(std::size_t) t].underruns);
         for (const auto& region : doc.regions)
         {
             int streamState = (int) gc::core::engine::StreamState::idle;

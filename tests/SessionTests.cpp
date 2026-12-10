@@ -1122,3 +1122,23 @@ TEST_CASE ("2026-12-10: the region card maps a mid-range trim/fade to the middle
     CHECK (card.fadeOutX() > fade.getX() + fadeThird - 2);
     CHECK (card.fadeOutX() < fade.getX() + 2 * fadeThird + 2);
 }
+
+TEST_CASE ("2026-12-10: a lane shows its counted dropouts (CAP-11 honesty)")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline pane (recorder);
+    pane.setBounds (0, 0, 1100, 900);
+    pane.resized();
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds = { 1, 2 };
+    feed.trackNames = { "Kick", "Snare" };
+    feed.trackStreamStates = { (int) gc::core::engine::StreamState::ready,
+                               (int) gc::core::engine::StreamState::ready };
+    feed.trackUnderruns = { 0, 3 };
+    pane.setFeed (feed);
+
+    CHECK (pane.laneDropText (0).isEmpty());          // a clean lane says nothing
+    CHECK (pane.laneDropText (1) == "3 DROP");        // a starved lane counts out loud
+    CHECK (pane.laneDropText (5).isEmpty());          // out of range is inert
+}

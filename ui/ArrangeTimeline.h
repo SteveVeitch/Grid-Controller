@@ -116,6 +116,7 @@ public:
         std::vector<std::int64_t> regionSourceTotals;   // the source's project-rate length per region (the card's trim bound)
         std::vector<int> regionStreamStates;   // engine::StreamState per region
         std::vector<int> trackStreamStates;    // per lane (trackIds order)
+    std::vector<std::int32_t> trackUnderruns;   // 2026-12-10: the counted starvation spans per lane (D12 honesty)
         std::int64_t barFrames = 0;            // Transport::barLengthSamples at the current rate/tempo
         std::int64_t selectedRegionId = 0;     // UI-transient (AD-24)
         juce::String hint;                     // the shell's refusal/hint line (empty = none)
@@ -937,6 +938,7 @@ public:
                              || newFeed.regionSourceTotals != feed.regionSourceTotals
                              || newFeed.regionStreamStates != feed.regionStreamStates
                              || newFeed.trackStreamStates != feed.trackStreamStates
+                             || newFeed.trackUnderruns != feed.trackUnderruns
                              || newFeed.selectedRegionId != feed.selectedRegionId
                              || newFeed.barFrames != feed.barFrames
                              || newFeed.exportState != feed.exportState
@@ -963,6 +965,17 @@ public:
         refreshExportCard();
         resized();
         repaint();
+    }
+
+    // 2026-12-10 (CAP-11/D12): the lane's counted-dropout readout. Empty when
+    // the lane has never starved; "<n> DROP" once it has - a dropout is never
+    // silent (the engine counts one per contiguous starvation span).
+    [[nodiscard]] juce::String laneDropText (int index) const
+    {
+        if (index < 0 || index >= (int) feed.trackUnderruns.size())
+            return {};
+        const auto drops = feed.trackUnderruns[(std::size_t) index];
+        return drops > 0 ? juce::String ((int) drops) + " DROP" : juce::String();
     }
 
 private:

@@ -96,6 +96,20 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             g.setColour (juce::Colour (0xff101418));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
             g.drawText (text, chip, juce::Justification::centred);
+
+            // 2026-12-10 (CAP-11 honesty / hands-check W91): the counted
+            // underruns are TELEMETRY the lane must show - a dropout is never
+            // silent. The engine counts one per contiguous starvation span;
+            // the count sits beside the state chip in the refusal colour.
+            const auto drops = t < (int) feed.trackUnderruns.size() ? feed.trackUnderruns[(std::size_t) t] : 0;
+            if (drops > 0)
+            {
+                g.setColour (juce::Colour (Pad::dangerRefusal));
+                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
+                g.drawText (laneDropText (t),
+                            chip.translated (-(chip.getWidth() + 4), 0).withWidth (chip.getWidth() + 2),
+                            juce::Justification::centredRight);
+            }
         }
 
         auto body = geo.laneBody (t);
