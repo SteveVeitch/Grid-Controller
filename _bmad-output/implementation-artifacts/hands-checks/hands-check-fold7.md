@@ -385,6 +385,7 @@ under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
 | N. Export | F100-F106 | **P** (2026-12-10, by touch) - card on the cover, mix at 24/48 and 16/44.1, stems into a tree, cancel, both refusals |
 | O. Fold / focus / chrome | F107-F114, F134 | **P** (2026-12-10, by touch) - fold/unfold with one settle and no recreation, lock playback (AD-25), focus loss stop, chrome on both displays |
 | P. Persistence | F125-F129 | **P** (2026-12-10, by touch) - autosave restore, force-stop restore, no corruption, refusals named, numbers honest |
+| Q. Tempo (18a) | F130-F133 | **P** (2026-12-10, by touch) - drawer nudges, end-stop inertness, 44 dp on both displays, live tempo change + reload |
 
 **Latency leg (F35) FAILED on the first run, then PASSED after the fix (2026-12-10).** Run 1:
 deltas 1-421 were 0.00-3.00 ms, then hit 422 published `+1796648868111.00 ms` and the leg
