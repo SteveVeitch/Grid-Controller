@@ -221,7 +221,7 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 | F120 | Check the cover while gated | Warning band visible; pads outlined; Rec dimmed but the tap still forwards and is refused | **P** 2026-12-10 | On the cover: the band spans the width and stays readable, pads carry the danger outline, Rec is dimmed; tapping it still forwards the arm and is refused with the reason; the band does not push the pane off-screen. |
 | F121 | Disconnect Bluetooth mid-playback | Warning clears; performance and mic re-enable; transport position preserved | **P** 2026-12-10 | Owner-observed by touch: on disconnect the warning band cleared, the route cell returned, pads sounded again and Record armed normally, and the transport kept its position (no restart). |
 | F122 | Take a call / lose focus while gated | Transport stops cleanly; no auto-resume; gate state stays correct | **P** 2026-12-10 | Owner-observed: the transport stopped on focus loss, the position was preserved, no auto-resume followed, and the BT gate state was unchanged after returning. The focus path itself is evidenced in logcat by `audio focus: request GRANTED` / `audio focus: abandoned (transport stopped)`. |
-| F123 | Play a 10-minute mix over Bluetooth | No dropouts or stalls | **P\*** 2026-12-10 | Owner played the restored project over the earbuds with no dropouts, stalls or route loss. The run so far is short of TEN MINUTES, so CAP-15's sustained clause is still to be demonstrated - do it as part of the story-19 acceptance run (start Play and leave it; the stream logs `reopened stream after device change` or counted underruns if it breaks). |
+| F123 | Play a 10-minute mix over Bluetooth | No dropouts or stalls | **P** 2026-12-10 | Continuous playback over the earbuds from `05:10:48` to `05:21:25` = **10 min 37 s** with no route change, no stream reopen, no stall, no error and no underrun line. The foreground service started and stopped cleanly around it (`starting the foreground service (AD-25)` / `stopped (the transport is no longer playing)`), and focus was granted then abandoned. The only warnings in the window were honest quantise refusals (`strength 100 over 46 record(s) would move no offset`). |
 | F124 | Reconnect Bluetooth after a disconnect | Gate re-engages; no stuck state | **P** 2026-12-10 | Owner-observed: on reconnect the band returned, pads refused again and audition still sounded - the same gate re-engaged with no half-state and no flapping. |
 
 ## 14. Persistence, honesty and recovery
@@ -259,7 +259,7 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 1. F35 (fixed): the latency model assumed wall-clock event stamps; this platform stamps the monotonic base. Fixed in `core/io/InputLatency.h`; re-run 535 hits / 0 failed / min 0.00 / mean 0.34 / max 2.00 ms.
 2. Microphone rows F25-F30 unrun - the only CAP-3 evidence still missing before story 19.
-3. Bluetooth section (F115-F124) **P** by touch 2026-12-10 with real earbuds (LE-Bose QC Earbuds SV): route classified `bluetooth (playback only)`, gate closed at generation 1, pads and Record refused with the reason, audition and sequenced playback still sound, the cover band OK, disconnect clears, focus loss stops, reconnect re-engages. **F123 is P\*** - the sustained ten-minute run is still to be demonstrated (story 19).
+3. Bluetooth section (F115-F124) **P** by touch 2026-12-10 with real earbuds (LE-Bose QC Earbuds SV): route classified `bluetooth (playback only)`, gate closed at generation 1, pads and Record refused with the reason, audition and sequenced playback still sound, the cover band OK, disconnect clears, focus loss stops, reconnect re-engages, and a **10 min 37 s sustained playback with no dropout, stall or route change** (CAP-15's sustained clause).
 
 **Measured numbers (grant / latency / underruns / export hashes):**
 
@@ -386,7 +386,7 @@ under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
 | O. Fold / focus / chrome | F107-F114, F134 | **P** (2026-12-10, by touch) - fold/unfold with one settle and no recreation, lock playback (AD-25), focus loss stop, chrome on both displays |
 | P. Persistence | F125-F129 | **P** (2026-12-10, by touch) - autosave restore, force-stop restore, no corruption, refusals named, numbers honest |
 | Q. Tempo (18a) | F130-F133 | **P** (2026-12-10, by touch) - drawer nudges, end-stop inertness, 44 dp on both displays, live tempo change + reload |
-| R. Bluetooth (18) | F115-F124 | **P** (2026-12-10, by touch, real earbuds) - route classify, gate at generation 1, refusals named, audition + sequenced playback alive, cover band, disconnect/reconnect, focus stop. F123's ten-minute sustained run still to do |
+| R. Bluetooth (18) | F115-F124 | **P** (2026-12-10, by touch, real earbuds) - route classify, gate at generation 1, refusals named, audition + sequenced playback alive, cover band, disconnect/reconnect, focus stop, and a 10 min 37 s sustained run with no dropout |
 
 **Latency leg (F35) FAILED on the first run, then PASSED after the fix (2026-12-10).** Run 1:
 deltas 1-421 were 0.00-3.00 ms, then hit 422 published `+1796648868111.00 ms` and the leg

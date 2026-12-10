@@ -2,7 +2,7 @@
 title: 'Story 18 — Bluetooth playback review'
 type: 'feature'
 created: '2026-12-03'
-status: 'review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: edbc9fc
 review_loop_iteration: 0
