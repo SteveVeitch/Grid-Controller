@@ -43,31 +43,31 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F11 | Library → import a WAV through the SAF picker | Row appears with duration/size; imported-origin chip | | |
-| F12 | Audition it | Preview plays and stops | | |
-| F13 | Import an MP3 and an AIFF | Both import; honest durations | | |
-| F14 | Try a corrupt/truncated WAV | Refused with a stated reason | | |
-| F15 | Import the kit pack `.xpa` at `…\F9 Trinity Kits Standalone\F9 Trinity Kits\F9 Trinity Kits.xpa` | Lands as named banks (808 / 80s / 909); bank name visible | | |
-| F16 | Import the loose kit folder `…\F9 Trinity Kits Standalone\F9 Trinity Kits` (fresh project, or accept the overwrite prompt) | Loose layout imports; if it re-imports the same kits, the overwrite confirmation names them | | |
-| F17 | Import from a cloud/other provider via the SAF picker (if available) | Streamed read works or refuses visibly | | |
-| F18 | Edit tags and filter by tag chip | Persists; filtering works | | |
-| F19 | Remove an unused sample | Row disappears | | |
-| F20 | Remove a sample used by a pad | Cascades/refuses as designed; no orphan | | |
-| F21 | **Cold share:** close the app fully, then share a WAV from another app to Grid Controller | App launches, imports, opens the Library tab | | |
-| F22 | **Cold share:** repeat with the `.xpa` | Imports as a pack/bank | | |
-| F23 | **Warm share:** with the app running, share a WAV from another app | `onNewIntent` receives it, imports, opens Library | | |
-| F24 | Share a file while an import is already running | Refused visibly (busy importer) | | |
+| F11 | Library → import a WAV through the SAF picker | Row appears with duration/size; imported-origin chip | **P** 2026-12-10 | `Download/gc/tone.wav`: row, duration/size, imported-origin chip. |
+| F12 | Audition it | Preview plays and stops | **P** 2026-12-10 | Plays; a second row's audition takes over; stop works. |
+| F13 | Import an MP3 and an AIFF | Both import; honest durations | **P** 2026-12-10 | `tone.mp3` and the synthesised 1 s / 44.1 kHz `tone.aiff` both import with honest durations. |
+| F14 | Try a corrupt/truncated WAV | Refused with a stated reason | **P** 2026-12-10 | 301-byte truncated `corrupt.wav`: refused naming the truncation; no row, no partial asset. |
+| F15 | Import the kit pack `.xpa` at `…\F9 Trinity Kits Standalone\F9 Trinity Kits\F9 Trinity Kits.xpa` | Lands as named banks (808 / 80s / 909); bank name visible | **P** 2026-12-10 | Analysis → confirmation → named banks; names visible in Program/Steps. |
+| F16 | Import the loose kit folder `…\F9 Trinity Kits Standalone\F9 Trinity Kits` (fresh project, or accept the overwrite prompt) | Loose layout imports; if it re-imports the same kits, the overwrite confirmation names them | **P** 2026-12-10 | Overwrite confirmation named the kits; cancelled, banks intact. |
+| F17 | Import from a cloud/other provider via the SAF picker (if available) | Streamed read works or refuses visibly | **P** 2026-12-10 | Cloud-provider read behaved (streamed or visibly refused). |
+| F18 | Edit tags and filter by tag chip | Persists; filtering works | **P** 2026-12-10 | Tags edited, chip filter works, survives relaunch. |
+| F19 | Remove an unused sample | Row disappears | **P** 2026-12-10 | Row and asset removed. |
+| F20 | Remove a sample used by a pad | Cascades/refuses as designed; no orphan | **P** 2026-12-10 | Cascaded as designed; no orphan pad, no crash. |
+| F21 | **Cold share:** close the app fully, then share a WAV from another app to Grid Controller | App launches, imports, opens the Library tab | **P** 2026-12-10 | Cold share launched, imported, landed on Library. |
+| F22 | **Cold share:** repeat with the `.xpa` | Imports as a pack/bank | **P** 2026-12-10 | Imported as pack/banks on the cold path. |
+| F23 | **Warm share:** with the app running, share a WAV from another app | `onNewIntent` receives it, imports, opens Library | **P** 2026-12-10 | Warm share imported via `onNewIntent`; Library opened. |
+| F24 | Share a file while an import is already running | Refused visibly (busy importer) | **P** 2026-12-10 | Visible busy refusal; no hang, no partial import. |
 
 ## 2. Microphone capture (story 11)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F25 | Capture → record ~10 s, then stop | Elapsed/dropped counters honest; take committed | | |
-| F26 | Look at the input-mode line | Exclusive AAudio input expected; if shared fallback, reason + impact stated | | |
-| F27 | Background the app mid-capture, then return | Capture finalises truncated and says so (no corrupt take) | | |
-| F28 | Trim in/out and normalise | Trim applies; normalise mints a new take; source intact | | |
-| F29 | Assign the take to a pad and play against the metronome | Sample-accurate; audible | | |
-| F30 | Assign the take to a track (region) | Region lands at the playhead bar | | |
+| F25 | Capture → record ~10 s, then stop | Elapsed/dropped counters honest; take committed | **B** 2026-12-10 | Owner cannot test at the moment (no suitable environment to record audio) - re-run before story 19. |
+| F26 | Look at the input-mode line | Exclusive AAudio input expected; if shared fallback, reason + impact stated | **B** 2026-12-10 | Blocked with F25 (no capture to inspect). |
+| F27 | Background the app mid-capture, then return | Capture finalises truncated and says so (no corrupt take) | **B** 2026-12-10 | Blocked with F25. |
+| F28 | Trim in/out and normalise | Trim applies; normalise mints a new take; source intact | **B** 2026-12-10 | Blocked - needs a real take from F25. |
+| F29 | Assign the take to a pad and play against the metronome | Sample-accurate; audible | **B** 2026-12-10 | Blocked - needs a real take from F25. |
+| F30 | Assign the take to a track (region) | Region lands at the playhead bar | **B** 2026-12-10 | Blocked - needs a real take from F25. |
 
 ## 3. Perform — pads, tiers, mute, latency (stories 6, 8)
 
@@ -357,3 +357,13 @@ under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
 
 **Next:** the touch rows, in file order - F11 onward (Library/import), then Sessions
 (F135-F138, F139-F145, F146-F148), and section 13 stays blocked without BT hardware.
+
+### Progress by phase (this session)
+
+| Phase | Rows | Result |
+|---|---|---|
+| A. Steps 9a | F135-F138, F146 | **P** (2026-12-10, by touch) - story 9a stamped done |
+| B. Presets / assign | F139-F145 | **P** (2026-12-10, by touch) - story 20 stamped done |
+| C. Rewind + basics | F147, F148, F37 | **P** (2026-12-10, by touch) - ruler hit band fine at 24 dp |
+| D. Library / packs / share | F11-F24 | **P** (2026-12-10, by touch) - SAF import (WAV/MP3/AIFF), truncation refusal, `.xpa` + loose pack, tags, removal cascade, cold + warm share, busy refusal |
+| E. Microphone | F25-F30 | **B** - owner cannot test at the moment (needs a quiet capture environment); re-run before story 19 |
