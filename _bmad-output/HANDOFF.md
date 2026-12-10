@@ -179,6 +179,27 @@ Spec changes follow this order:
 
 ## Next step
 
+### RESUME HERE — fresh session, 2026-12-10 (HEAD `3904008`, pushed, tree clean)
+
+**Where things stand.** Every implementation story is built (1-15 and 16a are done and committed); six sit in review only because their owner device/hands-check legs have not run (9a, 16, 17, 18, 18a, 20). The **Windows hands-check list is complete** (`hands-checks/hands-check-windows.md`: W86-W103 and W108-W112 recorded, W113-W128 from the earlier pass, W119-W121 blocked for want of a trackpad). Nine defects were fixed during that pass and are bulleted above; four items stay open in `deferred-work.md` (card overlays the bottom lane at 8 tracks; ruler hit band 24 dp; no "OpHat" role alias; the preset confirm fires before the "already matches" check and shows the raw step count).
+
+**Do next, in this order.**
+
+1. **Re-run W76-W79** on the current build (Session rows from the 2026-12-05 pass, the only Windows rows not re-confirmed).
+2. **Run the Fold7 list** (`hands-checks/hands-check-fold7.md`) — it has never been run against a current build. `build-fold7.bat install`, then work top to bottom; W104-W107 (Bluetooth) are blocked on the Windows test bed but belong to this list. Expect to find small things: that is what the pass is for. Record each row in the file as you go.
+3. Story 19 (success-signal acceptance run) is the last story and is gated on those legs.
+
+**Build/test facts for this machine.**
+- Close the Windows client **before** running `build-windows.bat` — a running client holds the exe, the build prints OK, and the old image stays on disk (this bit us once).
+- Always set `CMAKE_BUILD_PARALLEL_LEVEL=2` (MSVC ICEs at higher parallelism here).
+- `build-windows.bat test` = build + ctest. Gate at pause: `gc_core_tests` **315 / 553,441**, `gc_ui_tests` **131 / 4,758**, golden `affb3e0eddf2a747` unchanged, Windows smoke exit 0, `build-fold7.bat assembleDebug` green.
+- The test-bed desktop has **no trackpad**, so story 9a's pinch rows (W119-W121) are headless-verified only; they are Fold7 legs.
+- Start the client with `build-windows.bat ui` (or the exe with `--ui`); a plain launch is silent and the latency leg is opt-in (`--latency-leg`).
+
+**Current test-bed project state** (`%APPDATA%\GridController\ui-grid.gcp-*.autosave`, container `format_version 11`): 8 tracks / 8 regions (regions 1-7 extended with LOOP ON from the W91 run, lane 8 short), tempo 137 BPM, 47 assets relinked, the F9 Trinity 808/80s/909 kits in banks 0-2. Nothing here is precious — it is a scratch project for the pass.
+
+**Read first, in order:** this file's locked decisions; `specs/spec-grid-controller/SPEC.md`; `ARCHITECTURE-SPINE.md`; the story file you are touching; `implementation-artifacts/deferred-work.md` for what is already known-open.
+
 - **Session close 2026-12-10 (HEAD `9615847`, pushed; tree clean):** this session shipped 9a (beat header + pinch/zoom, `b448849`), CAP-16 presets (story 20, `44f2a01`), the preset/assign "already matches / already assigned" pre-checks (`c97db3c`, `10647f4`), and three Android defects found by owner testing: autosave restore (`783782a`), the import summary/CLOSE (`f7af0c9`), and the launch smoke no longer wiping the library index (`558b10f`); the startup smokes are now opt-in (`9615847`, `--ez startup_smokes true`). The Fold7 runs the fixed debug build and its index was repaired to 46 entries (`relink: 46 asset(s) resolved by hash`), so pad names and preset role matching work. The Windows test bed's app data was cleared on owner request (backup: `%APPDATA%\GridController-cleared-20261209-232229`) and its client is not running. Remaining: the 9a/preset device legs below and the Windows hands-check resume at W86; no code work is in flight.
 - **Transport rewind legs (2026-12-10):** on the current build, run W131-W132 (Windows) and F147-F148 (Fold7): Stop on a stopped transport rewinds to bar 0 while a Stop during playback holds the position, and a tap on the Arrange ruler locates to that bar (clamped). These make the rest of the region/export rows testable from any position.
 - **Story 9a device legs (2026-12-09):** `build-fold7.bat install`, then hands-checks W118-W121 + W129-W130 (Windows test-bed) and F135-F138 + F146 (Fold7 by touch): beat header at 16 and 64 steps, pinch zoom/pinch-out (and a pinch at fit doing nothing), a pinch starting on an empty cell programming nothing, header pan with no undo entry, zoomed playhead follow, editor row reachable while zoomed. Story stays `review` until those run.
