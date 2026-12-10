@@ -483,3 +483,35 @@ Run on the next Windows build; report one line per row (`W131 P - ...`).
   (position ~`00:13.9...` at 137 BPM) with one `locate: bar 32` log line, no undo
   entry, no span/region gesture fired. Tap the far right of the ruler: it clamps
   to bar 255, not past the timeline. Tap bar 0: back to the start.
+
+---
+
+# Session log — 2026-12-10 (owner-run, Windows list completed)
+
+**Build:** head `e07ba34` at close; the session started at `db373ca` and fixed nine defects
+along the way (see the HANDOFF bullet "Windows hands-check 2026-12-10"). Gate at close:
+`gc_core_tests` 315 / 553,441, `gc_ui_tests` 131 / 4,758, golden `affb3e0eddf2a747`
+unchanged, Windows smoke and Android `assembleDebug` green.
+
+## Results this session
+
+| Section | Result |
+|---|---|
+| 15. Tempo (18a) | W113-W117 **P** |
+| Story 9a (Steps header/zoom) | W118 **P**; W119-W121 **B** (desktop PC, no trackpad; pinned headlessly and left to the Fold7 touch legs) |
+| Story 20 (presets) | W122-W128 **P** except W123 step 5 (**F**: the OVERWRITE confirm fires before the "already matches" check; its counts show the preset's raw step count) |
+| 10. Regions | W86-W91 **P** (W91 7 of 8 lanes: the card overlays the bottom lane at 8 tracks) |
+| 11. Export | W92-W98 **P** |
+| 12. Lifecycle | W99-W103 **P** / N-A |
+| 14. Persistence | W108-W112 **P** (W110 proved the restored session still carries its undo history) |
+
+## Notes / non-findings
+
+- The "sound keeps repeating past the region" was the 4-bar **Steps pattern**; muting the
+  B0 pads silenced it and the engine is verified silent 12 bars past a region.
+- Undo is one command per tap: after eight region removals plus a tempo edit, the first
+  Undo reverts the tempo. Working as designed.
+- A stale binary bit once: the running app held the exe, `build-windows.bat` reported OK and
+  the old image stayed on disk. **Close the client before building.**
+- The temporary `GC_REFUSAL` trace used to chase the one-off `refused: 1` was removed; the
+  refusal did not reproduce from a clean start.
