@@ -292,25 +292,30 @@ Run by touch on the next Fold7 build; report one line per row (`F135 P - ...`).
 
 Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
 
-- **F139** - open Steps on a named kit, tap PRESET, choose a subgenre: the chooser
-  fits the cover width (every cell >= 44 dp), the grid fills, the tempo lands at
-  the native BPM, and undo removes it in one step.
-- **F140** - overwrite confirmation by touch: CANCEL is inert; OVERWRITE applies
-  once; re-applying the same preset reports "Already matches" with no undo
-  entry. An unnamed bank is refused naming the missing roles.
-- **F141** - a partially named kit names its silent roles in the card and the
-  result row.
-- **F142** - the two-level chooser is reachable by touch (family -> chips -> BACK /
-  CLOSE) and the modal blocks step edits while open.
-- **F143** - after applying, play it and judge each family audibly (D&B two-step,
-  house four-on-the-floor with offbeat hats, hardstyle kick + offbeat bass);
-  note any row you want retuned.
-- **F144** - save/reload keeps the applied pattern, swing and tempo; pinch/zoom
-  and the note strip still work after closing the chooser.
+- **F139** - **P 2026-12-10** (owner, by touch). Open Steps on a named kit, tap
+  PRESET, choose a subgenre: the chooser fits the cover width (every cell >= 44
+  dp), the grid fills, the tempo lands at the native BPM, and undo removes it in
+  one step.
+- **F140** - **P 2026-12-10** (owner, by touch). Overwrite confirmation by touch:
+  CANCEL is inert; OVERWRITE applies once; re-applying the same preset reports
+  "Already matches" with no undo entry **and no OVERWRITE prompt** (the
+  2026-12-10 fix - one identity rule in the shell); the prompt states the BUILT
+  record count. An unnamed bank is refused naming the missing roles.
+- **F141** - **P 2026-12-10** (owner, by touch). A partially named kit names its
+  silent roles in the card and the result row.
+- **F142** - **P 2026-12-10** (owner, by touch). The two-level chooser is
+  reachable by touch (family -> chips -> BACK / CLOSE) and the modal blocks step
+  edits while open.
+- **F143** - **P 2026-12-10** (owner, by touch). After applying, play it and
+  judge each family audibly (D&B two-step, house four-on-the-floor with offbeat
+  hats, hardstyle kick + offbeat bass); note any row you want retuned.
+- **F144** - **P 2026-12-10** (owner, by touch). Save/reload keeps the applied
+  pattern, swing and tempo; pinch/zoom and the note strip still work after
+  closing the chooser.
 
-- **F145** - re-assign the sample already on a pad (unfolded/wide strip): the
-  amber "Already assigned to Bn-p (sample)" notice replaces the red refusal and
-  no undo entry is added.
+- **F145** - **P 2026-12-10** (owner, by touch). Re-assign the sample already on a
+  pad (unfolded/wide strip): the amber "Already assigned to Bn-p (sample)" notice
+  replaces the red refusal and no undo entry is added.
 
 ## Story 9a - addendum row (added 2026-12-10)
 

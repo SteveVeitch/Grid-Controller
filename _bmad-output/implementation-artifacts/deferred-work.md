@@ -374,8 +374,8 @@
   summary: LOW. `target-ui/index.html` does not show the PRESET cell or the genre chooser; a UX follow-up is needed per ui-framework §5 item 8.
   evidence: ui-framework.md §5 item 8 note; story 20.
 - source_spec: story 20 (CAP-16) owner device legs
-  summary: OPEN. W122-W127 (Windows) and F139-F144 (Fold7) are unrun; the story stays in review until they run.
-  evidence: hands-check-windows.md / hands-check-fold7.md story 20 sections.
+  summary: RESOLVED 2026-12-10. F139-F145 all pass by touch on the Fold7 (chooser geometry, OVERWRITE/CANCEL, the fixed no-prompt "Already matches" path with the built-count line, partial-kit role naming, one-undo restore, save/reload, the amber "Already assigned" notice). Story 20 stamped done. Windows W122-W128 were P except W123 step 5, whose fix is device-verified at F140; a Windows W123 re-run remains optional.
+  evidence: hands-check-fold7.md F139-F145; hands-check-windows.md; sprint-status.yaml.
 
 - source_spec: story 3 (project container & autosave) - Android restore path
   summary: FIXED (2026-12-10). The Android shell's UI setup only checked for `grid-ui.gcp` and called create() when it was absent, ignoring a lone autosave. Autosave wrote every 30 s but every relaunch after an autosave-only session created a new project and overwrote it. The setup now checks `autosavePathFor(...)` and calls openOrRestore when either file exists (the Windows shell's behaviour).
