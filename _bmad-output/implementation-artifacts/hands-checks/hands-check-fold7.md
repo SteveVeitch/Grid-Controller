@@ -79,7 +79,7 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 | F34 | Mute a ringing pad | Cut at the next buffer; unmute does not resurrect | | |
 | F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | | |
 | F36 | Check the tier strip on the cover | Reachable, no horizontal scroll | | |
-| F37 | Start/stop transport; toggle metronome | Click works; silent while stopped; no clicks/pops | | |
+| F37 | Start/stop transport; toggle metronome | Click works; silent while stopped; no clicks/pops | **P** 2026-12-10 (owner, by touch) | Click in time while playing; silent while stopped; no pops at start/stop. |
 | F38 | Check the tier strip and transport on the unfolded display | Same layout contract; 44 dp | | |
 | F39 | Check the buffer/latency numbers shown | Record the grant and warning text verbatim for the buffer-grant decision | | |
 
@@ -329,13 +329,8 @@ Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
 
 Run by touch on the next Fold7 build; report one line per row (`F147 P - ...`).
 
-- **F147** - with the transport stopped, tap `Stop` again by touch: the position
-  returns to `00:00.000` (one locate, log `locate: bar 0`); while playing, a
-  single `Stop` stops and holds the position.
-- **F148** - tap the Arrange bar ruler at bar 32: the playhead goes to that bar;
-  the ruler is reachable at the cover width (it is 24 dp tall, a declared
-  data-display exception in ui-framework §5 - report if it is too thin to hit by
-  touch and we will thicken the hit rect).
+- **F147** - **P 2026-12-10** (owner, by touch). With the transport stopped, tap `Stop` again: the position returns to `00:00.000` (one locate, log `locate: bar 0`); while playing, a single `Stop` stops and holds the position.
+- **F148** - **P 2026-12-10** (owner, by touch). Tap the Arrange bar ruler at bar 32: the playhead goes to that bar (the clamp at 0 and 255 also behaved); the ruler is reachable at the cover width (24 dp - reported fine to hit by thumb, no thickening requested).
 
 ## Session log - 2026-12-10 (machine legs complete, touch legs pending)
 
