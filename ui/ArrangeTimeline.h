@@ -216,21 +216,28 @@ public:
         {
             return getLocalBounds().withTrimmedTop (3 * rowH() + waveH()).removeFromTop (48).reduced (8, 6);
         }
+        // 2026-12-10 (hands-check W88): every mapping below multiplies the 0..1
+        // RATIO by the strip width and casts the PRODUCT to int. The original
+        // form cast the ratio first (`(int) ratio * width`), so every grip
+        // snapped to an edge: a 68 % trim-out drew at the strip's left edge and
+        // vanished under the trim-in grip.
+        [[nodiscard]] static int ratioToX (const juce::Rectangle<int>& strip, double ratio)
+        {
+            return visibleHandleX (strip, strip.getX()
+                                              + (int) (juce::jlimit (0.0, 1.0, ratio) * (double) strip.getWidth()));
+        }
         [[nodiscard]] int trimInX() const
         {
             const auto strip = waveStrip();
             const std::int64_t total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
-            return visibleHandleX (strip, strip.getX()
-                                              + (int) juce::jlimit (0.0, 1.0, (double) cardFeed.region.sourceOffsetFrames / (double) total)
-                                                    * strip.getWidth());
+            return ratioToX (strip, (double) cardFeed.region.sourceOffsetFrames / (double) total);
         }
         [[nodiscard]] int trimOutX() const
         {
             const auto strip = waveStrip();
             const std::int64_t total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
             const std::int64_t out = cardFeed.region.sourceOffsetFrames + cardFeed.region.sourceLengthFrames;
-            return visibleHandleX (strip, strip.getX()
-                                              + (int) juce::jlimit (0.0, 1.0, (double) out / (double) total) * strip.getWidth());
+            return ratioToX (strip, (double) out / (double) total);
         }
         // 2026-12-10 (hands-check W88): a handle at 100 % mapped to strip.getRight(),
         // which is ONE PAST the last pixel - the 2 px grip was clipped away and the
@@ -244,41 +251,27 @@ public:
         // same mapping trimInX/fadeInX use, clamped inside the strip).
         [[nodiscard]] int xForSourceFrame (std::int64_t frame) const
         {
-            const auto strip = waveStrip();
             const auto total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
-            return visibleHandleX (strip, strip.getX()
-                                              + (int) ((double) juce::jlimit<std::int64_t> (0, total, frame)
-                                                       / (double) total)
-                                                    * strip.getWidth());
+            return ratioToX (waveStrip(), (double) juce::jlimit<std::int64_t> (0, total, frame) / (double) total);
         }
         [[nodiscard]] int xForRegionFrame (std::int64_t frame) const
         {
-            const auto strip = fadeStrip();
             const auto total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
-            return visibleHandleX (strip, strip.getX()
-                                              + (int) ((double) juce::jlimit<std::int64_t> (0, total, frame)
-                                                       / (double) total)
-                                                    * strip.getWidth());
+            return ratioToX (fadeStrip(), (double) juce::jlimit<std::int64_t> (0, total, frame) / (double) total);
         }
         [[nodiscard]] int fadeInX() const
         {
-            const auto strip = fadeStrip();
-            const std::int64_t total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
-            return visibleHandleX (strip, strip.getX()
-                                              + (int) juce::jlimit (0.0, 1.0,
-                                                                    (double) juce::jmin (cardFeed.region.fadeInFrames, total)
-                                                                        / (double) total)
-                                                    * strip.getWidth());
+            const auto total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
+            return ratioToX (fadeStrip(), (double) juce::jmin (cardFeed.region.fadeInFrames, total) / (double) total);
         }
         [[nodiscard]] int fadeOutX() const
         {
             const auto strip = fadeStrip();
-            const std::int64_t total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
+            const auto total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
+            // Counted from the right edge, so the ratio is mirrored.
+            const double ratio = (double) juce::jmin (cardFeed.region.fadeOutFrames, total) / (double) total;
             return visibleHandleX (strip, strip.getRight()
-                                               - (int) juce::jlimit (0.0, 1.0,
-                                                                     (double) juce::jmin (cardFeed.region.fadeOutFrames, total)
-                                                                         / (double) total)
-                                                     * strip.getWidth());
+                                              - (int) (juce::jlimit (0.0, 1.0, ratio) * (double) strip.getWidth()));
         }
         [[nodiscard]] juce::Rectangle<int> trimHandleCell (int x) const
         {
@@ -356,8 +349,7 @@ public:
             // the strip's edge - and they FOLLOW the pointer while dragging
             // (mouseDrag tracked dragFrame but the paint ignored it, so a drag
             // gave no feedback at all until release).
-            const int trimInDraw = dragging == Drag::trimIn ? xForSourceFrame (dragFrame) : trimInX();
-            const int trimOutDraw = dragging == Drag::trimOut ? xForSourceFrame (dragFrame) : trimOutX();
+            const int trimInDraw = dragging == Drag::trimIn ? xForSourceFrame (dragFrame) : trimInX();            const int trimOutDraw = dragging == Drag::trimOut ? xForSourceFrame (dragFrame) : trimOutX();
             g.setColour (juce::Colour (Pad::rowStripe).contrasting (0.9f));
             g.fillRect (trimInDraw - 1, strip.getY(), 3, strip.getHeight());
             g.fillRect (trimOutDraw - 1, strip.getY(), 3, strip.getHeight());

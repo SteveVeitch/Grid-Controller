@@ -1081,3 +1081,44 @@ TEST_CASE ("2026-12-10: a tap on the bar ruler locates the playhead to that bar"
     REQUIRE (recorder.locateBars.size() == 3);
     CHECK (recorder.locateBars[2] == gc::core::kMaxArrangementBars - 1);
 }
+
+TEST_CASE ("2026-12-10: the region card maps a mid-range trim/fade to the middle of its strip (not an edge)")
+{
+    ArrangeListenerRecorder listener;
+    gc::ui::ArrangeTimeline pane (listener);
+    pane.setBounds (0, 0, 1100, 900);
+    pane.resized();
+
+    auto region = makeUiRegion (1, 1);
+    region.sourceLengthFrames = 24000;   // half of the 48,000-frame source -> mid-strip
+    region.fadeInFrames = 320000;        // one third of the 40-bar region
+    region.fadeOutFrames = 320000;
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds = { 1 };
+    feed.trackNames = { "Kick" };
+    feed.barFrames = 24000;
+    feed.regionRecords.push_back (region);
+    feed.regionPeaks.emplace_back();
+    feed.regionSourceTotals.push_back (48000);
+    feed.regionStreamStates.push_back (2);
+    feed.selectedRegionId = 1;
+    pane.setFeed (feed);
+    REQUIRE (pane.card().isVisible());
+
+    auto& card = pane.card();
+    const auto strip = card.waveStrip();
+    const int third = strip.getWidth() / 3;
+    // The cast bug this pins: `(int) ratio * width` snapped every grip to an
+    // edge (a 50 % trim drew at the left edge and disappeared under trim-in).
+    CHECK (card.trimOutX() > strip.getX() + third);
+    CHECK (card.trimOutX() < strip.getX() + 2 * third);
+    CHECK (card.trimInX() == strip.getX());
+
+    const auto fade = card.fadeStrip();
+    const int fadeThird = fade.getWidth() / 3;
+    CHECK (card.fadeInX() > fade.getX() + fadeThird - 2);
+    CHECK (card.fadeInX() < fade.getX() + 2 * fadeThird + 2);
+    CHECK (card.fadeOutX() > fade.getX() + fadeThird - 2);
+    CHECK (card.fadeOutX() < fade.getX() + 2 * fadeThird + 2);
+}
