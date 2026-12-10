@@ -1,4 +1,4 @@
-# Hands-Check — Samsung Galaxy Z Fold7 (Stories 1–18)
+# Hands-Check - Samsung Galaxy Z Fold7 (Stories 1-20, incl. 9a / 16a / 18a)
 
 > **Purpose:** the acceptance-device pass, ordered to match the Windows rehearsal so the
 > two sessions can be compared row-for-row. Every row is one instruction.
@@ -309,3 +309,11 @@ Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
 - **F145** - re-assign the sample already on a pad (unfolded/wide strip): the
   amber "Already assigned to Bn-p (sample)" notice replaces the red refusal and
   no undo entry is added.
+
+## Story 9a - addendum row (added 2026-12-10)
+
+- **F146** - on the cover (`~355 px`), zoomed in: the step editor row stays
+  reachable by touch (select a step, edit velocity/gate, preview) inside the pane
+  with nothing clipped; the `xN.N` readout keeps updating; a pinch made while
+  already at `x1.0` does nothing (no zoom-out past fit, every column stays
+  visible).

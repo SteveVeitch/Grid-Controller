@@ -1,6 +1,7 @@
-# Hands-Check — Windows 11 Rehearsal (Stories 1–18)
+# Hands-Check - Windows 11 Rehearsal (Stories 1-20, incl. 9a / 16a / 18a)
 
-> **Purpose:** rehearse every user-facing surface of stories 1–18 on the Windows test bed
+> **Purpose:** rehearse every user-facing surface of stories 1-20 (including 9a, 16a,
+> 18a and the post-v1 preset story 20) on the Windows test bed
 > before the Fold7 session. The desktop deliberately mimics the Fold7 **unfolded** layout.
 > Every row is one instruction. Record P/F/B/N and a note per row.
 
@@ -372,7 +373,7 @@ Run on the next Windows build; report one line per row (`W118 P - ...`).
   (minimal scroll, wraps at the loop); stop, pan away, and the stopped transport
   does not move the window.
 - **Note** - a melodic row's NOTE strip still scrolls vertically while zoomed;
-  the editor row stays reachable at the cover size (re-check W54).
+  the editor row stays reachable at the cover size (re-check W54; pinned as W130).
 
 ## Story 20 - Step pattern presets (CAP-16, owner rows, 2026-12-09)
 
@@ -401,3 +402,18 @@ Run on the next Windows build; report one line per row (`W122 P - ...`).
   "Already assigned to B3-0 (Virus Reese)" notice appears in the transport
   strip for ~3 s, no red refusal, no undo entry. Assigning a different sample
   still commits normally.
+
+## Story 9a - addendum rows (added 2026-12-10)
+
+Two legs the first 9a pass left implicit on Windows; report them with the same
+`W### P - ...` format.
+
+- **W129** - with the grid at `x1.0`, pinch on the trackpad with the first contact
+  over an EMPTY step cell: no step is programmed, no undo entry appears, and the
+  column under the focal point holds. Then a plain click on an empty cell still
+  programs exactly ONE step (it commits on release), and press-and-drag more than
+  10 px off that cell programs nothing.
+- **W130** - with the pane at ~355 px and ~401 px and zoomed in: the step editor
+  row stays fully reachable (select a step, edit velocity/gate) with nothing
+  clipped off-pane; a melodic row's NOTE strip still scrolls vertically; no
+  horizontal scrollbar appears anywhere at either width.

@@ -163,7 +163,9 @@ NOT part of this story; it is parked as story 20 (backlog).
   pinch-cancellation case is included.
 - Windows smoke: `grid-controller-windows.exe` exit 0.
 - Android: `build-fold7.bat assembleDebug` green (no Java/JNI change).
-- Owner device legs (hands-checks W118-W121 / F135-F138): header labels at 16 and
-  64 steps on the cover; pinch by touch (focal anchoring and pinch-out); header
-  drag pans with no undo entry; the zoomed playhead follows; the note axis still
-  scrolls vertically; the editor row remains reachable on the cover.
+- Owner device legs (hands-checks W118-W121 + W129-W130 / F135-F138 + F146):
+  header labels at 16 and 64 steps on the cover; pinch by touch (focal anchoring,
+  pinch-out, no zoom-out past fit); a pinch starting on an empty cell programs
+  nothing; header drag pans with no undo entry; the zoomed playhead follows; the
+  note axis still scrolls vertically; the editor row remains reachable on the
+  cover and at 355/401 px.
