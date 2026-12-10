@@ -142,6 +142,12 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
 
     const juce::String appData = services.appDataDirectory();
     const juce::String projectPath = juce::File (appData).getChildFile ("story3-smoke.gcp").getFullPathName();
+    // The smoke's OWN index path: this smoke runs at every Android launch, and
+    // saving its one-entry scratch index to the production
+    // libraryIndexPathFor(...) wiped the real library index (names) each time —
+    // pack imports then relinked as missing and preset role matching found
+    // nothing. A private path keeps the smoke hermetic.
+    const juce::String smokeIndexPath = juce::File (appData).getChildFile ("story3-smoke-index.json").getFullPathName();
     const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
 
     services.log (LogSeverity::info, "story4 smoke: import and audition smoke at " + projectPath);
@@ -159,7 +165,8 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
     // The autosave name must match the controller's derivation exactly, so it is
     // asked of the controller (source-path hash mixed in).
     const juce::String autosavePath = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
-    const juce::StringArray artifacts { projectPath, projectPath + ".lock", autosavePath, autosavePath + ".tmp", projectPath + ".tmp" };
+    const juce::StringArray artifacts { projectPath, projectPath + ".lock", autosavePath, autosavePath + ".tmp",
+                                        projectPath + ".tmp", smokeIndexPath };
     for (const auto& artifact : artifacts)
     {
         if (auto s = fs.remove (artifact); ! s.ok)
@@ -196,7 +203,7 @@ void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
     }
     if (! index.setTags (imported.hashHex, juce::StringArray { "smoke" }).ok
         || index.search ("kick", "smoke").empty()
-        || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
+        || ! index.save (fs, smokeIndexPath).ok)
     {
         services.log (LogSeverity::error, "story4 smoke: index tag/search/save failed");
         return;
