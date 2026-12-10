@@ -4782,6 +4782,33 @@ private:
                     // a newly assigned region's cache mints on the next tick.
                     session.prewarmRegionCaches();
                 }
+
+                // 2026-12-10 (hands-check W90): SELF-HEAL. The engine's missing
+                // state is the authority on a vanished cache, so a deleted cache
+                // recovers while the app sits there — no doc edit needed.
+                // Bounded to once per 50 ticks (5 s) so an asset that genuinely
+                // cannot mint cannot spam the log.
+                if (hasEngine)
+                {
+                    if (session.prewarmSelfHealTicks > 0)
+                        --session.prewarmSelfHealTicks;
+                    else
+                    {
+                        bool anyMissing = false;
+                        for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
+                            if (engineFrame.trackAudioFeed.tracks[(std::size_t) t].state
+                                == gc::core::engine::StreamState::missing)
+                            {
+                                anyMissing = true;
+                                break;
+                            }
+                        if (anyMissing)
+                        {
+                            session.prewarmRegionCaches();
+                            session.prewarmSelfHealTicks = 50;
+                        }
+                    }
+                }
                 if (hasRt)
                     session.lastRefusalStamp = rt.refusal.stamp;
                 if (hasEngine)
@@ -5105,6 +5132,7 @@ private:
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
     std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark
+    int prewarmSelfHealTicks = 0;            // 2026-12-10: the missing-cache re-mint cooldown (50 ticks = 5 s)
     // Story 20: the preset verdict watcher's last-known telemetry watermarks.
     std::int64_t lastEngineDocRevision = -1;
     std::uint64_t lastRefusalStamp = 0;
