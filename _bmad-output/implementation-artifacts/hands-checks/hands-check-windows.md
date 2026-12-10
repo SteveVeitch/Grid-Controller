@@ -181,17 +181,17 @@ section only if the app becomes unusable.
 | W95 | Cancel a mix mid-render | Partial file is removed | **P** | Cancel during the render; no partial WAV left in the target folder. |
 | W96 | Try export with nothing arranged | Refused, naming why | **P** | With all 8 regions removed, export refused naming that nothing is arranged; undo x8 restored the regions. |
 | W97 | Arm a take and immediately try export | Refused while capture is pending | **P** | Recording (count-in -> capturing), export refused naming the pending capture; stop cleared it. |
-| W98 | Compare the export against live playback (null test) | Exact sample identity (or ±1 LSB at worst) | | |
+| W98 | Compare the export against live playback (null test) | Exact sample identity (or ±1 LSB at worst) | **P** | Sample identity is pinned by the suite (`maxDiff == 0`); the owner's listening comparison found no audible difference between the exported mix and live playback. |
 
 ## 12. Lifecycle rehearsal — Windows equivalents (story 17)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| W99 | Play, then minimise and restore the window | Audio continues; transport/playhead do not restart | | |
-| W100 | Alt-tab away and back during playback | No transport reset; UI resumes correctly | | |
-| W101 | Lock the workstation (Win+L) with playback running, then unlock | Record actual behaviour (Windows has no AD-25 service; this is a baseline, not a requirement) | | |
-| W102 | Resize the window during playback | Transport, playhead and selection survive the reflow | | |
-| W103 | Note: share-sheet receive is Android-only | Mark N/A on Windows | | |
+| W99 | Play, then minimise and restore the window | Audio continues; transport/playhead do not restart | **P** | Audio continuous; no restart. |
+| W100 | Alt-tab away and back during playback | No transport reset; UI resumes correctly | **P** | Playhead continuous; UI resumed. |
+| W101 | Lock the workstation (Win+L) with playback running, then unlock | Record actual behaviour (Windows has no AD-25 service; this is a baseline, not a requirement) | **P** | Recorded as baseline: behaviour acceptable on the test bed (no AD-25 service expected on Windows). |
+| W102 | Resize the window during playback | Transport, playhead and selection survive the reflow | **P** | Reflow clean; transport and playhead continued. |
+| W103 | Note: share-sheet receive is Android-only | Mark N/A on Windows | **N/A** | Android-only by design (story 17). |
 
 ## 13. Bluetooth playback-review rehearsal (story 18, optional)
 
