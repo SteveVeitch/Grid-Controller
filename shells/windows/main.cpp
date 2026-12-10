@@ -4817,10 +4817,9 @@ private:
 
     [[nodiscard]] const gc::core::project::LibraryIndex::Entry* findLibraryRow (const juce::String& hashHex) const
     {
-        for (const auto& entry : index.entries())
-            if (entry.hashHex == hashHex)
-                return &entry;
-        return nullptr;
+        // The index owns the row's storage; entries() returns a COPY, so a
+        // pointer into it dangles (ASan: heap-use-after-free, 2026-12-10).
+        return index.find (hashHex);
     }
 
     void persistIndex()

@@ -164,8 +164,8 @@ section only if the app becomes unusable.
 | W83 | Arrange tab → place, move and remove a clip span | Gestures hit; one undo per gesture | P | Place at bar 20 (one command), drag-move to bar 28 (one command), each undone in one step; the SPAN card's REMOVE then removed the span. (An earlier "card does not respond" note was my own coordinate error — S5 closed.) |
 | W84 | Resize a 1-bar span at the 1–3 px/bar scale | The ≥44 px hit rect makes it reachable; record if not | B | Uncertain: the drag widened the block, but a later card read-back said LENGTH 1; needs the owner's touch pass at this scale (4 px/bar) |
 | W85 | Toggle play | Playhead reproduces the timeline | P | PLAY-ON + transport play: the playhead walked the spans and the log shows `launched clip 1 at bar 3` from the arrangement |
-| W86 | Assign a WAV to a track from Library at the playhead bar | A region block appears on that lane | | |
-| W87 | Play; move a region by one bar; play again | Audio starts sample-exact; move stays sample-aligned | | |
+| W86 | Assign a WAV to a track from Library at the playhead bar | A region block appears on that lane | P | `Virus Reece_C(3)` → Track 1: `prewarm ... 'Region 1' is ready (291431 frames)`, cache 2,331,448 B (291,431 × 8), stale `.tmp` replaced; region 1, track 1, startBar 0, 4 bars, loop 0. **Two crashes on the way** (fixed 2026-12-10): the stream-cache mint's sliding-window refill condition drove the interpolator past its allocation, and the shell's `findLibraryRow` returned a pointer into `entries()`'s temporary (ASan heap-use-after-free). |
+| W87 | Play; move a region by one bar; play again | Audio starts sample-exact; move stays sample-aligned | **F** | The drag moved START 16 → 17 and the sample enters at that bar, but the owner heard "a jump at the end of the region, then it keeps replaying". Reproduced headlessly with the same geometry: first mismatch at transport 1,429,479 (the region's first frame), silent probes to +65,536, shuffled sample at +262,144, stream state `ready`, underruns 0. OPEN core defect, ledgered, with a `may_fail` reproduction test. **Also found:** the RegionCard's START/LENGTH `-`/`+` steppers are never painted (invisible hit targets) - ledgered as a UI defect. |
 | W88 | Open the region card: trim in/out, fades, loop length | Each edit is one command; unchanged commits nothing; undo exact | | |
 | W89 | Save, close, relaunch | Alignment survives independently of the app clock | | |
 | W90 | Delete a stream cache file from disk, then reopen the project | The lane shows MISS; the prepare affordance recovers it after a re-mint | | |
@@ -216,11 +216,11 @@ section only if the app becomes unusable.
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| W113 | Tap the tempo cell, then +10 and −1 in the drawer | The readout follows each tap; the console logs one `SetTempoCommand` per tap; Undo restores the previous tempo exactly | | |
-| W114 | Drive the tempo to 20.0 and to 300.0, then tap the outward cells | The outward cells are dimmed and issue nothing (no command log) | | |
-| W115 | Shrink to ≈355 and ≈401 px | The tempo cell is visible and tappable (≥ 44 px); no horizontal scroll; the strip shows a mm:ss position beside it | | |
-| W116 | Change the tempo while the transport plays | The transport keeps running; the click and the grid follow the new tempo without a locate | | |
-| W117 | Save, reload, reopen | The tempo persists | | |
+| W113 | Tap the tempo cell, then +10 and −1 in the drawer | The readout follows each tap; the console logs one `SetTempoCommand` per tap; Undo restores the previous tempo exactly | P | 174.0 → 184.0 → 183.0; two Undos → 174.0. Log: one `SetTempoCommand` per tap, none for opening the drawer / the undo. Undo is one command per tap (a single Undo from 183 lands on 184, not 174 — the row's original wording implied a two-step restore; expectation corrected, not a defect). **Observation:** no redo control exists in the UI (6-button strip); ledgered in deferred-work.md. |
+| W114 | Drive the tempo to 20.0 and to 300.0, then tap the outward cells | The outward cells are dimmed and issue nothing (no command log) | P | Clamped at 20.0 and 300.0; `-10`/`-1` dim at 20.0 and `+1`/`+10` dim at 300.0, all four inert — log counted exactly 61 tempo commands (2 from W113 + 59 taps); a dimmed pair firing would have read 65. |
+| W115 | Shrink to ≈355 and ≈401 px | The tempo cell is visible and tappable (≥ 44 px); no horizontal scroll; the strip shows a mm:ss position beside it | P | Both widths checked (window set to exactly 401 and 355 outer px): cell visible and ≥ 44 px, mm:ss beside it, no h-scroll, all four drawer cells tappable. Taps at each width landed (`+1` → 191.0 at 401; `-1` → 181.0 then 180.0 at 355). Note: the window has no minimum width — it was found at 136 px and accepted narrower than the cover. |
+| W116 | Change the tempo while the transport plays | The transport keeps running; the click and the grid follow the new tempo without a locate | P | Playing at ~4 s, +10 ×2 → 200.0: position kept counting, transport stayed playing, click audibly faster, playhead followed; no locate/restart. Undo ×2 back to 180.0. |
+| W117 | Save, reload, reopen | The tempo persists | P | Set 137.0, waited for an autosave line, closed the window (WM_CLOSE), relaunched: `restoring the last autosave ... process-death restore complete`, tempo read 137.0. |
 
 ---
 
@@ -362,16 +362,28 @@ Run on the next Windows build; report one line per row (`W118 P - ...`).
 - **W118** - open Steps at length 16 and at length 64: the beat header shows the
   absolute beat numbers (1,2,3,4 ... 16), bar starts are brighter, a bar separator
   runs through grid and lane, and the zoom readout reads `x1.0`. Every label and
-  column is inside the pane.
+  column is inside the pane. **P 2026-12-10** - 16 steps: beats 1-4 (4 beats, not
+  16 - the header counts beats, not steps); 64 steps via a ~190 px upward drag on
+  the LEN cell (4 px per step): beats 1-16, bar starts 1/5/9/13 brighter,
+  separators aligned through header/grid/lane, `x1.0`, nothing clipped.
+  **Open usability note:** the LEN drag needs ~192 px of travel; ledgered in
+  deferred-work.md for the Fold7 (edge-constrained drag).
 - **W119** - pinch on a trackpad over the grid: the column under the pinch stays
   under the cursor; pinch out returns to `x1.0` with every column visible; the
-  column width never exceeds 72 px.
+  column width never exceeds 72 px. **B 2026-12-10** - no trackpad (desktop PC);
+  JUCE delivers a trackpad pinch as `mouseMagnify`, which this machine cannot
+  produce. Covered headlessly (tests/SequencerTests.cpp: focal-column anchoring,
+  no zoom-out past fit, the 72 px ceiling, magnify ignored mid-drag) and by touch
+  on the Fold7 (F135/F138). The Windows pinch delivery path stays untested.
 - **W120** - zoom in, then drag the beat header: the window pans by whole columns
   and clamps at both ends; the undo cell does nothing (no history entry) and no
-  step is programmed.
+  step is programmed. **B 2026-12-10** - reachable only while zoomed, and zoom
+  needs a pinch this desktop cannot produce. Covered headlessly (header-drag pan
+  with no command, at-fit header inert, `firstCol` clamps) and by F137 by touch.
 - **W121** - zoom in, press play: the playhead column stays visible as it walks
   (minimal scroll, wraps at the loop); stop, pan away, and the stopped transport
-  does not move the window.
+  does not move the window. **B 2026-12-10** - same pinch limitation. Covered
+  headlessly (playhead follow-scroll only while playing and zoomed) and by F138.
 - **Note** - a melodic row's NOTE strip still scrolls vertically while zoomed;
   the editor row stays reachable at the cover size (re-check W54; pinned as W130).
 
@@ -382,21 +394,39 @@ Run on the next Windows build; report one line per row (`W122 P - ...`).
 - **W122** - import a named kit bank, select it in Steps, tap PRESET: the card
   lists Drum & Bass (6), House (3), Hardstyle (4). Choose a subgenre on an empty
   pattern: the grid fills, the tempo changes to the native BPM, and the undo cell
-  removes the whole preset in ONE step.
+  removes the whole preset in ONE step. **P 2026-12-10** - bank B1 (named 80s LD
+  kit, zero steps): card listed 6/3/4; House applied -> grid filled (kick/snare
+  rows, hats G40), LEN 16, SWING 52%, tempo 126.0; one Undo restored an empty
+  grid at LEN 64 / SWING 50% / 137.0 BPM.
 - **W123** - with the pattern already carrying steps in the selected bank, choose
   a preset: the overwrite confirmation appears in the danger colour; CANCEL
   changes nothing; OVERWRITE applies as one undo entry; re-applying the same
   preset on the now-matching bank reports "Already matches" and adds no undo
   entry.
 - **W124** - a partially named kit: the card's status names the matched count and
-  the silent roles; the applied result repeats the silent list.
+  the silent roles; the applied result repeats the silent list. **P 2026-12-10** -
+  B1: status `6 of 7 roles mapped / Missing: Open Hat`; applying House - Chicago
+  gave `Applied House - Chicago / 14 steps - silent: Open Hat` - the lists agree.
 - **W125** - an unnamed/empty bank: choose a preset -> refused naming the missing
-  roles; nothing is written; the pattern/tempo are unchanged.
+  roles; nothing is written; the pattern/tempo are unchanged. **P 2026-12-10** -
+  B4: status `0 of 7 roles mapped` listing all seven; choosing Liquid logged
+  `refused: bank 4 has no recognisable role names - missing: Kick, Snare, Closed
+  Hat, Open Hat` (the roles that preset needs - more useful than all seven), no
+  doc write, no undo entry (the count only fell when the Chicago apply was
+  undone).
 - **W126** - after applying, save and reload: the pattern, swing and tempo persist
-  (no container version change); undo/redo still exact.
+  (no container version change); undo/redo still exact. **P 2026-12-10** -
+  Halftime (11 records, 87 BPM) applied on B1; autosave showed format_version 11,
+  tempo 87000, length 16, swing 50, 11 bank-1 records; after close/relaunch the
+  pattern, LEN 16, SWING 50% and 87.0 BPM were restored and ONE Undo emptied the
+  bank back to 137.0 / LEN 64 / 50% (the undo record survived the reload).
 - **W127** - the card blocks the grid, lane, editor, settings, header pan and
   pinch while open; CLOSE returns to the normal Steps view; pinch still works
-  after closing.
+  after closing. **P 2026-12-10** - while open: an empty-cell tap, a lane drag,
+  all six editor cells (VEL/PROB/RATCH/GATE/STEP/DEL), the LEN/SWING cells and a
+  header drag were all inert; CLOSE restored the view and a step could be
+  programmed and undone. Pinch leg is B (no trackpad) - pinned headlessly
+  (magnify ignored while open) and by F142/F144.
 
 - **W128** - re-assign the sample already on a pad (e.g. B3-0): an amber
   "Already assigned to B3-0 (Virus Reese)" notice appears in the transport
@@ -417,3 +447,27 @@ Two legs the first 9a pass left implicit on Windows; report them with the same
   row stays fully reachable (select a step, edit velocity/gate) with nothing
   clipped off-pane; a melodic row's NOTE strip still scrolls vertically; no
   horizontal scrollbar appears anywhere at either width.
+
+---
+
+# Session log — 2026-12-10 (owner-run, sections 15 and 9a/20 to follow)
+
+**Build:** head `db373ca`; `build-windows.bat test` with `CMAKE_BUILD_PARALLEL_LEVEL=2` green —
+`gc_core_tests` 311 cases / 265,310 assertions, `gc_ui_tests` 127 / 4,728, golden `affb3e0eddf2a747`
+unchanged. Audio exclusive 48 kHz / 3840-frame grant (AD-13 warning as expected), device
+'Speakers (G560 Gaming Speaker)', route classified wired. Driven by the owner at the window;
+the run log (`%TEMP%\gc-handscheck-run.log`) carries the command evidence.
+
+## Results
+
+| Section | Result |
+|---|---|
+| 15. Tempo control (18a) | W113–W117 **P** (see per-row notes) |
+
+## Notes / non-findings
+
+- **W113 expectation corrected:** Undo is one command per tap, so a single Undo after
+  `+10/-1` lands on 184.0, not the starting value. The owner saw 184.0 and it is correct.
+- **Redo has no UI surface** (6-button transport strip). Observed at W113; ledgered as an
+  OPEN UX gap in `deferred-work.md` (owner call: a seventh cell or a long-press on Undo).
+- No minimum window width: the shell accepted 136 px and 355 px without clamping.

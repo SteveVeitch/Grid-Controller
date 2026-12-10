@@ -1536,3 +1536,117 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
 
     dir.deleteRecursively();
 }
+
+//==============================================================================
+// Regression (2026-12-10, hands-check W86): the mint's sliding-buffer walk.
+// The refill check subtracted the LOCAL buffer start from a GLOBAL consumption,
+// so after the first compaction it believed a full window was available and the
+// Catmull-Rom interpolator read ~3.7k samples past the allocation - the Windows
+// shell died on the first assign-to-track of a real sample. Every earlier
+// fixture finished before the first compaction, so nothing caught it.
+//==============================================================================
+
+TEST_CASE ("story 15 regression: a LONG rate-converted source mints every frame through the compaction walk")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::testsupport::LogRecorder services;
+    services.appData = "appdata";
+    const auto dir = scratchDir ("stream-cache-long");
+    REQUIRE (dir.createDirectory().wasOk());
+    REQUIRE (dir.getChildFile (gc::core::project::Importer::kStreamCacheDirName).createDirectory().wasOk());
+
+    // 40,000 frames at 44.1 kHz -> 43,537 at 48 kHz: ~10 output batches, so the
+    // compaction path runs repeatedly (the crash point was batch 7).
+    const std::size_t frames = 40000;
+    std::vector<float> pcm (frames, 0.5f);
+    std::vector<char> container;
+    REQUIRE (gc::core::project::Importer::canonicalWavBytes (
+                 std::vector<const float*> { pcm.data() }.data(), (std::int64_t) frames, 1, 44100, container).ok);
+    const juce::String hash = juce::SHA256 (container.data(), container.size()).toHexString().toLowerCase();
+    REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (hash).getFullPathName(),
+                                                 container.data(), container.size()).ok);
+
+    gc::core::project::Importer importer (fs, fs, dir.getFullPathName());
+    juce::String cachePath;
+    std::int64_t cacheFrames = 0;
+    juce::String reason;
+    REQUIRE (importer.mintStreamCache (hash, 48000, cachePath, cacheFrames, reason).ok);
+
+    const std::int64_t expected = (std::int64_t) frames * 48000 / 44100;   // the shared floored rule
+    CHECK (cacheFrames == expected);
+
+    std::vector<char> bytes;
+    {
+        gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+        REQUIRE (fs.open (cachePath, gc::core::io::FileAccessMode::read, handle).ok);
+        char chunk[4096];
+        for (;;)
+        {
+            std::size_t got = 0;
+            REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+            if (got == 0)
+                break;
+            bytes.insert (bytes.end(), chunk, chunk + got);
+        }
+        REQUIRE (fs.close (handle).ok);
+    }
+    REQUIRE (bytes.size() == (std::size_t) expected * 8);
+    const auto* out = reinterpret_cast<const float*> (bytes.data());
+
+    // Nothing read past the window survives: every sample is finite and in range.
+    bool allFinite = true;
+    for (std::size_t i = 0; i < bytes.size() / sizeof (float); ++i)
+        allFinite = allFinite && std::isfinite (out[i]);
+    CHECK (allFinite);
+
+    // A constant source stays constant through the kernel, long past the first
+    // compactions and on both interleaved channels (mono duplicates ch0).
+    for (const std::size_t frame : { (std::size_t) 10000, (std::size_t) 25000, (std::size_t) 40000 })
+    {
+        CHECK (out[frame * 2] > 0.45f);
+        CHECK (out[frame * 2] < 0.55f);
+        CHECK (out[frame * 2 + 1] == out[frame * 2]);
+    }
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// Regression (2026-12-10): the shell's library-row lookup. entries() returns a
+// COPY, so the shells' old `for (auto& e : index.entries()) return &e;` handed
+// out a pointer into a destroyed temporary (ASan: heap-use-after-free on the
+// library row click). find() hands back the index's own storage.
+//==============================================================================
+
+TEST_CASE ("the library index find() hands back stable storage (entries() is a copy)")
+{
+    gc::core::project::LibraryIndex index;
+    gc::core::project::LibraryIndex::FormatMeta meta;
+    meta.format = "wav";
+    meta.sampleRate = 44100;
+    meta.channels = 2;
+    meta.bits = 24;
+    meta.lengthSamples = 12345;
+
+    const juce::String hashA (juce::String::repeatedString ("ab", 32).toLowerCase());
+    const juce::String hashB (juce::String::repeatedString ("cd", 32).toLowerCase());
+    REQUIRE (index.registerImported (hashA, "Row A", meta).ok);
+    REQUIRE (index.registerImported (hashB, "Row B", meta).ok);
+
+    const auto* row = index.find (hashA);
+    REQUIRE (row != nullptr);
+    CHECK (row->name == "Row A");
+    CHECK (row->meta.lengthSamples == 12345);
+    CHECK (row->meta.sampleRate == 44100);
+
+    // The pointer survives calls that build copies (the old UAF's trigger).
+    const auto copy = index.entries();
+    CHECK (copy.size() == 2);
+    juce::ignoreUnused (index.nameFor (hashA));
+
+    CHECK (row->name == "Row A");   // still the index's storage
+    CHECK (row->hashHex == hashA);
+    CHECK (index.find (hashA.toUpperCase()) == row);   // canonical lookup
+
+    CHECK (index.find (juce::String::repeatedString ("0", 64)) == nullptr);
+}

@@ -80,3 +80,6 @@ x64/
 *.mp3
 *.flac
 *.m4a
+
+# local AddressSanitizer build tree (never committed)
+build-asan/

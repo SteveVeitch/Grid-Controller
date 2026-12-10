@@ -8022,3 +8022,147 @@ TEST_CASE ("hands-check S4: a take entirely past the timeline ends commits nothi
     REQUIRE (h.readSession (frame));
     CHECK (frame.arrangeFeed.spanCount == 0);
 }
+
+TEST_CASE ("story 15: a NON-loop source shorter than its region plays once, then silence (D8)")
+{
+    // The counter-case to the loop leg above, and the gap that let the
+    // hands-check W87 repeat through: every earlier region fixture set loop=1.
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("d", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    writeStreamCache (harness, hashHex, 48000, 48000);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 2;              // 48,000 frames of timeline
+    region.sourceLengthFrames = 12000;  // a 12,000-frame source: ONE pass, no repeat
+    region.loop = 0;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    const std::int64_t regionFrames = 2 * 24000;
+    const std::int64_t stop = regionFrames + 5 * 48000;   // five seconds past the end - the ring must not replay itself
+    for (std::int64_t pos = 0; pos < stop; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            const std::int64_t transport = pos + f;
+            if (transport >= stop)
+                continue;
+            const float left = out[(std::size_t) f * 2];
+            if (transport < 12000)
+                CHECK (std::abs (left - cacheFrameValue (transport) * kPanFactor) < 1.0e-4f);
+            else
+                CHECK (left == 0.0f);   // one pass only: the region tail AND the time after it are silent
+        }
+    }
+}
+TEST_CASE ("story 15 KNOWN DEFECT (hands-check W87): a region starting after a long silent walk does not stream from its first frame"
+           * doctest::may_fail())
+{
+    // Owner's geometry: 44.1 kHz source (291,431 frames at 48 kHz), 137 BPM,
+    // region at bar 17, 4 bars, loop OFF. Reproduced headlessly on 2026-12-10:
+    //   first mismatch at transport 1,429,479 (exactly the region start), value 0
+    //   region offsets +0/+256/+1024/+4096/+16384/+65536 all read 0 (silence)
+    //   offset +262144 reads a shifted sample; stream state 'ready', underruns 0
+    // Every earlier fixture placed its region within the 48,000-frame lookahead
+    // of the pull start, so the long silent walk before the region was never
+    // exercised. Decorated may_fail: the defect is OPEN and this case documents
+    // the reproduction until the fill's silence-walk/row-transition path is fixed.
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("e", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Track 1", 1000, 0);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (137000, 480000)).ok);
+
+    const std::int64_t sourceFrames = 291431;
+    writeStreamCache (harness, hashHex, 48000, sourceFrames);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 17;
+    region.lengthBars = 4;
+    region.sourceLengthFrames = sourceFrames;
+    region.loop = 0;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+
+    const std::int64_t barFrames = 4ll * 48000 * 60000 / 137000;   // 84,087 (the engine's integer grid)
+    const std::int64_t startFrame = 17 * barFrames;
+    const std::int64_t regionFrames = 4 * barFrames;
+    const std::int64_t pullStart = 13 * barFrames;               // a few bars before the region
+    const std::int64_t stop = startFrame + regionFrames + 2 * barFrames;
+
+    REQUIRE (harness.engine->transportLocate (pullStart).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    std::int64_t firstMismatch = -1;
+    std::int64_t firstMatchAfter = -1;
+    float firstValue = 0.0f;
+    const std::int64_t probes[] = { 0, 256, 1024, 4096, 16384, 65536, 262144, 400000 };
+    float probeActual[8] = {};
+    float probeExpected[8] = {};
+    for (std::int64_t pos = pullStart; pos < stop; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            const std::int64_t transport = pos + f;
+            if (transport >= stop)
+                continue;
+            const float left = out[(std::size_t) f * 2];
+            const std::int64_t sourceFrame = transport - startFrame;
+            const bool expectSample = sourceFrame >= 0 && sourceFrame < sourceFrames;
+            const float expected = expectSample ? cacheFrameValue (sourceFrame) * kPanFactor : 0.0f;
+            for (int p = 0; p < 8; ++p)
+                if (sourceFrame == probes[p])
+                {
+                    probeActual[p] = left;
+                    probeExpected[p] = expected;
+                }
+            const bool matches = std::abs (left - expected) < 1.0e-4f;
+            if (! matches && firstMismatch < 0)
+            {
+                firstMismatch = transport;
+                firstValue = left;
+            }
+            else if (matches && firstMismatch >= 0 && firstMatchAfter < 0)
+            {
+                firstMatchAfter = transport;
+                pos = stop;   // done: one contiguous bad run is enough to report
+                break;
+            }
+        }
+    }
+
+    juce::String probeReport;
+    for (int p = 0; p < 8; ++p)
+        probeReport << " +" << (int) probes[p] << ": got " << probeActual[p] << " want " << probeExpected[p] << ";";
+    EngineTelemetryFrame tel {};
+    juce::ignoreUnused (harness.readEngine (tel));
+    MESSAGE ("stream state ", (int) tel.trackAudioFeed.tracks[0].state,
+             " underruns ", tel.trackAudioFeed.tracks[0].underruns,
+             " activeRegion ", tel.trackAudioFeed.tracks[0].activeRegionId);
+    MESSAGE ("first mismatch at transport ", firstMismatch,
+             " (region starts ", startFrame, ", source ends ", startFrame + sourceFrames,
+             "), value ", firstValue,
+             "; first matching frame after it: ", firstMatchAfter,
+             " (run length ", firstMatchAfter - firstMismatch, ")");
+    MESSAGE ("probes (offset into the region):", probeReport);
+    CHECK (firstMismatch < 0);
+}

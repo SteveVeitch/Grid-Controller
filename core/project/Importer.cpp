@@ -741,12 +741,16 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
         {
             // Keep the sliding buffers deep enough for one output batch
             // (batch * speedRatio inputs + the kernel's taps), measured past
-            // the DEEPEST channel's consumption.
+            // the DEEPEST channel's consumption. Both are GLOBAL frame
+            // positions: the available input is end - consumed. (Subtracting
+            // bufStart as well made the window look full after the first
+            // compaction, so the interpolator over-read the allocation —
+            // the 2026-12-10 stream-cache crash.)
             std::int64_t deepestConsumed = 0;
             for (const std::int64_t c : channelConsumed)
                 deepestConsumed = std::max (deepestConsumed, c);
             const std::int64_t want = (std::int64_t) std::ceil ((double) batch * speedRatio) + 8;
-            while (bufCount - (deepestConsumed - bufStart) < want && srcDone < srcLength)
+            while (bufCount - deepestConsumed < want && srcDone < srcLength)
             {
                 // Compact: drop the frames every channel has already consumed.
                 std::int64_t commonConsumed = channelConsumed.empty() ? bufStart : channelConsumed[(std::size_t) 0];

@@ -86,6 +86,13 @@ public:
     // the migration default; the shells only render indexed entries).
     [[nodiscard]] juce::String originFor (const juce::String& hashHex) const;
 
+    // The entry for `hashHex`, or nullptr when absent. The pointer refers into
+    // the index's own storage and stays valid until the index is mutated — use
+    // THIS for the row's fields. entries() returns a COPY, so a pointer taken
+    // into its result dangles the moment the temporary dies (the shell UAF that
+    // ASan found on 2026-12-10); never derive a row pointer from entries().
+    [[nodiscard]] const Entry* find (const juce::String& hashHexIn) const;
+
     [[nodiscard]] std::size_t size() const { return entries_.size(); }
 
     // Replaces the tag set of an entry (trimmed, deduplicated, order kept).

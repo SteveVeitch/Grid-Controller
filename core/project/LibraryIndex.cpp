@@ -167,6 +167,12 @@ juce::String LibraryIndex::originFor (const juce::String& hashHex) const
     return it != entries_.end() ? it->second.origin : juce::String (kOriginImport);
 }
 
+const LibraryIndex::Entry* LibraryIndex::find (const juce::String& hashHexIn) const
+{
+    const auto it = entries_.find (canonicalHash (hashHexIn));
+    return it != entries_.end() ? &it->second : nullptr;
+}
+
 io::PortStatus LibraryIndex::setTags (const juce::String& hashHex, const juce::StringArray& tags)
 {
     const auto it = entries_.find (canonicalHash (hashHex));
