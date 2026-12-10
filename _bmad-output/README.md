@@ -47,10 +47,10 @@ Epic 1.
 
 ## Status at a glance (2026-12-10)
 
-- **Done:** stories 1–15 and 16a
-- **In review** (implemented and green; awaiting owner device/hands-check legs):
-  stories 9a (Steps beat header/zoom), 16 (export), 17 (fold lifecycle), 18
-  (Bluetooth playback review), 18a (tempo control), 20 (CAP-16 step presets,
-  post-v1)
-- **Ready for dev:** story 19 (success-signal acceptance run), gated behind the
-  device legs above
+- **Done:** every story except 19 — 1–18, 16a, plus 9a, 18a and the post-v1
+  preset story 20. The acceptance-device pass ran in full on 2026-12-10 (131
+  rows pass / 0 fails / 6 blocked — the microphone rows).
+- **Ready for dev:** story 19 (success-signal acceptance run) — the last story.
+  Its run sheet is drafted at [`routines/logs/story19-acceptance-run-20261210.md`](routines/logs/story19-acceptance-run-20261210.md);
+  it closes the microphone legs (F25–F30) and the story-3 cross-device container
+  round trip.

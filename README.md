@@ -4,8 +4,8 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 ## Status
 
-**Epic 1 — 16 of 23 story keys done, 6 in review, 1 remaining.** Both targets
-build and run today:
+**Epic 1 — 20 of 21 stories done, story 19 remaining.** Both targets build and
+run today; the whole acceptance-device pass has been executed once.
 
 | Story | Status | Capability |
 |---|---|---|
@@ -18,7 +18,7 @@ build and run today:
 | 7 | done | Drum program — layers, velocity bands, choke/mute groups (CAP-6) |
 | 8 | done | Velocity authoring — capture tiers Soft 50 / Medium 90 / Hard 120 (CAP-5) |
 | 9 | done | Step sequencer — probability/ratchet/swing/length + the step velocity lane (CAP-8) |
-| 9a | in review | Steps beat header and grid zoom — absolute beat numbers, pinch/pan, playhead follow (UI-only) |
+| 9a | done | Steps beat header and grid zoom — absolute beat numbers, pinch/pan, playhead follow (UI-only) |
 | 10 | done | Real-time record and quantise — count-in, note repeat, exact undo (CAP-9) |
 | 11 | done | Microphone sampling — record, trim, normalise, assign (CAP-3) |
 | 12 | done | Melodic instrument — multisampled zones, shared filter/env, NOTE mode, the note lane (CAP-7, CAP-5) |
@@ -26,15 +26,18 @@ build and run today:
 | 14 | done | Clips and arrangement capture — per-track clip launch/stop at bar boundaries, follows, armed capture, arrangement playback (CAP-10) |
 | 15 | done | Audio tracks — timeline regions on the 8 mixer strips: bar-aligned placement, sample-accurate trim/fade/loop, disk streaming, no voice-budget cost (CAP-11) |
 | 16a | done | Library end-user UI and kit-pack import — platform pickers, tag editing/filtering, MPC kit packs as named banks (CAP-2) |
-| 16 | in review | Export and null-test harness — 16/24-bit WAV at 44.1/48 through the live render path, stems, export-vs-live null (CAP-13) |
-| 17 | in review | Fold lifecycle — display move, foreground service, share-sheet receive, cover-screen geometry (CAP-14) |
-| 18 | in review | Bluetooth playback review — engine-owned playback-only gate, route detection in both shells, persistent timing warning, performance/mic disabled (CAP-15) |
-| 18a | in review | Tempo control — editable transport tempo, ±1/±10 BPM drawer, one undoable command per tap |
-| 19 | ready | Success-signal acceptance run on the Fold7 |
-| 20 | in review | Step pattern presets — 13 built-in drum patterns matched to bank sample names (CAP-16, post-v1) |
+| 16 | done | Export and null-test harness — 16/24-bit WAV at 44.1/48 through the live render path, stems, export-vs-live null (CAP-13) |
+| 17 | done | Fold lifecycle — display move, foreground service, share-sheet receive, cover-screen geometry (CAP-14) |
+| 18 | done | Bluetooth playback review — engine-owned playback-only gate, route detection in both shells, persistent timing warning, performance/mic disabled (CAP-15) |
+| 18a | done | Tempo control — editable transport tempo, ±1/±10 BPM drawer, one undoable command per tap |
+| 19 | ready | Success-signal acceptance run on the Fold7 — the last story; needs a quiet room for the microphone legs |
+| 20 | done | Step pattern presets — 13 built-in drum patterns matched to bank sample names (CAP-16, post-v1) |
 
-Every in-review story is implemented, tested and green; each awaits its
-owner-run device/hands-check legs (see `HANDOFF.md`).
+The acceptance-device hands-check pass ran in full on 2026-12-10: **131 rows pass,
+0 open fails, 6 blocked** — the six are the microphone capture rows, deferred to
+story 19. Bluetooth was exercised with real earbuds (route detection, the gate,
+refusals that name the reason, audition and sequenced playback still sounding,
+disconnect/reconnect, and a 10 min 37 s sustained run with no dropout).
 
 The project container is at **format_version 11** (stories 7/9/10/12/13/14/15/16a
 each migrated it; older files load and re-stamp).
@@ -62,7 +65,7 @@ decisions.
 
 ## Target state — what the finished app looks like
 
-A browser-viewable UI mockup shows the **target state** of the finished instrument — every implemented story (1–18, plus 9a, 18a and the post-v1 preset story 20), plus everything the spec still holds. Open
+A browser-viewable UI mockup shows the **target state** of the finished instrument — every implemented story (1–18, 16a, plus 9a, 18a and the post-v1 preset story 20; only the story-19 acceptance run is outstanding), plus everything the spec still holds. Open
 [`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server) for the interactive version. Rendered views:
 
 ![Windows 11 test bed — Perform view with bottom tab bar](_bmad-output/ux/target-ui/shots/windows.jpeg)
@@ -131,7 +134,7 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 | Path | Contents |
 |---|---|
-| `core/` | Platform-neutral C++20: `engine/` (RT voices, mixer, transport, telemetry), `project/`, `seq/`, `undo/`, `io/` (ports, latency model, capture, audition) |
+| `core/` | Platform-neutral C++20: `engine/` (RT voices, mixer, transport, telemetry, disk streaming), `project/`, `seq/` (scheduler + step presets), `undo/`, `export/` (mixdown + stems), `io/` (ports, latency model, capture, audition) |
 | `ui/` | Shared headless-testable components (`PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `Mixer`, `SessionGrid`, `ArrangeTimeline`, `MainView`) — all pane choreography lives here |
 | `shells/windows/` | WASAPI-exclusive adapter, output-route classifier (test-bed name heuristic), plain filesystem, console smoke + `--ui` |
 | `shells/android/` | AAudio adapter + output-route classifier (JNI/AudioManager), SAF/app-scoped files, activity + pad session, on-device tests |
@@ -140,13 +143,17 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 ## Verification today
 
-- 311 core test cases / 265,310 assertions and 127 UI cases / 4,728 assertions green; release `ctest` 100% pass.
-- Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5.
-- Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity.
-- Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 mean 0.08 / max 2.00 ms (1536-frame grant); Windows mean 0.21 / max 3.40 ms (3840-frame grant, buffer-grant decision still open).
-- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track, export and playback-only/Bluetooth legs incl. the stream-cache mint, assign, trim/move/loop, save/reload bar-grid alignment); the on-device `engine_tests` ARM64 golden re-run remains the owner's adb step.
+- 315 core test cases / 553,462 assertions and 133 UI cases / 4,771 assertions green; release `ctest` 100% pass.
+- Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed**) runs it on the device, alongside `appfs_adapter_tests` (5/0).
+- Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity. Both goldens pass on **ARM64 as well as x64**.
+- Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 **min 0.00 / mean 0.34 / max 2.00 ms** (1536-frame grant, 535 hits), Windows mean 0.21 / max 3.40 ms (3840-frame grant). The buffer-grant decision is settled in the story-19 run.
+- Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track, export and playback-only/Bluetooth legs incl. the stream-cache mint, assign, trim/move/loop, save/reload bar-grid alignment).
+- One defect found and fixed by the device pass (2026-12-10): the input-latency model assumed wall-clock event stamps, while the Fold7 stamps touch events in the monotonic base, so a rare hit published an epoch-scale delta. The model now picks the base by the nearest clock and refuses nonsense stamps (see `core/io/InputLatency.h`).
 
-Owner hands-checks still outstanding: the per-story device passes recorded in [`HANDOFF.md`](_bmad-output/HANDOFF.md)'s owner-residual rows (pad/mute/tier/sequencer/record/capture/NOTE-mode/mixer/session/arrange/audio-track legs by ear and by touch, plus the ARM64 test runs).
+Owner hands-checks: **Windows complete**; **Fold7 131 pass / 6 blocked** (the
+microphone rows, which story 19 closes). Per-story device legs are recorded in
+[`HANDOFF.md`](_bmad-output/HANDOFF.md) and
+[`hands-checks/`](_bmad-output/implementation-artifacts/hands-checks/).
 
 ## Tooling
 
