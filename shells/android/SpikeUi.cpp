@@ -1354,6 +1354,20 @@ void setLatencyLegEnabled (bool enabled) noexcept
     latencyLegEnabled_.store (enabled);
 }
 
+//==============================================================================
+// The startup smokes' opt-in (2026-12-10): the story-4 consume and story-16a
+// pack smokes are diagnostic self-tests, not app behaviour. They used to run on
+// every launch (and the story-4 one wrote the production index - since fixed),
+// so a plain launch now skips both; a diagnostics run passes
+// `adb shell am start ... --ez startup_smokes true`.
+//==============================================================================
+std::atomic<bool> startupSmokesEnabled_ { false };
+
+void setStartupSmokesEnabled (bool enabled) noexcept
+{
+    startupSmokesEnabled_.store (enabled);
+}
+
 // The OS's reserved bottom area (2026-12-05): the Activity reports it at
 // resume and polls at 2 Hz (the One UI taskbar can show/hide without a config
 // change). The values are queued for a session that does not exist yet.
@@ -6144,9 +6158,14 @@ public:
         services.log (LogSeverity::info,
                       juce::String ("app data directory: ") + services.appDataDirectory());
 
-        // The launch smoke legs keep their logcat contract (story 4 consume +
-        // story 5 engine, signatures extended by story 6).
-        runProjectConsumeSmoke (services);
+        // The story-4 consume / story-16a pack smokes are DIAGNOSTIC (opt-in):
+        // a plain launch skips them; `--ez startup_smokes true` runs them with
+        // their original logcat contract.
+        if (startupSmokesEnabled_.load())
+            runProjectConsumeSmoke (services);
+        else
+            services.log (LogSeverity::info,
+                          "startup smokes: off (opt-in: --ez startup_smokes true)");
 
         // The pad grid session: the engine outlives the UI (AD-2) — owned here,
         // not by the Activity/Window, so configuration changes re-attach
@@ -6213,6 +6232,15 @@ Java_uk_steveveitch_gridcontroller_MainActivity_setLatencyLegEnabled (JNIEnv* /*
                                                                       jboolean enabled)
 {
     gc::shell::android::setLatencyLegEnabled (enabled == JNI_TRUE);
+}
+
+// The startup smokes' opt-in (2026-12-10): read from the launch intent before
+// the session exists; a plain launch skips the diagnostic self-tests.
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_setStartupSmokesEnabled (JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                         jboolean enabled)
+{
+    gc::shell::android::setStartupSmokesEnabled (enabled == JNI_TRUE);
 }
 
 // The OS's reserved bottom area (2026-12-05): queued for the session if it

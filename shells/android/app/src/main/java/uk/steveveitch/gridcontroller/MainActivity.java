@@ -97,6 +97,13 @@ public class MainActivity extends Activity
         setLatencyLegEnabled (latencyLeg);
         Log.i (TAG, "latency leg: " + (latencyLeg ? "ENABLED (60 s measurement)" : "off (opt-in: --ez latency_leg true)"));
 
+        // The startup diagnostic smokes (story-4 consume, story-16a pack) are
+        // opt-in too (2026-12-10): a plain launch skips both, so app start is
+        // not a self-test run. Diagnostics pass `--ez startup_smokes true`.
+        final boolean startupSmokes = getIntent() != null && getIntent().getBooleanExtra ("startup_smokes", false);
+        setStartupSmokesEnabled (startupSmokes);
+        Log.i (TAG, "startup smokes: " + (startupSmokes ? "ENABLED (diagnostic)" : "off (opt-in: --ez startup_smokes true)"));
+
         super.onCreate (savedInstanceState);
 
         // Edge-to-edge (JuceActivity.initEdgeToEdge equivalent for API 35+).
@@ -383,6 +390,7 @@ public class MainActivity extends Activity
     // The native bridges (the C++ side exports them).
     private static native void onDisplayChanged (int displayId, int widthPx, int heightPx, float density);
     private static native void setLatencyLegEnabled (boolean enabled);
+    private static native void setStartupSmokesEnabled (boolean enabled);
     private static native void onSafeAreaInsetsChanged (int bottomPx, float density);
     private static native void onAudioFocusLost (int kind);
     private static native void onSharedReceived (String[] uris, String[] displayNames);
