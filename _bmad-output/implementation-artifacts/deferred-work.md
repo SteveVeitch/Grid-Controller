@@ -377,3 +377,7 @@
 - source_spec: story 3 (project container & autosave) - Android restore path
   summary: FIXED (2026-12-10). The Android shell's UI setup only checked for `grid-ui.gcp` and called create() when it was absent, ignoring a lone autosave. Autosave wrote every 30 s but every relaunch after an autosave-only session created a new project and overwrote it. The setup now checks `autosavePathFor(...)` and calls openOrRestore when either file exists (the Windows shell's behaviour).
   evidence: shells/android/SpikeUi.cpp setup; Fold7 logcat `restoring the last autosave ... process-death restore complete` after install; build-fold7.bat assembleDebug/install green. State lost before the fix is not recoverable.
+
+- source_spec: story 16a (import UI) - Android import feed terminal state
+  summary: FIXED (2026-12-10). The Android shell's pushImportFeedToPane did not clear the queued progress snapshot (pendingImportFeed_/importFeedDirty_), so the next 10 Hz tick re-applied a stale "importing samples" busy card over the done/error summary. The busy card has no CLOSE by design, leaving the owner stuck after a successful pack import. Android now clears the pending slot in the same step that shows the terminal feed (the Windows twin's behaviour).
+  evidence: shells/android/SpikeUi.cpp pushImportFeedToPane; Windows main.cpp 4638-4650 is the reference; build-fold7.bat assembleDebug/install green. No headless shell harness - owner retry of the pack import is the device check.

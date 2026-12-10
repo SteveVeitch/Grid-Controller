@@ -3847,6 +3847,16 @@ public:
 
     void pushImportFeedToPane (const gc::ui::LibraryPane::ImportFeed& feed)
     {
+        // A terminal feed (done/error) must not be overwritten by a stale
+        // "importing" snapshot the 10 Hz tick may still hold: clear the pending
+        // slot in the same step that shows the terminal state (the Windows
+        // twin). Without this the busy card - which has no CLOSE by design -
+        // reappears over the summary and cannot be dismissed.
+        {
+            const std::lock_guard<std::mutex> lock (importFeedMutex_);
+            pendingImportFeed_ = {};
+            importFeedDirty_ = false;
+        }
         if (mainView != nullptr)
             mainView->library().setImportFeed (feed);
     }
