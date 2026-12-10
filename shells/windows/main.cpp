@@ -6178,7 +6178,22 @@ private:
         {
             if (regionCacheReady.find (region.id) != regionCacheReady.end()
                 && regionPeaks.find (region.id) != regionPeaks.end())
-                continue;
+            {
+                // 2026-12-10 (hands-check W90): the memo must never outlive the
+                // cache. A cache deleted underneath a running session kept the
+                // lane MISS forever, because the prewarm trusted the memo and
+                // never re-minted. Verify the file before trusting it.
+                gc::core::io::EntryType type = gc::core::io::EntryType::none;
+                const juce::String path = gc::core::project::Importer::streamCachePathFor (
+                    gc::core::project::ProjectController::libraryStoreDirectoryFor (services),
+                    region.hashHex, rateHz);
+                const auto exists = fs.entryType (path, type);
+                if (exists.ok && type == gc::core::io::EntryType::file)
+                    continue;
+                regionCacheReady.erase (region.id);
+                services.log (LogSeverity::info, "prewarm: the stream cache for '" + region.name
+                                                    + "' vanished from disk - re-minting");
+            }
             juce::String cachePath;
             std::int64_t cacheFrames = 0;
             juce::String mintReason;
