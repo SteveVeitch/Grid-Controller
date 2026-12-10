@@ -30,10 +30,10 @@ development_status:
   1-14-clips-and-arrangement-capture: done
   1-15-audio-tracks: done
   1-16a-sample-library-end-user-ui-and-kit-pack-import: done
-  1-16-export-and-null-test-harness: review
-  1-17-fold-lifecycle: review
+  1-16-export-and-null-test-harness: done
+  1-17-fold-lifecycle: done
   1-18-bluetooth-playback-review: review
-  1-18a-tempo-control: review
+  1-18a-tempo-control: done
   1-19-success-signal-acceptance-run: ready-for-dev
   1-20-step-pattern-presets: done
   epic-1-retrospective: optional

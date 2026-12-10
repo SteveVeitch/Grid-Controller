@@ -2,7 +2,7 @@
 title: 'Story 18a — Tempo control'
 type: 'feature'
 created: '2026-12-05'
-status: 'implemented'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'f0a109f'
 review_loop_iteration: 0

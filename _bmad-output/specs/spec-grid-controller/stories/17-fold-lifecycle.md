@@ -2,7 +2,7 @@
 title: 'Story 17 — Fold lifecycle'
 type: 'feature'
 created: '2026-12-03'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 92e02865d401af9ff8d8440fdf26001506756c83
 review_loop_iteration: 0

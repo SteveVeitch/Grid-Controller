@@ -2,7 +2,7 @@
 title: 'Story 16 — Export and null-test harness'
 type: 'feature'
 created: '2026-12-03'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: a76c6c5406379be2a88dc7390156cb2deec47a76
 review_loop_iteration: 0

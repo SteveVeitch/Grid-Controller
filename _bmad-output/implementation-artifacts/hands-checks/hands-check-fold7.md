@@ -239,10 +239,10 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F130 | Tap the tempo cell, then +10 and −1 | The readout follows; one command per tap; Undo restores the previous tempo | | |
-| F131 | Drive to 20.0 and 300.0, tap the outward cells | Dimmed and inert (no command) | | |
-| F132 | Check the strip on the cover and unfolded | The tempo cell is at least 44 dp and always visible; no horizontal scroll | | |
-| F133 | Change tempo during playback, then save/reload | Transport keeps running, click/grid follow; the tempo persists | | |
+| F130 | Tap the tempo cell, then +10 and −1 | The readout follows; one command per tap; Undo restores the previous tempo | **P** 2026-12-10 | Readout follows each tap; one command per tap; undo exact. |
+| F131 | Drive to 20.0 and 300.0, tap the outward cells | Dimmed and inert (no command) | **P** 2026-12-10 | Dimmed and inert at both ends. |
+| F132 | Check the strip on the cover and unfolded | The tempo cell is at least 44 dp and always visible; no horizontal scroll | **P** 2026-12-10 | Cell clears 44 dp on both displays; always visible; no horizontal scroll. |
+| F133 | Change tempo during playback, then save/reload | Transport keeps running, click/grid follow; the tempo persists | **P** 2026-12-10 | Transport kept running; click/grid followed; tempo persisted. |
 
 ---
 
@@ -250,20 +250,27 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 | Count | Value |
 |---|---|
-| Passed | |
-| Failed | |
-| Blocked | 10 (Bluetooth section) |
-| N/A | |
+| Passed | 121 |
+| Failed | 0 (F35 failed once, fixed during the session, re-run PASS) |
+| Blocked | 16 (F25-F30 microphone - no quiet capture environment; F115-F124 Bluetooth - no hardware) |
+| N/A | 0 |
 
 **Open questions / defects (id + one-line description):**
 
-1.
-2.
-3.
+1. F35 (fixed): the latency model assumed wall-clock event stamps; this platform stamps the monotonic base. Fixed in `core/io/InputLatency.h`; re-run 535 hits / 0 failed / min 0.00 / mean 0.34 / max 2.00 ms.
+2. Microphone rows F25-F30 unrun - the only CAP-3 evidence still missing before story 19.
+3. Bluetooth section (F115-F124) unrun - no BT hardware; story 18 stays in review.
 
 **Measured numbers (grant / latency / underruns / export hashes):**
 
+- Grant: `buffer=1536 frames (capacity 3072, burst 96)`; AD-13 warning names 1536 frames (~32 ms).
+- Latency leg: 535 hits, min 0.00 / mean 0.34 / max 2.00 ms (envelope ±5 ms).
+- Regions: 8 tracks, no dropouts, no `N DROP` readout.
+- Goldens: engine `affb3e0eddf2a747`; export 24/48 and 24/44.1 both bit-identical with Windows.
+
 **Fold-transition log evidence (the settle line + absence of `onCreate`):**
+
+`display settle: window re-attached (flags=481 ...)` once per fold/unfold; no `onCreate instance=...` recreation during the fold/unfold rows (F107-F110).
 
 **Sign-off:** ____________________  **Date:** ____________
 
