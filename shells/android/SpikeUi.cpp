@@ -1911,6 +1911,16 @@ private:
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
 
+        // Diagnostic (2026-12-10, Fold7 F35): a capture far from the anchor is a
+        // clock/timebase fault, not latency. Name the inputs so the source is
+        // identifiable from logcat.
+        if (std::llabs ((long long) (capture - anchor.streamPosition)) > (long long) rateHz * 5)
+            services.log (LogSeverity::warning, juce::String::formatted (
+                              "pad hit stamp out of range: eventWallMs=%lld touchMs=%.1f anchorMs=%.1f "
+                              "anchorPos=%lld capture=%lld",
+                              (long long) eventWallMs, touchMs, anchor.anchorMs,
+                              (long long) anchor.streamPosition, (long long) capture));
+
         // The live hits carry the doc-mirror capture tier (story 8: the tier
         // is PROJECT state, seeded before the engine started and updated only
         // from accepted SetCaptureTierCommands — AD-24).

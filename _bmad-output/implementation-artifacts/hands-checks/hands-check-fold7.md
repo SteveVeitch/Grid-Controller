@@ -77,7 +77,7 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 | F32 | Assign a sample to a pad via Assign mode; save/reload | Persists | **P** 2026-12-10 | Assignment survived force-stop + relaunch. |
 | F33 | Tap Soft / Medium / Hard and hit a pad each time | Tiers audibly different; amber active; same-tier re-tap does nothing | **P** 2026-12-10 | Three tiers audibly distinct; amber active; re-tap inert, no undo entry. |
 | F34 | Mute a ringing pad | Cut at the next buffer; unmute does not resurrect | **P** 2026-12-10 | Cut on mute; unmute silent until a fresh hit. |
-| F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | **F** 2026-12-10 | Hits 1-421 measured **0.00-3.00 ms** (well inside ±5 ms). Hit 422 published **+1,796,648,868,111.00 ms** (epoch-scale) and the leg ended FAILED. **Defect - under investigation** (a capture stamp in the wrong timebase reaches the RT; the RT's unbounded-staleness rule then publishes it). |
+| F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | **P** 2026-12-10 (after the fix) | First run **F**: hits 1-421 measured 0.00-3.00 ms, then hit 422 published **+1,796,648,868,111 ms** (epoch-scale) and the leg failed. Cause: this platform stamps touch events in the MONOTONIC base (event stamp 229,439,834 ms vs anchor 229,439,895 ms - 61 ms apart), while the model assumed wall ms, so that hit's age became -1.79e12 ms. Fixed in `core/io/InputLatency.h` (the base is chosen by the nearest clock; unfilled or nonsensical stamps carry no age). Re-run: **535 hits, 0 failed, min 0.00 / mean 0.34 / max 2.00 ms** at the 1536-frame grant. |
 | F36 | Check the tier strip on the cover | Reachable, no horizontal scroll | **P** 2026-12-10 | Reachable by touch on the cover, no horizontal scroll. |
 | F37 | Start/stop transport; toggle metronome | Click works; silent while stopped; no clicks/pops | **P** 2026-12-10 (owner, by touch) | Click in time while playing; silent while stopped; no pops at start/stop. |
 | F38 | Check the tier strip and transport on the unfolded display | Same layout contract; 44 dp | **P** 2026-12-10 | Unfolded: same strip/transport contract, cells clear 44 dp. |
@@ -367,7 +367,7 @@ under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
 | C. Rewind + basics | F147, F148, F37 | **P** (2026-12-10, by touch) - ruler hit band fine at 24 dp |
 | D. Library / packs / share | F11-F24 | **P** (2026-12-10, by touch) - SAF import (WAV/MP3/AIFF), truncation refusal, `.xpa` + loose pack, tags, removal cascade, cold + warm share, busy refusal |
 | E. Microphone | F25-F30 | **B** - owner cannot test at the moment (needs a quiet capture environment); re-run before story 19 |
-| F. Perform | F31-F34, F36, F38, F39 (+F37) | **P** (2026-12-10, by touch). **F35 = F**: 421 hits at 0.00-3.00 ms, then one epoch-scale delta (see below) - defect |
+| F. Perform | F31-F34, F35, F36, F38, F39 (+F37) | **P** (2026-12-10, by touch; F35 after the timebase fix: 535 hits, min 0.00 / mean 0.34 / max 2.00 ms) |
 | G. Program (drum) | F40-F47 | **P** (2026-12-10, by touch) - layers, bands, choke/mute, routing, persistence, digest re-seed |
 | H. Program (melodic) | F48-F54 | **P** (2026-12-10, by touch) - kind gating, zone edges, clamping, loop release, 8-zone cover layout (DG1 not realised), reload |
 | I. Steps + seq | F55-F62, F63a-F65a | **P** (2026-12-10, by touch) - sequencer, lanes, swing/gate, note records, DEL/STEP semantics, mirror |
@@ -379,10 +379,12 @@ under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
 | O. Fold / focus / chrome | F107-F114, F134 | **P** (2026-12-10, by touch) - fold/unfold with one settle and no recreation, lock playback (AD-25), focus loss stop, chrome on both displays |
 | P. Persistence | F125-F129 | **P** (2026-12-10, by touch) - autosave restore, force-stop restore, no corruption, refusals named, numbers honest |
 
-**Latency leg FAILED at hit 422 - open defect.** Measured deltas 1-421 were 0.00-3.00 ms at the
-1536-frame grant (well inside the ±5 ms CAP-4 envelope); hit 422 published
-`+1796648868111.00 ms`, i.e. an EPOCH-millisecond value (ms since 1970) reached the RT as a
-capture stamp, so `boundary - capture` became ~+1.8e12 ms. `InputLatency.h` requires the
-stamp in the MONOTONIC ms timebase (`eventMsToMonotonic`), and the RT's staleness rule is
-deliberately unbounded, so a wrong-timebase stamp is published raw. Straight after the fail
-the Activity recreated (the leg's fail-fast quit path). To be fixed and re-run.
+**Latency leg (F35) FAILED on the first run, then PASSED after the fix (2026-12-10).** Run 1:
+deltas 1-421 were 0.00-3.00 ms, then hit 422 published `+1796648868111.00 ms` and the leg
+ended FAILED. Root cause (diagnosed from the new shell warning, not guessed): this platform
+stamps touch events in the MONOTONIC ms base while `eventMsToMonotonic` assumed wall ms, so
+one hit's "age" became -1.79e12 ms and `boundary - capture` published the epoch. The model
+now picks the base the stamp is closest to (wall vs monotonic differ by decades, so the
+choice is unambiguous) and treats an unfilled or nonsensical stamp as "no age". Run 2 (after
+rebuild): **535 hits, 0 failed, min 0.00 ms / mean 0.34 ms / max 2.00 ms** at the 1536-frame
+grant - inside the ±5 ms CAP-4 envelope.

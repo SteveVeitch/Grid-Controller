@@ -2688,21 +2688,62 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
     CHECK (captureStreamPosition (anchor, 1000.6, 48000) == 48000 + 29);
 
     // eventMsToMonotonic: the conversion applies the event's AGE to the
-    // monotonic counter read at the handler — the result differs from "now" by
-    // exactly (eventWallMs − currentWallMs), so the model's differences carry
-    // the event time, not the handler time.
-    const double converted = eventMsToMonotonic (500000);
-    const double expectedAge = (double) 500000 - (double) juce::Time::currentTimeMillis();
-    const double monotonicNow = juce::Time::getMillisecondCounterHiRes();
-    // The two reads are back-to-back; allow one ms of skew between them.
-    CHECK (converted >= monotonicNow + expectedAge - 1.0);
-    CHECK (converted <= monotonicNow + expectedAge + 1.0);
+    // monotonic counter read at the handler, in whichever base the platform
+    // stamped the event with (wall or monotonic — differing by decades). The
+    // result differs from "now" by exactly the age.
+    {
+        const double monoBefore = juce::Time::getMillisecondCounterHiRes();
+        const double wallBefore = (double) juce::Time::currentTimeMillis();
+        // A wall-base stamp 250 ms old.
+        const double convertedWall = eventMsToMonotonic ((juce::int64) wallBefore - 250);
+        // A monotonic-base stamp 250 ms old (the Fold7's shape).
+        const double convertedMono = eventMsToMonotonic ((juce::int64) monoBefore - 250);
+        const double monoAfter = juce::Time::getMillisecondCounterHiRes();
+        for (const double converted : { convertedWall, convertedMono })
+        {
+            CHECK (converted >= monoBefore - 250 - 1.0);
+            CHECK (converted <= monoAfter - 250 + 1.0);
+        }
+    }
 
-    // Differences cancel the timebase offset: two stamps 1000 ms apart convert
-    // to monotonic values 1000 ms apart (within the read skew).
-    const double later = eventMsToMonotonic (501000);
-    CHECK (later - converted >= 999.0);
-    CHECK (later - converted <= 1001.0);
+    // Differences cancel the base: two stamps 1000 ms apart convert to values
+    // 1000 ms apart, in either base.
+    {
+        const double wallNow = (double) juce::Time::currentTimeMillis();
+        const double monoNow = juce::Time::getMillisecondCounterHiRes();
+        CHECK (eventMsToMonotonic ((juce::int64) wallNow - 1000) - eventMsToMonotonic ((juce::int64) wallNow)
+               >= -1001.0);
+        CHECK (eventMsToMonotonic ((juce::int64) wallNow - 1000) - eventMsToMonotonic ((juce::int64) wallNow)
+               <= -999.0);
+        CHECK (eventMsToMonotonic ((juce::int64) monoNow - 1000) - eventMsToMonotonic ((juce::int64) monoNow)
+               >= -1001.0);
+    }
+
+    // Guards: an unfilled stamp (0 / negative) and a stamp whose age against
+    // BOTH bases is absurd carry no age — the hit is stamped at the handler
+    // instant (delta 0), never decades in the past. Found by the Fold7 latency
+    // leg (2026-12-10): a monotonic-base stamp was converted as if wall, giving
+    // a -1.79e12 ms age and a published delta of +1,796,648,868,111 ms.
+    for (const juce::int64 missing : { (juce::int64) 0, (juce::int64) -1, (juce::int64) 12345 })
+    {
+        const InputLatencyAnchor live { 48000, juce::Time::getMillisecondCounterHiRes() };
+        const double guarded = eventMsToMonotonic (missing);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        CHECK (guarded >= live.anchorMs - 1.0);
+        CHECK (guarded <= now + 1.0);
+        // The capture it produces is the anchor instant (delta 0): never a
+        // decades-ago stamp.
+        CHECK (captureStreamPosition (live, guarded, 48000) >= 48000 - 48);
+        CHECK (captureStreamPosition (live, guarded, 48000) <= 48000 + 48);
+    }
+
+    // Differences cancel the base: two stamps 1000 ms apart convert to values
+    // 1000 ms apart (within the read skew).
+    const double wallA = (double) juce::Time::currentTimeMillis();
+    const double later = eventMsToMonotonic ((juce::int64) wallA - 1000);
+    const double earlierNow = eventMsToMonotonic ((juce::int64) wallA);
+    CHECK (earlierNow - later >= 999.0);
+    CHECK (earlierNow - later <= 1001.0);
 }
 
 TEST_CASE ("a negative locate target is refused visibly and leaves the anchor unchanged")

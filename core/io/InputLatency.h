@@ -44,13 +44,42 @@ struct InputLatencyAnchor
     double anchorMs = 0.0;             // the monotonic ms counter at that read
 };
 
-// Converts a JUCE event-time stamp (wall ms, as juce::Time hands it to mouse
-// callbacks) into the monotonic-ms timebase the anchor pair uses. See the clock
-// contract above.
-inline double eventMsToMonotonic (juce::int64 eventWallMs) noexcept
+// Converts a JUCE event-time stamp into the monotonic-ms timebase the anchor
+// pair uses. See the clock contract above.
+//
+// Which base the platform stamps events with is NOT uniform: JUCE hands WALL ms
+// (Time::currentTimeMillis) on some targets and the MONOTONIC counter on others
+// (measured on the Fold7, 2026-12-10: an event stamp of 229,439,834 ms arrived
+// 61 ms before an anchor read of 229,439,895 ms in the HiRes counter's base).
+// The model therefore picks the base the stamp is CLOSEST to — wall and
+// monotonic differ by decades, so the choice is unambiguous — and applies that
+// base's age to the monotonic counter read here, which is what the model needs
+// (only differences matter).
+//
+// Two guards, both about stamp VALIDITY rather than latency: an unfilled stamp
+// (0 / negative) carries no age, and a stamp whose age against BOTH bases
+// exceeds kMaxEventAgeMs is not a real UI event stamp (a fallback, a wrong
+// timebase, or a clock step). In both cases the hit is stamped at the handler
+// instant (zero age) — never decades in the past, which would publish an
+// epoch-scale delta whatever the real jank was. The ±5 ms envelope still
+// measures the truth; these guards only stop nonsense stamps from poisoning it.
+inline constexpr double kMaxEventAgeMs = 60000.0;   // a UI event older than this is not a stamp
+
+inline double eventMsToMonotonic (juce::int64 eventStampMs) noexcept
 {
-    return juce::Time::getMillisecondCounterHiRes()
-         + ((double) eventWallMs - (double) juce::Time::currentTimeMillis());
+    const double monotonicNow = juce::Time::getMillisecondCounterHiRes();
+    if (eventStampMs <= 0)
+        return monotonicNow;   // no stamp: no age
+
+    const double stamp = (double) eventStampMs;
+    const double ageWall = (double) juce::Time::currentTimeMillis() - stamp;
+    const double ageMonotonic = monotonicNow - stamp;
+    const double age = std::abs (ageWall) <= std::abs (ageMonotonic) ? ageWall : ageMonotonic;
+
+    if (! (age >= -kMaxEventAgeMs && age <= kMaxEventAgeMs))   // NaN-safe
+        return monotonicNow;                                   // untrustworthy stamp: no age
+
+    return monotonicNow - age;
 }
 
 // The model. `touchMs` must come from eventMsToMonotonic (same timebase as the
