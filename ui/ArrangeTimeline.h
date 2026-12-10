@@ -220,34 +220,45 @@ public:
         {
             const auto strip = waveStrip();
             const std::int64_t total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
-            return strip.getX() + (int) juce::jlimit (0.0, 1.0, (double) cardFeed.region.sourceOffsetFrames / (double) total)
-                                        * strip.getWidth();
+            return visibleHandleX (strip, strip.getX()
+                                              + (int) juce::jlimit (0.0, 1.0, (double) cardFeed.region.sourceOffsetFrames / (double) total)
+                                                    * strip.getWidth());
         }
         [[nodiscard]] int trimOutX() const
         {
             const auto strip = waveStrip();
             const std::int64_t total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
             const std::int64_t out = cardFeed.region.sourceOffsetFrames + cardFeed.region.sourceLengthFrames;
-            return strip.getX() + (int) juce::jlimit (0.0, 1.0, (double) out / (double) total) * strip.getWidth();
+            return visibleHandleX (strip, strip.getX()
+                                              + (int) juce::jlimit (0.0, 1.0, (double) out / (double) total) * strip.getWidth());
+        }
+        // 2026-12-10 (hands-check W88): a handle at 100 % mapped to strip.getRight(),
+        // which is ONE PAST the last pixel - the 2 px grip was clipped away and the
+        // owner could not see the trim-out (or a zero fade-out) grip at all. Keep
+        // every drawn grip inside the strip.
+        [[nodiscard]] static int visibleHandleX (const juce::Rectangle<int>& strip, int x)
+        {
+            return juce::jlimit (strip.getX(), strip.getX() + juce::jmax (1, strip.getWidth()) - 1, x);
         }
         [[nodiscard]] int fadeInX() const
         {
             const auto strip = fadeStrip();
             const std::int64_t total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
-            return strip.getX() + (int) juce::jlimit (0.0, 1.0,
-                                                      (double) juce::jmin (cardFeed.region.fadeInFrames, total)
-                                                          / (double) total)
-                                        * strip.getWidth();
+            return visibleHandleX (strip, strip.getX()
+                                              + (int) juce::jlimit (0.0, 1.0,
+                                                                    (double) juce::jmin (cardFeed.region.fadeInFrames, total)
+                                                                        / (double) total)
+                                                    * strip.getWidth());
         }
         [[nodiscard]] int fadeOutX() const
         {
             const auto strip = fadeStrip();
             const std::int64_t total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
-            return strip.getRight()
-                       - (int) juce::jlimit (0.0, 1.0,
-                                             (double) juce::jmin (cardFeed.region.fadeOutFrames, total)
-                                                 / (double) total)
-                                 * strip.getWidth();
+            return visibleHandleX (strip, strip.getRight()
+                                               - (int) juce::jlimit (0.0, 1.0,
+                                                                     (double) juce::jmin (cardFeed.region.fadeOutFrames, total)
+                                                                         / (double) total)
+                                                     * strip.getWidth());
         }
         [[nodiscard]] juce::Rectangle<int> trimHandleCell (int x) const
         {
@@ -391,6 +402,7 @@ public:
             {
                 dragging = candidate;
                 dragBefore = cardFeed.region;
+                dragStartX_ = position.x;   // 2026-12-10: the tap-vs-drag slop's origin
                 return;
             }
             if (startMinus().contains (position))
@@ -424,6 +436,15 @@ public:
         {
             if (dragging == Drag::none)
                 return;
+            // 2026-12-10 (hands-check W88): a TAP on a grip (no movement)
+            // commits nothing. The release maps the pointer's x to frames, so
+            // without this a click a few pixels inside a grip trimmed or faded
+            // by exactly that distance.
+            if (std::abs (event.position.toInt().x - dragStartX_) < 3)
+            {
+                dragging = Drag::none;
+                return;
+            }
             const std::int64_t frame = frameAtX ((int) event.position.toInt().x);
             const auto before = dragBefore;
             auto after = cardFeed.region;
@@ -519,6 +540,7 @@ public:
         Drag dragging = Drag::none;
         gc::core::project::AudioRegion dragBefore {};
         std::int64_t dragFrame = 0;
+        int dragStartX_ = 0;   // 2026-12-10: the grip tap-vs-drag slop origin
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RegionCard)
     };

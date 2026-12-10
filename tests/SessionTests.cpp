@@ -546,12 +546,25 @@ TEST_CASE ("story 15: the region card's gestures commit ONE edit each; an unchan
     REQUIRE (listener.regionEdits.size() == 2);
     CHECK (listener.regionEdits[1].second.lengthBars == region.lengthBars + 1);
 
-    // The trim-out handle drag: ONE command on release, the frame from the
-    // source domain.
+    // The handle's drawn x never lands on the strip's exclusive right edge
+    // (2026-12-10: a 100 % grip was clipped away and could not be seen).
+    CHECK (card.trimOutX() < card.waveStrip().getRight());
+
+    // A TAP on the trim-out handle (press + release, no movement) commits
+    // NOTHING - the release's x maps to frames, so a click a few pixels inside
+    // a grip used to trim by exactly that distance (hands-check W88).
     const auto outHandle = card.trimHandleCell (card.trimOutX());
     card.mouseDown (makeSessionMouseEvent (card, outHandle.getCentre().toFloat()));
     card.mouseUp (makeSessionMouseEvent (card, outHandle.getCentre().toFloat()));
-    CHECK (listener.regionEdits.size() == 3);   // the drag's release commits once
+    CHECK (listener.regionEdits.size() == 2);
+
+    // A real drag commits ONE command on release, in the source domain.
+    const auto outPoint = outHandle.getCentre().toFloat();
+    card.mouseDown (makeSessionMouseEvent (card, outPoint));
+    card.mouseDrag (makeSessionMouseEvent (card, outPoint.translated (-120.0f, 0.0f)));
+    card.mouseUp (makeSessionMouseEvent (card, outPoint.translated (-120.0f, 0.0f)));
+    REQUIRE (listener.regionEdits.size() == 3);
+    CHECK (listener.regionEdits[2].second.sourceLengthFrames < region.sourceLengthFrames);
 
     // The ≥ 44 dp floors (§5): the card's rows and the handle cells.
     CHECK (card.nameRow().getHeight() >= 44);
