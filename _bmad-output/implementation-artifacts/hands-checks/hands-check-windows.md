@@ -209,8 +209,8 @@ section only if the app becomes unusable.
 | W108 | Build a project touching every tab, then close the app | Autosave state shown; clean close | | |
 | W109 | Relaunch | Project restores (prefer autosave); no lost work | | |
 | W110 | Force-quit mid-edit and relaunch | Restores the last complete autosave; no corrupt file | | |
-| W111 | Check every refusal you saw | Each named a reason; no silent downgrade | | |
-| W112 | Check every number in the chrome | Mono, plausible, and matches the device reality | | |
+| W111 | Check every refusal you saw | Each named a reason; no silent downgrade | **P** | Region overlap (after the W91 notice fix), "nothing arranged", "pending capture" and the MISS state all named reasons; nothing showed a bare "command refused". |
+| W112 | Check every number in the chrome | Mono, plausible, and matches the device reality | **P*** | Tempo, 48.0kHz, 0/64 voices, touch ms, 00:00.000 and the card's frame total all read correctly and in mono. Known gaps unchanged (W06/W08): no OS output-route cell and no autosave-state indicator. |
 
 ## 15. Tempo control (story 18a, 2026-12-05)
 
