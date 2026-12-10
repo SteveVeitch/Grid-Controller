@@ -175,12 +175,12 @@ section only if the app becomes unusable.
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| W92 | Arrange → Export card → mix, 24-bit, 48 kHz, choose a path | Render completes; file plays; progress shown | | |
-| W93 | Export a 16-bit / 44.1 kHz mix | Renders; duration and rate as chosen | | |
-| W94 | Export stems into a chosen folder | One file per track, named `Stem N - <track>.wav` | | |
-| W95 | Cancel a mix mid-render | Partial file is removed | | |
-| W96 | Try export with nothing arranged | Refused, naming why | | |
-| W97 | Arm a take and immediately try export | Refused while capture is pending | | |
+| W92 | Arrange -> Export card -> mix, 24-bit, 48 kHz, choose a path | Render completes; file plays; progress shown | **P** | Mix rendered to 24-bit / 48 kHz through the platform save dialog with progress; the WAV plays in Windows and matches the live 7-region mix. |
+| W93 | Export a 16-bit / 44.1 kHz mix | Renders; duration and rate as chosen | **P** | Rendered through the card; file Properties show 16-bit / 44 100 Hz / stereo and the duration matches the 48 kHz mix. |
+| W94 | Export stems into a chosen folder | One file per track, named `Stem N - <track>.wav` | **P** | Folder picker accepted; one WAV per track with the `Stem N - <track>.wav` names, each playing its own lane's material. |
+| W95 | Cancel a mix mid-render | Partial file is removed | **P** | Cancel during the render; no partial WAV left in the target folder. |
+| W96 | Try export with nothing arranged | Refused, naming why | **P** | With all 8 regions removed, export refused naming that nothing is arranged; undo x8 restored the regions. |
+| W97 | Arm a take and immediately try export | Refused while capture is pending | **P** | Recording (count-in -> capturing), export refused naming the pending capture; stop cleared it. |
 | W98 | Compare the export against live playback (null test) | Exact sample identity (or ±1 LSB at worst) | | |
 
 ## 12. Lifecycle rehearsal — Windows equivalents (story 17)
