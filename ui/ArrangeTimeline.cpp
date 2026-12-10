@@ -126,7 +126,11 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                 continue;
             const bool isDragged = regionDragActive && dragRegion.id == region.id;
             const int startBar = isDragged ? dragRegionPreviewBar : region.startBar;
-            auto rect = geo.regionRect (t, startBar, region.lengthBars);
+            // 2026-12-10: the right-edge resize previews its new span live.
+            const int lengthBars = (regionResizeActive && dragRegion.id == region.id)
+                                       ? dragRegionLengthPreview
+                                       : region.lengthBars;
+            auto rect = geo.regionRect (t, startBar, lengthBars);
             g.setColour (juce::Colour (trackColour).withAlpha (0.55f));
             g.fillRect (rect);
             g.setColour (juce::Colour (trackColour));

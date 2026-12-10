@@ -6154,8 +6154,12 @@ private:
         if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::AddRegionCommand> (region)); ! status.ok)
         {
             // The budgets/overlaps refuse naming both (D6) or the budget (the
-            // I/O matrix's refusal row).
+            // I/O matrix's refusal row). 2026-12-10 (hands-check W91): the
+            // strip must NAME it — the RT relay only carries "command
+            // refused", so the reason rides the amber notice (3 s).
             sessionHintText = status.reason;
+            assignNoticeText = juce::String ("refused: ") + status.reason;
+            assignNoticeTicks = 30;
             services.log (LogSeverity::info, "library: the assign to track was refused: " + status.reason);
         }
         else

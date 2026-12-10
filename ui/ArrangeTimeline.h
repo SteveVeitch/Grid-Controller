@@ -328,6 +328,22 @@ public:
             g.drawText (juce::String ((juce::int64) cardFeed.regionFramesTotal) + " f",
                         lengthRow(), juce::Justification::centredRight);
 
+            // 2026-12-10 (hands-check W91): the START/LENGTH steppers are DRAWN.
+            // They were live 48 px hit targets with no paint at all, so a touch
+            // user could not see - let alone discover - the length control.
+            for (const auto& cell : { startMinus(), startPlus(), lengthMinus(), lengthPlus() })
+            {
+                g.setColour (juce::Colour (Pad::buttonIdle));
+                g.fillRect (cell.reduced (2, 6));
+            }
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (14.0f);
+            g.drawText ("-", startMinus(), juce::Justification::centred);
+            g.drawText ("+", startPlus(), juce::Justification::centred);
+            g.drawText ("-", lengthMinus(), juce::Justification::centred);
+            g.drawText ("+", lengthPlus(), juce::Justification::centred);
+            g.setFont (12.0f);
+
             // The waveform strip (the peaks cache; no decode here, D7), the
             // trim bounds (amber grips).
             auto strip = waveStrip();
@@ -1286,11 +1302,23 @@ public:
             auto rect = rawRect;
             // The remove zone only exists when the block is wide enough to
             // hold it honestly; a tiny block selects and edits through the card.
-            if (region.id == feed.selectedRegionId && rawRect.getWidth() >= Geometry::minHitW)
+            if (region.id == feed.selectedRegionId)
             {
-                if (rect.removeFromLeft (Geometry::removeZonePx).contains (position))
+                if (rawRect.getWidth() >= Geometry::minHitW
+                    && rect.removeFromLeft (Geometry::removeZonePx).contains (position))
                 {
                     listener.arrangeRegionRemove (region);
+                    return;
+                }
+                // 2026-12-10 (hands-check W91): the right edge resizes the span,
+                // and it uses the WIDENED selection hit rect so a 16 px block
+                // (4 bars at the overview zoom) still has a reachable edge.
+                auto hit = g.hitRect (rawRect, laneIndex);
+                if (hit.removeFromRight (Geometry::edgeDragPx).contains (position))
+                {
+                    regionResizeActive = true;
+                    dragRegion = region;
+                    dragRegionLengthPreview = region.lengthBars;
                     return;
                 }
             }
@@ -1369,6 +1397,18 @@ public:
 
     void mouseDrag (const juce::MouseEvent& event) override
     {
+        if (regionResizeActive)
+        {
+            const auto g = geometry();
+            // The right edge sits at bar B when the region covers [start, B];
+            // the length is B - start + 1, clamped to the budget and the
+            // timeline's end.
+            dragRegionLengthPreview = juce::jlimit (gc::core::kMinRegionLengthBars,
+                                                     gc::core::kMaxArrangementBars - dragRegion.startBar,
+                                                     g.xToBar (event.position.toInt().x) + 1 - dragRegion.startBar);
+            repaint();
+            return;
+        }
         if (regionDragActive)
         {
             const auto g = geometry();
@@ -1409,6 +1449,18 @@ public:
 
     void mouseUp (const juce::MouseEvent& event) override
     {
+        if (regionResizeActive)
+        {
+            regionResizeActive = false;
+            if (dragRegionLengthPreview != dragRegion.lengthBars)
+            {
+                auto after = dragRegion;
+                after.lengthBars = dragRegionLengthPreview;
+                listener.arrangeRegionEdit (dragRegion, after);   // ONE SetRegionCommand
+            }
+            repaint();
+            return;
+        }
         if (regionDragActive)
         {
             regionDragActive = false;
@@ -1661,6 +1713,8 @@ private:
 
     // Story 15: the region drag state.
     bool regionDragActive = false;
+    bool regionResizeActive = false;   // 2026-12-10: the lane's right-edge resize (hands-check W91)
+    int dragRegionLengthPreview = 0;
     gc::core::project::AudioRegion dragRegion {};
     int dragRegionAnchorBar = 0;
     int dragRegionPreviewBar = 0;

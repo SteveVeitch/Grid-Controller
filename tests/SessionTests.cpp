@@ -1142,3 +1142,44 @@ TEST_CASE ("2026-12-10: a lane shows its counted dropouts (CAP-11 honesty)")
     CHECK (pane.laneDropText (1) == "3 DROP");        // a starved lane counts out loud
     CHECK (pane.laneDropText (5).isEmpty());          // out of range is inert
 }
+
+TEST_CASE ("2026-12-10: a region's right edge on the lane resizes its span (one command)")
+{
+    ArrangeListenerRecorder listener;
+    gc::ui::ArrangeTimeline pane (listener);
+    pane.setBounds (0, 0, 1100, 900);
+    pane.resized();
+
+    auto region = makeUiRegion (1, 1);
+    region.lengthBars = 4;
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds = { 1 };
+    feed.trackNames = { "Kick" };
+    feed.barFrames = 24000;
+    feed.regionRecords.push_back (region);
+    feed.regionPeaks.emplace_back();
+    feed.regionSourceTotals.push_back (48000);
+    feed.regionStreamStates.push_back (2);
+    feed.selectedRegionId = 1;
+    pane.setFeed (feed);
+    REQUIRE (pane.card().isVisible());
+
+    const auto geo = pane.geometry();
+    const auto block = geo.regionRect (0, region.startBar, region.lengthBars);
+    // The right-edge cell of the selected region (the resize handle).
+    // The edge zone lives in the WIDENED hit rect (a 16 px block still needs a
+    // reachable edge), so aim at that rect's right edge.
+    const auto hit = geo.hitRect (block, 0);
+    const juce::Point<float> edge ((float) (hit.getRight() - 3), (float) hit.getCentreY());
+    const juce::Point<float> target ((float) geo.barToX (region.startBar + 60), (float) block.getCentreY());
+
+    pane.mouseDown (makeSessionMouseEvent (pane, edge));
+    pane.mouseDrag (makeSessionMouseEvent (pane, target));
+    pane.mouseUp (makeSessionMouseEvent (pane, target));
+
+    REQUIRE (listener.regionEdits.size() == 1);
+    CHECK (listener.regionEdits[0].first.lengthBars == 4);
+    CHECK (listener.regionEdits[0].second.lengthBars > 50);   // extended toward the drag's bar
+    CHECK (listener.regionEdits[0].second.startBar == region.startBar);
+}

@@ -5987,6 +5987,10 @@ private:
         if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::AddRegionCommand> (region)); ! status.ok)
         {
             sessionHintText = status.reason;
+            // 2026-12-10 (hands-check W91): name the reason on the strip - the
+            // RT relay only carries "command refused".
+            assignNoticeText = juce::String ("refused: ") + status.reason;
+            assignNoticeTicks = 30;
             services.log (LogSeverity::info, "library: the assign to track was refused: " + status.reason);
         }
         else
