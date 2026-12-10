@@ -193,7 +193,7 @@ Spec changes follow this order:
 **Build/test facts for this machine.**
 - Close the Windows client **before** running `build-windows.bat` — a running client holds the exe, the build prints OK, and the old image stays on disk (this bit us once).
 - Always set `CMAKE_BUILD_PARALLEL_LEVEL=2` (MSVC ICEs at higher parallelism here).
-- `build-windows.bat test` = build + ctest. Gate at 2026-12-10: `gc_core_tests` **315 / 553,445**, `gc_ui_tests` **133 / 4,771**, golden `affb3e0eddf2a747` unchanged, Windows smoke exit 0, `build-fold7.bat assembleDebug` + `install` green.
+- `build-windows.bat test` = build + ctest. Gate at 2026-12-10 (after the input-latency fix): `gc_core_tests` **315 / 553,462**, `gc_ui_tests` **133 / 4,771**, golden `affb3e0eddf2a747` unchanged, Windows smoke exit 0, `build-fold7.bat assembleDebug` + `install` green.
 - The test-bed desktop has **no trackpad**, so story 9a's pinch rows (W119-W121) are headless-verified only; they are Fold7 legs.
 - Start the client with `build-windows.bat ui` (or the exe with `--ui`); a plain launch is silent and the latency leg is opt-in (`--latency-leg`).
 
