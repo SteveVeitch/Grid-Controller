@@ -2,7 +2,7 @@
 title: 'Story 9a — Steps beat header and grid zoom'
 type: 'feature'
 created: '2026-12-09'
-status: 'review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 0000000000000000000000000000000000000000
 review_loop_iteration: 0
