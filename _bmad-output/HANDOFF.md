@@ -186,7 +186,7 @@ Spec changes follow this order:
 
 **Do next, in this order.**
 
-1. **Run the Fold7 list** (`hands-checks/hands-check-fold7.md`) on the build installed 2026-12-10 — it has never been run against a current build. `build-fold7.bat install`, then work top to bottom; W104-W107 (Bluetooth) are blocked on the Windows test bed but belong to this list. It carries the outstanding in-review legs: 9a pinch (F135-F138, F146), presets (F139-F144), transport rewind (F147-F148), regions/export/lifecycle. Expect to find small things: that is what the pass is for. Record each row in the file as you go.
+1. **Run the Fold7 list** (`hands-checks/hands-check-fold7.md`) — the build was installed on `RFCY71NTX8Y` on 2026-12-10 and the MACHINE legs F01-F10 are recorded (**all P**, incl. the ARM64 `engine_tests` 21 legs / 0 failed with both export goldens — the long-outstanding ARM64 golden re-run is closed). What remains is the TOUCH pass: F11 onward (Library/import), then F135-F138 (9a), F139-F145 (presets/assign), F146-F148 (editor row, rewind). Section 13 (Bluetooth) stays blocked without BT hardware. Record each row in the file as you go.
 2. **Re-run W76-W79 and W123** (the preset prompt fix) on the current Windows build.
 3. Story 19 (success-signal acceptance run) is the last story and is gated on those legs.
 

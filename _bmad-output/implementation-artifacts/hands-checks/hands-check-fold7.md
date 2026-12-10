@@ -10,12 +10,12 @@
 
 | Field | Value |
 |---|---|
-| Date | |
-| Tester | |
-| Head commit (`git log -1 --format=%h`) | |
-| APK build (`build-fold7.bat install` / `release`) | |
-| Device serial (`adb devices`) | |
-| Android / One UI version | |
+| Date | 2026-12-10 (started — machine legs recorded; touch legs pending) |
+| Tester | Steve (owner) by touch; F01-F10 recorded by the agent from adb |
+| Head commit (`git log -1 --format=%h`) | `55246b9` |
+| APK build (`build-fold7.bat install` / `release`) | `build-fold7.bat install` (debug), installed + launched 2026-12-10 04:28 |
+| Device serial (`adb devices`) | `RFCY71NTX8Y` |
+| Android / One UI version | Android 17 (SDK 37) / One UI 90000 (`F966BXXSECZK2`) |
 | Bluetooth device (if used) | **blocked — none this session** |
 
 **Result codes:** `P` pass · `F` fail · `B` blocked · `N` not applicable.
@@ -28,16 +28,16 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F01 | Connect the Fold7 with USB debugging; `adb devices` | Device listed as `device` | | |
-| F02 | Run `build-fold7.bat install` | Build + install + launch succeed | | |
-| F03 | In the logcat terminal, look for the audio-open line | Exclusive AAudio, 48 kHz, stereo; record buffer/capacity/burst (expect 1536 / 3072 / 96) | | |
-| F04 | Look for the AD-13 budget warning | It names the numbers (1536 frames ≈ 32 ms); no silent clamp | | |
-| F05 | Note the RECORD_AUDIO permission prompt at launch | Known ledgered behaviour: prompt fires at launch, not first record — grant it | | |
-| F06 | Confirm the app is not asking for POST_NOTIFICATIONS | Deliberately not requested — note it (affects F113) | | |
-| F07 | Locate `engine_tests` under `shells/android/app/.cxx/**/arm64-v8a/`; `adb push` it to `/data/local/tmp/`; run `adb shell /data/local/tmp/engine_tests` | Exit 0, all legs pass; note leg count | | |
-| F08 | In its output, confirm the engine golden | `affb3e0eddf2a747` | | |
-| F09 | Confirm the two export goldens printed by the suite | 24/48 `0x87a86aeb5a008909`; 24/44.1 `0x1e4528859f1d50fa` | | |
-| F10 | Run `adb shell /data/local/tmp/appfs_adapter_tests` (from the prior build) | Exit 0, 5 legs, 0 failed | | |
+| F01 | Connect the Fold7 with USB debugging; `adb devices` | Device listed as `device` | **P** | `RFCY71NTX8Y device`. |
+| F02 | Run `build-fold7.bat install` | Build + install + launch succeed | **P** | `BUILD SUCCESSFUL`, installed on `SM-F966B - 17`, `Starting: Intent ... MainActivity`; logcat shows `onCreate` + `onResume`. |
+| F03 | In the logcat terminal, look for the audio-open line | Exclusive AAudio, 48 kHz, stereo; record buffer/capacity/burst (expect 1536 / 3072 / 96) | **P** | `audio stream opened: mode=exclusive rate=48000 Hz buffer=1536 frames (capacity 3072, burst 96) channels=2` - exactly the expected shape. |
+| F04 | Look for the AD-13 budget warning | It names the numbers (1536 frames ≈ 32 ms); no silent clamp | **P** | `device granted a 1536-frame buffer - outside the 128-256 frame budget (AD-13); the requested size is a target, never a silent clamp`. |
+| F05 | Note the RECORD_AUDIO permission prompt at launch | Known ledgered behaviour: prompt fires at launch, not first record — grant it | **P\*** | Already granted from earlier sessions (`mic permission: granted`, `RECORD_AUDIO: granted=true`), so no prompt fired this launch. The ledgered "prompt at launch, not first record" behaviour is unchanged. |
+| F06 | Confirm the app is not asking for POST_NOTIFICATIONS | Deliberately not requested — note it (affects F113) | **P** | `dumpsys package` requested permissions: FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK, RECORD_AUDIO only - no POST_NOTIFICATIONS. |
+| F07 | Locate `engine_tests` under `shells/android/app/.cxx/**/arm64-v8a/`; `adb push` it to `/data/local/tmp/`; run `adb shell /data/local/tmp/engine_tests` | Exit 0, all legs pass; note leg count | **P** | Fresh binary from `app/build/intermediates/cxx/Debug/73185924/obj/arm64-v8a/engine_tests`; `21 legs, 0 failed`, exit 0. The older `app/build/intermediates/cmake/debug/obj/...` copy is STALE (2026-11-28, 17 legs) - use the cxx path. |
+| F08 | In its output, confirm the engine golden | `affb3e0eddf2a747` | **P** | `PASS determinism golden (bit-identical with Windows)`. |
+| F09 | Confirm the two export goldens printed by the suite | 24/48 `0x87a86aeb5a008909`; 24/44.1 `0x1e4528859f1d50fa` | **P** | `PASS export golden (bit-identical with Windows)` (288,000 frames at 48 kHz) and `PASS export golden at 44.1 kHz` (264,600 frames). |
+| F10 | Run `adb shell /data/local/tmp/appfs_adapter_tests` (from the prior build) | Exit 0, 5 legs, 0 failed | **P** | `5 legs, 0 failed`, exit 0. |
 
 ## 1. Library — SAF import, share sheet, packs (stories 4, 16a, 17)
 
@@ -329,3 +329,29 @@ Run by touch on the next Fold7 build; report one line per row (`F147 P - ...`).
   the ruler is reachable at the cover width (it is 24 dp tall, a declared
   data-display exception in ui-framework §5 - report if it is too thin to hit by
   touch and we will thicken the hit rect).
+
+## Session log - 2026-12-10 (machine legs complete, touch legs pending)
+
+**Build:** head `55246b9`; `build-fold7.bat install` (debug) installed and launched on
+`RFCY71NTX8Y` at 04:28. Device: Android 17 (SDK 37), One UI 90000, build `F966BXXSECZK2`,
+unfolded 1968x2184 px @ 420 dpi (JUCE window 749.7 x 832 logical px, scale 2.62).
+
+**Recorded from adb (F01-F10):** all pass. Audio open: `mode=exclusive rate=48000 Hz
+buffer=1536 frames (capacity 3072, burst 96) channels=2`, with the AD-13 warning naming
+1536 frames. Autosave restore on launch: `restoring the last autosave ... (newer than the
+project file)`, `undo history: 7 entries`, `process-death restore complete`, `relink: 46
+asset(s) resolved by hash`. Startup smokes off (`startup smokes: off`), latency leg off
+(`latency leg: off`) - both opt-in as designed. Requested permissions: FOREGROUND_SERVICE,
+FOREGROUND_SERVICE_MEDIA_PLAYBACK, RECORD_AUDIO (granted) - no POST_NOTIFICATIONS. The
+display listener fired once and logged `display settle: window re-attached`.
+
+**On-device suites:** `engine_tests` `21 legs, 0 failed` (the engine golden and BOTH export
+goldens pass on ARM64 - this closes the outstanding ARM64 golden re-run for stories 5-16);
+`appfs_adapter_tests` `5 legs, 0 failed`.
+
+**Stale-binary trap (new, ledgered):** `shells/android/app/build/intermediates/cmake/debug/obj/arm64-v8a/`
+holds an OLD `engine_tests` (2026-11-28, 17 legs, no export legs). The current binary is
+under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
+
+**Next:** the touch rows, in file order - F11 onward (Library/import), then Sessions
+(F135-F138, F139-F145, F146-F148), and section 13 stays blocked without BT hardware.
