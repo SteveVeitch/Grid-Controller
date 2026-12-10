@@ -432,6 +432,16 @@ public:
                 dragging = candidate;
                 dragBefore = cardFeed.region;
                 dragStartX_ = position.x;   // 2026-12-10: the tap-vs-drag slop's origin
+                // 2026-12-10: the drag tracks SCREEN x. JUCE may deliver drag
+                // events relative to whichever component sits under the pointer,
+                // so component-relative positions were unreliable (hands-check
+                // W88: the preview jumped to the strip's left edge).
+                dragStartScreenX_ = event.getScreenPosition().x;
+                dragFrame = candidate == Drag::trimIn ? cardFeed.region.sourceOffsetFrames
+                           : candidate == Drag::trimOut ? cardFeed.region.sourceOffsetFrames
+                                                              + cardFeed.region.sourceLengthFrames
+                           : candidate == Drag::fadeIn ? cardFeed.region.fadeInFrames
+                                                       : cardFeed.region.fadeOutFrames;
                 return;
             }
             if (startMinus().contains (position))
@@ -457,7 +467,7 @@ public:
         {
             if (dragging == Drag::none)
                 return;
-            dragFrame = frameAtX ((int) event.position.toInt().x);
+            dragFrame = frameAtX (dragX (event));
             repaint();
         }
 
@@ -469,12 +479,12 @@ public:
             // commits nothing. The release maps the pointer's x to frames, so
             // without this a click a few pixels inside a grip trimmed or faded
             // by exactly that distance.
-            if (std::abs (event.position.toInt().x - dragStartX_) < 3)
+            if (std::abs (dragX (event) - dragStartX_) < 3)
             {
                 dragging = Drag::none;
                 return;
             }
-            const std::int64_t frame = frameAtX ((int) event.position.toInt().x);
+            const std::int64_t frame = frameAtX (dragX (event));
             const auto before = dragBefore;
             auto after = cardFeed.region;
             const Drag kind = dragging;
@@ -569,7 +579,12 @@ public:
         Drag dragging = Drag::none;
         gc::core::project::AudioRegion dragBefore {};
         std::int64_t dragFrame = 0;
-        int dragStartX_ = 0;   // 2026-12-10: the grip tap-vs-drag slop origin
+        int dragStartX_ = 0;   // 2026-12-10: the grip tap-vs-drag slop origin (component x)
+        int dragStartScreenX_ = 0;   // 2026-12-10: the drag's origin in SCREEN coordinates
+        [[nodiscard]] int dragX (const juce::MouseEvent& event) const
+        {
+            return dragStartX_ + (int) (event.getScreenPosition().x - (float) dragStartScreenX_);
+        }
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RegionCard)
     };
