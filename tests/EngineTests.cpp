@@ -8099,7 +8099,7 @@ TEST_CASE ("story 15: a real-length source in a 4-bar region at bar 17 plays onc
     const std::int64_t startFrame = gc::core::engine::Transport::barStartSamples (17, 48000, 137000);
     const std::int64_t barFrames = gc::core::engine::Transport::barLengthSamples (48000, 137000);
     const std::int64_t pullStart = gc::core::engine::Transport::barStartSamples (13, 48000, 137000);
-    const std::int64_t stop = startFrame + 4 * barFrames + 2 * barFrames;
+    const std::int64_t stop = startFrame + 4 * barFrames + 12 * barFrames;   // twelve bars past the region
 
     REQUIRE (harness.engine->transportLocate (pullStart).ok);
     REQUIRE (harness.engine->transportPlay().ok);
