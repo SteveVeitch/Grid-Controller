@@ -240,6 +240,26 @@ public:
         {
             return juce::jlimit (strip.getX(), strip.getX() + juce::jmax (1, strip.getWidth()) - 1, x);
         }
+        // The drag preview's x for a source-domain / region-domain frame (the
+        // same mapping trimInX/fadeInX use, clamped inside the strip).
+        [[nodiscard]] int xForSourceFrame (std::int64_t frame) const
+        {
+            const auto strip = waveStrip();
+            const auto total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
+            return visibleHandleX (strip, strip.getX()
+                                              + (int) ((double) juce::jlimit<std::int64_t> (0, total, frame)
+                                                       / (double) total)
+                                                    * strip.getWidth());
+        }
+        [[nodiscard]] int xForRegionFrame (std::int64_t frame) const
+        {
+            const auto strip = fadeStrip();
+            const auto total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
+            return visibleHandleX (strip, strip.getX()
+                                              + (int) ((double) juce::jlimit<std::int64_t> (0, total, frame)
+                                                       / (double) total)
+                                                    * strip.getWidth());
+        }
         [[nodiscard]] int fadeInX() const
         {
             const auto strip = fadeStrip();
@@ -331,9 +351,16 @@ public:
                 const int midY = strip.getCentreY();
                 g.fillRect (x, midY - h, w, h * 2);
             }
-            g.setColour (juce::Colour (Pad::tierActive));
-            g.drawLine ((float) trimInX(), (float) strip.getY(), (float) trimInX(), (float) strip.getBottom(), 2.0f);
-            g.drawLine ((float) trimOutX(), (float) strip.getY(), (float) trimOutX(), (float) strip.getBottom(), 2.0f);
+            // 2026-12-10 (hands-check W88): the grips draw in the bright text
+            // token - amber on an amber waveform was invisible once a grip left
+            // the strip's edge - and they FOLLOW the pointer while dragging
+            // (mouseDrag tracked dragFrame but the paint ignored it, so a drag
+            // gave no feedback at all until release).
+            const int trimInDraw = dragging == Drag::trimIn ? xForSourceFrame (dragFrame) : trimInX();
+            const int trimOutDraw = dragging == Drag::trimOut ? xForSourceFrame (dragFrame) : trimOutX();
+            g.setColour (juce::Colour (Pad::rowStripe).contrasting (0.9f));
+            g.fillRect (trimInDraw - 1, strip.getY(), 3, strip.getHeight());
+            g.fillRect (trimOutDraw - 1, strip.getY(), 3, strip.getHeight());
             g.setFont (10.0f);
             g.drawText ("TRIM IN/OUT", strip.removeFromBottom (14), juce::Justification::centredLeft);
 
@@ -341,12 +368,14 @@ public:
             auto fade = fadeStrip();
             g.setColour (juce::Colour (Pad::rowStripe));
             g.fillRect (fade);
+            const int fadeInDraw = dragging == Drag::fadeIn ? xForRegionFrame (dragFrame) : fadeInX();
+            const int fadeOutDraw = dragging == Drag::fadeOut ? xForRegionFrame (dragFrame) : fadeOutX();
             g.setColour (juce::Colour (Pad::tierActive).withAlpha (0.35f));
-            if (fadeOutX() > fadeInX())
-                g.fillRect (fadeInX(), fade.getY(), fadeOutX() - fadeInX(), fade.getHeight());
-            g.setColour (juce::Colour (Pad::tierActive).withAlpha (0.7f));
-            g.fillRect (fadeInX() - 1, fade.getY(), 2, fade.getHeight());
-            g.fillRect (fadeOutX() - 1, fade.getY(), 2, fade.getHeight());
+            if (fadeOutDraw > fadeInDraw)
+                g.fillRect (fadeInDraw, fade.getY(), fadeOutDraw - fadeInDraw, fade.getHeight());
+            g.setColour (juce::Colour (Pad::rowStripe).contrasting (0.9f));
+            g.fillRect (fadeInDraw - 1, fade.getY(), 3, fade.getHeight());
+            g.fillRect (fadeOutDraw - 1, fade.getY(), 3, fade.getHeight());
             g.setFont (10.0f);
             g.setColour (juce::Colour (Pad::detailText));
             g.drawText ("FADE IN/OUT", fade.removeFromBottom (14), juce::Justification::centredLeft);
