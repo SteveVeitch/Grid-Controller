@@ -402,7 +402,15 @@ Run on the next Windows build; report one line per row (`W122 P - ...`).
   a preset: the overwrite confirmation appears in the danger colour; CANCEL
   changes nothing; OVERWRITE applies as one undo entry; re-applying the same
   preset on the now-matching bank reports "Already matches" and adds no undo
-  entry.
+  entry. **F 2026-12-10** (step 5): the OVERWRITE prompt fired before the
+  "already matches" check, so a matching bank still asked; and the prompt's
+  count showed the preset's raw stepCount rather than the records it would
+  write. **FIXED 2026-12-10** - the prompt is now gated by the shell's ONE
+  identity rule (new listener `sequencerPresetAlreadyMatches`, backed by the
+  same `PresetPlan` the apply path uses), so a no-op emits straight through and
+  reports "Already matches"; the prompt states the BUILT count
+  (`builtStepCount`) plus "N role(s) silent" on a partial kit. Owner re-run on
+  the next build.
 - **W124** - a partially named kit: the card's status names the matched count and
   the silent roles; the applied result repeats the silent list. **P 2026-12-10** -
   B1: status `6 of 7 roles mapped / Missing: Open Hat`; applying House - Chicago
@@ -499,7 +507,7 @@ unchanged, Windows smoke and Android `assembleDebug` green.
 |---|---|
 | 15. Tempo (18a) | W113-W117 **P** |
 | Story 9a (Steps header/zoom) | W118 **P**; W119-W121 **B** (desktop PC, no trackpad; pinned headlessly and left to the Fold7 touch legs) |
-| Story 20 (presets) | W122-W128 **P** except W123 step 5 (**F**: the OVERWRITE confirm fires before the "already matches" check; its counts show the preset's raw step count) |
+| Story 20 (presets) | W122-W128 **P** except W123 step 5 (**F**: the OVERWRITE confirm fires before the "already matches" check; its counts show the preset's raw step count) - FIXED 2026-12-10 (the prompt is gated by the shell's identity rule and states the built count); re-run W123 on a new build |
 | 10. Regions | W86-W91 **P** (W91 7 of 8 lanes: the card overlays the bottom lane at 8 tracks) |
 | 11. Export | W92-W98 **P** |
 | 12. Lifecycle | W99-W103 **P** / N-A |

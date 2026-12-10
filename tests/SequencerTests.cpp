@@ -73,6 +73,14 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     {
         presets.push_back ({ bank, presetId });
     }
+    // Story 20: the shell's identity answer gates the OVERWRITE prompt.
+    bool sequencerPresetAlreadyMatches (int bank, int presetId) override
+    {
+        presetIdentityQueries.push_back ({ bank, presetId });
+        return presetAlreadyMatches;
+    }
+    bool presetAlreadyMatches = false;
+    std::vector<std::pair<int, int>> presetIdentityQueries;
 };
 
 // The pane's own Geometry at the tests' size — the tests do NOT mirror the
@@ -1353,6 +1361,70 @@ TEST_CASE ("story 20: a non-empty bank pattern asks for confirmation; OVERWRITE 
     CHECK (melodic.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::subgenres);
     REQUIRE (melodic.listener.presets.size() == 1);
     CHECK (melodic.listener.presets[0].second == 0);
+}
+
+TEST_CASE ("story 20: a bank the shell reports as already matching skips the OVERWRITE prompt and emits once")
+{
+    SequencerFixture f;
+    f.feedStep (0, 0, 0, 90);   // a non-empty drum pattern: normally a prompt
+    f.listener.presetAlreadyMatches = true;
+    f.mouseDownAt (f.geometry.presetCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.presetFamilyCell (2).toFloat().getCentre());   // Hardstyle
+    const int id = 9;
+    f.mouseDownAt (f.sequencer.presetChipCell (0).toFloat().getCentre());
+
+    // The shell was asked (the ONE identity rule) and the chip emitted straight
+    // through: no confirm stage, exactly one apply call.
+    REQUIRE (f.listener.presetIdentityQueries.size() == 1);
+    CHECK (f.listener.presetIdentityQueries[0].first == 0);
+    CHECK (f.listener.presetIdentityQueries[0].second == id);
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::subgenres);
+    REQUIRE (f.listener.presets.size() == 1);
+    CHECK (f.listener.presets[0].second == id);
+}
+
+TEST_CASE ("story 20: the confirm summary states the BUILT step count, not the preset's raw step count")
+{
+    SequencerFixture f;
+    f.feedStep (0, 0, 0, 90);
+
+    // A partial kit: only Kick and Snare are mapped.
+    gc::ui::Sequencer::PresetKitReport report;
+    report.bank = 0;
+    report.available = true;
+    report.padForRole.fill (-1);
+    report.padForRole[(std::size_t) gc::core::seq::StepPresetRole::kick] = 0;
+    report.padForRole[(std::size_t) gc::core::seq::StepPresetRole::snare] = 1;
+    f.sequencer.setPresetKitReport (report);
+
+    f.mouseDownAt (f.geometry.presetCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.presetFamilyCell (2).toFloat().getCentre());   // Hardstyle
+    f.mouseDownAt (f.sequencer.presetChipCell (0).toFloat().getCentre());     // Euphoric
+    REQUIRE (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::confirm);
+
+    const auto* preset = gc::core::seq::stepPresetById (9);
+    REQUIRE (preset != nullptr);
+    int expectedBuilt = 0;
+    std::array<bool, gc::core::seq::kStepPresetRoleCount> used {};
+    for (int i = 0; i < (int) preset->stepCount; ++i)
+    {
+        const auto role = preset->steps[(std::size_t) i].role;
+        used[(std::size_t) role] = true;
+        if (role == gc::core::seq::StepPresetRole::kick || role == gc::core::seq::StepPresetRole::snare)
+            ++expectedBuilt;
+    }
+    REQUIRE (expectedBuilt > 0);
+    CHECK (expectedBuilt < (int) preset->stepCount);   // the raw count would overstate the overwrite
+    int expectedSilent = 0;
+    for (int r = 0; r < gc::core::seq::kStepPresetRoleCount; ++r)
+        if (used[(std::size_t) r] && r != (int) gc::core::seq::StepPresetRole::kick
+            && r != (int) gc::core::seq::StepPresetRole::snare)
+            ++expectedSilent;
+
+    const auto summary = f.sequencer.presetConfirmSummaryText();
+    CHECK (summary.contains (juce::String (expectedBuilt) + " step(s)"));
+    CHECK_FALSE (summary.contains (juce::String ((int) preset->stepCount) + " step(s)"));
+    CHECK (summary.contains (juce::String (expectedSilent) + " role(s) silent"));
 }
 
 TEST_CASE ("story 20: the kit report renders the matched and the unmatched roles; a zero-match bank names the missing roles")

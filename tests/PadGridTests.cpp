@@ -1030,6 +1030,7 @@ struct StepsListenerRecorder final : public gc::ui::Sequencer::Listener{
     void sequencerNoteLaneCommitted (int, int, int, int, int) override {}
     void sequencerNoteMoved (int, int, int, int, int) override {}
     void sequencerPresetChosen (int, int) override {}
+    bool sequencerPresetAlreadyMatches (int, int) override { return false; }
 };
 
 // Story 14: the Session/Arrange panes' no-op listener recorders (the pane

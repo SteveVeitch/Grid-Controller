@@ -411,4 +411,10 @@ struct PresetStepBuild
 
 [[nodiscard]] PresetStepBuild buildPresetSteps (const StepPreset& preset, int bank, const RoleMapping& mapping);
 
+// The number of records buildPresetSteps would emit (one per preset step whose
+// role is mapped). The confirm card states THIS count, never the preset's raw
+// stepCount, so a partial kit's prompt never overstates the overwrite.
+[[nodiscard]] int builtStepCount (const StepPreset& preset, const RoleMapping& mapping) noexcept;
+
+
 } // namespace gc::core::seq

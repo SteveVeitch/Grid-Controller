@@ -947,6 +947,35 @@ juce::String Sequencer::presetMissingRoles() const
     return joined;
 }
 
+juce::String Sequencer::presetConfirmSummaryText() const
+{
+    const auto* preset = gc::core::seq::stepPresetById (presetPending);
+    int bankRecords = 0;
+    for (const auto& step : pattern.steps)
+        if (step.bank == getBank() && step.note == gc::core::kNoteUnset)
+            ++bankRecords;
+
+    gc::core::seq::RoleMapping mapping;
+    mapping.pad = presetKit.padForRole;
+
+    juce::String text = (preset != nullptr ? juce::String (preset->label) : juce::String ("preset")) + ": ";
+    if (preset == nullptr)
+        return text + "0 step(s) replace " + juce::String (bankRecords) + " record(s).";
+
+    const int built = gc::core::seq::builtStepCount (*preset, mapping);
+    text << juce::String (built) << " step(s) replace " << juce::String (bankRecords) << " record(s)";
+    std::array<bool, gc::core::seq::kStepPresetRoleCount> used {};
+    for (int i = 0; i < (int) preset->stepCount; ++i)
+        used[(std::size_t) preset->steps[(std::size_t) i].role] = true;
+    int silent = 0;
+    for (int r = 0; r < gc::core::seq::kStepPresetRoleCount; ++r)
+        if (used[(std::size_t) r] && mapping.pad[(std::size_t) r] < 0)
+            ++silent;
+    if (silent > 0)
+        text << ", " << juce::String (silent) << " role(s) silent";
+    return text + ".";
+}
+
 void Sequencer::emitPendingPreset()
 {
     if (presetPending < 0)
@@ -1020,7 +1049,10 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
                     targetHasSteps = true;
                     break;
                 }
-            if (targetHasSteps)
+            // Story 20: the shell's identity answer gates the prompt — a preset
+            // that already equals the bank's state is emitted straight through
+            // and comes back as "Already matches" (no prompt, no command).
+            if (targetHasSteps && ! listener.sequencerPresetAlreadyMatches (getBank(), id))
                 presetCard = PresetCard::confirm;
             else
                 emitPendingPreset();
@@ -1108,12 +1140,6 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     }
     else // confirm
     {
-        const auto* preset = gc::core::seq::stepPresetById (presetPending);
-        int bankRecords = 0;
-        for (const auto& step : pattern.steps)
-            if (step.bank == getBank() && step.note == gc::core::kNoteUnset)
-                ++bankRecords;
-
         g.setColour (juce::Colour (Pad::dangerRefusal));
         g.setFont (monoFont (15.0f));
         g.drawFittedText ("OVERWRITE BANK " + juce::String (getBank()) + "?",
@@ -1121,9 +1147,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
                           juce::Justification::centredLeft, 1, 0.8f);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (12.0f));
-        const juce::String summary = (preset != nullptr ? juce::String (preset->label) : juce::String ("preset"))
-                                     + ": " + juce::String (preset != nullptr ? preset->stepCount : 0)
-                                     + " step(s) replace " + juce::String (bankRecords) + " record(s).";
+        const juce::String summary = presetConfirmSummaryText();
         g.drawFittedText (summary, { area.getX() + 12, area.getY() + 52, area.getWidth() - 24, 80 },
                           juce::Justification::centredLeft, 2, 0.8f);
         drawCell (presetConfirmCell(), "OVERWRITE", true);

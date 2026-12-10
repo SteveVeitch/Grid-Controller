@@ -157,7 +157,7 @@ TEST_CASE ("story 20: the preset table matches the frozen story skeleton row by 
 TEST_CASE ("story 20: the role matcher is case-insensitive, normalises separators and puts specific before generic")
 {
     struct NameRole { const char* name; StepPresetRole role; };
-    constexpr std::array<NameRole, 8> cases {{
+    constexpr std::array<NameRole, 10> cases {{
         { "OPEN_Hat-02", StepPresetRole::openHat },
         { "909 Hat", StepPresetRole::closedHat },
         { "Clap.sd", StepPresetRole::clap },
@@ -165,7 +165,10 @@ TEST_CASE ("story 20: the role matcher is case-insensitive, normalises separator
         { "Sub Bass", StepPresetRole::bass },
         { "KICK_808.wav", StepPresetRole::kick },
         { "OH", StepPresetRole::openHat },
-        { "CH", StepPresetRole::closedHat }
+        { "CH", StepPresetRole::closedHat },
+        // The kit abbreviation "Op Hat" / "OP HH" is an open hat, never a closed one.
+        { "Op Hat", StepPresetRole::openHat },
+        { "OP HH", StepPresetRole::openHat }
     }};
     for (const auto& c : cases)
     {
@@ -229,6 +232,10 @@ TEST_CASE ("story 20: the step builder drops unmatched roles, stamps bank/pad/se
     }
     REQUIRE (build.unmatched.size() == 1);
     CHECK (build.unmatched[0] == StepPresetRole::openHat);
+    // The confirm card's count is the BUILT count — it always equals the
+    // builder's record count, never the preset's raw stepCount.
+    CHECK (seq::builtStepCount (seq::kStepPresets[0], mapping) == (int) build.steps.size());
+    CHECK (seq::builtStepCount (seq::kStepPresets[0], fullMapping()) == (int) seq::kStepPresets[0].stepCount);
     for (std::size_t i = 1; i < build.steps.size(); ++i)
     {
         const auto& a = build.steps[i - 1];

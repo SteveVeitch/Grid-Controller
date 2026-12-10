@@ -38,9 +38,12 @@ namespace
     const bool hatish = hasSub (norm, "hat") || hasToken (padded, "hh") || hasToken (padded, "hihat")
                         || hasToken (padded, "hi hat");
 
-    if ((hasSub (norm, "open") && hatish) || hasToken (padded, "oh"))
+    // "Op Hat" / "OP HH" are the common kit abbreviation for an open hat; the
+    // padded token check keeps "op" from matching inside another word.
+    const bool openish = (hasSub (norm, "open") && hatish) || hasToken (padded, "oh") || hasToken (padded, "op");
+    if (openish)
         return (int) StepPresetRole::openHat;
-    if ((hatish || hasSub (norm, "closed") || hasToken (padded, "ch")) && ! hasSub (norm, "open"))
+    if ((hatish || hasSub (norm, "closed") || hasToken (padded, "ch")) && ! openish)
         return (int) StepPresetRole::closedHat;
     if (hasSub (norm, "clap") || hasToken (padded, "cp"))
         return (int) StepPresetRole::clap;
@@ -117,6 +120,17 @@ PresetStepBuild buildPresetSteps (const StepPreset& preset, int bank, const Role
             build.unmatched.push_back ((StepPresetRole) r);
 
     return build;
+}
+
+int builtStepCount (const StepPreset& preset, const RoleMapping& mapping) noexcept
+{
+    int n = 0;
+    for (int i = 0; i < (int) preset.stepCount; ++i)
+    {
+        const auto role = preset.steps[(std::size_t) i].role;
+        n += mapping.pad[(std::size_t) role] >= 0 ? 1 : 0;
+    }
+    return n;
 }
 
 } // namespace gc::core::seq

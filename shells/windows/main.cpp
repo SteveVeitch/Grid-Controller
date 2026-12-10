@@ -3486,46 +3486,21 @@ private:
             return;
         }
 
-        const auto mapping = presetRoleMappingForBank (bank);
-        const auto build = gc::core::seq::buildPresetSteps (*preset, bank, mapping);
-        if (build.steps.empty())
+        const auto plan = planPreset (bank, presetId);
+        if (plan.refusal.isNotEmpty())
         {
-            juce::String missing;
-            for (std::size_t i = 0; i < build.unmatched.size(); ++i)
-                missing << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName (build.unmatched[i]);
-            const auto reason = juce::String ("refused: bank ") + juce::String (bank)
-                                + " has no recognisable role names - missing: " + missing;
-            services.log (LogSeverity::warning, reason);
-            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused, presetId, bank, reason));
+            services.log (LogSeverity::warning, plan.refusal);
+            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused, presetId, bank,
+                                                plan.refusal));
             return;
         }
-
-        gc::core::undo::ApplyStepPresetCommand::State before;
-        before.length = patternMirror.length;
-        before.swing = patternMirror.swing;
-        before.tempoMilliBpm = tempoMirrorMilli;
-        for (const auto& step : patternMirror.steps)
-            if (step.bank == bank && step.note == gc::core::kNoteUnset)
-                before.bankSteps.push_back (step);
-
-        gc::core::undo::ApplyStepPresetCommand::State after;
-        after.length = preset->length;
-        after.swing = preset->swing;
-        after.tempoMilliBpm = preset->nativeMilliBpm;
-        after.bankSteps = build.steps;
+        const auto& build = plan.build;
+        const auto& before = plan.before;
+        const auto& after = plan.after;
 
         // Friendly pre-check: a preset that already equals the bank's state is
-        // reported as "already matches" (no command, no history entry). The
-        // mirror is append-ordered, so compare the canonical step order.
-        std::sort (before.bankSteps.begin(), before.bankSteps.end(),
-                   [] (const gc::core::project::PatternStep& a, const gc::core::project::PatternStep& b)
-        {
-            if (a.step != b.step) return a.step < b.step;
-            if (a.bank != b.bank) return a.bank < b.bank;
-            if (a.pad != b.pad) return a.pad < b.pad;
-            return a.note < b.note;
-        });
-        if (before == after)
+        // reported as "already matches" (no command, no history entry).
+        if (plan.identity)
         {
             auto result = makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::unchanged,
                                             presetId, bank,
@@ -3608,6 +3583,71 @@ private:
             eligible[(std::size_t) pad] = names[(std::size_t) pad].isNotEmpty();
         }
         return gc::core::seq::mapPresetRoles (names, eligible);
+    }
+
+    // Story 20: the ONE preset plan — the identity test (the UI's confirm gate)
+    // and the apply path both use it, so a no-op never prompts and never
+    // issues a command. The plan is derived from the authoritative mirror.
+    struct PresetPlan
+    {
+        const gc::core::seq::StepPreset* preset = nullptr;
+        gc::core::seq::PresetStepBuild build {};
+        gc::core::undo::ApplyStepPresetCommand::State before, after;
+        bool identity = false;
+        juce::String refusal;   // non-empty: the bank has no matched role
+    };
+
+    [[nodiscard]] PresetPlan planPreset (int bank, int presetId) const
+    {
+        PresetPlan plan;
+        plan.preset = gc::core::seq::stepPresetById (presetId);
+        if (plan.preset == nullptr)
+            return plan;
+
+        const auto mapping = presetRoleMappingForBank (bank);
+        plan.build = gc::core::seq::buildPresetSteps (*plan.preset, bank, mapping);
+        if (plan.build.steps.empty())
+        {
+            juce::String missing;
+            for (std::size_t i = 0; i < plan.build.unmatched.size(); ++i)
+                missing << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName (plan.build.unmatched[i]);
+            plan.refusal = juce::String ("refused: bank ") + juce::String (bank)
+                           + " has no recognisable role names - missing: " + missing;
+            return plan;
+        }
+
+        plan.before.length = patternMirror.length;
+        plan.before.swing = patternMirror.swing;
+        plan.before.tempoMilliBpm = tempoMirrorMilli;
+        for (const auto& step : patternMirror.steps)
+            if (step.bank == bank && step.note == gc::core::kNoteUnset)
+                plan.before.bankSteps.push_back (step);
+
+        plan.after.length = plan.preset->length;
+        plan.after.swing = plan.preset->swing;
+        plan.after.tempoMilliBpm = plan.preset->nativeMilliBpm;
+        plan.after.bankSteps = plan.build.steps;
+
+        std::sort (plan.before.bankSteps.begin(), plan.before.bankSteps.end(),
+                   [] (const gc::core::project::PatternStep& a, const gc::core::project::PatternStep& b)
+        {
+            if (a.step != b.step) return a.step < b.step;
+            if (a.bank != b.bank) return a.bank < b.bank;
+            if (a.pad != b.pad) return a.pad < b.pad;
+            return a.note < b.note;
+        });
+        plan.identity = plan.before == plan.after;
+        return plan;
+    }
+
+    // Story 20: the UI's confirm gate — the same identity test the apply path
+    // runs, so the OVERWRITE prompt is never shown for a no-op.
+    bool sequencerPresetAlreadyMatches (int bank, int presetId) override
+    {
+        if (engine == nullptr)
+            return false;
+        const auto plan = planPreset (bank, presetId);
+        return plan.preset != nullptr && plan.refusal.isEmpty() && plan.identity;
     }
 
     void pushPresetKitReport()

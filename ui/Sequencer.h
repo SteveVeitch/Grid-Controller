@@ -142,6 +142,11 @@ public:
         // — exactly once per apply; the shell resolves the bank's sample names,
         // builds the steps and issues the ONE ApplyStepPresetCommand.
         virtual void sequencerPresetChosen (int bank, int presetId) = 0;
+        // Story 20: does the bank already equal what applying this preset would
+        // write? The shell answers from its authoritative mirror (patterns +
+        // tempo), so the OVERWRITE prompt is never shown for a no-op and the
+        // identity rule stays in ONE place (the emit path's pre-check).
+        virtual bool sequencerPresetAlreadyMatches (int bank, int presetId) = 0;
     };
 
     // The doc mirror's step record (the shell's feed shape). Story 12: the
@@ -650,6 +655,9 @@ public:
     [[nodiscard]] int pendingPresetId() const noexcept { return presetPending; }
     [[nodiscard]] juce::String presetStatusText() const;
     [[nodiscard]] juce::String presetMissingRoles() const;
+    // Story 20: the confirm card's summary line — the BUILT step count (roles
+    // the bank actually maps), never the preset's raw stepCount.
+    [[nodiscard]] juce::String presetConfirmSummaryText() const;
     [[nodiscard]] juce::Rectangle<int> presetCardBounds() const;
     [[nodiscard]] juce::Rectangle<int> presetFamilyCell (int index) const;
     [[nodiscard]] juce::Rectangle<int> presetChipCell (int index) const;
