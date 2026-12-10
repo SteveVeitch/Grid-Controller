@@ -94,6 +94,8 @@ struct ArrangeListenerRecorder final : public gc::ui::ArrangeTimeline::Listener
     }
     void arrangeSpanRemove (const gc::core::project::ArrangementSpan& span) override { removals.push_back (span); }
     void arrangePlaySet (bool enabled) override { playSets.push_back (enabled); }
+    std::vector<int> locateBars;   // 2026-12-10: the ruler taps
+    void arrangeLocateRequested (int bar) override { locateBars.push_back (bar); }
     // Story 15: the region gestures.
     std::vector<std::int64_t> regionSelects;
     std::vector<std::pair<std::int64_t, int>> regionMoves;
@@ -1033,4 +1035,36 @@ TEST_CASE ("hands-check S2: queued paints a dashed amber edge; playing paints th
     REQUIRE_FALSE (idle.empty());
     for (const auto pixel : idle)
         CHECK (pixel != trackColour);
+}
+
+TEST_CASE ("2026-12-10: a tap on the bar ruler locates the playhead to that bar")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (6000, 480);
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.trackIds = { 1 };
+    feed.trackNames.add ("Kick");
+    timeline.setFeed (feed);
+
+    const auto geo = timeline.geometry();
+    // A tap in the middle of bar 32's ruler cell asks for exactly bar 32.
+    const juce::Point<float> bar32 ((float) geo.barToX (32) + (float) geo.barWidth() * 0.5f,
+                                    (float) geo.ruler().getCentreY());
+    timeline.mouseDown (makeSessionMouseEvent (timeline, bar32));
+    REQUIRE (recorder.locateBars.size() == 1);
+    CHECK (recorder.locateBars[0] == 32);
+    CHECK (recorder.placeIds.empty());          // a locate is never a span gesture
+
+    // The first bar and the last bar are inside the same surface, clamped.
+    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (
+        (float) geo.barToX (0) + 1.0f, (float) geo.ruler().getCentreY())));
+    REQUIRE (recorder.locateBars.size() == 2);
+    CHECK (recorder.locateBars[1] == 0);
+
+    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (
+        (float) geo.width - 2.0f, (float) geo.ruler().getCentreY())));
+    REQUIRE (recorder.locateBars.size() == 3);
+    CHECK (recorder.locateBars[2] == gc::core::kMaxArrangementBars - 1);
 }

@@ -2872,6 +2872,22 @@ private:
             services.log (LogSeverity::warning, "transport stop refused: " + status.reason);
     }
 
+    // 2026-12-10: the rewind gestures (the strip's second Stop and the Arrange
+    // bar ruler). Stop preserves the position (AD-4); the bar converts on the
+    // engine's own integer grid, never bar * barLength.
+    void mainViewLocateRequested (int bar) override
+    {
+        if (engine == nullptr)
+            return;
+        const juce::int64 frames = gc::core::engine::Transport::barStartSamples (
+            juce::jlimit (0, gc::core::kMaxArrangementBars - 1, bar), 48000, tempoMirrorMilli);
+        if (auto status = engine->transportLocate (frames); ! status.ok)
+            services.log (LogSeverity::warning, "transport locate refused: " + status.reason);
+        else
+            services.log (LogSeverity::info, juce::String ("locate: bar ") + juce::String (bar)
+                                                 + " (one transport locate on the engine's bar grid, AD-4)");
+    }
+
     void mainViewMetronomeSet (bool enabled) override
     {
         if (engine == nullptr)
@@ -5410,6 +5426,12 @@ private:
         }
         else
             sessionHintText = "";
+    }
+
+    // 2026-12-10: a tap on the bar ruler locates the playhead to that bar.
+    void arrangeLocateRequested (int bar) override
+    {
+        mainViewLocateRequested (bar);
     }
 
     //==========================================================================

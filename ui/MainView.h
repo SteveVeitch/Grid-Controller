@@ -62,6 +62,10 @@ public:
         // shell's command channel (AD-22).
         virtual void mainViewPlayPressed() = 0;
         virtual void mainViewStopPressed() = 0;
+        // 2026-12-10: the "return to the start" gesture. Stop preserves the
+        // position (AD-4), so a Stop tap on an already-stopped transport is
+        // the rewind; the Arrange bar ruler also asks for a bar directly.
+        virtual void mainViewLocateRequested (int bar) = 0;
         virtual void mainViewMetronomeSet (bool enabled) = 0;
         // Story 10: the record arm and undo buttons (the record's target
         // derives from the commanded overlay — loopback-1; the undo op runs
@@ -360,7 +364,16 @@ public:
                         listener.mainViewPlayPressed();
                         return;
                     case TransportButton::stop:
-                        listener.mainViewStopPressed();
+                        // Stop preserves the playhead (AD-4 - the transport
+                        // position is the only time authority). So a Stop tap
+                        // while ALREADY stopped is the one-gesture rewind:
+                        // locate to bar 0. Judged from rendered telemetry
+                        // (`transport.playing`), the same source the button's
+                        // paint uses.
+                        if (! transport.playing)
+                            listener.mainViewLocateRequested (0);
+                        else
+                            listener.mainViewStopPressed();
                         return;
                     case TransportButton::record:
                     {

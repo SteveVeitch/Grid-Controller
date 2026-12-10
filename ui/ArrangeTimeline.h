@@ -60,6 +60,11 @@ public:
         // The arrangement-play toggle (an explicit target state, D5).
         virtual void arrangePlaySet (bool enabled) = 0;
 
+        // 2026-12-10: a tap on the bar ruler - the playhead goes to that bar
+        // (the shell converts on the engine's integer grid and issues one
+        // transport locate; no doc change, no undo entry).
+        virtual void arrangeLocateRequested (int bar) = 0;
+
         //======================================================================
         // Story 15 (D7): the region gestures — each is exactly ONE undoable
         // command in the shell; an unchanged gesture never reaches here
@@ -1181,6 +1186,17 @@ public:
         if (g.playToggle().contains (position))
         {
             listener.arrangePlaySet (! feed.arrange.arrangementPlay);
+            return;
+        }
+
+        // 2026-12-10: the bar ruler is the LOCATE surface - a tap puts the
+        // playhead on that bar (the engine's integer bar grid; the shell
+        // converts, one locate op, no doc change, no undo entry). Stop
+        // preserves the position by design (AD-4), so without this a touch
+        // user had no way back to the start of the timeline.
+        if (g.ruler().contains (position))
+        {
+            listener.arrangeLocateRequested (g.xToBar (position.x));
             return;
         }
 

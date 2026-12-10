@@ -966,8 +966,10 @@ struct ShellListener final : public gc::ui::MainView::Listener
     std::vector<bool> noteRepeats;
     int quantiseNows = 0;
     std::vector<int> tempoNudges;   // 2026-12-05: one entry per tempo-drawer nudge
+    std::vector<int> locates;       // 2026-12-10: the rewind gestures' bars
     void mainViewPlayPressed() override { plays.push_back (true); }
     void mainViewStopPressed() override { stops.push_back (true); }
+    void mainViewLocateRequested (int bar) override { locates.push_back (bar); }
     void mainViewMetronomeSet (bool enabled) override { metronomes.push_back (enabled); }
     void mainViewRecordSet (bool armed) override { records.push_back (armed); }
     void mainViewUndoPressed() override { ++undos; }
@@ -1052,6 +1054,7 @@ struct ArrangeListenerStub final : public gc::ui::ArrangeTimeline::Listener
     void arrangeSpanResize (const gc::core::project::ArrangementSpan&, int) override {}
     void arrangeSpanRemove (const gc::core::project::ArrangementSpan&) override {}
     void arrangePlaySet (bool) override {}
+    void arrangeLocateRequested (int) override {}
     // Story 15: the region gestures.
     void arrangeRegionSelected (std::int64_t) override {}
     void arrangeRegionMove (const gc::core::project::AudioRegion&, int) override {}
@@ -1257,9 +1260,25 @@ TEST_CASE ("the main view: the transport strip issues explicit target end-states
     view.mouseDown (makeMouseEvent (view, playCell.getCentre().toFloat(), 3000));
     REQUIRE (mainListener.plays.size() == 1);          // an explicit PLAY target
 
+    // 2026-12-10: the strip's Stop is two gestures in one cell. While the fed
+    // transport is PLAYING, a Stop tap stops it (AD-4 preserves the position).
+    gc::ui::MainView::TransportState playingState;
+    playingState.playing = true;
+    view.setTransportState (playingState);
     const auto stopCell = playCell.translated (buttonW, 0);
     view.mouseDown (makeMouseEvent (view, stopCell.getCentre().toFloat(), 3001));
     REQUIRE (mainListener.stops.size() == 1);          // an explicit STOP target
+    CHECK (mainListener.locates.empty());
+
+    // On an ALREADY-STOPPED transport the same tap is the rewind: one locate
+    // to bar 0 and no stop command.
+    gc::ui::MainView::TransportState stoppedState;
+    stoppedState.playing = false;
+    view.setTransportState (stoppedState);
+    view.mouseDown (makeMouseEvent (view, stopCell.getCentre().toFloat(), 3101));
+    CHECK (mainListener.stops.size() == 1);            // no second stop
+    REQUIRE (mainListener.locates.size() == 1);
+    CHECK (mainListener.locates[0] == 0);              // the rewind target
 
     // Story 10: record / Q / undo / click — the record and undo taps carry
     // their targets, the Q tap is a local visibility toggle (no command), and

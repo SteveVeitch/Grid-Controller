@@ -317,3 +317,15 @@ Run by touch on the next Fold7 build; report one line per row (`F139 P - ...`).
   with nothing clipped; the `xN.N` readout keeps updating; a pinch made while
   already at `x1.0` does nothing (no zoom-out past fit, every column stays
   visible).
+
+## Transport rewind (2026-12-10) - the two new gestures
+
+Run by touch on the next Fold7 build; report one line per row (`F147 P - ...`).
+
+- **F147** - with the transport stopped, tap `Stop` again by touch: the position
+  returns to `00:00.000` (one locate, log `locate: bar 0`); while playing, a
+  single `Stop` stops and holds the position.
+- **F148** - tap the Arrange bar ruler at bar 32: the playhead goes to that bar;
+  the ruler is reachable at the cover width (it is 24 dp tall, a declared
+  data-display exception in ui-framework §5 - report if it is too thin to hit by
+  touch and we will thicken the hit rect).

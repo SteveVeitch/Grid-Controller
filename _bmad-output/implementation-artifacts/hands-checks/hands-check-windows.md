@@ -471,3 +471,15 @@ the run log (`%TEMP%\gc-handscheck-run.log`) carries the command evidence.
 - **Redo has no UI surface** (6-button transport strip). Observed at W113; ledgered as an
   OPEN UX gap in `deferred-work.md` (owner call: a seventh cell or a long-press on Undo).
 - No minimum window width: the shell accepted 136 px and 355 px without clamping.
+## Transport rewind (2026-12-10) - the two new gestures
+
+Run on the next Windows build; report one line per row (`W131 P - ...`).
+
+- **W131** - while STOPPED, tap `Stop` again: the position jumps to `00:00.000`
+  and the log shows `locate: bar 0 (one transport locate on the engine's bar
+  grid, AD-4)`. Then press `Play`, let it run a few seconds and tap `Stop` ONCE:
+  it stops and the position HOLDS (no rewind). No undo entry either way.
+- **W132** - Arrange: tap the bar ruler at bar 32: the playhead goes to bar 32
+  (position ~`00:13.9...` at 137 BPM) with one `locate: bar 32` log line, no undo
+  entry, no span/region gesture fired. Tap the far right of the ruler: it clamps
+  to bar 255, not past the timeline. Tap bar 0: back to the start.
