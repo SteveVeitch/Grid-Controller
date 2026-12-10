@@ -1473,8 +1473,23 @@ public:
             services.log (LogSeverity::error, "pad grid: could not check the project path: " + s.reason);
             return false;
         }
+        // A lone autosave is a real project state (the normal case after a
+        // clean quit that only autosaved): openOrRestore prefers it. Only a
+        // first run with NEITHER file creates a new project. (The Windows
+        // shell's twin — this check was missing here, so the Android shell
+        // created a fresh project on every launch and overwrote the autosave.)
+        bool autosaveExists = false;
+        if (auto s = fs.exists (gc::core::project::ProjectController::autosavePathFor (services, projectPath),
+                                autosaveExists);
+            ! s.ok)
+        {
+            services.log (LogSeverity::error, "pad grid: could not check the autosave path: " + s.reason);
+            return false;
+        }
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
-        const auto openedProject = projectExists ? controller->openOrRestore (projectPath) : controller->create (projectPath);
+        const auto openedProject = (projectExists || autosaveExists)
+                                       ? controller->openOrRestore (projectPath)
+                                       : controller->create (projectPath);
         if (! openedProject.ok)
         {
             services.log (LogSeverity::error, "pad grid: could not open the project: " + openedProject.reason);

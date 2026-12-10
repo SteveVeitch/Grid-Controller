@@ -373,3 +373,7 @@
 - source_spec: story 20 (CAP-16) owner device legs
   summary: OPEN. W122-W127 (Windows) and F139-F144 (Fold7) are unrun; the story stays in review until they run.
   evidence: hands-check-windows.md / hands-check-fold7.md story 20 sections.
+
+- source_spec: story 3 (project container & autosave) - Android restore path
+  summary: FIXED (2026-12-10). The Android shell's UI setup only checked for `grid-ui.gcp` and called create() when it was absent, ignoring a lone autosave. Autosave wrote every 30 s but every relaunch after an autosave-only session created a new project and overwrote it. The setup now checks `autosavePathFor(...)` and calls openOrRestore when either file exists (the Windows shell's behaviour).
+  evidence: shells/android/SpikeUi.cpp setup; Fold7 logcat `restoring the last autosave ... process-death restore complete` after install; build-fold7.bat assembleDebug/install green. State lost before the fix is not recoverable.
