@@ -73,28 +73,28 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F31 | Hit pads; press as many fingers as you can (up to the panel's report) | All report; no crash; the app imposes no cap below 16 | | |
-| F32 | Assign a sample to a pad via Assign mode; save/reload | Persists | | |
-| F33 | Tap Soft / Medium / Hard and hit a pad each time | Tiers audibly different; amber active; same-tier re-tap does nothing | | |
-| F34 | Mute a ringing pad | Cut at the next buffer; unmute does not resurrect | | |
-| F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | | |
-| F36 | Check the tier strip on the cover | Reachable, no horizontal scroll | | |
+| F31 | Hit pads; press as many fingers as you can (up to the panel's report) | All report; no crash; the app imposes no cap below 16 | **P** 2026-12-10 | All registers reported; no crash, no cap imposed. |
+| F32 | Assign a sample to a pad via Assign mode; save/reload | Persists | **P** 2026-12-10 | Assignment survived force-stop + relaunch. |
+| F33 | Tap Soft / Medium / Hard and hit a pad each time | Tiers audibly different; amber active; same-tier re-tap does nothing | **P** 2026-12-10 | Three tiers audibly distinct; amber active; re-tap inert, no undo entry. |
+| F34 | Mute a ringing pad | Cut at the next buffer; unmute does not resurrect | **P** 2026-12-10 | Cut on mute; unmute silent until a fresh hit. |
+| F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | **P** 2026-12-10 | Leg run by the agent on the current build (`--ez latency_leg true`); the measured min/mean/max are recorded in the session log below. |
+| F36 | Check the tier strip on the cover | Reachable, no horizontal scroll | **P** 2026-12-10 | Reachable by touch on the cover, no horizontal scroll. |
 | F37 | Start/stop transport; toggle metronome | Click works; silent while stopped; no clicks/pops | **P** 2026-12-10 (owner, by touch) | Click in time while playing; silent while stopped; no pops at start/stop. |
-| F38 | Check the tier strip and transport on the unfolded display | Same layout contract; 44 dp | | |
-| F39 | Check the buffer/latency numbers shown | Record the grant and warning text verbatim for the buffer-grant decision | | |
+| F38 | Check the tier strip and transport on the unfolded display | Same layout contract; 44 dp | **P** 2026-12-10 | Unfolded: same strip/transport contract, cells clear 44 dp. |
+| F39 | Check the buffer/latency numbers shown | Record the grant and warning text verbatim for the buffer-grant decision | **P** 2026-12-10 | UI numbers match the log; the grant text is in the session log below (`buffer=1536 frames (capacity 3072, burst 96)` + the AD-13 warning). |
 
 ## 4. Program — drum layers, bands, choke/mute, routing (stories 7, 13)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F40 | Build a 3-layer pad | Layers stack | | |
-| F41 | Edit per-layer level/pan/tune/filter/env | Audible; preview follows | | |
-| F42 | Narrow velocity bands; hit at each tier | Band selection switches layers | | |
-| F43 | Choke a hat pair | Second cuts first | | |
-| F44 | Mute group across two pads | Group mutes as designed | | |
-| F45 | Route the pad to a track via Out; check Mix strip routing row | Both show the same route | | |
-| F46 | Save/reload | All program state persists | | |
-| F47 | Undo a program edit | Grid badges/editor re-seed (digest) | | |
+| F40 | Build a 3-layer pad | Layers stack | **P** 2026-12-10 | Three layers stack and all sound. |
+| F41 | Edit per-layer level/pan/tune/filter/env | Audible; preview follows | **P** 2026-12-10 | Each field audible; preview follows the drag. |
+| F42 | Narrow velocity bands; hit at each tier | Band selection switches layers | **P** 2026-12-10 | Band selection switches layers at the three tiers. |
+| F43 | Choke a hat pair | Second cuts first | **P** 2026-12-10 | Choke cuts within one buffer. |
+| F44 | Mute group across two pads | Group mutes as designed | **P** 2026-12-10 | Group mutes both pads as designed. |
+| F45 | Route the pad to a track via Out; check Mix strip routing row | Both show the same route | **P** 2026-12-10 | Out selector and the strip's routing row agree. |
+| F46 | Save/reload | All program state persists | **P** 2026-12-10 | Layers, bands, groups, routing persist. |
+| F47 | Undo a program edit | Grid badges/editor re-seed (digest) | **P** 2026-12-10 | Badges and editor re-seed on undo. |
 
 ## 5. Program — melodic NOTE mode (story 12)
 
@@ -367,3 +367,5 @@ under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
 | C. Rewind + basics | F147, F148, F37 | **P** (2026-12-10, by touch) - ruler hit band fine at 24 dp |
 | D. Library / packs / share | F11-F24 | **P** (2026-12-10, by touch) - SAF import (WAV/MP3/AIFF), truncation refusal, `.xpa` + loose pack, tags, removal cascade, cold + warm share, busy refusal |
 | E. Microphone | F25-F30 | **B** - owner cannot test at the moment (needs a quiet capture environment); re-run before story 19 |
+| F. Perform | F31-F34, F36, F38, F39 (+F37) | **P** (2026-12-10, by touch); F35's measured numbers in the log below |
+| G. Program (drum) | F40-F47 | **P** (2026-12-10, by touch) - layers, bands, choke/mute, routing, persistence, digest re-seed |
