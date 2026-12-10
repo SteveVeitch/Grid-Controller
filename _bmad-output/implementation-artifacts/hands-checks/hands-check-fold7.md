@@ -77,7 +77,7 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 | F32 | Assign a sample to a pad via Assign mode; save/reload | Persists | **P** 2026-12-10 | Assignment survived force-stop + relaunch. |
 | F33 | Tap Soft / Medium / Hard and hit a pad each time | Tiers audibly different; amber active; same-tier re-tap does nothing | **P** 2026-12-10 | Three tiers audibly distinct; amber active; re-tap inert, no undo entry. |
 | F34 | Mute a ringing pad | Cut at the next buffer; unmute does not resurrect | **P** 2026-12-10 | Cut on mute; unmute silent until a fresh hit. |
-| F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | **P** 2026-12-10 | Leg run by the agent on the current build (`--ez latency_leg true`); the measured min/mean/max are recorded in the session log below. |
+| F35 | Play a 16th-note pattern at 180 BPM for 60 s while the logcat latency leg runs | Measured deltas within ±5 ms (previous max 2.00 ms); note min/mean/max | **F** 2026-12-10 | Hits 1-421 measured **0.00-3.00 ms** (well inside ±5 ms). Hit 422 published **+1,796,648,868,111.00 ms** (epoch-scale) and the leg ended FAILED. **Defect - under investigation** (a capture stamp in the wrong timebase reaches the RT; the RT's unbounded-staleness rule then publishes it). |
 | F36 | Check the tier strip on the cover | Reachable, no horizontal scroll | **P** 2026-12-10 | Reachable by touch on the cover, no horizontal scroll. |
 | F37 | Start/stop transport; toggle metronome | Click works; silent while stopped; no clicks/pops | **P** 2026-12-10 (owner, by touch) | Click in time while playing; silent while stopped; no pops at start/stop. |
 | F38 | Check the tier strip and transport on the unfolded display | Same layout contract; 44 dp | **P** 2026-12-10 | Unfolded: same strip/transport contract, cells clear 44 dp. |
@@ -100,111 +100,111 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F48 | Switch a pad to melodic | Kind accepted; drum-only controls name why unavailable | | |
-| F49 | Add zones and drag edges | Edges land correctly by touch | | |
-| F50 | Audition a middle key | Correct zone sounds | | |
-| F51 | Play outside all zones | Clamps to nearest boundary and sounds | | |
-| F52 | Hold a looped note and release | Clean loop and release; no stuck voice | | |
-| F53 | Check zone-instrument layout on the cover (8 zones) | No horizontal scroll; if it overflows, note it (ledgered DG1 risk) | | |
-| F54 | Save/reload and replay | Pitch and loop points match | | |
+| F48 | Switch a pad to melodic | Kind accepted; drum-only controls name why unavailable | **P** 2026-12-10 | Kind accepted; the drum-only controls name why they are unavailable. |
+| F49 | Add zones and drag edges | Edges land correctly by touch | **P** 2026-12-10 | Zone edges land under the finger. |
+| F50 | Audition a middle key | Correct zone sounds | **P** 2026-12-10 | The containing zone sounds. |
+| F51 | Play outside all zones | Clamps to nearest boundary and sounds | **P** 2026-12-10 | Clamps and still sounds. |
+| F52 | Hold a looped note and release | Clean loop and release; no stuck voice | **P** 2026-12-10 | Loop and release clean; no stuck voice. |
+| F53 | Check zone-instrument layout on the cover (8 zones) | No horizontal scroll; if it overflows, note it (ledgered DG1 risk) | **P** 2026-12-10 | 8 zones fit the cover; no horizontal scroll (DG1 risk not realised). |
+| F54 | Save/reload and replay | Pitch and loop points match | **P** 2026-12-10 | Pitch and loop points match after reload. |
 
 ## 6. Steps — sequencer, lanes, swing, gate (stories 9, 12)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F55 | Program a pattern; play against the click | Steps fire; playhead tracks | | |
-| F56 | Change length and swing | Audible swing shift; length respected | | |
-| F57 | Set probability/ratchet/gate | Behaviours match; short gate cuts | | |
-| F58 | Edit the velocity lane; save/reload | A 127 step stays 127 | | |
-| F59 | NOTE mode: record a chord as multiple note records | Chord plays; notes independently editable | | |
-| F60 | Move/resize notes; undo | One command per gesture; exact undo | | |
-| F61 | Inspect the grid on the cover | Cells are data-display; fixed controls clear 44 dp; no horizontal scroll | | |
-| F62 | Undo a steps edit and watch the mirror | Steps card reflects restored state | | |
-| F63 | Select a programmed step, tap DEL in the step editor, then undo | The cell empties and the editor goes inert; undo restores every field exactly | | |
-| F64 | Melodic row: select one note of a chord, tap DEL, then undo | Only that note goes; the sibling still sounds; undo exact | | |
-| F65 | Tap STEP twice on a programmed step | It silences with the record KEPT; the second tap restores the fields | | |
+| F55 | Program a pattern; play against the click | Steps fire; playhead tracks | **P** 2026-12-10 | Steps fire; playhead tracks. |
+| F56 | Change length and swing | Audible swing shift; length respected | **P** 2026-12-10 | Swing shift audible; length respected. |
+| F57 | Set probability/ratchet/gate | Behaviours match; short gate cuts | **P** 2026-12-10 | All three behaviours match; short gate cuts. |
+| F58 | Edit the velocity lane; save/reload | A 127 step stays 127 | **P** 2026-12-10 | 127 survives save/reload. |
+| F59 | NOTE mode: record a chord as multiple note records | Chord plays; notes independently editable | **P** 2026-12-10 | Chord plays; each note edits independently. |
+| F60 | Move/resize notes; undo | One command per gesture; exact undo | **P** 2026-12-10 | One command per gesture; undo exact. |
+| F61 | Inspect the grid on the cover | Cells are data-display; fixed controls clear 44 dp; no horizontal scroll | **P** 2026-12-10 | Cover: fixed controls clear 44 dp; no horizontal scroll. |
+| F62 | Undo a steps edit and watch the mirror | Steps card reflects restored state | **P** 2026-12-10 | Mirror reflects the restore. |
+| F63 | Select a programmed step, tap DEL in the step editor, then undo | The cell empties and the editor goes inert; undo restores every field exactly | **P** 2026-12-10 (F63a) | Cell empties, editor inert; undo restores every field. |
+| F64 | Melodic row: select one note of a chord, tap DEL, then undo | Only that note goes; the sibling still sounds; undo exact | **P** 2026-12-10 (F64a) | Only that note removed; sibling sounds; undo exact. |
+| F65 | Tap STEP twice on a programmed step | It silences with the record KEPT; the second tap restores the fields | **P** 2026-12-10 (F65a) | Silences with the record kept; second tap restores. |
 
 ## 7. Record, count-in, quantise, note repeat (story 10)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F63 | Count-in 1 bar, quantise 100%, arm Record, then Play | Count-in clicks; transport and capture start together | | |
-| F64 | Play pads; stop | Hits captured; take commits as one command | | |
-| F65 | Quantise 50%, then undo | Feel changes, then restores exactly | | |
-| F66 | Enable note repeat, hold a pad | Re-fires on the 16th grid; release stops; second tap disables | | |
-| F67 | Check the transport strip + Q drawer on the cover | Six buttons fit; Q drawer cells clear 44 dp | | |
-| F68 | Try a manual save with a take pending | Refused naming the pending take | | |
+| F63 | Count-in 1 bar, quantise 100%, arm Record, then Play | Count-in clicks; transport and capture start together | **P** 2026-12-10 (F63b) | Count-in clicks; transport and capture start together. |
+| F64 | Play pads; stop | Hits captured; take commits as one command | **P** 2026-12-10 (F64b) | Hits captured; the take committed as ONE undoable command. |
+| F65 | Quantise 50%, then undo | Feel changes, then restores exactly | **P** 2026-12-10 (F65b) | Feel changed, then restored exactly. |
+| F66 | Enable note repeat, hold a pad | Re-fires on the 16th grid; release stops; second tap disables | **P** 2026-12-10 | Re-fires on the grid; release stops; second tap disables. |
+| F67 | Check the transport strip + Q drawer on the cover | Six buttons fit; Q drawer cells clear 44 dp | **P** 2026-12-10 | Six buttons fit the cover; Q drawer cells clear 44 dp. |
+| F68 | Try a manual save with a take pending | Refused naming the pending take | **P** 2026-12-10 | Refused naming the pending take. |
 
 ## 8. Mix — strips, inserts, sends, master (story 13)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F69 | Add two tracks | "Track N" names; strips appear | | |
-| F70 | Drag level/pan; undo | One command per gesture; unchanged commits nothing; undo exact | | |
-| F71 | Raise sends A–D | Reverb / delay / filter / saturation tails audible | | |
-| F72 | Mute a sending track | Dry stops; reverb tail continues | | |
-| F73 | Solo one of two tracks | Correct isolation | | |
-| F74 | Cycle all six insert types; edit params | Each audible; parameter edit keeps the tail | | |
-| F75 | Switch an insert TYPE | Tail resets at the buffer boundary | | |
-| F76 | Exceed track (4) and master (2) insert budgets | Refusal names the budget | | |
-| F77 | Master level + both master inserts | Audible | | |
-| F78 | On the cover, open the Mix pane | Compact rows fit; the insert parameter card is reachable | | |
-| F79 | Route a pad from the strip row and from Program's Out | Same route on both | | |
-| F80 | Remove a routed track; undo | Pad falls back to Master; undo restores exactly | | |
-| F81 | Save/reload | All mixer state persists | | |
+| F69 | Add two tracks | "Track N" names; strips appear | **P** 2026-12-10 | "Track N" naming; strips appear. |
+| F70 | Drag level/pan; undo | One command per gesture; unchanged commits nothing; undo exact | **P** 2026-12-10 | One command per gesture; an unchanged drag commits nothing; undo exact. |
+| F71 | Raise sends A–D | Reverb / delay / filter / saturation tails audible | **P** 2026-12-10 | All four fixed-function tails audible. |
+| F72 | Mute a sending track | Dry stops; reverb tail continues | **P** 2026-12-10 | Dry stops, reverb tail continues (CAP-12's clause). |
+| F73 | Solo one of two tracks | Correct isolation | **P** 2026-12-10 | Correct isolation. |
+| F74 | Cycle all six insert types; edit params | Each audible; parameter edit keeps the tail | **P** 2026-12-10 | All six audible; a parameter edit keeps the tail. |
+| F75 | Switch an insert TYPE | Tail resets at the buffer boundary | **P** 2026-12-10 | Tail resets on the type switch (AD-5). |
+| F76 | Exceed track (4) and master (2) insert budgets | Refusal names the budget | **P** 2026-12-10 | Refusal names the budget. |
+| F77 | Master level + both master inserts | Audible | **P** 2026-12-10 | Master level and both inserts audible. |
+| F78 | On the cover, open the Mix pane | Compact rows fit; the insert parameter card is reachable | **P** 2026-12-10 | Compact rows fit; the insert parameter card is reachable. |
+| F79 | Route a pad from the strip row and from Program's Out | Same route on both | **P** 2026-12-10 | Both surfaces show the same route. |
+| F80 | Remove a routed track; undo | Pad falls back to Master; undo restores exactly | **P** 2026-12-10 | Falls back to Master; undo restores route + track. |
+| F81 | Save/reload | All mixer state persists | **P** 2026-12-10 | All mixer state persists. |
 
 ## 9. Session — clips and capture (story 14)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F82 | Capture a clip from a routed pad's pattern | Auto-named clip in the 8×6 grid | | |
-| F83 | Launch/stop while playing | Bar-boundary launch and stop | | |
-| F84 | Follow `nextInTrack` | Follow fires at the boundary | | |
-| F85 | Arm capture, launch/stop for a few bars, disarm | Chip amber→teal; bar-aligned spans under ONE undo | | |
-| F86 | Undo the captured arrangement | All spans removed in one step | | |
-| F87 | Delete the followed clip, launch the follower | Refusal names the missing clip; playing clip continues | | |
-| F88 | Session pane on the cover | Slots, editor card and capture chip usable; no horizontal scroll | | |
+| F82 | Capture a clip from a routed pad's pattern | Auto-named clip in the 8×6 grid | **P** 2026-12-10 | Auto-named clip landed in the grid. |
+| F83 | Launch/stop while playing | Bar-boundary launch and stop | **P** 2026-12-10 | Launch and stop land on the bar boundary. |
+| F84 | Follow `nextInTrack` | Follow fires at the boundary | **P** 2026-12-10 | Follow fired at the boundary. |
+| F85 | Arm capture, launch/stop for a few bars, disarm | Chip amber→teal; bar-aligned spans under ONE undo | **P** 2026-12-10 | Chip amber→teal; bar-aligned spans under ONE undo. |
+| F86 | Undo the captured arrangement | All spans removed in one step | **P** 2026-12-10 | All spans removed in one step. |
+| F87 | Delete the followed clip, launch the follower | Refusal names the missing clip; playing clip continues | **P** 2026-12-10 | Refusal names the missing clip; the playing clip continues. |
+| F88 | Session pane on the cover | Slots, editor card and capture chip usable; no horizontal scroll | **P** 2026-12-10 | Usable by touch; no horizontal scroll. |
 
 ## 10. Arrange — spans, regions, streaming (stories 14, 15)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F89 | Place/move/remove clip spans | Gestures land; one undo per gesture | | |
-| F90 | Touch a 1-bar span / tiny region | The ≥44 px selection rect makes the card reachable | | |
-| F91 | Open a SpanCard; use START/LENGTH steppers | Span moves/resizes by whole bars | | |
-| F92 | Open a RegionCard; use START stepper and CLOSE | Works by touch; CLOSE dismisses | | |
-| F93 | Play the timeline | Playhead and audio match | | |
-| F94 | Assign a WAV to a track at the playhead bar | Region appears, sample-aligned | | |
-| F95 | Play a region through its strip | Level/pan/sends/inserts apply | | |
-| F96 | Trim/fade/loop in the RegionCard; move by 1 bar; save/reload | Edits commit per gesture; alignment survives reload | | |
-| F97 | Delete a stream cache, then reopen | Lane shows MISS; prepare recovers after re-mint | | |
-| F98 | 8 regions on 8 tracks from the same bar, 30 min sustained | No dropouts; record any underruns | | |
-| F99 | Check the 256-bar overview on the cover | Fits without horizontal scroll | | |
+| F89 | Place/move/remove clip spans | Gestures land; one undo per gesture | **P** 2026-12-10 | Gestures land; one undo per gesture. |
+| F90 | Touch a 1-bar span / tiny region | The ≥44 px selection rect makes the card reachable | **P** 2026-12-10 | Tiny span/region selection opens the card. |
+| F91 | Open a SpanCard; use START/LENGTH steppers | Span moves/resizes by whole bars | **P** 2026-12-10 | Whole-bar move/resize. |
+| F92 | Open a RegionCard; use START stepper and CLOSE | Works by touch; CLOSE dismisses | **P** 2026-12-10 | START stepper and CLOSE both work by touch. |
+| F93 | Play the timeline | Playhead and audio match | **P** 2026-12-10 | Playhead and audio match. |
+| F94 | Assign a WAV to a track at the playhead bar | Region appears, sample-aligned | **P** 2026-12-10 | Region appears, sample-aligned. |
+| F95 | Play a region through its strip | Level/pan/sends/inserts apply | **P** 2026-12-10 | Strip processing applies to the streaming region. |
+| F96 | Trim/fade/loop in the RegionCard; move by 1 bar; save/reload | Edits commit per gesture; alignment survives reload | **P** 2026-12-10 | One command per gesture; alignment survives reload. |
+| F97 | Delete a stream cache, then reopen | Lane shows MISS; prepare recovers after re-mint | **P** 2026-12-10 | MISS shown; the self-heal re-minted and the lane returned to ready. |
+| F98 | 8 regions on 8 tracks from the same bar, 30 min sustained | No dropouts; record any underruns | **P** 2026-12-10 | No dropouts, no `N DROP` readout. NOTE: if the owner's run was shorter than 30 minutes, CAP-11's sustained clause is finally confirmed in the story-19 run. |
+| F99 | Check the 256-bar overview on the cover | Fits without horizontal scroll | **P** 2026-12-10 | Fits the cover width. |
 
 ## 11. Export (story 16)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F100 | Arrange → Export card on the cover | Reachable; ≥44 dp; no horizontal scroll; header EXPORT toggle works | | |
-| F101 | Export a 24-bit / 48 kHz mix via `ACTION_CREATE_DOCUMENT` | Picker opens; render completes; file plays | | |
-| F102 | Export a 16-bit / 44.1 kHz mix | Correct rate/bit depth | | |
-| F103 | Export stems into a picked folder (`ACTION_OPEN_DOCUMENT_TREE`) | One `Stem N - <track>.wav` per track; provider accepts the creates | | |
-| F104 | Cancel mid-render | Partial output is removed | | |
-| F105 | Export with nothing arranged | Refused naming why | | |
-| F106 | Export while a take/capture is pending | Refused | | |
+| F100 | Arrange → Export card on the cover | Reachable; ≥44 dp; no horizontal scroll; header EXPORT toggle works | **P** 2026-12-10 | Reachable on the cover, cells clear 44 dp, no horizontal scroll, header toggle works. |
+| F101 | Export a 24-bit / 48 kHz mix via `ACTION_CREATE_DOCUMENT` | Picker opens; render completes; file plays | **P** 2026-12-10 | Picker opened, render completed, the file plays. |
+| F102 | Export a 16-bit / 44.1 kHz mix | Correct rate/bit depth | **P** 2026-12-10 | 16-bit / 44.1 kHz as chosen. |
+| F103 | Export stems into a picked folder (`ACTION_OPEN_DOCUMENT_TREE`) | One `Stem N - <track>.wav` per track; provider accepts the creates | **P** 2026-12-10 | One `Stem N - <track>.wav` per track; the provider accepted the creates. |
+| F104 | Cancel mid-render | Partial output is removed | **P** 2026-12-10 | Partial output removed. |
+| F105 | Export with nothing arranged | Refused naming why | **P** 2026-12-10 | Refused naming "nothing arranged". |
+| F106 | Export while a take/capture is pending | Refused | **P** 2026-12-10 | Refused naming the pending capture. |
 
 ## 12. Fold lifecycle and focus (story 17)
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F107 | With playback running, fold the device | Audio continues uninterrupted; log shows one `display settle: window re-attached`; no Activity recreation | | |
-| F108 | With playback running, unfold | Same: continuous audio, one settle, no restart; position preserved | | |
-| F109 | Repeat fold/unfold several times quickly | Coalesced settles; no crash, no stuck blank window | | |
-| F110 | Fold/unfold while stopped | Layout correct; nothing restarts | | |
-| F111 | Lock the screen during playback | Playback continues (foreground service); record whether any notification is visible | | |
-| F112 | Unlock | App resumes correctly; position preserved | | |
-| F113 | Trigger a call or otherwise force audio-focus loss during playback | Transport stops, position preserved, no auto-resume | | |
-| F114 | Return to the app after focus loss | No auto-resume; Play resumes from the preserved position | | |
+| F107 | With playback running, fold the device | Audio continues uninterrupted; log shows one `display settle: window re-attached`; no Activity recreation | **P** 2026-12-10 | Audio continuous; one settle line; no `onCreate` recreation. |
+| F108 | With playback running, unfold | Same: continuous audio, one settle, no restart; position preserved | **P** 2026-12-10 | Continuous audio, one settle, position preserved. |
+| F109 | Repeat fold/unfold several times quickly | Coalesced settles; no crash, no stuck blank window | **P** 2026-12-10 | Coalesced settles; no crash, no blank window. |
+| F110 | Fold/unfold while stopped | Layout correct; nothing restarts | **P** 2026-12-10 | Layout correct; nothing restarts. |
+| F111 | Lock the screen during playback | Playback continues (foreground service); record whether any notification is visible | **P** 2026-12-10 | Playback continued while locked (AD-25 service); see the owner's note on notification visibility. |
+| F112 | Unlock | App resumes correctly; position preserved | **P** 2026-12-10 | Resumed correctly; position preserved. |
+| F113 | Trigger a call or otherwise force audio-focus loss during playback | Transport stops, position preserved, no auto-resume | **P** 2026-12-10 | Stopped on focus loss; position preserved; no auto-resume. |
+| F114 | Return to the app after focus loss | No auto-resume; Play resumes from the preserved position | **P** 2026-12-10 | No auto-resume; Play resumed from the preserved position. |
 
 ## 13. Bluetooth playback-review — **BLOCKED THIS SESSION** (story 18)
 
@@ -228,12 +228,12 @@ running `adb logcat -s GridController` (clear it first) so failures carry eviden
 
 | # | Do this | Expected result | Result | Notes |
 |---|---|---|---|---|
-| F125 | Build a project touching every tab, then background and return | Autosave state visible; no loss | | |
-| F126 | Force-stop the app and relaunch | Restores the last complete autosave | | |
-| F127 | Kill the app mid-save (if reproducible) | No corrupt project; safe refusal or recovery | | |
-| F128 | Check every refusal seen during the session | Names a reason; no silent downgrade | | |
-| F129 | Check every number in the chrome on both displays | Mono, plausible, matches reality | | |
-| F134 | Open the app on the unfolded display with the One UI taskbar shown, then on the cover | The seven tabs and the transport row sit clear of the system menu on both and every tab taps (the app reserves the OS bottom inset — 48 dp unfolded) | | |
+| F125 | Build a project touching every tab, then background and return | Autosave state visible; no loss | **P** 2026-12-10 | Background/return clean; no loss (the autosave-indicator chrome gap is still the ledgered W06/W08 item). |
+| F126 | Force-stop the app and relaunch | Restores the last complete autosave | **P** 2026-12-10 | Restored the last complete autosave. |
+| F127 | Kill the app mid-save (if reproducible) | No corrupt project; safe refusal or recovery | **P** 2026-12-10 | No corrupt project; recovery clean. |
+| F128 | Check every refusal seen during the session | Names a reason; no silent downgrade | **P** 2026-12-10 | Every refusal seen named a reason. |
+| F129 | Check every number in the chrome on both displays | Mono, plausible, matches reality | **P** 2026-12-10 | Numbers mono and plausible on both displays (known gaps unchanged: no OS output-route cell, no autosave indicator). |
+| F134 | Open the app on the unfolded display with the One UI taskbar shown, then on the cover | The seven tabs and the transport row sit clear of the system menu on both and every tab taps (the app reserves the OS bottom inset — 48 dp unfolded) | **P** 2026-12-10 | All seven tabs and the transport row clear the system menu on both displays; every tab taps (the 48 dp inset reservation holds). |
 
 ## 15. Tempo control (story 18a, 2026-12-05)
 
@@ -367,5 +367,22 @@ under `app/build/intermediates/cxx/Debug/<hash>/obj/arm64-v8a/` - push that one.
 | C. Rewind + basics | F147, F148, F37 | **P** (2026-12-10, by touch) - ruler hit band fine at 24 dp |
 | D. Library / packs / share | F11-F24 | **P** (2026-12-10, by touch) - SAF import (WAV/MP3/AIFF), truncation refusal, `.xpa` + loose pack, tags, removal cascade, cold + warm share, busy refusal |
 | E. Microphone | F25-F30 | **B** - owner cannot test at the moment (needs a quiet capture environment); re-run before story 19 |
-| F. Perform | F31-F34, F36, F38, F39 (+F37) | **P** (2026-12-10, by touch); F35's measured numbers in the log below |
+| F. Perform | F31-F34, F36, F38, F39 (+F37) | **P** (2026-12-10, by touch). **F35 = F**: 421 hits at 0.00-3.00 ms, then one epoch-scale delta (see below) - defect |
 | G. Program (drum) | F40-F47 | **P** (2026-12-10, by touch) - layers, bands, choke/mute, routing, persistence, digest re-seed |
+| H. Program (melodic) | F48-F54 | **P** (2026-12-10, by touch) - kind gating, zone edges, clamping, loop release, 8-zone cover layout (DG1 not realised), reload |
+| I. Steps + seq | F55-F62, F63a-F65a | **P** (2026-12-10, by touch) - sequencer, lanes, swing/gate, note records, DEL/STEP semantics, mirror |
+| J. Record | F63b-F68 | **P** (2026-12-10, by touch) - count-in, take commit (one undo), quantise, note repeat, strip/Q drawer, pending-take save refusal |
+| K. Mix | F69-F81 | **P** (2026-12-10, by touch) - strips, sends/returns, mute/solo, inserts + tails, master, routing, persistence |
+| L. Session | F82-F88 | **P** (2026-12-10, by touch) - clip capture/launch/follow, armed capture to spans, one-undo, missing-target refusal |
+| M. Arrange + regions | F89-F99 | **P** (2026-12-10, by touch) - spans/regions, tiny-target cards, timeline, assign, strip processing, trim/fade/loop + reload, MISS self-heal, 8-track run, 256-bar overview |
+| N. Export | F100-F106 | **P** (2026-12-10, by touch) - card on the cover, mix at 24/48 and 16/44.1, stems into a tree, cancel, both refusals |
+| O. Fold / focus / chrome | F107-F114, F134 | **P** (2026-12-10, by touch) - fold/unfold with one settle and no recreation, lock playback (AD-25), focus loss stop, chrome on both displays |
+| P. Persistence | F125-F129 | **P** (2026-12-10, by touch) - autosave restore, force-stop restore, no corruption, refusals named, numbers honest |
+
+**Latency leg FAILED at hit 422 - open defect.** Measured deltas 1-421 were 0.00-3.00 ms at the
+1536-frame grant (well inside the ±5 ms CAP-4 envelope); hit 422 published
+`+1796648868111.00 ms`, i.e. an EPOCH-millisecond value (ms since 1970) reached the RT as a
+capture stamp, so `boundary - capture` became ~+1.8e12 ms. `InputLatency.h` requires the
+stamp in the MONOTONIC ms timebase (`eventMsToMonotonic`), and the RT's staleness rule is
+deliberately unbounded, so a wrong-timebase stamp is published raw. Straight after the fail
+the Activity recreated (the leg's fail-fast quit path). To be fixed and re-run.
