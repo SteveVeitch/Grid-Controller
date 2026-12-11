@@ -2639,7 +2639,12 @@ public:
         }
         else
             services.log (LogSeverity::info, "ui: no library index yet - a fresh one is created");
-        if (index.size() == 0)
+        // Story-19 hands-check (2026-12-11): a TRUE first run is an empty
+        // library + a newly created project (the pad-0 seed below is gated on
+        // it - seeding on every launch resurrected a removed assignment and
+        // put an arbitrary sample on B0-0 of new projects).
+        const bool indexWasEmpty = index.size() == 0;
+        if (indexWasEmpty)
         {
             const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
                                       .getChildFile ("GridControllerStory6Ui");
@@ -2683,8 +2688,9 @@ public:
             return false;
         }
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
-        const auto opened = (projectExists || autosaveExists) ? controller->openOrRestore (projectPath)
-                                                              : controller->create (projectPath);
+        const bool createdNewProject = ! (projectExists || autosaveExists);
+        const auto opened = createdNewProject ? controller->create (projectPath)
+                                              : controller->openOrRestore (projectPath);
         if (! opened.ok)
         {
             services.log (LogSeverity::error, "ui: could not open the project: " + opened.reason);
@@ -2697,9 +2703,10 @@ public:
         seedProgramsFromDoc();
 
         bool assetInDoc = false;
-        for (const auto& asset : controller->doc().assets)
-            if (asset.hashHex.equalsIgnoreCase (index.entries().front().hashHex))
-                assetInDoc = true;
+        if (createdNewProject && indexWasEmpty)
+            for (const auto& asset : controller->doc().assets)
+                if (asset.hashHex.equalsIgnoreCase (index.entries().front().hashHex))
+                    assetInDoc = true;
 
         engine = std::make_unique<gc::core::engine::Engine> (*controller, fs, services);
         if (! engine->start().ok)
@@ -2727,32 +2734,38 @@ public:
         // Mirror the smoke's wiring: the doc carries the default sample as an
         // asset, and pad 0 of bank 0 carries a one-layer program of it (both
         // through the engine's doc-command channel — every mutation is a
-        // command, AD-10).
-        const juce::String firstHash = index.entries().front().hashHex;
-        if (! assetInDoc
-            && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
-                    gc::core::project::AssetRef { firstHash })).ok)
+        // command, AD-10) — but ONLY on a true first run (an empty library and
+        // a newly created project). Otherwise a restored/existing project
+        // keeps exactly its pads, and a new project with a populated library
+        // starts empty so a kit import can take bank 0.
+        if (createdNewProject && indexWasEmpty)
         {
-            services.log (LogSeverity::error, "ui: the asset add command was refused");
-            return false;
-        }
-        if (programs[0].layers.empty())
-        {
-            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
-                    0, 0,
-                    gc::core::undo::SetPadProgramCommand::Slot {},
-                    gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, firstHash) })).ok)
+            const juce::String firstHash = index.entries().front().hashHex;
+            if (! assetInDoc
+                && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+                        gc::core::project::AssetRef { firstHash })).ok)
             {
-                services.log (LogSeverity::error, "ui: the pad 0 program command was refused");
+                services.log (LogSeverity::error, "ui: the asset add command was refused");
                 return false;
             }
-            // The command landed: the shell's rendered copy updates from what
-            // it just commanded (the doc itself is engine-thread-owned while
-            // running). The store-back happens ONLY for a command this shell
-            // issued — a restored project that already programs pad 0 keeps
-            // its own program, or later edits would carry the wrong pre-state
-            // and be refused.
-            programs[0] = gc::core::project::migrateLegacyPadProgram (0, 0, firstHash);
+            if (programs[0].layers.empty())
+            {
+                if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                        0, 0,
+                        gc::core::undo::SetPadProgramCommand::Slot {},
+                        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, firstHash) })).ok)
+                {
+                    services.log (LogSeverity::error, "ui: the pad 0 program command was refused");
+                    return false;
+                }
+                // The command landed: the shell's rendered copy updates from what
+                // it just commanded (the doc itself is engine-thread-owned while
+                // running). The store-back happens ONLY for a command this shell
+                // issued — a restored project that already programs pad 0 keeps
+                // its own program, or later edits would carry the wrong pre-state
+                // and be refused.
+                programs[0] = gc::core::project::migrateLegacyPadProgram (0, 0, firstHash);
+            }
         }
         pushProgramsToViews();
 

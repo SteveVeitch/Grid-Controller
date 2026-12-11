@@ -1466,7 +1466,14 @@ public:
         }
         else
             services.log (LogSeverity::info, "pad grid: no library index yet - a fresh one is created");
-        if (index.size() == 0)
+        // Story-19 hands-check (2026-12-11): a TRUE first run is an empty
+        // library + a newly created project. The pad-0 seed below is gated on
+        // this: seeding on every launch where pad 0 was empty resurrected a
+        // deliberately removed assignment, and with a populated library it put
+        // an arbitrary sample on B0-0 of every new project (which then made a
+        // kit import skip bank 0).
+        const bool indexWasEmpty = index.size() == 0;
+        if (indexWasEmpty)
         {
             const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
             const auto sampleFile = juce::File (appData).getChildFile ("grid-ui-default.wav");
@@ -1508,9 +1515,9 @@ public:
             return false;
         }
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
-        const auto openedProject = (projectExists || autosaveExists)
-                                       ? controller->openOrRestore (projectPath)
-                                       : controller->create (projectPath);
+        const bool createdNewProject = ! (projectExists || autosaveExists);
+        const auto openedProject = createdNewProject ? controller->create (projectPath)
+                                                     : controller->openOrRestore (projectPath);
         if (! openedProject.ok)
         {
             services.log (LogSeverity::error, "pad grid: could not open the project: " + openedProject.reason);
@@ -1519,9 +1526,10 @@ public:
 
         seedAssignmentsFromDoc();
         bool assetInDoc = false;
-        for (const auto& asset : controller->doc().assets)
-            if (asset.hashHex.equalsIgnoreCase (index.entries().front().hashHex))
-                assetInDoc = true;
+        if (createdNewProject && indexWasEmpty)
+            for (const auto& asset : controller->doc().assets)
+                if (asset.hashHex.equalsIgnoreCase (index.entries().front().hashHex))
+                    assetInDoc = true;
 
         engine = std::make_unique<gc::core::engine::Engine> (*controller, fs, services);
         if (! engine->start().ok)
@@ -1543,30 +1551,37 @@ public:
         services.log (LogSeverity::info, "pad grid: stream open with the engine as client (" + opened.info.modeReason + ")");
 
         // Every mutation is a command through the engine channel (AD-10): the
-        // default asset and the pad 0 assignment.
-        const juce::String firstHash = index.entries().front().hashHex;
-        if (! assetInDoc
-            && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
-                    gc::core::project::AssetRef { firstHash })).ok)
+        // default asset and the pad 0 assignment — but ONLY on a true first
+        // run (an empty library and a newly created project). A restored or
+        // existing project keeps exactly the pads it has (including none), and
+        // a new project with a populated library starts EMPTY so a kit import
+        // can take bank 0.
+        if (createdNewProject && indexWasEmpty)
         {
-            services.log (LogSeverity::error, "pad grid: the asset add command was refused");
-            return false;
-        }
-        if (programs[0].layers.empty())
-        {
-            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
-                    0, 0,
-                    gc::core::undo::SetPadProgramCommand::Slot {},
-                    gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, firstHash) })).ok)
+            const juce::String firstHash = index.entries().front().hashHex;
+            if (! assetInDoc
+                && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+                        gc::core::project::AssetRef { firstHash })).ok)
             {
-                services.log (LogSeverity::error, "pad grid: the pad 0 program command was refused");
+                services.log (LogSeverity::error, "pad grid: the asset add command was refused");
                 return false;
             }
-            // The store-back happens ONLY for a command this shell issued — a
-            // restored project that already programs pad 0 keeps its own
-            // program, or later edits would carry the wrong pre-state and be
-            // refused.
-            programs[0] = gc::core::project::migrateLegacyPadProgram (0, 0, firstHash);
+            if (programs[0].layers.empty())
+            {
+                if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+                        0, 0,
+                        gc::core::undo::SetPadProgramCommand::Slot {},
+                        gc::core::undo::SetPadProgramCommand::Slot { true, gc::core::project::migrateLegacyPadProgram (0, 0, firstHash) })).ok)
+                {
+                    services.log (LogSeverity::error, "pad grid: the pad 0 program command was refused");
+                    return false;
+                }
+                // The store-back happens ONLY for a command this shell issued — a
+                // restored project that already programs pad 0 keeps its own
+                // program, or later edits would carry the wrong pre-state and be
+                // refused.
+                programs[0] = gc::core::project::migrateLegacyPadProgram (0, 0, firstHash);
+            }
         }
 
         // The window hosts the shared MainView shell (AD-1); the session
