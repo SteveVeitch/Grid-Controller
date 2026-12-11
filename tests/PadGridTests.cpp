@@ -2133,6 +2133,37 @@ TEST_CASE ("story 12: the melodic card's geometry clears 44 dp on its interactiv
     CHECK (f.listener.zoneAdds.empty());
 }
 
+TEST_CASE ("story 19: the melodic card follows the actual zone count so the source card stays inside the Fold7 pane")
+{
+    // The Fold7 unfolded editor pane is ~624 dp tall (800 dp JUCE content
+    // minus the safe area, transport strip and tab bar). The layout used to
+    // reserve all 8 zone rows, putting the source card below the pane even
+    // with one zone (the story-19 hands-check's unreachable loop handles).
+    MelodicFixture f;
+    f.editor.setBounds (0, 0, 740, 624);
+
+    constexpr int headerH = gc::ui::ProgramEditor::Geometry::headerH;
+    constexpr int rowH = gc::ui::ProgramEditor::Geometry::rowH;
+    constexpr int gap = gc::ui::ProgramEditor::Geometry::gap;
+
+    f.feed (1);
+    const auto& one = f.editor.editorGeometry();
+    CHECK (one.zoneAddRow().getY() == headerH + gap + 1 * (rowH + gap));
+    CHECK (one.sourceCard().getBottom() <= 624);
+    CHECK (one.sourceLoopStrip().getBottom() <= 624);
+
+    f.feed (3);
+    const auto& three = f.editor.editorGeometry();
+    CHECK (three.zoneAddRow().getY() == headerH + gap + 3 * (rowH + gap));
+    CHECK (three.sourceCard().getBottom() <= 624);
+    CHECK (three.sourceLoopStrip().getBottom() <= 624);
+
+    f.feed (4);
+    const auto& four = f.editor.editorGeometry();
+    CHECK (four.zoneAddRow().getY() == headerH + gap + 4 * (rowH + gap));
+    CHECK (four.sourceCard().getBottom() <= 624);
+}
+
 //==============================================================================
 // Story 18 (CAP-15): the persistent Bluetooth playback-only warning — a danger
 // band replaces the latency chip, fits the cover widths without a horizontal

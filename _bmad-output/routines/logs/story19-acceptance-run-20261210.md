@@ -10,6 +10,7 @@ build `F966BXXSECZK2`. **Build:** `build-fold7.bat install` (debug) at the head 
 run. **Tester:** Steve (owner) by touch; adb measurements by the agent.
 
 **Machine-side execution:** 2026-12-10, head `a88ceb7` (code identical to `bbcc70f`).
+**Machine-side re-verification:** 2026-12-11, head `809e75f` - see section 8.
 **Owner-side (by-touch scenario, microphone, export picker):** PENDING - see section 7.
 
 ---
@@ -203,3 +204,23 @@ Run on the Fold7 with `build-fold7.bat install` at the fixed head:
    stems tree; compare the two WAVs' hashes if the project differs from the golden scenario.
 5. Ratify (or amend) the buffer-grant decision in section 3.
 6. Optional: after re-importing on Windows, re-run the literal project+index cross-device copy.
+
+
+## 8. Machine-side re-verification - 2026-12-11 (head `809e75f`)
+
+| Check | Result |
+|---|---|
+| `build-fold7.bat install` | GREEN - `assembleDebug` + `installDebug`, launched on `RFCY71NTX8Y` |
+| Audio open | `mode=exclusive rate=48000 Hz buffer=1536 frames (capacity 3072, burst 96) channels=2` |
+| Launch hygiene | `startup smokes: off`, `latency leg: off`, `mic permission: granted` |
+| Restore + relink | autosave restored (undo history 94 entries); `relink: 46 asset(s) resolved by hash` |
+| Safe area | `safe area: bottom=126px (48.0dp)` |
+| Display settle | one `display settle: window re-attached`, no Activity recreation |
+| Output route | `wired/other - "SM-F966B" (device id 3)` - no Bluetooth gate |
+| Prewarm | Regions 1-7 ready at open |
+| `engine_tests` (fresh cxx/Debug/73185924 binary) | **21 legs, 0 failed** - determinism golden + both export goldens bit-identical with Windows |
+| `appfs_adapter_tests` (same build dir) | **5 legs, 0 failed** |
+
+Nothing machine-side has regressed since 2026-12-10. Remaining: section 7's owner legs
+(scenario build, A1-A7, F25-F30 microphone, picked-path export) and the buffer-grant
+ratification.

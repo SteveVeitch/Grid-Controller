@@ -368,7 +368,15 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> zoneAddRow() const
         {
-            const int top = headerH + gap + gc::core::kMaxInstrumentZones * (rowH + gap);
+            // Story 19 hands-check (2026-12-11): lay the rows out by the ACTUAL
+            // zone count, not the 8-row reservation. Reserving the maximum put
+            // the key strip, shared card and source card (waveform + loop
+            // handles) below a 624 dp Fold7 pane even with one zone - the
+            // source card was unreachable. The reserve bought a stable add-row
+            // position; a card whose bottom controls cannot be reached buys
+            // nothing. (8 zones still exceed the pane: a viewport for that case
+            // is ledgered in deferred-work.)
+            const int top = headerH + gap + zoneCount * (rowH + gap);
             return { 6, top, width - 12, addRowH };
         }
 

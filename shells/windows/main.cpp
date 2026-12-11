@@ -6469,7 +6469,19 @@ private:
                 // mirrors it every tick (an Assign/Mute-mode tap moves the
                 // editor's feed exactly when the grid's highlight moves).
                 if (session.mainView != nullptr)
-                    session.selectedPadId = session.mainView->performGrid().getSelectedPadId();
+                {
+                    const int newSelectedPadId = session.mainView->performGrid().getSelectedPadId();
+                    if (newSelectedPadId != session.selectedPadId)
+                    {
+                        session.selectedPadId = newSelectedPadId;
+                        // Story-19 hands-check (2026-12-11): the editor feed
+                        // must FOLLOW a selection change (the melodic play path
+                        // and the Assign/Mute-mode taps move only the grid's
+                        // selection; without this push the Program tab showed a
+                        // stale card - the Windows twin of the Android fix).
+                        session.pushProgramsToViews();
+                    }
+                }
 
                 // The transport strip's feed - everything from telemetry (AD-4).
                 gc::ui::MainView::TransportState state;

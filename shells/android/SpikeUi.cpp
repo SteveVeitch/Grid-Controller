@@ -4775,7 +4775,21 @@ private:
                 // mirrors it every tick (an Assign/Mute-mode tap moves the
                 // editor's feed exactly when the grid's highlight moves).
                 if (session.mainView != nullptr)
-                    session.selectedPadId = session.mainView->performGrid().getSelectedPadId();
+                {
+                    const int newSelectedPadId = session.mainView->performGrid().getSelectedPadId();
+                    if (newSelectedPadId != session.selectedPadId)
+                    {
+                        session.selectedPadId = newSelectedPadId;
+                        // Story-19 hands-check (2026-12-11): the editor feed
+                        // must FOLLOW a selection change. The drum play path
+                        // pushed at the tap, but the melodic path
+                        // (padGridNoteHit) and the Assign/Mute-mode taps only
+                        // moved the grid's selection - the Program tab then
+                        // showed a stale card (the owner's empty "Out: Master"
+                        // view over an assigned melodic pad).
+                        session.pushProgramsToViews();
+                    }
+                }
 
                 gc::ui::MainView::TransportState state;
                 if (hasRt)
