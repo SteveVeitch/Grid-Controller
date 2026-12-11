@@ -551,7 +551,12 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
                     return;
                 }
             }
-            return;   // a tap on the strip's empty space: nothing (honest — records are the targets)
+            // Story 19 hands-check (2026-12-11): a touch on the strip's empty
+            // space (or its label gutter) arms the note axis's vertical scroll.
+            // The Fold7 has no wheel and the lane is a few 44 dp rows over a
+            // 128-row axis, so records below the window were unreachable.
+            armDrag (Drag::noteScroll, event.position, noteScrollY);
+            return;
         }
     }
 
@@ -649,6 +654,11 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
             // raises the key over the mapped range, 1 semitone per 8 px).
             dragPreview = juce::jlimit (noteKeyBase, gc::core::kMaxNote,
                                         dragStartValue + (int) (dy / 8.0f + 0.5f));
+            break;
+        case Drag::noteScroll:
+            // Story 19: the note axis's touch scroll — the content follows the
+            // finger (up reveals lower notes), through the ONE clamped path.
+            scrollNoteAxisTo (dragStartValue + (int) dy);
             break;
         case Drag::pan:
         {
@@ -751,6 +761,9 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
         case Drag::pan:
             // Story 9a: the pan already happened in mouseDrag; releasing ends
             // the gesture without a listener call (UI-transient).
+            break;
+        case Drag::noteScroll:
+            // Story 19: the scroll already happened in mouseDrag; no command.
             break;
         case Drag::none:
             break;

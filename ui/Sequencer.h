@@ -89,6 +89,10 @@ public:
         // gesture path, note-qualified.
         noteLane,
         noteMove,
+        // Story 19 hands-check (2026-12-11): the note axis's TOUCH scroll —
+        // the Fold7 has no wheel, and a full-range zone maps 128 rows into a
+        // ~3-row window, so records far from the top were unreachable.
+        noteScroll,
         // Story 9a: the beat header's horizontal pan (UI-transient — no
         // command, never persisted).
         pan
@@ -297,11 +301,19 @@ public:
         // The grid row height: the pane's remaining space split across the 16
         // pad rows, floored at minRowH (the grid is data display; the pane's
         // interactive rows are the fixed 44 dp bands).
+        //
+        // Story 19 hands-check (2026-12-11): the note lane's two-row floor is
+        // RESERVED here. It used to be added after the rows took the whole
+        // remainder, so on the Fold7's 624 dp pane the lane began at ~620 dp
+        // and was clipped out of the pane entirely (the owner's "the stack
+        // isn't there" - the records were in the doc and the note axis could
+        // not be reached). Reserving the floor keeps the lane inside the pane
+        // at every height; the data-display rows give up the space.
         [[nodiscard]] static int rowHeight (int paneHeight)
         {
             const int fixed = bankRowH + gap + settingsRowH + gap + settingsRowH + gap
                               + beatHeaderH + gap + gap + laneH + gap + editorRowH;
-            const int available = paneHeight - fixed;
+            const int available = paneHeight - fixed - (2 * noteCellH + gap);
             return juce::jlimit (minRowH, 80, available / gc::core::kPadsPerBank);
         }
 
@@ -535,6 +547,7 @@ public:
         pattern = summary;
         selectedStep = juce::jlimit (0, juce::jmax (0, pattern.length - 1), selectedStep);
         recomputeGeometry (geometry.firstCol);   // the column width tracks the length; the window re-clamps
+        ensureRowNotesVisible();                 // a take's records must land in the visible note window
         repaint();
     }
 
@@ -565,11 +578,59 @@ public:
     // base — UI-transient state (AD-24).
     void setNoteEditorFeeds (bool rowIsMelodic, int keyBaseIn)
     {
-        if (rowMelodic == rowIsMelodic && noteKeyBase == keyBaseIn)
-            return;
+        const bool changed = rowMelodic != rowIsMelodic || noteKeyBase != keyBaseIn;
         rowMelodic = rowIsMelodic;
         noteKeyBase = keyBaseIn;
-        repaint();
+        // Always run the visibility check: the shell pushes the feeds on a
+        // Steps row change even when the melodic truth and key base are
+        // unchanged, and the new row's records must land in the window.
+        ensureRowNotesVisible();
+        if (changed)
+            repaint();
+    }
+
+    // Story 19 hands-check (2026-12-11): bring the selected melodic row's
+    // records into the note window when they are not already visible. The
+    // note lane is a ~3-row window over a 128-row mapped axis (a full-range
+    // zone), and the Fold7 has no wheel - a take whose notes sit far below the
+    // axis top used to be invisible and unreachable. The rule is conservative:
+    // if ANY record is visible, the owner's window is left alone (manual
+    // scrolling is never fought); otherwise the record span's middle is
+    // centred.
+    void ensureRowNotesVisible()
+    {
+        if (! rowMelodic || geometry.noteH <= 0)
+            return;
+        int minNote = gc::core::kMaxNote + 1;
+        int maxNote = gc::core::kMinNote - 1;
+        for (const auto& record : pattern.steps)
+            if (record.bank == bank && record.pad == selectedRow && record.note != gc::core::kNoteUnset)
+            {
+                minNote = juce::jmin (minNote, (int) record.note);
+                maxNote = juce::jmax (maxNote, (int) record.note);
+            }
+        if (minNote > maxNote)
+            return;
+
+        const int mappedRows = juce::jmax (1, gc::core::kMaxNote - noteKeyBase + 1);
+        const auto rowOf = [this, mappedRows] (int note)
+        {
+            return juce::jlimit (0, mappedRows - 1, mappedRows - 1 - (note - noteKeyBase));
+        };
+        const int cellH = Geometry::noteCellH;
+        // Visible if the cell's top lies inside the window (the bottom may
+        // clip at the window edge - still reachable).
+        for (const auto& record : pattern.steps)
+            if (record.bank == bank && record.pad == selectedRow && record.note != gc::core::kNoteUnset)
+            {
+                const int y = rowOf ((int) record.note) * cellH - noteScrollY;
+                if (y >= 0 && y < geometry.noteH)
+                    return;
+            }
+
+        const int midNote = (minNote + maxNote) / 2;
+        const int target = rowOf (midNote) * cellH - geometry.noteH / 2 + cellH / 2;
+        scrollNoteAxisTo (target);
     }
 
     // The note axis's scroll target (vertical only — the §5 rule). The

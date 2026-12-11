@@ -6483,6 +6483,21 @@ private:
                     }
                 }
 
+                // Story-19 hands-check (2026-12-11): the Steps pane's row feed
+                // must follow its bank/row selection too - the note editor's
+                // melodic truth and key base are resolved by the shell at push
+                // time (the Windows twin of the Android fix).
+                if (session.mainView != nullptr)
+                {
+                    const auto& steps = session.mainView->stepsPane();
+                    if (steps.getBank() != session.lastStepsBank || steps.getSelectedRow() != session.lastStepsRow)
+                    {
+                        session.lastStepsBank = steps.getBank();
+                        session.lastStepsRow = steps.getSelectedRow();
+                        session.pushPatternToViews();
+                    }
+                }
+
                 // The transport strip's feed - everything from telemetry (AD-4).
                 gc::ui::MainView::TransportState state;
                 if (hasRt)
@@ -7191,6 +7206,8 @@ private:
     };
     PresetApplyPending presetPending;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
+    int lastStepsBank = -1;  // story 19: the Steps pane's fed bank/row (the tick's change gate)
+    int lastStepsRow = -1;
 
     // Story 12: the program digest mirror + the stale flags — the pattern
     // feed's per-pad digest (kind + layer/zone count + the first hash's key)

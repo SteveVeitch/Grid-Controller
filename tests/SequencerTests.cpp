@@ -609,6 +609,51 @@ TEST_CASE ("story 12: the note editor's feed - the records surface on a melodic 
     CHECK (f.listener.noteLanes.empty());
 }
 
+TEST_CASE ("story 19: a take's notes auto-scroll into the note window; the lane scrolls by touch (no wheel on the Fold7)")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 748, 624);   // the Fold7 unfolded editor pane
+    f.feedPattern();
+
+    // A full-range zone (keyBase 0) maps 128 rows into a few 44 dp lanes; a
+    // take's notes far below the axis top used to be invisible and unreachable.
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    gc::ui::Sequencer::StepCell rec;
+    rec.bank = 0;
+    rec.pad = 0;   // the fixture's selected row (row 0)
+    rec.stepIndex = 4;
+    rec.on = 1;
+    rec.velocity = 90;
+    rec.note = 32;
+    summary.steps.push_back (rec);
+    f.sequencer.setPattern (summary);
+    f.sequencer.setNoteEditorFeeds (true, 0);
+
+    const auto g = f.sequencer.sequencerGeometry();
+    // The note lane itself must sit INSIDE the pane (it used to start below it).
+    CHECK (g.noteTop < 624);
+    CHECK (g.noteTop + g.noteH <= 624);
+    const int scrollBefore = f.sequencer.noteScrollYForTests();
+    const auto cell = g.noteCell (4, 32, 0, scrollBefore);
+    CHECK (cell.getY() >= g.noteTop);                      // in the window
+    CHECK (cell.getY() < g.noteTop + g.noteH);
+
+    // The touch scroll: a drag on the strip's label gutter moves the axis
+    // through the ONE clamped path (mouseDrag -> scrollNoteAxisTo).
+    const juce::Point<float> start (18.0f, (float) (g.noteTop + 10));
+    const juce::Point<float> end (18.0f, (float) (g.noteTop + 10 - 100));
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, start));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, end));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, end));
+    CHECK (f.sequencer.noteScrollYForTests() > scrollBefore);
+
+    // The record moved with the content (a downward shift), still reachable.
+    const auto moved = g.noteCell (4, 32, 0, f.sequencer.noteScrollYForTests());
+    CHECK (moved.getY() < cell.getY());
+}
+
 TEST_CASE ("story 12: the note lane's velocity drag commits ONE note-qualified command; an unchanged re-drag commits nothing")
 {
     SequencerFixture f;
