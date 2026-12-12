@@ -183,7 +183,7 @@ Spec changes follow this order:
 
 ### RESUME HERE — fresh session, 2026-12-13 (head `07ae49b` + the story-19 close-out commit; check `git log -1`)
 
-**Where things stand.** Every implementation story is **DONE** except **19**, which is **in `review`** with its automated legs now stable. The **Windows hands-check list is complete** and the **Fold7 list has had a full pass** (**131 P / 0 fails / 6 B** — the B rows are the microphone ones, exercised by the story-19 run: exclusive input 3072 frames, 0 dropped frames, trim/normalise, pad + region).
+**Where things stand.** **All 20 stories are DONE — v1 is complete as of 2026-12-13** (story 19 owner-stamped). The **Windows hands-check list is complete** and the **Fold7 list has had a full pass** (**131 P / 0 fails / 6 B** — the B rows are the microphone ones, exercised by the story-19 run: exclusive input 3072 frames, 0 dropped frames, trim/normalise, pad + region).
 
 **2026-12-12 automated acceptance leg — final state** (`scripts/run-fold7-acceptance.ps1`, device `RFCY71NTX8Y`, head `07ae49b`):
 
@@ -206,15 +206,13 @@ Spec changes follow this order:
 
 **Do next, in this order.**
 
-1. **Owner legs to finish story 19** (these are the only things left):
-   - Build the success-signal scenario by touch in the cleared project and **listen through A1–A7** (the automated rows above already take the machine verdicts; the by-touch pass confirms the audio and the chrome).
-   - **F25–F30 microphone rows** in a quiet room (record, counters, truncation on background, trim/normalise, pad + track assignment against the click).
-   - **Picked-path export** (`ACTION_CREATE_DOCUMENT` mix + stems tree) of the acceptance project; compare hashes if the project differs from the golden scenario.
-   - **Ratify (or amend) the buffer-grant decision** — run-sheet section 3 (AD-13's 128–256 treated as a target; grants accepted; ±5 ms input envelope + drop-free playback as the real gate).
-   - Optional: `scripts/run-fold7-acceptance.ps1 -UnlockPin <pin>` once for a full A6 PASS.
-2. **Stamp story 19 `done`** once those pass: `sprint-status.yaml`, the story frontmatter, and `epic-1.md`.
-3. Then the **post-v1 recorded-note-END story** (container v12; full design in `deferred-work.md`), which was deliberately parked until 19 signed off.
-4. Optional: re-run Windows W76–W79 and W123; the same code passed by touch on the device.
+1. **Nothing gates v1.** Optional polish/verification only:
+   - `scripts/run-fold7-acceptance.ps1 -UnlockPin <pin>` once for a full A6 PASS if you want the row green.
+   - Optional: re-run Windows W76–W79 and W123; the same code passed by touch on the device.
+2. **Post-v1 work, whenever you want it:**
+   - **Recorded-note-END** (container v12) — the parked design in `deferred-work.md`: takes should capture the press length, not just the start; the gate is currently capped at one 16th.
+   - **Streamer full-zero** — the ledgered residue (synchronous prefill is in; service priority/cadence + transition handoff are not) if you ever want A1/A2 strict-zero.
+   - The other open UI/UX ledger items (5+ zone Program viewport, autosave/save indicator, Chrome OS-route surfacing, etc.).
 
 **Build/test facts for this machine.**
 - Close the Windows client **before** running `build-windows.bat` — a running client holds the exe, the build prints OK, and the old image stays on disk (this bit us once).

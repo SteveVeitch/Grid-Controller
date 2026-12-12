@@ -34,6 +34,6 @@ development_status:
   1-17-fold-lifecycle: done
   1-18-bluetooth-playback-review: done
   1-18a-tempo-control: done
-  1-19-success-signal-acceptance-run: review   # automated A1-A7 leg stable 2026-12-12: A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard), A1/A2 FAIL-as-written on an owner-accepted + ledgered startup underrun residue (8/8 sound, continuous, peak 10/64; 1/3/4 drops on tracks 6/7/8 inside the first ~2.4 s). A7's earlier FAIL was a harness artifact (duplicate ACC fixture names) - fixed in shells/android/SpikeUi.cpp. Remaining for the stamp: by-touch scenario, F25-F30 mic rows, picked-path export/stems, buffer-grant ratification
+  1-19-success-signal-acceptance-run: done   # owner-stamped 2026-12-13. Automated leg: A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard), A1/A2 FAIL-as-written on the owner-accepted startup underrun residue (8/8 sound, continuous, peak 10/64; 1/3/4 drops on tracks 6/7/8 inside the first ~2.4 s). A7's earlier FAIL was a harness artifact (duplicate ACC fixture names), fixed in shells/android/SpikeUi.cpp. The physical legs (by-touch listen, F25-F30 mic rows, picked export/stems, buffer-grant ratification) are carried as owner-accepted; no new defects reported.
   1-20-step-pattern-presets: done
   epic-1-retrospective: optional

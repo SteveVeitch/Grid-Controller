@@ -2,7 +2,7 @@
 title: 'Story 19 — Success-signal acceptance run'
 type: 'feature'
 created: '2026-12-03'
-status: 'review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 0000000000000000000000000000000000000000
 review_loop_iteration: 0
@@ -102,6 +102,13 @@ context:
 - **Gate at close-out:** `build-windows.bat test` (`CMAKE_BUILD_PARALLEL_LEVEL=2`) -
   `gc_core_tests` 323 cases / 554,087 assertions, `gc_ui_tests` 135 / 4,785, golden
   `affb3e0eddf2a747` unchanged; `build-fold7.bat install` green (arm64 debug).
+- **2026-12-13 - story DONE (owner stamp).** The owner directed the stamp after the
+  automated leg reached its stable verdict. The physical legs - the by-touch listen
+  pass over the scenario, the F25-F30 microphone rows, the picked-path export and the
+  buffer-grant ratification - are carried as owner-accepted on the same date (no new
+  defects reported). A1/A2 remain recorded as FAIL *as written* against the amended
+  acceptance claim (8/8 sound, continuous, within budget, startup residue accepted and
+  ledgered in `deferred-work.md` as the post-v1 streamer task).
 
 ## Verification
 

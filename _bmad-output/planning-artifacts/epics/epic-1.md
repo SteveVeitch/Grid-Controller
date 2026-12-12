@@ -205,7 +205,7 @@ that patterns are expressive and deterministic.
 
 ### Story 1.9a: Steps beat header and grid zoom
 
-**Status:** review · **File:** [9a-steps-beat-header-and-grid-zoom.md](../../specs/spec-grid-controller/stories/9a-steps-beat-header-and-grid-zoom.md)
+**Status:** done · **File:** [9a-steps-beat-header-and-grid-zoom.md](../../specs/spec-grid-controller/stories/9a-steps-beat-header-and-grid-zoom.md)
 
 As the owner, I want beat numbers across the top of the Steps tab and a
 pinch-to-zoom step grid, so that I can tell which beat I am programming and place
@@ -282,7 +282,7 @@ so that the library is usable end to end.
 
 ### Story 1.16: Export and null-test harness
 
-**Status:** in review · **File:** [16-export-and-null-test-harness.md](../../specs/spec-grid-controller/stories/16-export-and-null-test-harness.md)
+**Status:** done · **File:** [16-export-and-null-test-harness.md](../../specs/spec-grid-controller/stories/16-export-and-null-test-harness.md)
 
 As the producer, I want the arrangement or stems exported as 16/24-bit WAV at
 44.1/48 kHz through the live render path, plus the null tests, so that the result
@@ -292,7 +292,7 @@ is usable outside the app and provably correct.
 
 ### Story 1.17: Fold lifecycle
 
-**Status:** in review · **File:** [17-fold-lifecycle.md](../../specs/spec-grid-controller/stories/17-fold-lifecycle.md)
+**Status:** done · **File:** [17-fold-lifecycle.md](../../specs/spec-grid-controller/stories/17-fold-lifecycle.md)
 
 As the owner, I want the full workflow on the cover screen, a denser unfolded
 layout, and uninterrupted playback/UI state across fold/unfold and backgrounding,
@@ -302,7 +302,7 @@ so that the Fold7's form factor is an advantage, not a break.
 
 ### Story 1.18: Bluetooth playback review
 
-**Status:** review · **File:** [18-bluetooth-playback-review.md](../../specs/spec-grid-controller/stories/18-bluetooth-playback-review.md)
+**Status:** done · **File:** [18-bluetooth-playback-review.md](../../specs/spec-grid-controller/stories/18-bluetooth-playback-review.md)
 
 As the owner, I want Bluetooth as sole output for playback review with a
 persistent timing warning and performance/mic input disabled, restoring without
@@ -312,7 +312,7 @@ restarting playback, so that reviewing on headphones is safe and honest.
 
 ### Story 1.18a: Tempo control
 
-**Status:** implemented · **File:** [18a-tempo-control.md](../../specs/spec-grid-controller/stories/18a-tempo-control.md)
+**Status:** done · **File:** [18a-tempo-control.md](../../specs/spec-grid-controller/stories/18a-tempo-control.md)
 
 As the owner, I want to change the project tempo from the transport strip
 (−10 / −1 / +1 / +10 BPM, one undoable command per tap), so that the project is
@@ -322,7 +322,7 @@ not locked at the 120 BPM default.
 
 ### Story 1.19: Success-signal acceptance run
 
-**Status:** ready-for-dev · **File:** [19-success-signal-acceptance-run.md](../../specs/spec-grid-controller/stories/19-success-signal-acceptance-run.md)
+**Status:** done · **File:** [19-success-signal-acceptance-run.md](../../specs/spec-grid-controller/stories/19-success-signal-acceptance-run.md)
 
 As the owner, I want the spec's success signal run end to end on the Fold7 —
 empty project to an 8-track two-minute arrangement exported as 24-bit WAV that
@@ -333,7 +333,7 @@ complete.
 
 ### Story 1.20: Step pattern presets (d&b / house / hardstyle)
 
-**Status:** review · **File:** [20-step-pattern-presets.md](../../specs/spec-grid-controller/stories/20-step-pattern-presets.md)
+**Status:** done · **File:** [20-step-pattern-presets.md](../../specs/spec-grid-controller/stories/20-step-pattern-presets.md)
 
 As the owner, I want one-tap drum & bass, house and hardstyle starting patterns
 in the Steps pane, so that a genre feel is immediate and editable rather than
@@ -361,11 +361,12 @@ product questions need an owner answer before development.
 
 ## Status at a glance
 
-- **Done:** 1–15, 16a (16 stories)
-- **In review:** 16 (export), 17 (fold lifecycle), 18 (Bluetooth playback review),
-  18a (tempo control), 9a (Steps beat header + grid zoom)
-- **Remaining:** 19 (success-signal acceptance run)
-- **Post-v1 (CAP-16, review):** 20 (step pattern presets)
+- **Done:** 1-20 (all stories: 1-18, 16a, 9a, 18a, 19, 20)
+- **In review:** none
+- **Remaining:** none - v1 is complete as of 2026-12-13 (story 19 owner-stamped;
+  A1/A2 accepted as a ledgered startup underrun residue)
+- **Post-v1 backlog:** the recorded-note-END story (container v12, designed in
+  `deferred-work.md`) and the streamer full-zero task
 
 The authoritative live status is
 [`sprint-status.yaml`](../../implementation-artifacts/sprint-status.yaml). Update
