@@ -37,10 +37,16 @@ constexpr double kTwoPi = 6.283185307179586;
 } // namespace
 
 const std::array<Fixture, kFixtureCount> kFixtures = { {
-    { "kick",  0.30, { 55.0, 0.0, 0.0 }, 12.0 },
-    { "snare", 0.25, { 180.0, 3000.0, 0.0 }, 18.0 },
-    { "hat",   0.125, { 6000.0, 0.0, 0.0 }, 60.0 },
-    { "bass",  1.00, { 110.0, 0.0, 0.0 }, 0.0 },
+    // Kick/bass fundamentals are raised into a phone speaker's range (55/110 Hz
+    // made the tiny driver buzz, which reads as "static/grit"). These are still
+    // low for musical content but reproducible on-device.
+    { "kick",  0.30, { 160.0, 0.0, 0.0 }, 12.0 },
+    // Warmer partials than the first cut (3 kHz snare / 6 kHz hat read as
+    // harsh "grit" on a phone speaker): 1.8 kHz and 2.5 kHz stay crisp without
+    // the piercing top end.
+    { "snare", 0.25, { 180.0, 1800.0, 0.0 }, 18.0 },
+    { "hat",   0.125, { 2500.0, 0.0, 0.0 }, 60.0 },
+    { "bass",  1.00, { 240.0, 0.0, 0.0 }, 0.0 },
     { "chord", 2.00, { 220.0, 277.18, 329.63 }, 0.0 },
     { "tone",  3.00, { 440.0, 0.0, 0.0 }, 0.0 },
 } };
@@ -137,6 +143,11 @@ project::PadProgram makeDrumProgram (int pad, const juce::String& hash, std::int
     program.outputTrackId = trackId;
     project::PadLayer layer;
     layer.hashHex = hash;
+    // A few ms of attack/release: a 0 ms attack is an instant 0->1 step at
+    // every hit, and a dense hat stream of those clicks reads as "static/grit"
+    // on a phone speaker. The envelope keeps the onsets click-free.
+    layer.envAttackMs = 4;
+    layer.envReleaseMs = 25;
     program.layers.push_back (layer);
     return program;
 }
@@ -154,6 +165,9 @@ project::PadProgram makeMelodicProgram (int pad, const juce::String& hash, std::
     zone.keyLow = keyLow;
     zone.keyHigh = keyHigh;
     program.zones.push_back (zone);
+    // Soften the shared melodic envelope so note onsets/offsets are click-free.
+    program.sharedEnvAttackMs = 5;
+    program.sharedEnvReleaseMs = 80;
     return program;
 }
 
@@ -164,7 +178,7 @@ project::PatternStep makeStep (int pad, int slot, int note)
     step.pad = pad;
     step.step = slot;
     step.on = 1;
-    step.velocity = 100;
+    step.velocity = 80;   // softer than 100: five layered regions + drums was harsh to the ear
     step.probability = gc::core::kDefaultStepProbability;
     step.ratchet = gc::core::kDefaultRatchet;
     step.gate = gc::core::kDefaultStepGatePercent;

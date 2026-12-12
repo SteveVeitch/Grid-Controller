@@ -5421,6 +5421,28 @@ private:
                                                  + " voices=" + juce::String ((int) rt.activeVoices));
         }
 
+        // Story-19 diagnostic: every 4 s dump the RT playhead + the per-track
+        // stream state so a "later regions idle" run can be localised to a
+        // collapsed stripCount, a stuck playhead, or streamers that stopped
+        // advancing - without guessing.
+        if (now - acceptanceLastDiagMs_ >= 4000)
+        {
+            acceptanceLastDiagMs_ = now;
+            juce::String states;
+            for (int t = 0; t < frame.trackAudioFeed.trackCount; ++t)
+            {
+                const auto& row = frame.trackAudioFeed.tracks[(std::size_t) t];
+                states += juce::String ((int) row.trackId) + ":s" + juce::String ((int) row.state)
+                          + "/r" + juce::String ((juce::int64) row.activeRegionId)
+                          + "/u" + juce::String ((int) row.underruns) + " ";
+            }
+            services.log (LogSeverity::info, "acceptance: diag playhead=" + juce::String ((juce::int64) rt.playheadSamples)
+                                                 + " playing=" + juce::String (rt.playing ? 1 : 0)
+                                                 + " trackCount=" + juce::String (frame.trackAudioFeed.trackCount)
+                                                 + " tempo=" + juce::String (frame.tempoMilliBpm)
+                                                 + " [" + states + "]");
+        }
+
         if (rt.activeVoices > acceptanceVoicesPeak_)
             acceptanceVoicesPeak_ = rt.activeVoices;
 
@@ -5711,6 +5733,7 @@ private:
     bool acceptanceSawReady_[gc::core::kMaxTracks] {};
     bool acceptanceSounded_[gc::core::kMaxTracks] {};
     juce::int64 acceptanceLastHeartbeatMs_ = 0;
+    juce::int64 acceptanceLastDiagMs_ = 0;
     int acceptanceTempo_ = 0;
     int acceptanceRate_ = 0;
     bool acceptanceA1_ = false, acceptanceA2_ = false, acceptanceA3_ = false, acceptanceA4_ = false;

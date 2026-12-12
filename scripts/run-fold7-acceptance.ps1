@@ -43,6 +43,16 @@ if (-not $SkipInstall) {
     if ($LASTEXITCODE -ne 0) { throw "build-fold7.bat install failed" }
 }
 
+Write-Host "[acceptance] waking the device + keeping it awake for the run..."
+# The transport pauses on audio-focus loss with no auto-resume (AD-25). A
+# sleeping screen or a notification shade steals focus and freezes the playhead
+# at bar 0 (false "later regions idle"). Wake + stay-on + dismiss the shade so
+# the run gets focus.
+Sh "input keyevent 224"
+Sh "cmd statusbar collapse"
+Sh "wm dismiss-keyguard"
+Sh "svc power stayon true"
+
 Write-Host "[acceptance] launching the run leg..."
 Sh "am force-stop $pkg"
 & $adb -s $Serial logcat -c | Out-Null
@@ -87,6 +97,7 @@ $log = PollLog "acceptance: restore (PASS|FAIL)" 60
 
 Sh "wm size reset"
 Sh "input keyevent 224"
+Sh "svc power stayon false"
 
 $log = LogDump
 

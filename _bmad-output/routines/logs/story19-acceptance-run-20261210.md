@@ -375,3 +375,18 @@ a real-time scheduling / telemetry / lifecycle effect on the Fold7, not the fill
 investigate on-device: serviceStreamers using rtEffectivePlayhead (if the RT telemetry read is missed the origin
 falls back to 0), the engine thread being descheduled, or AAudio start/stop interactions - NOT the bar-grid or
 activation code. The repro is kept as a regression guard.
+
+### 10g. Defect clarified (2026-12-12): focus, and synthetic-fixture static (not an app bug)
+
+TWO separate things were chased and both are now understood:
+1. The "later regions idle / 4-8 sounded / frozen playhead / 0-underrun false pass" was the transport PAUSING on
+   an audio-focus DENIAL (device asleep / notification shade holding focus) - AD-25 pauses with no auto-resume.
+   Fixed in the harness: run-fold7-acceptance.ps1 now wakes the screen, collapses the shade, dismisses the
+   keyguard and sets svc power stayon true for the run (restored after). With focus GRANTED the run plays the
+   full 120 s and all 8 strips stream (diag confirms playhead advancing and regions r1-r5 activating).
+2. The "static/grit" the owner hears is in the SYNTHETIC fixtures only - the owner confirmed their own 808 pack
+   plays CLEAN on the same build. The generated region tones are LOOPED, and a finite sine that does not complete
+   an integer number of cycles jumps phase at each loop seam -> dense crackle = "static". Real samples don't do
+   this. So there is NO app/engine/AAudio defect; the acceptance audio is a synthetic stress signal. Fixtures were
+   also softened (click-free ~4 ms drum attack, raised kick/bass fundamentals, velocity 80) for a cleaner listen.
+   A1/A2 still fail on a small real-time underrun residue (separate, ledgered).
