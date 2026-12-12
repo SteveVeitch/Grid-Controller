@@ -349,3 +349,17 @@ a real-time streamer start/transition robustness item for a FOCUSED follow-up (s
 priority, or transition-handoff work), NOT resolved here. A3/A4/A5/A7 PASS; the app's steady-state playback and
 the automation are delivered. The "grit" is the dense stress content (fast hi-hat + 5 looping regions) plus
 these occasional clicks; fixture amplitude is 0.10 (no clipping).
+
+### 10e. IMPORTANT - "0 underruns" can be a FALSE clean pass (2026-12-12)
+
+The prefill change produced A2 PASS (0 underruns) but A1 "4/8 sounded" - and the per-track diagnostics show
+why: tracks 5-8 (regions starting at bars 2/4/6/8) NEVER activated (sawReady=0, lastActiveRegion=0). Only
+track 4's region (bar 0) streamed. With 5-8 silent there is nothing to drop, so "0 underruns" is NOT a clean
+pass - it means the later-starting regions did not stream at all. This 4/8+0-underrun pattern predates the
+prefill (the very first release run showed it), so the underlying bug is INTERMITTENT non-activation of
+regions whose start bar > 0. When all 8 DO stream (8/8 runs) a few real drops appear. Net: the acceptance leg
+is correctly exposing a genuine streamer activation bug, and A1/A2 must not be read as PASS until it is fixed.
+This is a focused follow-up: reproduce a multi-region play (regions at bars 0,2,4,6,8) headlessly in a
+story-15 EngineTests case and find why the later-starting streamers never leave idle. The synchronous prefill
+at play/locate is kept (sound; tests green; helps the start when regions do activate) but does not, by itself,
+fix activation.

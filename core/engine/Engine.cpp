@@ -763,6 +763,15 @@ void Engine::applyCommand (EngineCommand& command)
             }
             desired_.opPlaySeq = command.sequence;
             reanchorStreamers();   // story 15: the reads re-anchor at the play boundary (D5, sample-exact)
+            // Story 19 (CAP-11): prefill the streamers SYNCHRONOUSLY at play, so
+            // the ring is filled for the start position before the RT advances
+            // (the play is published to the RT later this loop; until then the
+            // RT renders the stopped state). Without this the first buffers can
+            // race the producer and count startup underruns. refreshRegionRows
+            // keeps the rows current (a no-op when unchanged); serviceStreamers
+            // then fills to the playhead + lookahead.
+            refreshRegionRows();
+            serviceStreamers();
             seqDirty_ = true;   // story 9: the sequencer feed re-scopes on transport ops
             break;
 
@@ -807,6 +816,9 @@ void Engine::applyCommand (EngineCommand& command)
             desired_.opLocateSeq = command.sequence;
             desired_.locateTargetSamples = command.positionSamples;
             reanchorStreamers();   // story 15: the reads re-anchor at the located position (D5, sample-exact)
+            // Story 19: synchronous prefill at the locate target (see play).
+            refreshRegionRows();
+            serviceStreamers();
             seqDirty_ = true;   // story 9: the feed re-scopes from the locate TARGET
             break;
 
