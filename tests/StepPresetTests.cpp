@@ -139,7 +139,7 @@ TEST_CASE ("story 20: the preset table matches the frozen story skeleton row by 
     for (int i = 0; i < (int) deep.stepCount; ++i)
         if (deep.steps[(std::size_t) i].role == StepPresetRole::perc)
         {
-            CHECK (deep.steps[(std::size_t) i].gate == 70);
+            CHECK (deep.steps[(std::size_t) i].length == 70);
             sawPerc70 = true;
         }
     CHECK (sawPerc70);
@@ -618,7 +618,7 @@ TEST_CASE ("story 20: the preset apply survives save/reload with no version bump
     juce::var history;
     juce::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
-    CHECK (loaded.formatVersion == 11);   // no version bump
+    CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (loaded == doc);
 
     undo::UndoStack restored (loaded);

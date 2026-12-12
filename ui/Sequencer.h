@@ -65,7 +65,7 @@ namespace gc::ui
 class Sequencer final : public juce::Component
 {
 public:
-    enum StepField : int { velocity = 0, probability, ratchet, gate, on };
+    enum StepField : int { velocity = 0, probability, ratchet, length, on };
 
     // The running gesture kinds (the headless tests observe the armed drag).
     enum class Drag : int
@@ -75,7 +75,7 @@ public:
         editorVelocity,
         editorProbability,
         editorRatchet,
-        editorGate,
+        editorLength,
         settingsLength,
         settingsSwing,
         // Story 10: the record/quantise row's drag cells (the LEN/SWING
@@ -165,7 +165,7 @@ public:
         int velocity = gc::core::kDefaultCaptureVelocity;
         int probability = gc::core::kDefaultStepProbability;
         int ratchet = gc::core::kDefaultRatchet;
-        int gate = gc::core::kDefaultStepGatePercent;
+        int length = gc::core::kDefaultStepLengthPercent;   // story 21: % of one 16th (0 = natural)
         int note = gc::core::kNoteUnset;
 
         [[nodiscard]] bool sameSlotAs (int bankIn, int padIn, int stepIn) const noexcept
@@ -536,7 +536,7 @@ public:
                 const auto& b = pattern.steps[i];
                 if (a.bank != b.bank || a.pad != b.pad || a.stepIndex != b.stepIndex || a.on != b.on
                     || a.velocity != b.velocity || a.probability != b.probability || a.ratchet != b.ratchet
-                    || a.gate != b.gate || a.note != b.note)
+                    || a.length != b.length || a.note != b.note)
                 {
                     changed = true;
                     break;
@@ -773,6 +773,13 @@ private:
     // when armed.
     bool armDrag (Drag kind, juce::Point<float> position, int startValue);
 
+    // Story 21: the LEN drag's ONE non-linear axis. Value 0 (natural) sits at
+    // the top notch; 1..100 % maps at 2 px per percent; above one 16th the axis
+    // jumps in whole 16ths at 8 px each, up to the cap. Pure static so the
+    // headless tests pin the endpoints and monotonicity.
+    [[nodiscard]] static int lengthDragAxis (int lengthValue) noexcept;
+    [[nodiscard]] static int lengthFromDragAxis (int axisPx) noexcept;
+
     // Story 9a: the ONE geometry path (recompute from the raw zoom + the
     // requested first column; returns true when the layout changed).
     bool recomputeGeometry (int firstColIn);
@@ -797,6 +804,9 @@ private:
     int dragPreview = 0;
     int dragTargetPad = 0;
     int dragTargetStep = 0;
+    // Story 21: the LEN cell's tap anchor — the last non-natural length shown,
+    // so a tap toggles natural <-> that value (the one-touch way back).
+    int lengthAnchor = 100;
     int dragTargetNote = gc::core::kNoteUnset;   // story 12: the note-qualified drag's record
 
     // Story 12: the note editor's feeds + state (AD-24 — the melodic truth

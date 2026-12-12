@@ -172,7 +172,24 @@ namespace gc::core::project
 // name inside 0..kMaxBankNameChars UTF-8 bytes (the clip name's byte rule).
 // Playback is bit-identical across the migration (the names are display-only;
 // the golden `affb3e0eddf2a747` is unchanged).
-inline constexpr int kCurrentFormatVersion = 11;
+// Story 21 (CAP-9/CAP-5, post-v1): the version becomes 12 with the STEP LENGTH
+// — `PatternStep::gate` (percent of one 16th, 100 = natural) is replaced by
+// `length` (percent of one 16th, 0 = NATURAL, cap 100 * kMaxPatternLength).
+// A v11 (or older) record's gate migrates: 100 -> 0 (natural), 1..99 -> the
+// same integer (the same cut point, so playback is bit-identical and the golden
+// `affb3e0eddf2a747` is unchanged). A v12 record REQUIRES an integer `length`
+// (pattern steps AND clip steps; the retired `gate` key is never written and is
+// ignored when present except that it must be an integer if it is). Persisted
+// undo history (read leniently) follows the same split: `length` when present,
+// else the required `gate` migrated through the same rule. Clip steps thread
+// the container version (`clipFromVar`'s trailing parameter) so a v9..v11 clip
+// keeps loading and an old clip history record keeps restoring.
+inline constexpr int kCurrentFormatVersion = 12;
+
+// The container version that introduced the step `length` (story 21); referenced
+// by the step codec and the persisted-history reader so the version split is
+// never a bare literal.
+inline constexpr int kStepLengthFormatVersion = 12;
 
 // Story 14 (AD-9): the clips and the arrangement are TYPED project state —
 // the placeholder objects retired with v9 (a v8 file's placeholders read as
@@ -386,7 +403,7 @@ struct PatternStep
     int velocity = gc::core::kDefaultCaptureVelocity;    // 1..127 (a new step takes the capture tier)
     int probability = gc::core::kDefaultStepProbability; // 0..100 %
     int ratchet = gc::core::kDefaultRatchet;             // 1..4 sub-hits
-    int gate = gc::core::kDefaultStepGatePercent;        // the step's gate, 1..100 % (100 = natural decay)
+    int length = gc::core::kDefaultStepLengthPercent;    // story 21: % of one 16th (0 = natural decay, cap 6400)
     std::int64_t offset = 0;                             // story 10: signed samples to the slot's swung line
     int note = gc::core::kNoteUnset;                     // story 12: the drum sentinel or the melodic note 0..127
 
@@ -1719,11 +1736,12 @@ inline bool isContentHash64 (const juce::String& s)
                         + ".." + juce::String (gc::core::kMaxRatchet);
         return false;
     }
-    if (step.gate < gc::core::kMinStepGatePercent || step.gate > gc::core::kMaxStepGatePercent)
+    if (step.length < gc::core::kStepLengthNatural || step.length > gc::core::kMaxStepLengthPercent)
     {
-        outReason = juce::String ("pattern step gate ") + juce::String (step.gate)
-                        + " is outside " + juce::String (gc::core::kMinStepGatePercent)
-                        + ".." + juce::String (gc::core::kMaxStepGatePercent) + "%";
+        outReason = juce::String ("pattern step length ") + juce::String (step.length)
+                        + " is outside " + juce::String (gc::core::kStepLengthNatural)
+                        + ".." + juce::String (gc::core::kMaxStepLengthPercent)
+                        + "% (0 = natural decay)";
         return false;
     }
     // Story 10 (AD-9): the recorded timing offset — the ONE range bound is
@@ -1806,12 +1824,25 @@ inline bool isContentHash64 (const juce::String& s)
     object->setProperty ("velocity", step.velocity);
     object->setProperty ("probability", step.probability);
     object->setProperty ("ratchet", step.ratchet);
-    object->setProperty ("gate", step.gate);
+    // Story 21: the note's sounding time (% of one 16th; 0 = natural decay).
+    object->setProperty ("length", step.length);
     // Story 10: the recorded timing residual, musical time in int64 samples.
     object->setProperty ("offset", (juce::int64) step.offset);
     // Story 12: the note identity (the drum sentinel or the melodic key).
     object->setProperty ("note", step.note);
     return juce::var (object);
+}
+
+// Story 21: the ONE v11 -> v12 step-length migration. The retired `gate` was
+// "percent of one 16th, 100 = natural"; `length` is "percent of one 16th,
+// 0 = natural". So 100 reads as natural and every other legal gate value keeps
+// its number — the cut point is unchanged by construction (bit-identical
+// playback for every existing project). Shared by the container loader, the
+// clip codec and the persisted undo-history reader.
+[[nodiscard]] constexpr int migratedStepLength (int legacyGatePercent) noexcept
+{
+    return legacyGatePercent >= gc::core::kMaxStepGatePercent ? gc::core::kStepLengthNatural
+                                                             : legacyGatePercent;
 }
 
 // The `requireOffset`/`requireNote` threads are the version splits (stories
@@ -1839,10 +1870,52 @@ inline bool isContentHash64 (const juce::String& s)
         || ! detail::requireInt (object, "on", outStep.on, outReason)
         || ! detail::requireInt (object, "velocity", outStep.velocity, outReason)
         || ! detail::requireInt (object, "probability", outStep.probability, outReason)
-        || ! detail::requireInt (object, "ratchet", outStep.ratchet, outReason)
-        || ! detail::requireInt (object, "gate", outStep.gate, outReason))
+        || ! detail::requireInt (object, "ratchet", outStep.ratchet, outReason))
     {
         outReason = "pattern step record lacks an integer field (" + outReason + ")";
+        return false;
+    }
+    // Story 21: `gate` retired in favour of `length`. A record carrying
+    // `length` reads it; a record without it is a pre-v12 record and REQUIRES
+    // the legacy `gate` key (migrated: 100 -> natural, otherwise the same
+    // integer). A `gate` key arriving beside `length` is ignored (it is a
+    // retired field) but must still be an integer — a present key is always
+    // type-checked.
+    const auto lengthVar = object->getProperty ("length");
+    const auto legacyGateVar = object->getProperty ("gate");
+    if (! legacyGateVar.isVoid())
+    {
+        int legacyGate = 0;
+        if (! detail::varToInt (legacyGateVar, legacyGate))
+        {
+            outReason = "pattern step record's 'gate' is not an integer";
+            return false;
+        }
+        if (lengthVar.isVoid())
+        {
+            if (legacyGate < gc::core::kMinStepGatePercent || legacyGate > gc::core::kMaxStepGatePercent)
+            {
+                outReason = juce::String ("pattern step gate ") + juce::String (legacyGate)
+                                + " is outside " + juce::String (gc::core::kMinStepGatePercent)
+                                + ".." + juce::String (gc::core::kMaxStepGatePercent) + "%";
+                return false;
+            }
+            outStep.length = migratedStepLength (legacyGate);
+        }
+    }
+    if (lengthVar.isVoid())
+    {
+        if (legacyGateVar.isVoid())
+        {
+            outReason = formatVersion >= kStepLengthFormatVersion
+                            ? "pattern step record lacks the integer 'length' field (a v12 record carries the note length)"
+                            : "pattern step record lacks an integer field (gate)";
+            return false;
+        }
+    }
+    else if (! detail::varToInt (lengthVar, outStep.length))
+    {
+        outReason = "pattern step record's 'length' is not an integer";
         return false;
     }
     const bool requireOffset = formatVersion >= 6;
@@ -2409,7 +2482,8 @@ inline bool isContentHash64 (const juce::String& s)
 // tracks; the persisted-history factory passes the lenient -1 and the
 // command's own apply re-validates).
 [[nodiscard]] inline bool clipFromVar (const juce::var& v, Clip& outClip, juce::String& outReason,
-                                       const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
+                                       const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0,
+                                       int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -2464,7 +2538,7 @@ inline bool isContentHash64 (const juce::String& s)
     for (const auto& stepVar : *stepsVar.getArray())
     {
         PatternStep step;
-        if (! patternStepFromVar (stepVar, step, outReason))
+        if (! patternStepFromVar (stepVar, step, outReason, formatVersion))
         {
             outReason = "bad clip step entry: " + outReason;
             return false;
@@ -3026,7 +3100,7 @@ inline bool isContentHash64 (const juce::String& s)
         for (const auto& clipVar : *clipsVar.getArray())
         {
             Clip clip;
-            if (! clipFromVar (clipVar, clip, outReason, trackIds, trackIdCount))
+            if (! clipFromVar (clipVar, clip, outReason, trackIds, trackIdCount, outDoc.formatVersion))
             {
                 outReason = "bad clip entry: " + outReason;
                 return false;

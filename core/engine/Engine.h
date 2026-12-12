@@ -255,7 +255,13 @@ public:
     // the same ingress channel (one performance-input port, AD-23). Every
     // active melodic voice of (padId, note) enters the authored release at
     // the next buffer; a note that is not sounding is a silent no-op.
-    [[nodiscard]] io::PortStatus releasePadNote (int padId, int note);
+    // Story 21: the release also closes a recorded press. `captureStreamPosition`
+    // is the touch-up's latency-model stamp (the same conversion the press
+    // used); -1 means unstamped — the voice note-off only, nothing recorded.
+    // `note` may be kNoteUnset (a drum pad's record-only release stores the
+    // sentinel and cuts no voice).
+    [[nodiscard]] io::PortStatus releasePadNote (int padId, int note,
+                                                std::int64_t captureStreamPosition = -1);
 
     //==========================================================================
     // Lock-free telemetry reads (AD-3/AD-22). The UI renders time ONLY from here.
@@ -412,12 +418,17 @@ private:
     // hit's latency-model stamp maps to (the RT owns the transport anchor;
     // the engine never re-derives the timing, AD-4/AD-23). Story 12: the note
     // identity — a NOTE-mode hit's records are note-keyed (the chord rule).
+    // Story 21: a release record carries the pressSequence of the press it
+    // closes (the RT open-press table pairs them, so two presses of one pad
+    // never swap releases).
     struct RecordedHit
     {
         int padId = -1;
         int velocity = 0;
         std::int64_t captureTransport = 0;
         std::int16_t note = (std::int16_t) kNoteUnset;
+        bool release = false;
+        std::uint32_t pressSequence = 0;
     };
 
     // Story 10 (AD-24): the take buffer — ENGINE state (never persisted, never
@@ -439,6 +450,13 @@ private:
         std::int64_t captureTransport = 0;
         std::int64_t residual = 0;        // captureTransport − the slot's swung line at drain time
         int note = kNoteUnset;            // story 12: the last-wins key's note (drums keep the sentinel)
+        // Story 21: the recorded press's pairing and its measured hold. An
+        // unreleased press (or a press whose release arrived after Stop, after
+        // disarm or not at all) commits kStepLengthNatural.
+        std::uint32_t pressSequence = 0;
+        bool open = false;
+        std::int64_t heldSamples = 0;
+        int lengthPercent = kStepLengthNatural;
     };
 
     // Story 14 (AD-22/AD-24): one track's clip state — ENGINE state, one row
@@ -650,8 +668,17 @@ private:
                                 std::int64_t blockStreamStart, int frames, bool fromRepeatWindow);
     // Story 10 (AD-23): a recorded hit enters the engine through the bounded
     // RT → engine ring; a full ring refuses visibly (never a silent drop).
-    // Story 12: the note rides the record (the chord rule).
-    void pushRecordedHit (int padId, int velocity, std::int64_t captureTransport, int note = kNoteUnset);
+    // Story 12: the note rides the record (the chord rule). Story 21: a release
+    // record rides the same ring (its pressSequence pairs it with its press);
+    // returns false after publishing the ring-full refusal.
+    [[nodiscard]] bool pushRecordedHit (int padId, int velocity, std::int64_t captureTransport,
+                                        int note = kNoteUnset, bool release = false,
+                                        std::uint32_t pressSequence = 0);
+    // Story 21: RT record helpers — a recorded press takes a sequence and an
+    // open-table row; its release finds the OLDEST open row with the same
+    // (pad, note), removes it and pushes the paired release record.
+    void recordPress (int padId, int velocity, std::int64_t captureTransport, int note);
+    void recordRelease (int padId, int note, std::int64_t captureTransport);
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
     void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
@@ -835,6 +862,21 @@ private:
     // dropped-recorded-hit counter (the full ring's visible refusal number).
     bool rtCaptureOpen_ = false;
     std::int32_t droppedRecordedHits_ = 0;
+    // Story 21 RT state: the open-press table. A recorded press takes the next
+    // sequence number; its release copies that number onto a release record so
+    // the engine thread pairs the RIGHT press (two presses of one pad can be
+    // open at once — a flam). Pairing only: no voice state, AD-18 untouched.
+    struct RecordedOpenPress
+    {
+        int padId = -1;
+        std::int16_t note = (std::int16_t) kNoteUnset;
+        std::uint32_t sequence = 0;
+    };
+    static constexpr int kMaxOpenRecordedPresses = 2 * kPadsPerBank;
+    RecordedOpenPress rtOpenPresses_[kMaxOpenRecordedPresses] {};
+    int rtOpenPressCount_ = 0;
+    std::uint32_t recordedPressSequence_ = 0;   // monotonic, never reset
+    std::int32_t droppedRecordedPairs_ = 0;     // story 21: unpaired presses (refusal numberA)
     // Story 11 RT state: the audition-stop request's applied watermark (the
     // RT applies each stop at most once, at its next buffer — AD-18/AD-22).
     std::uint64_t appliedStopHashSeq_ = 0;

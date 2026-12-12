@@ -206,6 +206,7 @@ Spec changes follow this order:
 
 **Do next, in this order.**
 
+0. **Story 21 (recorded note length) is implemented but NOT verified** — it was paused mid-flight at the owner's request (machine in use). Code: core + UI + both shells compile. Tests: every edit and `tests/StepLengthTests.cpp` are written but never compiled. Resume by running `build-windows.bat test` (CMAKE_BUILD_PARALLEL_LEVEL=2), fixing failures, confirming golden `affb3e0eddf2a747` + both export goldens, then `build-fold7.bat assembleDebug`. Details and the unverified items: the last two entries of `deferred-work.md`.
 1. **Nothing gates v1.** Optional polish/verification only:
    - `scripts/run-fold7-acceptance.ps1 -UnlockPin <pin>` once for a full A6 PASS if you want the row green.
    - Optional: re-run Windows W76–W79 and W123; the same code passed by touch on the device.

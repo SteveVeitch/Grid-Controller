@@ -187,14 +187,14 @@ void Sequencer::paint (juce::Graphics& g)
                 g.drawText (juce::String (step->velocity), cell.reduced (2),
                             juce::Justification::bottomLeft);
             }
-            // The non-default badges: probability / ratchet / gate, top-right.
+            // The non-default badges: probability / ratchet / length, top-right.
             juce::String badges;
             if (step->probability != gc::core::kDefaultStepProbability)
                 badges << "P" << step->probability << " ";
             if (step->ratchet != gc::core::kDefaultRatchet)
                 badges << "R" << step->ratchet << " ";
-            if (step->gate != gc::core::kDefaultStepGatePercent)
-                badges << "G" << step->gate;
+            if (step->length != gc::core::kStepLengthNatural)
+                badges << "L" << step->length;
             if (badges.isNotEmpty() && cell.getWidth() >= 26)
             {
                 g.setFont (monoFont (9.0f));
@@ -265,7 +265,7 @@ void Sequencer::paint (juce::Graphics& g)
     }
 
     // ---- the step editor row: the selected step's fields ----
-    static const char* editorNames[Geometry::editorCells] = { "VEL", "PROB", "RATCH", "GATE", "STEP", "DEL" };
+    static const char* editorNames[Geometry::editorCells] = { "VEL", "PROB", "RATCH", "LEN", "STEP", "DEL" };
     // Story 12: a melodic row's selected RECORD (note-qualified) drives the
     // editor row; the drum selection reads the slot's drum record.
     const auto* selected = (rowMelodic && selectedNote_ != gc::core::kNoteUnset)
@@ -289,7 +289,13 @@ void Sequencer::paint (juce::Graphics& g)
         else if (i == 2)
             text = juce::String ("RATCH ") + juce::String (drag == Drag::editorRatchet ? dragPreview : selected->ratchet);
         else if (i == 3)
-            text = juce::String ("GATE ") + juce::String (drag == Drag::editorGate ? dragPreview : selected->gate) + "%";
+        {
+            // Story 21: the LEN cell - natural reads FULL, otherwise the length
+            // in percent of one 16th (which may exceed 100 across the bar line).
+            const int shown = drag == Drag::editorLength ? dragPreview : selected->length;
+            text = shown == gc::core::kStepLengthNatural ? juce::String ("LEN FULL")
+                                                        : juce::String ("LEN ") + juce::String (shown) + "%";
+        }
         else if (i == 4)
         {
             text = selected->on != 0 ? "ON" : "OFF";
@@ -587,7 +593,12 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     else if (geometry.editorCell (2).contains (position))
         armDrag (Drag::editorRatchet, event.position, selected->ratchet);
     else if (geometry.editorCell (3).contains (position))
-        armDrag (Drag::editorGate, event.position, selected->gate);
+    {
+        // Story 21: a tap on LEN toggles natural <-> the last non-natural
+        // length (the one-touch way back); a drag sets it on the axis.
+        lengthAnchor = selected->length != gc::core::kStepLengthNatural ? selected->length : lengthAnchor;
+        armDrag (Drag::editorLength, event.position, selected->length);
+    }
 }
 
 void Sequencer::mouseDrag (const juce::MouseEvent& event)
@@ -623,9 +634,10 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
             dragPreview = juce::jlimit (gc::core::kMinRatchet, gc::core::kMaxRatchet,
                                         dragStartValue + (int) (dy / 12.0f + 0.5f));
             break;
-        case Drag::editorGate:
-            dragPreview = juce::jlimit (gc::core::kMinStepGatePercent, gc::core::kMaxStepGatePercent,
-                                        dragStartValue + (int) (dy / 2.0f + 0.5f));
+        case Drag::editorLength:
+            // Story 21: the non-linear LEN axis (2 px per percent inside one
+            // 16th, 8 px per whole 16th above it, NATURAL one notch past the cap).
+            dragPreview = lengthFromDragAxis (lengthDragAxis (dragStartValue) + (int) dy);
             break;
         case Drag::settingsLength:
             dragPreview = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength,
@@ -695,12 +707,33 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
     // and only when it differs from the stored one (an unchanged drag is a
     // no-op, never a command — the identity refusal stays a backstop).
     mouseDrag (event);   // the last position may not have produced a drag event
+    // Story 21: a tap (no travel past the slop) on LEN toggles natural <->
+    // the last non-natural length. This is the one-touch way back to a full
+    // sample; a real drag still commits its own value below.
+    if (kind == Drag::editorLength
+        && event.position.getDistanceFrom (dragStart) <= Geometry::tapSlopPx)
+    {
+        const auto* step = findStep (bank, selectedRow, selectedStep);
+        drag = Drag::none;
+        dragPreview = 0;
+        if (step != nullptr)
+        {
+            const int target = step->length == gc::core::kStepLengthNatural ? lengthAnchor
+                                                                           : gc::core::kStepLengthNatural;
+            const int clamped = juce::jlimit (gc::core::kMinStepLengthPercent, gc::core::kMaxStepLengthPercent,
+                                              target);
+            if (clamped != step->length)
+                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, clamped);
+        }
+        repaint();
+        return;
+    }
     const int value = dragPreview;
     drag = Drag::none;
     dragPreview = 0;
 
     const auto* laneTarget = kind == Drag::lane ? findStep (bank, dragTargetPad, dragTargetStep) : nullptr;
-    const auto* edited = kind >= Drag::editorVelocity && kind <= Drag::editorGate
+    const auto* edited = kind >= Drag::editorVelocity && kind <= Drag::editorLength
                              ? findStep (bank, selectedRow, selectedStep)
                              : nullptr;
 
@@ -722,9 +755,9 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
             if (edited != nullptr && value != edited->ratchet)
                 listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::ratchet, value);
             break;
-        case Drag::editorGate:
-            if (edited != nullptr && value != edited->gate)
-                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::gate, value);
+        case Drag::editorLength:
+            if (edited != nullptr && value != edited->length)
+                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, value);
             break;
         case Drag::settingsLength:
             if (value != pattern.length)
@@ -779,6 +812,46 @@ bool Sequencer::armDrag (Drag kind, juce::Point<float> position, int startValue)
     dragPreview = startValue;
     repaint();
     return true;
+}
+
+// Story 21: the ONE LEN axis mapping (see the header). Up is always longer:
+// 1..100 % at 2 px per percent, then whole 16ths at 8 px each, with NATURAL as
+// the last notch above the cap (so a full-up drag always reaches "FULL", and a
+// short drag near the bottom stays inside one 16th where the useful range is).
+namespace
+{
+constexpr int kLengthAxisPercentPx = 2;                              // px per 1 % inside one 16th
+constexpr int kLengthAxisSixteenthPx = 8;                            // px per whole 16th above it
+constexpr int kLengthAxisPercentEnd = 100 * kLengthAxisPercentPx;    // 200 px at one 16th
+constexpr int kLengthAxisSixteenthCount = gc::core::kMaxStepLengthPercent / 100;   // 64
+constexpr int kLengthAxisNatural = kLengthAxisPercentEnd
+                                   + (kLengthAxisSixteenthCount - 1) * kLengthAxisSixteenthPx
+                                   + kLengthAxisSixteenthPx;         // the notch above the cap
+} // namespace
+
+int Sequencer::lengthDragAxis (int lengthValue) noexcept
+{
+    if (lengthValue <= gc::core::kStepLengthNatural)
+        return kLengthAxisNatural;
+    if (lengthValue <= 100)
+        return lengthValue * kLengthAxisPercentPx;
+    const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthCount, lengthValue / 100);
+    return kLengthAxisPercentEnd + (sixteenths - 1) * kLengthAxisSixteenthPx;
+}
+
+int Sequencer::lengthFromDragAxis (int axisPx) noexcept
+{
+    if (axisPx >= kLengthAxisNatural)
+        return gc::core::kStepLengthNatural;
+    if (axisPx <= kLengthAxisPercentEnd)
+    {
+        const int percent = juce::jmax (gc::core::kMinStepLengthPercent,
+                                        (axisPx + kLengthAxisPercentPx / 2) / kLengthAxisPercentPx);
+        return juce::jmin (100, percent);
+    }
+    const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthCount,
+                                         1 + (axisPx - kLengthAxisPercentEnd) / kLengthAxisSixteenthPx);
+    return juce::jlimit (gc::core::kMinStepLengthPercent, gc::core::kMaxStepLengthPercent, sixteenths * 100);
 }
 
 //==============================================================================

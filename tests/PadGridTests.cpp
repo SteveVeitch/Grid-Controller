@@ -32,13 +32,19 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     struct Mute { int padId; bool enable; };
     struct Choice { int bank; int pad; juce::String hashHex; };
     struct NoteHit { int padId; int note; juce::int64 eventMs; };
-    struct NoteHold { int padId; int note; bool held; };
+    struct NoteHold { int padId; int note; bool held; juce::int64 eventMs; };
 
     std::vector<Hit> hits;
     std::vector<Mute> mutes;
     std::vector<Choice> choices;
     std::vector<int> tierChoices;   // story 8: the tier segment taps
-    std::vector<std::pair<int, bool>> holds;   // story 10: the hold/release pair
+    // Story 21: the hold/release pair also records the event time the shell
+    // stamps the take's release with (the existing .first/.second assertions
+    // are unchanged).
+    // The legacy .first/.second names stay so the story-10 assertions are
+    // untouched; .eventMs is the story-21 event time the shell stamps with.
+    struct Hold { int first; bool second; juce::int64 eventMs; };
+    std::vector<Hold> holds;                  // story 10: the hold/release pair
     std::vector<NoteHit> noteHits;             // story 12: the note-qualified hits
     std::vector<NoteHold> noteHolds;           // story 12: the note hold/release pairs
 
@@ -52,14 +58,17 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
         choices.push_back ({ bank, pad, hashHex });
     }
     void padGridTierChosen (int velocity) override { tierChoices.push_back (velocity); }
-    void padGridPadHeld (int padId, bool held) override { holds.push_back ({ padId, held }); }
+    void padGridPadHeld (int padId, bool held, juce::int64 eventWallMs) override
+    {
+        holds.push_back ({ padId, held, eventWallMs });
+    }
     void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) override
     {
         noteHits.push_back ({ instrumentPadId, note, eventWallMs });
     }
-    void padGridNoteHeld (int instrumentPadId, int note, bool held) override
+    void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) override
     {
-        noteHolds.push_back ({ instrumentPadId, note, held });
+        noteHolds.push_back ({ instrumentPadId, note, held, eventWallMs });
     }
 };
 
@@ -2581,4 +2590,41 @@ TEST_CASE ("the main view: the inset moves the playback-only warning band and th
     f.view.mouseUp (makeMouseEvent (f.view, centre + juce::Point<float> (0.0f, -48.0f), 7003));
     REQUIRE (f.mainListener.countIns.size() == 1);
     CHECK (f.mainListener.countIns[0] == gc::core::kMaxCountInBars);
+}
+
+//==============================================================================
+// Story 21: the release's event time reaches the shell. The shell turns it
+// into a capture-stream stamp with the same latency model as the press, so
+// the engine can measure the hold and record the note's length.
+//==============================================================================
+TEST_CASE ("story 21: the pad release carries the touch-up timestamp to the shell (drum and note pairs)")
+{
+    GridFixture f;
+
+    // DRUM pair: the grid's mouseUp hands its event time to padGridPadHeld.
+    f.grid.setPrograms ({ gc::ui::PadGrid::ProgramInfo { 0, 0, 1, "kick" } });
+    f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) }, 9100);
+    REQUIRE (f.listener.holds.size() == 1);
+    CHECK (f.listener.holds[0].eventMs == 9100);
+    f.grid.mouseUp (makeMouseEvent (f.grid, { 100.0f, (float) (f.geometry.gridTop + 40) }, 9123));
+    REQUIRE (f.listener.holds.size() == 2);
+    CHECK (f.listener.holds[1].second == false);
+    CHECK (f.listener.holds[1].eventMs == 9123);   // the release's own event time
+
+    // NOTE pair: the same rule on the note-qualified callback (touchDown is
+    // the touch entry point; mouseUp carries the finger-lift time).
+    GridFixture note;
+    note.grid.setPrograms ({ melodicProgramInfo (0, 0, 60) });
+    note.mouseDownAt ({ 100.0f, (float) (note.geometry.gridTop + 40) }, 9200);
+    note.mouseDownAt (note.geometry.modeCellCentre (3), 9201);
+    REQUIRE (note.grid.getMode() == gc::ui::PadGrid::Mode::note);
+    note.listener.noteHolds.clear();
+    note.grid.touchDown (0, 5, 9250);
+    REQUIRE (note.listener.noteHolds.size() == 1);
+    CHECK (note.listener.noteHolds[0].eventMs == 9250);
+    CHECK (note.listener.noteHolds[0].held == true);
+    note.grid.mouseUp (makeMouseEvent (note.grid, { 10.0f, 10.0f }, 9288));
+    REQUIRE (note.listener.noteHolds.size() == 2);
+    CHECK (note.listener.noteHolds[1].held == false);
+    CHECK (note.listener.noteHolds[1].eventMs == 9288);
 }

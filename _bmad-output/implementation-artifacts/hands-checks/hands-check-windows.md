@@ -494,7 +494,28 @@ Run on the next Windows build; report one line per row (`W131 P - ...`).
 
 ---
 
-# Session log — 2026-12-10 (owner-run, Windows list completed)
+## Story 21 - recorded note length (2026-12-13) - the new gestures
+
+Run on the next Windows build; report one line per row (`W133 P - ...`).
+
+- **W133** - Arm Record, play, tap a drum pad briefly (a staccato), stop. Replay:
+  the recorded hit is SHORT (cut at the press length), not the sample's full tail.
+  Do the same with a long hold (about half a bar): the recorded hit sounds for that
+  hold and crosses into the next step. Undo once: the whole take goes.
+- **W134** - Steps step editor: the third cell reads `LEN` (`LEN FULL` on a natural
+  record). Drag it up inside one 16th: the value steps in single percents; keep going:
+  it jumps in whole 16ths (`100%`, `200%`, ...). Tap it: it toggles back to
+  `LEN FULL`; a second tap returns the last non-natural length. One command per
+  gesture, no undo entry for an unchanged drag. The badge in the grid shows `L<value>`
+  only when the length is not natural.
+- **W135** - Hold a pad and press Stop before releasing: the recorded note replays at
+  natural length (`LEN FULL`). Then hold a bass note across the bar line (a length of
+  400 or more) and let the pattern loop: the note sounds to its recorded end; the
+  next pass's notes are unaffected.
+
+---
+
+# Session log - 2026-12-10 (owner-run, Windows list completed)
 
 **Build:** head `e07ba34` at close; the session started at `db373ca` and fixed nine defects
 along the way (see the HANDOFF bullet "Windows hands-check 2026-12-10"). Gate at close:

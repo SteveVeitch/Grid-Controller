@@ -52,13 +52,18 @@ namespace gc::core::seq
 // Ratchet: r sub-hits evenly spaced INSIDE the step's sixteenth span, at
 //     stepTime + divFloor(r_i · span, r).
 //
-// Step gate ("step length"): 100 % = natural full decay (no scheduled cut);
-// a shorter value cuts the step's sounding voices at
-//     gateEnd = stepTime + divFloor(gate % · span, 100)
+// Step gate/length (story 21): `length` is the note's sounding time in PERCENT
+// of one 16th at the resolution tempo. 0 = natural full decay (no scheduled
+// cut, the retired gate's 100); otherwise the step's sounding voices are cut at
+//     cutEnd = stepTime + divFloor(length % · span, 100)
 // through a scheduled RT cut beside the choke/mute cut paths (the owner's
-// option A). A sub-hit whose start lies at or beyond the gate end never sounds
-// (the gate already closed — the step's voices live only inside the gate
-// window).
+// option A). A value above 100 sounds across the pattern-pass boundary — the
+// cut is NOT clipped at the pass end (blueprint D4/PB-1..PB-4): it rides the
+// voice that started it (PB-2), a re-fire while an earlier voice still sounds
+// follows today's trigger rule with no steal (PB-3), and the cap is one
+// maximum-length pass (PB-4, kMaxStepLengthPercent). A sub-hit whose start lies
+// at or beyond the cut end never sounds (the note already ended — the step's
+// voices live only inside its length window).
 //
 // Overflow (AD-5 posture): a horizon that produces more events than the fixed
 // window capacity is REFUSED with the numbers (attempted vs capacity) — never
@@ -130,6 +135,14 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept;
 // The 16th index whose slot contains `position` (two-stage division so the
 // position·tempo product never overflows — see the .cpp's documented shape).
 [[nodiscard]] std::int64_t sixteenthIndexAt (int rateHz, int tempoMilliBpm, std::int64_t position) noexcept;
+
+// Story 21: the ONE recorded-hold conversion — a hold measured in transport
+// samples reads as a step `length` (percent of one 16th, round to nearest,
+// floored at the minimum percent and capped at kMaxStepLengthPercent). A
+// non-positive hold or a non-positive span reads as natural (0): a press with
+// no measurable length must never shrink the note. Used only on the engine
+// thread at drain time (the same "computed at drain time" rule as the residual).
+[[nodiscard]] int lengthPercentForHold (std::int64_t heldSamples, int rateHz, int tempoMilliBpm) noexcept;
 
 // The pass index containing `position` for a pattern `lengthSteps` long.
 [[nodiscard]] std::int64_t passIndexAt (int rateHz, int tempoMilliBpm, int lengthSteps, std::int64_t position) noexcept;

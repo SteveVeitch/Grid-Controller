@@ -1,0 +1,178 @@
+---
+title: 'Story 21 - Recorded note length'
+type: 'feature'
+created: '2026-12-13'
+status: 'in-progress'
+route: 'dispatch'
+baseline_commit: 0000000000000000000000000000000000000000
+review_loop_iteration: 0
+context:
+  - '{project-root}/_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md'
+  - '{project-root}/_bmad-output/specs/spec-grid-controller/SPEC.md'
+  - '{project-root}/_bmad-output/implementation-artifacts/recorded-note-length-blueprint.md'
+---
+
+# Story 21 - Recorded note length
+
+## Intent (frozen)
+
+As the owner, I want a recorded take to capture how long I held each pad, not only
+where I pressed it, so that a replayed take sounds like the take I played.
+
+Today the take records the start position, velocity and pitch only. Playback length
+comes from the step GATE, a percentage of ONE 16th, so a tap and a hold record
+identically. At 174 BPM one 16th is about 86 ms, so a normal press cannot be expressed.
+
+This is a post-v1 story (owner decision 2026-12-11). It does not change the story-19
+acceptance result.
+
+## Decisions (frozen)
+
+- **D1 One field.** The step's `gate` is replaced by `length`: the sounding time in
+  percent of one 16th at the current tempo. `0` means natural (no cut). Range 0..6400.
+- **D2 Existing projects play identically.** A v11 gate of 100 migrates to natural; a
+  gate below 100 migrates to the same number and cuts at the same point. The golden
+  `affb3e0eddf2a747` and both export goldens are unchanged.
+- **D3 Container v12.** Every step record (pattern and clip) requires an integer
+  `length`. The `gate` key is no longer written. Older files and older undo records
+  migrate through D2.
+- **D4 Pass boundary.** A length is not clipped at the pattern-pass end. The cut
+  belongs to the voice that started it. A re-fire while the earlier voice still sounds
+  follows today's trigger rule. The cap is one maximum-length pass.
+- **D5 The release is captured through the one ingress channel.** Each recorded press
+  is paired with its own release on the RT side by a fixed table. The engine thread
+  computes the held time.
+- **D6 No release means natural.** This covers a release after Stop, after disarm,
+  after a Bluetooth gate close, or one the touch model never delivered.
+- **D7 Note-repeat firings record at natural length.**
+- **D8 The cut is the existing fast cut.** An authored-release end for melodic notes is
+  a ledgered follow-up.
+- **D9 Drum pads send a record-only release.** It cuts no voice.
+- **D10 The GATE cell becomes LEN, in place.** Six cells, at least 44 dp, no new row.
+- **D11 One command per take.** A re-hit keeps the authored probability and ratchet and
+  records the new length. This amends story 10's "keeps authored gate" clause for the
+  length field only.
+
+## Boundaries
+
+**Always:**
+
+- The RT path allocates nothing. The recorded-hit ring stays fixed-capacity and SPSC;
+  a full ring or pairing table is a counted, visible refusal (AD-5, AD-23).
+- The engine thread is the only doc mutator while running (AD-22). The take commits as
+  ONE `CommitTakeCommand` whose record and factory branch survive save/reload (AD-10).
+- Step semantics are resolved in the one scheduler (AD-15); export uses the same path
+  (AD-16).
+- Display strings in `ui/` and the shells are ASCII, tokens only (ui-framework section 2/5).
+
+**Never:**
+
+- No new tab, pane, row, command class, engine target state or persisted field other
+  than the step `length`.
+- No change to the offset, quantise, probability, ratchet, swing or note rules.
+- No steal or retrigger rule for a sounding voice (AD-18).
+- No change to transport, locate or stop behaviour.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|---|---|---|---|
+| Short press | Capture open; press released after 5 % of a 16th | Record length 5; replay cuts at 5 % | - |
+| Long press | Press released after 2.5 sixteenths | Record length 250; replay sounds across the step | - |
+| Hold across the bar line | Step at slot 12, length 400, pattern length 16 | The note sounds to its end in the next pass; the next pass's voices are unaffected | - |
+| Chord | Three notes released at different times | Three note-keyed records, each with its own length | - |
+| Release after Stop | Press, Stop, then release | Record length 0 (natural); nothing recorded for the release | - |
+| Press during the count-in | Release after the capture opened | Nothing recorded (the press was not recorded) | - |
+| Note repeat | Armed repeat, pad released inside the take | Repeat records at length 0 | - |
+| Two presses, one pad | Both open; releases in either order | Each release pairs with its own press | - |
+| Hold longer than the cap | A hold over 64 sixteenths | Length 6400 | Clamped at commit |
+| Pairing table full | 33 concurrent recorded presses | The extra press records at natural length | `recordPairTableFull`, counted |
+| Ring full | More records than the ring holds | Existing behaviour | `recordRingFull`, counted |
+| Old project | A v11 file, any gate value | Loads; playback identical; next save stamps 12 | - |
+| Old undo history | Pre-v12 records | Restores and applies against the migrated doc | A malformed record refuses as today |
+| v12 without `length` | Hand-edited file | Refuses naming the field | Visible refusal |
+| Length above 6400 | A command or file | Refused | Visible refusal |
+| Playback-only route | Bluetooth | Record is refused as today | Existing reason |
+| Export | A project with lengths | Rendered through the same scheduler | - |
+
+## Code Map
+
+- `core/Constants.h` - `kStepLengthNatural`, `kMin/kMax/kDefaultStepLengthPercent`.
+- `core/seq/Sequencer.{h,cpp}` - the length cut in `resolveWindow`; `lengthPercentForHold`.
+- `core/project/ProjectDoc.h` - `PatternStep::length`, the validator, the codec and
+  migration, `kCurrentFormatVersion` 12, `clipFromVar`'s version parameter.
+- `core/undo/DocCommands.h` - the clip factory call sites pass the lenient version.
+- `core/seq/StepPresets.{h,cpp}` - `PresetStep::length`.
+- `core/engine/Telemetry.h` - `RefusalCode::recordPairTableFull`.
+- `core/engine/Engine.{h,cpp}` - `releasePadNote` stamp, `RecordedHit` release records,
+  the open-press table, `recordPress` / `recordRelease`, `drainRecordedHits`,
+  `commitTake`.
+- `ui/Sequencer.{h,cpp}` - the LEN cell (display, drag, tap).
+- `ui/PadGrid.h` - release callbacks carry the event time.
+- `shells/windows/main.cpp`, `shells/android/SpikeUi.cpp` - stamped releases, the LEN
+  field, the refusal text.
+- `shells/android/AcceptanceScenario.cpp` - the default length.
+- `tests/StepLengthTests.cpp` (new) and the existing test files listed in the blueprint.
+
+## Tasks & Acceptance
+
+**Core:**
+
+- [x] Constants, `PatternStep::length`, validator and codec with the v11 -> v12 migration
+- [x] Container v12; clip steps and history records thread the version
+- [x] Scheduler length cut; `lengthPercentForHold`
+- [x] RT release records and pairing; drain and commit
+- [x] Presets use `length`
+
+**UI and shells:**
+
+- [x] LEN cell (display, drag, tap toggle)
+- [x] PadGrid release timestamps; both shells send stamped releases
+- [x] Both shells handle `StepField::length` and the new refusal text
+
+**Verification:**
+
+- [ ] New tests in section 3 of the blueprint pass
+- [ ] `build-windows.bat test` green; golden `affb3e0eddf2a747` and export goldens unchanged
+- [ ] `build-fold7.bat assembleDebug` and `install` green; ARM64 `engine_tests` pass
+- [ ] Fold7 hands-check rows for the short press, long press, cross-bar hold,
+      release-after-Stop and LEN gestures
+
+**Tracking:**
+
+- [ ] `stories.yaml`, `sprint-status.yaml`, `epic-1.md`, `HANDOFF.md`
+- [ ] `deferred-work.md` resolution entry; the melodic release-end follow-up
+- [ ] `.memlog.md` decision; `SPEC.md` re-derived; ui-framework section 3
+
+**Acceptance Criteria:**
+
+- Given a take with a short press and a long press on the same pad, when it is
+  replayed, then the two records sound for their own press lengths and one undo removes
+  the whole take.
+- Given a v11 project, when it is opened with this build, then it plays bit-identically
+  and the next save is a v12 container.
+- Given a v12 container missing a step `length`, when it is loaded, then the load
+  refuses naming the field.
+- Given a note held across the bar line, when the pattern loops, then the note sounds
+  to its recorded end.
+- Given the Steps step editor at the cover width, then every cell is at least 44 dp and
+  there is no horizontal scroll.
+
+## Implementation Notes
+
+- 2026-12-13: implemented from `recorded-note-length-blueprint.md`. Container v12 with
+  the gate -> length migration (`migratedStepLength`), `clipFromVar` threading the
+  container version (and the lenient history version at the four factory call sites),
+  the scheduler cutting on `length > 0`, the RT open-press pairing table (32 rows,
+  oldest-first pairing, sequence numbers), the engine-thread hold measurement
+  (`seq::lengthPercentForHold`), `recordPairTableFull` telemetry, the LEN cell with its
+  non-linear drag axis and tap toggle, stamped drum + note releases in both shells, and
+  the `ACC` fixture purge from the story-19 close-out kept intact.
+
+## Spec Change Log
+
+- 2026-12-13: sharded from the story-19 ledger entry (owner decision 2026-12-11).
+
+## Review Triage Log
+
+(none yet)

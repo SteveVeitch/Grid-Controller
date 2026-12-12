@@ -53,7 +53,7 @@ struct Candidate
     int velocity = 0;
     int probability = 0;
     int ratchet = 0;
-    int gate = 0;
+    int length = 0;                    // story 21: % of one 16th, 0 = natural
     int note = gc::core::kNoteUnset;   // story 12: the record's note (copied, never evaluated here)
 };
 } // namespace
@@ -99,6 +99,18 @@ std::int64_t sixteenthIndexAt (int rateHz, int tempoMilliBpm, std::int64_t posit
     const std::int64_t q = position / numerator;
     const std::int64_t r = position % numerator;
     return q * denominator + divFloor (r * denominator, numerator);
+}
+
+int lengthPercentForHold (std::int64_t heldSamples, int rateHz, int tempoMilliBpm) noexcept
+{
+    if (heldSamples <= 0)
+        return kStepLengthNatural;
+    const std::int64_t span = sixteenthTime (rateHz, tempoMilliBpm, 1);
+    if (span <= 0)
+        return kStepLengthNatural;
+    // Round to nearest percent — the hold's own musical length, not a cut.
+    const std::int64_t percent = divFloor (heldSamples * 100 + span / 2, span);
+    return (int) std::clamp<std::int64_t> (percent, kMinStepLengthPercent, kMaxStepLengthPercent);
 }
 
 std::int64_t passIndexAt (int rateHz, int tempoMilliBpm, int lengthSteps, std::int64_t position) noexcept
@@ -167,7 +179,7 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept
         candidate.velocity = step.velocity;
         candidate.probability = step.probability;
         candidate.ratchet = step.ratchet;
-        candidate.gate = step.gate;
+        candidate.length = step.length;
         candidate.note = step.note;        // story 12: the note identity rides the candidate (AD-15)
         candidate.offset = step.offset;    // story 10: the recorded residual rides the candidate (AD-15)
     }
@@ -225,26 +237,26 @@ void resolveWindow (const ResolveInput& input, ResolvedWindow& out) noexcept
             // final-sort behaviour swing already produces.
             stepTime += candidate.offset;
 
-            // The step gate: 100 % = natural full decay (no scheduled cut);
-            // otherwise the cut lands at gateEnd.
-            const int gatePercent = std::clamp (candidate.gate, kMinStepGatePercent, kMaxStepGatePercent);
-            const bool gateActive = gatePercent < kMaxStepGatePercent;
-            const std::int64_t gateEnd = gateActive ? stepTime + divFloor ((std::int64_t) gatePercent * span, 100)
-                                                    : 0;
+            // The step's length: 0 = natural full decay (no scheduled cut);
+            // otherwise the cut lands at cutEnd (may cross the pass boundary).
+            const int lengthPercent = std::clamp (candidate.length, kStepLengthNatural, kMaxStepLengthPercent);
+            const bool cutActive = lengthPercent > kStepLengthNatural;
+            const std::int64_t cutEnd = cutActive ? stepTime + divFloor ((std::int64_t) lengthPercent * span, 100)
+                                                  : 0;
 
             const int padId = candidate.bank * kPadsPerBank + candidate.pad;
             const int ratchet = std::clamp (candidate.ratchet, kMinRatchet, kMaxRatchet);
             for (int r = 0; r < ratchet; ++r)
             {
                 // r sub-hits evenly spaced inside the step's sixteenth span. A
-                // sub-hit at or past the gate end never sounds — the step's
-                // voices live only INSIDE the gate window (the sub-hit at the
-                // gate end would be a zero-length blip).
+                // sub-hit at or past the cut end never sounds — the step's
+                // voices live only INSIDE the length window (the sub-hit at the
+                // cut end would be a zero-length blip).
                 const std::int64_t subTime = stepTime + divFloor ((std::int64_t) r * span, (std::int64_t) ratchet);
-                if (gateActive && subTime >= gateEnd)
-                    continue;   // the gate already closed: this sub-hit never sounds
-                const int gateFrames = gateActive
-                                           ? (int) std::max<std::int64_t> (1, gateEnd - subTime)
+                if (cutActive && subTime >= cutEnd)
+                    continue;   // the note already ended: this sub-hit never sounds
+                const int gateFrames = cutActive
+                                           ? (int) std::max<std::int64_t> (1, cutEnd - subTime)
                                            : 0;
 
                 ++out.attempted;

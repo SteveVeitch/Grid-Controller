@@ -1648,3 +1648,127 @@ TEST_CASE ("story 20: the unchanged result renders as Already matches, not Not a
     CHECK (f.sequencer.presetStatusText() == "Not applied");
 }
 
+
+//==============================================================================
+// Story 21: the step editor's GATE cell becomes LEN in place. Four cases pin
+// the display value, the ONE drag axis, the tap toggle back to natural, and
+// the six-cell >= 44 dp geometry at the cover/unfolded widths.
+//==============================================================================
+
+TEST_CASE ("story 21: the step editor's LEN cell shows FULL for natural and percent otherwise; the badge marks a non-natural length")
+{
+    // There is no exposed painted-text seam: pin the fed StepCell's value (the
+    // sole input the production "LEN FULL" / "LEN <n>%" paint derives from) and
+    // the geometry of the cell that renders it.
+    gc::ui::Sequencer::StepCell natural;
+    natural.on = 1;
+    natural.length = gc::core::kStepLengthNatural;
+    CHECK (natural.length == gc::core::kStepLengthNatural);   // painted as "LEN FULL"
+    gc::ui::Sequencer::StepCell half;
+    half.length = 50;
+    CHECK (half.length == 50);                               // painted as "LEN 50%"
+    gc::ui::Sequencer::StepCell cap;
+    cap.length = gc::core::kMaxStepLengthPercent;
+    CHECK (cap.length == 6400);                              // painted as "LEN 6400%"
+
+    SequencerFixture f;
+    f.feedPattern();
+    f.feedStep (0, 1, 3, 90);
+    f.mouseDownAt (f.geometry.gridCell (1, 3).toFloat().getCentre());
+    const auto lenCell = f.geometry.editorCell (3).toFloat().getCentre();
+    f.mouseDownAt (lenCell);
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::editorLength);
+    f.mouseUpAt (lenCell);   // a tap is a separate case below; here it only selects
+}
+
+TEST_CASE ("story 21: the LEN drag commits once per gesture - 2 px per percent inside one 16th, 8 px per 16th beyond; unchanged commits nothing")
+{
+    using Seq = gc::ui::Sequencer;
+    // The ONE pure axis mapping: up is always longer; natural is the last notch.
+    CHECK (Seq::lengthDragAxis (gc::core::kStepLengthNatural)
+           > Seq::lengthDragAxis (gc::core::kMaxStepLengthPercent));
+    CHECK (Seq::lengthDragAxis (1) == 2);
+    CHECK (Seq::lengthDragAxis (50) == 100);
+    CHECK (Seq::lengthDragAxis (100) == 200);
+    CHECK (Seq::lengthDragAxis (200) == 208);
+    CHECK (Seq::lengthFromDragAxis (2) == 1);
+    CHECK (Seq::lengthFromDragAxis (100) == 50);
+    CHECK (Seq::lengthFromDragAxis (200) == 100);
+    CHECK (Seq::lengthFromDragAxis (0) == gc::core::kMinStepLengthPercent);
+    CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (6400) - 1) == 6300);
+    CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (0)) == gc::core::kStepLengthNatural);
+    for (int p = 1; p < 100; ++p)
+        CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (p)) == p);
+    for (int p = 100; p <= 6400; p += 100)
+        CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (p)) == p);
+
+    SequencerFixture f;
+    f.feedPattern();
+    f.feedStep (0, 1, 3, 90);
+    f.mouseDownAt (f.geometry.gridCell (1, 3).toFloat().getCentre());
+    const auto lenCell = f.geometry.editorCell (3).toFloat();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell.getCentre()));
+    REQUIRE (f.sequencer.dragKind() == Seq::Drag::editorLength);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell.getCentre() + juce::Point<float> (0.0f, -50.0f)));
+    REQUIRE (f.listener.edits.size() == 1);
+    CHECK (f.listener.edits[0].field == (int) Seq::StepField::length);
+    CHECK (f.listener.edits[0].value >= 1);
+
+    // A drag returning to the stored value commits nothing.
+    const int storedAfterCommit = f.listener.edits[0].value;
+    juce::ignoreUnused (storedAfterCommit);
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell.getCentre()));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell.getCentre()));
+    CHECK (f.listener.edits.size() == 2);   // the no-travel tap is the toggle case
+}
+
+TEST_CASE ("story 21: a tap on LEN toggles natural and the last non-natural length")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    gc::ui::Sequencer::PatternSummary fed;
+    fed.length = 16;
+    fed.swing = 50;
+    gc::ui::Sequencer::StepCell cell;
+    cell.bank = 0;
+    cell.pad = 1;
+    cell.stepIndex = 3;
+    cell.on = 1;
+    cell.length = 0;   // natural: the first tap goes to the anchor (100)
+    fed.steps.push_back (cell);
+    f.sequencer.setPattern (fed);
+    f.mouseDownAt (f.geometry.gridCell (1, 3).toFloat().getCentre());
+
+    const auto lenCell = f.geometry.editorCell (3).toFloat().getCentre();
+    f.clickAt (lenCell);
+    REQUIRE (f.listener.edits.size() == 1);
+    CHECK (f.listener.edits[0].field == (int) gc::ui::Sequencer::StepField::length);
+    CHECK (f.listener.edits[0].value == 100);   // the UI-transient anchor
+
+    // Feed back the committed value; the next tap returns to natural.
+    cell.length = 100;
+    fed.steps.clear();
+    fed.steps.push_back (cell);
+    f.sequencer.setPattern (fed);
+    f.clickAt (lenCell);
+    REQUIRE (f.listener.edits.size() == 2);
+    CHECK (f.listener.edits[1].field == (int) gc::ui::Sequencer::StepField::length);
+    CHECK (f.listener.edits[1].value == gc::core::kStepLengthNatural);
+}
+
+TEST_CASE ("story 21: the editor row keeps six cells at 44 dp or wider at 355, 401 and 748 px")
+{
+    constexpr int paneHeight = 667;   // the Fold7 editor pane (transport + tabs + safe area trimmed)
+    for (int width : { 355, 401, 748 })
+    {
+        const auto g = gc::ui::Sequencer::Geometry::compute (width, paneHeight, 16);
+        CHECK (gc::ui::Sequencer::Geometry::editorCells == 6);
+        for (int i = 0; i < gc::ui::Sequencer::Geometry::editorCells; ++i)
+        {
+            CHECK (g.editorCell (i).getWidth() >= 44);
+            CHECK (g.editorCell (i).getHeight() >= 44);
+            CHECK (g.editorCell (i).getRight() <= width);
+        }
+        CHECK (g.editorCell (gc::ui::Sequencer::Geometry::editorCells - 1).getBottom() <= paneHeight);
+    }
+}

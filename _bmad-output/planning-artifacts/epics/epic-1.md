@@ -344,6 +344,19 @@ product questions need an owner answer before development.
 
 ---
 
+### Story 1.21: Recorded note length (post-v1)
+
+**Status:** in-progress · **File:** [21-recorded-note-length.md](../../specs/spec-grid-controller/stories/21-recorded-note-length.md)
+
+As the owner, I want a recorded take to capture how long I held each pad, not
+only where I pressed it, so that a replayed take sounds like the take I played.
+Owner decision 2026-12-11; post-v1, does not gate the story-19 acceptance.
+
+**Acceptance criteria:** in the story file and the implementation blueprint
+(`_bmad-output/implementation-artifacts/recorded-note-length-blueprint.md`).
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -362,11 +375,10 @@ product questions need an owner answer before development.
 ## Status at a glance
 
 - **Done:** 1-20 (all stories: 1-18, 16a, 9a, 18a, 19, 20)
-- **In review:** none
-- **Remaining:** none - v1 is complete as of 2026-12-13 (story 19 owner-stamped;
-  A1/A2 accepted as a ledgered startup underrun residue)
-- **Post-v1 backlog:** the recorded-note-END story (container v12, designed in
-  `deferred-work.md`) and the streamer full-zero task
+- **In progress:** 21 (recorded note length, post-v1)
+- **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
+  owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)
+- **Post-v1 backlog:** 21 (in progress), the streamer full-zero task
 
 The authoritative live status is
 [`sprint-status.yaml`](../../implementation-artifacts/sprint-status.yaml). Update

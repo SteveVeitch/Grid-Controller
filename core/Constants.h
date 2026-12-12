@@ -229,9 +229,8 @@ inline constexpr int kDefaultStepProbability = 100;  // a new step always fires 
 inline constexpr int kMinRatchet             = 1;    // sub-hits per step, 1..4
 inline constexpr int kMaxRatchet             = 4;
 inline constexpr int kDefaultRatchet         = 1;    // a plain single hit
-inline constexpr int kMinStepGatePercent     = 1;    // the step gate, 1..100 % of the step's sixteenth
-inline constexpr int kMaxStepGatePercent     = 100;  // 100 % = natural full decay (no scheduled cut)
-inline constexpr int kDefaultStepGatePercent = 100;
+inline constexpr int kMinStepGatePercent     = 1;    // RETIRED (story 21): the v5..v11 `gate` bounds,
+inline constexpr int kMaxStepGatePercent     = 100;  // read only by the step codec's migration branch
 inline constexpr int kMinStepVelocity        = 1;    // the lane convention's low bound (kMaxVelocity is the top)
 // A step's velocity uses the convention's 1..kMaxVelocity (above); a new step
 // takes the doc's capture tier as its initial lane value (velocity-model.md §1,
@@ -239,6 +238,17 @@ inline constexpr int kMinStepVelocity        = 1;    // the lane convention's lo
 // Pattern shape:
 inline constexpr int kMinPatternLength       = 1;    // 16th slots in one pass, 1..64
 inline constexpr int kMaxPatternLength       = 64;
+// Story 21 (CAP-9/CAP-5): the step's `length` — the note's sounding time in
+// PERCENT OF ONE 16th at the current tempo, so a note value survives a tempo
+// change and every pre-story-21 project plays bit-identically (a v11 gate of
+// `g` migrates to `g`, and 100 migrates to natural). `0` = NATURAL: no
+// scheduled cut, the sample's own decay (the retired gate's 100). The cap is
+// one maximum-length pattern pass; a hold is NOT clipped at the pass end (the
+// cut rides the voice that started it — blueprint D4/PB-1..PB-4).
+inline constexpr int kStepLengthNatural       = 0;
+inline constexpr int kMinStepLengthPercent    = 1;
+inline constexpr int kMaxStepLengthPercent    = 100 * kMaxPatternLength;   // 6400 %
+inline constexpr int kDefaultStepLengthPercent = kStepLengthNatural;
 inline constexpr int kDefaultPatternLength   = 16;   // one bar of 4/4
 // Story 9a: the beat header's grouping — the 16th slots per beat. The UI's ONE
 // beat/bar rule (the core's grid stays the scheduler's sixteenth math); pinned
@@ -266,9 +276,11 @@ static_assert (kMinStepProbability <= kDefaultStepProbability && kDefaultStepPro
                "the default step probability sits inside 0..100");
 static_assert (kMinRatchet <= kDefaultRatchet && kDefaultRatchet <= kMaxRatchet,
                "the default ratchet sits inside 1..4");
-static_assert (kMinStepGatePercent >= 1 && kMinStepGatePercent <= kDefaultStepGatePercent
-                   && kDefaultStepGatePercent <= kMaxStepGatePercent,
-               "the default step gate sits inside 1..100 (100 = natural decay)");
+static_assert (kMinStepGatePercent >= 1 && kMaxStepGatePercent == 100,
+               "the retired step gate bounds stay 1..100 (the v11 migration reads them)");
+static_assert (kStepLengthNatural < kMinStepLengthPercent && kMinStepLengthPercent <= 100
+                   && kMaxStepLengthPercent == 100 * kMaxPatternLength,
+               "the step length: natural 0 < min 1 <= one 16th, capped at one maximum-length pass");
 static_assert (kMinPatternLength >= 1 && kMinPatternLength <= kDefaultPatternLength
                    && kDefaultPatternLength <= kMaxPatternLength,
                "the default pattern length sits inside 1..64");

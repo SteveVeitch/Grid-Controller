@@ -101,7 +101,7 @@ PresetStepBuild buildPresetSteps (const StepPreset& preset, int bank, const Role
         step.velocity = (int) s.velocity;
         step.probability = gc::core::kDefaultStepProbability;
         step.ratchet = (int) s.ratchet;
-        step.gate = (int) s.gate;
+        step.length = (int) s.length;
         step.offset = 0;
         step.note = gc::core::kNoteUnset;
         build.steps.push_back (step);

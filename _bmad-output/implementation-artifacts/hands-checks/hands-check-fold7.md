@@ -339,6 +339,15 @@ Run by touch on the next Fold7 build; report one line per row (`F147 P - ...`).
 - **F147** - **P 2026-12-10** (owner, by touch). With the transport stopped, tap `Stop` again: the position returns to `00:00.000` (one locate, log `locate: bar 0`); while playing, a single `Stop` stops and holds the position.
 - **F148** - **P 2026-12-10** (owner, by touch). Tap the Arrange bar ruler at bar 32: the playhead goes to that bar (the clamp at 0 and 255 also behaved); the ruler is reachable at the cover width (24 dp - reported fine to hit by thumb, no thickening requested).
 
+## Story 21 - recorded note length (2026-12-13) - the new gestures
+
+Run by touch on the next Fold7 build; report one line per row (`F149 P - ...`).
+
+- **F149** - Arm Record, play, tap a drum pad briefly (a staccato), stop. Replay: the recorded hit is SHORT (cut at the press length), not the sample's full tail. Repeat with a long hold (about half a bar): the recorded hit sounds for that hold and crosses into the next step. ONE undo removes the whole take.
+- **F150** - A bass or chord note held across the bar line (LEN 400 or more) sounds to its recorded end across the loop; the next pass's notes are unaffected. Release the pad after pressing Stop once: that record replays at `LEN FULL`.
+- **F151** - Steps step editor on the cover: the third cell reads `LEN` and the row still fits (six cells, >= 44 dp, no horizontal scroll, no new row). Drag LEN up: single percents inside one 16th, then whole 16ths; tap to toggle `LEN FULL` and back. One command per gesture; an unchanged drag commits nothing.
+
+
 ## Session log - 2026-12-10 (machine legs complete, touch legs pending)
 
 **Build:** head `55246b9`; `build-fold7.bat install` (debug) installed and launched on

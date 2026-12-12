@@ -2931,12 +2931,33 @@ private:
     // the repeats record exactly on-grid when the capture is open. The
     // refire velocity is the tier value at hold time (the doc mirror's tier —
     // the same value the hit carries).
-    void padGridPadHeld (int padId, bool held) override
+    // Story 21: the release's latency-model stamp, computed exactly as the hit
+    // paths do (the ONE input-latency model, so a hold measures in the same
+    // transport samples its press was stamped in).
+    [[nodiscard]] std::int64_t captureStampForEvent (juce::int64 eventWallMs) const
+    {
+        const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
+        gc::core::io::InputLatencyAnchor anchor;
+        anchor.streamPosition = audioPort != nullptr ? audioPort->renderedSamplePosition() : 0;
+        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        return gc::core::io::captureStreamPosition (anchor, touchMs, currentRateHz());
+    }
+
+    void padGridPadHeld (int padId, bool held, juce::int64 eventWallMs) override
     {
         if (engine == nullptr)
             return;
         if (auto status = engine->setPadHeld (padId, held, captureTier); ! status.ok)
             services.log (LogSeverity::warning, juce::String ("pad held refused: ") + status.reason);
+        // Story 21: the drum release is a RECORD-ONLY note-off (the sentinel
+        // cuts no voice) that closes the recorded press so the take measures
+        // the hold.
+        if (! held)
+        {
+            if (auto status = engine->releasePadNote (padId, gc::core::kNoteUnset,
+                                                      captureStampForEvent (eventWallMs)); ! status.ok)
+                services.log (LogSeverity::warning, juce::String ("pad release refused: ") + status.reason);
+        }
     }
 
     //==========================================================================
@@ -2962,7 +2983,7 @@ private:
             mainView->editor().setMarkerVelocity (captureTier);
     }
 
-    void padGridNoteHeld (int instrumentPadId, int note, bool held) override
+    void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) override
     {
         if (engine == nullptr)
             return;
@@ -2970,9 +2991,11 @@ private:
             services.log (LogSeverity::warning, juce::String ("note held refused: ") + status.reason);
         // The release half is the note-off: the loop's sustain ends and the
         // shared amp envelope releases (the ONE ingress channel, AD-23).
+        // Story 21: the stamped release also closes the recorded press.
         if (! held)
         {
-            if (auto status = engine->releasePadNote (instrumentPadId, note); ! status.ok)
+            if (auto status = engine->releasePadNote (instrumentPadId, note,
+                                                      captureStampForEvent (eventWallMs)); ! status.ok)
                 services.log (LogSeverity::warning, juce::String ("note release refused: ") + status.reason);
         }
     }
@@ -3345,7 +3368,7 @@ private:
             case (int) gc::ui::Sequencer::StepField::velocity:     after.velocity = value; break;
             case (int) gc::ui::Sequencer::StepField::probability:  after.probability = value; break;
             case (int) gc::ui::Sequencer::StepField::ratchet:      after.ratchet = value; break;
-            case (int) gc::ui::Sequencer::StepField::gate:         after.gate = value; break;
+            case (int) gc::ui::Sequencer::StepField::length:       after.length = value; break;
             case (int) gc::ui::Sequencer::StepField::on:           after.on = value != 0 ? 1 : 0; break;
             default: return;
         }
@@ -5309,7 +5332,7 @@ private:
         summary.steps.reserve (patternMirror.steps.size());
         for (const auto& step : patternMirror.steps)
             summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
-                                       step.probability, step.ratchet, step.gate, step.note });
+                                       step.probability, step.ratchet, step.length, step.note });
         mainView->stepsPane().setPattern (summary);
 
         // Story 12: the note editor's feeds — the selected row's melodic truth
@@ -7093,6 +7116,9 @@ private:
             }
             case gc::core::engine::RefusalCode::performanceRefused:
                 return juce::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
+                                                (int) refusal.numberA);
+            case gc::core::engine::RefusalCode::recordPairTableFull:
+                return juce::String::formatted ("record pairing table full: %d recorded press(es) unpaired (committed at natural length)",
                                                 (int) refusal.numberA);
             case gc::core::engine::RefusalCode::none:
             default:

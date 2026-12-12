@@ -4417,7 +4417,7 @@ struct CommandPair
                 for (const auto& clipVar : *clipsVar.getArray())
                 {
                     project::Clip clip;
-                    if (! project::clipFromVar (clipVar, clip, outReason, nullptr, -1))
+                    if (! project::clipFromVar (clipVar, clip, outReason, nullptr, -1, kHistoryRecordLenientVersion))
                     {
                         outReason = "bad removed-clip record: " + outReason;
                         return false;
@@ -5569,7 +5569,8 @@ struct CommandPair
         // or its restore, the spans (each naming the record's clip).
         auto* object = record.getDynamicObject();
         project::Clip clip;
-        if (object == nullptr || ! project::clipFromVar (object->getProperty ("clip"), clip, outReason, nullptr, -1))
+        if (object == nullptr || ! project::clipFromVar (object->getProperty ("clip"), clip, outReason, nullptr, -1,
+                                                         kHistoryRecordLenientVersion))
         {
             outReason = "bad clip record: " + outReason;
             return false;
@@ -5619,8 +5620,10 @@ struct CommandPair
     {
         auto* object = record.getDynamicObject();
         project::Clip before, after;
-        if (object == nullptr || ! project::clipFromVar (object->getProperty ("before"), before, outReason, nullptr, -1)
-            || ! project::clipFromVar (object->getProperty ("after"), after, outReason, nullptr, -1))
+        if (object == nullptr || ! project::clipFromVar (object->getProperty ("before"), before, outReason, nullptr, -1,
+                                                         kHistoryRecordLenientVersion)
+            || ! project::clipFromVar (object->getProperty ("after"), after, outReason, nullptr, -1,
+                                       kHistoryRecordLenientVersion))
         {
             outReason = "bad setClip record: " + outReason;
             return false;
@@ -5647,7 +5650,8 @@ struct CommandPair
         // verifies the recorded pre-state; the inverse restores it).
         auto* object = record.getDynamicObject();
         project::Clip clip;
-        if (object == nullptr || ! project::clipFromVar (object->getProperty ("clip"), clip, outReason, nullptr, -1))
+        if (object == nullptr || ! project::clipFromVar (object->getProperty ("clip"), clip, outReason, nullptr, -1,
+                                                         kHistoryRecordLenientVersion))
         {
             outReason = "bad loadClip record: " + outReason;
             return false;

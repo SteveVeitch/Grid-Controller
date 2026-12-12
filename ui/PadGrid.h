@@ -115,7 +115,7 @@ public:
         // it released (the hit itself rides the ONE ingress path; the hold is
         // the note-repeat scheduler's input, an engine command of the
         // padMuteSet pattern). The shell fills the refire velocity.
-        virtual void padGridPadHeld (int padId, bool held) = 0;
+        virtual void padGridPadHeld (int padId, bool held, juce::int64 eventWallMs) = 0;
         // Story 12: the note-qualified hit — PLAY mode on a melodic pad (the
         // touched pad is its own instrument) and NOTE mode's every touch (the
         // SELECTED pad is the instrument; the touched pad only the key
@@ -127,7 +127,7 @@ public:
         // Story 12: the note hold/release pair — the note-repeat scheduler's
         // note-qualified input, and the release half is the note-off (the
         // loop's sustain ends; the shared amp envelope releases).
-        virtual void padGridNoteHeld (int instrumentPadId, int note, bool held) = 0;
+        virtual void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) = 0;
     };
 
     // The doc's program state for one pad, with its display name (the index's
@@ -324,7 +324,7 @@ public:
                         heldMask.set (padId);
                         heldNoteForPad[(std::size_t) padId] = note;
                         heldInstrumentForPad[(std::size_t) padId] = padId;
-                        listener.padGridNoteHeld (padId, note, true);
+                        listener.padGridNoteHeld (padId, note, true, eventWallMs);
                     }
                 }
                 else if (assignedLayerCount[(std::size_t) padId] > 0)
@@ -341,7 +341,7 @@ public:
                     {
                         heldMask.set (padId);
                         heldNoteForPad[(std::size_t) padId] = -1;
-                        listener.padGridPadHeld (padId, true);
+                        listener.padGridPadHeld (padId, true, eventWallMs);
                     }
                 }
                 break;
@@ -371,7 +371,7 @@ public:
                     heldMask.set (padId);
                     heldNoteForPad[(std::size_t) padId] = note;
                     heldInstrumentForPad[(std::size_t) padId] = selectedPadId;
-                    listener.padGridNoteHeld (selectedPadId, note, true);
+                    listener.padGridNoteHeld (selectedPadId, note, true, eventWallMs);
                 }
                 break;
             }
@@ -484,10 +484,11 @@ public:
     void mouseUp (const juce::MouseEvent& event) override
     {
         const auto position = event.position.toInt();
+        const juce::int64 eventWallMs = event.eventTime.toMilliseconds();
         for (int p = 0; p < gc::core::kPadsPerBank; ++p)
             if (padCells[(std::size_t) p].contains (position))
             {
-                releasePadHeld (bank * gc::core::kPadsPerBank + p);
+                releasePadHeld (bank * gc::core::kPadsPerBank + p, eventWallMs);
                 return;
             }
         // The release outside the grid releases the LAST-TOUCHED pad. Story
@@ -497,10 +498,10 @@ public:
         // holds nothing.
         if (! heldMask.test (selectedPadId) && lastNoteKeyPadId >= 0)
         {
-            releasePadHeld (lastNoteKeyPadId);
+            releasePadHeld (lastNoteKeyPadId, eventWallMs);
             return;
         }
-        releasePadHeld (selectedPadId);
+        releasePadHeld (selectedPadId, eventWallMs);
     }
 
     //==========================================================================
@@ -594,7 +595,7 @@ private:
     // mask; the repeats stop with it). Story 12: a NOTE hold's release also
     // carries the note + the instrument pad (the shell sends the note-off —
     // the loop's sustain ends and the shared amp envelope releases).
-    void releasePadHeld (int padId)
+    void releasePadHeld (int padId, juce::int64 eventWallMs = 0)
     {
         if (padId < 0 || padId >= gc::core::kPadCount || ! heldMask.test (padId))
             return;
@@ -604,9 +605,9 @@ private:
         heldNoteForPad[(std::size_t) padId] = -1;
         heldInstrumentForPad[(std::size_t) padId] = -1;
         if (note >= 0)
-            listener.padGridNoteHeld (instrumentPadId, note, false);
+            listener.padGridNoteHeld (instrumentPadId, note, false, eventWallMs);
         else
-            listener.padGridPadHeld (padId, false);
+            listener.padGridPadHeld (padId, false, eventWallMs);
         notePressedMask.clear (padId);
         repaint();
     }

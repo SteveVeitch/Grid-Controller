@@ -311,17 +311,17 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
     const auto dir = scratchDir ("version-gate");
     const auto file = dir.getChildFile ("proj.gcp");
 
-    // Story 16a: the current format is 11, and the gate accepts 1..11 (AD-9, the
-    // LibraryIndex pattern); v12 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 12, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    // Story 21: the current format is 12, and the gate accepts 1..12 (AD-9, the
+    // LibraryIndex pattern); v13 and beyond refuse visibly.
+    const juce::String newer = R"({ "format_version": 13, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
     juce::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-    CHECK (reason.contains ("12"));
+    CHECK (reason.contains ("13"));
     CHECK (reason.contains ("supported"));
-    CHECK (reason.contains ("11"));
+    CHECK (reason.contains ("12"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
@@ -2050,13 +2050,13 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     {
         gc::core::project::PatternStep step;
         step.bank = 0; step.pad = 0; step.step = 0; step.on = 1;
-        step.velocity = 127; step.probability = 75; step.ratchet = 4; step.gate = 60;
+        step.velocity = 127; step.probability = 75; step.ratchet = 4; step.length = 60;
         doc.pattern.steps.push_back (step);
     }
     {
         gc::core::project::PatternStep step;
         step.bank = 1; step.pad = 15; step.step = 31; step.on = 0;   // a dormant, toggled-off record
-        step.velocity = 50; step.probability = 0; step.ratchet = 1; step.gate = 1;
+        step.velocity = 50; step.probability = 0; step.ratchet = 1; step.length = 1;
         doc.pattern.steps.push_back (step);
     }
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
@@ -2068,7 +2068,7 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     CHECK (loaded.pattern.steps[0].velocity == 127);
     CHECK (loaded.pattern.steps[0].probability == 75);
     CHECK (loaded.pattern.steps[0].ratchet == 4);
-    CHECK (loaded.pattern.steps[0].gate == 60);
+    CHECK (loaded.pattern.steps[0].length == 60);
     CHECK (loaded.pattern.steps[1].on == 0);
     CHECK (loaded.pattern.steps[1].step == 31);   // a dormant slot survives past the length
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
@@ -2119,16 +2119,16 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
         CHECK (reason.contains (corrupt.names));
     }
 
-    // A newer version refuses, naming found vs supported. Story 15: the
-    // ceiling is 11 - a v11 container loads (its own strict rule set), so the
-    // refusing fixture is v12.
-    const auto v9Refusal = R"({ "format_version": 12, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    // A newer version refuses, naming found vs supported. Story 21: the
+    // ceiling is 12 - a v12 container loads (its own strict rule set), so the
+    // refusing fixture is v13.
+    const auto v9Refusal = R"({ "format_version": 13, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                           "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v9Refusal).ok);
     ProjectDoc refused;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
-    CHECK (reason.contains ("11"));
-    CHECK (reason.contains ("supported 1..11"));
+    CHECK (reason.contains ("13"));
+    CHECK (reason.contains ("supported 1..12"));
     dir.deleteRecursively();
 }
 
@@ -2212,7 +2212,7 @@ TEST_CASE ("the step delete: a present-to-absent SetStepCommand removes exactly 
     gc::core::project::PatternStep target;
     target.bank = 0; target.pad = 3; target.step = 2; target.on = 0;
     target.velocity = 111; target.offset = -37; target.probability = 65;
-    target.ratchet = 3; target.gate = 42;
+    target.ratchet = 3; target.length = 42;
     gc::core::project::PatternStep neighbour;
     neighbour.bank = 0; neighbour.pad = 5; neighbour.step = 2; neighbour.on = 1;
     neighbour.velocity = 90;
@@ -2287,7 +2287,7 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
     gc::core::project::PatternStep authored;
     authored.bank = 0; authored.pad = 3; authored.step = 2; authored.on = 0;
     authored.velocity = 77; authored.offset = -19; authored.probability = 80;
-    authored.ratchet = 2; authored.gate = 55;
+    authored.ratchet = 2; authored.length = 55;
     REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, Slot {}, Slot { true, authored })).ok);
     const ProjectDoc withStep = doc;
     REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, Slot { true, authored }, Slot {})).ok);
@@ -2481,7 +2481,7 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
     gc::core::undo::UndoStack stack (doc);
     gc::core::project::PatternStep step;
     step.bank = 0; step.pad = 3; step.step = 2; step.on = 1;
-    step.velocity = 120; step.probability = 60; step.ratchet = 2; step.gate = 40;
+    step.velocity = 120; step.probability = 60; step.ratchet = 2; step.length = 40;
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
                  0, 3, 2, gc::core::undo::SetStepCommand::Slot {},
                  gc::core::undo::SetStepCommand::Slot { true, step })).ok);
@@ -2700,14 +2700,14 @@ TEST_CASE ("a v6 container round-trips the recorded offsets exactly; corrupt fie
     {
         gc::core::project::PatternStep step;
         step.bank = 0; step.pad = 0; step.step = 0; step.on = 1;
-        step.velocity = 90; step.probability = 100; step.ratchet = 1; step.gate = 100;
+        step.velocity = 90; step.probability = 100; step.ratchet = 1; step.length = 0;   // former gate 100 = natural
         step.offset = 1234;
         doc.pattern.steps.push_back (step);
     }
     {
         gc::core::project::PatternStep step;
         step.bank = 1; step.pad = 5; step.step = 7; step.on = 1;
-        step.velocity = 120; step.probability = 75; step.ratchet = 2; step.gate = 40;
+        step.velocity = 120; step.probability = 75; step.ratchet = 2; step.length = 40;
         step.offset = -98765;   // a negative residual (an early capture)
         doc.pattern.steps.push_back (step);
     }
@@ -2812,7 +2812,7 @@ TEST_CASE ("the take commit: one command creates and replaces records - undo and
     // re-arms `on`).
     gc::core::project::PatternStep authored;
     authored.bank = 0; authored.pad = 3; authored.step = 4; authored.on = 0;   // toggled off
-    authored.velocity = 120; authored.probability = 60; authored.ratchet = 2; authored.gate = 40;
+    authored.velocity = 120; authored.probability = 60; authored.ratchet = 2; authored.length = 40;
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
                  0, 3, 4, gc::core::undo::SetStepCommand::Slot {},
                  gc::core::undo::SetStepCommand::Slot { true, authored })).ok);
@@ -2837,7 +2837,7 @@ TEST_CASE ("the take commit: one command creates and replaces records - undo and
         e.after.step.velocity = velocity;
         e.after.step.probability = before != nullptr ? before->probability : gc::core::kDefaultStepProbability;
         e.after.step.ratchet = before != nullptr ? before->ratchet : gc::core::kDefaultRatchet;
-        e.after.step.gate = before != nullptr ? before->gate : gc::core::kDefaultStepGatePercent;
+        e.after.step.length = before != nullptr ? before->length : gc::core::kDefaultStepLengthPercent;
         e.after.step.offset = offset;
         entries.push_back (std::move (e));
     };
@@ -2855,7 +2855,7 @@ TEST_CASE ("the take commit: one command creates and replaces records - undo and
         if (step.bank == 0 && step.pad == 3 && step.step == 4)
         {
             reHitKept = step.on == 1 && step.velocity == 120 && step.probability == 60
-                            && step.ratchet == 2 && step.gate == 40 && step.offset == 0;
+                            && step.ratchet == 2 && step.length == 40 && step.offset == 0;
         }
     CHECK (reHitKept);
 
@@ -3007,7 +3007,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     // The take commit + the settings pair, then a save with the history.
     gc::core::project::PatternStep recorded;
     recorded.bank = 0; recorded.pad = 2; recorded.step = 5; recorded.on = 1;
-    recorded.velocity = 90; recorded.probability = 100; recorded.ratchet = 1; recorded.gate = 100;
+    recorded.velocity = 90; recorded.probability = 100; recorded.ratchet = 1; recorded.length = 0;
     recorded.offset = 777;
     std::vector<gc::core::undo::CommitTakeCommand::Entry> entries;
     gc::core::undo::CommitTakeCommand::Entry entry;
@@ -4238,7 +4238,7 @@ TEST_CASE ("a v9 container round-trips the typed clips and the arrangement; the 
     dir.deleteRecursively();
 }
 
-TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects read as empty vectors; the next save stamps 11")
+TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects read as empty vectors; the next save stamps the current version")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-to-v9-clips");
@@ -4263,11 +4263,11 @@ TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects re
     CHECK (doc.formatVersion == 8);
     CHECK (doc.clips.empty());
     CHECK (doc.arrangement.empty());
-    // The next save stamps 11 (story 16a) and the typed keys carry the arrays.
+    // The next save stamps the current version (story 21: 12) and the typed keys carry the arrays.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
-    CHECK (reloaded.formatVersion == 11);
+    CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (reloaded.clips.empty());
     CHECK (reloaded.arrangement.empty());
     CHECK (reloaded.regions.empty());
@@ -4953,7 +4953,7 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash
 }
 } // namespace
 
-TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them empty and the save stamps 11")
+TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them empty and the save stamps the current version")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v10-regions");
@@ -4971,11 +4971,11 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     ProjectDoc loaded;
     juce::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
-    CHECK (loaded.formatVersion == 11);
+    CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     REQUIRE (loaded.regions.size() == 1);
     CHECK (loaded.regions[0] == doc.regions[0]);   // structural round-trip
 
-    // A v9 file (no regions key) reads EMPTY and the next save stamps 11 (story 16a).
+    // A v9 file (no regions key) reads EMPTY and the next save stamps the current version.
     juce::String v9 = juce::String (R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                               "count_in_bars": 1, "quantise_strength": 100,
                               "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
@@ -4994,7 +4994,7 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     REQUIRE (gc::core::project::Container::save (fs, v9File.getFullPathName(), migrated, nullptr).ok);
     ProjectDoc restamped;
     REQUIRE (gc::core::project::Container::load (fs, v9File.getFullPathName(), restamped, nullptr, reason).ok);
-    CHECK (restamped.formatVersion == 11);
+    CHECK (restamped.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (restamped.regions.empty());
 
     dir.deleteRecursively();

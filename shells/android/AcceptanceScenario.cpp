@@ -181,7 +181,7 @@ project::PatternStep makeStep (int pad, int slot, int note)
     step.velocity = 80;   // softer than 100: five layered regions + drums was harsh to the ear
     step.probability = gc::core::kDefaultStepProbability;
     step.ratchet = gc::core::kDefaultRatchet;
-    step.gate = gc::core::kDefaultStepGatePercent;
+    step.length = gc::core::kDefaultStepLengthPercent;
     step.offset = 0;
     step.note = note;
     return step;

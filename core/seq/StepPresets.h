@@ -58,7 +58,7 @@ struct PresetStep
     std::uint8_t step = 0;
     StepPresetRole role = StepPresetRole::kick;
     std::uint8_t velocity = 100;
-    std::uint8_t gate = 100;      // % of one 16th (100 = natural decay)
+    std::uint8_t length = gc::core::kStepLengthNatural;   // story 21: % of one 16th (0 = natural decay)
     std::uint8_t ratchet = 1;     // sub-hits per step
 
     bool operator== (const PresetStep&) const = default;
@@ -80,10 +80,10 @@ struct StepPreset
 // The table authoring helper (constexpr so the static_assert below is a build
 // gate, not a test).
 [[nodiscard]] constexpr PresetStep ps (int step, StepPresetRole role, int velocity,
-                                       int gate = 100, int ratchet = 1) noexcept
+                                       int length = gc::core::kStepLengthNatural, int ratchet = 1) noexcept
 {
     return { (std::uint8_t) step, role, (std::uint8_t) velocity,
-             (std::uint8_t) gate, (std::uint8_t) ratchet };
+             (std::uint8_t) length, (std::uint8_t) ratchet };
 }
 
 //==============================================================================
@@ -338,7 +338,7 @@ inline constexpr std::array<StepPreset, kStepPresetCount> kStepPresets {{
             const auto& s = p.steps[(std::size_t) j];
             if ((int) s.step >= p.length || s.velocity < gc::core::kMinStepVelocity
                 || s.velocity > gc::core::kMaxVelocity
-                || s.gate < gc::core::kMinStepGatePercent || s.gate > gc::core::kMaxStepGatePercent
+                || s.length < gc::core::kStepLengthNatural || s.length > gc::core::kMaxStepGatePercent
                 || s.ratchet < gc::core::kMinRatchet || s.ratchet > gc::core::kMaxRatchet)
                 return false;
             for (int k = 0; k < j; ++k)

@@ -87,7 +87,12 @@ enum class RefusalCode : std::int32_t
     // output is playback-only (Bluetooth). numberA: the cumulative count of
     // dropped performance hits (audition and sequenced events are never
     // counted — they still sound).
-    performanceRefused
+    performanceRefused,
+    // Story 21 (AD-5/AD-23): the RT open-press table is full, so a recorded
+    // press could not be paired with a release. numberA: the cumulative count of
+    // unpaired recorded presses. The press itself still records (as natural
+    // length, which is the pre-story-21 sound) — never a silent loss of the hit.
+    recordPairTableFull
 };
 
 struct Refusal

@@ -3040,7 +3040,9 @@ gc::core::project::Pattern sequencerPattern (int slot, int velocity, int probabi
     step.velocity = velocity;
     step.probability = probability;
     step.ratchet = ratchet;
-    step.gate = gate;
+    // Story 21: the v11 gate of 100 becomes natural (length 0); 1..99 keep
+    // their number. The cut point — and every expected frame below — is unchanged.
+    step.length = gate >= gc::core::kMaxStepGatePercent ? gc::core::kStepLengthNatural : gate;
     pattern.steps.push_back (step);
     return pattern;
 }
@@ -3063,7 +3065,7 @@ TEST_CASE ("story 9: the scheduler resolves deterministically - same inputs, ide
         step.velocity = 40 + s;
         step.probability = 50;
         step.ratchet = 1 + (s % 4);
-        step.gate = 40;
+        step.length = 40;
         pattern.steps.push_back (step);
     }
 
@@ -3354,14 +3356,14 @@ TEST_CASE ("story 9: a gated sequenced hit is cut at its gate end while a gate-1
     control.step = 1;
     control.on = 1;
     control.velocity = 90;
-    control.gate = 100;
+    control.length = gc::core::kStepLengthNatural;   // a former gate 100: natural decay
     gc::core::project::PatternStep gated;
     gated.bank = 0;
     gated.pad = 0;
     gated.step = 2;
     gated.on = 1;
     gated.velocity = 90;
-    gated.gate = 10;
+    gated.length = 10;
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
         0, 0, 1,
         gc::core::undo::SetStepCommand::Slot {},
@@ -3424,7 +3426,7 @@ TEST_CASE ("story 9: the step gate survives the hydration pend - the voice start
     step.step = 4;
     step.on = 1;
     step.velocity = 90;
-    step.gate = 10;   // the gate is 10 % of the 16th: 600 frames from 24000
+    step.length = 10;   // the length is 10 % of the 16th: 600 frames from 24000
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
         0, 0, 4,
         gc::core::undo::SetStepCommand::Slot {},
@@ -3938,7 +3940,7 @@ TEST_CASE ("story 10: a 90 BPM take commits raw captured timing and quantise at 
         gc::core::project::PatternStep narrowed = doc.pattern.steps[0];
         narrowed.probability = 30;
         narrowed.ratchet = 3;
-        narrowed.gate = 25;
+        narrowed.length = 25;
         narrowed.on = 0;   // toggled off — the re-hit must re-arm it
         const int stepIndex = narrowed.step;
         const int bank = narrowed.bank;
@@ -3973,7 +3975,7 @@ TEST_CASE ("story 10: a 90 BPM take commits raw captured timing and quantise at 
                 CHECK (step.offset == 0);                          // exactly on-grid
                 CHECK (step.probability == 30);                    // the authored fields kept
                 CHECK (step.ratchet == 3);
-                CHECK (step.gate == 25);
+                CHECK (step.length == 25);
             }
         CHECK (reHit);
     }
@@ -8247,4 +8249,336 @@ TEST_CASE ("story 19 repro: regions starting at bars 0/2/4/6/8 all stream (later
         CHECK (sawReady[i]);
         CHECK (sawActive[i]);
     }
+}
+
+//==============================================================================
+// Story 21: recorded note length — the release stamp pairs with its own press
+// on the one ingress channel; the take commits ONE CommitTakeCommand whose
+// records carry the held length. Every case drives the real record harness.
+//==============================================================================
+
+namespace
+{
+// Opens a 0-bar-count-in take at 120 BPM. A 16th is 6000 samples. The play op
+// applies at the third buffer; all stamps below are stream positions.
+std::int64_t openStory21Take (RecordHarness& h)
+{
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);
+    h.harness.runEngine();
+    return 3 * kPullFrames;
+}
+
+// A press and its release, both stamped in stream samples (the shell's
+// latency-model stamp). A drum release passes kNoteUnset and cuts no voice.
+void story21PressAndRelease (RecordHarness& h, std::int64_t stamp, int held, int note = gc::core::kNoteUnset)
+{
+    if (note == gc::core::kNoteUnset)
+    {
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, stamp).ok);
+        REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, stamp + held).ok);
+    }
+    else
+    {
+        REQUIRE (h.harness.engine->triggerPadNote (0, note, 90, stamp).ok);
+        REQUIRE (h.harness.engine->releasePadNote (0, note, stamp + held).ok);
+    }
+}
+
+const gc::core::project::PatternStep* story21StepAt (const gc::core::project::ProjectDoc& doc, int slot,
+                                                     int note = gc::core::kNoteUnset)
+{
+    for (const auto& step : doc.pattern.steps)
+        if (step.step == slot && step.note == note)
+            return &step;
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE ("story 21: a short and a long press commit different lengths - ONE CommitTakeCommand, undo and redo exact")
+{
+    RecordHarness h (120000);
+    juce::ignoreUnused (openStory21Take (h));
+    // 3000 samples at 120 BPM = 50 % of a 16th; 15000 = 250 %.
+    story21PressAndRelease (h, 12000, 3000);
+    story21PressAndRelease (h, 24000, 15000);
+    h.pull (40 * kPullFrames);
+    h.harness.runEngine();
+
+    const int depthBefore = h.harness.controller->undo().depth();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    h.pull (41 * kPullFrames);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    CHECK (h.harness.controller->undo().depth() == depthBefore + 1);   // ONE command for the take
+    const auto* shortStep = story21StepAt (doc, 2);
+    const auto* longStep = story21StepAt (doc, 4);
+    REQUIRE (shortStep != nullptr);
+    REQUIRE (longStep != nullptr);
+    CHECK (shortStep->length == 50);
+    CHECK (longStep->length == 250);
+    CHECK (shortStep->on == 1);
+
+    REQUIRE (h.harness.engine->undoLastDocCommand().ok);
+    h.harness.runEngine();
+    CHECK (doc.pattern.steps.empty());
+    REQUIRE (h.harness.engine->redoLastDocCommand().ok);
+    h.harness.runEngine();
+    const auto* shortAgain = story21StepAt (doc, 2);
+    const auto* longAgain = story21StepAt (doc, 4);
+    REQUIRE (shortAgain != nullptr);
+    REQUIRE (longAgain != nullptr);
+    CHECK (shortAgain->length == 50);
+    CHECK (longAgain->length == 250);
+}
+
+TEST_CASE ("story 21: a chord with per-note releases records each note's own length")
+{
+    RecordHarness h (120000);
+    // Swap the drum program for a melodic one so the note-qualified presses
+    // sound and pair (the note codec is shared). Its zones cover 60..95.
+    REQUIRE (h.harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
+        0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
+        gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, h.hashHex) })).ok);
+    h.harness.runEngine();
+    juce::ignoreUnused (openStory21Take (h));
+
+    story21PressAndRelease (h, 6000, 3000, 60);     // 50 %
+    story21PressAndRelease (h, 12000, 6000, 67);    // 100 %
+    story21PressAndRelease (h, 18000, 12000, 72);   // 200 %
+    h.pull (40 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE (doc.pattern.steps.size() == 3);
+    const auto* a = story21StepAt (doc, 1, 60);
+    const auto* b = story21StepAt (doc, 2, 67);
+    const auto* c = story21StepAt (doc, 3, 72);
+    REQUIRE (a != nullptr);
+    REQUIRE (b != nullptr);
+    REQUIRE (c != nullptr);
+    CHECK (a->length == 50);
+    CHECK (b->length == 100);
+    CHECK (c->length == 200);
+}
+
+TEST_CASE ("story 21: a release after Stop records natural length and raises no refusal")
+{
+    RecordHarness h (120000);
+    juce::ignoreUnused (openStory21Take (h));
+
+    // Press, then Stop before the release is drained: the press records with
+    // no pair, so it commits natural (the pre-story-21 sound).
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 12000).ok);
+    h.pull (20 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    h.pull (21 * kPullFrames);
+    h.harness.runEngine();
+    // The late release arrives after disarm: it cuts no voice and records nothing.
+    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 30000).ok);
+    h.pull (22 * kPullFrames);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    REQUIRE (doc.pattern.steps.size() == 1);
+    CHECK (doc.pattern.steps[0].length == gc::core::kStepLengthNatural);
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.refusal.code != gc::core::engine::RefusalCode::recordPairTableFull);
+}
+
+TEST_CASE ("story 21: note-repeat firings record with natural length and never pair a release")
+{
+    RecordHarness h (120000);
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    REQUIRE (h.harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (h.harness.engine->setPadHeld (0, true, 90).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    for (std::int64_t pos = 0; pos < 16 * 6000 + 2 * kPullFrames; pos += kPullFrames)
+    {
+        h.pull (pos);
+        h.harness.runEngine();
+    }
+    // The finger lifts inside the take; D7 says no repeat firing pairs it.
+    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 16 * 6000).ok);
+    h.pull (16 * 6000 + 3 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    CHECK_FALSE (doc.pattern.steps.empty());
+    for (const auto& step : doc.pattern.steps)
+        CHECK (step.length == gc::core::kStepLengthNatural);
+}
+
+TEST_CASE ("story 21: the golden is unchanged because no length is active in the golden scenario")
+{
+    // The blueprint's string form of this pin is this numeric hash printed as
+    // hex — the same assertion the pre-story suite uses (EngineScenario.h).
+    auto result = runDeterministicScenario (harnessServicesForScenario());
+    REQUIRE (result.interleaved.size() > 0);
+    const juce::String hash = juce::String::toHexString ((juce::int64) result.hash);
+    CHECK (hash == juce::String ("affb3e0eddf2a747"));
+}
+
+TEST_CASE ("story 21: a recorded length longer than one 16th cuts its own voice across the pass boundary")
+{
+    // At 120 BPM a 16th is 6000 samples; a 16-slot pass ends at 96,000.
+    // Slot 12 (72,000) with length 800 sounds to 120,000 — 24,000 into the
+    // next pass. No second record sits at slot 0, so no other voice is cut.
+    RecordHarness h (120000);
+    const std::int64_t boundary = openStory21Take (h);
+    story21PressAndRelease (h, boundary + 72000, 48000);   // 800 % of a 16th
+    h.pull (boundary + 72000 + 512);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+
+    const auto* longStep = story21StepAt (h.harness.controller->doc(), 12);
+    REQUIRE (longStep != nullptr);
+    CHECK (longStep->length == 800);
+
+    REQUIRE (h.harness.engine->transportLocate (0).ok);
+    h.pull (100 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    bool sawActivePastBoundary = false;
+    bool sawSilentAfterCut = false;
+    for (std::int64_t pos = 0; pos < 130000; pos += kPullFrames)
+    {
+        RtTelemetryFrame rt;
+        h.pull (pos);
+        h.harness.runEngine();
+        REQUIRE (h.harness.readRt (rt));
+        if (rt.playheadSamples > 100000 && rt.playheadSamples < 110000)
+            sawActivePastBoundary = sawActivePastBoundary || rt.activeVoices > 0;
+        if (rt.playheadSamples > 121000)
+            sawSilentAfterCut = sawSilentAfterCut || rt.activeVoices == 0;
+    }
+    CHECK (sawActivePastBoundary);
+    CHECK (sawSilentAfterCut);
+}
+
+TEST_CASE ("story 21: the open-press table is bounded - the 33rd concurrent press records natural and raises a counted refusal")
+{
+    RecordHarness h (120000);
+    juce::ignoreUnused (openStory21Take (h));
+    constexpr int kTableCapacity = 2 * gc::core::kPadsPerBank;   // 32
+    // 33 presses on DISTINCT pads, no releases: the first 32 pair, the 33rd
+    // cannot enter the table. Every press still records (natural when unpaired).
+    for (int pad = 0; pad < kTableCapacity + 1; ++pad)
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, pad, 6000 + pad).ok);
+    h.pull (20 * kPullFrames);
+    h.harness.runEngine();
+
+    EngineTelemetryFrame eng;
+    REQUIRE (h.harness.readEngine (eng));
+    CHECK (eng.refusal.code == gc::core::engine::RefusalCode::recordPairTableFull);
+    CHECK (eng.refusal.numberA == 1);
+
+    for (int pad = 0; pad < kTableCapacity; ++pad)
+        REQUIRE (h.harness.engine->releasePadNote (pad, gc::core::kNoteUnset, 9000 + pad).ok);
+    h.pull (21 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    int natural = 0;
+    int shortHits = 0;
+    for (const auto& step : doc.pattern.steps)
+    {
+        if (step.length == gc::core::kStepLengthNatural)
+            ++natural;
+        if (step.length == 50)
+            ++shortHits;
+    }
+    CHECK (natural == 1);                  // the unpaired 33rd
+    CHECK (shortHits == kTableCapacity);   // the 32 paired presses
+}
+
+TEST_CASE ("story 21: a full recorded-hit ring counts dropped releases with the same visible refusal")
+{
+    RecordHarness h (120000, makeShortWavBytes (128), 0);
+    REQUIRE (h.harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+    h.pull (0);
+
+    // Fill the ring with 256 unpaired presses; a further press and its release
+    // both meet the full ring (the release is a second record).
+    for (int i = 0; i < 256; ++i)
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
+    h.pull (kPullFrames);
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
+    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 1000).ok);
+    h.pull (2 * kPullFrames);
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    CHECK (rt.refusal.code == gc::core::engine::RefusalCode::recordRingFull);
+    CHECK (rt.refusal.numberA >= 1);   // the dropped release is counted, not silent
+}
+
+TEST_CASE ("story 21: a two-finger flam on one pad pairs each release with its own press")
+{
+    RecordHarness h (120000);
+    juce::ignoreUnused (openStory21Take (h));
+    // Press A then B on the SAME pad, released B then A (out of order). Pairing
+    // is by press sequence: A holds 3000 samples, B holds 14000.
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 6000).ok);
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 7000).ok);
+    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 21000).ok);   // B
+    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 9000).ok);    // A
+    h.pull (30 * kPullFrames);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    CHECK_FALSE (doc.pattern.steps.empty());
+    bool saw50 = false;
+    bool saw233 = false;
+    for (const auto& step : doc.pattern.steps)
+    {
+        saw50 = saw50 || step.length == 50;
+        // 14000 / 6000 rounds to 233 % (the ONE lengthPercentForHold rule).
+        saw233 = saw233 || step.length == 233;
+    }
+    CHECK (saw50);
+    CHECK (saw233);
+}
+
+TEST_CASE ("story 21: the drum sentinel and unstamped releases are accepted, malformed ones refuse visibly")
+{
+    RecordHarness h (120000);
+    // A drum release is record-only; it cuts no voice.
+    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, -1).ok);
+    REQUIRE (h.harness.engine->releasePadNote (0, 60, -1).ok);   // unstamped: note-off only
+    const auto bad = h.harness.engine->releasePadNote (0, 60, -2);
+    CHECK_FALSE (bad.ok);
+    CHECK (bad.reason.contains ("below -1"));
+    const auto badNote = h.harness.engine->releasePadNote (0, 200, -1);
+    CHECK_FALSE (badNote.ok);
+    CHECK (badNote.reason.contains ("note"));
 }

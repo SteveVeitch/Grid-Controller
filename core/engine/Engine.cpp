@@ -572,22 +572,30 @@ io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity,
     return io::PortStatus::success();
 }
 
-io::PortStatus Engine::releasePadNote (int padId, int note)
+io::PortStatus Engine::releasePadNote (int padId, int note, std::int64_t captureStreamPosition)
 {
     // Story 12: the note-off — the release half of a NOTE-mode hold through
-    // the same ingress channel (one performance-input port, AD-23).
+    // the same ingress channel (one performance-input port, AD-23). Story 21:
+    // the drum sentinel is legal here (a record-only release that cuts no
+    // voice) and the touch-up's stamp rides the event so the take can measure
+    // the hold.
     if (padId < 0 || padId >= kPadCount)
         return io::PortStatus::failure (juce::String ("note release refused: instrument pad id ")
                                             + juce::String (padId) + " is outside 0.."
                                             + juce::String (kPadCount - 1));
-    if (note < kMinNote || note > kMaxNote)
+    if (note != kNoteUnset && (note < kMinNote || note > kMaxNote))
         return io::PortStatus::failure (juce::String ("note release refused: note ")
                                             + juce::String (note) + " is outside " + juce::String (kMinNote)
                                             + ".." + juce::String (kMaxNote));
+    if (captureStreamPosition < -1)
+        return io::PortStatus::failure (juce::String ("note release refused: capture position ")
+                                            + juce::String ((juce::int64) captureStreamPosition)
+                                            + " is below -1 (unstamped)");
     NoteEvent event;
     event.padId = padId;
     event.note = (std::int16_t) note;
     event.release = true;
+    event.captureStreamPosition = captureStreamPosition;
 
     if (! ingress_.push (event))
         return io::PortStatus::failure (juce::String ("note ingress ring full (")
@@ -2285,6 +2293,27 @@ void Engine::drainRecordedHits()
         if (rateHz <= 0 || tempo <= 0)
             continue;
 
+        // Story 21: a RELEASE record closes its press by sequence — the held
+        // time is measured here (at drain time, the same rule as the residual)
+        // and pinned onto the take slot. A release whose press is gone (a
+        // post-stop straggler, or a last-wins re-hit that already replaced the
+        // slot) is ignored; it is not a refusal.
+        if (hit.release)
+        {
+            for (int i = 0; i < takeCount_; ++i)
+            {
+                auto& slot = take_[i];
+                if (! slot.used || ! slot.open || slot.pressSequence != hit.pressSequence)
+                    continue;
+                const std::int64_t held = hit.captureTransport - slot.captureTransport;
+                slot.heldSamples = std::max<std::int64_t> (1, held);
+                slot.lengthPercent = seq::lengthPercentForHold (slot.heldSamples, rateHz, tempo);
+                slot.open = false;
+                break;
+            }
+            continue;
+        }
+
         const auto& doc = controller_.doc();   // engine thread only (AD-3)
         const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
         const int swing = juce::jlimit (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent, doc.pattern.swing);
@@ -2322,11 +2351,17 @@ void Engine::drainRecordedHits()
                 // Last-wins per (bank, pad, absolute grid 16th, NOTE) — the
                 // story-12 chord rule: a re-hit of the same note replaces
                 // velocity and capture time; a DIFFERENT note on the same
-                // slot is a NEW record (a separate key).
+                // slot is a NEW record (a separate key). Story 21: the re-hit
+                // re-opens the pair under its own sequence, so the earlier
+                // press's release can no longer attach (last press wins).
                 take_[i].velocity = std::clamp (hit.velocity, 1, gc::core::kMaxVelocity);
                 take_[i].captureTransport = hit.captureTransport;
                 take_[i].slotIndex = slotIndex;
                 take_[i].residual = residual;
+                take_[i].pressSequence = hit.pressSequence;
+                take_[i].open = hit.pressSequence != 0;
+                take_[i].heldSamples = 0;
+                take_[i].lengthPercent = gc::core::kStepLengthNatural;
                 stored = true;
                 break;
             }
@@ -2349,6 +2384,10 @@ void Engine::drainRecordedHits()
             slot.captureTransport = hit.captureTransport;
             slot.residual = residual;
             slot.note = hit.note;
+            slot.pressSequence = hit.pressSequence;
+            slot.open = hit.pressSequence != 0;
+            slot.heldSamples = 0;
+            slot.lengthPercent = gc::core::kStepLengthNatural;
         }
     }
 }
@@ -2407,10 +2446,12 @@ void Engine::commitTake()
             if (entry.bank == slotHit.bank && entry.pad == slotHit.pad && entry.stepIndex == slotHit.slotIndex
                 && entry.note == slotHit.note)
             {
-                // The later hit replaces velocity + offset, keeps the
-                // authored fields already copied into the entry.
+                // The later hit replaces velocity + offset + the recorded
+                // length (story 21), keeps the authored fields already copied
+                // into the entry.
                 entry.after.step.velocity = slotHit.velocity;
                 entry.after.step.offset = slotHit.residual;
+                entry.after.step.length = slotHit.lengthPercent;
                 merged = true;
                 break;
             }
@@ -2445,7 +2486,7 @@ void Engine::commitTake()
         entry.after.step.velocity = slotHit.velocity;
         entry.after.step.probability = current != nullptr ? current->probability : gc::core::kDefaultStepProbability;
         entry.after.step.ratchet = current != nullptr ? current->ratchet : gc::core::kDefaultRatchet;
-        entry.after.step.gate = current != nullptr ? current->gate : gc::core::kDefaultStepGatePercent;
+        entry.after.step.length = slotHit.lengthPercent;   // story 21: the recorded hold (natural when unreleased)
         entry.after.step.note = slotHit.note;   // the record identity's note (the sentinel for drums)
         // The offset: the drain-time residual (the capture time's residual to
         // the slot's SWUNG line at the tempo the hit was played against) —
@@ -4536,10 +4577,18 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
     {
         // Story 12: the note-off — the release half of a NOTE-mode hold. The
         // matching melodic voices enter the authored release at this boundary
-        // (the RT owns the voice lifetime, AD-18); a release records nothing
-        // and triggers nothing.
+        // (the RT owns the voice lifetime, AD-18). Story 21: a STAMPED release
+        // also closes a recorded press (the take measures the hold); an
+        // unstamped one (the default -1) is the voice note-off only. A release
+        // sits AHEAD of the playback-only drop: it must always end a note.
         if (event.release)
         {
+            if (event.captureStreamPosition >= 0 && event.padId >= 0
+                && snapshot.capturePending && transport_.isPlaying())
+            {
+                const std::int64_t clampedRelease = std::min (event.captureStreamPosition, boundary);
+                recordRelease (event.padId, event.note, transport_.transportPositionAt (clampedRelease));
+            }
             if (event.note >= 0 && event.padId >= 0)
                 voices_.releaseNotesOf (event.padId, event.note);
             continue;
@@ -4577,7 +4626,7 @@ void Engine::drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary
             const std::int64_t captureTransport = transport_.transportPositionAt (clampedCapture);
             if (snapshot.capturePending && transport_.isPlaying()
                 && captureTransport >= snapshot.captureStartTransport)
-                pushRecordedHit (event.padId, event.velocity, captureTransport, event.note);
+                recordPress (event.padId, event.velocity, captureTransport, event.note);
         }
 
         // Story 12: a NOTE-qualified hit (note >= 0) fires through the
@@ -4671,7 +4720,7 @@ void Engine::consumeResolvedEvents (const seq::ResolvedWindow& window, const Eng
         // measures against — the recorded residual is 0).
         if (fromRepeatWindow && snapshot.capturePending
             && event.transportTime >= snapshot.captureStartTransport)
-            pushRecordedHit (event.padId, event.velocity, event.transportTime, event.note);
+            (void) pushRecordedHit (event.padId, event.velocity, event.transportTime, event.note);
         triggerPadProgram (nullptr, event.velocity, event.padId, blockStreamStart + offset,
                            snapshot, blockStreamStart, offset, event.gateFrames, event.note);
     }
@@ -4682,13 +4731,16 @@ void Engine::consumeSequencedEvents (const EngineSnapshot& snapshot, std::int64_
     consumeResolvedEvents (snapshot.seqWindow, snapshot, blockStreamStart, frames, /* fromRepeatWindow */ false);
 }
 
-void Engine::pushRecordedHit (int padId, int velocity, std::int64_t captureTransport, int note)
+bool Engine::pushRecordedHit (int padId, int velocity, std::int64_t captureTransport, int note,
+                              bool release, std::uint32_t pressSequence)
 {
     RecordedHit hit;
     hit.padId = padId;
     hit.velocity = velocity;
     hit.captureTransport = captureTransport;
     hit.note = (std::int16_t) note;   // story 12: the record identity's note
+    hit.release = release;            // story 21: the release half of the pair
+    hit.pressSequence = pressSequence;
     if (! recordedHits_.push (hit))
     {
         // AD-5: the bounded ring refuses visibly — never a silent drop.
@@ -4696,7 +4748,50 @@ void Engine::pushRecordedHit (int padId, int velocity, std::int64_t captureTrans
         rtRefusal_.stamp = ++rtRefusalStamp_;
         rtRefusal_.numberA = ++droppedRecordedHits_;
         rtRefusal_.setDetail ("");
+        return false;
     }
+    return true;
+}
+
+void Engine::recordPress (int padId, int velocity, std::int64_t captureTransport, int note)
+{
+    // Story 21: the press enters the ring first (the hit is never lost), then
+    // takes an open-table row so its release can be paired. A full table is a
+    // counted, visible refusal; the press still records and commits natural.
+    const std::uint32_t sequence = ++recordedPressSequence_;
+    if (! pushRecordedHit (padId, velocity, captureTransport, note, /* release */ false, sequence))
+        return;
+    if (rtOpenPressCount_ >= kMaxOpenRecordedPresses)
+    {
+        rtRefusal_.code = RefusalCode::recordPairTableFull;
+        rtRefusal_.stamp = ++rtRefusalStamp_;
+        rtRefusal_.numberA = ++droppedRecordedPairs_;
+        rtRefusal_.setDetail ("");
+        return;
+    }
+    RecordedOpenPress& row = rtOpenPresses_[rtOpenPressCount_++];
+    row.padId = padId;
+    row.note = (std::int16_t) note;
+    row.sequence = sequence;
+}
+
+void Engine::recordRelease (int padId, int note, std::int64_t captureTransport)
+{
+    // Story 21: pair with the OLDEST open press of the same (pad, note) — two
+    // presses of one pad can be open at once (a flam), so a release must close
+    // the earlier one. Swap-remove keeps the table dense with no allocation.
+    int found = -1;
+    for (int i = 0; i < rtOpenPressCount_; ++i)
+        if (rtOpenPresses_[i].padId == padId && rtOpenPresses_[i].note == (std::int16_t) note)
+        {
+            found = i;
+            break;
+        }
+    if (found < 0)
+        return;   // not a recorded press (a press during the count-in, or after Stop)
+    const std::uint32_t sequence = rtOpenPresses_[found].sequence;
+    rtOpenPresses_[found] = rtOpenPresses_[--rtOpenPressCount_];
+    (void) pushRecordedHit (padId, 0, captureTransport, note, /* release */ true, sequence);
 }
 
 void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition)
@@ -4787,7 +4882,11 @@ void Engine::renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t sampleP
     // post-boundary phase publication lags at most one engine loop; the
     // recorded-hit window's transport rule below keeps the recording exact).
     if (snapshot.capturePhase == CapturePhase::idle || ! transport_.isPlaying())
+    {
+        if (rtCaptureOpen_)
+            rtOpenPressCount_ = 0;   // story 21: the closed take's open presses can never pair
         rtCaptureOpen_ = false;
+    }
     else if (snapshot.capturePhase == CapturePhase::capturing)
         rtCaptureOpen_ = true;
 
