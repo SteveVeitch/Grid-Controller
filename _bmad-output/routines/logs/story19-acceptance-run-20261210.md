@@ -297,12 +297,15 @@ Result at head (Fold7 `RFCY71NTX8Y`, install + run):
   track 5 (bass region) 13 and track 6 (tone) 3 from ~playhead 194-199 k (**~4.1 s - exactly the
   gesture window**; the A3 gestures/undo begin at 4.0 s and their engine-thread doc-command churn
   delays `serviceStreamers`); tracks 4 (chop) and 7 (chord) 1-2 at ~5.72 M (**~119 s, the region-end
-  transition**); track 8 (bass) 6 mid-run. This is the first machine evidence against CAP-11's "no
-  dropouts" clause. **Caveat:** this is the DEBUG build, and the run sheet's own rule is that only a
-  release build has meaningful pacing numbers - the drops may be debug-only. Ledgered in
-  `deferred-work.md` with the recommended next step (release re-measure; if it reproduces, harden
-  the streamer against command bursts - e.g. service before/after applying doc commands, or a wider
-  lookahead - and against the region-end handoff). A1/A2 stay FAIL as written until then.
+  transition**); track 8 (bass) 6 mid-run. **Release re-measure (2026-12-12):** the drops are
+  INTERMITTENT, not debug-only - one release run (RelWithDebInfo) reported **0 underruns** (A2 PASS,
+  voices 6/64), the next release run reported track 5=11 / 6=7 / 7=2 / 8=5, first at ~55-227 k
+  (~1.1-4.7 s - the early run and the 4 s gesture window). Same code, run-to-run variance, so it is
+  a real-time streamer fill lag under the full 8-track + 5-region load, not a build-type artifact.
+  "Strips sounded" was also made robust: with `activeRegionId != 0` (instead of sampling
+  `state == ready`) the run reports all 8 tracks sounded every time. Ledgered in `deferred-work.md`;
+  next step is an engine-side mitigation (service streamers around doc-command application and/or a
+  wider fill lookahead) with golden-safe tests. A1/A2 stay FAIL as written until then.
 
 **A6 note:** the AD-25 foreground service worked (playback never stopped across screen-off); only
 the keyguard unlock step needs the owner's PIN (`-UnlockPin`).

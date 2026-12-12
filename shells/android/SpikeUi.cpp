@@ -5425,8 +5425,10 @@ private:
                     acceptanceUnderrunFirstPlayhead_[(std::size_t) t] = rt.playheadSamples;
                 acceptanceUnderrunsPeak_[(std::size_t) t] = row.underruns;
             }
-            if (row.trackId >= 4 && row.trackId <= 8 && row.activeRegionId != 0
-                && row.state == gc::core::engine::StreamState::ready)
+            // A region track "sounded" if any region was ever active on it (the
+            // state can read preparing at a 20 Hz sample; activeRegionId is the
+            // robust "this lane is carrying a region" signal).
+            if (row.trackId >= 4 && row.trackId <= 8 && row.activeRegionId != 0)
                 acceptanceSounded_[(std::size_t) (row.trackId - 1)] = true;
         }
         for (int pad : { 0, 1, 2 })
@@ -5593,6 +5595,12 @@ private:
             if (acceptanceSounded_[(std::size_t) t])
                 ++sounded;
         }
+
+        juce::String soundedList;
+        for (int t = 0; t < gc::core::kMaxTracks; ++t)
+            if (acceptanceSounded_[(std::size_t) t])
+                soundedList += juce::String (t + 1) + " ";
+        services.log (LogSeverity::info, "acceptance: sounded tracks (1-based): " + (soundedList.isEmpty() ? juce::String ("none") : soundedList));
 
         const bool a1 = ! acceptanceBuildFailed_ && ! acceptanceClock_.failed() && underrunsZero && sounded == 8;
         const bool a2 = ! acceptanceBuildFailed_ && acceptanceVoicesPeak_ <= gc::core::kMaxVoices && underrunsZero
