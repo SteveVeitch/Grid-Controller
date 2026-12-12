@@ -309,3 +309,16 @@ Result at head (Fold7 `RFCY71NTX8Y`, install + run):
 
 **A6 note:** the AD-25 foreground service worked (playback never stopped across screen-off); only
 the keyguard unlock step needs the owner's PIN (`-UnlockPin`).
+
+### 10b. Underrun mitigation result (2026-12-12)
+
+Root cause: Engine::refreshRegionRows stamped every region row's ersion with the GLOBAL doc revision,
+so each mix gesture / undo (an unrelated doc revision) looked like a bounds EDIT to TrackStreamer, which
+re-anchored its fill and discarded the ~1 s ahead-fill - starving the RT at each command (the gesture-window
+cluster). Fix (committed 9f6fdd1): ONE FNV-1a bounds content hash PER TRACK (all rows + the silence blocks
+share ows[0].version, so crossings stay seam-free and the AD-20 seam fires only on a real edit / tempo
+re-derivation). Golden ffb3e0eddf2a747 unchanged; gc_core_tests 322 / 554,063 green. Release re-measure:
+track underruns 1/2/4/3/5 (tracks 4-8) vs 11/7/2/5 before, all 8 tracks sawReady (regions streaming). A short
+residue (<5 per lane) remains, so A1/A2 stay FAIL strictly - the residue is the remaining open item (need
+per-track firstAtPlayhead to separate a startup transient from a boundary drop). Owner confirmed the run is
+audible at media volume 15 (the earlier "nothing playing" was the low volume; the scenario runs ~-16 dBFS).
