@@ -3490,10 +3490,16 @@ void Engine::refreshRegionRows()
     const auto& doc = controller_.doc();   // engine thread only (AD-3)
     const int rateHz = desired_.streamRateHz;
     const int tempo = desired_.tempoMilliBpm;
-    // The version is the doc revision's low bits (an edit publishes new
-    // bounds; wraparound after 2^31 revisions is an equality collision the
-    // streamers' id/bounds re-check also covers).
-    const std::uint32_t version = (std::uint32_t) (std::int64_t) controller_.undo().revision();
+    // Story 19 (CAP-11): the row version is a CONTENT hash of the region's
+    // streaming bounds, NOT the global doc revision. With the doc revision, any
+    // unrelated document change (a mix gesture, an undo/redo of a level) bumped
+    // every region row's version, and the streamer treats a version change as a
+    // bounds edit — re-anchoring its fill to the RT cursor and discarding the
+    // ~1 s ahead-fill, which starved the RT and counted real underruns at each
+    // command (the acceptance run). A content hash changes only when the
+    // region's placement/trim/fades/loop actually change (including a tempo
+    // re-derivation of the bar-grid bounds), so the AD-20 seam still fires on a
+    // real edit and the fill is preserved across unrelated revisions.
     const std::int64_t barFrames = Transport::barLengthSamples (rateHz, tempo);
 
     for (int strip = 0; strip < kMaxTracks; ++strip)
@@ -3519,11 +3525,44 @@ void Engine::refreshRegionRows()
             row.fadeInFrames = region.fadeInFrames;
             row.fadeOutFrames = region.fadeOutFrames;
             row.loop = region.loop;
-            row.version = version;
             regionCachePaths_[t][(std::size_t) count] =
                 project::Importer::streamCachePathFor (storeDirectory_, region.hashHex, rateHz);
             ++count;
         }
+        // ONE version per TRACK — a FNV-1a over this track's region bounds.
+        // Every row AND the silence blocks share it (TrackStreamer's
+        // trackVersion = rows[0].version), so crossing in and out of a region is
+        // seam-free (D5). Using the global doc revision here made any unrelated
+        // change (a mix gesture, an undo/redo) bump the version and force the
+        // streamer to re-anchor — discarding the ahead-fill and starving the RT
+        // (the story-19 acceptance drops). A per-track bounds hash changes only
+        // when this track's placement/trim/fades/loop actually change (including
+        // a tempo re-derivation of the bar-grid bounds), so a real edit still
+        // seams (AD-20) and unrelated revisions leave the fill intact.
+        std::uint32_t h = 2166136261u;
+        const auto mixHash = [&h] (std::uint64_t v)
+        {
+            for (int i = 0; i < 8; ++i)
+            {
+                h = (h ^ (std::uint32_t) (v & 0xffu)) * 16777619u;
+                v >>= 8;
+            }
+        };
+        for (int r = 0; r < count; ++r)
+        {
+            const auto& rr = regionRows_[t][(std::size_t) r];
+            mixHash ((std::uint64_t) rr.regionId);
+            mixHash ((std::uint64_t) rr.startSample);
+            mixHash ((std::uint64_t) rr.endSample);
+            mixHash ((std::uint64_t) rr.sourceOffsetFrames);
+            mixHash ((std::uint64_t) rr.sourceLengthFrames);
+            mixHash ((std::uint64_t) rr.fadeInFrames);
+            mixHash ((std::uint64_t) rr.fadeOutFrames);
+            mixHash ((std::uint64_t) (std::int64_t) rr.loop);
+        }
+        const std::uint32_t trackHash = count > 0 ? (h != 0u ? h : 1u) : 0u;
+        for (int r = 0; r < count; ++r)
+            regionRows_[t][(std::size_t) r].version = trackHash;
         regionRowCount_[t] = count;
     }
 }

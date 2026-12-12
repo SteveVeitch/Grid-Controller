@@ -5430,6 +5430,13 @@ private:
             // robust "this lane is carrying a region" signal).
             if (row.trackId >= 4 && row.trackId <= 8 && row.activeRegionId != 0)
                 acceptanceSounded_[(std::size_t) (row.trackId - 1)] = true;
+            if (row.trackId >= 1 && row.trackId <= gc::core::kMaxTracks)
+            {
+                acceptanceLastState_[(std::size_t) (row.trackId - 1)] = (std::int8_t) row.state;
+                acceptanceLastActiveRegion_[(std::size_t) (row.trackId - 1)] = row.activeRegionId;
+                if (row.state == gc::core::engine::StreamState::ready)
+                    acceptanceSawReady_[(std::size_t) (row.trackId - 1)] = true;
+            }
         }
         for (int pad : { 0, 1, 2 })
             if (rt.padActiveMask.test (pad))
@@ -5601,6 +5608,13 @@ private:
             if (acceptanceSounded_[(std::size_t) t])
                 soundedList += juce::String (t + 1) + " ";
         services.log (LogSeverity::info, "acceptance: sounded tracks (1-based): " + (soundedList.isEmpty() ? juce::String ("none") : soundedList));
+        for (int t = 0; t < gc::core::kMaxTracks; ++t)
+            services.log (LogSeverity::info, "acceptance: track " + juce::String (t + 1)
+                                                 + " sounded=" + juce::String (acceptanceSounded_[(std::size_t) t] ? 1 : 0)
+                                                 + " sawReady=" + juce::String (acceptanceSawReady_[(std::size_t) t] ? 1 : 0)
+                                                 + " underruns=" + juce::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
+                                                 + " lastState=" + juce::String ((int) acceptanceLastState_[(std::size_t) t])
+                                                 + " lastActiveRegion=" + juce::String ((juce::int64) acceptanceLastActiveRegion_[(std::size_t) t]));
 
         const bool a1 = ! acceptanceBuildFailed_ && ! acceptanceClock_.failed() && underrunsZero && sounded == 8;
         const bool a2 = ! acceptanceBuildFailed_ && acceptanceVoicesPeak_ <= gc::core::kMaxVoices && underrunsZero
@@ -5684,6 +5698,9 @@ private:
     int acceptanceVoicesPeak_ = 0;
     std::int32_t acceptanceUnderrunsPeak_[gc::core::kMaxTracks] {};
     std::int64_t acceptanceUnderrunFirstPlayhead_[gc::core::kMaxTracks] {};
+    std::int8_t acceptanceLastState_[gc::core::kMaxTracks] {};
+    std::int64_t acceptanceLastActiveRegion_[gc::core::kMaxTracks] {};
+    bool acceptanceSawReady_[gc::core::kMaxTracks] {};
     bool acceptanceSounded_[gc::core::kMaxTracks] {};
     juce::int64 acceptanceLastHeartbeatMs_ = 0;
     int acceptanceTempo_ = 0;
