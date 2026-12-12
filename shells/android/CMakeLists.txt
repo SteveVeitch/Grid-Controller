@@ -75,6 +75,8 @@ target_sources (grid_controller_android PRIVATE
     SafWriteAdapter.cpp
     SafTreeAdapter.h
     SafTreeAdapter.cpp
+    AcceptanceScenario.h
+    AcceptanceScenario.cpp
     SpikeUi.cpp)
 
 # Story-3 ledger settle (b): the AppFsAdapter's rename atomicity, exclusive-

@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "AcceptanceScenario.h"
 #include "AudioPort.h"
 #include "AaudioCapturePort.h"
 #include "AaudioOutputRouteSource.h"
@@ -1368,6 +1369,20 @@ void setStartupSmokesEnabled (bool enabled) noexcept
     startupSmokesEnabled_.store (enabled);
 }
 
+//==============================================================================
+// The story-19 acceptance leg's opt-in mode (2026-12-12): `run` builds the
+// scenario and plays A1-A4; `verify` (a relaunch) checks the saved project
+// restores equal to the expected doc (A7). Read from the `acceptance_leg`
+// string extra before the session exists; a plain launch is `off`.
+//==============================================================================
+enum AcceptanceMode { acceptanceOff = 0, acceptanceRun = 1, acceptanceVerify = 2 };
+std::atomic<int> acceptanceLegMode_ { acceptanceOff };
+
+void setAcceptanceLegMode (int mode) noexcept
+{
+    acceptanceLegMode_.store (mode);
+}
+
 // The OS's reserved bottom area (2026-12-05): the Activity reports it at
 // resume and polls at 2 Hz (the One UI taskbar can show/hide without a config
 // change). The values are queued for a session that does not exist yet.
@@ -1404,6 +1419,7 @@ public:
         // controller.
         tickTimer.stopTimer();
         latencyLegTimer.stopTimer();
+        acceptanceLegTimer.stopTimer();
         exportTimer_.stopTimer();   // story 16: the export chunk driver stops first
         exporter_.reset();
         exportFs_.reset();
@@ -1473,7 +1489,8 @@ public:
         // an arbitrary sample on B0-0 of every new project (which then made a
         // kit import skip bank 0).
         const bool indexWasEmpty = index.size() == 0;
-        if (indexWasEmpty)
+        const int acceptanceMode = acceptanceLegMode_.load();
+        if (indexWasEmpty && acceptanceMode == acceptanceOff)
         {
             const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
             const auto sampleFile = juce::File (appData).getChildFile ("grid-ui-default.wav");
@@ -1494,7 +1511,18 @@ public:
             services.log (LogSeverity::info, "pad grid: imported 'grid default one-shot' as " + imported.hashHex);
         }
 
-        projectPath = juce::File (appData).getChildFile ("grid-ui.gcp").getFullPathName();
+        projectPath = juce::File (appData)
+                          .getChildFile (acceptanceMode != acceptanceOff ? "grid-acceptance.gcp" : "grid-ui.gcp")
+                          .getFullPathName();
+        if (acceptanceMode == acceptanceRun)
+        {
+            // A clean build each run: clear the acceptance project and its
+            // autosave/scratch through the port (the smoke idiom, visible).
+            const auto autosave = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
+            for (const auto& artifact : { projectPath, projectPath + ".lock", autosave,
+                                          autosave + ".tmp", projectPath + ".tmp" })
+                juce::ignoreUnused (fs.remove (artifact));
+        }
         bool projectExists = false;
         if (auto s = fs.exists (projectPath, projectExists); ! s.ok)
         {
@@ -1524,9 +1552,12 @@ public:
             return false;
         }
 
+        if (acceptanceMode == acceptanceVerify)
+            logAcceptanceRestoreVerdict();
+
         seedAssignmentsFromDoc();
         bool assetInDoc = false;
-        if (createdNewProject && indexWasEmpty)
+        if (createdNewProject && indexWasEmpty && acceptanceMode == acceptanceOff)
             for (const auto& asset : controller->doc().assets)
                 if (asset.hashHex.equalsIgnoreCase (index.entries().front().hashHex))
                     assetInDoc = true;
@@ -1556,7 +1587,7 @@ public:
         // existing project keeps exactly the pads it has (including none), and
         // a new project with a populated library starts EMPTY so a kit import
         // can take bank 0.
-        if (createdNewProject && indexWasEmpty)
+        if (createdNewProject && indexWasEmpty && acceptanceMode == acceptanceOff)
         {
             const juce::String firstHash = index.entries().front().hashHex;
             if (! assetInDoc
@@ -1604,6 +1635,8 @@ public:
         prewarmRegionCaches();
 
         tickTimer.startTimerHz (10);
+        if (acceptanceMode == acceptanceRun)
+            acceptanceLegTimer.startTimerHz (20);
         if (latencyLegEnabled_.load())
             latencyLegTimer.start();
         else
@@ -5167,6 +5200,488 @@ private:
         double deltaSumMs = 0.0;
     };
 
+    //==========================================================================
+    // Story 19 (A1-A7): the acceptance leg. `run` builds the deterministic
+    // scenario, plays it 120 s and evaluates A1-A4 from the live engine + AAudio
+    // telemetry; `verify` (a relaunch) checks the saved project restores equal
+    // to the expected doc (A7). A5/A6 are driven by the adb script around this
+    // leg. Opt-in: `am start ... --es acceptance_leg run|verify`.
+    //==========================================================================
+    void logAcceptanceRestoreVerdict()
+    {
+        using namespace gc::acceptance;
+        Hashes hashes;
+        for (int i = 0; i < kFixtureCount; ++i)
+        {
+            const juce::String wanted = juce::String ("ACC ") + kFixtures[(std::size_t) i].name;
+            for (const auto& entry : index.entries())
+                if (entry.name == wanted)
+                {
+                    hashes[kFixtures[(std::size_t) i].name] = entry.hashHex;
+                    break;
+                }
+        }
+        if ((int) hashes.size() != kFixtureCount)
+        {
+            services.log (LogSeverity::error, "acceptance: restore FAIL: the fixture assets are missing from the library index");
+            restoreVerdictLogged_ = true;
+            return;
+        }
+        gc::core::project::ProjectDoc expected;
+        juce::String reason;
+        if (! buildExpectedDoc (hashes, expected, reason))
+        {
+            services.log (LogSeverity::error, "acceptance: restore FAIL: could not rebuild the expected doc: " + reason);
+            restoreVerdictLogged_ = true;
+            return;
+        }
+        if (controller != nullptr && controller->doc() == expected)
+            services.log (LogSeverity::info, "acceptance: restore PASS: the reopened doc equals the saved scenario");
+        else
+            services.log (LogSeverity::error, "acceptance: restore FAIL: the reopened doc differs from the saved scenario");
+        restoreVerdictLogged_ = true;
+    }
+
+    void acceptanceImportFixtures()
+    {
+        using namespace gc::acceptance;
+        const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+        const auto appData = services.appDataDirectory();
+        const auto indexPath = gc::core::project::ProjectController::libraryIndexPathFor (services);
+        for (int i = 0; i < kFixtureCount; ++i)
+        {
+            const auto& fixture = kFixtures[(std::size_t) i];
+            const auto wav = makeFixtureWavBytes (fixture);
+            const auto file = juce::File (appData).getChildFile (juce::String ("acc-") + fixture.name + ".wav");
+            if (! gc::core::project::writeAtomically (fs, file.getFullPathName(), wav.data(), wav.size()).ok)
+            {
+                acceptanceBuildFailed_ = true;
+                services.log (LogSeverity::error, juce::String ("acceptance: build FAIL: could not write fixture ") + fixture.name);
+                return;
+            }
+            gc::shell::android::SafReadAdapter saf (juce::AndroidDocument::fromFile (file));
+            gc::core::project::Importer importer (saf, fs, storeDirectory);
+            gc::core::project::Importer::Result imported;
+            if (! importer.import (file.getFullPathName(), juce::String ("ACC ") + fixture.name, index, imported).ok)
+            {
+                acceptanceBuildFailed_ = true;
+                services.log (LogSeverity::error, juce::String ("acceptance: build FAIL: the import of ") + fixture.name + " was refused");
+                return;
+            }
+            acceptanceHashes_[fixture.name] = imported.hashHex;
+        }
+        juce::ignoreUnused (index.save (fs, indexPath));
+        for (const char* name : { "chord", "bass", "tone" })
+        {
+            juce::String path, reason;
+            std::int64_t frames = 0;
+            if (! captureImporter().mintStreamCache (acceptanceHashes_[juce::String (name)],
+                                                     (int) gc::core::kDefaultSampleRateHz, path, frames, reason).ok)
+                services.log (LogSeverity::warning, juce::String ("acceptance: cache mint failed for ")
+                                                        + name + ": " + reason);
+        }
+    }
+
+    void acceptanceTick()
+    {
+        using namespace gc::acceptance;
+        const juce::int64 now = juce::Time::currentTimeMillis();
+
+        if (acceptancePhase_ == 0)
+        {
+            acceptancePhase_ = 1;
+            acceptancePhaseStartMs_ = now;
+            return;
+        }
+
+        if (acceptancePhase_ == 1)   // settle
+        {
+            if (now - acceptancePhaseStartMs_ >= 3000)
+            {
+                acceptanceImportFixtures();
+                acceptancePhase_ = acceptanceBuildFailed_ ? 9 : 2;
+                acceptancePhaseStartMs_ = now;
+            }
+            return;
+        }
+
+        if (acceptancePhase_ == 2)   // enqueue the whole build once
+        {
+            auto commands = makeSetupCommands (acceptanceHashes_);
+            acceptanceSetupCount_ = (int) commands.size();
+            for (auto& command : commands)
+                if (! engine->executeDocCommand (std::move (command)).ok)
+                {
+                    acceptanceBuildFailed_ = true;
+                    services.log (LogSeverity::error, "acceptance: build FAIL: a setup command was refused");
+                    acceptancePhase_ = 9;
+                    return;
+                }
+            services.log (LogSeverity::info,
+                          "acceptance: build - 8 tracks, 5 pad programs, 88 step records, 2 clips, 5 regions");
+            acceptancePhase_ = 3;
+            acceptancePhaseStartMs_ = now;
+            return;
+        }
+
+        if (acceptancePhase_ == 3)   // wait for the engine to apply the build
+        {
+            gc::core::engine::EngineTelemetryFrame frame;
+            if (engine->readEngineTelemetry (frame) && frame.docRevision >= acceptanceSetupCount_)
+            {
+                services.log (LogSeverity::info, "acceptance: A1 playing from bar 0 (120 s run started)");
+                acceptancePhase_ = 4;
+                acceptancePhaseStartMs_ = now;
+            }
+            else if (now - acceptancePhaseStartMs_ > 15000)
+            {
+                acceptanceBuildFailed_ = true;
+                services.log (LogSeverity::error, "acceptance: build FAIL: the engine did not apply the build in 15 s");
+                acceptancePhase_ = 9;
+            }
+            return;
+        }
+
+        if (acceptancePhase_ == 4)   // hydrate + start
+        {
+            gc::core::engine::EngineTelemetryFrame frame;
+            juce::ignoreUnused (engine->readEngineTelemetry (frame));
+            if (frame.poolEntriesHydrated >= 5 || now - acceptancePhaseStartMs_ > 10000)
+            {
+                juce::ignoreUnused (engine->setArrangementPlay (true));
+                juce::ignoreUnused (engine->transportLocate (0));
+                juce::ignoreUnused (engine->transportPlay());
+                acceptanceRunStartMs_ = now;
+                acceptancePhase_ = 5;
+            }
+            return;
+        }
+
+        if (acceptancePhase_ == 5)
+        {
+            acceptanceRunTick (now);
+            return;
+        }
+
+        if (acceptancePhase_ == 6)   // finish: stop, save, verdicts
+        {
+            if (acceptanceSaveMillis_ == 0)
+            {
+                juce::ignoreUnused (engine->transportStop());
+                acceptanceSaveMillis_ = now;
+            }
+            if (! acceptanceSaveOk_ && now - acceptanceSaveMillis_ < 3000)
+                acceptanceSaveOk_ = controller != nullptr && controller->save().ok;
+            if (acceptanceSaveOk_ || now - acceptanceSaveMillis_ >= 3000)
+            {
+                logAcceptanceVerdicts();
+                acceptancePhase_ = 7;
+                acceptanceLegTimer.stopTimer();
+            }
+            return;
+        }
+
+        if (acceptancePhase_ == 9)   // build failed: log the FAIL verdicts once
+        {
+            logAcceptanceVerdicts();
+            acceptancePhase_ = 7;
+            acceptanceLegTimer.stopTimer();
+        }
+    }
+
+    void acceptanceRunTick (juce::int64 now)
+    {
+        using namespace gc::acceptance;
+        gc::core::engine::RtTelemetryFrame rt;
+        gc::core::engine::EngineTelemetryFrame frame;
+        const bool hasRt = engine->readRtTelemetry (rt);
+        const bool hasFrame = engine->readEngineTelemetry (frame);
+        if (! hasRt || ! hasFrame)
+            return;
+
+        const auto info = audioPort.currentInfo();
+        const int rate = info.sampleRate > 0.0 ? (int) info.sampleRate : (int) gc::core::kDefaultSampleRateHz;
+        acceptanceRate_ = rate;
+        acceptanceTempo_ = frame.tempoMilliBpm;
+        acceptanceClock_.observe (now, rt.playheadSamples, rt.playing, rate);
+
+        if (now - acceptanceLastHeartbeatMs_ >= 2000)
+        {
+            acceptanceLastHeartbeatMs_ = now;
+            services.log (LogSeverity::info, "acceptance: heartbeat playhead=" + juce::String ((juce::int64) rt.playheadSamples)
+                                                 + " playing=" + juce::String (rt.playing ? 1 : 0)
+                                                 + " voices=" + juce::String ((int) rt.activeVoices));
+        }
+
+        if (rt.activeVoices > acceptanceVoicesPeak_)
+            acceptanceVoicesPeak_ = rt.activeVoices;
+
+        for (int t = 0; t < frame.trackAudioFeed.trackCount; ++t)
+        {
+            const auto& row = frame.trackAudioFeed.tracks[(std::size_t) t];
+            if (row.underruns > acceptanceUnderrunsPeak_[(std::size_t) t])
+            {
+                if (acceptanceUnderrunsPeak_[(std::size_t) t] == 0)
+                    acceptanceUnderrunFirstPlayhead_[(std::size_t) t] = rt.playheadSamples;
+                acceptanceUnderrunsPeak_[(std::size_t) t] = row.underruns;
+            }
+            if (row.trackId >= 4 && row.trackId <= 8 && row.activeRegionId != 0
+                && row.state == gc::core::engine::StreamState::ready)
+                acceptanceSounded_[(std::size_t) (row.trackId - 1)] = true;
+        }
+        for (int pad : { 0, 1, 2 })
+            if (rt.padActiveMask.test (pad))
+                acceptanceSounded_[0] = true;
+        if (rt.padActiveMask.test (3)) acceptanceSounded_[1] = true;
+        if (rt.padActiveMask.test (4)) acceptanceSounded_[2] = true;
+
+        const double elapsed = (double) (now - acceptanceRunStartMs_) / 1000.0;
+
+        if (! acceptanceGesturesDone_)
+        {
+            if (elapsed >= 4.0)
+                acceptancePumpGesture (frame);
+        }
+        else if (! acceptanceUndoDone_)
+        {
+            if (elapsed >= 40.0)
+                acceptancePumpUndo (frame);
+        }
+        else if (! acceptanceRedoDone_)
+        {
+            if (elapsed >= 60.0)
+                acceptancePumpRedo (frame);
+        }
+
+        if (elapsed >= 120.0)
+        {
+            juce::ignoreUnused (engine->transportStop());
+            acceptancePhase_ = 6;
+            acceptanceSaveMillis_ = 0;
+        }
+    }
+
+    void acceptancePumpGesture (const gc::core::engine::EngineTelemetryFrame& frame)
+    {
+        using namespace gc::acceptance;
+        if (acceptancePending_ == 1)
+        {
+            if (frame.docRevision >= acceptanceAwaitRevision_)
+            {
+                juce::String reason;
+                if (feedMatchesGesture (frame.mixerFeed, mixGestures()[(std::size_t) acceptanceGestureIndex_], true, reason))
+                    acceptanceGestureOk_[(std::size_t) acceptanceGestureIndex_] = true;
+                else
+                    services.log (LogSeverity::error, juce::String ("acceptance: A3 gesture FAIL '")
+                                                            + mixGestures()[(std::size_t) acceptanceGestureIndex_].label
+                                                            + "': " + reason);
+                ++acceptanceGestureIndex_;
+                acceptancePending_ = 0;
+            }
+            return;
+        }
+        if (acceptanceGestureIndex_ >= kGestureCount)
+        {
+            acceptanceGesturesDone_ = true;
+            acceptanceMixerAfterGestures_ = frame.mixerFeed;
+            return;
+        }
+        if (acceptanceGestureIndex_ == 0)
+            acceptanceMixerBefore_ = frame.mixerFeed;
+        auto command = makeGestureCommand (mixGestures()[(std::size_t) acceptanceGestureIndex_]);
+        if (command == nullptr || ! engine->executeDocCommand (std::move (command)).ok)
+        {
+            services.log (LogSeverity::error, juce::String ("acceptance: A3 gesture FAIL '")
+                                                    + mixGestures()[(std::size_t) acceptanceGestureIndex_].label
+                                                    + "': command refused");
+            ++acceptanceGestureIndex_;
+            return;
+        }
+        acceptanceAwaitRevision_ = frame.docRevision + 1;
+        acceptancePending_ = 1;
+    }
+
+    void acceptancePumpUndo (const gc::core::engine::EngineTelemetryFrame& frame)
+    {
+        using namespace gc::acceptance;
+        if (! acceptanceUndoStarted_)
+        {
+            acceptanceUndoStarted_ = true;
+            acceptanceFrameBeforeUndo_ = frame;
+            acceptanceUndoRemaining_ = kGestureCount;
+            acceptanceUndoOk_ = true;
+        }
+        if (acceptancePending_ == 2)
+        {
+            if (frame.docRevision <= acceptanceAwaitRevision_)
+                acceptancePending_ = 0;
+            return;
+        }
+        if (acceptanceUndoRemaining_ == 0)
+        {
+            juce::String reason;
+            acceptanceUndoOk_ = sameMixerState (frame.mixerFeed, acceptanceMixerBefore_, reason);
+            if (! acceptanceUndoOk_)
+                services.log (LogSeverity::error, "acceptance: A4 undo FAIL: " + reason);
+            acceptanceUndoDone_ = true;
+            return;
+        }
+        if (! engine->undoLastDocCommand().ok)
+        {
+            acceptanceUndoOk_ = false;
+            acceptanceUndoRemaining_ = 0;
+            return;
+        }
+        acceptanceAwaitRevision_ = frame.docRevision - 1;
+        acceptancePending_ = 2;
+        --acceptanceUndoRemaining_;
+    }
+
+    void acceptancePumpRedo (const gc::core::engine::EngineTelemetryFrame& frame)
+    {
+        using namespace gc::acceptance;
+        if (! acceptanceRedoStarted_)
+        {
+            acceptanceRedoStarted_ = true;
+            acceptanceRedoRemaining_ = kGestureCount;
+            acceptanceRedoOk_ = true;
+        }
+        if (acceptancePending_ == 3)
+        {
+            if (frame.docRevision >= acceptanceAwaitRevision_)
+                acceptancePending_ = 0;
+            return;
+        }
+        if (acceptanceRedoRemaining_ == 0)
+        {
+            juce::String reason;
+            acceptanceRedoOk_ = sameMixerState (frame.mixerFeed, acceptanceMixerAfterGestures_, reason)
+                                && sameArrangement (acceptanceFrameBeforeUndo_, frame, reason);
+            if (! acceptanceRedoOk_)
+                services.log (LogSeverity::error, "acceptance: A4 redo FAIL: " + reason);
+            acceptanceRedoDone_ = true;
+            return;
+        }
+        if (! engine->redoLastDocCommand().ok)
+        {
+            acceptanceRedoOk_ = false;
+            acceptanceRedoRemaining_ = 0;
+            return;
+        }
+        acceptanceAwaitRevision_ = frame.docRevision + 1;
+        acceptancePending_ = 3;
+        --acceptanceRedoRemaining_;
+    }
+
+    void logAcceptanceVerdicts()
+    {
+        using namespace gc::acceptance;
+        const int rate = acceptanceRate_ > 0 ? acceptanceRate_ : (int) gc::core::kDefaultSampleRateHz;
+
+        bool underrunsZero = true;
+        int sounded = 0;
+        for (int t = 0; t < gc::core::kMaxTracks; ++t)
+        {
+            if (acceptanceUnderrunsPeak_[(std::size_t) t] != 0)
+            {
+                underrunsZero = false;
+                services.log (LogSeverity::warning,
+                              "acceptance: underruns track " + juce::String (t + 1) + " peak="
+                                  + juce::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
+                                  + " firstAtPlayhead=" + juce::String ((juce::int64) acceptanceUnderrunFirstPlayhead_[(std::size_t) t]));
+            }
+            if (acceptanceSounded_[(std::size_t) t])
+                ++sounded;
+        }
+
+        const bool a1 = ! acceptanceBuildFailed_ && ! acceptanceClock_.failed() && underrunsZero && sounded == 8;
+        const bool a2 = ! acceptanceBuildFailed_ && acceptanceVoicesPeak_ <= gc::core::kMaxVoices && underrunsZero
+                        && acceptanceTempo_ == 100000 && rate == 48000;
+        bool a3 = ! acceptanceBuildFailed_;
+        for (int i = 0; i < kGestureCount; ++i)
+            if (! acceptanceGestureOk_[(std::size_t) i])
+                a3 = false;
+        const bool a4 = ! acceptanceBuildFailed_ && acceptanceUndoOk_ && acceptanceRedoOk_;
+
+        if (acceptanceBuildFailed_)
+            services.log (LogSeverity::error, "acceptance: complete - A1 FAIL, A2 FAIL, A3 FAIL, A4 FAIL (not built)");
+        else
+        {
+            services.log (a1 ? LogSeverity::info : LogSeverity::error,
+                          juce::String ("acceptance: A1 ") + (a1 ? "PASS" : "FAIL")
+                              + ": continuous from bar 0 (playhead " + juce::String ((juce::int64) 0) + " -> 120 s), "
+                              + (underrunsZero ? "0" : ">0") + " underruns, "
+                              + juce::String (sounded) + "/8 strips sounded");
+            services.log (a2 ? LogSeverity::info : LogSeverity::error,
+                          juce::String ("acceptance: A2 ") + (a2 ? "PASS" : "FAIL")
+                              + ": voices peaked at " + juce::String (acceptanceVoicesPeak_) + "/"
+                              + juce::String ((int) gc::core::kMaxVoices) + ", "
+                              + (underrunsZero ? "0" : ">0") + " underruns, tempo "
+                              + juce::String (acceptanceTempo_ / 1000.0, 3) + " BPM, rate "
+                              + juce::String (rate) + " Hz");
+            services.log (a3 ? LogSeverity::info : LogSeverity::error,
+                          juce::String ("acceptance: A3 ") + (a3 ? "PASS" : "FAIL")
+                              + ": 8/8 mix gestures applied mid-run");
+            services.log (a4 ? LogSeverity::info : LogSeverity::error,
+                          juce::String ("acceptance: A4 ") + (a4 ? "PASS" : "FAIL")
+                              + ": one command per gesture; undos restored the pre-gesture mixer; redos restored it; arrangement untouched");
+            services.log (LogSeverity::info, juce::String ("acceptance: complete - A1 ")
+                                                 + (a1 ? "PASS" : "FAIL") + ", A2 " + (a2 ? "PASS" : "FAIL")
+                                                 + ", A3 " + (a3 ? "PASS" : "FAIL") + ", A4 " + (a4 ? "PASS" : "FAIL"));
+        }
+        if (! acceptanceSaveOk_)
+            services.log (LogSeverity::warning, "acceptance: the explicit save did not complete before the verdict");
+        juce::ignoreUnused (acceptanceA1_, acceptanceA2_, acceptanceA3_, acceptanceA4_);
+    }
+
+    class AcceptanceLegTimer final : private juce::Timer
+    {
+    public:
+        explicit AcceptanceLegTimer (PadSession& sessionIn) : session (sessionIn) {}
+        using juce::Timer::startTimerHz;
+        using juce::Timer::stopTimer;
+
+    private:
+        void timerCallback() override { session.acceptanceTick(); }
+        PadSession& session;
+    };
+
+    // Acceptance leg state (story 19).
+    int acceptancePhase_ = 0;
+    juce::int64 acceptancePhaseStartMs_ = 0;
+    juce::int64 acceptanceRunStartMs_ = 0;
+    juce::int64 acceptanceSaveMillis_ = 0;
+    bool acceptanceBuildFailed_ = false;
+    bool acceptanceSaveOk_ = false;
+    bool restoreVerdictLogged_ = false;
+    gc::acceptance::Hashes acceptanceHashes_;
+    int acceptanceSetupCount_ = 0;
+    gc::acceptance::ClockMonitor acceptanceClock_;
+    int acceptancePending_ = 0;   // 0 none, 1 gesture, 2 undo, 3 redo
+    std::int64_t acceptanceAwaitRevision_ = 0;
+    int acceptanceGestureIndex_ = 0;
+    bool acceptanceGestureOk_[gc::acceptance::kGestureCount] {};
+    bool acceptanceGesturesDone_ = false;
+    bool acceptanceUndoStarted_ = false;
+    bool acceptanceUndoDone_ = false;
+    bool acceptanceRedoStarted_ = false;
+    bool acceptanceRedoDone_ = false;
+    int acceptanceUndoRemaining_ = 0;
+    int acceptanceRedoRemaining_ = 0;
+    bool acceptanceUndoOk_ = false;
+    bool acceptanceRedoOk_ = false;
+    gc::core::engine::MixerFeed acceptanceMixerBefore_ {};
+    gc::core::engine::MixerFeed acceptanceMixerAfterGestures_ {};
+    gc::core::engine::EngineTelemetryFrame acceptanceFrameBeforeUndo_ {};
+    int acceptanceVoicesPeak_ = 0;
+    std::int32_t acceptanceUnderrunsPeak_[gc::core::kMaxTracks] {};
+    std::int64_t acceptanceUnderrunFirstPlayhead_[gc::core::kMaxTracks] {};
+    bool acceptanceSounded_[gc::core::kMaxTracks] {};
+    juce::int64 acceptanceLastHeartbeatMs_ = 0;
+    int acceptanceTempo_ = 0;
+    int acceptanceRate_ = 0;
+    bool acceptanceA1_ = false, acceptanceA2_ = false, acceptanceA3_ = false, acceptanceA4_ = false;
+
     AndroidPlatformServices& services;
     gc::shell::android::AppFsAdapter fs;
     gc::core::project::LibraryIndex index;
@@ -5254,6 +5769,7 @@ private:
     std::unique_ptr<MainWindow> mainWindow;
     TickTimer tickTimer { *this };
     LatencyLegTimer latencyLegTimer { *this };
+    AcceptanceLegTimer acceptanceLegTimer { *this };
     // Story 17: the display-settle coalescer and the foreground/focus latch.
     DisplaySettleTimer displaySettleTimer { *this };
     int lastDisplayId_ = -1;
@@ -6411,6 +6927,28 @@ Java_uk_steveveitch_gridcontroller_MainActivity_setStartupSmokesEnabled (JNIEnv*
                                                                          jboolean enabled)
 {
     gc::shell::android::setStartupSmokesEnabled (enabled == JNI_TRUE);
+}
+
+// The story-19 acceptance leg's mode (2026-12-12): "run" / "verify" / anything
+// else maps to off/run/verify/off. Read before the session exists.
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_setAcceptanceLegMode (JNIEnv* env, jclass /*clazz*/,
+                                                                      jstring mode)
+{
+    juce::String value;
+    if (env != nullptr && mode != nullptr)
+    {
+        const char* utf = env->GetStringUTFChars (mode, nullptr);
+        if (utf != nullptr)
+        {
+            value = juce::String::fromUTF8 (utf);
+            env->ReleaseStringUTFChars (mode, utf);
+        }
+    }
+    const int mapped = value == "run" ? gc::shell::android::acceptanceRun
+                     : value == "verify" ? gc::shell::android::acceptanceVerify
+                                         : gc::shell::android::acceptanceOff;
+    gc::shell::android::setAcceptanceLegMode (mapped);
 }
 
 // The OS's reserved bottom area (2026-12-05): queued for the session if it

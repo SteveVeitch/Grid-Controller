@@ -18,10 +18,15 @@ add_executable (gc_core_tests
     EngineSanitizerTests.cpp
     ExportTests.cpp
     StepPresetTests.cpp
+    AcceptanceScenarioTests.cpp
+    "${PROJECT_SOURCE_DIR}/shells/android/AcceptanceScenario.cpp"
+    "${PROJECT_SOURCE_DIR}/shells/android/AcceptanceScenario.h"
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
 
-target_include_directories (gc_core_tests PRIVATE "${PROJECT_SOURCE_DIR}/shells/windows")
+target_include_directories (gc_core_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/shells/windows"
+    "${PROJECT_SOURCE_DIR}/shells/android")
 
 target_link_libraries (gc_core_tests
     PRIVATE

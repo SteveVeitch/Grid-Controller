@@ -259,3 +259,43 @@ All at the 1536-frame grant, no unobserved hits.
 **Still owner-run (not adb-automatable):** section 7's scenario build (by touch), A1-A7, F25-F30
 microphone (quiet room), the picked-path export (ACTION_CREATE_DOCUMENT), and the buffer-grant
 ratification.
+
+## 10. A1-A7 automated over adb - 2026-12-12 (head + acceptance leg)
+
+A1-A7 are now automated and adb-driven, not by touch:
+- `shells/android/AcceptanceScenario.{h,cpp}` - the deterministic 8-track scenario (6
+  synthesized fixtures, the full build command list, 8 mix gestures, pure feed/arrangement
+  comparators, the ClockMonitor). Verified headlessly in `tests/AcceptanceScenarioTests.cpp`
+  (7 cases; `gc_core_tests` 322 / 554,063, golden `affb3e0eddf2a747` unchanged).
+- `SpikeUi.cpp` - an opt-in acceptance leg (`--es acceptance_leg run|verify`). `run` imports the
+  fixtures, builds the doc through the live engine, plays 120 s sampling A1/A2 telemetry, applies
+  8 gestures (A3) and undo/redo (A4), logs per-row verdicts + per-track underrun detail, then
+  saves; `verify` (a relaunch) checks the save restores equal to the expected doc (A7).
+- `scripts/run-fold7-acceptance.ps1` - drives the OS rows around it: A5 (`wm size` display change,
+  no Activity recreation), A6 (screen off / wake), A7 (force-stop + verify relaunch), prints the
+  PASS/FAIL table.
+
+Result at head (Fold7 `RFCY71NTX8Y`, install + run):
+
+| Row | Result | Evidence |
+|---|---|---|
+| A1 continuity | **FAIL** | playhead tracked wall time for the full 120 s and 8/8 strips sounded, but region-stream underruns were counted (see below) |
+| A2 chrome | **FAIL** | voices peaked 10/64, tempo 100.000 BPM, rate 48000 Hz, but underruns > 0 |
+| A3 mix mid-run | **PASS** | 8/8 gestures applied with one command each, no restart |
+| A4 undo/redo | **PASS** | 8 undos restored the pre-gesture mixer exactly; 8 redos restored it; arrangement untouched |
+| A5 fold/display | **PASS** | one `activity onConfigurationChanged` + one `display settle: window re-attached`, no Activity recreation, audio continuous |
+| A6 lock/unlock | **PARTIAL** | playback continued (`heartbeat ... playing=1`) across screen-off/wake; the secure-keyguard unlock is unverified (no PIN passed) |
+| A7 save/relaunch | **PASS** | `opened grid-acceptance.gcp (39 undo entries)`, `relink: 6`, `restore PASS` |
+
+**Underrun finding (a real A1/A2 failure, not an automation bug).** Per-track peaks from the run:
+tracks 1-3 (pad-routed drums/bass/chords) peak 1 at playhead 3456 (a startup single); track 4
+(chop region) 1 at 5,736,960 (region end); track 5 (bass region) **11** from ~199,776; track 6
+(tone region) 1; track 7 (chord region) 3; track 8 (bass region) **9** from ~16,992. The bass
+regions (tracks 5, 8) starve repeatedly under the full 8-track + 5-region + 2-clip load - the first
+machine evidence against CAP-11's "no dropouts" clause. Ledgered in `deferred-work.md` for triage
+(is it the region-loop seam, the streamer fill horizon under this load, or the startup single that
+should not count?). The strict A2 criterion ("no N DROP on any lane") is applied as written; a
+follow-up may separate the unavoidable startup single from steady-state drops.
+
+**A6 note:** the AD-25 foreground service worked (playback never stopped across screen-off); only
+the keyguard unlock step needs the owner's PIN (`-UnlockPin`).

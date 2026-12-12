@@ -104,6 +104,13 @@ public class MainActivity extends Activity
         setStartupSmokesEnabled (startupSmokes);
         Log.i (TAG, "startup smokes: " + (startupSmokes ? "ENABLED (diagnostic)" : "off (opt-in: --ez startup_smokes true)"));
 
+        // The story-19 acceptance leg (2026-12-12) is opt-in with a STRING mode:
+        // "run" builds the scenario and plays A1-A4; "verify" (a relaunch)
+        // checks the save restores (A7). Read before JUCE initialises.
+        final String acceptanceLeg = getIntent() != null ? getIntent().getStringExtra ("acceptance_leg") : null;
+        setAcceptanceLegMode (acceptanceLeg == null ? "off" : acceptanceLeg);
+        Log.i (TAG, "acceptance leg: " + (acceptanceLeg == null ? "off (opt-in: --es acceptance_leg run|verify)" : acceptanceLeg));
+
         super.onCreate (savedInstanceState);
 
         // Edge-to-edge (JuceActivity.initEdgeToEdge equivalent for API 35+).
@@ -391,6 +398,7 @@ public class MainActivity extends Activity
     private static native void onDisplayChanged (int displayId, int widthPx, int heightPx, float density);
     private static native void setLatencyLegEnabled (boolean enabled);
     private static native void setStartupSmokesEnabled (boolean enabled);
+    private static native void setAcceptanceLegMode (String mode);
     private static native void onSafeAreaInsetsChanged (int bottomPx, float density);
     private static native void onAudioFocusLost (int kind);
     private static native void onSharedReceived (String[] uris, String[] displayNames);
