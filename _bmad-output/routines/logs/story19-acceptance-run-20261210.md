@@ -224,3 +224,38 @@ Run on the Fold7 with `build-fold7.bat install` at the fixed head:
 Nothing machine-side has regressed since 2026-12-10. Remaining: section 7's owner legs
 (scenario build, A1-A7, F25-F30 microphone, picked-path export) and the buffer-grant
 ratification.
+
+## 9. Machine-side re-run - 2026-12-12 (head `6cb0838`, agent, over adb)
+
+Re-ran every adb-automatable leg on the cleared device (`RFCY71NTX8Y`) after the run-2 fixes.
+
+| Check | Result |
+|---|---|
+| `build-fold7.bat install` | GREEN - `assembleDebug` + `installDebug`, launched on `RFCY71NTX8Y` |
+| Launch hygiene (plain launch) | `latency leg: off`, `startup smokes: off`, `mic permission: granted` |
+| Audio open | `mode=exclusive rate=48000 Hz buffer=1536 frames (capacity 3072, burst 96) channels=2` |
+| Safe area | `safe area: bottom=126px (48.0dp)` |
+| Display settle | one `display settle: window re-attached`, no Activity recreation |
+| Output route | `wired/other - "SM-F966B" (device id 3)` - no Bluetooth gate |
+| `engine_tests` (fresh cxx/Debug/73185924 binary) | **21 legs, 0 failed** - determinism golden + both export goldens bit-identical with Windows |
+| `appfs_adapter_tests` (same build dir) | **5 legs, 0 failed** |
+| Library index | intact, 12,810 bytes / 46 entries (untouched by the run) |
+
+### Touch-to-RT latency - Fold7, three runs (`--ez latency_leg true`, ~70 s each)
+
+The cleared project has no pad assigned, so the leg's pad-0 hit had no sample and stalled on the
+first hit (1 hit / 0 deltas). A minimal v2 project (one pad-0 assignment from an existing library
+hash, `04bd01c2...`) was pushed as `grid-ui.gcp` to enable the measurement, then removed to restore
+the cleared state.
+
+| Run | Hits issued | Deltas observed | min / mean / max (ms) | Envelope (±5 ms) |
+|---|---|---|---|---|
+| 1 | 680 | 680 | 0.00 / 0.12 / 2.00 | PASS |
+| 2 | 661 | 661 | 0.00 / 0.15 / 2.00 | PASS |
+| 3 | 646 | 646 | 0.00 / 0.12 / 2.00 | PASS |
+
+All at the 1536-frame grant, no unobserved hits.
+
+**Still owner-run (not adb-automatable):** section 7's scenario build (by touch), A1-A7, F25-F30
+microphone (quiet room), the picked-path export (ACTION_CREATE_DOCUMENT), and the buffer-grant
+ratification.
