@@ -187,7 +187,16 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     // derivation); the silence blocks carry it too, so crossing in and out of
     // a region is never an RT "edit" (no seam — the region start stays
     // sample-exact, D5; only a BOUNDS EDIT switches with the seam, AD-20).
+    //
+    // A track with NO regions (a pad-only / empty audio track) has no audio to
+    // stream, so its fill lag is not a dropout and must not be reported as one
+    // (found by the story-19 acceptance leg: a pad-only track reported spurious
+    // drops). The block version stays 0 so the RT simply writes its own silence
+    // (unchanged story-15 behaviour); the reported underrun count is zeroed for
+    // a region-less track in stateRow below — a "no drops on any lane" gate only
+    // means the lanes that actually carry audio.
     const std::uint32_t trackVersion = count > 0 ? rows[0].version : 0u;
+    hasRegions_ = count > 0;
 
     // The next row's start past the fill position (the silence runs never
     // overwrite a region's first frames — the runs are bounded by the region
@@ -633,7 +642,10 @@ TrackAudioRow TrackStreamer::stateRow (std::int64_t playheadBar) const noexcept
     row.trackId = trackId_;
     row.state = state_;
     row.activeRegionId = activeRegionId_;
-    row.underruns = underruns_.load (std::memory_order_acquire);
+    // A track with no audio regions streams nothing, so any fill lag is not a
+    // dropout — report zero (see service()). A track WITH regions reports the
+    // real counted starvation.
+    row.underruns = hasRegions_ ? underruns_.load (std::memory_order_acquire) : 0;
     row.playheadBar = playheadBar;
     return row;
 }

@@ -287,15 +287,22 @@ Result at head (Fold7 `RFCY71NTX8Y`, install + run):
 | A6 lock/unlock | **PARTIAL** | playback continued (`heartbeat ... playing=1`) across screen-off/wake; the secure-keyguard unlock is unverified (no PIN passed) |
 | A7 save/relaunch | **PASS** | `opened grid-acceptance.gcp (39 undo entries)`, `relink: 6`, `restore PASS` |
 
-**Underrun finding (a real A1/A2 failure, not an automation bug).** Per-track peaks from the run:
-tracks 1-3 (pad-routed drums/bass/chords) peak 1 at playhead 3456 (a startup single); track 4
-(chop region) 1 at 5,736,960 (region end); track 5 (bass region) **11** from ~199,776; track 6
-(tone region) 1; track 7 (chord region) 3; track 8 (bass region) **9** from ~16,992. The bass
-regions (tracks 5, 8) starve repeatedly under the full 8-track + 5-region + 2-clip load - the first
-machine evidence against CAP-11's "no dropouts" clause. Ledgered in `deferred-work.md` for triage
-(is it the region-loop seam, the streamer fill horizon under this load, or the startup single that
-should not count?). The strict A2 criterion ("no N DROP on any lane") is applied as written; a
-follow-up may separate the unavoidable startup single from steady-state drops.
+**Underrun finding - triaged 2026-12-12 (one fixed, one open).**
+- **FIXED (semantic):** a track with NO audio regions (a pad-only / empty track) streamed nothing
+  but still reported streamer fill-lag underruns. `TrackStreamer::stateRow` now reports **0
+  underruns for a region-less track** (the lane carries no audio, so a fill lag is not a dropout).
+  After the fix the pad tracks (1-3) report 0; the phantom "1 drop on a silent lane" is gone.
+  Golden `affb3e0eddf2a747` unchanged; `gc_core_tests` green.
+- **OPEN (real region drops):** the region-carrying tracks still count gaps, clustered:
+  track 5 (bass region) 13 and track 6 (tone) 3 from ~playhead 194-199 k (**~4.1 s - exactly the
+  gesture window**; the A3 gestures/undo begin at 4.0 s and their engine-thread doc-command churn
+  delays `serviceStreamers`); tracks 4 (chop) and 7 (chord) 1-2 at ~5.72 M (**~119 s, the region-end
+  transition**); track 8 (bass) 6 mid-run. This is the first machine evidence against CAP-11's "no
+  dropouts" clause. **Caveat:** this is the DEBUG build, and the run sheet's own rule is that only a
+  release build has meaningful pacing numbers - the drops may be debug-only. Ledgered in
+  `deferred-work.md` with the recommended next step (release re-measure; if it reproduces, harden
+  the streamer against command bursts - e.g. service before/after applying doc commands, or a wider
+  lookahead - and against the region-end handoff). A1/A2 stay FAIL as written until then.
 
 **A6 note:** the AD-25 foreground service worked (playback never stopped across screen-off); only
 the keyguard unlock step needs the owner's PIN (`-UnlockPin`).

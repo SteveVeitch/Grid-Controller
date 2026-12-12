@@ -151,6 +151,7 @@ private:
     std::uint32_t fillVersion_ = 0;     // the bounds version of the frames being produced
     RegionRow activeRow_ {};            // the row the current reads serve (invalid = none)
     bool activeRowValid_ = false;
+    bool hasRegions_ = false;            // this track has at least one audio region (underruns gate it)
     bool cacheMissing_ = false;         // the named refusal's latch (re-checked periodically)
     int missingRecheck_ = 0;            // the missing-state re-check cadence
     juce::String requestedCachePath_ {};   // the ACTIVE row's real cache path (survives a failed open —
