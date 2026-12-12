@@ -322,3 +322,18 @@ track underruns 1/2/4/3/5 (tracks 4-8) vs 11/7/2/5 before, all 8 tracks sawReady
 residue (<5 per lane) remains, so A1/A2 stay FAIL strictly - the residue is the remaining open item (need
 per-track firstAtPlayhead to separate a startup transient from a boundary drop). Owner confirmed the run is
 audible at media volume 15 (the earlier "nothing playing" was the low volume; the scenario runs ~-16 dBFS).
+
+### 10c. Clipping + residue classification (2026-12-12)
+
+Owner reported clipping, then "gritty". The scenario was too hot: 5 looping regions + 3 pad tracks at unity
+track level summed past 0 dBFS (no master limiter by design). Fixture amplitude lowered 0.25 -> 0.10 (~-20 dBFS
+per source) so the worst-case 8-way sum stays under 0 dBFS. That removes the clipping, but the "grit" that
+remains is the low-rate DROPOUT clicks, classified by per-track firstAtPlayhead across runs:
+- ~1-1.6 s (tracks 5, 8): startup - the acceptance leg's own imports/cache-mints/build still contending for CPU
+  as playback begins (a harness artifact, not steady-state use);
+- ~8 s (track 7): the gesture window (A3's own mid-run command churn);
+- ~119 s (tracks 4, 6): the region-end / transport-stop handoff.
+Track counts vary run-to-run (0-7 per lane). The per-track bounds-hash fix removed the large command-correlated
+bursts; what remains is a bounded startup/gesture/end residue. Options for the remaining clicks: (a) prefill the
+streamers synchronously at transport start + a small CPU-settle before play in the leg; (b) treat the strict
+"zero drops" A2 gate as start-up/gesture-tolerant. Not yet decided.

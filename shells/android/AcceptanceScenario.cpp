@@ -101,7 +101,11 @@ std::vector<char> makeFixtureWavBytes (const Fixture& fixture)
                 env = juce::jmin (env, remain / fadeOut);
         }
 
-        const double v = juce::jlimit (-0.95, 0.95, sample * 0.25 * env);
+        // Keep each fixture quiet (~-20 dBFS peak): the acceptance scenario
+        // sums five looping regions plus three pad tracks at unity track level,
+        // so full-amplitude fixtures clipped the master (no limiter by design).
+        // 0.10 keeps the worst-case 8-source sum under 0 dBFS.
+        const double v = juce::jlimit (-0.95, 0.95, sample * 0.10 * env);
         pushU16 (bytes, (std::uint16_t) (std::int16_t) std::lround (v * 32767.0));
     }
 
