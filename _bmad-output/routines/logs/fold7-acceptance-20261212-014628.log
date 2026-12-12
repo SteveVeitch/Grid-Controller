@@ -1,0 +1,199 @@
+--------- beginning of main
+12-12 01:43:54.358 14170 14170 I GridController: activity lifecycle: onCreate instance=158601836 (a second onCreate without an app kill means the activity was RECREATED)
+12-12 01:43:54.359 14170 14170 I GridController: latency leg: off (opt-in: --ez latency_leg true)
+12-12 01:43:54.360 14170 14170 I GridController: startup smokes: off (opt-in: --ez startup_smokes true)
+12-12 01:43:54.360 14170 14170 I GridController: acceptance leg: run
+12-12 01:43:54.360 14170 14170 I GridController: mic permission: granted
+12-12 01:43:54.360 14170 14170 I GridController: onCreate: display id=0 refreshRate=120.00001 Hz size=1968x2184 densityDpi=420 rotation=0
+12-12 01:43:54.360 14170 14170 I GridController: onCreate: insets (systemBars|displayCutout, px) L=0 T=89 R=0 B=126 windowBounds=[0,0][1968,2184]
+12-12 01:43:54.370 14170 14170 I GridController: grid-controller android shell - story 10 (pad grid, sequencer Steps pane, performance ingress, record/Q/undo)
+12-12 01:43:54.371 14170 14170 I GridController: app data directory: /data/user/0/uk.steveveitch.gridcontroller
+12-12 01:43:54.371 14170 14170 I GridController: startup smokes: off (opt-in: --ez startup_smokes true)
+12-12 01:43:54.374 14170 14170 I GridController: created a new project at '/data/user/0/uk.steveveitch.gridcontroller/grid-acceptance.gcp'
+12-12 01:43:54.626 14170 14170 I GridController: audio stream opened: mode=exclusive rate=48000 Hz buffer=1536 frames (capacity 3072, burst 96) channels=2
+12-12 01:43:54.626 14170 14170 W GridController: device granted a 1536-frame buffer - outside the 128-256 frame budget (AD-13); the requested size is a target, never a silent clamp
+12-12 01:43:54.626 14170 14170 I GridController: pad grid: stream open with the engine as client (exclusive MMAP accepted: float32, low-latency performance mode, device burst 96 frames)
+12-12 01:43:54.689 14170 14170 I GridController: latency leg: off (launch with --ez latency_leg true to run the 60 s measurement)
+12-12 01:43:54.689 14170 14170 I GridController: pad grid: up - tap pads in Perform, pick the capture tier in the strip below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program; program the pattern in Steps (tap a cell, drag its lane bar, set swing/length) and play it against the click; the automated latency leg (opt-in: am start --ez latency_leg true) taps 16th notes at 180 BPM for 60 s and logs every measured delta
+12-12 01:43:54.690 14170 14170 I GridController: activity lifecycle: onResume
+12-12 01:43:54.691 14170 14170 I GridController: onResume: display id=0 refreshRate=120.00001 Hz size=1968x2184 densityDpi=420 rotation=0
+12-12 01:43:54.809 14170 14170 I GridController: no change: output route unchanged
+12-12 01:43:54.821 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x2184 density=2.625
+12-12 01:43:54.822 14170 14170 I GridController: display settle: signal received (display=0 1968x2184 density=2.62)
+12-12 01:43:54.890 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x2184 density=2.625
+12-12 01:43:54.960 14170 14170 I GridController: display settle: JUCE display id=main bounds=0 0 749.714 832 scale=2.62
+12-12 01:43:54.965 14170 14170 I GridController: display settle: window re-attached (flags=481 bounds before=0 0 750 832 after=0 0 750 832)
+12-12 01:43:55.192 14170 14170 I GridController: safe area: bottom=126px (48.0dp)
+12-12 01:43:55.192 14170 14170 I GridController: safe area: bottom 126px -> 48dp (the strip layout moved above the OS overlay)
+12-12 01:43:55.712 14170 14170 I GridController: output route: wired/other - "SM-F966B" (device id 3)
+12-12 01:43:57.820 14170 14170 I GridController: acceptance: build - 8 tracks, 5 pad programs, 88 step records, 2 clips, 5 regions
+12-12 01:43:57.870 14170 14170 I GridController: acceptance: A1 playing from bar 0 (120 s run started)
+12-12 01:43:57.920 14170 14170 I GridController: program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; undone program edits surface here)
+12-12 01:43:57.921 14170 14170 I GridController: prewarm: the stream cache for 'Region 1' is ready (96000 frames)
+12-12 01:43:57.927 14170 14170 I GridController: prewarm: the stream cache for 'Region 2' is ready (48000 frames)
+12-12 01:43:57.932 14170 14170 I GridController: prewarm: the stream cache for 'Region 3' is ready (144000 frames)
+12-12 01:43:57.939 14170 14170 I GridController: prewarm: the stream cache for 'Region 4' is ready (96000 frames)
+12-12 01:43:57.943 14170 14170 I GridController: prewarm: the stream cache for 'Region 5' is ready (48000 frames)
+12-12 01:43:57.999 14170 14170 I GridController: acceptance: heartbeat playhead=3456 playing=1 voices=6
+12-12 01:43:58.020 14170 14170 I GridController: playback: RT transport playing - starting the foreground service (AD-25)
+12-12 01:43:58.023 14170 14170 I GridController: audio focus: request GRANTED (a denial is treated as a loss)
+12-12 01:43:58.100 14170 14170 I GridController: playback service: foreground (the process is pinned while the transport plays)
+12-12 01:44:00.082 14170 14170 I GridController: acceptance: heartbeat playhead=103488 playing=1 voices=5
+12-12 01:44:02.088 14170 14170 I GridController: acceptance: heartbeat playhead=199776 playing=1 voices=5
+12-12 01:44:04.089 14170 14170 I GridController: acceptance: heartbeat playhead=295872 playing=1 voices=7
+12-12 01:44:06.095 14170 14170 I GridController: acceptance: heartbeat playhead=392160 playing=1 voices=6
+12-12 01:44:08.097 14170 14170 I GridController: acceptance: heartbeat playhead=488256 playing=1 voices=5
+12-12 01:44:10.197 14170 14170 I GridController: acceptance: heartbeat playhead=589056 playing=1 voices=7
+12-12 01:44:12.205 14170 14170 I GridController: acceptance: heartbeat playhead=685440 playing=1 voices=4
+12-12 01:44:14.206 14170 14170 I GridController: acceptance: heartbeat playhead=781440 playing=1 voices=7
+12-12 01:44:16.308 14170 14170 I GridController: acceptance: heartbeat playhead=882336 playing=1 voices=7
+12-12 01:44:18.407 14170 14170 I GridController: acceptance: heartbeat playhead=983040 playing=1 voices=10
+12-12 01:44:20.466 14170 14170 I GridController: acceptance: heartbeat playhead=1081920 playing=1 voices=5
+12-12 01:44:22.480 14170 14170 I GridController: acceptance: heartbeat playhead=1178592 playing=1 voices=5
+12-12 01:44:24.017 14170 14170 I GridController: autosave written to '/data/user/0/uk.steveveitch.gridcontroller/grid-acceptance.gcp--345097864800073866.autosave' (39 undo entries)
+12-12 01:44:24.512 14170 14170 I GridController: acceptance: heartbeat playhead=1276128 playing=1 voices=7
+12-12 01:44:26.576 14170 14170 I GridController: acceptance: heartbeat playhead=1375200 playing=1 voices=4
+12-12 01:44:28.676 14170 14170 I GridController: acceptance: heartbeat playhead=1476000 playing=1 voices=7
+12-12 01:44:30.707 14170 14170 I GridController: acceptance: heartbeat playhead=1573536 playing=1 voices=7
+12-12 01:44:32.747 14170 14170 I GridController: acceptance: heartbeat playhead=1671456 playing=1 voices=9
+12-12 01:44:34.763 14170 14170 I GridController: acceptance: heartbeat playhead=1768224 playing=1 voices=6
+12-12 01:44:36.326 14170 14192 I GridController: session: track 1 launched clip 1 at bar 16
+12-12 01:44:36.785 14170 14170 I GridController: acceptance: heartbeat playhead=1865280 playing=1 voices=5
+12-12 01:44:38.832 14170 14170 I GridController: acceptance: heartbeat playhead=1963488 playing=1 voices=9
+12-12 01:44:40.872 14170 14170 I GridController: acceptance: heartbeat playhead=2061408 playing=1 voices=5
+12-12 01:44:42.911 14170 14170 I GridController: acceptance: heartbeat playhead=2159328 playing=1 voices=4
+12-12 01:44:44.984 14170 14170 I GridController: acceptance: heartbeat playhead=2258784 playing=1 voices=8
+12-12 01:44:47.003 14170 14170 I GridController: acceptance: heartbeat playhead=2355744 playing=1 voices=4
+12-12 01:44:49.022 14170 14170 I GridController: acceptance: heartbeat playhead=2452608 playing=1 voices=7
+12-12 01:44:51.062 14170 14170 I GridController: acceptance: heartbeat playhead=2550528 playing=1 voices=6
+12-12 01:44:53.171 14170 14170 I GridController: acceptance: heartbeat playhead=2651808 playing=1 voices=8
+12-12 01:44:53.618 15899 15899 I GcAcceptance: A5 begin
+12-12 01:44:53.735 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x2184 density=2.625
+12-12 01:44:53.736 14170 14170 I GridController: activity onConfigurationChanged: orientation=2 screenLayout=3 smallestScreenWidthDp=686 screenWidthDp=750 screenHeightDp=686
+12-12 01:44:53.736 14170 14170 I GridController: onConfigurationChanged: display id=0 refreshRate=120.00001 Hz size=1968x1800 densityDpi=420 rotation=0
+12-12 01:44:53.737 14170 14170 I GridController: display change (onConfigurationChanged): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:44:53.756 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:44:53.757 14170 14170 I GridController: display settle: signal received (display=0 1968x1800 density=2.62)
+12-12 01:44:53.882 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:44:53.998 14170 14170 I GridController: display settle: JUCE display id=main bounds=0 0 749.714 685.714 scale=2.62
+12-12 01:44:54.004 14170 14170 I GridController: display settle: window re-attached (flags=481 bounds before=0 0 750 686 after=0 0 750 686)
+12-12 01:44:54.021 14170 14170 I GridController: autosave written to '/data/user/0/uk.steveveitch.gridcontroller/grid-acceptance.gcp--345097864800073866.autosave' (31 undo entries)
+12-12 01:44:54.227 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:44:55.252 14170 14170 I GridController: acceptance: heartbeat playhead=2751648 playing=1 voices=5
+12-12 01:44:57.292 14170 14170 I GridController: acceptance: heartbeat playhead=2849568 playing=1 voices=5
+12-12 01:44:57.753 16112 16112 I GcAcceptance: A5 end
+12-12 01:44:59.391 14170 14170 I GridController: acceptance: heartbeat playhead=2950368 playing=1 voices=7
+12-12 01:45:01.490 14170 14170 I GridController: acceptance: heartbeat playhead=3051072 playing=1 voices=4
+12-12 01:45:03.584 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:03.584 14170 14170 I GridController: acceptance: heartbeat playhead=3151584 playing=1 voices=6
+12-12 01:45:03.991 14170 14170 I GridController: activity lifecycle: onPause
+12-12 01:45:03.991 14170 14170 I GridController: app suspended - finalising an open mic take (AD-25)
+12-12 01:45:04.016 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:05.595 14170 14170 I GridController: acceptance: heartbeat playhead=3248160 playing=1 voices=5
+12-12 01:45:07.599 14170 14170 I GridController: acceptance: heartbeat playhead=3344256 playing=1 voices=9
+12-12 01:45:09.605 14170 14170 I GridController: acceptance: heartbeat playhead=3440640 playing=1 voices=4
+12-12 01:45:10.081 14170 14170 I GridController: activity lifecycle: onResume
+12-12 01:45:10.082 14170 14170 I GridController: onResume: display id=0 refreshRate=120.00001 Hz size=1968x1800 densityDpi=420 rotation=0
+12-12 01:45:10.256 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:10.754 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:11.684 14170 14170 I GridController: acceptance: heartbeat playhead=3540384 playing=1 voices=5
+12-12 01:45:13.750 14170 14170 I GridController: acceptance: heartbeat playhead=3639552 playing=1 voices=8
+12-12 01:45:13.814 16554 16554 I GcAcceptance: A6 begin
+12-12 01:45:14.113 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:14.397 14170 14170 I GridController: activity lifecycle: onPause
+12-12 01:45:14.397 14170 14170 I GridController: app suspended - finalising an open mic take (AD-25)
+12-12 01:45:14.398 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:14.633 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:14.726 14170 14192 I GridController: session: track 1 stopped at bar 32
+12-12 01:45:14.726 14170 14192 I GridController: session: track 2 launched clip 2 at bar 32
+12-12 01:45:15.796 14170 14170 I GridController: acceptance: heartbeat playhead=3737760 playing=1 voices=4
+12-12 01:45:16.997 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:17.805 14170 14170 I GridController: acceptance: heartbeat playhead=3834240 playing=1 voices=7
+12-12 01:45:18.826 14170 14170 I GridController: activity lifecycle: onResume
+12-12 01:45:18.827 14170 14170 I GridController: onResume: display id=0 refreshRate=120.00001 Hz size=1968x1800 densityDpi=420 rotation=0
+12-12 01:45:18.828 14170 14170 I GridController: onResume: insets (systemBars|displayCutout, px) L=0 T=89 R=0 B=0 windowBounds=[0,0][1968,1800]
+12-12 01:45:19.305 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:19.306 14170 14170 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:45:19.834 14170 14170 I GridController: acceptance: heartbeat playhead=3931584 playing=1 voices=8
+12-12 01:45:21.892 14170 14170 I GridController: acceptance: heartbeat playhead=4030368 playing=1 voices=3
+12-12 01:45:23.932 14170 14170 I GridController: acceptance: heartbeat playhead=4128288 playing=1 voices=7
+12-12 01:45:24.052 14170 14170 I GridController: autosave written to '/data/user/0/uk.steveveitch.gridcontroller/grid-acceptance.gcp--345097864800073866.autosave' (39 undo entries)
+12-12 01:45:25.988 14170 14170 I GridController: acceptance: heartbeat playhead=4226976 playing=1 voices=5
+12-12 01:45:28.029 14170 14170 I GridController: acceptance: heartbeat playhead=4324896 playing=1 voices=10
+12-12 01:45:30.069 14170 14170 I GridController: acceptance: heartbeat playhead=4422816 playing=1 voices=5
+12-12 01:45:32.109 14170 14170 I GridController: acceptance: heartbeat playhead=4520832 playing=1 voices=5
+12-12 01:45:34.201 14170 14170 I GridController: acceptance: heartbeat playhead=4621248 playing=1 voices=7
+12-12 01:45:36.201 14170 14170 I GridController: acceptance: heartbeat playhead=4717152 playing=1 voices=4
+12-12 01:45:36.986 17390 17390 I GcAcceptance: A6 end
+12-12 01:45:38.205 14170 14170 I GridController: acceptance: heartbeat playhead=4813440 playing=1 voices=8
+12-12 01:45:40.270 14170 14170 I GridController: acceptance: heartbeat playhead=4912512 playing=1 voices=7
+12-12 01:45:42.338 14170 14170 I GridController: acceptance: heartbeat playhead=5011776 playing=1 voices=10
+12-12 01:45:44.439 14170 14170 I GridController: acceptance: heartbeat playhead=5112672 playing=1 voices=6
+12-12 01:45:46.537 14170 14170 I GridController: acceptance: heartbeat playhead=5213376 playing=1 voices=7
+12-12 01:45:48.537 14170 14170 I GridController: acceptance: heartbeat playhead=5309280 playing=1 voices=7
+12-12 01:45:50.541 14170 14170 I GridController: acceptance: heartbeat playhead=5405568 playing=1 voices=5
+12-12 01:45:52.641 14170 14170 I GridController: acceptance: heartbeat playhead=5506272 playing=1 voices=8
+12-12 01:45:53.126 14170 14192 I GridController: session: track 2 stopped at bar 48
+12-12 01:45:54.741 14170 14170 I GridController: acceptance: heartbeat playhead=5607072 playing=1 voices=6
+12-12 01:45:56.840 14170 14170 I GridController: acceptance: heartbeat playhead=5707872 playing=1 voices=10
+12-12 01:45:57.970 14170 14170 I GridController: playback: RT transport stopped - stopping the foreground service
+12-12 01:45:57.972 14170 14170 I GridController: audio focus: abandoned (transport stopped)
+12-12 01:45:58.040 14170 14170 I GridController: playback service: stopped (the transport is no longer playing)
+12-12 01:45:58.058 14170 14170 I GridController: explicit save written to '/data/user/0/uk.steveveitch.gridcontroller/grid-acceptance.gcp' (39 undo entries)
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 1 peak=1 firstAtPlayhead=3456
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 2 peak=1 firstAtPlayhead=3456
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 3 peak=1 firstAtPlayhead=3456
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 4 peak=1 firstAtPlayhead=5736960
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 5 peak=11 firstAtPlayhead=199776
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 6 peak=1 firstAtPlayhead=2886528
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 7 peak=3 firstAtPlayhead=238272
+12-12 01:45:58.058 14170 14170 W GridController: acceptance: underruns track 8 peak=9 firstAtPlayhead=16992
+12-12 01:45:58.058 14170 14170 E GridController: acceptance: A1 FAIL: continuous from bar 0 (playhead 0 -> 120 s), >0 underruns, 8/8 strips sounded
+12-12 01:45:58.058 14170 14170 E GridController: acceptance: A2 FAIL: voices peaked at 10/64, >0 underruns, tempo 100.000 BPM, rate 48000 Hz
+12-12 01:45:58.058 14170 14170 I GridController: acceptance: A3 PASS: 8/8 mix gestures applied mid-run
+12-12 01:45:58.058 14170 14170 I GridController: acceptance: A4 PASS: one command per gesture; undos restored the pre-gesture mixer; redos restored it; arrangement untouched
+12-12 01:45:58.059 14170 14170 I GridController: acceptance: complete - A1 FAIL, A2 FAIL, A3 PASS, A4 PASS
+12-12 01:46:01.446 18312 18312 I GridController: activity lifecycle: onCreate instance=158601836 (a second onCreate without an app kill means the activity was RECREATED)
+12-12 01:46:01.452 18312 18312 I GridController: latency leg: off (opt-in: --ez latency_leg true)
+12-12 01:46:01.452 18312 18312 I GridController: startup smokes: off (opt-in: --ez startup_smokes true)
+12-12 01:46:01.452 18312 18312 I GridController: acceptance leg: verify
+12-12 01:46:01.452 18312 18312 I GridController: mic permission: granted
+12-12 01:46:01.452 18312 18312 I GridController: onCreate: display id=0 refreshRate=120.00001 Hz size=1968x1800 densityDpi=420 rotation=0
+12-12 01:46:01.453 18312 18312 I GridController: onCreate: insets (systemBars|displayCutout, px) L=0 T=89 R=0 B=126 windowBounds=[0,0][1968,1800]
+12-12 01:46:01.465 18312 18312 I GridController: grid-controller android shell - story 10 (pad grid, sequencer Steps pane, performance ingress, record/Q/undo)
+12-12 01:46:01.466 18312 18312 I GridController: app data directory: /data/user/0/uk.steveveitch.gridcontroller
+12-12 01:46:01.466 18312 18312 I GridController: startup smokes: off (opt-in: --ez startup_smokes true)
+12-12 01:46:01.482 18312 18312 I GridController: opened '/data/user/0/uk.steveveitch.gridcontroller/grid-acceptance.gcp' (undo history: 39 entries, redo: 0)
+12-12 01:46:01.485 18312 18312 I GridController: relink: 6 asset(s) resolved by hash
+12-12 01:46:01.486 18312 18312 I GridController: acceptance: restore PASS: the reopened doc equals the saved scenario
+12-12 01:46:01.730 18312 18312 I GridController: audio stream opened: mode=exclusive rate=48000 Hz buffer=1536 frames (capacity 3072, burst 96) channels=2
+12-12 01:46:01.730 18312 18312 W GridController: device granted a 1536-frame buffer - outside the 128-256 frame budget (AD-13); the requested size is a target, never a silent clamp
+12-12 01:46:01.730 18312 18312 I GridController: pad grid: stream open with the engine as client (exclusive MMAP accepted: float32, low-latency performance mode, device burst 96 frames)
+12-12 01:46:01.795 18312 18312 I GridController: prewarm: the stream cache for 'Region 1' is ready (96000 frames)
+12-12 01:46:01.800 18312 18312 I GridController: prewarm: the stream cache for 'Region 2' is ready (48000 frames)
+12-12 01:46:01.804 18312 18312 I GridController: prewarm: the stream cache for 'Region 3' is ready (144000 frames)
+12-12 01:46:01.812 18312 18312 I GridController: prewarm: the stream cache for 'Region 4' is ready (96000 frames)
+12-12 01:46:01.816 18312 18312 I GridController: prewarm: the stream cache for 'Region 5' is ready (48000 frames)
+12-12 01:46:01.818 18312 18312 I GridController: latency leg: off (launch with --ez latency_leg true to run the 60 s measurement)
+12-12 01:46:01.818 18312 18312 I GridController: pad grid: up - tap pads in Perform, pick the capture tier in the strip below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program; program the pattern in Steps (tap a cell, drag its lane bar, set swing/length) and play it against the click; the automated latency leg (opt-in: am start --ez latency_leg true) taps 16th notes at 180 BPM for 60 s and logs every measured delta
+12-12 01:46:01.820 18312 18312 I GridController: activity lifecycle: onResume
+12-12 01:46:01.821 18312 18312 I GridController: onResume: display id=0 refreshRate=120.00001 Hz size=1968x1800 densityDpi=420 rotation=0
+12-12 01:46:01.926 18312 18312 I GridController: program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; undone program edits surface here)
+12-12 01:46:01.927 18312 18312 I GridController: no change: output route unchanged
+12-12 01:46:01.984 18312 18312 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:46:01.985 18312 18312 I GridController: display settle: signal received (display=0 1968x1800 density=2.62)
+12-12 01:46:02.020 18312 18312 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:46:02.133 18312 18312 I GridController: display settle: JUCE display id=main bounds=0 0 749.714 685.714 scale=2.62
+12-12 01:46:02.139 18312 18312 I GridController: display settle: window re-attached (flags=481 bounds before=0 0 750 686 after=0 0 750 686)
+12-12 01:46:02.322 18312 18312 I GridController: safe area: bottom=126px (48.0dp)
+12-12 01:46:02.323 18312 18312 I GridController: safe area: bottom 126px -> 48dp (the strip layout moved above the OS overlay)
+12-12 01:46:02.681 18312 18312 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x1800 density=2.625
+12-12 01:46:02.691 18312 18312 I GridController: activity onConfigurationChanged: orientation=1 screenLayout=3 smallestScreenWidthDp=750 screenWidthDp=750 screenHeightDp=832
+12-12 01:46:02.691 18312 18312 I GridController: onConfigurationChanged: display id=0 refreshRate=120.00001 Hz size=1968x2184 densityDpi=420 rotation=0
+12-12 01:46:02.694 18312 18312 I GridController: display change (onConfigurationChanged): activity display=0 decor display=0 bounds=1968x2184 density=2.625
+12-12 01:46:02.781 18312 18312 I GridController: display settle: signal received (display=0 1968x2184 density=2.62)
+12-12 01:46:02.781 18312 18312 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x2184 density=2.625
+12-12 01:46:02.781 18312 18312 I GridController: display change (DisplayListener display=0): activity display=0 decor display=0 bounds=1968x2184 density=2.625
+12-12 01:46:02.828 18312 18312 I GridController: output route: wired/other - "SM-F966B" (device id 3)
+12-12 01:46:02.875 18312 18312 I GridController: display settle: JUCE display id=main bounds=0 0 749.714 832 scale=2.62
+12-12 01:46:02.882 18312 18312 I GridController: display settle: window re-attached (flags=481 bounds before=0 0 750 832 after=0 0 750 832)

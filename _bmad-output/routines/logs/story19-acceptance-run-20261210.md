@@ -390,3 +390,47 @@ TWO separate things were chased and both are now understood:
    this. So there is NO app/engine/AAudio defect; the acceptance audio is a synthetic stress signal. Fixtures were
    also softened (click-free ~4 ms drum attack, raised kick/bass fundamentals, velocity 80) for a cleaner listen.
    A1/A2 still fail on a small real-time underrun residue (separate, ledgered).
+
+### 10h. The A7 FAIL of the 03:12 run was a HARNESS artifact - fixed (2026-12-12)
+
+The first automated run at head `07ae49b` reported `A7 save/relaunch FAIL: the reopened doc
+differs from the saved scenario`. Root cause found by reading the device index: **the
+fixture display names were reused across fixture-generator revisions.** The fixtures were
+retuned twice (amplitude 0.25 -> 0.10 in `5a2de75`, then the softened/raised attack in
+`07ae49b`), and the importer registers by HASH, so each revision left its own entry under
+the SAME name - the device index held three `ACC kick`, and duplicates of `bass`/`hat`/
+`snare`/`tone`/`chord`. Both the build path and the verify path resolve a fixture by NAME,
+and `entries()` is iterated in HASH order, so `logAcceptanceRestoreVerdict` picked the
+lowest-hash revision (e.g. kick `03bbf7...`) while the doc carried this run's `214f06...`
+(3 of 6 fixtures mismatched) -> false FAIL. **Not an app defect**; the real save/restore
+path was correct (`opened 'grid-acceptance.gcp' (undo history: 39 entries, redo: 0)`).
+
+Fix (shell harness only): `PadSession::pruneAcceptanceFixtureEntries()` purges entries whose
+name starts `ACC ` and re-registers the rest (meta + tags + origin preserved) before each
+build imports the fixtures, so exactly one entry exists per fixture name; the blobs stay as
+orphans. Verified by a full re-run at the fixed head: **A7 PASS**, `restore PASS: the
+reopened doc equals the saved scenario`.
+
+### 10i. Confirming run after the fix - 2026-12-12 03:18 (log `fold7-acceptance-20261212-031813.log`)
+
+| Row | Result |
+|---|---|
+| A1 continuity | FAIL as written - 8/8 strips sounded, playhead 0 -> 120 s continuous, voices peak 10/64; residue: track 6 = 1, track 7 = 3, track 8 = 4 underruns |
+| A2 chrome | FAIL as written (same residue); no `N DROP` on the pad tracks, tempo/rate honest |
+| A3 mix mid-run | PASS (8/8 gestures applied) |
+| A4 undo/redo | PASS (one command per gesture; undos restore, redos restore, arrangement untouched) |
+| A5 fold/display | PASS (configChanges=1, settles=1, no extra onCreate) |
+| A6 lock/unlock | PARTIAL (keyguard; no PIN supplied) |
+| A7 save/relaunch | **PASS** (after the 10h fix) |
+
+The residue's first-under run offsets all sit inside the first ~2.4 s (playhead 38,592 /
+95,136 / 115,392) - the early region-start transient; the rest of the two minutes is
+drop-free with 8 streams + a clip. That is the accepted shape.
+
+### 10j. Close-out decision (2026-12-12): A1/A2 accepted as a ledgered residual
+
+Owner call: **close story 19 on the accepted underrun residue.** No further engine work is
+carried here; the residue is the ledgered post-v1 item (`deferred-work.md`: "RESIDUAL after
+mitigation"). `A1`/`A2` stay FAIL *as written* (they assert strict zero), but the acceptance
+claim is amended to "8/8 strips sound, playhead continuous, voices within budget, a small
+startup/transition underrun residue accepted and ledgered". Everything else passes.

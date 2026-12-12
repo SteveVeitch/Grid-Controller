@@ -5242,9 +5242,41 @@ private:
         restoreVerdictLogged_ = true;
     }
 
+    // Re-imports the acceptance fixtures under their stable display names. The
+    // fixture BYTES change when the generator is retuned (softened attack, raised
+    // fundamentals), and an import registers by HASH, which leaves the previous
+    // revision's entry sitting beside the new one under the same display name.
+    // Both the build and the A7 verify path resolve a fixture by NAME, so a stale
+    // duplicate (entries are iterated in hash order, not age) made the verify pick
+    // an older revision's hash and report "the reopened doc differs" - the false
+    // A7 FAIL of 2026-12-12. Purging the ACC entries first leaves exactly one
+    // entry per fixture name; the blobs stay (orphans only, never served).
+    void pruneAcceptanceFixtureEntries()
+    {
+        gc::core::project::LibraryIndex fresh;
+        bool pruned = false;
+        for (const auto& entry : index.entries())
+        {
+            if (entry.name.startsWith ("ACC "))
+            {
+                pruned = true;
+                continue;
+            }
+            const auto registered = fresh.registerImported (entry.hashHex, entry.name, entry.meta, entry.origin);
+            if (! registered.ok)
+                services.log (LogSeverity::warning, "acceptance: could not carry the index entry '" + entry.name
+                                                        + "' past the fixture prune: " + registered.reason);
+            if (! entry.tags.isEmpty())
+                (void) fresh.setTags (entry.hashHex, entry.tags);
+        }
+        if (pruned)
+            index = std::move (fresh);
+    }
+
     void acceptanceImportFixtures()
     {
         using namespace gc::acceptance;
+        pruneAcceptanceFixtureEntries();
         const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
         const auto appData = services.appDataDirectory();
         const auto indexPath = gc::core::project::ProjectController::libraryIndexPathFor (services);

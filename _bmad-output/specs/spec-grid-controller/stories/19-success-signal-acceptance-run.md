@@ -87,6 +87,21 @@ context:
   microphone legs F25-F30 in a quiet room, the picked-path export + stems, and
   ratification of the buffer-grant decision. Until those run, the acceptance
   criteria are only partly verified and the story stays in `review`.
+- **2026-12-12 close-out (head `07ae49b` + the harness fix):** the automated A1-A7
+  leg was run to a stable verdict on the Fold7. A1/A2 report the ledgered underrun
+  residue (8/8 strips sound, playhead continuous 0 -> 120 s, voices peak 10/64; 1/3/4
+  drops on tracks 6/7/8, all inside the first ~2.4 s) - **owner decision: accepted +
+  ledgered, A1/A2 stay FAIL as written and the acceptance claim is amended** (see
+  `routines/logs/story19-acceptance-run-20261210.md` sections 10h-10j). A3/A4/A5 PASS,
+  A6 PARTIAL (no PIN supplied for the keyguard), A7 PASS. One false A7 FAIL was
+  diagnosed as a harness artifact - fixture display names were reused across fixture
+  revisions, so the verify path resolved an older hash by name; `PadSession::pruneAcceptanceFixtureEntries()`
+  now purges `ACC *` index entries before the build imports, leaving one entry per
+  name (blobs stay as orphans). Not an app defect; the container save/restore path was
+  correct throughout.
+- **Gate at close-out:** `build-windows.bat test` (`CMAKE_BUILD_PARALLEL_LEVEL=2`) -
+  `gc_core_tests` 323 cases / 554,087 assertions, `gc_ui_tests` 135 / 4,785, golden
+  `affb3e0eddf2a747` unchanged; `build-fold7.bat install` green (arm64 debug).
 
 ## Verification
 
@@ -99,6 +114,12 @@ context:
   rate=48000 Hz buffer=1536 frames (capacity 3072, burst 96) channels=2`;
   `relink: 46 asset(s) resolved by hash`.
 - Windows smoke: exit 0 with the data-directory fix; production index unchanged.
+- 2026-12-12 (head `07ae49b` + harness fix): `build-windows.bat test` green -
+  `gc_core_tests` 323 / 554,087, `gc_ui_tests` 135 / 4,785, golden unchanged;
+  `scripts/run-fold7-acceptance.ps1` on `RFCY71NTX8Y`: A1/A2 FAIL (accepted residue),
+  A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard); logs
+  `fold7-acceptance-20261212-031312.log` (pre-fix, A7 FAIL - harness artifact) and
+  `fold7-acceptance-20261212-031813.log` (post-fix, A7 PASS).
 
 ## Spec Change Log
 
