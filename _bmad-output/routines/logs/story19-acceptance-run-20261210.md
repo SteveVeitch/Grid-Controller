@@ -337,3 +337,15 @@ Track counts vary run-to-run (0-7 per lane). The per-track bounds-hash fix remov
 bursts; what remains is a bounded startup/gesture/end residue. Options for the remaining clicks: (a) prefill the
 streamers synchronously at transport start + a small CPU-settle before play in the leg; (b) treat the strict
 "zero drops" A2 gate as start-up/gesture-tolerant. Not yet decided.
+
+### 10d. Decision (2026-12-12): settle added, residual accepted + ledgered
+
+Per the owner's call ("add CPU-settle, then stop"): the acceptance leg now waits ~2 s after the build applies
+(pool hydrated) before starting playback, so the engine finishes its post-build rebuild/publish while the
+transport is stopped (the RT playhead cannot outrun a stopped streamer). This is "slightly better" by ear and
+removes the worst startup click, but a small residual REMAINS (measured: track 6 ~0.47 s first-buffer, tracks
+7/8 ~3.5-6 s transitions, track 5 ~119 s region-end/stop; 2-7 per lane). A1/A2 stay FAIL strictly. This is now
+a real-time streamer start/transition robustness item for a FOCUSED follow-up (synchronous prefill at play,
+priority, or transition-handoff work), NOT resolved here. A3/A4/A5/A7 PASS; the app's steady-state playback and
+the automation are delivered. The "grit" is the dense stress content (fast hi-hat + 5 looping regions) plus
+these occasional clicks; fixture amplitude is 0.10 (no clipping).

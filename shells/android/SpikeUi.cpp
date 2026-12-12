@@ -5346,7 +5346,15 @@ private:
         {
             gc::core::engine::EngineTelemetryFrame frame;
             juce::ignoreUnused (engine->readEngineTelemetry (frame));
-            if (frame.poolEntriesHydrated >= 5 || now - acceptancePhaseStartMs_ > 10000)
+            // Settle ~2 s after the build applied (pool hydrated): let the engine
+            // finish the post-build strip/program/region rebuild and snapshot
+            // publish while the transport is still STOPPED (the RT playhead does
+            // not advance, so the streamer cannot be outrun). Starting playback
+            // immediately raced that rebuild and produced startup underruns
+            // (~1-1.6 s) - a harness artifact, not real use.
+            const bool hydrated = frame.poolEntriesHydrated >= 5;
+            const bool settled = now - acceptancePhaseStartMs_ >= 2000;
+            if ((hydrated && settled) || now - acceptancePhaseStartMs_ > 10000)
             {
                 juce::ignoreUnused (engine->setArrangementPlay (true));
                 juce::ignoreUnused (engine->transportLocate (0));
