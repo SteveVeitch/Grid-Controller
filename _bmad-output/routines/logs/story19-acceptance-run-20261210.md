@@ -363,3 +363,15 @@ This is a focused follow-up: reproduce a multi-region play (regions at bars 0,2,
 story-15 EngineTests case and find why the later-starting streamers never leave idle. The synchronous prefill
 at play/locate is kept (sound; tests green; helps the start when regions do activate) but does not, by itself,
 fix activation.
+
+### 10f. Headless repro (2026-12-12): logic is correct -> device failure is real-time
+
+Added 	ests/EngineTests.cpp case "story 19 repro: regions starting at bars 0/2/4/6/8 all stream". It plays
+five regions at bars 0/2/4/6/8 (480 BPM, 24k bar) for two bars past the last start and asserts EVERY track
+reaches StreamState::ready and carries an active region. Result: PASSES deterministically - tracks reach ready
+at 0 / 47,872 / 95,744 / 143,872 / 191,744 samples (their bar starts), 0 underruns. CONCLUSION: the region
+activation/fill logic is correct. The device's intermittent non-activation (4/8, later regions idle) is therefore
+a real-time scheduling / telemetry / lifecycle effect on the Fold7, not the fill algorithm. Candidate causes to
+investigate on-device: serviceStreamers using rtEffectivePlayhead (if the RT telemetry read is missed the origin
+falls back to 0), the engine thread being descheduled, or AAudio start/stop interactions - NOT the bar-grid or
+activation code. The repro is kept as a regression guard.

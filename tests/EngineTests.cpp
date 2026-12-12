@@ -8170,3 +8170,81 @@ TEST_CASE ("story 15: a real-length source in a 4-bar region at bar 17 plays onc
     MESSAGE ("first mismatch at transport ", firstMismatch, " (region starts ", startFrame, ")");
     CHECK (firstMismatch < 0);
 }
+
+//==============================================================================
+// Story 19 repro (2026-12-12): the acceptance leg intermittently showed regions
+// whose start bar > 0 never activating (only the bar-0 region streamed), which
+// makes a "zero underruns" run a false clean pass. This deterministic repro
+// plays five regions at bars 0/2/4/6/8 for the full span and asserts EVERY
+// track reaches StreamState::ready and carries an active region - i.e. the
+// later-starting regions must not stay idle. If this passes headlessly, the
+// device failure is a real-time scheduling/race effect rather than fill logic.
+TEST_CASE ("story 19 repro: regions starting at bars 0/2/4/6/8 all stream (later regions must not stay idle)")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("c", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    // 480 BPM: one bar = 24,000 frames — regions at bars 0/2/4/6/8 start at
+    // 0 / 48k / 96k / 144k / 192k.
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    for (int i = 0; i < 5; ++i)
+        harness.addTrack (i + 1, "Track");
+    writeStreamCache (harness, hashHex, 48000, 24000);
+
+    for (int i = 0; i < 5; ++i)
+    {
+        gc::core::project::AudioRegion region;
+        region.trackId = i + 1;
+        region.name = juce::String ("Region ") + juce::String (i + 1);
+        region.hashHex = hashHex;
+        region.startBar = i * 2;      // 0,2,4,6,8
+        region.lengthBars = 50;
+        region.sourceLengthFrames = 24000;
+        region.loop = 1;
+        REQUIRE (addRegion (harness, region));
+    }
+    harness.runEngine();   // rows derive + prewarm
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    bool sawReady[5] {};
+    bool sawActive[5] {};
+    int maxUnderruns[5] {};
+    std::int64_t firstReadyAt[5];
+    for (int i = 0; i < 5; ++i) firstReadyAt[i] = -1;
+
+    const std::int64_t stop = 240000;   // two bars past region 5's start (192k)
+    for (std::int64_t pos = 0; pos < stop; pos += kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+        EngineTelemetryFrame frame;
+        if (! harness.readEngine (frame))
+            continue;
+        for (int t = 0; t < frame.trackAudioFeed.trackCount && t < 5; ++t)
+        {
+            const auto& row = frame.trackAudioFeed.tracks[(std::size_t) t];
+            const int idx = (int) row.trackId - 1;
+            if (idx < 0 || idx >= 5)
+                continue;
+            if (row.state == gc::core::engine::StreamState::ready)
+            {
+                if (firstReadyAt[idx] < 0) firstReadyAt[idx] = pos;
+                sawReady[idx] = true;
+            }
+            if (row.activeRegionId != 0)
+                sawActive[idx] = true;
+            if (row.underruns > maxUnderruns[idx])
+                maxUnderruns[idx] = row.underruns;
+        }
+    }
+
+    for (int i = 0; i < 5; ++i)
+    {
+        MESSAGE ("region track ", i + 1, " sawReady=", sawReady[i], " sawActive=", sawActive[i],
+                 " firstReadyAt=", firstReadyAt[i], " underruns=", maxUnderruns[i]);
+        CHECK (sawReady[i]);
+        CHECK (sawActive[i]);
+    }
+}
