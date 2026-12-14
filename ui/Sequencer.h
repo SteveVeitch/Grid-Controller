@@ -67,6 +67,13 @@ class Sequencer final : public juce::Component
 public:
     enum StepField : int { velocity = 0, probability, ratchet, length, on };
 
+    // Story 21: the LEN drag's ONE non-linear axis. Value 0 (natural) sits at
+    // the top notch; 1..100 % maps at 2 px per percent; above one 16th the axis
+    // jumps in whole 16ths at 8 px each, up to the cap. Pure static so the
+    // headless tests pin the endpoints and monotonicity.
+    [[nodiscard]] static int lengthDragAxis (int lengthValue) noexcept;
+    [[nodiscard]] static int lengthFromDragAxis (int axisPx) noexcept;
+
     // The running gesture kinds (the headless tests observe the armed drag).
     enum class Drag : int
     {
@@ -772,13 +779,6 @@ private:
     // Starts a drag gesture if the position sits on its cell; returns true
     // when armed.
     bool armDrag (Drag kind, juce::Point<float> position, int startValue);
-
-    // Story 21: the LEN drag's ONE non-linear axis. Value 0 (natural) sits at
-    // the top notch; 1..100 % maps at 2 px per percent; above one 16th the axis
-    // jumps in whole 16ths at 8 px each, up to the cap. Pure static so the
-    // headless tests pin the endpoints and monotonicity.
-    [[nodiscard]] static int lengthDragAxis (int lengthValue) noexcept;
-    [[nodiscard]] static int lengthFromDragAxis (int axisPx) noexcept;
 
     // Story 9a: the ONE geometry path (recompute from the raw zoom + the
     // requested first column; returns true when the layout changed).

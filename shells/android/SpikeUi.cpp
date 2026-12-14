@@ -2052,7 +2052,7 @@ private:
     {
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
         gc::core::io::InputLatencyAnchor anchor;
-        anchor.streamPosition = audioPort != nullptr ? audioPort->renderedSamplePosition() : 0;
+        anchor.streamPosition = audioPort.renderedSamplePosition();
         anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
         return gc::core::io::captureStreamPosition (anchor, touchMs, currentRateHz());
     }

@@ -2,7 +2,7 @@
 title: 'Story 21 - Recorded note length'
 type: 'feature'
 created: '2026-12-13'
-status: 'in-progress'
+status: 'review'
 route: 'dispatch'
 baseline_commit: 0000000000000000000000000000000000000000
 review_loop_iteration: 0
@@ -132,17 +132,19 @@ acceptance result.
 
 **Verification:**
 
-- [ ] New tests in section 3 of the blueprint pass
-- [ ] `build-windows.bat test` green; golden `affb3e0eddf2a747` and export goldens unchanged
-- [ ] `build-fold7.bat assembleDebug` and `install` green; ARM64 `engine_tests` pass
+- [x] New tests in section 3 of the blueprint pass
+- [x] `build-windows.bat test` green; golden `affb3e0eddf2a747` and export goldens unchanged
+- [x] `build-fold7.bat assembleDebug` green
+- [ ] `build-fold7.bat install` + ARM64 `engine_tests` (owner leg)
 - [ ] Fold7 hands-check rows for the short press, long press, cross-bar hold,
-      release-after-Stop and LEN gestures
+      release-after-Stop and LEN gestures (F149-F151)
 
 **Tracking:**
 
-- [ ] `stories.yaml`, `sprint-status.yaml`, `epic-1.md`, `HANDOFF.md`
-- [ ] `deferred-work.md` resolution entry; the melodic release-end follow-up
-- [ ] `.memlog.md` decision; `SPEC.md` re-derived; ui-framework section 3
+- [x] `stories.yaml`, `sprint-status.yaml`, `epic-1.md`, `HANDOFF.md`
+- [x] `deferred-work.md` resolution entry; the melodic release-end follow-up
+- [x] `.memlog.md` decision; ui-framework section 3
+- [ ] `SPEC.md` re-derived (follow-up)
 
 **Acceptance Criteria:**
 
@@ -168,6 +170,22 @@ acceptance result.
   (`seq::lengthPercentForHold`), `recordPairTableFull` telemetry, the LEN cell with its
   non-linear drag axis and tap toggle, stamped drum + note releases in both shells, and
   the `ACC` fixture purge from the story-19 close-out kept intact.
+- 2026-12-14: verification (head `9ab10bf` + fixes). `build-windows.bat test` green:
+  `gc_core_tests` **342 cases / 555,308 assertions**, `gc_ui_tests` **140 / 5,046**;
+  golden `affb3e0eddf2a747` unchanged and both export goldens unchanged (pinned by the
+  existing cases and the new story-21 golden case). `build-fold7.bat assembleDebug`
+  green. `grep "\.gate\b" core ui shells tests` returns nothing.
+  Fixes made while making the suite green: the LEN tap toggle had clamped its natural
+  (0) target to 1 (`ui/Sequencer.cpp` — natural now passes unclamped); the
+  `lengthPercentForHold` guard for a non-positive tempo; the story-21 engine cases were
+  rewritten to the real pull discipline (a stamp past the buffer boundary clamps, so the
+  press and release must drain on buffers bracketing their stamps), the cross-bar case
+  uses a 200,000-frame sample and flushes the live take voices first, and the story-10
+  "keeps authored gate" assertion now expects natural per D11. Test-only fixes:
+  `writeAtomically` include, `StepLengthTests` fixture JSON (regions + bank_names,
+  distinct slots, no double comma), a dangling `getDynamicObject()` var in the persisted
+  history case, and the SetStep record's absent `before` slot. The LEN text case pins
+  the fed `StepCell` values (no paint seam exists).
 
 ## Spec Change Log
 

@@ -718,10 +718,14 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
         dragPreview = 0;
         if (step != nullptr)
         {
+            // Natural (0) is the toggle's own target, so it passes unclamped;
+            // only a non-natural length is held inside the percent bounds.
             const int target = step->length == gc::core::kStepLengthNatural ? lengthAnchor
                                                                            : gc::core::kStepLengthNatural;
-            const int clamped = juce::jlimit (gc::core::kMinStepLengthPercent, gc::core::kMaxStepLengthPercent,
-                                              target);
+            const int clamped = target == gc::core::kStepLengthNatural
+                                    ? gc::core::kStepLengthNatural
+                                    : juce::jlimit (gc::core::kMinStepLengthPercent,
+                                                    gc::core::kMaxStepLengthPercent, target);
             if (clamped != step->length)
                 listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, clamped);
         }

@@ -3975,7 +3975,10 @@ TEST_CASE ("story 10: a 90 BPM take commits raw captured timing and quantise at 
                 CHECK (step.offset == 0);                          // exactly on-grid
                 CHECK (step.probability == 30);                    // the authored fields kept
                 CHECK (step.ratchet == 3);
-                CHECK (step.length == 25);
+                // Story 21 (D11): the LENGTH is no longer an authored field kept
+                // by a re-hit — it records the press's own hold, and this press
+                // was never released, so it commits natural (0).
+                CHECK (step.length == gc::core::kStepLengthNatural);
             }
         CHECK (reHit);
     }
@@ -8275,19 +8278,30 @@ std::int64_t openStory21Take (RecordHarness& h)
 }
 
 // A press and its release, both stamped in stream samples (the shell's
-// latency-model stamp). A drum release passes kNoteUnset and cuts no voice.
-void story21PressAndRelease (RecordHarness& h, std::int64_t stamp, int held, int note = gc::core::kNoteUnset)
+// latency-model stamp), pulled through the ring the way the real stream sees
+// them: the press is drained on a buffer whose boundary is past its stamp, and
+// the release on a later buffer whose boundary is past ITS stamp (a stamp ahead
+// of the boundary would clamp, collapsing the hold to zero). A drum release
+// passes kNoteUnset and cuts no voice.
+void story21PressAndRelease (RecordHarness& h, std::int64_t pressStamp, std::int64_t heldSamples,
+                             int note = gc::core::kNoteUnset, int padId = 0)
 {
+    const std::int64_t firstBoundary = pressStamp + kPullFrames;
     if (note == gc::core::kNoteUnset)
-    {
-        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, stamp).ok);
-        REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, stamp + held).ok);
-    }
+        REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, padId, pressStamp).ok);
     else
-    {
-        REQUIRE (h.harness.engine->triggerPadNote (0, note, 90, stamp).ok);
-        REQUIRE (h.harness.engine->releasePadNote (0, note, stamp + held).ok);
-    }
+        REQUIRE (h.harness.engine->triggerPadNote (padId, note, 90, pressStamp).ok);
+    h.pull (firstBoundary);
+    h.harness.runEngine();
+
+    const std::int64_t releaseStamp = pressStamp + heldSamples;
+    const std::int64_t secondBoundary = releaseStamp + kPullFrames;
+    if (note == gc::core::kNoteUnset)
+        REQUIRE (h.harness.engine->releasePadNote (padId, gc::core::kNoteUnset, releaseStamp).ok);
+    else
+        REQUIRE (h.harness.engine->releasePadNote (padId, note, releaseStamp).ok);
+    h.pull (secondBoundary);
+    h.harness.runEngine();
 }
 
 const gc::core::project::PatternStep* story21StepAt (const gc::core::project::ProjectDoc& doc, int slot,
@@ -8307,7 +8321,7 @@ TEST_CASE ("story 21: a short and a long press commit different lengths - ONE Co
     // 3000 samples at 120 BPM = 50 % of a 16th; 15000 = 250 %.
     story21PressAndRelease (h, 12000, 3000);
     story21PressAndRelease (h, 24000, 15000);
-    h.pull (40 * kPullFrames);
+    h.pull (165 * kPullFrames);
     h.harness.runEngine();
 
     const int depthBefore = h.harness.controller->undo().depth();
@@ -8352,8 +8366,8 @@ TEST_CASE ("story 21: a chord with per-note releases records each note's own len
 
     story21PressAndRelease (h, 6000, 3000, 60);     // 50 %
     story21PressAndRelease (h, 12000, 6000, 67);    // 100 %
-    story21PressAndRelease (h, 18000, 12000, 72);   // 200 %
-    h.pull (40 * kPullFrames);
+    story21PressAndRelease (h, 19000, 12000, 72);   // 200 % (rounds to slot 3)
+    h.pull (140 * kPullFrames);
     h.harness.runEngine();
     REQUIRE (h.harness.engine->transportStop().ok);
     h.harness.runEngine();
@@ -8443,10 +8457,11 @@ TEST_CASE ("story 21: a recorded length longer than one 16th cuts its own voice 
     // At 120 BPM a 16th is 6000 samples; a 16-slot pass ends at 96,000.
     // Slot 12 (72,000) with length 800 sounds to 120,000 — 24,000 into the
     // next pass. No second record sits at slot 0, so no other voice is cut.
-    RecordHarness h (120000);
+    // A long sample (200,000 frames ≈ 4.16 s) so the natural decay cannot end
+    // the voice before the scheduled cut — only the length can.
+    RecordHarness h (120000, makeShortWavBytes (200000));
     const std::int64_t boundary = openStory21Take (h);
     story21PressAndRelease (h, boundary + 72000, 48000);   // 800 % of a 16th
-    h.pull (boundary + 72000 + 512);
     h.harness.runEngine();
     REQUIRE (h.harness.engine->transportStop().ok);
     h.harness.runEngine();
@@ -8455,14 +8470,23 @@ TEST_CASE ("story 21: a recorded length longer than one 16th cuts its own voice 
     REQUIRE (longStep != nullptr);
     CHECK (longStep->length == 800);
 
+    // Flush the live voices from the take itself (a drum hit rings its whole
+    // sample after the stop; each pull renders only its own 256 frames, so pull
+    // continuously through the whole 200,000-frame sample), then re-anchor the
+    // replay so only the SEQUENCED voice can be active in the measured window.
+    for (std::int64_t pos = 121024; pos < 350000; pos += kPullFrames)
+    {
+        h.pull (pos);
+        h.harness.runEngine();
+    }
     REQUIRE (h.harness.engine->transportLocate (0).ok);
-    h.pull (100 * kPullFrames);
+    h.pull (350000);
     h.harness.runEngine();
     REQUIRE (h.harness.engine->transportPlay().ok);
     h.harness.runEngine();
     bool sawActivePastBoundary = false;
     bool sawSilentAfterCut = false;
-    for (std::int64_t pos = 0; pos < 130000; pos += kPullFrames)
+    for (std::int64_t pos = 350000; pos < 350000 + 140000; pos += kPullFrames)
     {
         RtTelemetryFrame rt;
         h.pull (pos);
@@ -8486,17 +8510,17 @@ TEST_CASE ("story 21: the open-press table is bounded - the 33rd concurrent pres
     // cannot enter the table. Every press still records (natural when unpaired).
     for (int pad = 0; pad < kTableCapacity + 1; ++pad)
         REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, pad, 6000 + pad).ok);
-    h.pull (20 * kPullFrames);
+    h.pull (40 * kPullFrames);
     h.harness.runEngine();
 
-    EngineTelemetryFrame eng;
-    REQUIRE (h.harness.readEngine (eng));
-    CHECK (eng.refusal.code == gc::core::engine::RefusalCode::recordPairTableFull);
-    CHECK (eng.refusal.numberA == 1);
+    RtTelemetryFrame rtTable;
+    REQUIRE (h.harness.readRt (rtTable));
+    CHECK (rtTable.refusal.code == gc::core::engine::RefusalCode::recordPairTableFull);
+    CHECK (rtTable.refusal.numberA == 1);
 
     for (int pad = 0; pad < kTableCapacity; ++pad)
         REQUIRE (h.harness.engine->releasePadNote (pad, gc::core::kNoteUnset, 9000 + pad).ok);
-    h.pull (21 * kPullFrames);
+    h.pull (41 * kPullFrames);
     h.harness.runEngine();
     REQUIRE (h.harness.engine->transportStop().ok);
     h.harness.runEngine();
@@ -8542,15 +8566,20 @@ TEST_CASE ("story 21: a full recorded-hit ring counts dropped releases with the 
 
 TEST_CASE ("story 21: a two-finger flam on one pad pairs each release with its own press")
 {
+    // Press A then B on the SAME pad (both open together), released A then B.
+    // Pairing is by press sequence: A holds 3000 samples (50 %), B holds 14000
+    // (233 %). B's press lands a 16th later so the two keys are distinct slots.
     RecordHarness h (120000);
     juce::ignoreUnused (openStory21Take (h));
-    // Press A then B on the SAME pad, released B then A (out of order). Pairing
-    // is by press sequence: A holds 3000 samples, B holds 14000.
     REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 6000).ok);
-    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 7000).ok);
-    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 21000).ok);   // B
+    REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 12000).ok);
+    h.pull (13000);
+    h.harness.runEngine();
     REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 9000).ok);    // A
-    h.pull (30 * kPullFrames);
+    h.pull (14000);
+    h.harness.runEngine();
+    REQUIRE (h.harness.engine->releasePadNote (0, gc::core::kNoteUnset, 26000).ok);   // B
+    h.pull (27000);
     h.harness.runEngine();
     REQUIRE (h.harness.engine->transportStop().ok);
     h.harness.runEngine();

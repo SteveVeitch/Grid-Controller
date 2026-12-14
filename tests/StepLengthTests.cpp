@@ -17,6 +17,7 @@
 #include "Constants.h"
 #include "PlainFsAdapter.h"
 #include "TestSupport.h"
+#include "project/AtomicFile.h"
 #include "project/Container.h"
 #include "project/ProjectDoc.h"
 #include "seq/Sequencer.h"
@@ -50,25 +51,27 @@ juce::File scratchDir (const char* name)
                "assets": [ { "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ],
                "pads": [],
                "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ )" + stepKeys + R"( ] },
-               "clips": )" + clips + R"(, "arrangement": )" + arrangement + R"( })";
+               "clips": )" + clips + R"(, "arrangement": )" + arrangement + R"(, "regions": [],
+               "bank_names": ["", "", "", "", "", "", "", ""] })";
     return json;
 }
 
 // The mandatory fields of a v7+ step record, with the caller's length/gate
 // key(s) appended.
-[[nodiscard]] juce::String stepJson (const juce::String& lengthKey)
+[[nodiscard]] juce::String stepJson (const juce::String& lengthKey, int pad = 0, int step = 0)
 {
-    return juce::String (R"({ "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 90,
-                             "probability": 100, "ratchet": 1, )") + lengthKey
+    return juce::String (R"({ "bank": 0, "pad": )") + juce::String (pad)
+        + R"(, "step": )" + juce::String (step) + R"(, "on": 1, "velocity": 90,
+                             "probability": 100, "ratchet": 1)" + (lengthKey.isEmpty() ? juce::String() : ", " + lengthKey)
         + R"(, "offset": 0, "note": -1 })";
 }
 
-[[nodiscard]] gc::core::project::PatternStep makeStep (int length)
+[[nodiscard]] gc::core::project::PatternStep makeStep (int length, int stepIndex = 0)
 {
     gc::core::project::PatternStep step;
     step.bank = 0;
     step.pad = 0;
-    step.step = 0;
+    step.step = stepIndex;
     step.on = 1;
     step.velocity = 90;
     step.length = length;
@@ -101,12 +104,13 @@ TEST_CASE ("story 21: the v11 to v12 migration maps gate 100 to natural and gate
 
     // Four steps at four legacy gate values in ONE v11 file.
     const auto v11 = docJson (11,
-        stepJson (R"("gate": 100)") + ", " + stepJson (R"("gate": 1)")
-        + ", " + stepJson (R"("gate": 50)") + ", " + stepJson (R"("gate": 99)"));
+        stepJson (R"("gate": 100)", 0, 0) + ", " + stepJson (R"("gate": 1)", 0, 1)
+        + ", " + stepJson (R"("gate": 50)", 0, 2) + ", " + stepJson (R"("gate": 99)", 0, 3));
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v11).ok);
 
     ProjectDoc doc;
     juce::String reason;
+    INFO (reason);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     REQUIRE (doc.pattern.steps.size() == 4);
     CHECK (doc.formatVersion == 11);
@@ -136,12 +140,14 @@ TEST_CASE ("story 21: a v12 container round-trips step lengths exactly - zero is
     const auto file = dir.getChildFile ("proj.gcp");
 
     ProjectDoc doc;
+    int stepIndex = 0;
     for (int length : { 0, 1, 100, 250, gc::core::kMaxStepLengthPercent })
-        doc.pattern.steps.push_back (makeStep (length));
+        doc.pattern.steps.push_back (makeStep (length, stepIndex++));
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
 
     ProjectDoc loaded;
     juce::String reason;
+    INFO (reason);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     REQUIRE (loaded.pattern.steps.size() == doc.pattern.steps.size());
     for (std::size_t i = 0; i < loaded.pattern.steps.size(); ++i)
@@ -281,18 +287,19 @@ TEST_CASE ("story 21: the persisted history reads pre-v12 step records through t
     record->setProperty ("bank", 0);
     record->setProperty ("pad", 0);
     record->setProperty ("step", 0);
-    record->setProperty ("before", gc::core::project::patternStepToVar (makeStep (0)));
     // The record's step object must be a real JSON object, not the whole doc
     // fixture — build it from the codec then swap in the legacy gate key.
-    auto* legacyStep = dynamic_cast<juce::DynamicObject*> (
-        gc::core::project::patternStepToVar (makeStep (gc::core::kStepLengthNatural)).getDynamicObject());
+    // The owning var stays alive: getDynamicObject() on a temporary dangles.
+    juce::var legacyVar = gc::core::project::patternStepToVar (makeStep (gc::core::kStepLengthNatural));
+    auto* legacyStep = legacyVar.getDynamicObject();
     REQUIRE (legacyStep != nullptr);
     legacyStep->removeProperty ("length");
     legacyStep->setProperty ("gate", 50);
-    record->setProperty ("after", juce::var (legacyStep));
+    record->setProperty ("after", legacyVar);
     gc::core::undo::CommandPair pair;
     REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (record), pair, reason));
     ProjectDoc replay;
+    INFO (reason);
     REQUIRE (pair.forward->apply (replay, reason) != nullptr);
     REQUIRE (replay.pattern.steps.size() == 1);
     CHECK (replay.pattern.steps[0].length == 50);

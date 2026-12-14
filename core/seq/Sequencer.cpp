@@ -103,7 +103,7 @@ std::int64_t sixteenthIndexAt (int rateHz, int tempoMilliBpm, std::int64_t posit
 
 int lengthPercentForHold (std::int64_t heldSamples, int rateHz, int tempoMilliBpm) noexcept
 {
-    if (heldSamples <= 0)
+    if (heldSamples <= 0 || tempoMilliBpm <= 0)
         return kStepLengthNatural;
     const std::int64_t span = sixteenthTime (rateHz, tempoMilliBpm, 1);
     if (span <= 0)

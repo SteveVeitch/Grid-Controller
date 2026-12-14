@@ -1704,15 +1704,30 @@ TEST_CASE ("story 21: the LEN drag commits once per gesture - 2 px per percent i
 
     SequencerFixture f;
     f.feedPattern();
-    f.feedStep (0, 1, 3, 90);
+    {
+        // A record whose LEN is 90 % (the fixture's feedStep sets velocity only).
+        gc::ui::Sequencer::PatternSummary fed;
+        fed.length = 16;
+        fed.swing = 50;
+        gc::ui::Sequencer::StepCell cell;
+        cell.bank = 0;
+        cell.pad = 1;
+        cell.stepIndex = 3;
+        cell.on = 1;
+        cell.velocity = 90;
+        cell.length = 90;
+        fed.steps.push_back (cell);
+        f.sequencer.setPattern (fed);
+    }
     f.mouseDownAt (f.geometry.gridCell (1, 3).toFloat().getCentre());
     const auto lenCell = f.geometry.editorCell (3).toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell.getCentre()));
     REQUIRE (f.sequencer.dragKind() == Seq::Drag::editorLength);
+    // 50 px up from 90 %: axis(90) = 180 px, +50 = 230 -> the 4th whole 16th (400 %).
     f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell.getCentre() + juce::Point<float> (0.0f, -50.0f)));
     REQUIRE (f.listener.edits.size() == 1);
     CHECK (f.listener.edits[0].field == (int) Seq::StepField::length);
-    CHECK (f.listener.edits[0].value >= 1);
+    CHECK (f.listener.edits[0].value == 400);
 
     // A drag returning to the stored value commits nothing.
     const int storedAfterCommit = f.listener.edits[0].value;
