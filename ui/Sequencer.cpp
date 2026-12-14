@@ -310,7 +310,12 @@ void Sequencer::paint (juce::Graphics& g)
             if (selected != nullptr)
                 g.setColour (juce::Colour (Pad::dangerRefusal));
         }
-        g.drawText (text, cell, juce::Justification::centred);
+        // Story 21 follow-up (hands-check ledger): at the 355 px cover width the
+        // cells are 53 px wide and "PROB 100%" ellipsized to "PROB 1...". The
+        // single-line fitted draw shrinks only the strings that do not fit
+        // (the same pattern the preset card uses), so the full value is always
+        // readable and the short cells keep the 13 px font unchanged.
+        g.drawFittedText (text, cell.reduced (2, 0), juce::Justification::centred, 1, 0.7f);
     }
 
     // ---- Story 12: the note editor (CAP-5's note lane) — the melodic row's

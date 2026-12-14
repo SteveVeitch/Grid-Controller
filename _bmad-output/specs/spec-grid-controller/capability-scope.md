@@ -15,10 +15,10 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Contact-area velocity heuristic | Unproven sensor behaviour; measure on device before designing | Deferred |
 | Accelerometer tap-impulse velocity | Experimental; false-trigger and latency risk | Deferred |
 | Repeated-tap velocity cycling | Experimental capture shortcut | Deferred |
-| Step sequencer | 16 steps with velocity, probability, ratchet, swing, variable pattern length | In |
-| Real-time record | Count-in, metronome, note repeat, quantise with adjustable strength, undo | In |
+| Step sequencer | 16 steps with velocity, probability, ratchet, step length, swing, variable pattern length | In |
+| Real-time record | Count-in, metronome, note repeat, quantise with adjustable strength, recorded held lengths, undo | In |
 | Clip launching | Per-track clip launch, follow actions, live capture to arrangement | In |
-| Arrangement | Linear song view built from captured and placed clips | In |
+| Arrangement | Linear song view built from captured and placed clips; bar-ruler locate and stop-to-bar-0 rewind | In |
 | Audio tracks | 8 stereo, trim, fade, loop, grid-aligned | In, limited |
 | Mixer | Level, pan, 4 sends, 4 inserts per track, 2 master inserts | In |
 | Built-in effects | Filter, EQ, compressor, delay, reverb, saturation | In |

@@ -73,6 +73,7 @@ The Fold7 numbers assume the device is not charging and not thermally saturated.
 - Audio focus loss pauses playback and preserves position; regain does not auto-resume without user action.
 - Incoming call, alarm, or notification follows the same path as focus loss.
 - Screen-off with the app foregrounded continues playback if the user enabled it; otherwise it pauses and saves.
+- Edge-to-edge windows cannot draw above system UI, so the app reserves the reported bottom inset (the OS navigation bar / unfolded taskbar, 48 dp unfolded) and lays every strip, tab, and pane above it.
 - Fold/unfold is a configuration change, not a restart — no engine teardown.
 - Process death restores from the last autosave (CAP-1).
 - Storage access uses SAF; no assumption of a browsable filesystem or removable media.

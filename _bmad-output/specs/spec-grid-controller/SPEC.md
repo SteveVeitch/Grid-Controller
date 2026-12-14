@@ -41,14 +41,14 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
   - **intent:** The owner can build a multisampled melodic instrument with key and velocity zones, per-zone tuning and loop points, and a shared filter and amp envelope, played polyphonically from the pad grid's note mode.
   - **success:** A three-zone instrument plays the correct sample across its mapped range with no audible seam at zone boundaries, sustains at the declared polyphony, and reloads with mappings intact.
 - **CAP-8**
-  - **intent:** The owner can program patterns on a 16-step grid per track with per-step velocity, probability, ratchet, and length, plus swing and pattern length.
-  - **success:** Swing at 54% shifts odd 16ths by the expected amount measured against the click; a step at 50% probability triggers between 45% and 55% of the time across 1000 triggers; patterns shorter or longer than 16 steps loop correctly.
+  - **intent:** The owner can program patterns on a 16-step grid per track with per-step velocity, probability, ratchet, and length (percent of one 16th, 0 = natural, capped at one maximum-length pass), plus swing and pattern length.
+  - **success:** Swing at 54% shifts odd 16ths by the expected amount measured against the click; a step at 50% probability triggers between 45% and 55% of the time across 1000 triggers; patterns shorter or longer than 16 steps loop correctly; a step's authored length survives save, reload, and export and is not clipped at the pattern-pass end.
 - **CAP-9**
-  - **intent:** The owner can record pad performance in real time with count-in, metronome, note repeat, and adjustable quantise strength applied after the take.
-  - **success:** A take recorded at 90 BPM and quantised at 50% moves each note halfway to the nearest grid line, and undo restores the original timing exactly.
+  - **intent:** The owner can record pad performance in real time with count-in, metronome, note repeat, and adjustable quantise strength applied after the take, capturing each note's held length as well as its start.
+  - **success:** A take recorded at 90 BPM and quantised at 50% moves each note halfway to the nearest grid line, and undo restores the original timing exactly; a held note commits its measured hold as its step length in the same one undoable command, a press with no release (after Stop or disarm) commits natural length, and previously saved projects keep their playback unchanged.
 - **CAP-10**
-  - **intent:** The owner can launch and stop clips per track in a session grid, set follow actions, and capture a live performance into a linear arrangement.
-  - **success:** Launching clips across 8 tracks stays in sync within one audio buffer; a 3-minute live capture reproduces every launch and stop at the correct bar position on playback.
+  - **intent:** The owner can launch and stop clips per track in a session grid, set follow actions, and capture a live performance into a linear arrangement, and can navigate the transport back to any bar.
+  - **success:** Launching clips across 8 tracks stays in sync within one audio buffer; a 3-minute live capture reproduces every launch and stop at the correct bar position on playback; Stop preserves the playhead, a Stop tap while already stopped returns to bar 0, and tapping the arrangement ruler locates to that bar — each with no document change and no undo entry.
 - **CAP-11**
   - **intent:** The owner can record or import audio onto stereo tracks on a timeline, then trim, fade, move, and loop regions against the grid.
   - **success:** 8 stereo audio tracks of 2-minute regions play back with no dropouts on Fold7; a region moved by one bar remains sample-aligned to the grid after save and reload.
