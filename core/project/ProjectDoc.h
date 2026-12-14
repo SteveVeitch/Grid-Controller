@@ -1876,10 +1876,13 @@ inline bool isContentHash64 (const juce::String& s)
         return false;
     }
     // Story 21: `gate` retired in favour of `length`. A record carrying
-    // `length` reads it; a record without it is a pre-v12 record and REQUIRES
+    // `length` reads it. A record without it is a pre-v12 record and REQUIRES
     // the legacy `gate` key (migrated: 100 -> natural, otherwise the same
-    // integer). A `gate` key arriving beside `length` is ignored (it is a
-    // retired field) but must still be an integer — a present key is always
+    // integer) — but only BELOW v12: a v12 record without `length` is strict
+    // and refuses naming the field, even when a `gate` key sits beside the gap
+    // (a hand-edited v12 file must not silently fall back to the migration;
+    // QA-1). A `gate` key arriving beside `length` is ignored (it is a retired
+    // field) but must still be an integer — a present key is always
     // type-checked.
     const auto lengthVar = object->getProperty ("length");
     const auto legacyGateVar = object->getProperty ("gate");
@@ -1891,7 +1894,7 @@ inline bool isContentHash64 (const juce::String& s)
             outReason = "pattern step record's 'gate' is not an integer";
             return false;
         }
-        if (lengthVar.isVoid())
+        if (lengthVar.isVoid() && formatVersion < kStepLengthFormatVersion)
         {
             if (legacyGate < gc::core::kMinStepGatePercent || legacyGate > gc::core::kMaxStepGatePercent)
             {
@@ -1905,11 +1908,14 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (lengthVar.isVoid())
     {
+        if (formatVersion >= kStepLengthFormatVersion)
+        {
+            outReason = "pattern step record lacks the integer 'length' field (a v12 record carries the note length)";
+            return false;
+        }
         if (legacyGateVar.isVoid())
         {
-            outReason = formatVersion >= kStepLengthFormatVersion
-                            ? "pattern step record lacks the integer 'length' field (a v12 record carries the note length)"
-                            : "pattern step record lacks an integer field (gate)";
+            outReason = "pattern step record lacks an integer field (gate)";
             return false;
         }
     }

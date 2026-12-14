@@ -178,6 +178,13 @@ TEST_CASE ("story 21: the strict v12 step record requires an integer length; the
     CHECK (reason.contains ("pattern step record lacks the integer 'length' field"));
     CHECK (reason.contains ("bad pattern step entry"));
 
+    // 1b. QA-1: a v12 step carrying ONLY the retired gate key refuses too — the
+    // migration is a PRE-v12 rule and must not silently rescue a v12 gap.
+    CHECK_FALSE (tryLoad (docJson (12, stepJson (R"("gate": 100)")), reason));
+    CHECK (reason.contains ("pattern step record lacks the integer 'length' field"));
+    CHECK_FALSE (tryLoad (docJson (12, stepJson (R"("gate": 50)")), reason));
+    CHECK (reason.contains ("pattern step record lacks the integer 'length' field"));
+
     // 2. A non-integer length is refused.
     CHECK_FALSE (tryLoad (docJson (12, stepJson (R"("length": "x")")), reason));
     CHECK (reason.contains ("'length' is not an integer"));

@@ -193,4 +193,25 @@ acceptance result.
 
 ## Review Triage Log
 
-(none yet)
+- 2026-12-14 QA (head `1832d61`, diff reviewed, no build run at QA time):
+  - **QA-1 (MEDIUM) — FIXED.** A v12 step carrying only the retired `gate` key
+    migrated silently instead of refusing. `patternStepFromVar` now applies the
+    gate migration only below v12; a v12 record without `length` refuses naming
+    the field even when `gate` sits beside the gap. Pinned by two assertions in
+    `tests/StepLengthTests.cpp` ("the strict v12 step record ..." case 1b).
+  - **QA-2 (LOW) — ledgered test gaps, not defects:** press during the count-in,
+    export of a project with lengths, and the D11 re-hit length assertion are
+    reasoned/covered elsewhere, not directly pinned. Appended to
+    `deferred-work.md`.
+  - **QA-3 (LOW):** the hold-over-cap clamp is pinned at the helper
+    (`lengthPercentForHold`) only; the commit clamp shares that rule.
+  - **QA-4 (DOC) — fixed:** `epic-1.md` story 1.21 + status-at-a-glance now say
+    review.
+  - **QA-5 (INFO):** "memlog 116" refers to the append count reported by
+    `memlog.py`, not an id; the story-21 decision is the last entry of
+    `.memlog.md`.
+  - **QA-6 (OK):** sprint-status, stories.yaml, deferred-work, HANDOFF and the
+    hands-check rows are consistent.
+- Re-run after the QA-1 fix: `build-windows.bat test` green — `gc_core_tests`
+  **342 cases / 555,314 assertions**, `gc_ui_tests` **140 / 5,046**; golden
+  `affb3e0eddf2a747` unchanged; `build-fold7.bat assembleDebug` green.
