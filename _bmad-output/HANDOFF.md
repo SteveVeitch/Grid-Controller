@@ -181,51 +181,51 @@ Spec changes follow this order:
 
 ## Next step
 
-### RESUME HERE — fresh session, 2026-12-13 (head `07ae49b` + the story-19 close-out commit; check `git log -1`)
+### RESUME HERE — fresh session, 2026-12-14 (head `ef6a606`; check `git log -1`, tree clean)
 
-**Where things stand.** **All 20 stories are DONE — v1 is complete as of 2026-12-13** (story 19 owner-stamped). The **Windows hands-check list is complete** and the **Fold7 list has had a full pass** (**131 P / 0 fails / 6 B** — the B rows are the microphone ones, exercised by the story-19 run: exclusive input 3072 frames, 0 dropped frames, trim/normalise, pad + region).
+**Where things stand.** **v1 is complete: all 20 stories are DONE** (story 19 owner-stamped 2026-12-13; the 2026-12-12 automated acceptance leg closed with A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2 accepted as a ledgered startup underrun residue — run sheet `routines/logs/story19-acceptance-run-20261210.md` sections 10h–10j). The **Windows hands-check list is complete** and the **Fold7 list has had a full pass** (**131 P / 0 fails / 6 B**, the B rows being microphone ones, since exercised by the story-19 run).
 
-**2026-12-12 automated acceptance leg — final state** (`scripts/run-fold7-acceptance.ps1`, device `RFCY71NTX8Y`, head `07ae49b`):
+**The one thing in flight — STORY 21 (recorded note length, post-v1) is in `review` awaiting YOUR device legs.** It was implemented, QA'd (QA-1 fixed: a v12 step with only a legacy `gate` key now refuses), and pushed at `ef6a606`.
 
-| Row | Result |
-|---|---|
-| A1 continuity | FAIL **as written** (asserts strict zero); 8/8 strips sound, playhead continuous 0 → 120 s, voices peak 10/64; residue **1 / 3 / 4** underruns on tracks 6 / 7 / 8, all first counted inside the first ~2.4 s (early region-start transient) |
-| A2 chrome | FAIL as written (same residue); no `N DROP` on the pad tracks; tempo/rate honest |
-| A3 mix mid-run | PASS (8/8 gestures) |
-| A4 undo/redo | PASS (one command per gesture; undos and redos exact; arrangement untouched) |
-| A5 fold/display | PASS (`configChanges=1`, `settles=1`, no extra `onCreate`) |
-| A6 lock/unlock | PARTIAL — keyguard; pass `-UnlockPin` to the script for a full PASS |
-| A7 save/relaunch | PASS |
+What story 21 changed for a tester:
+- A recorded take now captures **how long the pad was held**. A tap records a SHORT hit (the sample is cut at the press length); a hold records the hold. A length longer than one 16th sounds **across the pattern-pass boundary** (not clipped at the bar line).
+- A press released after Stop (or after disarm, or a lost touch-up) commits **natural** (the full sample, the old behaviour).
+- The step's **GATE** is now **`length`** in percent of one 16th, **0 = natural** (shown as `LEN FULL`), cap 6400 (`LEN 6400%`). Existing projects' gate values migrate bit-identically (gate 100 → natural).
+- The Steps step editor's third cell reads **`LEN`**: drag up = longer (1 % steps inside one 16th, then whole 16ths; top notch = `FULL`), **tap** toggles natural ↔ the last non-natural length. Still six cells, ≥ 44 dp, no new row.
+- **Container is now v12.** A build older than `ef6a606` cannot open a v12 file; back up `%APPDATA%\GridController` and the Fold7 app data before installing if you care about the old projects (Windows test-bed project is scratch; the Fold7 UI project was cleared 2026-12-12).
+- New counted refusal: `recordPairTableFull` (more than 32 recorded presses held at once — the extra press records at natural).
 
-**Owner decision (2026-12-12): close story 19 on the accepted residue.** No further engine work is carried here; the full-zero fix is the ledgered post-v1 streamer task (synchronous prefill is in; service priority/cadence + transition handoff are not). The acceptance claim is amended to "8/8 sound, continuous, within budget, small startup/transition residue accepted". Details: `routines/logs/story19-acceptance-run-20261210.md` sections **10h–10j**; ledger entries at the end of `deferred-work.md`.
+**TEST STORY 21 — do these next, in this order:**
 
-**Two defects from that leg, both settled:**
-- The "4/8 tracks sounded / later regions idle / 0-underrun false pass" was the transport **pausing on an audio-focus denial** (asleep screen / shade). The harness now wakes the screen, collapses the shade, dismisses the keyguard and sets `svc power stayon true` for the run (restored after). Not an app bug.
-- **A7's earlier FAIL was a harness artifact:** fixture display names were reused across fixture-generator revisions and the importer registers by hash, so the index held three `ACC kick` etc.; the verify path resolved by name in hash order and picked an older revision. `PadSession::pruneAcceptanceFixtureEntries()` (shells/android/SpikeUi.cpp) now purges `ACC *` entries before each build imports, leaving one entry per name (blobs stay as orphans). The real save/restore path was never at fault.
-- The "static/grit" the owner heard was the **synthetic fixtures** (looped finite sines jump phase at the loop seam); their own 808 pack plays clean on the same build.
+1. **Windows by touch** (`build-windows.bat ui`; close any running client first). Rows **W133–W135** in
+   `implementation-artifacts/hands-checks/hands-check-windows.md` (section "Story 21 - recorded note length (2026-12-13)"):
+   - **W133** arm Record, play, tap a drum pad briefly then hold another (or the same) about half a bar, stop: replay is short for the tap and held for the hold; ONE undo removes the whole take.
+   - **W134** Steps `LEN` cell: `LEN FULL` on a natural record; drag up inside a 16th (single percents) then past it (whole 16ths); tap toggles `FULL` ↔ last non-natural; unchanged drag commits nothing; grid badge `L<n>` only when non-natural.
+   - **W135** release a pad after pressing Stop → the record replays `LEN FULL`; hold a recorded note across the bar line (length ≥ 400) and loop the pattern → it sounds to its recorded end, next pass unaffected.
+   Report one line per row (`W133 P - ...` or the failure). Any defect found → note it here / fix in the session and ledger in `deferred-work.md`.
+2. **Fold7 build + rows:** `build-fold7.bat install` (debug; device `RFCY71NTX8Y`), then by touch **F149–F151** in
+   `implementation-artifacts/hands-checks/hands-check-fold7.md` — same short/long press, cross-bar hold, release-after-Stop, and the LEN cell at the cover width (six cells ≥ 44 dp, no horizontal scroll).
+3. **ARM64 `engine_tests`** on the Fold7 (push the binary built from the current cxx dir to `/data/local/tmp/engine_tests` and run it over adb): all legs pass, determinism golden `affb3e0eddf2a747` + both export goldens bit-identical with Windows.
+4. When the owner legs pass → stamp story 21 `done` (`sprint-status.yaml`, story frontmatter, `epic-1.md`). Optional follow-up: re-derive `SPEC.md` from the memlog (the story-21 decision is appended as the last entry; the count reported was 116 — there are no ids).
 
-**Do next, in this order.**
+Verified gate at the head (2026-12-14): `build-windows.bat test` green — `gc_core_tests` **342 cases / 555,314 assertions**, `gc_ui_tests` **140 / 5,046**; golden `affb3e0eddf2a747` + both export goldens unchanged; `build-fold7.bat assembleDebug` green. Story 21 details + QA triage: `specs/spec-grid-controller/stories/21-recorded-note-length.md` (blueprint: `implementation-artifacts/recorded-note-length-blueprint.md`); ledger entries at the end of `implementation-artifacts/deferred-work.md`.
 
-0. **Story 21 (recorded note length) is implemented and verified on Windows + Android build; it is in `review` awaiting the owner's device legs.** Container v12 (`gate` → `length`, 0 = natural), RT release pairing, the LEN cell. QA (2026-12-14) found one gap — a v12 step with only `gate` migrated instead of refusing — now fixed and pinned. Gate 2026-12-14: `gc_core_tests` **342 / 555,314**, `gc_ui_tests` **140 / 5,046**, golden `affb3e0eddf2a747` + both export goldens unchanged; `build-fold7.bat assembleDebug` green. Remaining: `build-fold7.bat install`, the ARM64 `engine_tests`, hands-check rows **W133–W135 / F149–F151** by touch, and an optional `SPEC.md` re-derivation from the memlog (the story-21 decision is appended as the last entry; the count reported was 116). Details: story 21 (Review Triage Log included) + the last entries of `deferred-work.md`.
-1. **Nothing gates v1.** Optional polish/verification only:
-   - `scripts/run-fold7-acceptance.ps1 -UnlockPin <pin>` once for a full A6 PASS if you want the row green.
-   - Optional: re-run Windows W76–W79 and W123; the same code passed by touch on the device.
-2. **Post-v1 work, whenever you want it:**
-   - **Recorded-note-END** (container v12) — the parked design in `deferred-work.md`: takes should capture the press length, not just the start; the gate is currently capped at one 16th.
-   - **Streamer full-zero** — the ledgered residue (synchronous prefill is in; service priority/cadence + transition handoff are not) if you ever want A1/A2 strict-zero.
-   - The other open UI/UX ledger items (5+ zone Program viewport, autosave/save indicator, Chrome OS-route surfacing, etc.).
+**Other open, non-gating items** (nothing blocks testing story 21):
+- The streamer full-zero task (the A1/A2 residue: synchronous prefill is in; service priority/cadence + transition handoff are not).
+- Ledgered test gaps from QA: press during count-in, export of a project with active lengths, D11 re-hit length (all reasoned; not pinned).
+- Older ledger items: 5+ zone Program viewport, autosave/save indicator, chrome OS-route surfacing; optional Windows W76–W79 / W123 re-runs and `run-fold7-acceptance.ps1 -UnlockPin <pin>` for a full A6 PASS.
 
 **Build/test facts for this machine.**
-- Close the Windows client **before** running `build-windows.bat` — a running client holds the exe, the build prints OK, and the old image stays on disk (this bit us once).
+- Close the Windows client **before** running `build-windows.bat` — a running client holds the exe, the build prints OK, and the old image stays on disk.
 - Always set `CMAKE_BUILD_PARALLEL_LEVEL=2` (MSVC ICEs at higher parallelism here).
-- Gate at 2026-12-12 (head `07ae49b` + harness fix): `gc_core_tests` **323 / 554,087**, `gc_ui_tests` **135 / 4,785**, golden `affb3e0eddf2a747` unchanged; `grid-controller-windows.exe` smoke exit 0; `build-fold7.bat assembleDebug` + `install` green.
+- `build-windows.bat test` = build + ctest only (never launches the UI client; headless). `build-windows.bat ui` launches the shell.
 - The test-bed desktop has **no trackpad**, so story 9a's pinch rows (W119–W121) are headless-verified only; they are Fold7 legs.
 - Start the client with `build-windows.bat ui` (or the exe with `--ui`); a plain launch is silent and the latency leg is opt-in (`--latency-leg`).
 - **Android tab order** (for adb-driven checks): Perform, Steps, Mix, Program, Session, Arrange, Library — index 2 is **Mix**, not Steps.
 - The Fold7 pane is ~624 dp tall for the editor (800 dp JUCE content − safe area 48 − transport 72 − tab 48).
-- Acceptance harness: `scripts/run-fold7-acceptance.ps1 [-Serial RFCY71NTX8Y] [-UnlockPin <pin>] [-SkipInstall]`; it installs, wakes/stays-on the device, runs the 120 s leg, injects A5 (display change) and A6 (screen off/wake), relaunches in `verify` mode, prints the table and writes `_bmad-output/routines/logs/fold7-acceptance-<stamp>.log`. Exit 1 on any FAIL, 2 on PARTIAL.
+- Android build: `build-fold7.bat install` (needs VS dev shell env + `JAVA_HOME` = Android Studio JBR — the batch handles it). Acceptance harness (not needed for story 21): `scripts/run-fold7-acceptance.ps1 [-UnlockPin <pin>] [-SkipInstall]`.
 
-**Current device/project state.** Fold7 carries the acceptance project `grid-acceptance.gcp` (8 tracks / 5 pad programs / 88 step records / 2 clips / 5 regions, 39 undo entries) plus its autosave, and the acceptance fixture entries/blob remnants (`acc-*.wav` in app data). The real library index holds the 47 owner assets; the UI project `grid-ui.gcp` is absent (cleared 2026-12-12). Windows test bed: `%APPDATA%\GridController\ui-grid.gcp-*.autosave`, container v11, 8 tracks / 8 regions, tempo 137, 47 assets, F9 kits in banks 0–2 — scratch, not precious.
+**Current device/project state.** Fold7 carries the story-19 acceptance project `grid-acceptance.gcp` + autosave (a v11 file — the new build migrates it to v12 on the next save), acceptance fixture remnants (`acc-*.wav`), and the real library index with the 47 owner assets; no UI project. Windows test bed: `%APPDATA%\GridController\ui-grid.gcp-*.autosave` (v11, 8 tracks / 8 regions, tempo 137, 47 assets, F9 kits in banks 0–2 — scratch; a first open with this build migrates it to v12).
 
 **Read first, in order:** this file's locked decisions; `specs/spec-grid-controller/SPEC.md`; `ARCHITECTURE-SPINE.md`; the story file you are touching; `implementation-artifacts/deferred-work.md` for what is already known-open.
 
