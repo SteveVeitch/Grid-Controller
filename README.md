@@ -4,8 +4,8 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 ## Status
 
-**Epic 1 — 20 of 21 stories done, story 19 remaining.** Both targets build and
-run today; the whole acceptance-device pass has been executed once.
+**Epic 1 — all stories done** (1–20 plus 9a, 16a, 18a and the post-v1 story 21).
+v1 is complete and accepted on the Fold7; both targets build and run today.
 
 | Story | Status | Capability |
 |---|---|---|
@@ -30,17 +30,20 @@ run today; the whole acceptance-device pass has been executed once.
 | 17 | done | Fold lifecycle — display move, foreground service, share-sheet receive, cover-screen geometry (CAP-14) |
 | 18 | done | Bluetooth playback review — engine-owned playback-only gate, route detection in both shells, persistent timing warning, performance/mic disabled (CAP-15) |
 | 18a | done | Tempo control — editable transport tempo, ±1/±10 BPM drawer, one undoable command per tap |
-| 19 | ready | Success-signal acceptance run on the Fold7 — the last story; needs a quiet room for the microphone legs |
+| 19 | done | Success-signal acceptance run on the Fold7 — automated leg A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard PIN not supplied); A1/A2 accepted as a small startup/transition underrun residue (8/8 strips sounding, continuous 120 s, peak 10/64 voices, drops 1/3/4 on tracks 6/7/8 inside the first ~2.4 s); owner accepted 2026-12-13 |
 | 20 | done | Step pattern presets — 13 built-in drum patterns matched to bank sample names (CAP-16, post-v1) |
+| 21 | done | Recorded note length — a take captures each note's held length; step gate becomes length (0 = natural, cap 6400), container v12, the Steps LEN cell (post-v1) |
 
-The acceptance-device hands-check pass ran in full on 2026-12-10: **131 rows pass,
-0 open fails, 6 blocked** — the six are the microphone capture rows, deferred to
-story 19. Bluetooth was exercised with real earbuds (route detection, the gate,
-refusals that name the reason, audition and sequenced playback still sounding,
-disconnect/reconnect, and a 10 min 37 s sustained run with no dropout).
+The acceptance-device hands-check pass ran in full on both lists (Windows
+complete; Fold7 **131 rows pass, 0 fails, 6 blocked** — the six microphone rows
+were then closed by the story-19 acceptance run). Bluetooth was exercised with
+real earbuds (route detection, the gate, refusals that name the reason, audition
+and sequenced playback still sounding, disconnect/reconnect, and a 10 min 37 s
+sustained run with no dropout).
 
-The project container is at **format_version 11** (stories 7/9/10/12/13/14/15/16a
-each migrated it; older files load and re-stamp).
+The project container is at **format_version 12** (stories 7/9/10/12/13/14/15/16a
+each migrated it, and story 21 migrated v11 gate → length; older files load and
+re-stamp).
 
 **Planning & tracking:** the epic breakdown with every story is
 [`epic-1.md`](_bmad-output/planning-artifacts/epics/epic-1.md); the machine
@@ -54,7 +57,7 @@ decisions.
 
 ## The contract
 
-- [`_bmad-output/specs/spec-grid-controller/SPEC.md`](_bmad-output/specs/spec-grid-controller/SPEC.md) — 15 capabilities, constraints, non-goals, success signal
+- [`_bmad-output/specs/spec-grid-controller/SPEC.md`](_bmad-output/specs/spec-grid-controller/SPEC.md) — 15 v1 capabilities plus post-v1 CAP-16, constraints, non-goals, success signal
 - [`capability-scope.md`](_bmad-output/specs/spec-grid-controller/capability-scope.md) — what is in, limited, deferred, or out
 - [`platform-targets.md`](_bmad-output/specs/spec-grid-controller/platform-targets.md) — device baseline, latency and compute budgets, fold-form-factor rules
 - [`velocity-model.md`](_bmad-output/specs/spec-grid-controller/velocity-model.md) — how dynamics are authored without pressure-sensitive hardware
@@ -65,7 +68,7 @@ decisions.
 
 ## Target state — what the finished app looks like
 
-A browser-viewable UI mockup shows the **target state** of the finished instrument — every implemented story (1–18, 16a, plus 9a, 18a and the post-v1 preset story 20; only the story-19 acceptance run is outstanding), plus everything the spec still holds. Open
+A browser-viewable UI mockup shows the **target state** of the finished instrument — every implemented story (1–20, 16a, plus 9a, 18a and the post-v1 stories 20 and 21), plus everything the spec still holds. Open
 [`_bmad-output/ux/target-ui/index.html`](_bmad-output/ux/target-ui/index.html) in any browser (no build, no server) for the interactive version. Rendered views:
 
 ![Windows 11 test bed — Perform view with bottom tab bar](_bmad-output/ux/target-ui/shots/windows.jpeg)
@@ -77,7 +80,7 @@ A browser-viewable UI mockup shows the **target state** of the finished instrume
 *Fold7: unfolded (8.0″) keeps pads, sequencer and program visible together in the Perform view; folded (6.5″) runs the same seven tabs as one column.*
 
 - **The seven tabs are identical everywhere:** **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange.
-- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app today implements every story except the story 19 acceptance run, and all seven tabs are live (Session and Arrange are real panes, not placeholders). The mockup does not yet show the Steps beat header/zoom or the PRESET chooser (UX follow-up).
+- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app implements every story, and all seven tabs are live (Session and Arrange are real panes, not placeholders). The mockup does not yet show the Steps beat header/zoom, the PRESET chooser, or the LEN cell (UX follow-up).
 - The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
@@ -143,15 +146,20 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 ## Verification today
 
-- 315 core test cases / 553,462 assertions and 133 UI cases / 4,771 assertions green; release `ctest` 100% pass.
-- Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed**) runs it on the device, alongside `appfs_adapter_tests` (5/0).
+- 342 core test cases / 555,314 assertions and 141 UI cases / 5,066 assertions green; release `ctest` 100% pass.
+- Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed**) runs it on the device, alongside `appfs_adapter_tests` (5/0) and both export goldens.
 - Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity. Both goldens pass on **ARM64 as well as x64**.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 **min 0.00 / mean 0.34 / max 2.00 ms** (1536-frame grant, 535 hits), Windows mean 0.21 / max 3.40 ms (3840-frame grant). The buffer-grant decision is settled in the story-19 run.
+- Story-19 acceptance run (2026-12-12/13, Fold7): 8-track / 5-region / 2-clip scenario over 120 s — 8/8 strips sounding, continuous playhead, voice peak 10/64; automated A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard PIN not supplied), A1/A2 accepted as a small startup/transition underrun residue (remaining full-zero work is a ledgered post-v1 streamer task). The owner stamped story 19 done on 2026-12-13.
+- Story-21 device pass (2026-12-14, Fold7 via adb): F149–F151 by injected touch (2-hit take as one undoable command; short/half-bar/melodic hold lengths; one Undo empties the grid), Windows W133–W135 automated, ARM64 `engine_tests` 21/0. A device-found melodic step-editor defect (drag commits carried the drum sentinel note) was fixed with a regression test; the `PROB 100%` cell now fits at the 355 px cover width.
 - Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track, export and playback-only/Bluetooth legs incl. the stream-cache mint, assign, trim/move/loop, save/reload bar-grid alignment).
 - One defect found and fixed by the device pass (2026-12-10): the input-latency model assumed wall-clock event stamps, while the Fold7 stamps touch events in the monotonic base, so a rare hit published an epoch-scale delta. The model now picks the base by the nearest clock and refuses nonsense stamps (see `core/io/InputLatency.h`).
+- Earlier Windows hands-check pass (2026-12-10) fixed nine defects found by touch testing (stream-cache mint overrun, library-row use-after-free, region-card grip mapping/preview, prewarm memo + self-heal, underrun display + lane-edge resize); all are covered by tests or pinned traces.
 
-Owner hands-checks: **Windows complete**; **Fold7 131 pass / 6 blocked** (the
-microphone rows, which story 19 closes). Per-story device legs are recorded in
+Owner hands-checks: **Windows complete**; **Fold7 131 pass / 0 fails / 6 blocked**
+before story 19, which closed the microphone rows and the cross-device round
+trip; story-21 rows F149–F151 and Windows W133–W135 passed and the story is
+stamped done. Per-story device legs are recorded in
 [`HANDOFF.md`](_bmad-output/HANDOFF.md) and
 [`hands-checks/`](_bmad-output/implementation-artifacts/hands-checks/).
 

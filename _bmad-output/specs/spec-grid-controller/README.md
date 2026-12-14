@@ -5,7 +5,7 @@ The spec folder for the single product spec. **`SPEC.md` is derived from
 
 | File | What it holds |
 |---|---|
-| [`SPEC.md`](SPEC.md) | The contract: 15 capabilities (CAP-1…CAP-15), constraints, non-goals, success signal. |
+| [`SPEC.md`](SPEC.md) | The contract: 15 v1 capabilities (CAP-1…CAP-15) plus post-v1 CAP-16, constraints, non-goals, success signal. |
 | [`capability-scope.md`](capability-scope.md) | What is in / in-limited / substituted / deferred / out. |
 | [`platform-targets.md`](platform-targets.md) | Device baseline, latency and compute budgets, fold-form factor, lifecycle, Bluetooth limits. |
 | [`velocity-model.md`](velocity-model.md) | How dynamics are authored without pressure-sensitive hardware. |

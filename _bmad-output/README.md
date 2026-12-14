@@ -6,7 +6,7 @@ point; each folder has a short `README.md` too.
 ## Read in this order (new session)
 
 1. [`HANDOFF.md`](HANDOFF.md) — settled decisions, locked facts, owner residuals. **Read first.**
-2. [`specs/spec-grid-controller/SPEC.md`](specs/spec-grid-controller/SPEC.md) — the contract (15 capabilities, constraints, success signal).
+2. [`specs/spec-grid-controller/SPEC.md`](specs/spec-grid-controller/SPEC.md) — the contract (15 v1 capabilities plus post-v1 CAP-16, constraints, success signal).
 3. [`planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md`](planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md) — the binding ADs.
 4. [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) — Epic 1, containing every story.
 5. [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml) — live story status.
@@ -45,12 +45,15 @@ Epic 1.
   at the end. Never splice mid-file; never rewrite old entries.
 - **Story status:** update `sprint-status.yaml` when a story changes state.
 
-## Status at a glance (2026-12-10)
+## Status at a glance (2026-12-14)
 
-- **Done:** every story except 19 — 1–18, 16a, plus 9a, 18a and the post-v1
-  preset story 20. The acceptance-device pass ran in full on 2026-12-10 (131
-  rows pass / 0 fails / 6 blocked — the microphone rows).
-- **Ready for dev:** story 19 (success-signal acceptance run) — the last story.
-  Its run sheet is drafted at [`routines/logs/story19-acceptance-run-20261210.md`](routines/logs/story19-acceptance-run-20261210.md);
-  it closes the microphone legs (F25–F30) and the story-3 cross-device container
-  round trip.
+- **Done:** every story — 1–20 plus 9a, 16a, 18a and the post-v1 story 21
+  (recorded note length, container v12, stamped done 2026-12-14). v1 is complete
+  and accepted: story 19 was owner-stamped done 2026-12-13 (automated leg
+  A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2 accepted as a small
+  startup/transition underrun residue — see the run sheet
+  [`routines/logs/story19-acceptance-run-20261210.md`](routines/logs/story19-acceptance-run-20261210.md)).
+- **Open:** nothing gating. Optional follow-ups and the post-v1 backlog live at
+  the end of [`implementation-artifacts/deferred-work.md`](implementation-artifacts/deferred-work.md)
+  (full-zero streamer task, autosave/save indicator, chrome OS-route surfacing,
+  a few reasoned test gaps).
