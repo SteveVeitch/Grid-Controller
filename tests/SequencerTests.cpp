@@ -1787,3 +1787,106 @@ TEST_CASE ("story 21: the editor row keeps six cells at 44 dp or wider at 355, 4
         CHECK (g.editorCell (gc::ui::Sequencer::Geometry::editorCells - 1).getBottom() <= paneHeight);
     }
 }
+
+TEST_CASE ("story 21: a melodic record's editor drags and LEN toggle carry its note identity, not the drum sentinel")
+{
+    // The 2026-12-14 device-test defect: a grid-cell tap selects the SLOT
+    // (clearing the note-strip selection) and the editor then resolves the
+    // slot's record for display - but the drag commit used to hand the
+    // listener the default kNoteUnset (-1), so the core refused every field
+    // edit on a melodic note record ("the record's note (0) does not match
+    // the command's note (-1)"). The identity must come from the record the
+    // editor is showing (the ON/DEL precedent).
+    using Seq = gc::ui::Sequencer;
+
+    SequencerFixture f;
+    f.feedPattern();
+    {
+        // One melodic note record on (pad 2, step 4) with non-default fields
+        // so every field drag is a real change: LEN 90 %, probability 50 %.
+        gc::ui::Sequencer::PatternSummary summary;
+        summary.length = 16;
+        summary.swing = 50;
+        Seq::StepCell record;
+        record.bank = 0;
+        record.pad = 2;
+        record.stepIndex = 4;
+        record.on = 1;
+        record.velocity = 90;
+        record.probability = 50;
+        record.ratchet = 1;
+        record.length = 90;
+        record.note = 60;
+        summary.steps.push_back (record);
+        f.sequencer.setPattern (summary);
+        f.sequencer.setNoteEditorFeeds (true, 60);
+    }
+
+    // Plain grid tap: selects the slot and clears the note-strip selection.
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    REQUIRE (f.sequencer.selectedNote() == gc::core::kNoteUnset);
+
+    // LEN drag up 100 px from 90 %: axis(90) = 180 + 100 = 280 -> 1100 %; the
+    // edit carries the record's own note (60), never -1.
+    const auto lenCell = f.geometry.editorCell (3).toFloat().getCentre();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell));
+    REQUIRE (f.sequencer.dragKind() == Seq::Drag::editorLength);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell + juce::Point<float> (0.0f, -100.0f)));
+    REQUIRE (f.listener.edits.size() == 1);
+    CHECK (f.listener.edits[0].field == (int) Seq::StepField::length);
+    CHECK (f.listener.edits[0].note == 60);
+
+    // The other field drags carry the same identity.
+    const auto velCell = f.geometry.editorCell (0).toFloat().getCentre();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, velCell));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, velCell + juce::Point<float> (0.0f, -20.0f)));
+    REQUIRE (f.listener.edits.size() == 2);
+    CHECK (f.listener.edits[1].field == (int) Seq::StepField::velocity);
+    CHECK (f.listener.edits[1].note == 60);
+
+    const auto probCell = f.geometry.editorCell (1).toFloat().getCentre();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, probCell));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, probCell + juce::Point<float> (0.0f, -20.0f)));
+    REQUIRE (f.listener.edits.size() == 3);
+    CHECK (f.listener.edits[2].field == (int) Seq::StepField::probability);
+    CHECK (f.listener.edits[2].note == 60);
+
+    const auto ratchCell = f.geometry.editorCell (2).toFloat().getCentre();
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, ratchCell));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, ratchCell + juce::Point<float> (0.0f, -24.0f)));
+    REQUIRE (f.listener.edits.size() == 4);
+    CHECK (f.listener.edits[3].field == (int) Seq::StepField::ratchet);
+    CHECK (f.listener.edits[3].note == 60);
+
+    // The LEN tap toggle carries the identity too.
+    f.clickAt (lenCell);
+    REQUIRE (f.listener.edits.size() == 5);
+    CHECK (f.listener.edits[4].field == (int) Seq::StepField::length);
+    CHECK (f.listener.edits[4].note == 60);
+
+    // The drum row keeps the sentinel: a drum record's LEN drag carries -1.
+    SequencerFixture d;
+    d.feedPattern();
+    {
+        gc::ui::Sequencer::PatternSummary summary;
+        summary.length = 16;
+        summary.swing = 50;
+        Seq::StepCell drum;
+        drum.bank = 0;
+        drum.pad = 1;
+        drum.stepIndex = 3;
+        drum.on = 1;
+        drum.velocity = 90;
+        drum.length = 90;
+        drum.note = gc::core::kNoteUnset;
+        summary.steps.push_back (drum);
+        d.sequencer.setPattern (summary);
+    }
+    d.mouseDownAt (d.geometry.gridCell (1, 3).toFloat().getCentre());
+    const auto drumLen = d.geometry.editorCell (3).toFloat().getCentre();
+    d.sequencer.mouseDown (makeMouseEvent (d.sequencer, drumLen));
+    d.sequencer.mouseUp (makeMouseEvent (d.sequencer, drumLen + juce::Point<float> (0.0f, -100.0f)));
+    REQUIRE (d.listener.edits.size() == 1);
+    CHECK (d.listener.edits[0].field == (int) Seq::StepField::length);
+    CHECK (d.listener.edits[0].note == gc::core::kNoteUnset);
+}

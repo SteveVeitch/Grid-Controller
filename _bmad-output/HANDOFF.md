@@ -181,34 +181,27 @@ Spec changes follow this order:
 
 ## Next step
 
-### RESUME HERE — fresh session, 2026-12-14 (head `ef6a606`; check `git log -1`, tree clean)
+### RESUME HERE — 2026-12-14 (after the adb-driven Fold7 test pass on story 21; check `git log -1`)
 
 **Where things stand.** **v1 is complete: all 20 stories are DONE** (story 19 owner-stamped 2026-12-13; the 2026-12-12 automated acceptance leg closed with A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2 accepted as a ledgered startup underrun residue — run sheet `routines/logs/story19-acceptance-run-20261210.md` sections 10h–10j). The **Windows hands-check list is complete** and the **Fold7 list has had a full pass** (**131 P / 0 fails / 6 B**, the B rows being microphone ones, since exercised by the story-19 run).
 
-**The one thing in flight — STORY 21 (recorded note length, post-v1) is in `review` awaiting YOUR device legs.** It was implemented, QA'd (QA-1 fixed: a v12 step with only a legacy `gate` key now refuses), and pushed at `ef6a606`.
+**STORY 21 (recorded note length, post-v1) is still in `review` — machine legs and the Fold7 rows are now DONE via adb; only the owner's ears + physical cover fold (and the Windows by-touch rows) remain.**
 
-What story 21 changed for a tester:
-- A recorded take now captures **how long the pad was held**. A tap records a SHORT hit (the sample is cut at the press length); a hold records the hold. A length longer than one 16th sounds **across the pattern-pass boundary** (not clipped at the bar line).
-- A press released after Stop (or after disarm, or a lost touch-up) commits **natural** (the full sample, the old behaviour).
-- The step's **GATE** is now **`length`** in percent of one 16th, **0 = natural** (shown as `LEN FULL`), cap 6400 (`LEN 6400%`). Existing projects' gate values migrate bit-identically (gate 100 → natural).
-- The Steps step editor's third cell reads **`LEN`**: drag up = longer (1 % steps inside one 16th, then whole 16ths; top notch = `FULL`), **tap** toggles natural ↔ the last non-natural length. Still six cells, ≥ 44 dp, no new row.
-- **Container is now v12.** A build older than `ef6a606` cannot open a v12 file; back up `%APPDATA%\GridController` and the Fold7 app data before installing if you care about the old projects (Windows test-bed project is scratch; the Fold7 UI project was cleared 2026-12-12).
-- New counted refusal: `recordPairTableFull` (more than 32 recorded presses held at once — the extra press records at natural).
+Done 2026-12-14 on the Fold7 (`RFCY71NTX8Y`, connected via adb):
+- `build-fold7.bat install` green; app installed and launched.
+- **ARM64 `engine_tests`** (current cxx binary `app/build/intermediates/cxx/Debug/73185924/obj/arm64-v8a/engine_tests`, pushed to `/data/local/tmp/engine_tests`): **21 legs, 0 failed** — determinism golden `affb3e0eddf2a747` + both export goldens bit-identical with Windows.
+- **F149–F151 executed by injected touch** (adb `input` taps/swipes; the release-after-Stop leg used a temporary UiAutomation instrumentation APK to inject a genuine two-pointer gesture — it was uninstalled and its dex removed afterwards). Results + evidence are in `hands-check-fold7.md` (story-21 results block).
+  - F149: 2-hit take committed as ONE undoable command; short tap `L90 L84`, half-bar hold `L841`; one Undo emptied the grid.
+  - F150: melodic pad (ACC bass, MELODIC 1 zone) hold from step 13 recorded `L570` crossing the bar line; release-after-Stop (two fingers: pad hold + Stop tap) committed `length 0` = natural (`LEN FULL`), verified in the persisted v12 JSON.
+  - F151: **defect found and fixed** — dragging VEL/PROB/RATCH/LEN on a melodic note record was refused (`record's note (0) does not match command's note (-1)`); `ui/Sequencer.cpp` now carries the selected record's note (drum sentinel for drum rows) through the drag and LEN-toggle commits; regression case added in `tests/SequencerTests.cpp`; rebuilt/reinstalled/re-tested on device (LEN drags `1796→2200`, `0→3100→87→88` single-percent resolution, unchanged drag no undo entry, tap FULL↔88). Cover-width layout checked with `wm size 932x2184` (355 dp): six cells on one row, ≥ 44 dp, no horizontal scroll; `wm size reset` restored. Cosmetic/doc nits ledgered: LEN is the 4th of six editor cells (wording says "third"); `PROB 100%` truncates to `PROB 1...` at 355 px.
 
-**TEST STORY 21 — do these next, in this order:**
+**Owner takeover still needed before stamping story 21 `done`:**
+1. **Audible by ear on the Fold7:** F149 short tap vs half-bar hold sounds cut/held as recorded; F150 the cross-bar note sounds to its recorded end across the loop and the next pass is unaffected.
+2. **Physical cover fold:** fold the phone and confirm F151's LEN cell/drag by touch on the real cover display (the layout was only simulated at 355 dp via `wm size`).
+3. **Windows by touch** (`build-windows.bat ui`; close any running client first): rows **W133–W135** in `hands-check-windows.md` (same gestures; unchanged by the UI fix).
+4. Then stamp story 21 `done` (`sprint-status.yaml`, story frontmatter, `epic-1.md`). Optional: re-derive `SPEC.md` from the memlog (story-21 decision appended; no ids).
 
-1. **Windows by touch** (`build-windows.bat ui`; close any running client first). Rows **W133–W135** in
-   `implementation-artifacts/hands-checks/hands-check-windows.md` (section "Story 21 - recorded note length (2026-12-13)"):
-   - **W133** arm Record, play, tap a drum pad briefly then hold another (or the same) about half a bar, stop: replay is short for the tap and held for the hold; ONE undo removes the whole take.
-   - **W134** Steps `LEN` cell: `LEN FULL` on a natural record; drag up inside a 16th (single percents) then past it (whole 16ths); tap toggles `FULL` ↔ last non-natural; unchanged drag commits nothing; grid badge `L<n>` only when non-natural.
-   - **W135** release a pad after pressing Stop → the record replays `LEN FULL`; hold a recorded note across the bar line (length ≥ 400) and loop the pattern → it sounds to its recorded end, next pass unaffected.
-   Report one line per row (`W133 P - ...` or the failure). Any defect found → note it here / fix in the session and ledger in `deferred-work.md`.
-2. **Fold7 build + rows:** `build-fold7.bat install` (debug; device `RFCY71NTX8Y`), then by touch **F149–F151** in
-   `implementation-artifacts/hands-checks/hands-check-fold7.md` — same short/long press, cross-bar hold, release-after-Stop, and the LEN cell at the cover width (six cells ≥ 44 dp, no horizontal scroll).
-3. **ARM64 `engine_tests`** on the Fold7 (push the binary built from the current cxx dir to `/data/local/tmp/engine_tests` and run it over adb): all legs pass, determinism golden `affb3e0eddf2a747` + both export goldens bit-identical with Windows.
-4. When the owner legs pass → stamp story 21 `done` (`sprint-status.yaml`, story frontmatter, `epic-1.md`). Optional follow-up: re-derive `SPEC.md` from the memlog (the story-21 decision is appended as the last entry; the count reported was 116 — there are no ids).
-
-Verified gate at the head (2026-12-14): `build-windows.bat test` green — `gc_core_tests` **342 cases / 555,314 assertions**, `gc_ui_tests` **140 / 5,046**; golden `affb3e0eddf2a747` + both export goldens unchanged; `build-fold7.bat assembleDebug` green. Story 21 details + QA triage: `specs/spec-grid-controller/stories/21-recorded-note-length.md` (blueprint: `implementation-artifacts/recorded-note-length-blueprint.md`); ledger entries at the end of `implementation-artifacts/deferred-work.md`.
+Verified gate after the fix (2026-12-14): `build-windows.bat test` (CMAKE_BUILD_PARALLEL_LEVEL=2) green — `gc_core_tests` **342 cases / 555,314 assertions**, `gc_ui_tests` **141 cases / 5,066 assertions**; golden `affb3e0eddf2a747` + both export goldens unchanged; `build-fold7.bat install` green. Story 21 details + QA triage: `specs/spec-grid-controller/stories/21-recorded-note-length.md` (blueprint: `implementation-artifacts/recorded-note-length-blueprint.md`); ledger entries at the end of `implementation-artifacts/deferred-work.md`.
 
 **Other open, non-gating items** (nothing blocks testing story 21):
 - The streamer full-zero task (the A1/A2 residue: synchronous prefill is in; service priority/cadence + transition handoff are not).
@@ -225,7 +218,7 @@ Verified gate at the head (2026-12-14): `build-windows.bat test` green — `gc_c
 - The Fold7 pane is ~624 dp tall for the editor (800 dp JUCE content − safe area 48 − transport 72 − tab 48).
 - Android build: `build-fold7.bat install` (needs VS dev shell env + `JAVA_HOME` = Android Studio JBR — the batch handles it). Acceptance harness (not needed for story 21): `scripts/run-fold7-acceptance.ps1 [-UnlockPin <pin>] [-SkipInstall]`.
 
-**Current device/project state.** Fold7 carries the story-19 acceptance project `grid-acceptance.gcp` + autosave (a v11 file — the new build migrates it to v12 on the next save), acceptance fixture remnants (`acc-*.wav`), and the real library index with the 47 owner assets; no UI project. Windows test bed: `%APPDATA%\GridController\ui-grid.gcp-*.autosave` (v11, 8 tracks / 8 regions, tempo 137, 47 assets, F9 kits in banks 0–2 — scratch; a first open with this build migrates it to v12).
+**Current device/project state.** Fold7 carries the story-19 acceptance project `grid-acceptance.gcp` + autosave (a v11 file — the new build migrates it to v12 on the next save), acceptance fixture remnants (`acc-*.wav`), and the real library index with the 47 owner assets. The story-21 test pass created a fresh UI project (`grid-ui.gcp--*.autosave`, **v12**) with scratch edits: pads 0/1/2 = 808 Kick / 808 Snare / ACC bass (pad 2 MELODIC), pattern step records `4(note -1)`, `5(note 0 len 0)`, `6(note 0 len 2200)`, `11(note -1)`, `13(note 0 len 88)`, 17 undo entries — scratch test data (clear app project or leave it). Windows test bed: `%APPDATA%\GridController\ui-grid.gcp-*.autosave` (v11, 8 tracks / 8 regions, tempo 137, 47 assets, F9 kits in banks 0–2 — scratch; a first open with this build migrates it to v12).
 
 **Read first, in order:** this file's locked decisions; `specs/spec-grid-controller/SPEC.md`; `ARCHITECTURE-SPINE.md`; the story file you are touching; `implementation-artifacts/deferred-work.md` for what is already known-open.
 

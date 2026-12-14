@@ -586,17 +586,31 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
                                       selected->on != 0 ? 0 : 1, editNote);
         return;
     }
+    // Story 21 fix: the editor drags carry the selected record's note identity
+    // (the drum sentinel for drum rows, the record's note for a melodic row)
+    // through to the release commit - the ON/DEL cells already do; without it
+    // a melodic record's field edit is refused by the core's note match.
     if (geometry.editorCell (0).contains (position))
+    {
+        dragTargetNote = editNote;
         armDrag (Drag::editorVelocity, event.position, selected->velocity);
+    }
     else if (geometry.editorCell (1).contains (position))
+    {
+        dragTargetNote = editNote;
         armDrag (Drag::editorProbability, event.position, selected->probability);
+    }
     else if (geometry.editorCell (2).contains (position))
+    {
+        dragTargetNote = editNote;
         armDrag (Drag::editorRatchet, event.position, selected->ratchet);
+    }
     else if (geometry.editorCell (3).contains (position))
     {
         // Story 21: a tap on LEN toggles natural <-> the last non-natural
         // length (the one-touch way back); a drag sets it on the axis.
         lengthAnchor = selected->length != gc::core::kStepLengthNatural ? selected->length : lengthAnchor;
+        dragTargetNote = editNote;
         armDrag (Drag::editorLength, event.position, selected->length);
     }
 }
@@ -713,7 +727,9 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
     if (kind == Drag::editorLength
         && event.position.getDistanceFrom (dragStart) <= Geometry::tapSlopPx)
     {
-        const auto* step = findStep (bank, selectedRow, selectedStep);
+        const auto* step = dragTargetNote == gc::core::kNoteUnset
+                               ? findStep (bank, selectedRow, selectedStep)
+                               : findNoteRecord (bank, selectedRow, selectedStep, dragTargetNote);
         drag = Drag::none;
         dragPreview = 0;
         if (step != nullptr)
@@ -727,7 +743,8 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
                                     : juce::jlimit (gc::core::kMinStepLengthPercent,
                                                     gc::core::kMaxStepLengthPercent, target);
             if (clamped != step->length)
-                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, clamped);
+                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, clamped,
+                                              step->note);
         }
         repaint();
         return;
@@ -737,8 +754,14 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
     dragPreview = 0;
 
     const auto* laneTarget = kind == Drag::lane ? findStep (bank, dragTargetPad, dragTargetStep) : nullptr;
+    // Story 21 fix: resolve the edited record by its note identity (the drum
+    // sentinel or the melodic row's selected note) - the same identity the
+    // command carries - so a melodic record's field edit reaches the core
+    // note-qualified instead of refusing the note mismatch.
     const auto* edited = kind >= Drag::editorVelocity && kind <= Drag::editorLength
-                             ? findStep (bank, selectedRow, selectedStep)
+                             ? (dragTargetNote == gc::core::kNoteUnset
+                                    ? findStep (bank, selectedRow, selectedStep)
+                                    : findNoteRecord (bank, selectedRow, selectedStep, dragTargetNote))
                              : nullptr;
 
     switch (kind)
@@ -749,19 +772,23 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
             break;
         case Drag::editorVelocity:
             if (edited != nullptr && value != edited->velocity)
-                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::velocity, value);
+                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::velocity, value,
+                                              dragTargetNote);
             break;
         case Drag::editorProbability:
             if (edited != nullptr && value != edited->probability)
-                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::probability, value);
+                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::probability, value,
+                                              dragTargetNote);
             break;
         case Drag::editorRatchet:
             if (edited != nullptr && value != edited->ratchet)
-                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::ratchet, value);
+                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::ratchet, value,
+                                              dragTargetNote);
             break;
         case Drag::editorLength:
             if (edited != nullptr && value != edited->length)
-                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, value);
+                listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, value,
+                                              dragTargetNote);
             break;
         case Drag::settingsLength:
             if (value != pattern.length)
