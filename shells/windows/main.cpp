@@ -3594,7 +3594,7 @@ private:
         std::vector<gc::core::project::PatternStep> merged;
         merged.reserve (patternMirror.steps.size() + after.bankSteps.size());
         for (const auto& step : patternMirror.steps)
-            if (! (step.bank == bank && step.note == gc::core::kNoteUnset))
+            if (step.bank != bank)
                 merged.push_back (step);
         for (const auto& step : after.bankSteps)
             merged.push_back (step);
@@ -3671,7 +3671,7 @@ private:
         plan.before.swing = patternMirror.swing;
         plan.before.tempoMilliBpm = tempoMirrorMilli;
         for (const auto& step : patternMirror.steps)
-            if (step.bank == bank && step.note == gc::core::kNoteUnset)
+            if (step.bank == bank)
                 plan.before.bankSteps.push_back (step);
 
         plan.after.length = plan.preset->length;

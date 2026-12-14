@@ -204,3 +204,23 @@ How the parameters act (one bar = 16 sixteenths unless stated):
 2. The alias list above (e.g. no `808` alias - ambiguous between kick and bass).
 3. If any new row (Roller, Techstep, Halftime, Hardcore, Gabba) feels wrong once
    heard, that row is a one-line table edit.
+
+## Owner decision 2026-12-14 (story 21 follow-up): a preset resets the WHOLE selected bank
+
+Owner report (both targets): after applying a preset the beat sounded different from
+before; per-pad LEN values appeared not to be reset. Root cause found in the saved
+projects: ApplyStepPresetCommand replaced only the selected bank's **drum
+(sentinel-note) records**, so note-keyed (melodic) records from earlier recorded
+takes survived — on the Fold7, three stale note=0 records on bank 0 pad 2 with
+LEN 0 / 2200 / 88 and offsets -2897 / +1269 / -1558 kept firing on a pad that had
+since become a drum pad. (Windows showed a separate leftover: 8 looping audio
+regions on tracks 1-8, which presets do not touch by design.)
+
+New rule (supersedes the 'note-keyed records preserved' lines above): a preset
+replaces ALL pattern records of the SELECTED bank — drum AND note-keyed — so the
+bank's pattern (including its per-step LEN/offsets) becomes exactly the preset.
+Every OTHER bank (drum and note-keyed records alike) is still preserved
+untouched; clips, programs, mixer state and regions are still untouched. The
+command's before/after slice, its pre-state comparison, duplicate check (now
+(pad, step, note) — a drum and a note-keyed record may share a slot) and the
+shells' plan/optimistic mirror all follow the same rule. No container change.

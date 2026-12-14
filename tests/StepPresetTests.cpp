@@ -276,7 +276,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand replaces length, swing, tempo and t
     before.swing = doc.pattern.swing;
     before.tempoMilliBpm = doc.tempoMilliBpm;
     for (const auto& s : doc.pattern.steps)
-        if (s.bank == 1 && s.note == gc::core::kNoteUnset)
+        if (s.bank == 1)
             before.bankSteps.push_back (s);
 
     const auto build = seq::buildPresetSteps (seq::kStepPresets[0], 1, fullMapping());
@@ -306,12 +306,26 @@ TEST_CASE ("story 20: ApplyStepPresetCommand replaces length, swing, tempo and t
     CHECK (doc.pattern.steps == build.steps);
 }
 
-TEST_CASE ("story 20: ApplyStepPresetCommand leaves other banks and note-keyed records untouched")
+TEST_CASE ("story 20/21: ApplyStepPresetCommand replaces ALL of the selected bank's records (drum and note-keyed) and leaves other banks untouched")
 {
     ProjectDoc doc;
     undo::UndoStack stack (doc);
     addDrumStep (doc, stack, 0, 0, 1, 60);
     addDrumStep (doc, stack, 2, 3, 7, 70);
+    // A note-keyed (melodic) record on bank 2 as well: OTHER banks keep theirs.
+    PatternStep otherBankNote;
+    otherBankNote.bank = 2;
+    otherBankNote.pad = 5;
+    otherBankNote.step = 9;
+    otherBankNote.on = 1;
+    otherBankNote.velocity = 80;
+    otherBankNote.note = 62;
+    REQUIRE (stack.push (std::make_unique<undo::SetStepCommand> (
+                 2, 5, 9, 62,
+                 undo::SetStepCommand::Slot {},
+                 undo::SetStepCommand::Slot { true, otherBankNote })).ok);
+    // The selected bank carries a stale note-keyed record with a long recorded
+    // length (the story-21 take leftover) plus a drum record.
     PatternStep melodic;
     melodic.bank = 1;
     melodic.pad = 4;
@@ -319,18 +333,20 @@ TEST_CASE ("story 20: ApplyStepPresetCommand leaves other banks and note-keyed r
     melodic.on = 1;
     melodic.velocity = 90;
     melodic.note = 60;
+    melodic.length = 2200;
     REQUIRE (stack.push (std::make_unique<undo::SetStepCommand> (
                  1, 4, 2, 60,
                  undo::SetStepCommand::Slot {},
                  undo::SetStepCommand::Slot { true, melodic })).ok);
     addDrumStep (doc, stack, 1, 2, 3, 80);
+    const ProjectDoc original = doc;
 
     undo::ApplyStepPresetCommand::State before;
     before.length = doc.pattern.length;
     before.swing = doc.pattern.swing;
     before.tempoMilliBpm = doc.tempoMilliBpm;
     for (const auto& s : doc.pattern.steps)
-        if (s.bank == 1 && s.note == gc::core::kNoteUnset)
+        if (s.bank == 1)
             before.bankSteps.push_back (s);
 
     const auto build = seq::buildPresetSteps (seq::kStepPresets[8], 1, fullMapping());
@@ -341,24 +357,89 @@ TEST_CASE ("story 20: ApplyStepPresetCommand leaves other banks and note-keyed r
     after.bankSteps = build.steps;
     REQUIRE (stack.push (std::make_unique<undo::ApplyStepPresetCommand> (1, before, after)).ok);
 
+    // The selected bank is now EXACTLY the preset: the stale note-keyed record
+    // (and its LEN 2200) is gone, the bank's drum records are the preset's.
+    int bank1Count = 0;
+    for (const auto& s : doc.pattern.steps)
+        if (s.bank == 1)
+        {
+            ++bank1Count;
+            CHECK (s.note == gc::core::kNoteUnset);
+            CHECK (std::find (build.steps.begin(), build.steps.end(), s) != build.steps.end());
+        }
+    CHECK (bank1Count == (int) build.steps.size());
+    CHECK (std::none_of (doc.pattern.steps.begin(), doc.pattern.steps.end(),
+                         [] (const PatternStep& s) { return s.bank == 1 && s.note == 60; }));
+
+    // Every other bank's records — drum AND note-keyed — survive untouched.
     const auto bank0 = std::find_if (doc.pattern.steps.begin(), doc.pattern.steps.end(),
                                      [] (const PatternStep& s) { return s.bank == 0; });
     REQUIRE (bank0 != doc.pattern.steps.end());
     CHECK (bank0->pad == 0);
     CHECK (bank0->step == 1);
     const auto bank2 = std::find_if (doc.pattern.steps.begin(), doc.pattern.steps.end(),
-                                     [] (const PatternStep& s) { return s.bank == 2; });
+                                     [] (const PatternStep& s) { return s.bank == 2 && s.note == gc::core::kNoteUnset; });
     REQUIRE (bank2 != doc.pattern.steps.end());
     CHECK (bank2->pad == 3);
     CHECK (bank2->step == 7);
-    const auto noteRecord = std::find_if (doc.pattern.steps.begin(), doc.pattern.steps.end(),
-                                          [] (const PatternStep& s) { return s.note == 60; });
-    REQUIRE (noteRecord != doc.pattern.steps.end());
-    CHECK (noteRecord->pad == 4);
-    CHECK (noteRecord->step == 2);
+    const auto otherNote = std::find_if (doc.pattern.steps.begin(), doc.pattern.steps.end(),
+                                         [] (const PatternStep& s) { return s.bank == 2 && s.note == 62; });
+    REQUIRE (otherNote != doc.pattern.steps.end());
+    CHECK (otherNote->pad == 5);
+    CHECK (otherNote->step == 9);
+
+    // Undo restores the pre-state exactly (the stale note-keyed record included).
+    REQUIRE (stack.undo().ok);
+    CHECK (doc == original);
+    REQUIRE (stack.redo().ok);
+    int redoBank1 = 0;
     for (const auto& s : doc.pattern.steps)
-        if (s.bank == 1 && s.note == gc::core::kNoteUnset)
-            CHECK (std::find (build.steps.begin(), build.steps.end(), s) != build.steps.end());
+        if (s.bank == 1)
+            ++redoBank1;
+    CHECK (redoBank1 == (int) build.steps.size());
+}
+
+TEST_CASE ("story 20/21: a preset state may carry drum and note-keyed records on the same pad/step (a chord slot)")
+{
+    ProjectDoc doc;
+    undo::UndoStack stack (doc);
+    undo::ApplyStepPresetCommand::State before;
+    before.length = 16;
+    before.swing = 50;
+    before.tempoMilliBpm = 120000;
+    // A drum record and a note-keyed record share (bank 1, pad 0, step 0): legal.
+    PatternStep drum;
+    drum.bank = 1;
+    drum.pad = 0;
+    drum.step = 0;
+    drum.on = 1;
+    PatternStep note = drum;
+    note.note = 60;
+    before.bankSteps.push_back (drum);
+    before.bankSteps.push_back (note);
+    REQUIRE (stack.push (std::make_unique<undo::SetStepCommand> (
+                 1, 0, 0, gc::core::kNoteUnset,
+                 undo::SetStepCommand::Slot {},
+                 undo::SetStepCommand::Slot { true, drum })).ok);
+    REQUIRE (stack.push (std::make_unique<undo::SetStepCommand> (
+                 1, 0, 0, 60,
+                 undo::SetStepCommand::Slot {},
+                 undo::SetStepCommand::Slot { true, note })).ok);
+
+    undo::ApplyStepPresetCommand::State after;
+    after.length = 16;
+    after.swing = 50;
+    after.tempoMilliBpm = 130000;
+    REQUIRE (stack.push (std::make_unique<undo::ApplyStepPresetCommand> (1, before, after)).ok);
+    CHECK (doc.tempoMilliBpm == 130000);
+    CHECK (std::none_of (doc.pattern.steps.begin(), doc.pattern.steps.end(),
+                         [] (const PatternStep& s) { return s.bank == 1; }));
+    REQUIRE (stack.undo().ok);
+    int restored = 0;
+    for (const auto& s : doc.pattern.steps)
+        if (s.bank == 1)
+            ++restored;
+    CHECK (restored == 2);
 }
 
 TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-states and out-of-range values - naming the reason")
@@ -412,19 +493,20 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
     auto foreign = after;
     foreign.bankSteps.push_back (drumStep (2, 0, 0));
     expectRefusal (std::make_unique<undo::ApplyStepPresetCommand> (1, before, foreign), "bank 2");
-    // A note-keyed step.
-    auto noteKeyed = after;
-    noteKeyed.bankSteps.push_back (drumStep (1, 0, 0, 60));
-    expectRefusal (std::make_unique<undo::ApplyStepPresetCommand> (1, before, noteKeyed), "note");
     // A step outside the length.
     auto outOfRange = after;
     outOfRange.bankSteps.push_back (drumStep (1, 0, 16));
     expectRefusal (std::make_unique<undo::ApplyStepPresetCommand> (1, before, outOfRange), "16");
-    // Duplicate (pad, step).
+    // Duplicate (pad, step, note).
     auto duplicate = after;
     duplicate.bankSteps.push_back (drumStep (1, 2, 3));
     duplicate.bankSteps.push_back (drumStep (1, 2, 3));
     expectRefusal (std::make_unique<undo::ApplyStepPresetCommand> (1, before, duplicate), "duplicate");
+    // Duplicate note-keyed records on one (pad, step, note).
+    auto duplicateNote = after;
+    duplicateNote.bankSteps.push_back (drumStep (1, 2, 3, 60));
+    duplicateNote.bankSteps.push_back (drumStep (1, 2, 3, 60));
+    expectRefusal (std::make_unique<undo::ApplyStepPresetCommand> (1, before, duplicateNote), "duplicate");
 
     // A drifted doc's scalars/records.
     {
@@ -601,7 +683,7 @@ TEST_CASE ("story 20: the preset apply survives save/reload with no version bump
     before.swing = doc.pattern.swing;
     before.tempoMilliBpm = doc.tempoMilliBpm;
     for (const auto& s : doc.pattern.steps)
-        if (s.bank == 1 && s.note == gc::core::kNoteUnset)
+        if (s.bank == 1)
             before.bankSteps.push_back (s);
     const auto build = seq::buildPresetSteps (seq::kStepPresets[0], 1, fullMapping());
     undo::ApplyStepPresetCommand::State after;

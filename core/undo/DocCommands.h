@@ -770,12 +770,15 @@ private:
 // Story 20 (CAP-16, post-v1): apply a genre/subgenre step preset.
 //
 // ONE undoable command writes the preset's length, swing, native tempo and the
-// SELECTED bank's drum-step records. It is deliberately not a chain of four
+// SELECTED bank's pattern records. It is deliberately not a chain of four
 // existing commands (that would be four history entries). The command carries
 // the exact before/after slice it mutates — an inverse diff, never a replay
 // log — and verifies the pre-state on apply: the doc's length/swing/tempo and
-// the target bank's drum (sentinel-note) records must still match. Note-keyed
-// records and every other bank are preserved by construction.
+// the target bank's records must still match. Owner decision 2026-12-14: the
+// bank's records include note-keyed (melodic) records — a preset resets the
+// WHOLE selected bank's pattern (its per-step LEN/offsets included), so stale
+// recorded melodic records cannot outlive the preset. Every other bank is
+// preserved by construction.
 //==============================================================================
 class ApplyStepPresetCommand final : public UndoCommand
 {
@@ -785,7 +788,7 @@ public:
         int length = gc::core::kDefaultPatternLength;
         int swing = gc::core::kDefaultSwingPercent;
         int tempoMilliBpm = gc::core::kDefaultTempoMilliBpm;
-        std::vector<project::PatternStep> bankSteps;   // the target bank's drum records, doc order
+        std::vector<project::PatternStep> bankSteps;   // ALL target-bank records (drum + note-keyed), doc order
 
         bool operator== (const State&) const = default;
     };
@@ -845,7 +848,7 @@ public:
         }
         std::vector<project::PatternStep> currentBank;
         for (const auto& step : doc.pattern.steps)
-            if (step.bank == bank && step.note == gc::core::kNoteUnset)
+            if (step.bank == bank)
                 currentBank.push_back (step);
         // The shell's mirror is append-ordered (commitStep pushes), the doc is
         // canonical; the pre-state is a SET comparison, so sort copies.
@@ -866,7 +869,7 @@ public:
         if (currentSorted != beforeSorted)
         {
             outReason = juce::String ("refused step preset: bank ") + juce::String (bank)
-                            + "'s drum step records no longer match the recorded pre-state";
+                            + "'s step records no longer match the recorded pre-state";
             return nullptr;
         }
 
@@ -880,13 +883,14 @@ public:
             return nullptr;
         }
 
-        // The mutation: drop only the target bank's drum records, insert the
-        // preset's records, and keep the doc's canonical (step, bank, pad, note)
-        // order. Note-keyed records and every other bank survive untouched.
+        // The mutation: drop ALL the target bank's records (drum and
+        // note-keyed alike), insert the preset's records, and keep the doc's
+        // canonical (step, bank, pad, note) order. Every other bank survives
+        // untouched.
         std::vector<project::PatternStep> merged;
         merged.reserve ((std::size_t) afterTotal);
         for (const auto& step : doc.pattern.steps)
-            if (! (step.bank == bank && step.note == gc::core::kNoteUnset))
+            if (step.bank != bank)
                 merged.push_back (step);
         for (const auto& step : after.bankSteps)
             merged.push_back (step);
@@ -946,11 +950,6 @@ public:
                 return false;
             if (! project::isValidPatternStep (step, outReason))
                 return false;
-            if (step.note != gc::core::kNoteUnset)
-            {
-                outReason = "a preset record carries a note-keyed step (only drum sentinel records are allowed)";
-                return false;
-            }
             if (step.step >= out.length)
             {
                 outReason = juce::String ("a preset record's step ") + juce::String (step.step)
@@ -958,10 +957,11 @@ public:
                 return false;
             }
             for (const auto& prior : out.bankSteps)
-                if (prior.pad == step.pad && prior.step == step.step)
+                if (prior.pad == step.pad && prior.step == step.step && prior.note == step.note)
                 {
-                    outReason = juce::String ("the preset state carries duplicate pad/step ")
-                                    + juce::String (step.pad) + "/" + juce::String (step.step);
+                    outReason = juce::String ("the preset state carries duplicate pad/step/note ")
+                                    + juce::String (step.pad) + "/" + juce::String (step.step)
+                                    + "/" + juce::String (step.note);
                     return false;
                 }
             out.bankSteps.push_back (step);
@@ -1005,11 +1005,6 @@ private:
                                 + " but the command targets bank " + juce::String (bank);
                 return false;
             }
-            if (step.note != gc::core::kNoteUnset)
-            {
-                outReason = "a preset step carries a note key (only drum sentinel records are allowed)";
-                return false;
-            }
             if (step.step < 0 || step.step >= state.length)
             {
                 outReason = juce::String ("a preset step ") + juce::String (step.step)
@@ -1017,10 +1012,11 @@ private:
                 return false;
             }
             for (const auto& prior : state.bankSteps)
-                if (&prior != &step && prior.step == step.step && prior.pad == step.pad)
+                if (&prior != &step && prior.step == step.step && prior.pad == step.pad && prior.note == step.note)
                 {
-                    outReason = juce::String ("the preset state carries duplicate pad/step ")
-                                    + juce::String (step.pad) + "/" + juce::String (step.step);
+                    outReason = juce::String ("the preset state carries duplicate pad/step/note ")
+                                    + juce::String (step.pad) + "/" + juce::String (step.step)
+                                    + "/" + juce::String (step.note);
                     return false;
                 }
         }
