@@ -346,7 +346,7 @@ product questions need an owner answer before development.
 
 ### Story 1.21: Recorded note length (post-v1)
 
-**Status:** review · **File:** [21-recorded-note-length.md](../../specs/spec-grid-controller/stories/21-recorded-note-length.md)
+**Status:** done · **File:** [21-recorded-note-length.md](../../specs/spec-grid-controller/stories/21-recorded-note-length.md)
 
 As the owner, I want a recorded take to capture how long I held each pad, not
 only where I pressed it, so that a replayed take sounds like the take I played.
@@ -374,8 +374,8 @@ Owner decision 2026-12-11; post-v1, does not gate the story-19 acceptance.
 
 ## Status at a glance
 
-- **Done:** 1-20 (all stories: 1-18, 16a, 9a, 18a, 19, 20)
-- **In review:** 21 (recorded note length, post-v1)
+- **Done:** 1-21 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21)
+- **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)
 - **Post-v1 backlog:** the streamer full-zero task

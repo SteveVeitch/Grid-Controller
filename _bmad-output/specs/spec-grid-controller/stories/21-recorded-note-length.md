@@ -2,7 +2,7 @@
 title: 'Story 21 - Recorded note length'
 type: 'feature'
 created: '2026-12-13'
-status: 'review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 0000000000000000000000000000000000000000
 review_loop_iteration: 0
@@ -212,6 +212,31 @@ acceptance result.
     `.memlog.md`.
   - **QA-6 (OK):** sprint-status, stories.yaml, deferred-work, HANDOFF and the
     hands-check rows are consistent.
-- Re-run after the QA-1 fix: `build-windows.bat test` green — `gc_core_tests`
+- Re-run after the QA-1 fix: `build-windows.bat test` green - `gc_core_tests`
   **342 cases / 555,314 assertions**, `gc_ui_tests` **140 / 5,046**; golden
   `affb3e0eddf2a747` unchanged; `build-fold7.bat assembleDebug` green.
+
+## Owner-leg pass 2026-12-14 (story stamped done)
+
+- Fold7: `build-fold7.bat install` green; ARM64 `engine_tests` **21 legs, 0 failed**
+  (determinism golden `affb3e0eddf2a747` + both export goldens). F149-F151 executed
+  by injected touch on the device (F150's release-after-Stop with a genuine
+  two-pointer UiAutomation injection; injector uninstalled afterwards), results in
+  `hands-check-fold7.md`; owner confirmed audible (F149/F150) and physical cover
+  fold (F151) "all good".
+- Defect found during F151 and fixed: step-editor drags (VEL/PROB/RATCH/LEN) on a
+  MELODIC note record committed with the default drum sentinel `kNoteUnset`,
+  refused by the core (`record's note (0) does not match the command's note
+  (-1)`). `ui/Sequencer.cpp` now carries the selected record's note through the
+  drag/LEN-toggle commits (the ON/DEL precedent); regression case added in
+  `tests/SequencerTests.cpp`.
+- Windows: W133-W135 automated on the desktop client (WM mouse injection + client
+  log + autosave JSON); W133/W134 passed fully by machine, W135 cross-bar hold
+  (648 %) passed; the release-after-Stop sub-leg cannot be injected on this
+  desktop (single mouse, no touch digitizer, touch-injection APIs return error 87)
+  - it is covered by the Fold7 two-pointer run. Results in
+  `hands-check-windows.md`. Windows `library-index.json` was repaired from the
+  Fold7 index at test start (it held only a smoke entry; pad names restored).
+- Final gate: `build-windows.bat test` - `gc_core_tests` **342 / 555,314**,
+  `gc_ui_tests` **141 / 5,066**; golden `affb3e0eddf2a747` + both export goldens
+  unchanged; `build-fold7.bat install` green.
