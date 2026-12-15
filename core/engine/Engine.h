@@ -95,6 +95,14 @@ public:
     // Locate target is integer samples at the project rate; negative targets are
     // refused on the engine thread (visible telemetry reason).
     [[nodiscard]] io::PortStatus transportLocate (std::int64_t positionSamples);
+    // Story 22 (owner request 2026-12-15): start from scratch — ONE engine
+    // command that clears every engine-only performance/clip state, stops the
+    // transport at bar 0, cuts all voices/pending hits, asks the controller
+    // for a fresh empty project (history cleared, saved immediately; the sample
+    // library is kept) and bumps the reset generation the shells re-seed from.
+    // Refused visibly (telemetry) when the controller refuses (read-only / not
+    // open). Not undoable.
+    [[nodiscard]] io::PortStatus resetProject();
     // Explicit target end-state, never a bare toggle (AD-22).
     [[nodiscard]] io::PortStatus setMetronome (bool enabled);
     // Story 13 (D4/AD-22/AD-24): track mute and solo are ENGINE state — the
@@ -516,6 +524,10 @@ private:
         std::uint32_t playbackOnlyGeneration = 0;
         std::uint64_t stopHashSeq = 0;
         char stopHashHex[65] {};
+        // Story 22: the project reset's voice-cut watermark and its generation
+        // (the shells' mirror re-seed trigger — a reset lands revision 0).
+        std::uint64_t voiceCutSeq = 0;
+        std::uint32_t resetGeneration = 0;
         std::uint64_t opPlaySeq = 0;
         std::uint64_t opStopSeq = 0;
         std::uint64_t opLocateSeq = 0;
@@ -545,6 +557,8 @@ private:
     void engineLoop();
     void drainCommands();
     void applyCommand (EngineCommand& command);
+    // Story 22: the project reset's one implementation (engine thread only).
+    void applyProjectReset (std::uint64_t sequence);
     // Story 18 (AD-21): composes the published mic gate from the story-11
     // command target and the playback-only mode. Generation counts CHANGES of
     // the published value only.
@@ -880,6 +894,8 @@ private:
     // Story 11 RT state: the audition-stop request's applied watermark (the
     // RT applies each stop at most once, at its next buffer — AD-18/AD-22).
     std::uint64_t appliedStopHashSeq_ = 0;
+    // Story 22 RT state: the project-reset voice cut's applied watermark.
+    std::uint64_t appliedVoiceCutSeq_ = 0;
     // Story 6 RT state: the last PAD-TRIGGERED hit's pad + measured delta
     // (published in the frame every buffer — hash-level hits never publish,
     // triage #9, so the value persists until the next pad hit), the per-hit

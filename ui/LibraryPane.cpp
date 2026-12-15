@@ -300,6 +300,14 @@ void LibraryPane::tapOverlayConfirm()
         listener.libraryImportConfirmed();
         repaint();
     }
+    else if (overlay_ == Overlay::resetConfirm)
+    {
+        // Story 22: the destructive reset is confirmed EXPLICITLY; the shell
+        // issues the ONE engine command and shows the result card.
+        overlay_ = Overlay::none;
+        listener.libraryResetConfirmed();
+        repaint();
+    }
 }
 
 void LibraryPane::tapOverlayCancel()
@@ -325,6 +333,12 @@ void LibraryPane::tapOverlayCancel()
         overlayTags_.clear();
         tagAddField.setVisible (false);
         tagAddField.setText (juce::String(), false);
+    }
+    else if (overlay_ == Overlay::resetConfirm)
+    {
+        // Story 22: cancel is inert — nothing is issued.
+        overlay_ = Overlay::none;
+        listener.libraryResetCancelled();
     }
     repaint();
 }
@@ -368,7 +382,8 @@ void LibraryPane::mouseDown (const juce::MouseEvent& event)
         }
         return;
     }
-    if (overlay_ == Overlay::removeConfirm || overlay_ == Overlay::importConfirm)
+    if (overlay_ == Overlay::removeConfirm || overlay_ == Overlay::importConfirm
+        || overlay_ == Overlay::resetConfirm)
     {
         if (overlayConfirmCell().contains (position))
         {
@@ -380,6 +395,15 @@ void LibraryPane::mouseDown (const juce::MouseEvent& event)
             tapOverlayCancel();
             return;
         }
+        return;
+    }
+
+    if (resetCell().contains (position))
+    {
+        // Story 22: the destructive control asks in-pane (the text is static —
+        // no shell round trip); only the explicit RESET tap reaches the shell.
+        overlay_ = Overlay::resetConfirm;
+        repaint();
         return;
     }
 
@@ -539,6 +563,18 @@ void LibraryPane::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
         g.drawText ("IMPORT", cell, juce::Justification::centred);
+    }
+
+    // ---- story 22: the RESET PROJECT control (danger token: destructive —
+    // ui-framework §2; it always asks in-pane before anything is issued) ----
+    {
+        const auto cell = resetCell();
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (cell);
+        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.drawRect (cell, 1);
+        g.setFont (13.0f);
+        g.drawText ("RESET", cell, juce::Justification::centred);
     }
 
     // ---- the tag-chip filter row (D7): the index's distinct tags; the active
@@ -816,8 +852,10 @@ void LibraryPane::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.drawText ("DONE", doneCell, juce::Justification::centred);
     }
-    else if (overlay_ == Overlay::removeConfirm || overlay_ == Overlay::importConfirm)
+    else if (overlay_ == Overlay::removeConfirm || overlay_ == Overlay::importConfirm
+             || overlay_ == Overlay::resetConfirm)
     {
+        const bool isReset = overlay_ == Overlay::resetConfirm;
         auto area = overlayArea();
         g.setColour (juce::Colour (Pad::paneBackground));
         g.fillRect (area);
@@ -825,29 +863,43 @@ void LibraryPane::paint (juce::Graphics& g)
         g.drawRect (area);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (overlay_ == Overlay::removeConfirm ? "REMOVE — the cascade:" : "IMPORT — overwrite?",
+        g.drawText (isReset ? resetTitleText()
+                            : (overlay_ == Overlay::removeConfirm ? "REMOVE — the cascade:" : "IMPORT — overwrite?"),
                     overlayConfirmTextCell().removeFromTop (28).reduced (8, 0), juce::Justification::centredLeft);
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
-        auto text = overlayConfirmTextCell().withTrimmedTop (32);
-        for (const auto& line : juce::StringArray::fromLines (
-                 overlay_ == Overlay::removeConfirm ? overlayCascadeText_ : overlayImportText_))
+        if (isReset)
         {
-            auto lineRect = text.removeFromTop (18);
-            if (lineRect.isEmpty())
-                break;
-            g.drawText (line.trimEnd(), lineRect, juce::Justification::centredLeft);
+            // Story 22: the reset names what it clears and what it keeps; the
+            // body wraps to the overlay's width at any cover width.
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+            g.drawFittedText (resetBodyText(), overlayConfirmTextCell().withTrimmedTop (32).reduced (8, 0),
+                              juce::Justification::topLeft, 8, 1.0f);
+        }
+        else
+        {
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+            auto text = overlayConfirmTextCell().withTrimmedTop (32);
+            for (const auto& line : juce::StringArray::fromLines (
+                     overlay_ == Overlay::removeConfirm ? overlayCascadeText_ : overlayImportText_))
+            {
+                auto lineRect = text.removeFromTop (18);
+                if (lineRect.isEmpty())
+                    break;
+                g.drawText (line.trimEnd(), lineRect, juce::Justification::centredLeft);
+            }
         }
 
         const auto confirm = overlayConfirmCell();
-        g.setColour (juce::Colour (Pad::tierActive));
+        g.setColour (juce::Colour (isReset ? Pad::dangerRefusal : Pad::tierActive));
         g.fillRect (confirm);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (juce::Colour (isReset ? Pad::background : Pad::text));
         g.setFont (13.0f);
-        g.drawText (overlay_ == Overlay::removeConfirm ? "REMOVE" : "PROCEED", confirm, juce::Justification::centred);
+        g.drawText (isReset ? "RESET" : (overlay_ == Overlay::removeConfirm ? "REMOVE" : "PROCEED"),
+                    confirm, juce::Justification::centred);
 
         const auto cancel = overlayCancelCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (cancel);
+        g.setColour (juce::Colour (Pad::text));
         g.drawText ("CANCEL", cancel, juce::Justification::centred);
     }
 }

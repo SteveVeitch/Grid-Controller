@@ -127,6 +127,10 @@ public:
     void cutPads (const PadMask& muteMask) noexcept;
     void cutChokeGroup (int chokeGroup) noexcept;
     void cutMuteGroups (const MuteGroupMask& activeMask) noexcept;
+    // Story 22 (project reset): every active voice enters the shared fast ramp
+    // — the whole project's audio ends at the next buffer boundary. The reset
+    // is the only caller; a stopped pool is a silent no-op.
+    void cutAll() noexcept;
 
     // RT (buffer boundary, story 11): the audition-stop cut (AD-18 — the
     // non-RT stopHashVoices request's RT decision, the pad-mute mechanism

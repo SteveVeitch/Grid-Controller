@@ -77,9 +77,22 @@ public:
     // point regardless of the interval.
     void requestAutosave();
 
+    // Story 22 (owner request 2026-12-15): reset to a brand-new empty project.
+    // Replaces the doc with its default state, clears the bounded undo/redo
+    // history, drops the relink report and saves IMMEDIATELY through the normal
+    // explicit-save path (which also removes the superseded autosave), so a
+    // relaunch can never restore the old project. The sample library (index,
+    // blobs, names, tags) is untouched. Not undoable — a lifecycle transition,
+    // like create/load. Refused with a reason when no project is open or the
+    // open project is read-only. The engine thread calls this (AD-3); the
+    // engine releases its capture/session holds first.
+
     // The shell's timer drives this: applies deferred serialization requests and
     // evaluates the autosave interval against the quiescence gate.
     [[nodiscard]] io::PortStatus tick (std::int64_t nowSeconds);
+
+    // Story 22: see the policy comment above requestAutosave().
+    [[nodiscard]] io::PortStatus resetToNewProject();
 
     [[nodiscard]] const Container::RelinkReport& relinkReport() const { return relinkReport_; }
     // Revision-based dirty tracking (see UndoStack::revision): undo/redo count.

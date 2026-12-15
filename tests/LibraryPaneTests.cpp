@@ -31,7 +31,7 @@ namespace
 }
 
 // Records what the pane hands its shell — never calls the engine.
-struct PaneListener final : public gc::ui::LibraryPane::Listener
+struct PaneListener : public gc::ui::LibraryPane::Listener
 {
     std::vector<bool> recordSets;
     std::vector<juce::String> rowOpens;
@@ -590,3 +590,98 @@ TEST_CASE ("story 16a: the honest states - empty, busy (mono progress), error + 
     CHECK_FALSE (pane.importConfirmIsOpen());
 }
 } // namespace
+
+//==============================================================================
+// Story 22 (owner request 2026-12-15): the RESET PROJECT control.
+//==============================================================================
+
+namespace
+{
+struct ResetListener final : public PaneListener
+{
+    int resetConfirms = 0;
+    int resetCancels = 0;
+    void libraryResetConfirmed() override { ++resetConfirms; }
+    void libraryResetCancelled() override { ++resetCancels; }
+};
+} // namespace
+
+TEST_CASE ("story 22: the RESET cell sits in the top band at every width, clearing 44 dp without overlap")
+{
+    for (const int width : { 355, 401, 748 })
+    {
+        ResetListener listener;
+        gc::ui::LibraryPane pane (listener);
+        pane.setSize (width, 800);
+
+        const auto reset = pane.resetCell();
+        const auto import = pane.importCell();
+        const auto search = pane.searchCell();
+        CHECK (reset.getHeight() >= 44);
+        CHECK (reset.getWidth() >= 44);
+        CHECK (reset.getRight() <= width);
+        CHECK (import.getHeight() >= 44);
+        CHECK (import.getRight() <= width);
+        CHECK (search.getHeight() >= 44);
+        CHECK (search.getWidth() >= 120);
+        CHECK_FALSE (reset.intersects (import));
+        CHECK_FALSE (reset.intersects (search));
+        CHECK_FALSE (import.intersects (search));
+        CHECK (reset.getY() == import.getY());   // the same 52 px band, no new row
+    }
+}
+
+TEST_CASE ("story 22: a RESET tap asks in-pane; only the explicit confirm reaches the shell and cancel is inert")
+{
+    ResetListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (401, 800);
+
+    // The idle tap opens the confirmation only (nothing issued yet).
+    pane.mouseDown (makeMouseEvent (pane, pane.resetCell().toFloat().getCentre(), 1));
+    CHECK (pane.resetConfirmIsOpen());
+    CHECK (listener.resetConfirms == 0);
+    CHECK (listener.resetCancels == 0);
+
+    // A tap outside both overlay cells keeps the overlay open and issues nothing.
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayArea().getCentre().toFloat(), 2));
+    CHECK (pane.resetConfirmIsOpen());
+    CHECK (listener.resetConfirms == 0);
+
+    // CANCEL closes it and reports the cancellation (still nothing issued).
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayCancelCell().toFloat().getCentre(), 3));
+    CHECK_FALSE (pane.resetConfirmIsOpen());
+    CHECK (listener.resetConfirms == 0);
+    CHECK (listener.resetCancels == 1);
+
+    // Re-open and confirm: exactly one reset, the overlay closes.
+    pane.mouseDown (makeMouseEvent (pane, pane.resetCell().toFloat().getCentre(), 4));
+    REQUIRE (pane.resetConfirmIsOpen());
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 5));
+    CHECK_FALSE (pane.resetConfirmIsOpen());
+    CHECK (listener.resetConfirms == 1);
+    CHECK (listener.resetCancels == 1);
+
+    // The confirm and cancel cells clear the 44 dp floor.
+    CHECK (pane.overlayConfirmCell().getHeight() >= 44);
+    CHECK (pane.overlayCancelCell().getHeight() >= 44);
+}
+
+TEST_CASE ("story 22: the reset copy is ASCII-only and names what it clears and what it keeps")
+{
+    const juce::String title (gc::ui::LibraryPane::resetTitleText());
+    const juce::String body (gc::ui::LibraryPane::resetBodyText());
+    CHECK (title == "RESET PROJECT?");
+    for (const auto* text : { gc::ui::LibraryPane::resetTitleText(), gc::ui::LibraryPane::resetBodyText() })
+        for (const char* c = text; *c != 0; ++c)
+            CHECK ((unsigned char) *c >= 32);
+    CHECK (body.contains ("pads"));
+    CHECK (body.contains ("patterns"));
+    CHECK (body.contains ("tracks"));
+    CHECK (body.contains ("clips"));
+    CHECK (body.contains ("regions"));
+    CHECK (body.contains ("mixer"));
+    CHECK (body.contains ("Undo history is cleared"));
+    CHECK (body.contains ("cannot be undone"));
+    CHECK (body.contains ("sample library is kept"));
+}

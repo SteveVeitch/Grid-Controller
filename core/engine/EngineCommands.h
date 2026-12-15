@@ -104,6 +104,14 @@ enum class CommandKind : std::uint8_t
     // capture is finalised at the activation boundary. Playback (transport,
     // regions, audition, mixer, doc commands) is untouched.
     playbackOnlySet,
+    // Story 22 (owner request 2026-12-15): reset to a brand-new empty project.
+    // One target-state command applied on the engine thread: it clears every
+    // engine-only performance/clip state, stops the transport at bar 0, cuts
+    // all voices, asks the controller for the fresh doc (clearing the undo
+    // history and saving it immediately) and bumps a reset generation so the
+    // shells re-seed every mirror even when the doc revision lands on a value
+    // they have already seen. Not undoable (a lifecycle transition, AD-10/24).
+    projectReset,
     docCommand          // apply the carried project command on the engine thread
 };
 

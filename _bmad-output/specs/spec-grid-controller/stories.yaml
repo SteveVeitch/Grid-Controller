@@ -309,3 +309,24 @@
     mutator), AD-23 (one ingress channel), AD-26 (hash/format conventions).
     The implementation blueprint is
     _bmad-output/implementation-artifacts/recorded-note-length-blueprint.md.
+- id: "22"
+  title: Reset project
+  description: >-
+    Post-v1 (owner request 2026-12-15): a RESET control in the Library pane's top
+    band (danger token, 44 dp, no new row) opens an in-pane confirmation naming
+    what it clears (pads, patterns, tracks, clips, arrangement, regions, mixer
+    settings, undo history; cannot be undone) and what it keeps (the sample
+    library: samples, names, tags). Confirming issues ONE engine target-state
+    command that clears every engine-only state, stops the transport at bar 0,
+    cuts all voices and asks the controller for a fresh default project (history
+    cleared, written immediately, superseded autosave removed); the sample library
+    is untouched. Not undoable. A reset generation in engine telemetry makes both
+    shells re-seed every mirror.
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. AD-3 (engine thread is the single doc mutator),
+    AD-10 (no doc mutation outside commands; reset is a lifecycle transition, not
+    undoable), AD-17 (quiescence gate), AD-22 (target-state commands), AD-24 (one
+    owner per state). The shared ui/ tree hosts the control (AD-1), tokens only,
+    44 dp, no horizontal scroll at 355/401 px.

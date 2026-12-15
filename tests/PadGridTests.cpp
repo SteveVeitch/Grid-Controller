@@ -1000,7 +1000,9 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void libraryTagsSet (const juce::String&, const juce::StringArray&) override {}
     void libraryRemoveRequested (const juce::String&) override {}
     void libraryRemoveConfirmed (const juce::String&) override {}
-
+    // Story 22: the reset confirmation routes through MainView to the shell.
+    int resetConfirms = 0;
+    void libraryResetConfirmed() override { ++resetConfirms; }
 };
 
 // Story 13: the Mixer pane's listener — the tests' recorder (the MixerTests
@@ -2627,4 +2629,30 @@ TEST_CASE ("story 21: the pad release carries the touch-up timestamp to the shel
     REQUIRE (note.listener.noteHolds.size() == 2);
     CHECK (note.listener.noteHolds[1].held == false);
     CHECK (note.listener.noteHolds[1].eventMs == 9288);
+}
+
+//==============================================================================
+// Story 22 (owner request 2026-12-15): the Library pane's RESET confirmation
+// routes verbatim through MainView to the shell's listener.
+//==============================================================================
+TEST_CASE ("story 22: the Library pane's reset confirmation routes through MainView to the shell")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setSize (748, 900);
+    view.setTab (gc::ui::MainView::Tab::library);
+
+    auto& pane = view.library();
+    pane.setSize (401, 800);   // the cover width: the RESET cell is reachable
+    pane.mouseDown (makeMouseEvent (pane, pane.resetCell().toFloat().getCentre(), 1));
+    REQUIRE (pane.resetConfirmIsOpen());
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 2));
+    CHECK (mainListener.resetConfirms == 1);
 }

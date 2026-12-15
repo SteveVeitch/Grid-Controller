@@ -150,6 +150,11 @@ public:
         // ONE RemoveAssetCommand in the shell).
         virtual void libraryRemoveConfirmed (const juce::String& hashHex) = 0;
         virtual void libraryRemoveCancelled() {}
+        // Story 22 (owner request 2026-12-15): RESET PROJECT confirmed — the
+        // shell issues the engine's project-reset command and shows the result.
+        // A shell that never offers the control needs no override.
+        virtual void libraryResetConfirmed() {}
+        virtual void libraryResetCancelled() {}
     };
 
     explicit LibraryPane (Listener& listenerIn);
@@ -218,6 +223,16 @@ public:
     [[nodiscard]] bool tagEditorIsOpen() const { return overlay_ == Overlay::tagEditor; }
     [[nodiscard]] bool removalConfirmIsOpen() const { return overlay_ == Overlay::removeConfirm; }
     [[nodiscard]] bool importConfirmIsOpen() const { return overlay_ == Overlay::importConfirm; }
+    // Story 22: the reset confirmation overlay's state + its exact strings (the
+    // headless tests pin the flow and the ASCII-only rule).
+    [[nodiscard]] bool resetConfirmIsOpen() const { return overlay_ == Overlay::resetConfirm; }
+    [[nodiscard]] static const char* resetTitleText() { return "RESET PROJECT?"; }
+    [[nodiscard]] static const char* resetBodyText()
+    {
+        return "This clears the whole project: pads, patterns, tracks, clips, arrangement, "
+               "regions and mixer settings. Undo history is cleared. This cannot be undone. "
+               "Your sample library is kept (samples, names and tags).";
+    }
     [[nodiscard]] const juce::String& overlayHash() const { return overlayHash_; }
     [[nodiscard]] int overlayTagCount() const { return (int) overlayTags_.size(); }
     [[nodiscard]] juce::String overlayTag (int index) const
@@ -252,6 +267,14 @@ public:
     [[nodiscard]] juce::Rectangle<int> importCell() const
     {
         return getLocalBounds().removeFromTop (52).removeFromRight (76).reduced (4, 4);
+    }
+    // Story 22: the RESET control — the 80 px cell immediately left of IMPORT
+    // in the same 52 px band (72 x 44 after the insets; no new row, nothing
+    // scrolls). The confirm cell lives in the overlay, far from this top-right
+    // cell, so a double-tap cannot confirm a destructive action by accident.
+    [[nodiscard]] juce::Rectangle<int> resetCell() const
+    {
+        return getLocalBounds().removeFromTop (52).withTrimmedRight (76).removeFromRight (80).reduced (4, 4);
     }
     [[nodiscard]] juce::Rectangle<int> captureCard() const
     {
@@ -381,13 +404,15 @@ public:
 
 private:
     // The pane's overlays (one at a time; the editor child outranks them).
-    enum class Overlay { none, tagEditor, removeConfirm, importConfirm };
+    enum class Overlay { none, tagEditor, removeConfirm, importConfirm, resetConfirm };
 
     void rebuildVisibleRows();
     void applyEditorFeed (const SampleEditor::EntryFeed& feed);
     [[nodiscard]] int bandWidthForSearch() const
     {
-        return juce::jmax (0, getLocalBounds().getWidth() - 76);
+        // The search field's band: the top row minus IMPORT (76) and RESET (80)
+        // plus their gap — the field still clears 44 dp at 355 px.
+        return juce::jmax (0, getLocalBounds().getWidth() - 160);
     }
     void rebuildDistinctTags();
 

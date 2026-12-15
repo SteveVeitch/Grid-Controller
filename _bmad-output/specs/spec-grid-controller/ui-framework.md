@@ -43,7 +43,7 @@ Rules:
 | Panel line | `#232e3a` (borders `1px`) | Consistent 6–11 px corner radii |
 | Accent (selection / actions) | Amber `#ffb454`, soft bg `rgba(255,180,84,.12)` | Selected pad, active tab, capture tier, export |
 | Playing (real-time) | Teal `#4dd4c6` | Reserved exclusively for RT telemetry |
-| Danger / refusal | `#ff6f61` | Budget refusals, Bluetooth warning, muted hatching, destructive delete (the Steps step editor's DEL cell — UI-framework decision 2026-12-05) |
+| Danger / refusal | `#ff6f61` | Budget refusals, Bluetooth warning, muted hatching, destructive delete (the Steps step editor's DEL cell — UI-framework decision 2026-12-05) and the destructive project reset (the Library pane's RESET cell and its confirm cell — UI-framework decision 2026-12-15) |
 | Track colours | Kick `#ffb454` · Snare `#ff8f6b` · Hats `#ffd27a` · Perc `#9be5b4` · Bass `#6aa9ff` · Chords `#b48cff` · Vox `#ff9ecb` · FX `#7fe0d8` | Shared by sequencer, session grid, arrange, mixer strips |
 | Type | System sans; sizes 8.5–13 px in mocks; uppercase letter-spaced micro-labels | Mock sizes scale per device; use dp-relative sizes in the app |
 | Touch targets | ≥ 44 dp (constraint, SPEC) | Tab bars, mixer rows, mode buttons must all clear it at device density |
@@ -64,7 +64,7 @@ Both shells render from the shared `ui/` tree (AD-1). Each component below exist
 - **Transport** - play/stop/record/Q (count-in, quantise strength, note repeat)/metronome; position, tempo, 4/4; latency chip, sample rate, voice count, output meter. Tempo is an editable cell (tap opens the tempo row: -10 / -1 / +1 / +10 BPM, one undoable command per tap, the control reaching 20-300 BPM - UI-framework decision 2026-12-05). Stop preserves the playhead (AD-4), so the strip carries two rewind gestures - a Stop tap on an already-stopped transport locates to bar 0, and a tap on the Arrange bar ruler locates to that bar (both one engine locate, no doc change, no undo entry - UI-framework decision 2026-12-10). Bluetooth state replaces the latency chip with a persistent warning and disables capture (CAP-15) - visibly, on every device.
 - **SessionGrid** — 8 track rows × clip slots; playing/queued outlines; follow-action chips; capture-to-arrangement.
 - **ArrangeTimeline** — bar ruler, 8 track lanes with regions, loop brace, playhead; trim/fade/move/loop; Export card.
-- **LibraryPane** — search field, tag chips, rows (name, duration/rate, tags, audition) with recorded-source marking; import sources: share sheet, connected drive, offline.
+- **LibraryPane** — search field, tag chips, rows (name, duration/rate, tags, audition) with recorded-source marking; import sources: share sheet, connected drive, offline. A `RESET` cell sits left of `IMPORT` in the 52 px top band (danger token, >= 44 dp, no new row, no horizontal scroll): tapping it opens an in-pane confirmation naming what the reset clears (pads, patterns, tracks, clips, arrangement, regions, mixer settings, undo history — cannot be undone) and what it keeps (the sample library: samples, names and tags); CANCEL or a tap outside the cells is inert and only an explicit RESET reaches the shell (UI-framework decision 2026-12-15, story 22).
 
 ## 4. Honesty rules (visible, never silent)
 
@@ -72,6 +72,7 @@ Both shells render from the shared `ui/` tree (AD-1). Each component below exist
 - Budget refusals (voices, inserts, pool) name their reason — never a silent downgrade.
 - Bluetooth output: persistent timing warning, performance + mic capture visibly disabled, restored on route switch without losing playback.
 - Autosave state is visible in the title chrome.
+- A destructive project action names what it clears and what it keeps before anything is issued (the RESET PROJECT confirmation, UI-framework decision 2026-12-15).
 
 ## 5. Compliance checklist for any UI story
 
@@ -87,3 +88,4 @@ Before marking a UI story done, verify:
 8. [ ] Mockup updated or a follow-up UX note added when a story changes structure (the Steps beat header + grid zoom are not yet in `target-ui/index.html` — UX follow-up, 2026-12-09).
 9. [ ] On Android, the OS's reserved bottom area (navigation bar / One UI taskbar) is excluded: the tab bar and transport strip lay out above `MainView::setSafeAreaBottom` (UI-framework decision 2026-12-05 — the app never draws under the system menu, and never tries to sit above it).
 10. [ ] A data-display band that also carries a gesture (the Steps beat header's pan, 24 px) is a declared exception to the 44 dp control rule: the gesture is a secondary affordance and pinch-out returns to fit (UI-framework decision 2026-12-09).
+11. [ ] A destructive action confirms in an overlay: the confirm cell uses the danger token, cancel is inert, the confirm cell is never adjacent to the invoking cell, and the dialog names what is cleared and what is kept (UI-framework decision 2026-12-15, story 22 — the Library pane's RESET PROJECT control; the mockup does not show it yet — UX follow-up).

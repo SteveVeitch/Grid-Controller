@@ -302,6 +302,15 @@ void VoicePool::cutMuteGroups (const MuteGroupMask& activeMask) noexcept
             beginCut (voice);
 }
 
+void VoicePool::cutAll() noexcept
+{
+    // Story 22: the project reset's voice termination — every active voice
+    // through the one fast ramp (pad mute/choke alike).
+    for (auto& voice : voices_)
+        if (voice.active)
+            beginCut (voice);
+}
+
 void VoicePool::cutHash (const SamplePool::Entry* entry) noexcept
 {
     if (entry == nullptr)

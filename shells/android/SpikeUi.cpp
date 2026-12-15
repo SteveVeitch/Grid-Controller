@@ -3322,6 +3322,68 @@ private:
     void libraryRemoveCancelled() override {}
 
     //==========================================================================
+    // Story 22 (owner request 2026-12-15): RESET PROJECT - start from scratch.
+    // The Android twin of the Windows session's handler: stop the shell-side
+    // doc readers (export, pack import, an open mic take lands in the kept
+    // library), clear the commanded overlays, issue ONE engine command; the
+    // tick re-seeds every mirror from the reset generation.
+    //==========================================================================
+    void libraryResetConfirmed() override
+    {
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen())
+        {
+            showResetResult (false, "no project is open");
+            return;
+        }
+        if (controller->isReadOnly())
+        {
+            showResetResult (false, "the project is open read-only (another instance holds the lock)");
+            return;
+        }
+
+        if (exportBusy_)
+            arrangeExportCancelled();
+        if (importThreadAlive_.load())
+            libraryImportCancelled();
+        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+            commitMicCapture ("the project was reset - the take was committed to the library");
+
+        presetPending.active = false;
+        commandedRecordArm = false;
+        commandedNoteRepeat = false;
+        tempoCommandsInFlight = 0;
+        selectedSessionClipId = 0;
+        selectedArrangeRegionId = 0;
+        sessionHintText.clear();
+        peaksFeedPad = -1;
+        peaksFeedZone = -1;
+        peaksFeedHash.clear();
+
+        if (auto status = engine->resetProject(); ! status.ok)
+        {
+            services.log (LogSeverity::error, "project reset refused: " + status.reason);
+            showResetResult (false, status.reason);
+            return;
+        }
+        services.log (LogSeverity::info, "project reset requested (the library is kept)");
+        showResetResult (true, {});
+    }
+
+    // Story 22's result card: the Library pane's done/error card (with its
+    // CLOSE cell) - visible on the cover, where the transport notice is not.
+    void showResetResult (bool ok, const juce::String& reason)
+    {
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = ok ? gc::ui::LibraryPane::ImportFeed::Phase::done
+                        : gc::ui::LibraryPane::ImportFeed::Phase::error;
+        if (ok)
+            feed.summaryLines.add ("Project reset - sample library kept");
+        else
+            feed.refusalLines.add ("reset refused: " + reason);
+        pushImportFeedToPane (feed);
+    }
+
+    //==========================================================================
     // Story 16a: the SAF import flow — the background thread + the guarded
     // feed (the Windows session's twin; the components are only touched on
     // the message thread via the 10 Hz tick and callAsync).
@@ -4926,6 +4988,18 @@ private:
                 // re-sync from the engine's pattern feed (the undo op moves
                 // the doc outside this shell's commands; the story-6 ledger's
                 // prescribed settle path, without a UI-thread doc read).
+                // Story 22: a project reset lands the doc revision at 0, which
+                // the shell may already have seen - the reset generation is the
+                // re-seed trigger (every mirror, plus the panes' feeds).
+                if (hasEngine && engineFrame.resetGeneration != session.lastSeenResetGeneration)
+                {
+                    session.lastSeenResetGeneration = engineFrame.resetGeneration;
+                    session.lastSeenDocRevision = engineFrame.docRevision;
+                    session.resyncMirrorsFromFeed (engineFrame.patternFeed);
+                    session.lastSessionFeed = engineFrame.sessionFeed;
+                    session.pushLibraryFeeds();   // the chooser's track list is empty after the reset
+                    session.pushArrangeFeed();
+                }
                 if (hasEngine && engineFrame.docRevision != session.lastSeenDocRevision)
                 {
                     session.lastSeenDocRevision = engineFrame.docRevision;
@@ -5854,6 +5928,7 @@ private:
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
     std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark
+    std::uint32_t lastSeenResetGeneration = 0;   // story 22: the project-reset re-seed trigger (revision lands at 0)
     int prewarmSelfHealTicks = 0;            // 2026-12-10: the missing-cache re-mint cooldown (50 ticks = 5 s)
     // Story 20: the preset verdict watcher's last-known telemetry watermarks.
     std::int64_t lastEngineDocRevision = -1;

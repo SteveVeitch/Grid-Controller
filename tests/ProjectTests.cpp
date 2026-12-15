@@ -5432,3 +5432,135 @@ TEST_CASE ("nudgedTempoMilliBpm clamps at the control bounds and never jumps an 
     CHECK (gc::core::nudgedTempoMilliBpm (10000, -gc::core::kTempoNudgeFineMilliBpm) == 10000);
     CHECK (gc::core::nudgedTempoMilliBpm (10000, gc::core::kTempoNudgeFineMilliBpm) == 11000);
 }
+
+//==============================================================================
+// Story 22 (owner request 2026-12-15): reset to a brand-new empty project.
+//==============================================================================
+
+TEST_CASE ("story 22: resetToNewProject opens a fresh default doc, clears the undo history and saves immediately")
+{
+    const auto dir = scratchDir ("story22-reset");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto project = dir.getChildFile ("proj.gcp");
+
+    // A kept-library sentinel: the reset must not touch the library store.
+    const auto storeDir = juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+    REQUIRE (storeDir.createDirectory().wasOk());
+    REQUIRE (gc::core::project::writeAtomically (fs, storeDir.getChildFile ("kept-blob").getFullPathName(),
+                                                 juce::String ("library bytes")).ok);
+
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 140000)).ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+    controller.requestAutosave();
+    REQUIRE (controller.tick (5).ok);
+    const auto autosave = controller.autosavePathFor (project.getFullPathName());
+    CHECK (fileExists (fs, autosave));
+
+    CHECK (controller.resetToNewProject().ok);
+    CHECK (controller.doc() == ProjectDoc {});          // the fresh default doc
+    CHECK (controller.undo().depth() == 0);             // the history is gone
+    CHECK (controller.undo().redoDepth() == 0);
+    CHECK (controller.undo().revision() == 0);
+    CHECK_FALSE (controller.hasUnsavedChanges());       // the fresh state is on disk
+    CHECK (fileExists (fs, project.getFullPathName()));
+    CHECK_FALSE (fileExists (fs, autosave));            // the stale autosave is gone
+    CHECK (fileExists (fs, storeDir.getChildFile ("kept-blob").getFullPathName()));   // the library survived
+
+    // The on-disk project IS the fresh default with no history, and a relaunch
+    // cannot restore the replaced project.
+    ProjectDoc loaded;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, project.getFullPathName(), loaded, &history, reason).ok);
+    CHECK (loaded == ProjectDoc {});
+    {
+        gc::core::undo::UndoStack restored (loaded);
+        CHECK (restored.restoreHistory (history, reason).ok);
+        CHECK (restored.depth() == 0);
+        CHECK (restored.redoDepth() == 0);
+    }
+    REQUIRE (controller.close().ok);
+    gc::core::project::ProjectController relaunched (fs, services);
+    REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+    CHECK (relaunched.doc() == ProjectDoc {});
+    CHECK (relaunched.undo().depth() == 0);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 22: a write failure leaves the old project and autosave intact, and an unopened/read-only project refuses")
+{
+    const auto dir = scratchDir ("story22-reset-refusals");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+
+    gc::shell::windows::PlainFsAdapter realFs;
+    const auto project = dir.getChildFile ("proj.gcp");
+
+    // Nothing open: a visible refusal.
+    {
+        gc::core::project::ProjectController empty (realFs, services);
+        auto refused = empty.resetToNewProject();
+        CHECK_FALSE (refused.ok);
+        CHECK (refused.reason.contains ("no project is open"));
+    }
+
+    gc::core::project::ProjectController holder (realFs, services);
+    REQUIRE (holder.create (project.getFullPathName()).ok);
+    REQUIRE (holder.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+    REQUIRE (holder.save().ok);
+    const auto withTrack = holder.doc();
+    holder.requestAutosave();
+    REQUIRE (holder.tick (5).ok);
+    const auto autosave = holder.autosavePathFor (project.getFullPathName());
+    CHECK (fileExists (realFs, autosave));
+
+    // Read-only (a second instance): refused; the doc and the history stand.
+    {
+        LogRecorder servicesB;
+        servicesB.appData = dir.getChildFile ("appdata-b").getFullPathName();
+        juce::File (servicesB.appData).createDirectory();
+        gc::shell::windows::PlainFsAdapter fsB;
+        gc::core::project::ProjectController readonly (fsB, servicesB);
+        REQUIRE (readonly.openReadonly (project.getFullPathName()).ok);
+        const ProjectDoc before = readonly.doc();
+        const int depthBefore = readonly.undo().depth();
+        auto refused = readonly.resetToNewProject();
+        CHECK_FALSE (refused.ok);
+        CHECK (refused.reason.contains ("read-only"));
+        CHECK (readonly.doc() == before);
+        CHECK (readonly.undo().depth() == depthBefore);
+    }
+
+    // An injected write failure: the old file and its autosave are untouched
+    // and the in-memory doc is never half-reset.
+    {
+        gc::shell::windows::PlainFsAdapter fs;
+        const auto failedProject = dir.getChildFile ("failed.gcp");
+        InjectingFs failing (fs);
+        gc::core::project::ProjectController controller (failing, services);
+        REQUIRE (controller.create (failedProject.getFullPathName()).ok);
+        REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
+        REQUIRE (controller.save().ok);
+        const auto before = controller.doc();
+        failing.failWrite = true;
+        auto refused = controller.resetToNewProject();
+        CHECK_FALSE (refused.ok);
+        CHECK (controller.doc() == before);              // no half-reset
+        CHECK (controller.undo().depth() == 1);          // the history stands
+        failing.failWrite = false;
+        ProjectDoc loaded;
+        juce::String reason;
+        REQUIRE (gc::core::project::Container::load (fs, failedProject.getFullPathName(), loaded, nullptr, reason).ok);
+        CHECK (loaded == before);                        // the old project file stands
+    }
+
+    dir.deleteRecursively();
+}

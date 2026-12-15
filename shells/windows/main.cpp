@@ -4302,6 +4302,77 @@ private:
     }
 
     //==========================================================================
+    // Story 22 (owner request 2026-12-15): RESET PROJECT - start from scratch.
+    // The shell stops its own doc-reading jobs first (export, pack import, an
+    // open mic take lands in the KEPT library), clears its commanded overlays,
+    // then issues ONE engine command. The engine thread clears its own state,
+    // replaces the doc (history cleared, saved immediately) and bumps the
+    // generation the tick re-seeds every mirror from.
+    //==========================================================================
+    void libraryResetConfirmed() override
+    {
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen())
+        {
+            showResetResult (false, "no project is open");
+            return;
+        }
+        if (controller->isReadOnly())
+        {
+            showResetResult (false, "the project is open read-only (another instance holds the lock)");
+            return;
+        }
+
+        // 1. Shell-side jobs that read the doc: export cancels, a pack import
+        //    aborts/joins, an open mic capture commits into the kept library.
+        if (exportBusy_)
+            arrangeExportCancelled();
+        if (importThreadAlive_.load())
+            libraryImportCancelled();
+        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+            commitMicCapture ("the project was reset - the take was committed to the library");
+
+        // 2. The shell's commanded overlays/mirrors: the reset clears them, and
+        //    the tick re-seeds the rest from the engine's feeds (sound is the
+        //    authority; a lying overlay would be worse than none).
+        presetPending.active = false;
+        commandedRecordArm = false;
+        commandedNoteRepeat = false;
+        tempoCommandsInFlight = 0;
+        selectedSessionClipId = 0;
+        selectedArrangeRegionId = 0;
+        sessionHintText.clear();
+        peaksFeedPad = -1;
+        peaksFeedZone = -1;
+        peaksFeedHash.clear();
+
+        // 3. ONE engine command (the engine thread is the single doc mutator).
+        if (auto status = engine->resetProject(); ! status.ok)
+        {
+            services.log (LogSeverity::error, "project reset refused: " + status.reason);
+            showResetResult (false, status.reason);
+            return;
+        }
+        services.log (LogSeverity::info, "project reset requested (the library is kept)");
+        showResetResult (true, {});
+    }
+
+    // Story 22's result card: the Library pane's done/error card (with its
+    // CLOSE cell) - visible on the cover, where the transport notice is not.
+    void showResetResult (bool ok, const juce::String& reason)
+    {
+        if (mainView == nullptr)
+            return;
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = ok ? gc::ui::LibraryPane::ImportFeed::Phase::done
+                        : gc::ui::LibraryPane::ImportFeed::Phase::error;
+        if (ok)
+            feed.summaryLines.add ("Project reset - sample library kept");
+        else
+            feed.refusalLines.add ("reset refused: " + reason);
+        mainView->library().setImportFeed (feed);
+    }
+
+    //==========================================================================
     // Story 16a: the import thread's flow (phase 1 analyze → message-thread
     // targeting → phase 2 commit → message-thread command application).
     //==========================================================================
@@ -6580,6 +6651,18 @@ private:
                 // the doc outside this shell's commands; this is the story-6
                 // ledger's prescribed settle path, without a UI-thread doc
                 // read).
+                // Story 22: a project reset lands the doc revision at 0, which
+                // the shells may already have seen - the reset generation is the
+                // re-seed trigger (every mirror, plus the panes' feeds).
+                if (hasEngine && engineFrame.resetGeneration != session.lastSeenResetGeneration)
+                {
+                    session.lastSeenResetGeneration = engineFrame.resetGeneration;
+                    session.lastSeenDocRevision = engineFrame.docRevision;
+                    session.resyncMirrorsFromFeed (engineFrame.patternFeed);
+                    session.lastSessionFeed = engineFrame.sessionFeed;
+                    session.pushLibraryFeeds();   // the chooser's track list is empty after the reset
+                    session.pushArrangeFeed();
+                }
                 if (hasEngine && engineFrame.docRevision != session.lastSeenDocRevision)
                 {
                     session.lastSeenDocRevision = engineFrame.docRevision;
@@ -7226,6 +7309,7 @@ private:
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
     std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark
+    std::uint32_t lastSeenResetGeneration = 0;   // story 22: the project-reset re-seed trigger (revision lands at 0)
     int prewarmSelfHealTicks = 0;            // 2026-12-10: the missing-cache re-mint cooldown (50 ticks = 5 s)
     // Story 20: the preset verdict watcher's last-known telemetry watermarks.
     std::int64_t lastEngineDocRevision = -1;

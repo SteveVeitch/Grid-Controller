@@ -87,6 +87,15 @@ io::PortStatus Engine::transportLocate (std::int64_t positionSamples)
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::resetProject()
+{
+    // Story 22: the project reset's command — one target-state transition
+    // applied on the engine thread (the single doc mutator, AD-3).
+    EngineCommand command;
+    command.kind = CommandKind::projectReset;
+    return pushCommand (std::move (command));
+}
+
 io::PortStatus Engine::setMetronome (bool enabled)
 {
     EngineCommand command;
@@ -1451,6 +1460,10 @@ void Engine::applyCommand (EngineCommand& command)
             dirty_ = true;
             break;
 
+        case CommandKind::projectReset:
+            applyProjectReset (command.sequence);
+            break;
+
         case CommandKind::docCommand:
             if (command.doc == nullptr)
             {
@@ -1463,6 +1476,88 @@ void Engine::applyCommand (EngineCommand& command)
                 noteEngineRefusal (RefusalCode::commandRefused, "engine: doc command refused: " + result.reason);
             break;   // the revision notice rebuilds the strips and the tempo
     }
+}
+
+void Engine::applyProjectReset (std::uint64_t sequence)
+{
+    // Story 22 (owner request 2026-12-15): start from scratch.
+    //
+    // 1. Release the AD-17 holds and discard any in-flight takes (a captured
+    //    take is NOT committed into the project being replaced; a mic capture
+    //    on the shell side is the shell's to finalise into the kept library).
+    if (capturePending_)
+        cancelCaptureSchedule();
+    clearTake();
+    openSpanLaunchCount_ = 0;
+    takenSpanCount_ = 0;
+    droppedSpanEvents_ = 0;
+    sessionCaptureArmed_ = false;
+    syncSessionTakeHold();
+
+    // 2. The controller replaces the doc, clears the undo history and saves the
+    //    fresh project immediately (the superseded autosave is removed). A
+    //    refusal (read-only / not open) leaves everything untouched.
+    if (auto result = controller_.resetToNewProject(); ! result.ok)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           "engine: project reset refused: " + result.reason);
+        return;
+    }
+
+    // 3. Engine-only performance state (never persisted, AD-24).
+    desired_.padMuteMask.clearAll();
+    desired_.muteGroupMask.clearAll();
+    desired_.padHeldMask.clearAll();
+    for (int padId = 0; padId < kPadCount; ++padId)
+    {
+        desired_.padHeldVelocity[padId] = 0;
+        desired_.padHeldNote[padId] = kNoteUnset;
+    }
+    desired_.recordArmed = false;
+    desired_.noteRepeatEnabled = false;
+    desired_.trackFlags = TrackEngineFlags {};
+
+    // 4. The clip layer (engine state): no active/pending clips, no
+    //    arrangement playback, no walker bookmark.
+    for (int i = 0; i < clipStateCount_; ++i)
+        clipStates_[i] = ClipTrackState {};
+    clipStateCount_ = 0;
+    arrangementPlay_ = false;
+    arrWalkValid_ = false;
+    arrAppliedBar_ = -1;
+    locateEdgeArmed_ = false;
+    locateAnchorPending_ = false;
+
+    // 5. Live previews (non-undoable gesture overlays) clear with the doc.
+    for (auto& preview : previews_)
+        preview.active = false;
+    for (auto& preview : layerPreviews_)
+        preview.active = false;
+    for (auto& preview : sendPreviews_)
+        preview.active = false;
+    for (auto& preview : insertPreviews_)
+        preview.active = false;
+
+    // 6. The transport stops and returns to bar 0 (the RT applies stop then
+    //    locate in sequence order at its next buffer; stopped-locate is exact).
+    desired_.opStopSeq = sequence;
+    desired_.opLocateSeq = sequence;
+    desired_.locateTargetSamples = 0;
+
+    // 7. Sequencer re-scope, the RT voice cut, the generation the shells re-seed
+    //    from, and the revision-notice invalidation: the reset lands the undo
+    //    revision at 0, which may equal lastRevision_ (a fresh project) — the
+    //    notice must still run to rebuild every doc-derived structure.
+    seqDirty_ = true;
+    repeatDirty_ = true;
+    desired_.voiceCutSeq = sequence;
+    ++desired_.resetGeneration;
+    lastRevision_ = controller_.undo().revision() - 1;
+
+    services_.log (io::LogSeverity::info,
+                   juce::String ("project reset: a fresh empty project is open (engine state cleared, generation ")
+                       + juce::String (desired_.resetGeneration) + ")");
+    dirty_ = true;
 }
 
 float Engine::panGainL (int pan) noexcept
@@ -3797,6 +3892,7 @@ void Engine::publishSnapshot()
     snapshot.playbackOnlyGeneration = desired_.playbackOnlyGeneration;
     snapshot.stopHashSeq = desired_.stopHashSeq;
     copyHashHex (snapshot.stopHashHex, desired_.stopHashHex);
+    snapshot.voiceCutSeq = desired_.voiceCutSeq;   // story 22: the project-reset voice cut
 
     // Live gesture previews sit on top of the doc's values until the committed
     // command lands (the revision clears them — AD-10).
@@ -4067,6 +4163,7 @@ void Engine::publishEngineTelemetry()
     // and generation — the transport strip's persistent warning feed.
     frame.playbackOnly = desired_.playbackOnly;
     frame.playbackOnlyGeneration = desired_.playbackOnlyGeneration;
+    frame.resetGeneration = desired_.resetGeneration;   // story 22: the shells' post-reset re-seed trigger
     engineTelemetry_.publish (frame);
 }
 
@@ -4889,6 +4986,17 @@ void Engine::renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t sampleP
     }
     else if (snapshot.capturePhase == CapturePhase::capturing)
         rtCaptureOpen_ = true;
+
+    // Story 22: the project reset cuts every active voice and drops pending
+    // hits / open press pairs once per reset, at the buffer that applies it
+    // (before the ingress drain so hits arriving in this buffer are dropped too).
+    if (snapshot.voiceCutSeq != appliedVoiceCutSeq_)
+    {
+        appliedVoiceCutSeq_ = snapshot.voiceCutSeq;
+        voices_.cutAll();
+        pendingHitCount_ = 0;
+        rtOpenPressCount_ = 0;
+    }
 
     // AD-23: the ingress ring drains FIRST (the design note's RT order), with
     // hits that waited for hydration resolved against the fresh snapshot.

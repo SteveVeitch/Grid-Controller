@@ -112,6 +112,11 @@ public:
         virtual void libraryRemoveRequested (const juce::String& hashHex) = 0;
         virtual void libraryRemoveConfirmed (const juce::String& hashHex) = 0;
         virtual void libraryRemoveCancelled() {}
+        // Story 22 (owner request 2026-12-15): the Library pane's RESET PROJECT
+        // control — the shell issues the engine's reset command (defaults keep
+        // listener implementations without the control compiling).
+        virtual void libraryResetConfirmed() {}
+        virtual void libraryResetCancelled() {}
     };
 
     // The transport strip's feed — everything comes from telemetry (AD-4),
@@ -340,6 +345,9 @@ public:
     void libraryRemoveRequested (const juce::String& hashHex) override { listener.libraryRemoveRequested (hashHex); }
     void libraryRemoveConfirmed (const juce::String& hashHex) override { listener.libraryRemoveConfirmed (hashHex); }
     void libraryRemoveCancelled() override { listener.libraryRemoveCancelled(); }
+    // Story 22: the RESET PROJECT confirmation routes verbatim.
+    void libraryResetConfirmed() override { listener.libraryResetConfirmed(); }
+    void libraryResetCancelled() override { listener.libraryResetCancelled(); }
 
     //==========================================================================
     // juce::Component

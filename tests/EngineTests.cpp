@@ -8611,3 +8611,128 @@ TEST_CASE ("story 21: the drum sentinel and unstamped releases are accepted, mal
     CHECK_FALSE (badNote.ok);
     CHECK (badNote.reason.contains ("note"));
 }
+
+//==============================================================================
+// Story 22 (owner request 2026-12-15): the project reset through the engine.
+//==============================================================================
+
+TEST_CASE ("story 22: resetProject clears the engine's performance state, empties the feeds and bumps the reset generation")
+{
+    EngineHarness harness;
+    harness.addTrack (1, "Kick");
+    REQUIRE (harness.engine->setPadMute (5, true).ok);
+    REQUIRE (harness.engine->setMuteGroup (1, true).ok);
+    REQUIRE (harness.engine->setRecordArm (true).ok);
+    REQUIRE (harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (harness.engine->setArrangementPlay (true).ok);
+
+    gc::core::project::PatternStep step;
+    step.bank = 0; step.pad = 0; step.step = 0; step.on = 1;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+                 0, 0, 0, gc::core::undo::SetStepCommand::Slot {},
+                 gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    harness.runEngine();
+
+    EngineTelemetryFrame before;
+    REQUIRE (harness.readEngine (before));
+    const std::uint32_t generationBefore = before.resetGeneration;
+    CHECK (before.padMuteMask.test (5));
+    CHECK (before.muteGroupMask.test (1));
+    CHECK (before.recordArmed);
+    CHECK (before.noteRepeatEnabled);
+    CHECK (before.patternFeed.stepCount == 1);
+    CHECK (before.arrangeFeed.arrangementPlay);
+
+    REQUIRE (harness.engine->resetProject().ok);
+    harness.runEngine();
+
+    EngineTelemetryFrame after;
+    REQUIRE (harness.readEngine (after));
+    CHECK (after.resetGeneration == generationBefore + 1);
+    CHECK_FALSE (after.padMuteMask.test (5));
+    CHECK_FALSE (after.muteGroupMask.test (1));
+    CHECK_FALSE (after.recordArmed);
+    CHECK_FALSE (after.noteRepeatEnabled);
+    CHECK (after.patternFeed.stepCount == 0);
+    CHECK (after.patternFeed.length == gc::core::kDefaultPatternLength);
+    CHECK (after.patternFeed.swing == gc::core::kDefaultSwingPercent);
+    CHECK (after.tempoMilliBpm == gc::core::kDefaultTempoMilliBpm);
+    CHECK (after.trackFlags.count == 0);
+    CHECK (after.docRevision == 0);
+    CHECK_FALSE (after.arrangeFeed.arrangementPlay);
+    CHECK (after.sessionFeed.trackCount == 0);
+
+    // The controller is the fresh default doc with no history (the library is
+    // the shell's and is untouched).
+    CHECK (harness.controller->doc() == gc::core::project::ProjectDoc {});
+    CHECK (harness.controller->undo().depth() == 0);
+
+    // A second reset is an idempotent success and bumps the generation again.
+    REQUIRE (harness.engine->resetProject().ok);
+    harness.runEngine();
+    EngineTelemetryFrame again;
+    REQUIRE (harness.readEngine (again));
+    CHECK (again.resetGeneration == generationBefore + 2);
+}
+
+TEST_CASE ("story 22: a reset stops the transport at bar 0, cuts active voices and the next buffers are silent")
+{
+    EngineHarness harness;
+    const auto hashHex = harness.writeBlob (makeScenarioWavBytes());
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
+    harness.runEngine();
+
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, -1, 0));
+    const auto playingBlock = harness.pull (0);
+    juce::ignoreUnused (playingBlock);
+
+    RtTelemetryFrame playing;
+    REQUIRE (harness.readRt (playing));
+    CHECK (playing.playing);
+    CHECK (playing.activeVoices > 0);
+
+    REQUIRE (harness.engine->resetProject().ok);
+    harness.runEngine();
+
+    // The first buffer after the reset applies stop + locate and the voice cut;
+    // a later buffer (past the 64-sample cut ramp) is fully silent.
+    juce::ignoreUnused (harness.pull (256));
+    const auto silentBlock = harness.pull (512);
+    float peak = 0.0f;
+    for (const float sample : silentBlock)
+        peak = std::max (peak, std::abs (sample));
+    CHECK (peak == 0.0f);
+
+    RtTelemetryFrame stopped;
+    REQUIRE (harness.readRt (stopped));
+    CHECK_FALSE (stopped.playing);
+    CHECK (stopped.playheadSamples == 0);
+    CHECK (stopped.activeVoices == 0);
+}
+
+TEST_CASE ("story 22: a reset lands even when the undo revision is already zero (the forced revision notice)")
+{
+    EngineHarness harness;
+    harness.runEngine();   // the first notice sees revision 0
+
+    gc::core::project::PatternStep step;
+    step.bank = 0; step.pad = 2; step.step = 3; step.on = 1;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+                 0, 2, 3, gc::core::undo::SetStepCommand::Slot {},
+                 gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->undoLastDocCommand().ok);
+    harness.runEngine();
+    CHECK (harness.controller->undo().revision() == 0);   // the "already seen" value (push 1 - redo 1)
+
+    REQUIRE (harness.engine->resetProject().ok);
+    harness.runEngine();
+    EngineTelemetryFrame after;
+    REQUIRE (harness.readEngine (after));
+    CHECK (after.patternFeed.stepCount == 0);
+    CHECK (after.docRevision == 0);
+    CHECK (after.trackFlags.count == 0);
+}

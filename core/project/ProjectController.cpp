@@ -387,6 +387,59 @@ io::PortStatus ProjectController::save()
     return saveTo (projectPath_, "explicit save");
 }
 
+io::PortStatus ProjectController::resetToNewProject()
+{
+    if (! isOpen_)
+    {
+        const juce::String reason = "reset refused: no project is open";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (readOnly_)
+    {
+        const juce::String reason = "reset refused: '" + projectPath_ + "' is open read-only";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    // Write the fresh project FIRST (the normal atomic temp+flush+rename
+    // container write, with an empty history): a failed write leaves the old
+    // project file AND its autosave untouched, and the in-memory doc is never
+    // half-reset.
+    ProjectDoc freshDoc;
+    undo::UndoStack freshHistory (freshDoc);
+    if (auto written = Container::save (fs_, projectPath_, freshDoc, &freshHistory); ! written.ok)
+    {
+        log (io::LogSeverity::error, written.reason);
+        return written;
+    }
+
+    // The in-memory transition is atomic under the same gate discipline every
+    // command application uses.
+    {
+        undo::QuiescenceGate::ScopedCommand scope (undo_.gate());
+        doc_ = ProjectDoc {};
+        undo_.clear();
+        relinkReport_ = {};
+        undo_.gate().clearDeferredRequests();   // a stale deferred save must not rewrite after the reset
+    }
+
+    // The fresh file is newer than any autosave by definition: remove it so a
+    // relaunch can never restore the replaced project.
+    const juce::String autosavePath = autosavePathFor (projectPath_);
+    bool autosaveExists = false;
+    if (auto s = fs_.exists (autosavePath, autosaveExists); ! s.ok)
+        log (io::LogSeverity::warning, s.reason);
+    else if (autosaveExists && ! fs_.remove (autosavePath).ok)
+        log (io::LogSeverity::warning, "could not remove the superseded autosave '" + autosavePath + "'");
+
+    revisionAtLastWrite_ = undo_.revision();   // 0: the fresh state is what is on disk
+    autosavePending_ = false;
+    lastAutosaveSeconds_ = 0;
+    log (io::LogSeverity::info, "project reset: a fresh empty project is open (the sample library is kept)");
+    return io::PortStatus::success();
+}
+
 void ProjectController::requestAutosave()
 {
     if (! isOpen_)

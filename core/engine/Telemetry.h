@@ -593,6 +593,11 @@ struct EngineTelemetryFrame
     // dims the capture affordances.
     bool playbackOnly = false;
     std::uint32_t playbackOnlyGeneration = 0;
+    // Story 22: the project-reset generation — bumped once per applied reset
+    // (a CHANGE counter, the playbackOnlyGeneration pattern). The shells re-seed
+    // every mirror when it moves: a reset lands the revision at 0, so the
+    // revision-based re-sync can miss it (the shells may already have seen 0).
+    std::uint32_t resetGeneration = 0;
 };
 
 // A single-writer seqlock: one producer publishes a frame with two sequence

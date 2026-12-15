@@ -357,6 +357,16 @@ Owner decision 2026-12-11; post-v1, does not gate the story-19 acceptance.
 
 ---
 
+### Story 1.22: Reset project (post-v1)
+
+**Status:** done · **File:** [22-reset-project.md](../../specs/spec-grid-controller/stories/22-reset-project.md)
+
+As the owner, I want a RESET PROJECT control so that I can start from scratch
+with a brand-new empty project without losing my sample library. Owner request
+2026-12-15; post-v1, no container change.
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -374,7 +384,7 @@ Owner decision 2026-12-11; post-v1, does not gate the story-19 acceptance.
 
 ## Status at a glance
 
-- **Done:** 1-21 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21)
+- **Done:** 1-22 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21, 22)
 - **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)

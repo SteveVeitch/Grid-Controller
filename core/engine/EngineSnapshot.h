@@ -237,6 +237,10 @@ struct EngineSnapshot
     std::uint32_t playbackOnlyGeneration = 0;
     std::uint64_t stopHashSeq = 0;
     char stopHashHex[65] {};
+    // Story 22: the project-reset voice cut — the RT cuts every active voice
+    // (and drops pending hits/open press pairs) once per reset, at the next
+    // buffer boundary, by this sequence watermark.
+    std::uint64_t voiceCutSeq = 0;
 
     // Story 10 (AD-4/AD-15): the note-repeat resolved events — the held pads'
     // firings for the SAME two-pass coverage the sequencer window resolved,
