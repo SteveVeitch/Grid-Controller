@@ -4,7 +4,7 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 
 ## Status
 
-**Epic 1 — all stories done** (1–20 plus 9a, 16a, 18a and the post-v1 story 21).
+**Epic 1 — all stories done** (1–20 plus 9a, 16a, 18a and the post-v1 stories 21 and 22).
 v1 is complete and accepted on the Fold7; both targets build and run today.
 
 | Story | Status | Capability |
@@ -33,6 +33,7 @@ v1 is complete and accepted on the Fold7; both targets build and run today.
 | 19 | done | Success-signal acceptance run on the Fold7 — automated leg A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard PIN not supplied); A1/A2 accepted as a small startup/transition underrun residue (8/8 strips sounding, continuous 120 s, peak 10/64 voices, drops 1/3/4 on tracks 6/7/8 inside the first ~2.4 s); owner accepted 2026-12-13 |
 | 20 | done | Step pattern presets — 13 built-in drum patterns matched to bank sample names (CAP-16, post-v1) |
 | 21 | done | Recorded note length — a take captures each note's held length; step gate becomes length (0 = natural, cap 6400), container v12, the Steps LEN cell (post-v1) |
+| 22 | done | Reset project — a danger-token RESET cell in the Library top band with an in-pane confirmation; one engine command clears engine state, stops at bar 0, cuts voices and writes a fresh default project (history cleared, autosave superseded); the sample library is kept (post-v1) |
 
 The acceptance-device hands-check pass ran in full on both lists (Windows
 complete; Fold7 **131 rows pass, 0 fails, 6 blocked** — the six microphone rows
@@ -80,7 +81,7 @@ A browser-viewable UI mockup shows the **target state** of the finished instrume
 *Fold7: unfolded (8.0″) keeps pads, sequencer and program visible together in the Perform view; folded (6.5″) runs the same seven tabs as one column.*
 
 - **The seven tabs are identical everywhere:** **Perform · Steps · Mix · Program · Session · Arrange · Library**, with Export as a card inside Arrange.
-- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app implements every story, and all seven tabs are live (Session and Arrange are real panes, not placeholders). The mockup does not yet show the Steps beat header/zoom, the PRESET chooser, or the LEN cell (UX follow-up).
+- The mockup is interactive (pad states, banks, velocity tiers, transport, panes, sequencer playhead, mixer) and is explicitly labelled *illustrative target state, not a build screenshot* — the built app implements every story, and all seven tabs are live (Session and Arrange are real panes, not placeholders). The mockup does not yet show the Steps beat header/zoom, the PRESET chooser, the LEN cell, or the Library RESET PROJECT control (UX follow-up).
 - The layout, tokens, component inventory and navigation are **binding for future stories**: [`ui-framework.md`](_bmad-output/specs/spec-grid-controller/ui-framework.md) is the contract, the mockup is the reference.
 
 ## In one line
@@ -146,12 +147,13 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 ## Verification today
 
-- 342 core test cases / 555,314 assertions and 141 UI cases / 5,066 assertions green; release `ctest` 100% pass.
+- 348 core test cases / 555,441 assertions and 145 UI cases / 5,344 assertions green; release `ctest` 100% pass.
 - Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed**) runs it on the device, alongside `appfs_adapter_tests` (5/0) and both export goldens.
 - Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity. Both goldens pass on **ARM64 as well as x64**.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 **min 0.00 / mean 0.34 / max 2.00 ms** (1536-frame grant, 535 hits), Windows mean 0.21 / max 3.40 ms (3840-frame grant). The buffer-grant decision is settled in the story-19 run.
 - Story-19 acceptance run (2026-12-12/13, Fold7): 8-track / 5-region / 2-clip scenario over 120 s — 8/8 strips sounding, continuous playhead, voice peak 10/64; automated A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard PIN not supplied), A1/A2 accepted as a small startup/transition underrun residue (remaining full-zero work is a ledgered post-v1 streamer task). The owner stamped story 19 done on 2026-12-13.
 - Story-21 device pass (2026-12-14, Fold7 via adb): F149–F151 by injected touch (2-hit take as one undoable command; short/half-bar/melodic hold lengths; one Undo empties the grid), Windows W133–W135 automated, ARM64 `engine_tests` 21/0. A device-found melodic step-editor defect (drag commits carried the drum sentinel note) was fixed with a regression test; the `PROB 100%` cell now fits at the 355 px cover width.
+- 2026-12-15 fixes verified on Windows + Fold7 by the owner: the preset reset rule (a preset clears the whole selected bank, drum + note-keyed records) and story 22 RESET PROJECT (Library-pane control, confirmation, fresh empty project with the sample library kept).
 - Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track, export and playback-only/Bluetooth legs incl. the stream-cache mint, assign, trim/move/loop, save/reload bar-grid alignment).
 - One defect found and fixed by the device pass (2026-12-10): the input-latency model assumed wall-clock event stamps, while the Fold7 stamps touch events in the monotonic base, so a rare hit published an epoch-scale delta. The model now picks the base by the nearest clock and refuses nonsense stamps (see `core/io/InputLatency.h`).
 - Earlier Windows hands-check pass (2026-12-10) fixed nine defects found by touch testing (stream-cache mint overrun, library-row use-after-free, region-card grip mapping/preview, prewarm memo + self-heal, underrun display + lane-edge resize); all are covered by tests or pinned traces.

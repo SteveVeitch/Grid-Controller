@@ -45,13 +45,15 @@ Epic 1.
   at the end. Never splice mid-file; never rewrite old entries.
 - **Story status:** update `sprint-status.yaml` when a story changes state.
 
-## Status at a glance (2026-12-14)
+## Status at a glance (2026-12-15)
 
-- **Done:** every story — 1–20 plus 9a, 16a, 18a and the post-v1 story 21
-  (recorded note length, container v12, stamped done 2026-12-14). v1 is complete
-  and accepted: story 19 was owner-stamped done 2026-12-13 (automated leg
-  A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2 accepted as a small
-  startup/transition underrun residue — see the run sheet
+- **Done:** every story — 1–20 plus 9a, 16a, 18a and the post-v1 stories 21
+  (recorded note length, container v12, stamped done 2026-12-14) and 22 (reset
+  project, owner-confirmed on Windows + Fold7 2026-12-15). Also fixed 2026-12-15:
+  the preset reset rule (a preset clears the whole selected bank, drum +
+  note-keyed records). v1 is complete and accepted: story 19 was owner-stamped
+  done 2026-12-13 (automated leg A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2
+  accepted as a small startup/transition underrun residue — see the run sheet
   [`routines/logs/story19-acceptance-run-20261210.md`](routines/logs/story19-acceptance-run-20261210.md)).
 - **Open:** nothing gating. Optional follow-ups and the post-v1 backlog live at
   the end of [`implementation-artifacts/deferred-work.md`](implementation-artifacts/deferred-work.md)

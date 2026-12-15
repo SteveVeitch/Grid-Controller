@@ -89,5 +89,7 @@ scratch - please add this." Post-v1; it does not gate any v1 acceptance result.
   (two), `tests/EngineTests.cpp` (three), `tests/LibraryPaneTests.cpp` (three) and
   `tests/PadGridTests.cpp` (one routing case).
 - `build-fold7.bat install` green (debug APK installed and launched).
-- Owner legs: the RESET cell on the cover by touch, confirm/cancel, the fresh
-  project after reset, relaunch stays empty, library intact.
+- Owner legs: **CONFIRMED 2026-12-15 by the owner on both Windows and the Fold7**
+  ("all looks good on both windows and fold7") — the RESET cell on the cover by
+  touch, confirm/cancel, the fresh project after reset, relaunch stays empty,
+  library intact.

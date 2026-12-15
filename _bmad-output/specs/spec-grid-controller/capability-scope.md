@@ -27,6 +27,7 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Dual-screen layout | Full workflow on 6.5" cover, denser layout on 8.0" inner, uninterrupted across fold | In |
 | Undo / redo | Multi-level, across edit and mixer operations | In |
 | Project recovery | Autosave plus crash recovery | In |
+| Project reset | Confirmed start-from-scratch reset: fresh empty project, history cleared, sample library kept | In |
 | FFT time-stretch | Repitch only | Deferred |
 | Stem separation | None | Deferred |
 | Plugin hosting | None — built-in instruments and effects only | Deferred |
