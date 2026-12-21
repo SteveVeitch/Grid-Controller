@@ -145,6 +145,7 @@ Version 1.0.1: root CMake `VERSION 1.0.1`, Android `versionName "1.0.1"` / `vers
 - **In the app:** Library tab, tap `?` (left of `RESET`) to open the manual as a full-pane overlay; `CONTENTS` returns to the chapter list, `CLOSE` closes. It covers the pane, transport strip and tab bar while open, never the Bluetooth playback-only warning band, and never blocks playback.
 - **In the release:** `GridController-v1.0.1-User-Manual.html` (the generated standalone page - self-contained, has print styles for print-to-PDF) plus an unversioned `GridController-User-Manual.html` copy in `dist/`; the authored master is [`docs/manual/GridController-User-Manual.md`](docs/manual/GridController-User-Manual.md) and renders on GitHub.
 - **Build:** `scripts/generate_manual.py` (Python 3 stdlib) generates the compiled manual content and the HTML at build time from the master; it validates ASCII, chapter structure, tab coverage and that every `**NAME**` control label exists in the `ui/` paint code. `scripts/stage-manual.ps1` copies the HTML into `dist/` and rewrites `SHA256SUMS.txt`.
+- **Artifacts:** `GridController-v1.0.1-Windows-x64.exe` (self-signed as for v1.0.0, same certificate, exported as `GridController-v1.0.1-codesign.cer`), `GridController-v1.0.1-Android-arm64.apk` (keystore as for v1.0.0) and `GridController-v1.0.1-User-Manual.html`, with a `SHA256SUMS.txt` over the four. The release artifacts are attached to the GitHub `v1.0.1` release; `dist/` is git-ignored and rebuilt from the tag.
 
 ### Release v1.0.0 (2026-12-21)
 
