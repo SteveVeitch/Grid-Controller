@@ -326,6 +326,144 @@ private:
 };
 
 //==============================================================================
+// SetStepNoteCommand (epic-1 retro A1 / F11): a melodic record's NOTE MOVE.
+// The record identity is (bank, pad, step, note), so a move changes the
+// identity itself: one SetStepCommand cannot express it (its slots carry ONE
+// note) and two would be two undo entries. ONE command: the record is read at
+// apply time (every authored field carried verbatim), the source key must be
+// present and the target key absent (the doc's uniqueness rule), and the
+// exact inverse swaps the two notes.
+//==============================================================================
+class SetStepNoteCommand final : public UndoCommand
+{
+public:
+    SetStepNoteCommand (int bankIn, int padIn, int stepIndexIn, int noteIn, int newNoteIn)
+        : bank (bankIn), pad (padIn), stepIndex (stepIndexIn), note (noteIn), newNote (newNoteIn) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return juce::String ("move step ") + juce::String (bank) + "/" + juce::String (pad)
+             + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+             + " -> " + juce::String (newNote);
+    }
+
+    [[nodiscard]] juce::String op() const override { return "setStepNote"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("bank", bank);
+        object->setProperty ("pad", pad);
+        object->setProperty ("step", stepIndex);
+        object->setProperty ("note", note);        // the source key
+        object->setProperty ("newNote", newNote);  // the target key
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
+            || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
+        {
+            outReason = juce::String ("refused note move: bank/pad/step ") + juce::String (bank) + "/"
+                            + juce::String (pad) + "/" + juce::String (stepIndex)
+                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
+                            + "/0.." + juce::String (gc::core::kPadsPerBank - 1)
+                            + "/0.." + juce::String (gc::core::kMaxPatternLength - 1);
+            return nullptr;
+        }
+        for (const int which : { note, newNote })
+            if (which < gc::core::kMinNote || which > gc::core::kMaxNote)
+            {
+                outReason = juce::String ("refused note move: note ") + juce::String (which)
+                                + " is not a key inside " + juce::String (gc::core::kMinNote)
+                                + ".." + juce::String (gc::core::kMaxNote)
+                                + " (a drum record has no note to move)";
+                return nullptr;
+            }
+        if (note == newNote)
+        {
+            outReason = juce::String ("refused note move: bank ") + juce::String (bank) + " pad " + juce::String (pad)
+                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+                            + " -> " + juce::String (newNote)
+                            + ": the source and target notes are identical (a no-op is not a command)";
+            return nullptr;
+        }
+
+        auto& steps = doc.pattern.steps;
+        int sourceIndex = -1;
+        int duplicateCount = 0;
+        bool targetExists = false;
+        for (std::size_t i = 0; i < steps.size(); ++i)
+        {
+            if (steps[i].bank == bank && steps[i].pad == pad && steps[i].step == stepIndex)
+            {
+                if (steps[i].note == note)
+                {
+                    if (sourceIndex >= 0)
+                        ++duplicateCount;
+                    else
+                        sourceIndex = (int) i;
+                }
+                else if (steps[i].note == newNote)
+                {
+                    targetExists = true;
+                }
+            }
+        }
+        if (duplicateCount > 0)
+        {
+            outReason = juce::String ("the doc carries duplicate step records for bank ") + juce::String (bank)
+                            + " pad " + juce::String (pad) + " step " + juce::String (stepIndex)
+                            + " note " + juce::String (note);
+            return nullptr;
+        }
+        if (sourceIndex < 0)
+        {
+            outReason = juce::String ("step ") + juce::String (bank) + "/" + juce::String (pad)
+                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+                            + " no longer matches the recorded pre-state (no record at the source note)";
+            return nullptr;
+        }
+        if (targetExists)
+        {
+            outReason = juce::String ("refused note move: the key ") + juce::String (newNote)
+                            + " already carries a record at step " + juce::String (stepIndex);
+            return nullptr;
+        }
+
+        auto moved = steps[(std::size_t) sourceIndex];
+        moved.note = newNote;
+        if (! project::isValidPatternStep (moved, outReason))
+        {
+            outReason = "refused note move: " + outReason;
+            return nullptr;
+        }
+
+        steps.erase (steps.begin() + sourceIndex);
+        auto insertionPoint = steps.begin();
+        while (insertionPoint != steps.end()
+               && (insertionPoint->step < stepIndex
+                   || (insertionPoint->step == stepIndex
+                       && (insertionPoint->bank < bank
+                           || (insertionPoint->bank == bank
+                               && (insertionPoint->pad < pad
+                                   || (insertionPoint->pad == pad && insertionPoint->note < newNote)))))))
+            ++insertionPoint;
+        steps.insert (insertionPoint, moved);
+
+        return std::make_unique<SetStepNoteCommand> (bank, pad, stepIndex, newNote, note);   // the exact inverse
+    }
+
+private:
+    int bank;
+    int pad;
+    int stepIndex;
+    int note;       // the source key's note
+    int newNote;    // the target key's note
+};
+
+//==============================================================================
 // SetPatternLengthCommand / SetSwingCommand (AD-10): the pattern-shape pair —
 // SetTempoCommand clones over the ONE persisted ranges (1..64 steps, 50..100
 // %). Neither command touches step records: a slot ≥ the new length is a
@@ -5056,6 +5194,46 @@ struct CommandPair
         }
         outPair.forward = std::make_unique<SetStepCommand> (bank, pad, stepIndex, note, before, after);
         outPair.inverse = std::make_unique<SetStepCommand> (bank, pad, stepIndex, note, after, before);
+        return true;
+    }
+
+    if (op == "setStepNote")
+    {
+        auto* object = record.getDynamicObject();
+        int bank = 0, pad = 0, stepIndex = 0, note = gc::core::kNoteUnset, newNote = gc::core::kNoteUnset;
+        if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
+            || ! project::detail::varToInt (object->getProperty ("pad"), pad)
+            || ! project::detail::varToInt (object->getProperty ("step"), stepIndex)
+            || ! project::detail::varToInt (object->getProperty ("note"), note)
+            || ! project::detail::varToInt (object->getProperty ("newNote"), newNote))
+        {
+            outReason = "setStepNote record lacks its integer bank/pad/step/note/newNote";
+            return false;
+        }
+        if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
+            || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
+        {
+            outReason = juce::String ("setStepNote record carries a bank/pad/step outside 0..")
+                            + juce::String (gc::core::kPadBanks - 1) + "/0.."
+                            + juce::String (gc::core::kPadsPerBank - 1) + "/0.."
+                            + juce::String (gc::core::kMaxPatternLength - 1);
+            return false;
+        }
+        if (note < gc::core::kMinNote || note > gc::core::kMaxNote
+            || newNote < gc::core::kMinNote || newNote > gc::core::kMaxNote)
+        {
+            outReason = juce::String ("setStepNote record carries a note outside ")
+                            + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote)
+                            + " (a drum record has no note to move)";
+            return false;
+        }
+        if (note == newNote)
+        {
+            outReason = "the setStepNote record is an identity (note == newNote); such a record is not a command";
+            return false;
+        }
+        outPair.forward = std::make_unique<SetStepNoteCommand> (bank, pad, stepIndex, note, newNote);
+        outPair.inverse = std::make_unique<SetStepNoteCommand> (bank, pad, stepIndex, newNote, note);
         return true;
     }
 

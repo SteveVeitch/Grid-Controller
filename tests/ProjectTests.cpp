@@ -10,7 +10,9 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -4998,6 +5000,264 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     CHECK (restamped.regions.empty());
 
     dir.deleteRecursively();
+}
+
+//==============================================================================
+// Epic-1 retro A1 / F11: a melodic note MOVE is ONE SetStepNoteCommand. The old
+// shells expressed it as a note-mismatched SetStepCommand, which the validator
+// refuses (and left the note stuck — W53 never ran). These pin the one command,
+// its exact inverse, the stale regression shape, every refusal, the persisted
+// history rebuild and the strict factory branch.
+//==============================================================================
+
+namespace
+{
+// A three-record chord + companion fixture: two notes on bank 0 / pad 3 / step 2
+// (distinct authored fields) and one record on step 5.
+struct NoteMoveFixture
+{
+    ProjectDoc doc;
+    gc::core::undo::UndoStack stack { doc };
+    gc::core::project::PatternStep note60;
+    gc::core::project::PatternStep note67;
+    gc::core::project::PatternStep step5;
+
+    NoteMoveFixture()
+    {
+        note60.bank = 0; note60.pad = 3; note60.step = 2; note60.on = 1;
+        note60.note = 60; note60.velocity = 90; note60.probability = 75;
+        note60.ratchet = 2; note60.length = 40; note60.offset = -123;
+        note67 = note60;
+        note67.note = 67; note67.velocity = 50; note67.probability = 100;
+        note67.ratchet = 1; note67.length = 0; note67.offset = 456;
+        step5 = note60;
+        step5.step = 5; step5.velocity = 111; step5.probability = 33;
+        step5.ratchet = 3; step5.length = 88; step5.offset = 789;
+
+        const auto add = [this] (const gc::core::project::PatternStep& s)
+        {
+            return stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+                s.bank, s.pad, s.step, s.note, gc::core::undo::SetStepCommand::Slot {},
+                gc::core::undo::SetStepCommand::Slot { true, s }));
+        };
+        // REQUIRE is not usable in a constructor's helper lambda body here; the
+        // tests check the depth before exercising the move.
+        add (note60); add (note67); add (step5);
+    }
+
+    // The record with the given (step, note); nullptr when absent.
+    const gc::core::project::PatternStep* find (int stepIndex, int note) const
+    {
+        for (const auto& s : doc.pattern.steps)
+            if (s.step == stepIndex && s.note == note)
+                return &s;
+        return nullptr;
+    }
+};
+} // namespace
+
+TEST_CASE ("A1/F11: a melodic note move is ONE SetStepNoteCommand with an exact undo/redo")
+{
+    NoteMoveFixture f;
+    REQUIRE (f.doc.pattern.steps.size() == 3);
+    CHECK (f.stack.depth() == 3);
+
+    const auto before = f.stack.depth();
+    REQUIRE (f.stack.push (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 60, 64)).ok);
+    CHECK (f.stack.depth() == before + 1);
+    REQUIRE (f.doc.pattern.steps.size() == 3);   // the record count never changes
+
+    // Canonical (step, bank, pad, note) order: 64 before 67, then step 5.
+    REQUIRE (f.doc.pattern.steps.size() == 3);
+    CHECK (f.doc.pattern.steps[0].step == 2);
+    CHECK (f.doc.pattern.steps[0].note == 64);
+    CHECK (f.doc.pattern.steps[1].note == 67);
+    CHECK (f.doc.pattern.steps[2].step == 5);
+
+    // Every authored field carries verbatim; ONLY the note key changes.
+    const auto* moved = f.find (2, 64);
+    REQUIRE (moved != nullptr);
+    gc::core::project::PatternStep expected = f.note60;
+    expected.note = 64;
+    CHECK (*moved == expected);
+    CHECK (f.find (2, 60) == nullptr);
+    const auto* sibling = f.find (2, 67);
+    REQUIRE (sibling != nullptr);
+    CHECK (*sibling == f.note67);
+    const auto* companion = f.find (5, 60);
+    REQUIRE (companion != nullptr);
+    CHECK (*companion == f.step5);
+
+    // Undo restores note 60 in its canonical slot, byte-for-byte; no note 64.
+    REQUIRE (f.stack.undo().ok);
+    CHECK (f.stack.depth() == before);
+    REQUIRE (f.doc.pattern.steps.size() == 3);
+    CHECK (f.find (2, 60) != nullptr);
+    CHECK (*f.find (2, 60) == f.note60);
+    CHECK (f.find (2, 64) == nullptr);
+
+    // Redo returns to the moved state (the inverse's inverse holds).
+    REQUIRE (f.stack.redo().ok);
+    CHECK (f.stack.depth() == before + 1);
+    REQUIRE (f.doc.pattern.steps.size() == 3);
+    CHECK (f.find (2, 60) == nullptr);
+    REQUIRE (f.find (2, 64) != nullptr);
+    CHECK (*f.find (2, 64) == expected);
+}
+
+TEST_CASE ("A1/F11: the stale note-mismatched SetStepCommand still refuses with its reason")
+{
+    NoteMoveFixture f;
+    auto moved = f.note60;
+    moved.note = 64;
+    const auto before = f.stack.depth();
+    const auto beforeDoc = f.doc;
+
+    // The OLD shell gesture: the slot carries a DIFFERENT note than the command.
+    auto refused = f.stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+        0, 3, 2, 60, gc::core::undo::SetStepCommand::Slot { true, f.note60 },
+        gc::core::undo::SetStepCommand::Slot { true, moved }));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("does not match the command's note"));
+    CHECK (f.stack.depth() == before);
+    CHECK (f.doc == beforeDoc);
+}
+
+TEST_CASE ("A1/F11: every note-move refusal leaves the doc and the undo depth untouched")
+{
+    NoteMoveFixture f;
+    const auto before = f.stack.depth();
+    const auto beforeDoc = f.doc;
+
+    const auto checkRefusal = [&] (std::unique_ptr<gc::core::undo::UndoCommand> command,
+                                   const char* reasonFragment)
+    {
+        const auto result = f.stack.push (std::move (command));
+        INFO ("the refusal was: " << result.reason);
+        CHECK_FALSE (result.ok);
+        CHECK (result.reason.contains (reasonFragment));
+        CHECK (f.stack.depth() == before);
+        CHECK (f.doc == beforeDoc);
+    };
+
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 60, 60), "identical");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 60, 67), "already carries");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 61, 64), "no record at the source note");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (
+                      0, 3, 2, gc::core::kNoteUnset, 64), "drum record has no note to move");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 60, 128), "not a key inside");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 60, -1), "not a key inside");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (gc::core::kPadBanks, 3, 2, 60, 64), "outside");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, gc::core::kPadsPerBank, 2, 60, 64), "outside");
+    checkRefusal (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, gc::core::kMaxPatternLength, 60, 64), "outside");
+}
+
+TEST_CASE ("A1/F11: a note move survives save, reload and a strict persisted-history rebuild")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("note-move-history");
+    const auto file = dir.getChildFile ("proj.gcp");
+
+    NoteMoveFixture f;
+    REQUIRE (f.stack.push (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 60, 64)).ok);
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), f.doc, &f.stack).ok);
+
+    ProjectDoc loaded;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
+    REQUIRE (loaded.pattern.steps.size() == 3);
+    CHECK (loaded.pattern.steps[0].note == 64);
+
+    gc::core::undo::UndoStack restored (loaded);
+    REQUIRE (restored.restoreHistory (history, reason).ok);
+    CHECK (restored.depth() == 4);   // three creates + the note move
+
+    // The rebuilt inverse restores note 60 exactly, with every authored field.
+    REQUIRE (restored.undo().ok);
+    REQUIRE (loaded.pattern.steps.size() == 3);
+    const auto found = std::find_if (loaded.pattern.steps.begin(), loaded.pattern.steps.end(),
+                                     [] (const gc::core::project::PatternStep& s) { return s.step == 2 && s.note == 60; });
+    REQUIRE (found != loaded.pattern.steps.end());
+    CHECK ((*found) == f.note60);   // the fixture's authored record is the oracle
+    CHECK (std::find_if (loaded.pattern.steps.begin(), loaded.pattern.steps.end(),
+                         [] (const gc::core::project::PatternStep& s) { return s.step == 2 && s.note == 64; })
+           == loaded.pattern.steps.end());
+    REQUIRE (restored.redo().ok);
+    CHECK (loaded.pattern.steps[0].note == 64);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("A1/F11: the persisted setStepNote factory rebuilds the pair and refuses malformed records")
+{
+    juce::String reason;
+    const auto makeRecord = [] (int bank, int pad, int step, int note, int newNote)
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("bank", bank);
+        object->setProperty ("pad", pad);
+        object->setProperty ("step", step);
+        object->setProperty ("note", note);
+        object->setProperty ("newNote", newNote);
+        return juce::var (object);
+    };
+
+    // A valid record rebuilds both halves; forward and inverse are the two
+    // opposing note moves, and they replay exactly on a doc with a source note.
+    gc::core::undo::CommandPair pair;
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord (
+                  "setStepNote", makeRecord (0, 3, 2, 60, 64), pair, reason));
+    CHECK (reason.isEmpty());
+    CHECK (pair.forward->op() == "setStepNote");
+    CHECK (pair.inverse->op() == "setStepNote");
+
+    ProjectDoc replay;
+    gc::core::undo::UndoStack replayStack (replay);
+    gc::core::project::PatternStep source;
+    source.bank = 0; source.pad = 3; source.step = 2; source.note = 60; source.on = 1;
+    source.velocity = 90;
+    REQUIRE (replayStack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+                 0, 3, 2, 60, gc::core::undo::SetStepCommand::Slot {},
+                 gc::core::undo::SetStepCommand::Slot { true, source })).ok);
+    REQUIRE (replayStack.push (std::move (pair.forward)).ok);
+    REQUIRE (replay.pattern.steps.size() == 1);
+    CHECK (replay.pattern.steps[0].note == 64);
+    REQUIRE (replayStack.push (std::move (pair.inverse)).ok);
+    REQUIRE (replay.pattern.steps.size() == 1);
+    CHECK (replay.pattern.steps[0].note == 60);
+
+    // Missing newNote / a non-integer newNote / identity / sentinel / an
+    // out-of-range step are all refused by the ONE factory branch.
+    {
+        auto* sparse = new juce::DynamicObject();
+        sparse->setProperty ("bank", 0); sparse->setProperty ("pad", 3);
+        sparse->setProperty ("step", 2); sparse->setProperty ("note", 60);
+        gc::core::undo::CommandPair refused;
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord (
+                         "setStepNote", juce::var (sparse), refused, reason));
+        CHECK (reason.contains ("integer bank/pad/step/note/newNote"));
+    }
+    {
+        auto* nonInt = new juce::DynamicObject();
+        nonInt->setProperty ("bank", 0); nonInt->setProperty ("pad", 3);
+        nonInt->setProperty ("step", 2); nonInt->setProperty ("note", 60);
+        nonInt->setProperty ("newNote", "64");
+        gc::core::undo::CommandPair refused;
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord (
+                         "setStepNote", juce::var (nonInt), refused, reason));
+        CHECK (reason.contains ("integer bank/pad/step/note/newNote"));
+    }
+    gc::core::undo::CommandPair refused;
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord (
+                      "setStepNote", makeRecord (0, 3, 2, 60, 60), refused, reason));
+    CHECK (reason.contains ("identity"));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord (
+                      "setStepNote", makeRecord (0, 3, 2, gc::core::kNoteUnset, 64), refused, reason));
+    CHECK (reason.contains ("drum record has no note to move"));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord (
+                      "setStepNote", makeRecord (0, 3, gc::core::kMaxPatternLength, 60, 64), refused, reason));
+    CHECK (reason.contains ("bank/pad/step outside"));
 }
 
 TEST_CASE ("story 15: the strict v10 codec and the ONE validators refuse, naming the field")

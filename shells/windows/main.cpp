@@ -3481,9 +3481,11 @@ private:
 
     //==========================================================================
     // gc::ui::Sequencer::Listener — story 12's note lane (CAP-5): the selected
-    // note record's velocity and note moves through ONE note-qualified
-    // SetStepCommand per gesture (the same commitNoteStep path; the
-    // unchanged-commits-nothing rule rides the component's own gate).
+    // note record's velocity through ONE note-qualified SetStepCommand per
+    // gesture (the same commitNoteStep path; the unchanged-commits-nothing
+    // rule rides the component's own gate). A note MOVE changes the record's
+    // identity, so it is ONE SetStepNoteCommand (epic-1 retro A1 / F11: a
+    // SetStepCommand whose after carries a different note is refused).
     //==========================================================================
     void sequencerNoteLaneCommitted (int bank, int pad, int stepIndex, int note, int velocity) override
     {
@@ -3510,9 +3512,23 @@ private:
                              + juce::String (stepIndex));
             return;
         }
-        auto after = *current;
-        after.note = newNote;
-        commitNoteStep (bank, pad, stepIndex, note, after);
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetStepNoteCommand> (bank, pad, stepIndex, note, newNote)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "note move refused: " + status.reason);
+            return;
+        }
+        auto moved = *current;   // the mirror stores what the doc now holds
+        moved.note = newNote;
+        eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        patternMirror.steps.push_back (moved);
+        pushProgramsToViews();
+        services.log (LogSeverity::info, juce::String ("note moved at ") + juce::String (bank) + "/"
+                          + juce::String (pad) + " step " + juce::String (stepIndex) + ": "
+                          + juce::String (note) + " -> " + juce::String (newNote)
+                          + " (SetStepNoteCommand on the engine thread; undoable, AD-10)");
     }
 
     // Story 20 (CAP-16): the preset chooser's ONE apply gesture. Resolve the

@@ -2583,7 +2583,8 @@ private:
 
     //==========================================================================
     // gc::ui::Sequencer::Listener - story 12's note lane (CAP-5; the Windows
-    // session's twin): ONE note-qualified SetStepCommand per gesture.
+    // session's twin): velocity through ONE note-qualified SetStepCommand per
+    // gesture; a note MOVE is ONE SetStepNoteCommand (epic-1 retro A1 / F11).
     //==========================================================================
     void sequencerNoteLaneCommitted (int bank, int pad, int stepIndex, int note, int velocity) override
     {
@@ -2610,9 +2611,23 @@ private:
                              + juce::String (stepIndex));
             return;
         }
-        auto after = *current;
-        after.note = newNote;
-        commitNoteStep (bank, pad, stepIndex, note, after);
+        if (engine == nullptr)
+            return;
+        if (auto status = engine->executeDocCommand (
+                std::make_unique<gc::core::undo::SetStepNoteCommand> (bank, pad, stepIndex, note, newNote)); ! status.ok)
+        {
+            services.log (LogSeverity::error, "note move refused: " + status.reason);
+            return;
+        }
+        auto moved = *current;   // the mirror stores what the doc now holds
+        moved.note = newNote;
+        eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        patternMirror.steps.push_back (moved);
+        pushProgramsToViews();
+        services.log (LogSeverity::info, juce::String ("note moved at ") + juce::String (bank) + "/"
+                          + juce::String (pad) + " step " + juce::String (stepIndex) + ": "
+                          + juce::String (note) + " -> " + juce::String (newNote)
+                          + " (SetStepNoteCommand on the engine thread; undoable, AD-10)");
     }
 
     // Story 20 (CAP-16): the preset chooser's ONE apply gesture (the Windows
