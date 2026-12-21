@@ -58,7 +58,7 @@ struct PresetStep
     std::uint8_t step = 0;
     StepPresetRole role = StepPresetRole::kick;
     std::uint8_t velocity = 100;
-    std::uint8_t length = gc::core::kStepLengthNatural;   // story 21: % of one 16th (0 = natural decay)
+    int length = gc::core::kStepLengthNatural;   // story 21: % of one 16th (0 = natural decay); int: the doc's range is 0..kMaxStepLengthPercent (6400)
     std::uint8_t ratchet = 1;     // sub-hits per step
 
     bool operator== (const PresetStep&) const = default;
@@ -83,7 +83,7 @@ struct StepPreset
                                        int length = gc::core::kStepLengthNatural, int ratchet = 1) noexcept
 {
     return { (std::uint8_t) step, role, (std::uint8_t) velocity,
-             (std::uint8_t) length, (std::uint8_t) ratchet };
+             length, (std::uint8_t) ratchet };
 }
 
 //==============================================================================
@@ -311,43 +311,54 @@ inline constexpr std::array<StepPreset, kStepPresetCount> kStepPresets {{
     return *a == 0 && *b == 0;
 }
 
+// The per-preset body of the table gate (epic-1 retro A6 / F7: pinnable from
+// the tests — a pure constexpr predicate over one preset).
+[[nodiscard]] constexpr bool stepPresetWellFormed (const StepPreset& p) noexcept
+{
+    if (p.label == nullptr || p.label[0] == 0 || p.subgenre == nullptr || p.subgenre[0] == 0)
+        return false;
+    for (const char* c = p.label; *c != 0; ++c)
+        if (*c < 32 || *c > 126)
+            return false;
+    for (const char* c = p.subgenre; *c != 0; ++c)
+        if (*c < 32 || *c > 126)
+            return false;
+    if (p.nativeMilliBpm < gc::core::kTempoControlMinMilliBpm
+        || p.nativeMilliBpm > gc::core::kTempoControlMaxMilliBpm)
+        return false;
+    if (p.length < gc::core::kMinPatternLength || p.length > gc::core::kMaxPatternLength)
+        return false;
+    if (p.swing < gc::core::kMinSwingPercent || p.swing > gc::core::kMaxSwingPercent)
+        return false;
+    if (p.stepCount > kMaxStepPresetSteps)
+        return false;
+    for (int j = 0; j < (int) p.stepCount; ++j)
+    {
+        const auto& s = p.steps[(std::size_t) j];
+        if ((int) s.step >= p.length || s.velocity < gc::core::kMinStepVelocity
+            || s.velocity > gc::core::kMaxVelocity
+            || s.length < gc::core::kStepLengthNatural || s.length > gc::core::kMaxStepLengthPercent
+            || s.ratchet < gc::core::kMinRatchet || s.ratchet > gc::core::kMaxRatchet)
+            return false;
+        for (int k = 0; k < j; ++k)
+        {
+            const auto& t = p.steps[(std::size_t) k];
+            if (t.step == s.step && t.role == s.role)
+                return false;
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] constexpr bool stepPresetTableWellFormed() noexcept
 {
     for (int i = 0; i < kStepPresetCount; ++i)
     {
         const auto& p = kStepPresets[(std::size_t) i];
-        if (p.id != i || p.label == nullptr || p.label[0] == 0 || p.subgenre == nullptr || p.subgenre[0] == 0)
+        if (p.id != i)
             return false;
-        for (const char* c = p.label; *c != 0; ++c)
-            if (*c < 32 || *c > 126)
-                return false;
-        for (const char* c = p.subgenre; *c != 0; ++c)
-            if (*c < 32 || *c > 126)
-                return false;
-        if (p.nativeMilliBpm < gc::core::kTempoControlMinMilliBpm
-            || p.nativeMilliBpm > gc::core::kTempoControlMaxMilliBpm)
+        if (! stepPresetWellFormed (p))
             return false;
-        if (p.length < gc::core::kMinPatternLength || p.length > gc::core::kMaxPatternLength)
-            return false;
-        if (p.swing < gc::core::kMinSwingPercent || p.swing > gc::core::kMaxSwingPercent)
-            return false;
-        if (p.stepCount > kMaxStepPresetSteps)
-            return false;
-        for (int j = 0; j < (int) p.stepCount; ++j)
-        {
-            const auto& s = p.steps[(std::size_t) j];
-            if ((int) s.step >= p.length || s.velocity < gc::core::kMinStepVelocity
-                || s.velocity > gc::core::kMaxVelocity
-                || s.length < gc::core::kStepLengthNatural || s.length > gc::core::kMaxStepGatePercent
-                || s.ratchet < gc::core::kMinRatchet || s.ratchet > gc::core::kMaxRatchet)
-                return false;
-            for (int k = 0; k < j; ++k)
-            {
-                const auto& t = p.steps[(std::size_t) k];
-                if (t.step == s.step && t.role == s.role)
-                    return false;
-            }
-        }
         for (int j = 0; j < i; ++j)
             if (sameChars (p.label, kStepPresets[(std::size_t) j].label))
                 return false;

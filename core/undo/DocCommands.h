@@ -917,6 +917,13 @@ private:
 // WHOLE selected bank's pattern (its per-step LEN/offsets included), so stale
 // recorded melodic records cannot outlive the preset. Every other bank is
 // preserved by construction.
+//
+// Epic-1 retro A6 (F5): a state's records are bounded by the ONE per-step rule
+// (isValidPatternStep: the PERSISTED slot range 0..kMaxPatternLength-1), never
+// by the state's own length. Either state may hold DORMANT records (slot >= the
+// state's length — legal doc state): the before-state because the bank carried
+// them, the after-state because the inverse restores them. The preset OUTPUT's
+// containment (step < preset.length) is the table's build gate, not this rule.
 //==============================================================================
 class ApplyStepPresetCommand final : public UndoCommand
 {
@@ -1088,12 +1095,10 @@ public:
                 return false;
             if (! project::isValidPatternStep (step, outReason))
                 return false;
-            if (step.step >= out.length)
-            {
-                outReason = juce::String ("a preset record's step ") + juce::String (step.step)
-                                + " is outside the recorded length " + juce::String (out.length);
-                return false;
-            }
+            // Epic-1 retro A6 (F5): records are bounded by the ONE per-step rule
+            // (isValidPatternStep: the persisted slot range 0..kMaxPatternLength-1),
+            // never by the state's own length — a dormant record (step >= length)
+            // is legal doc state and must round-trip through history restore.
             for (const auto& prior : out.bankSteps)
                 if (prior.pad == step.pad && prior.step == step.step && prior.note == step.note)
                 {
@@ -1143,12 +1148,10 @@ private:
                                 + " but the command targets bank " + juce::String (bank);
                 return false;
             }
-            if (step.step < 0 || step.step >= state.length)
-            {
-                outReason = juce::String ("a preset step ") + juce::String (step.step)
-                                + " is outside the recorded length " + juce::String (state.length);
-                return false;
-            }
+            // The slot bound is the ONE per-step rule above (isValidPatternStep:
+            // 0..kMaxPatternLength-1), not the state's own length: either state
+            // may hold DORMANT records (step >= length), which are legal doc
+            // state (epic-1 retro A6 / F5).
             for (const auto& prior : state.bankSteps)
                 if (&prior != &step && prior.step == step.step && prior.pad == step.pad && prior.note == step.note)
                 {

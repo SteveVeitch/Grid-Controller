@@ -13,6 +13,7 @@
 #include <array>
 #include <cstring>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -65,6 +66,36 @@ void addDrumStep (ProjectDoc& doc, undo::UndoStack& stack, int bank, int pad, in
                  undo::SetStepCommand::Slot {},
                  undo::SetStepCommand::Slot { true, s })).ok);
     (void) doc;
+}
+
+// Add a note-keyed (melodic) record through the 4-arg SetStepCommand form.
+void addNoteStep (undo::UndoStack& stack, int bank, int pad, int step, int note, int length = 0)
+{
+    PatternStep s;
+    s.bank = bank;
+    s.pad = pad;
+    s.step = step;
+    s.note = note;
+    s.on = 1;
+    s.velocity = 90;
+    s.length = length;
+    REQUIRE (stack.push (std::make_unique<undo::SetStepCommand> (
+                 bank, pad, step, note,
+                 undo::SetStepCommand::Slot {},
+                 undo::SetStepCommand::Slot { true, s })).ok);
+}
+
+// Collect a bank's records from the doc into a preset State (before/after).
+undo::ApplyStepPresetCommand::State stateForBank (const ProjectDoc& doc, int bank)
+{
+    undo::ApplyStepPresetCommand::State state;
+    state.length = doc.pattern.length;
+    state.swing = doc.pattern.swing;
+    state.tempoMilliBpm = doc.tempoMilliBpm;
+    for (const auto& s : doc.pattern.steps)
+        if (s.bank == bank)
+            state.bankSteps.push_back (s);
+    return state;
 }
 } // namespace
 
@@ -493,10 +524,33 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
     auto foreign = after;
     foreign.bankSteps.push_back (drumStep (2, 0, 0));
     expectRefusal (std::make_unique<undo::ApplyStepPresetCommand> (1, before, foreign), "bank 2");
-    // A step outside the length.
+    // Epic-1 retro A6 (F5): a slot at/after the state's length is DORMANT but
+    // legal doc state (step 16 in a length-16 preset state is fine). The bound
+    // is the persisted slot range 0..kMaxPatternLength-1 (63), so step 64 is
+    // refused by isValidPatternStep, naming the index and the range.
     auto outOfRange = after;
-    outOfRange.bankSteps.push_back (drumStep (1, 0, 16));
-    expectRefusal (std::make_unique<undo::ApplyStepPresetCommand> (1, before, outOfRange), "16");
+    outOfRange.bankSteps.push_back (drumStep (1, 0, gc::core::kMaxPatternLength));
+    auto outOfRangeCommand = std::make_unique<undo::ApplyStepPresetCommand> (1, before, outOfRange);
+    {
+        ProjectDoc doc;
+        juce::String reason;
+        CHECK (outOfRangeCommand->apply (doc, reason) == nullptr);
+        CHECK (reason.contains ("64"));
+        CHECK (reason.contains ("0..63"));
+    }
+    // A dormant slot (step 40 in a length-16 state) is legal state: the
+    // command validates it and applies (no "index ... outside" refusal).
+    auto dormant = after;
+    dormant.bankSteps.push_back (drumStep (1, 0, 40));
+    {
+        ProjectDoc doc;
+        juce::String reason;
+        auto command = std::make_unique<undo::ApplyStepPresetCommand> (1, before, dormant);
+        CHECK (command->apply (doc, reason) != nullptr);
+        CHECK_FALSE (reason.contains ("index"));
+        CHECK (std::any_of (doc.pattern.steps.begin(), doc.pattern.steps.end(),
+                            [] (const PatternStep& s) { return s.step == 40; }));
+    }
     // Duplicate (pad, step, note).
     auto duplicate = after;
     duplicate.bankSteps.push_back (drumStep (1, 2, 3));
@@ -712,4 +766,225 @@ TEST_CASE ("story 20: the preset apply survives save/reload with no version bump
     CHECK (loaded == doc);
 
     dir.deleteRecursively();
+}
+
+//==============================================================================
+// 13. Epic-1 retro A6 / F5: dormant records (slot >= the state's length) are
+// legal doc state on BOTH sides of the inverse diff — the preset replaces the
+// whole selected bank, including records past the pattern length, and the
+// history path round-trips them exactly.
+//==============================================================================
+
+namespace
+{
+// The T1 fixture: bank 1 carries an active drum, a dormant drum (step 40) and
+// a dormant note-keyed record with a long recorded length (step 33, note 60,
+// LEN 2200); bank 2 carries one record that must survive untouched.
+void buildDormantFixture (ProjectDoc& doc, undo::UndoStack& stack)
+{
+    REQUIRE (doc.pattern.length == gc::core::kDefaultPatternLength);
+    addDrumStep (doc, stack, 1, 0, 3, 100);         // active
+    addDrumStep (doc, stack, 1, 2, 40, 90);         // dormant drum (slot >= length 16)
+    addNoteStep (stack, 1, 4, 33, 60, 2200);        // dormant note-keyed with LEN
+    addDrumStep (doc, stack, 2, 1, 50, 80);         // other bank — preserved
+}
+
+undo::ApplyStepPresetCommand::State presetStateFrom (const seq::StepPreset& p)
+{
+    undo::ApplyStepPresetCommand::State s;
+    s.length = p.length;
+    s.swing = p.swing;
+    s.tempoMilliBpm = p.nativeMilliBpm;
+    return s;
+}
+} // namespace
+
+TEST_CASE ("A6/F5: a preset replaces dormant bank records (past the pattern length) and undoes/redoes exactly")
+{
+    ProjectDoc doc;
+    undo::UndoStack stack (doc);
+    buildDormantFixture (doc, stack);
+    const ProjectDoc original = doc;
+
+    const auto before = stateForBank (doc, 1);
+    REQUIRE (before.bankSteps.size() == 3);
+    CHECK (std::any_of (before.bankSteps.begin(), before.bankSteps.end(),
+                        [] (const PatternStep& s) { return s.step == 40; }));
+    CHECK (std::any_of (before.bankSteps.begin(), before.bankSteps.end(),
+                        [] (const PatternStep& s) { return s.step == 33 && s.note == 60 && s.length == 2200; }));
+
+    const auto build = seq::buildPresetSteps (seq::kStepPresets[0], 1, fullMapping());
+    auto after = presetStateFrom (seq::kStepPresets[0]);
+    after.bankSteps = build.steps;
+
+    REQUIRE (stack.push (std::make_unique<undo::ApplyStepPresetCommand> (1, before, after)).ok);
+
+    // Bank 1 is EXACTLY the preset: the dormant drum and the dormant note
+    // record are gone, not refused.
+    std::vector<PatternStep> bank1;
+    for (const auto& s : doc.pattern.steps)
+        if (s.bank == 1)
+            bank1.push_back (s);
+    CHECK (bank1 == build.steps);
+    CHECK (std::none_of (doc.pattern.steps.begin(), doc.pattern.steps.end(),
+                         [] (const PatternStep& s) { return s.bank == 1 && s.step >= 16; }));
+
+    // Bank 2's dormant record survives untouched.
+    const auto other = std::find_if (doc.pattern.steps.begin(), doc.pattern.steps.end(),
+                                     [] (const PatternStep& s) { return s.bank == 2; });
+    REQUIRE (other != doc.pattern.steps.end());
+    CHECK (other->pad == 1);
+    CHECK (other->step == 50);
+
+    REQUIRE (stack.undo().ok);
+    CHECK (doc == original);
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.pattern.steps == [&] () {
+        std::vector<PatternStep> merged;
+        for (const auto& s : original.pattern.steps)
+            if (s.bank != 1)
+                merged.push_back (s);
+        merged.insert (merged.end(), build.steps.begin(), build.steps.end());
+        std::sort (merged.begin(), merged.end(), [] (const PatternStep& a, const PatternStep& b) {
+            if (a.step != b.step) return a.step < b.step;
+            if (a.bank != b.bank) return a.bank < b.bank;
+            if (a.pad != b.pad) return a.pad < b.pad;
+            return a.note < b.note;
+        });
+        return merged;
+    } ());
+}
+
+TEST_CASE ("A6/F5: a shorter preset replaces records beyond the enlarged current pattern length")
+{
+    ProjectDoc doc;
+    undo::UndoStack stack (doc);
+    // Current length 32 (enlarged from 16); bank 1 has an active step 2 and
+    // a step 20 that is active under length 32 but dormant under the preset's 16.
+    REQUIRE (stack.push (std::make_unique<undo::SetPatternLengthCommand> (16, 32)).ok);
+    addDrumStep (doc, stack, 1, 0, 2, 100);
+    addDrumStep (doc, stack, 1, 1, 20, 90);
+    CHECK (doc.pattern.length == 32);
+
+    const auto before = stateForBank (doc, 1);
+    REQUIRE (before.bankSteps.size() == 2);
+    const auto build = seq::buildPresetSteps (seq::kStepPresets[0], 1, fullMapping());
+    auto after = presetStateFrom (seq::kStepPresets[0]);
+    after.bankSteps = build.steps;
+
+    REQUIRE (stack.push (std::make_unique<undo::ApplyStepPresetCommand> (1, before, after)).ok);
+    CHECK (doc.pattern.length == 16);
+    std::vector<PatternStep> bank1;
+    for (const auto& s : doc.pattern.steps)
+        if (s.bank == 1)
+            bank1.push_back (s);
+    CHECK (bank1 == build.steps);
+
+    REQUIRE (stack.undo().ok);
+    CHECK (doc.pattern.length == 32);
+    CHECK (doc.pattern.steps == before.bankSteps);
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.pattern.length == 16);
+}
+
+TEST_CASE ("A6/F5: dormant records round-trip through the applyStepPreset factory and save/reload history")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("preset-dormant-history");
+    const auto file = dir.getChildFile ("proj.gcp");
+    ProjectDoc doc;
+    undo::UndoStack stack (doc);
+    buildDormantFixture (doc, stack);
+
+    const auto before = stateForBank (doc, 1);
+    const auto build = seq::buildPresetSteps (seq::kStepPresets[0], 1, fullMapping());
+    auto after = presetStateFrom (seq::kStepPresets[0]);
+    after.bankSteps = build.steps;
+    const ProjectDoc original = doc;
+
+    // (a) Direct persisted-record factory rebuild.
+    undo::ApplyStepPresetCommand direct (1, before, after);
+    juce::String reason;
+    undo::CommandPair pair;
+    REQUIRE (undo::makeCommandPairFromRecord ("applyStepPreset", direct.record(), pair, reason));
+    ProjectDoc forward = original;
+    REQUIRE (pair.forward->apply (forward, reason) != nullptr);
+    std::vector<PatternStep> bank1;
+    for (const auto& s : forward.pattern.steps)
+        if (s.bank == 1)
+            bank1.push_back (s);
+    CHECK (bank1 == build.steps);
+    REQUIRE (pair.inverse->apply (forward, reason) != nullptr);
+    CHECK (forward == original);
+
+    // (b) Save/reload history: the inverse restores the dormant records.
+    REQUIRE (stack.push (std::make_unique<undo::ApplyStepPresetCommand> (1, before, after)).ok);
+    const ProjectDoc applied = doc;
+    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    ProjectDoc loaded;
+    juce::var history;
+    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
+    undo::UndoStack restored (loaded);
+    REQUIRE (restored.restoreHistory (history, reason).ok);
+    CHECK (restored.depth() == stack.depth());
+    REQUIRE (restored.undo().ok);
+    CHECK (loaded == original);
+    REQUIRE (restored.redo().ok);
+    CHECK (loaded == applied);
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// 14. Epic-1 retro A6 / F7: PresetStep::length is an int over the doc's full
+// 0..6400 % range, and the table gate is independently pinnable.
+//==============================================================================
+
+static_assert (std::is_same_v<decltype (seq::PresetStep::length), int>,
+               "PresetStep::length must be an int over the doc's 0..kMaxStepLengthPercent range");
+
+TEST_CASE ("A6/F7: stepPresetWellFormed pins the length range boundary and the retired gate cap no longer applies")
+{
+    constexpr auto withLength = [] (int length) constexpr {
+        auto p = seq::kStepPresets[0];
+        p.steps[0].length = length;
+        return p;
+    };
+    static_assert (seq::stepPresetWellFormed (withLength (101)),
+                   "101 % is inside the doc's length range; the retired 100 % gate cap must not apply");
+    static_assert (seq::stepPresetWellFormed (withLength (gc::core::kMaxStepLengthPercent)),
+                   "6400 % is the maximum legal length");
+    static_assert (! seq::stepPresetWellFormed (withLength (gc::core::kMaxStepLengthPercent + 1)),
+                   "6401 % is above the max");
+    static_assert (! seq::stepPresetWellFormed (withLength (gc::core::kStepLengthNatural - 1)),
+                   "-1 % is below the natural-decay sentinel");
+    CHECK (seq::stepPresetWellFormed (withLength (101)));
+    CHECK_FALSE (seq::stepPresetWellFormed (withLength (gc::core::kMaxStepLengthPercent + 1)));
+}
+
+TEST_CASE ("A6/F7: large preset lengths are copied into built records and all 13 presets build inside the slot range")
+{
+    auto preset = seq::kStepPresets[6];   // Deep House — 18 steps, has a perc line
+    preset.steps[0].length = 233;
+    preset.steps[1].length = 6400;
+    const auto build = seq::buildPresetSteps (preset, 1, fullMapping());
+    CHECK (build.steps.size() == preset.stepCount);
+    CHECK (std::any_of (build.steps.begin(), build.steps.end(),
+                        [] (const PatternStep& s) { return s.length == 233; }));
+    CHECK (std::any_of (build.steps.begin(), build.steps.end(),
+                        [] (const PatternStep& s) { return s.length == 6400; }));
+
+    for (int i = 0; i < seq::kStepPresetCount; ++i)
+    {
+        const auto& p = seq::kStepPresets[(std::size_t) i];
+        const auto built = seq::buildPresetSteps (p, 3, fullMapping());
+        REQUIRE (built.steps.size() == (std::size_t) p.stepCount);
+        for (const auto& s : built.steps)
+        {
+            juce::String reason;
+            CHECK (gc::core::project::isValidPatternStep (s, reason));
+            CHECK (s.step < p.length);
+            CHECK (s.bank == 3);
+        }
+    }
 }
