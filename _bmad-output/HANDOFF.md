@@ -12,6 +12,7 @@ Read this first when starting a new session on this project. It exists so a fres
 - **Working copy:** `C:\Users\steve\Documents\Grid Controller`
 - **Branch:** `main` · **Shell:** pwsh · **BMAD installed**
 - Spec complete as of commit `a3677e0` (CAP-15); architecture spine complete 2026-11-26; check `git log -1` for the current head.
+- **Status 2026-12-21:** **Epic 1 is complete and reviewed** — all 25 stories (1–19 plus 9a, 16a, 18a and post-v1 20, 21, 22) are `done`; v1 shipped 2026-12-13 (story 19 owner-stamped); nothing is `in review`. The Epic 1 retrospective is complete (`implementation-artifacts/epic-1-retro-2026-12-21.md`, verdict `accepted-with-open-items`, criteria declared) with 14 action items appended to `sprint-status.yaml` (`epic-1-retro-item-1…14`, status `open`). **Open work = those action items** — see the RESUME HERE block under "Next step".
 - **Device fact:** the acceptance Fold7 runs Android 17 (API 37) / One UI 9.0 — the spec's "Android 16, One UI 8" was the shipping baseline; corrected 2026-11-26.
 
 ## Hands-check + fix pass — 2026-12-04 -> 2026-12-09 (resume at W86)
@@ -181,7 +182,38 @@ Spec changes follow this order:
 
 ## Next step
 
-### RESUME HERE — 2026-12-14 (after the adb-driven Fold7 test pass on story 21; check `git log -1`)
+### RESUME HERE — 2026-12-21 (fresh start: Epic 1 retrospective complete; check `git log -1` and `git status`)
+
+**Where things stand.** **Epic 1 is complete and has been retrospected.** All 25 stories (1–19 plus 9a, 16a, 18a and post-v1 20, 21, 22) are `done`; v1 shipped 2026-12-13 (story 19 owner-stamped; the 2026-12-12 automated acceptance leg closed A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2 accepted by the owner as a ledgered startup underrun residue — run sheet `routines/logs/story19-acceptance-run-20261210.md` sections 10h–10j). The Windows hands-check list is complete and the Fold7 list has had a full pass (131 P / 0 fails / 6 B — the B rows are the microphone ones). Nothing is `in review`; v1's remaining gaps are ledgered or in the retrospective's action items.
+
+**Uncommitted at the time of writing — commit these first.** The retro document `_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md` and the validated `sprint-status.yaml` update (`epic-1-retrospective: done`; 14 `action_items` with ids `epic-1-retro-item-1-fix-note-move` … `epic-1-retro-item-14-chrome-honesty-cells`, each `status: open` and `ref` = the retro doc). Run `git status`; if they are still uncommitted, commit them before anything else.
+
+**The retrospective — read it after this file's locked decisions.** `implementation-artifacts/epic-1-retro-2026-12-21.md` (verdict `accepted-with-open-items`; frontmatter carries the machine-readable verdict). Its headline open items, all sourced with file:line in the doc and recorded as action items A1–A14:
+
+- **Fix-now defects (A1–A7):**
+  - **A1** melodic note moves are refused: `sequencerNoteMoved` in both shells passes the OLD note as identity while `after.note = newNote`, and `SetStepCommand` refuses a note mismatch (`shells/windows/main.cpp:3498-3516`, `shells/android/SpikeUi.cpp:2598-2616`, `core/undo/DocCommands.h:238-247`); ledgered since 2026-12-05; W53 never run.
+  - **A2** `Engine::applyProjectReset` clears the pending take / disarm state BEFORE `resetToNewProject()` can refuse (`core/engine/Engine.cpp:1488-1505`).
+  - **A3** both shells show a reset success card on queue-accept with no engine-verdict reconciliation (`main.cpp:4349-4373`, `SpikeUi.cpp:3362-3384`).
+  - **A4** Android shell drift: `resyncMirrorsFromFeed` omits `bankNamesMirror` (`SpikeUi.cpp:6814-6821` vs `main.cpp:7049-7052`); empty command-refused detail renders `"refused: "` (`SpikeUi.cpp:6944` vs `main.cpp:7196-7198`); `reseedStaleProgramMirrors` writes/logs unconditionally.
+  - **A5** `ProjectController::resetToNewProject` is not serialised against the message-thread `tick()` autosave (gate wraps only the in-memory swap, `ProjectController.cpp:419-425`), and a failed superseded-autosave removal lets the old project resurrect on relaunch (`ProjectController.cpp:276-279,429-434`).
+  - **A6** `ApplyStepPresetCommand` refuses on any bank with legal dormant records past `pattern.length` (`DocCommands.h:831,1008-1013`); `core/seq/StepPresets.h:341` still uses the retired `kMaxStepGatePercent` and `PresetStep::length` is `uint8_t`.
+  - **A7** the step-editor LEN drag cannot round-trip recorded lengths above 100 (`ui/Sequencer.cpp:868-891`).
+- **Spec reconciliation (A8, owner applies via memlog + re-derive):** AD-13 still says 128–256 frames / ≤10/≤20 ms round-trip while the devices grant 3840 (Windows) / 1536 (Fold7) and no ratification or round-trip measurement exists (`SPEC.md:80`, `platform-targets.md:25`, `ARCHITECTURE-SPINE.md:102`); `capability-scope.md:35` still says CAP-16 "Deferred (post-v1)"; `ui-framework.md:63` mixer wording superseded at 748 px and the mockup lacks beat header/zoom, presets, LEN, RESET; `SPEC.md:71-72` preset prompt wording vs the already-matches no-prompt; `epic-1.md:342` stale "Parked as backlog" line; stale "in review"/unchecked text in stories 17, 18, 20, 21.
+- **Verification gaps to close or waive (A9):** microphone take (F25–F30 B, CAP-3), 500-file import, ≤200 ms audition, cold start ≤6 s / project load ≤5 s, 30-min 50%-voice-budget sustained run, counted 16-touch physical run, 3-min live capture; story 19's task boxes are unchecked and its physical legs are carried as owner-accepted without an execution record (`stories/19-success-signal-acceptance-run.md:52-56,105-111`).
+- **Deferred remediation (A10–A14):** extract shared shell orchestration into `ui/` (shell twins ~38% near-duplicate; `UiSession` 4,808 lines / `PadSession` 5,590); split `DocCommands.h` (5,871 lines, 1,587-line record factory) and `Engine::applyCommand` (749 lines); restore the three-lens review gate for small/post-v1 stories (stories 16–22 have no triage logs); shell-twin parity check + per-story session logs; chrome honesty cells (OS route, output latency/buffer, autosave state — W06/W08).
+- Still-open ledger items not routed as action items (returning from `deferred-work.md`): the two unexplained abrupt exits, program digest phase churn, real MPC project `.xpa` refusal + URI-suffix archive detection, dangling-sample pack policy, 8-track RegionCard overlay, 5+ zone editor viewport, no redo UI, pattern-length LEN drag reach, the W87 unexplained observation, one orphan asset index entry, story-21 QA test gaps, story-16 AD-17 mid-command branch test, stale `engine_tests` intermediate binary trap, the streamer full-zero task.
+
+**Suggested first steps for a fresh session.**
+1. `git status` — commit the retro doc + `sprint-status.yaml` update if they are still uncommitted.
+2. Read the retro doc (`epic-1-retro-2026-12-21.md`: findings F1–F21, action items A1–A14, Open questions).
+3. Answer/record the one human question from the retro's Open questions: is the story-19 amended acceptance claim sufficient for the epic verdict, or must A9 run? (The verdict is currently `accepted-with-open-items`; the owner can override.)
+4. Pick and run fix-now items A1–A7 as a hardening story/series (each is a bounded fix with file:line evidence; A1 and A6 touch `core/` and both shells, so run the full gate after each: `build-windows.bat test` with `CMAKE_BUILD_PARALLEL_LEVEL=2`).
+5. Optionally run the retrospective's Phase 3 team discussion (`bmad-party-mode` over the findings) — not run yet.
+6. Do not run `build-fold7.bat` unless a Fold7 is attached; the Windows gate is green at HEAD.
+
+**Gate at the retrospective (2026-12-21, Windows):** `build-windows.bat test` (`CMAKE_BUILD_PARALLEL_LEVEL=2`) green — `gc_core_tests` **348 cases / 555,441 assertions**, `gc_ui_tests` **145 cases / 5,344 assertions**; golden `affb3e0eddf2a747` + both export goldens unchanged; console smoke exit 0 (WASAPI exclusive 3840-frame grant, AD-13 warning, 0 device errors). `build-fold7.bat` / Android and on-device runs were not re-run in the retro.
+
+### HISTORY — RESUME HERE 2026-12-14 (after the adb-driven Fold7 test pass on story 21; superseded by the 2026-12-21 block above)
 
 **Where things stand.** **v1 is complete: all 20 stories are DONE** (story 19 owner-stamped 2026-12-13; the 2026-12-12 automated acceptance leg closed with A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2 accepted as a ledgered startup underrun residue — run sheet `routines/logs/story19-acceptance-run-20261210.md` sections 10h–10j). The **Windows hands-check list is complete** and the **Fold7 list has had a full pass** (**131 P / 0 fails / 6 B**, the B rows being microphone ones, since exercised by the story-19 run).
 

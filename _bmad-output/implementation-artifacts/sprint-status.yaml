@@ -5,7 +5,7 @@
 # STATUS: backlog | ready-for-dev | in-progress | review | done
 
 generated: 12-03-2026 22:22
-last_updated: 12-10-2026 05:55
+last_updated: 12-21-2026 21:38
 project: Grid Controller
 project_key: GRIDCTRL
 tracking_system: file-system
@@ -38,4 +38,135 @@ development_status:
   1-20-step-pattern-presets: done
   1-21-recorded-note-length: done   # post-v1; container v12 (gate -> length, 0 = natural); RT release pairing; LEN cell replaces GATE in place. Owner legs F149-F151 + ARM64 engine_tests + Windows W133-W135 passed 2026-12-14; melodic step-editor note-identity defect fixed (ui/Sequencer.cpp) with regression test. Gate: core 342/555,314, UI 141/5,066, golden affb3e0eddf2a747 unchanged, build-fold7.bat install green
   1-22-reset-project: done   # post-v1 (owner request 2026-12-15): RESET cell in the Library top band + in-pane confirm; ONE engine projectReset command clears engine state, stops at bar 0, cuts voices and calls ProjectController::resetToNewProject (fresh default doc, history cleared, written immediately, superseded autosave removed; library kept); resetGeneration re-seeds both shells' mirrors. No container change
-  epic-1-retrospective: optional
+  epic-1-retrospective: done
+action_items:
+  - id: "epic-1-retro-item-1-fix-note-move"
+    epic: 1
+    action: "Fix melodic note moves: make a note move ONE undoable command that passes
+      the new note's identity correctly (delete-old + add-new, or a note-rename command)
+      in ui/Sequencer.cpp and both shells' sequencerNoteMoved; add a regression test;
+      then run W53. (Epic 1 retro F11: SetStepCommand refuses because after.note differs
+      from the command's note)"
+    owner: "dev loop"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-2-reset-refusal-order"
+    epic: 1
+    action: "Fix Engine::applyProjectReset ordering: do not discard a pending take
+      or disarm the armed capture before resetToNewProject() can refuse; add an engine
+      refusal-path test. (Epic 1 retro F1: Engine.cpp:1488-1505)"
+    owner: "dev loop"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-3-reset-verdict-shells"
+    epic: 1
+    action: "Give project reset an engine verdict in both shells: the result card
+      must not report success on queue-accept; reconcile an engine refusal like servicePresetVerdict,
+      and route the Windows reset card through the same feed path as Android. (Epic
+      1 retro F2)"
+    owner: "dev loop"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-4-android-shell-drift"
+    epic: 1
+    action: "Sync Android shell drift to Windows: re-seed bankNamesMirror in Android
+      resyncMirrorsFromFeed, return 'command refused' on empty commandRefused detail,
+      and make reseedStaleProgramMirrors write/log only on a real change. (Epic 1
+      retro F9, F10)"
+    owner: "dev loop"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-5-reset-serialisation"
+    epic: 1
+    action: "Harden ProjectController::resetToNewProject: serialise the fresh-project
+      write, state swap and superseded-autosave removal against tick() autosave; treat
+      a failed autosave removal as a refusal (or make openOrRestore prefer a newer
+      project file); tests for remove-failure and an overlapping tick. (Epic 1 retro
+      F3, F4)"
+    owner: "dev loop"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-6-preset-dormant-records"
+    epic: 1
+    action: "Fix ApplyStepPresetCommand bank validation to accept legal dormant records
+      outside the output length (validBankSteps bound by kMaxPatternLength); fix the
+      StepPresets.h:341 bound and widen PresetStep::length beyond uint8_t; add dormant-record
+      and history-rebuild tests. (Epic 1 retro F5, F7)"
+    owner: "dev loop"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-7-len-drag-roundtrip"
+    epic: 1
+    action: "Make the step-editor LEN drag round-trip every legal length (preserve
+      exact values above 100 on a no-travel/slop drag, commit only on real travel);
+      extend SequencerTests. (Epic 1 retro F6, ui/Sequencer.cpp:868-891)"
+    owner: "dev loop"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-8-spec-reconcile"
+    epic: 1
+    action: "Spec reconciliation package (append memlog entries, then re-derive):
+      (a) AD-13 ratify actual buffer grants (Windows 3840 / Fold7 1536) and restate
+      latency as the measured touch-to-RT envelope or commission a round-trip measurement;
+      (b) capability-scope.md:35 CAP-16 status; (c) ui-framework.md:63 mixer wording
+      and mockup gaps; (d) SPEC.md:71-72 preset prompt wording; (e) epic-1.md:342
+      stale backlog line; (f) stale in-review/unchecked text in stories 17, 18, 20,
+      21. (Epic 1 retro F14, F18)"
+    owner: "Steve (spec)"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-9-verification-gaps"
+    epic: 1
+    action: "Close or explicitly waive the remaining verification gaps and update
+      story 19's record: microphone take (F25-F30, CAP-3), 500-file import, <= 200
+      ms audition, cold start <= 6 s / project load <= 5 s, 30-min 50%-voice-budget
+      run, counted 16-touch physical run, 3-min live capture, by-touch acceptance
+      scenario and buffer-grant ratification. (Epic 1 retro F15, F16)"
+    owner: "Steve (owner)"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-10-shared-shell-orchestration"
+    epic: 1
+    action: "Extract shared shell orchestration into ui/ (tick loop, mirror re-seed,
+      preset plan/apply, prewarm, capture finalise, import state machine, listener
+      wrappers); keep adapters, JNI/Activity and pickers in the shells. Shell twins
+      are ~38% near-duplicate lines; UiSession 4,808 lines, PadSession 5,590. (Epic
+      1 retro F8)"
+    owner: "future story"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-11-god-file-remediation"
+    epic: 1
+    action: "Split the god-files: DocCommands.h by domain with a per-command factory
+      table (5,871 lines, 1,587-line record factory), Engine::applyCommand into per-domain
+      handlers (749 lines / 29 cases), move shadowed constants to Constants.h, replace
+      raw hex UI colours with tokens, one helper for divFloor and the canonical step
+      sort. (Epic 1 retro F12, F13)"
+    owner: "future story"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-12-review-gate"
+    epic: 1
+    action: "Restore the full three-lens review gate for every story before done (including
+      small, UI-only and post-v1 stories) and record its triage log; stories 16-19
+      say '(none yet)' and 20/22/9a/18a have no review triage log. (Epic 1 retro F20)"
+    owner: "Steve (process)"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-13-shell-twin-parity"
+    epic: 1
+    action: "Add a shell-twin parity check: new shell-adjacent logic goes into ui/
+      by default, and a shell change diffs its twin function; capture a per-story
+      session log (only 5 of 25 stories have one). (Epic 1 retro F8, F9 and session-log
+      gap)"
+    owner: "Steve (process)"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
+  - id: "epic-1-retro-item-14-chrome-honesty-cells"
+    epic: 1
+    action: "Add the missing chrome honesty cells (OS output route, output latency/buffer
+      overage, autosave state) per ui-framework.md section 4; owner decides the layout
+      on the over-subscribed cover-width strip. (Epic 1 retro F17)"
+    owner: "Steve (owner)"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
