@@ -156,6 +156,11 @@ public:
         // A shell that never offers the control needs no override.
         virtual void libraryResetConfirmed() {}
         virtual void libraryResetCancelled() {}
+        // Story 23: the user manual's entry cell (the ? cell left of RESET).
+        // The host (MainView) owns the overlay, so the shells never see this
+        // callback; the default is a no-op so other listener implementations
+        // still compile.
+        virtual void libraryManualRequested() {}
     };
 
     explicit LibraryPane (Listener& listenerIn);
@@ -277,6 +282,14 @@ public:
     {
         return getLocalBounds().removeFromTop (52).withTrimmedRight (76).removeFromRight (80).reduced (4, 4);
     }
+    // Story 23: the user manual's entry cell - the 56 px band immediately LEFT
+    // of RESET (48 x 44 after the insets; no new row, nothing scrolls). The
+    // destructive RESET keeps its place next to IMPORT.
+    [[nodiscard]] juce::Rectangle<int> manualCell() const
+    {
+        return getLocalBounds().removeFromTop (52).withTrimmedRight (156).removeFromRight (56).reduced (4, 4);
+    }
+    [[nodiscard]] static const char* manualCellText() { return "?"; }
     [[nodiscard]] juce::Rectangle<int> captureCard() const
     {
         return getLocalBounds().withTrimmedTop (52 + tagChipsHeight()).removeFromTop (captureCardHeight()).reduced (8, 2);
@@ -411,9 +424,10 @@ private:
     void applyEditorFeed (const SampleEditor::EntryFeed& feed);
     [[nodiscard]] int bandWidthForSearch() const
     {
-        // The search field's band: the top row minus IMPORT (76) and RESET (80)
-        // plus their gap — the field still clears 44 dp at 355 px.
-        return juce::jmax (0, getLocalBounds().getWidth() - 160);
+        // The search field's band: the top row minus IMPORT (76), RESET (80)
+        // and the manual cell's band (56) plus their gaps - the field still
+        // clears 120 px at a 355 px window (123 px).
+        return juce::jmax (0, getLocalBounds().getWidth() - 216);
     }
     void rebuildDistinctTags();
 

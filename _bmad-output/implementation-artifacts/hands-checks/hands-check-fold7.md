@@ -411,3 +411,8 @@ now picks the base the stamp is closest to (wall vs monotonic differ by decades,
 choice is unambiguous) and treats an unfilled or nonsensical stamp as "no age". Run 2 (after
 rebuild): **535 hits, 0 failed, min 0.00 ms / mean 0.34 ms / max 2.00 ms** at the 1536-frame
 grant - inside the ±5 ms CAP-4 envelope.
+
+## Story 23 - user manual (Fold7, 2026-12-21)
+
+Run by touch on the next Fold7 build; report one line per row (`F152 P - ...`).
+- **F152** - Library tab: the top band shows search, `?`, RESET, IMPORT at cover and unfolded widths (>= 44 dp cells, no overlap, no horizontal scroll). Tap `?` by touch: the manual opens on the contents list; tap a chapter row; scroll by dragging the 44 px scrollbar or the body; tap CONTENTS; tap CLOSE: the tab underneath is unchanged. Playback keeps running with the manual open. With Bluetooth playback-only active, the warning band stays visible above the transport.

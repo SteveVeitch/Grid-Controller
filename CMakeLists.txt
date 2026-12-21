@@ -6,7 +6,7 @@
 
 cmake_minimum_required (VERSION 3.28)
 
-project (GridController VERSION 1.0.0 LANGUAGES C CXX)
+project (GridController VERSION 1.0.1 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 20)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -75,6 +75,11 @@ else()
 endif()
 
 enable_testing()
+
+# Story 23: the user manual generator (scripts/generate_manual.py) is Python 3
+# standard library only. Found once here; imported targets/variables flow down
+# to ui/ and tests/.
+find_package (Python3 COMPONENTS Interpreter REQUIRED)
 
 add_subdirectory (core)
 add_subdirectory (ui)

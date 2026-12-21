@@ -8,7 +8,7 @@
 # (CMake ≥ 3.25) and set_source_files_properties ... TARGET_DIRECTORY (≥ 3.26).
 cmake_minimum_required (VERSION 3.26)
 
-project (GridControllerAndroid LANGUAGES C CXX)
+project (GridControllerAndroid VERSION 1.0.1 LANGUAGES C CXX)
 
 set (CMAKE_CXX_STANDARD 20)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,9 @@ FetchContent_Declare (JUCE
     GIT_SHALLOW    TRUE)
 
 FetchContent_MakeAvailable (JUCE)
+
+# Story 23: the user manual generator (scripts/generate_manual.py, Python 3 stdlib).
+find_package (Python3 COMPONENTS Interpreter REQUIRED)
 
 # Third-party suppression, mirroring the root CMakeLists: the fetched JUCE tree
 # is compiled with system-header treatment so first-party -Werror survives the
@@ -52,7 +55,7 @@ juce_add_gui_app (grid_controller_android
     PRODUCT_NAME "Grid Controller"
     BUNDLE_ID "uk.steveveitch.gridcontroller"
     COMPANY_NAME "Steve Veitch"
-    VERSION 1.0.0
+    VERSION ${PROJECT_VERSION}
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 

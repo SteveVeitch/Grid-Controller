@@ -15,8 +15,8 @@ android {
         applicationId = "uk.steveveitch.gridcontroller"
         minSdk = 36      // device baseline: Android 17 (API 37) device, minSdk 36 confirmed by the spine
         targetSdk = 37
-        versionCode = 2      // v1.0.0 (2026-12-21): 2 so it upgrades over the 0.2.0 build (code 1)
-        versionName = "1.0.0"
+        versionCode = 3      // v1.0.1 (2026-12-21): 3 so it upgrades over the 1.0.0 build (code 2)
+        versionName = "1.0.1"
 
         // The Fold7 is the only acceptance target (no emulator acceptance).
         ndk {

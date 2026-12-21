@@ -23,7 +23,31 @@ add_library (gc_ui STATIC
     ArrangeTimeline.cpp
     MainView.h
     MainView.cpp
+    ManualContent.h
+    ManualMarkup.cpp
+    ManualPane.h
+    ManualPane.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)
+
+# Story 23: the user manual is authored once in docs/manual/ and generated at
+# build time into compiled content (embedded in gc_ui for both shells - no
+# asset plumbing) and a standalone HTML page for the release. Nothing generated
+# is committed; tests' manual_source_check catches any drift.
+set (gc_manual_master "${CMAKE_CURRENT_SOURCE_DIR}/../docs/manual/GridController-User-Manual.md")
+set (gc_manual_dir   "${CMAKE_CURRENT_BINARY_DIR}/manual")
+set (gc_manual_cpp   "${gc_manual_dir}/ManualContent.cpp")
+set (gc_manual_html  "${gc_manual_dir}/GridController-User-Manual.html")
+add_custom_command (
+    OUTPUT "${gc_manual_cpp}" "${gc_manual_html}"
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/generate_manual.py"
+            --source "${gc_manual_master}"
+            --ui-dir "${CMAKE_CURRENT_SOURCE_DIR}"
+            --version "${PROJECT_VERSION}"
+            --cpp "${gc_manual_cpp}" --html "${gc_manual_html}"
+    DEPENDS "${gc_manual_master}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/generate_manual.py"
+    COMMENT "Generating the user manual (C++ content + HTML)"
+    VERBATIM)
+target_sources (gc_ui PRIVATE "${gc_manual_cpp}")
 
 # The ui headers include core headers as "Constants.h" / "engine/Telemetry.h",
 # and the shells include this tree as "ui/PadGrid.h" — the repo root is the

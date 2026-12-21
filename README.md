@@ -5,7 +5,9 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 ## Status
 
 **Epic 1 — all stories done** (1–20 plus 9a, 16a, 18a and the post-v1 stories 21 and 22).
-**v1.0.0** (2026-12-21): v1 is complete and accepted on the Fold7; both targets build and run today.
+**v1.0.1** (2026-12-21): v1 is complete and accepted on the Fold7; both targets build and run today. v1.0.1 adds the in-app user manual and the release manual page (story 23, post-v1).
+
+The **user manual** covers every deployed v1 feature (plus the post-v1 stories 20-23): it opens in both clients from the Library tab's `?` cell and ships as the standalone page [`docs/manual/GridController-User-Manual.md`](docs/manual/GridController-User-Manual.md) (rendered to `dist/GridController-v1.0.1-User-Manual.html`).
 The Epic 1 retrospective is complete (`accepted-with-open-items`) and its fix-now hardening items A1–A7 are done (note-move command, preset dormant-record validation, reset refusal ordering + serialised two-phase reset, reset verdict in both shells + Android shell drift sync, step-editor LEN drag round-trip). The remaining action items are owner/spec ledger items (A8–A14).
 
 | Story | Status | Capability |
@@ -34,7 +36,8 @@ The Epic 1 retrospective is complete (`accepted-with-open-items`) and its fix-no
 | 19 | done | Success-signal acceptance run on the Fold7 — automated leg A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard PIN not supplied); A1/A2 accepted as a small startup/transition underrun residue (8/8 strips sounding, continuous 120 s, peak 10/64 voices, drops 1/3/4 on tracks 6/7/8 inside the first ~2.4 s); owner accepted 2026-12-13 |
 | 20 | done | Step pattern presets — 13 built-in drum patterns matched to bank sample names (CAP-16, post-v1) |
 | 21 | done | Recorded note length — a take captures each note's held length; step gate becomes length (0 = natural, cap 6400), container v12, the Steps LEN cell (post-v1) |
-| 22 | done | Reset project — a danger-token RESET cell in the Library top band with an in-pane confirmation; one engine command clears engine state, stops at bar 0, cuts voices and writes a fresh default project (history cleared, autosave superseded); the sample library is kept (post-v1) |
+| 22 | done | Reset project - a danger-token RESET cell in the Library top band with an in-pane confirmation; one engine command clears engine state, stops at bar 0, cuts voices and writes a fresh default project (history cleared, autosave superseded); the sample library is kept (post-v1) |
+| 23 | done | User manual - a `?` cell in the Library top band opens a full-pane manual overlay in both clients (not an eighth tab); one authored master (`docs/manual/`) generated at build time into compiled content + a standalone HTML page; control names validated against the `ui/` paint code; release v1.0.1 (post-v1) |
 
 The acceptance-device hands-check pass ran in full on both lists (Windows
 complete; Fold7 **131 rows pass, 0 fails, 6 blocked** — the six microphone rows
@@ -135,6 +138,14 @@ Diagnostic legs are opt-in on Android too: a plain launch is silent, `--ez laten
 
 Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keystore `shells/android/keystore/grid-controller.jks`.
 
+### Release v1.0.1 (2026-12-21)
+
+Version 1.0.1: root CMake `VERSION 1.0.1`, Android `versionName "1.0.1"` / `versionCode 3` (upgrades over the 1.0.0 build, code 2). The only functional change is the in-app user manual (story 23): no engine, doc, container or undo change; the deterministic golden and both export goldens are unchanged.
+
+- **In the app:** Library tab, tap `?` (left of `RESET`) to open the manual as a full-pane overlay; `CONTENTS` returns to the chapter list, `CLOSE` closes. It covers the pane, transport strip and tab bar while open, never the Bluetooth playback-only warning band, and never blocks playback.
+- **In the release:** `GridController-v1.0.1-User-Manual.html` (the generated standalone page - self-contained, has print styles for print-to-PDF) plus an unversioned `GridController-User-Manual.html` copy in `dist/`; the authored master is [`docs/manual/GridController-User-Manual.md`](docs/manual/GridController-User-Manual.md) and renders on GitHub.
+- **Build:** `scripts/generate_manual.py` (Python 3 stdlib) generates the compiled manual content and the HTML at build time from the master; it validates ASCII, chapter structure, tab coverage and that every `**NAME**` control label exists in the `ui/` paint code. `scripts/stage-manual.ps1` copies the HTML into `dist/` and rewrites `SHA256SUMS.txt`.
+
 ### Release v1.0.0 (2026-12-21)
 
 Version 1.0.0: root CMake `VERSION 1.0.0`, Android `versionName "1.0.0"` / `versionCode 2` (upgrades over the 0.2.0 build, code 1).
@@ -151,7 +162,9 @@ A `SHA256SUMS.txt` accompanies the artifacts (SHA-256 of the exe and the apk). T
 | Path | Contents |
 |---|---|
 | `core/` | Platform-neutral C++20: `engine/` (RT voices, mixer, transport, telemetry, disk streaming), `project/`, `seq/` (scheduler + step presets), `undo/`, `export/` (mixdown + stems), `io/` (ports, latency model, capture, audition) |
-| `ui/` | Shared headless-testable components (`PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `Mixer`, `SessionGrid`, `ArrangeTimeline`, `MainView`) — all pane choreography lives here |
+| `ui/` | Shared headless-testable components (`PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `Mixer`, `SessionGrid`, `ArrangeTimeline`, `MainView`, `ManualPane`/`ManualContent`) - all pane choreography lives here |
+| `docs/manual/` | The authored user manual master (generated into compiled content and `dist/` HTML at build time) |
+| `scripts/` | The manual generator (`generate_manual.py`), manual staging (`stage-manual.ps1`), the Fold7 acceptance runner |
 | `shells/windows/` | WASAPI-exclusive adapter, output-route classifier (test-bed name heuristic), plain filesystem, console smoke + `--ui` |
 | `shells/android/` | AAudio adapter + output-route classifier (JNI/AudioManager), SAF/app-scoped files, activity + pad session, on-device tests |
 | `tests/` | doctest suites: `gc_core_tests`, `gc_ui_tests` |
@@ -159,7 +172,8 @@ A `SHA256SUMS.txt` accompanies the artifacts (SHA-256 of the exe and the apk). T
 
 ## Verification today
 
-- 362 core test cases / 556,611 assertions and 148 UI cases / 5,397 assertions green; release `ctest` 100% pass (gate at v1.0.0, after the retrospective A1–A7 hardening fixes).
+- 362 core test cases / 556,611 assertions and 162 UI cases / 6,901 assertions green; `ctest` 3/3 (including `manual_source_check`) 100% pass (gate at v1.0.1 - story 23, the in-app user manual; no core change, golden `affb3e0eddf2a747` + both export goldens unchanged).
+- Story 23 manual: `scripts/generate_manual.py` validates the 15-chapter master (ASCII, chapter/section structure, tab coverage, every `**NAME**` control label present in the `ui/` paint code) and `manual_source_check` byte-compares the built content against a fresh generation; 14 new `gc_ui_tests` cases cover content, markup, wrapping, geometry, navigation, scrolling, CLOSE/row taps and the MainView overlay (including the Bluetooth warning band staying uncovered). Android `build-fold7.bat` assembleDebug green with the generator hook (content version 1.0.1).
 - Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed**) runs it on the device, alongside `appfs_adapter_tests` (5/0) and both export goldens.
 - Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity. Both goldens pass on **ARM64 as well as x64**.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 **min 0.00 / mean 0.34 / max 2.00 ms** (1536-frame grant, 535 hits), Windows mean 0.21 / max 3.40 ms (3840-frame grant). The buffer-grant decision is settled in the story-19 run.

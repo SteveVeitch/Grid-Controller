@@ -398,9 +398,16 @@ void LibraryPane::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
+    if (manualCell().contains (position))
+    {
+        // Story 23: the user manual's entry cell (the host owns the overlay).
+        listener.libraryManualRequested();
+        return;
+    }
+
     if (resetCell().contains (position))
     {
-        // Story 22: the destructive control asks in-pane (the text is static —
+        // Story 22: the destructive control asks in-pane (the text is static -
         // no shell round trip); only the explicit RESET tap reaches the shell.
         overlay_ = Overlay::resetConfirm;
         repaint();
@@ -563,6 +570,17 @@ void LibraryPane::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
         g.drawText ("IMPORT", cell, juce::Justification::centred);
+    }
+
+    // ---- story 23: the user manual's entry cell (idle token only - the cell
+    // is not destructive and issues nothing) ----
+    {
+        const auto cell = manualCell();
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (cell);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (juce::Font (juce::FontOptions (18.0f, juce::Font::bold)));
+        g.drawText (manualCellText(), cell, juce::Justification::centred);
     }
 
     // ---- story 22: the RESET PROJECT control (danger token: destructive —

@@ -367,6 +367,16 @@ with a brand-new empty project without losing my sample library. Owner request
 
 ---
 
+### Story 1.23: User manual (post-v1)
+
+**Status:** done - **File:** [23-user-manual.md](../../specs/spec-grid-controller/stories/23-user-manual.md)
+
+As the owner, I want a user manual covering every deployed v1 feature, available
+as part of the release and inside each client (Windows and Fold7). Owner request
+2026-12-21; post-v1, no container change.
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -384,7 +394,7 @@ with a brand-new empty project without losing my sample library. Owner request
 
 ## Status at a glance
 
-- **Done:** 1-22 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21, 22)
+- **Done:** 1-23 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21, 22, 23)
 - **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)

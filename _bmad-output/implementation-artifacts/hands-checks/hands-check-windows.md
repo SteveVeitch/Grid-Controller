@@ -550,3 +550,8 @@ unchanged, Windows smoke and Android `assembleDebug` green.
   the old image stayed on disk. **Close the client before building.**
 - The temporary `GC_REFUSAL` trace used to chase the one-off `refused: 1` was removed; the
   refusal did not reproduce from a clean start.
+
+## Story 23 - user manual (Windows, 2026-12-21)
+
+Run on the next Windows build; report one line per row (`W136 P - ...`).
+- **W136** - Library tab: the top band shows search, `?`, RESET, IMPORT with no overlap and no horizontal scroll at the default window and at 355/401 px width. Tap `?`: the manual opens on its contents list, covering the pane, transport strip and tab bar. Tap a chapter: it opens at the top; scroll with the wheel or drag; tap CONTENTS to return; tap CLOSE: the underlying tab is unchanged. While a pattern plays, opening the manual does not stop playback. With Bluetooth playback-only active, the warning band stays visible above the transport.

@@ -2656,3 +2656,139 @@ TEST_CASE ("story 22: the Library pane's reset confirmation routes through MainV
     pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 2));
     CHECK (mainListener.resetConfirms == 1);
 }
+
+//==============================================================================
+// Story 23: the Library ? cell opens the shared manual overlay over the pane,
+// transport strip and tab bar. MainView::Listener is deliberately unchanged:
+// opening, navigating and closing fire no shell callbacks. The overlay is a
+// child, so its own handlers are driven directly (as with the other panes).
+//==============================================================================
+
+namespace
+{
+struct ManualViewFixture
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view { gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                            sessionListener, arrangeListener };
+
+    ManualViewFixture()
+    {
+        view.setBounds (0, 0, 401, 832);
+        view.resized();
+        view.setTab (gc::ui::MainView::Tab::library);
+    }
+
+    // The Library pane's ? cell is a child; drive it the way the pane cases do.
+    void tapManualCell() { view.library().mouseDown (makeMouseEvent (view.library(), view.library().manualCell().toFloat().getCentre(), 1)); }
+    void closeManual()   { view.manual().mouseDown (makeMouseEvent (view.manual(), view.manual().closeCell().toFloat().getCentre(), 2)); }
+    void tapView (juce::Point<int> centre) { view.mouseDown (makeMouseEvent (view, centre.toFloat(), 3)); }
+};
+} // namespace
+
+TEST_CASE ("story 23: the Library ? cell opens the manual over the pane, strip and tabs without a shell callback")
+{
+    ManualViewFixture f;
+    CHECK_FALSE (f.view.manualOpen());
+    f.tapManualCell();
+    REQUIRE (f.view.manualOpen());
+    CHECK (f.view.manual().showingContents());
+    CHECK (f.view.manual().getBounds() == f.view.getLocalBounds()); // safe-area 0 on Windows
+
+    // No MainView::Listener callback fires for the open gesture.
+    CHECK (f.mainListener.plays.empty());
+    CHECK (f.mainListener.stops.empty());
+    CHECK (f.mainListener.undos == 0);
+    CHECK (f.mainListener.locates.empty());
+    CHECK (f.mainListener.resetConfirms == 0);
+    CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
+
+    // While open, a synthetic tap routed at MainView beneath the overlay
+    // changes nothing: the overlay is the second lock.
+    SafeAreaFixture geometry;
+    geometry.resize (401, 832);
+    for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
+    {
+        f.tapView (geometry.tabCellAt (0, t).getCentre());
+        CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
+    }
+    CHECK (f.mainListener.plays.empty());
+    CHECK (f.mainListener.stops.empty());
+    CHECK (f.mainListener.undos == 0);
+    CHECK (f.mainListener.locates.empty());
+}
+
+TEST_CASE ("story 23: the manual overlay leaves the Bluetooth warning band uncovered")
+{
+    ManualViewFixture f;
+    f.tapManualCell();
+    REQUIRE (f.view.manualOpen());
+
+    gc::ui::MainView::TransportState state;
+    state.playbackOnly = true;
+    f.view.setTransportState (state);
+    REQUIRE (f.view.warningVisible());
+    // Story 23 honesty rule: the overlay stops above the warning band. The band
+    // sits above the transport strip (warningBounds = appBounds minus the tab
+    // bar and the transport strip, its own 26 px at the bottom of that), so the
+    // overlay's bottom is the band's top: height - 48 - 72 - 26. The transport
+    // strip and tab bar stay visible below the band, and MainView::mouseDown's
+    // guard keeps them inert while the manual is open.
+    CHECK (f.view.warningBounds().getBottom() == f.view.getHeight() - 48 - 72);
+    CHECK (f.view.warningBounds().getY() == f.view.getHeight() - 48 - 72 - 26);
+    CHECK (f.view.manual().getBounds().getBottom() == f.view.warningBounds().getY());
+    CHECK_FALSE (f.view.manual().getBounds().intersects (f.view.warningBounds()));
+    CHECK (f.view.manual().getBounds().getY() == f.view.getLocalBounds().getY());
+    CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
+}
+
+TEST_CASE ("story 23: CLOSE restores the prior tab and fires no shell callback; opening closes the Q drawer")
+{
+    ManualViewFixture f;
+
+    // Open the Q drawer first via the transport cell, then open the manual.
+    SafeAreaFixture geometry;
+    geometry.resize (401, 832);
+    f.tapView (geometry.transportCellAt (0, 3).getCentre());
+    REQUIRE (f.view.isQuantiseDrawerOpen());
+    f.tapManualCell();
+    REQUIRE (f.view.manualOpen());
+    CHECK_FALSE (f.view.isQuantiseDrawerOpen());
+
+    // Navigate, then close; the tab is untouched throughout.
+    f.view.manual().openChapter (3);
+    CHECK (f.view.manual().currentChapter() == 3);
+    f.closeManual();
+    CHECK_FALSE (f.view.manualOpen());
+    CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
+    CHECK (f.mainListener.quantiseNows == 0);
+    CHECK (f.mainListener.tempoNudges.empty());
+    CHECK (f.mainListener.plays.empty());
+    CHECK (f.mainListener.stops.empty());
+
+    // Reopening preserves the current chapter (contents only on a fresh open).
+    f.tapManualCell();
+    CHECK (f.view.manual().currentChapter() == 3);
+}
+
+TEST_CASE ("story 23: resizing with the manual open keeps it open and tracks the pane bounds")
+{
+    ManualViewFixture f;
+    f.tapManualCell();
+    REQUIRE (f.view.manualOpen());
+
+    for (const int width : { 355, 748, 355 })
+    {
+        f.view.setSize (width, 832);
+        f.view.resized();
+        CHECK (f.view.manualOpen());
+        CHECK (f.view.manual().getBounds() == juce::Rectangle<int> (0, 0, width, 832));
+    }
+    CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
+}

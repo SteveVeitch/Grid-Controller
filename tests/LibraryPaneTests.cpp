@@ -644,6 +644,53 @@ TEST_CASE ("story 22: the RESET cell sits in the top band at every width, cleari
     }
 }
 
+//==============================================================================
+// Story 23: the Library pane's ? cell opens the shared manual overlay. The
+// pane only notifies; MainView decides how/when to open it (the MainView cases
+// in PadGridTests.cpp pin the open/close path).
+//==============================================================================
+
+namespace
+{
+struct ManualRequestListener final : public PaneListener
+{
+    int manualRequests = 0;
+    void libraryManualRequested() override { ++manualRequests; }
+};
+} // namespace
+
+TEST_CASE ("story 23: the ? cell sits left of RESET and a tap asks MainView to open the manual")
+{
+    for (const int width : { 355, 401, 748 })
+    {
+        ManualRequestListener listener;
+        gc::ui::LibraryPane pane (listener);
+        pane.setSize (width, 800);
+
+        const auto manual = pane.manualCell();
+        const auto reset = pane.resetCell();
+        const auto import = pane.importCell();
+        const auto search = pane.searchCell();
+        CHECK (manual.getWidth() >= 48);
+        CHECK (manual.getHeight() >= 44);
+        CHECK (manual.getRight() <= width);
+        CHECK (manual.getY() == import.getY());   // the same 52 px band
+        CHECK (manual.getX() < reset.getX());     // immediately left of RESET
+        CHECK_FALSE (manual.intersects (reset));
+        CHECK_FALSE (manual.intersects (import));
+        CHECK_FALSE (manual.intersects (search));
+        CHECK (search.getWidth() >= 120);
+        CHECK (juce::String (gc::ui::LibraryPane::manualCellText()) == "?");
+
+        // An idle tap only notifies — no confirmation overlay, no second pane.
+        pane.mouseDown (makeMouseEvent (pane, manual.toFloat().getCentre(), 1));
+        CHECK (listener.manualRequests == 1);
+        CHECK_FALSE (pane.resetConfirmIsOpen());
+        CHECK_FALSE (pane.importConfirmIsOpen());
+        CHECK_FALSE (pane.removalConfirmIsOpen());
+    }
+}
+
 TEST_CASE ("story 22: a RESET tap asks in-pane; only the explicit confirm reaches the shell and cancel is inert")
 {
     ResetListener listener;

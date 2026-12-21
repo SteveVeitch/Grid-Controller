@@ -83,3 +83,6 @@ x64/
 
 # local AddressSanitizer build tree (never committed)
 build-asan/
+
+# Python bytecode cache (manual generator)
+__pycache__/

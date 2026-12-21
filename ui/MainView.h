@@ -6,6 +6,7 @@
 #include "engine/Telemetry.h"
 #include "ui/ArrangeTimeline.h"
 #include "ui/LibraryPane.h"
+#include "ui/ManualPane.h"
 #include "ui/Mixer.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
@@ -42,6 +43,7 @@ namespace gc::ui
 //==============================================================================
 class MainView final : public juce::Component
                       , private LibraryPane::Listener
+                      , private ManualPane::Listener
 {
 public:
     enum class Tab : int { perform = 0, steps, mix, program, session, arrange, library };
@@ -166,7 +168,8 @@ public:
           mixer (mixerListener, compact),
           libraryPane (*this),
           sessionGrid (sessionListener),
-          arrangeTimeline (arrangeListener)
+          arrangeTimeline (arrangeListener),
+          manualPane (*this)
     {
         setOpaque (true);
         compactDensity = compact;
@@ -195,6 +198,9 @@ public:
         sessionGrid.setVisible (false);
         addAndMakeVisible (arrangeTimeline);
         arrangeTimeline.setVisible (false);
+        // Story 23: the user manual overlay is the last-added child (topmost);
+        // hidden until the Library pane's ? cell opens it.
+        addChildComponent (manualPane);
     }
 
     //==========================================================================
@@ -348,6 +354,17 @@ public:
     // Story 22: the RESET PROJECT confirmation routes verbatim.
     void libraryResetConfirmed() override { listener.libraryResetConfirmed(); }
     void libraryResetCancelled() override { listener.libraryResetCancelled(); }
+    // Story 23: the Library ? cell opens the in-app manual overlay, which
+    // MainView owns (no shell round trip; MainView::Listener is unchanged).
+    void libraryManualRequested() override { openManual(); }
+    // Story 23: the overlay's CLOSE cell.
+    void manualCloseRequested() override { closeManual(); }
+
+    //==========================================================================
+    // Story 23 - the user manual overlay's test seams.
+    //==========================================================================
+    [[nodiscard]] bool manualOpen() const noexcept { return manualPane.isVisible(); }
+    [[nodiscard]] ManualPane& manual() noexcept { return manualPane; }
 
     //==========================================================================
     // juce::Component
@@ -358,6 +375,11 @@ public:
     void mouseDown (const juce::MouseEvent& event) override
     {
         if (! event.mods.isLeftButtonDown())
+            return;
+        // Story 23: the manual overlay covers the tabs/transport while open;
+        // the overlay child receives the taps itself (topmost child), and this
+        // guard is the second lock so nothing beneath ever fires.
+        if (manualPane.isVisible())
             return;
         const auto position = event.position.toInt();
 
@@ -644,6 +666,41 @@ private:
         libraryPane.setVisible (tabIndex == Tab::library);
         sessionGrid.setVisible (tabIndex == Tab::session);   // story 14
         arrangeTimeline.setVisible (tabIndex == Tab::arrange);   // story 14
+
+        // Story 23: the manual overlay covers the pane, the transport strip and
+        // the tab bar, but stops above the playback-only warning band so the
+        // persistent timing warning is never hidden (the honesty rule). The
+        // band sits ABOVE the transport strip (warningBounds), so the overlay's
+        // bottom is the band's top: appBounds minus the tab bar, the transport
+        // strip and the band itself. (MainView::mouseDown still blocks the
+        // transport and tabs that stay visible below the band while open.)
+        manualPane.setBounds (appBounds().withTrimmedBottom (transport.playbackOnly
+                                                                 ? warningH + transportH + tabBarH
+                                                                 : 0));
+    }
+
+    // Story 23: the manual overlay's open/close. Opening closes any strip
+    // drawer (one overlay at a time) and shows the contents list unless a
+    // chapter is already being read; closing returns to the tab unchanged.
+    // Nothing here touches the engine, the doc or undo state (AD-24).
+    void openManual()
+    {
+        openDrawer = Drawer::none;
+        drawerDrag = DrawerDrag::none;
+        if (manualPane.currentChapter() < 0)
+            manualPane.showContents();
+        manualPane.setVisible (true);
+        manualPane.toFront (false);
+        layoutPanes();
+        repaint();
+    }
+
+    void closeManual()
+    {
+        if (! manualPane.isVisible())
+            return;
+        manualPane.setVisible (false);
+        repaint();
     }
 
     [[nodiscard]] juce::Rectangle<int> tabCell (int index) const
@@ -759,6 +816,7 @@ private:
     LibraryPane libraryPane;       // story 11: the Library pane (CAP-3 + the CAP-2 surface)
     SessionGrid sessionGrid;       // story 14: the Session pane (CAP-10)
     ArrangeTimeline arrangeTimeline;   // story 14: the Arrange pane (CAP-10's capture/playback)
+    ManualPane manualPane;         // story 23: the user manual overlay (topmost child)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
 };

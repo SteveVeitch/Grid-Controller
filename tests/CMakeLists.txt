@@ -51,7 +51,8 @@ add_executable (gc_ui_tests
     SequencerTests.cpp
     LibraryPaneTests.cpp
     MixerTests.cpp
-    SessionTests.cpp)
+    SessionTests.cpp
+    ManualTests.cpp)
 
 target_link_libraries (gc_ui_tests
     PRIVATE
@@ -59,3 +60,12 @@ target_link_libraries (gc_ui_tests
         doctest::doctest)
 
 add_test (NAME gc_ui_tests COMMAND gc_ui_tests)
+
+# Story 23: the compiled manual is GENERATED from the master Markdown at build
+# time. This check fails if the committed master (or the generator) drifts from
+# the generated TU in the build tree — the same source the UI tests link.
+add_test (NAME manual_source_check
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/generate_manual.py"
+            --source "${PROJECT_SOURCE_DIR}/docs/manual/GridController-User-Manual.md"
+            --ui-dir "${PROJECT_SOURCE_DIR}/ui" --version "${PROJECT_VERSION}"
+            --check "${CMAKE_BINARY_DIR}/ui/manual/ManualContent.cpp")

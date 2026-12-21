@@ -330,3 +330,27 @@
     undoable), AD-17 (quiescence gate), AD-22 (target-state commands), AD-24 (one
     owner per state). The shared ui/ tree hosts the control (AD-1), tokens only,
     44 dp, no horizontal scroll at 355/401 px.
+- id: "23"
+  title: User manual
+  description: >-
+    Post-v1 (owner request 2026-12-21): a user manual covering every deployed v1
+    feature, available as part of release v1.0.1 and inside both clients. A ?
+    cell left of RESET in the Library pane's top band opens a full-pane overlay
+    owned by MainView (not an eighth tab; covers the pane, transport and tab bar,
+    never the Bluetooth warning band; no engine/doc/undo change). One authored
+    source (docs/manual/GridController-User-Manual.md, markdown subset, ASCII
+    only) is generated at build time by scripts/generate_manual.py into compiled
+    content for both shells and a standalone HTML page for dist/; every control
+    name is validated against the ui/ paint code and manual_source_check catches
+    drift. Contents list (44 dp rows) because a chip row cannot fit 12+ chapters
+    at cover width; vertical-only scroll with a 44 px scrollbar.
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. AD-1 (the shared ui/ tree hosts the overlay,
+    no shell fork; both shells render identical content), AD-24 (the open chapter
+    and scroll offset are UI-transient). ui-framework.md: seven fixed tabs (the
+    manual is an overlay, not a tab), section 2 tokens, section 5 checklist item
+    12 (overlay dismiss cell, warning band never covered, issues no command). The
+    implementation blueprint is
+    _bmad-output/implementation-artifacts/user-manual-blueprint.md.

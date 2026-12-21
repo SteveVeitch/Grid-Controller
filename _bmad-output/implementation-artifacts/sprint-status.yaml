@@ -38,6 +38,7 @@ development_status:
   1-20-step-pattern-presets: done
   1-21-recorded-note-length: done   # post-v1; container v12 (gate -> length, 0 = natural); RT release pairing; LEN cell replaces GATE in place. Owner legs F149-F151 + ARM64 engine_tests + Windows W133-W135 passed 2026-12-14; melodic step-editor note-identity defect fixed (ui/Sequencer.cpp) with regression test. Gate: core 342/555,314, UI 141/5,066, golden affb3e0eddf2a747 unchanged, build-fold7.bat install green
   1-22-reset-project: done   # post-v1 (owner request 2026-12-15): RESET cell in the Library top band + in-pane confirm; ONE engine projectReset command clears engine state, stops at bar 0, cuts voices and calls ProjectController::resetToNewProject (fresh default doc, history cleared, written immediately, superseded autosave removed; library kept); resetGeneration re-seeds both shells' mirrors. No container change
+  1-23-user-manual: done   # post-v1 (owner request 2026-12-21): ? cell left of RESET in the Library top band opens a full-pane manual overlay owned by MainView (not a tab; warning band stays visible); one authored master docs/manual/GridController-User-Manual.md generated at build time into compiled content (both shells) + dist HTML; label check against ui/ + manual_source_check ctest; release v1.0.1. No engine/doc/container/undo change
   epic-1-retrospective: done
 action_items:
   - id: "epic-1-retro-item-1-fix-note-move"
