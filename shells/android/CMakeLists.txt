@@ -52,7 +52,7 @@ juce_add_gui_app (grid_controller_android
     PRODUCT_NAME "Grid Controller"
     BUNDLE_ID "uk.steveveitch.gridcontroller"
     COMPANY_NAME "Steve Veitch"
-    VERSION 0.2.0
+    VERSION 1.0.0
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 

@@ -5,7 +5,8 @@ A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7
 ## Status
 
 **Epic 1 — all stories done** (1–20 plus 9a, 16a, 18a and the post-v1 stories 21 and 22).
-v1 is complete and accepted on the Fold7; both targets build and run today.
+**v1.0.0** (2026-12-21): v1 is complete and accepted on the Fold7; both targets build and run today.
+The Epic 1 retrospective is complete (`accepted-with-open-items`) and its fix-now hardening items A1–A7 are done (note-move command, preset dormant-record validation, reset refusal ordering + serialised two-phase reset, reset verdict in both shells + Android shell drift sync, step-editor LEN drag round-trip). The remaining action items are owner/spec ledger items (A8–A14).
 
 | Story | Status | Capability |
 |---|---|---|
@@ -134,6 +135,17 @@ Diagnostic legs are opt-in on Android too: a plain launch is silent, `--ez laten
 
 Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keystore `shells/android/keystore/grid-controller.jks`.
 
+### Release v1.0.0 (2026-12-21)
+
+Version 1.0.0: root CMake `VERSION 1.0.0`, Android `versionName "1.0.0"` / `versionCode 2` (upgrades over the 0.2.0 build, code 1).
+
+| Artifact | Built from | Signature |
+|---|---|---|
+| `GridController-v1.0.0-Windows-x64.exe` | `build-windows.bat` (Release, Ninja/MSVC) | Authenticode SHA-256, **self-signed** code-signing certificate `CN=Grid Controller (Steve Veitch)` (thumbprint `74B2C08D73BD1C990D688D060958ABCE35AB6F47`); public certificate exported as `GridController-v1.0.0-codesign.cer` |
+| `GridController-v1.0.0-Android-arm64.apk` | `build-fold7.bat release` (gradle `assembleRelease`, arm64-v8a) | APK Signature Scheme v2 by the committed keystore `shells/android/keystore/grid-controller.jks` (cert `CN=Grid Controller, OU=Personal, O=Steve Veitch, C=GB`, cert SHA-256 `0c85f4d78756a4082adb9035d335d2893761ba892e0eee6daf41fc89a84303c6`) |
+
+A `SHA256SUMS.txt` accompanies the artifacts (SHA-256 of the exe and the apk). The Windows signature is self-signed (no public-CA certificate is available for this personal project): Windows shows "unknown publisher" unless the exported `.cer` is trusted; the Android APK verifies with `apksigner verify --verbose --print-certs`. The release artifacts are attached to the GitHub `v1.0` release; `dist/` is git-ignored and rebuilt from the tag.
+
 ## Repository layout
 
 | Path | Contents |
@@ -147,13 +159,14 @@ Locked identity — do not change: app id `uk.steveveitch.gridcontroller`; keyst
 
 ## Verification today
 
-- 348 core test cases / 555,441 assertions and 145 UI cases / 5,344 assertions green; release `ctest` 100% pass.
+- 362 core test cases / 556,611 assertions and 148 UI cases / 5,397 assertions green; release `ctest` 100% pass (gate at v1.0.0, after the retrospective A1–A7 hardening fixes).
 - Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed**) runs it on the device, alongside `appfs_adapter_tests` (5/0) and both export goldens.
 - Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity. Both goldens pass on **ARM64 as well as x64**.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 **min 0.00 / mean 0.34 / max 2.00 ms** (1536-frame grant, 535 hits), Windows mean 0.21 / max 3.40 ms (3840-frame grant). The buffer-grant decision is settled in the story-19 run.
 - Story-19 acceptance run (2026-12-12/13, Fold7): 8-track / 5-region / 2-clip scenario over 120 s — 8/8 strips sounding, continuous playhead, voice peak 10/64; automated A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard PIN not supplied), A1/A2 accepted as a small startup/transition underrun residue (remaining full-zero work is a ledgered post-v1 streamer task). The owner stamped story 19 done on 2026-12-13.
 - Story-21 device pass (2026-12-14, Fold7 via adb): F149–F151 by injected touch (2-hit take as one undoable command; short/half-bar/melodic hold lengths; one Undo empties the grid), Windows W133–W135 automated, ARM64 `engine_tests` 21/0. A device-found melodic step-editor defect (drag commits carried the drum sentinel note) was fixed with a regression test; the `PROB 100%` cell now fits at the 355 px cover width.
 - 2026-12-15 fixes verified on Windows + Fold7 by the owner: the preset reset rule (a preset clears the whole selected bank, drum + note-keyed records) and story 22 RESET PROJECT (Library-pane control, confirmation, fresh empty project with the sample library kept).
+- 2026-12-21 Epic 1 retrospective hardening (A1–A7): melodic note moves are one `SetStepNoteCommand`; presets accept legal dormant records; reset refuses before touching engine state, is serialised against the autosave tick and two-phase on disk; both shells reconcile the reset verdict on the Library card and the Android shell matches Windows mirror/refusal behaviour; the step-editor LEN drag preserves exact recorded lengths inside its notch. New regression cases cover each fix; W53/F60 and the Fold7 touch checks for the new build remain owner device legs.
 - Windows smoke exits 0 (library, container/undo, engine, sequencer, record/quantise, note repeat, mic capture, melodic, mixer, clip/arrangement, audio-track, export and playback-only/Bluetooth legs incl. the stream-cache mint, assign, trim/move/loop, save/reload bar-grid alignment).
 - One defect found and fixed by the device pass (2026-12-10): the input-latency model assumed wall-clock event stamps, while the Fold7 stamps touch events in the monotonic base, so a rare hit published an epoch-scale delta. The model now picks the base by the nearest clock and refuses nonsense stamps (see `core/io/InputLatency.h`).
 - Earlier Windows hands-check pass (2026-12-10) fixed nine defects found by touch testing (stream-cache mint overrun, library-row use-after-free, region-card grip mapping/preview, prewarm memo + self-heal, underrun display + lane-edge resize); all are covered by tests or pinned traces.
