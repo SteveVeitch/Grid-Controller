@@ -8791,6 +8791,12 @@ TEST_CASE ("story 22/A2: a refused project reset leaves the pending take, the ar
     REQUIRE (engine->readEngineTelemetry (after));
     CHECK (after.refusal.code == gc::core::engine::RefusalCode::commandRefused);
     CHECK (after.refusal.stamp > before.refusal.stamp);
+    // Epic-1 retro A3: the refusal DETAIL carries the controller's reason so
+    // the shells' verdict watcher can show it on the result card.
+    CHECK (after.refusal.detail[0] != '\0');
+    // The detail slot is 64 bytes and the wrapped reason leads with the
+    // project path, so pin the reason's head (not the trailing write error).
+    CHECK (juce::String (after.refusal.detail).startsWith ("container save to"));
     CHECK (after.resetGeneration == before.resetGeneration);
     CHECK (rt.capturePhase == gc::core::engine::CapturePhase::capturing);
     CHECK (after.recordArmed);

@@ -2845,6 +2845,40 @@ private:
             mainView->stepsPane().setPresetResult (result);
     }
 
+    // Story 22 / epic-1 retro A3 (F2): the reset verdict watcher (the Windows
+    // session's twin). The enqueue is not the verdict: the engine frame's
+    // resetGeneration move is the applied signal; a newer engine-side
+    // commandRefused refusal is the refusal; 30 ticks (3 s) is a timeout.
+    void serviceResetVerdict (const gc::core::engine::EngineTelemetryFrame& frame)
+    {
+        if (! resetPending.active)
+            return;
+        if (frame.resetGeneration != resetPending.generation)
+        {
+            showResetResult (true, {});
+            services.log (LogSeverity::info, "project reset applied (engine reset generation "
+                                                  + juce::String (frame.resetGeneration) + ")");
+            resetPending.active = false;
+            return;
+        }
+        const bool newerRefusal = frame.refusal.code == gc::core::engine::RefusalCode::commandRefused
+                                  && frame.refusal.stamp != resetPending.stamp;
+        if (newerRefusal || ++resetPending.ticks > 30)
+        {
+            commandedRecordArm = frame.recordArmed;
+            commandedNoteRepeat = frame.noteRepeatEnabled;
+            juce::String reason = newerRefusal ? refusalTextFor (frame.refusal)
+                                               : juce::String ("no verdict from the engine within 3 s");
+            if (newerRefusal && resetPending.micTakeCommitted)
+                reason << " (the open mic take was committed to the sample library first)";
+            showResetResult (false, reason);
+            services.log (LogSeverity::warning,
+                          newerRefusal ? "project reset refused by the engine: " + reason
+                                       : "project reset timed out (no reset generation, no refusal)");
+            resetPending.active = false;
+        }
+    }
+
     void servicePresetVerdict (std::int64_t docRevision, const gc::core::engine::Refusal& refusal)
     {
         if (! presetPending.active)
@@ -3355,13 +3389,22 @@ private:
             showResetResult (false, "the project is open read-only (another instance holds the lock)");
             return;
         }
+        if (resetPending.active)
+        {
+            services.log (LogSeverity::warning, "project reset ignored: a reset is already awaiting its verdict");
+            return;
+        }
 
+        bool micTakeWasOpen = false;
         if (exportBusy_)
             arrangeExportCancelled();
         if (importThreadAlive_.load())
             libraryImportCancelled();
         if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+        {
+            micTakeWasOpen = true;
             commitMicCapture ("the project was reset - the take was committed to the library");
+        }
 
         presetPending.active = false;
         commandedRecordArm = false;
@@ -3374,27 +3417,60 @@ private:
         peaksFeedZone = -1;
         peaksFeedHash.clear();
 
+        // Sample the verdict watermarks BEFORE the command is queued (epic-1
+        // retro A3).
+        {
+            gc::core::engine::EngineTelemetryFrame frame;
+            if (engine->readEngineTelemetry (frame))
+            {
+                resetPending.generation = frame.resetGeneration;
+                resetPending.stamp = frame.refusal.stamp;
+            }
+            else
+            {
+                resetPending.generation = lastSeenResetGeneration;
+                resetPending.stamp = lastRefusalStamp;
+            }
+            resetPending.ticks = 0;
+            resetPending.micTakeCommitted = micTakeWasOpen && ! captureCommitFailed_;
+        }
         if (auto status = engine->resetProject(); ! status.ok)
         {
             services.log (LogSeverity::error, "project reset refused: " + status.reason);
             showResetResult (false, status.reason);
             return;
         }
-        services.log (LogSeverity::info, "project reset requested (the library is kept)");
-        showResetResult (true, {});
+        resetPending.active = true;
+        services.log (LogSeverity::info, "project reset requested (the library is kept) - awaiting the engine verdict");
+        showResetPending();
+    }
+
+    // Story 22 / retro A3: the reset cards ride the import card's feed path.
+    [[nodiscard]] static gc::ui::LibraryPane::ImportFeed makeResetFeed (bool ok, const juce::String& reason)
+    {
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = ok ? gc::ui::LibraryPane::ImportFeed::Phase::done
+                        : gc::ui::LibraryPane::ImportFeed::Phase::error;
+        feed.title = ok ? "PROJECT RESET:" : "RESET REFUSED:";
+        if (ok)
+            feed.summaryLines.add ("Project reset - sample library kept");
+        else
+            feed.refusalLines.add ("reset refused: " + reason);
+        return feed;
     }
 
     // Story 22's result card: the Library pane's done/error card (with its
     // CLOSE cell) - visible on the cover, where the transport notice is not.
     void showResetResult (bool ok, const juce::String& reason)
     {
+        pushImportFeedToPane (makeResetFeed (ok, reason));
+    }
+
+    void showResetPending()
+    {
         gc::ui::LibraryPane::ImportFeed feed;
-        feed.phase = ok ? gc::ui::LibraryPane::ImportFeed::Phase::done
-                        : gc::ui::LibraryPane::ImportFeed::Phase::error;
-        if (ok)
-            feed.summaryLines.add ("Project reset - sample library kept");
-        else
-            feed.refusalLines.add ("reset refused: " + reason);
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+        feed.busyWhat = "resetting project";
         pushImportFeedToPane (feed);
     }
 
@@ -5054,6 +5130,8 @@ private:
                     session.lastRefusalStamp = rt.refusal.stamp;
                 if (hasEngine)
                     session.servicePresetVerdict (engineFrame.docRevision, rt.refusal);
+                if (hasEngine)
+                    session.serviceResetVerdict (engineFrame);
                 if (session.mainView != nullptr && session.mainView->stepsPane().presetCardOpen())
                     session.pushPresetKitReport();
 
@@ -5962,6 +6040,16 @@ private:
         int beforeTempo = gc::core::kDefaultTempoMilliBpm;
     };
     PresetApplyPending presetPending;
+    // Story 22 / epic-1 retro A3 (F2): the reset verdict watcher's state.
+    struct ResetVerdictPending
+    {
+        bool active = false;
+        std::uint32_t generation = 0;   // resetGeneration sampled at issue
+        std::uint64_t stamp = 0;        // engine refusal stamp sampled at issue
+        int ticks = 0;
+        bool micTakeCommitted = false;  // an open mic take went into the kept library first
+    };
+    ResetVerdictPending resetPending;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
     int lastStepsBank = -1;  // story 19: the Steps pane's fed bank/row (the tick's change gate)
     int lastStepsRow = -1;
@@ -6833,6 +6921,10 @@ private:
             // the Session pane's edit gestures build their SetClip /
             // LoadClip commands' before/after from it (the doc rows).
             clipsMirror = controller->doc().clips;
+            // Story 16a (D6) / epic-1 retro A4 (F9): the BANK-NAME mirror rides
+            // the same re-sync - an undone ImportPadKitCommand (or a project
+            // reset) restores the doc's names, and the BankRow must follow.
+            bankNamesMirror = controller->doc().bankNames;
         }
 
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
@@ -6868,27 +6960,36 @@ private:
         if (! controller->undo().gate().isQuiescent())
             return;   // a command is mid-application: the next tick retries
         const auto& doc = controller->doc();
+        bool changed = false;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
             if (! programMirrorStale[(std::size_t) padId])
                 continue;
             const int bank = padId / gc::core::kPadsPerBank;
             const int pad = padId % gc::core::kPadsPerBank;
-            bool found = false;
+            const gc::core::project::PadProgram* docProgram = nullptr;
             for (const auto& program : doc.pads)
                 if (program.bank == bank && program.pad == pad)
                 {
-                    programs[(std::size_t) padId] = program;
-                    found = true;
+                    docProgram = &program;
                     break;
                 }
-            if (! found)
-                programs[(std::size_t) padId] = gc::core::project::PadProgram {};
+            const gc::core::project::PadProgram emptyProgram {};
+            const auto& resolved = docProgram != nullptr ? *docProgram : emptyProgram;
+            // The digest and the doc can be one publish apart; only touch the
+            // mirror when the doc's program ACTUALLY differs (epic-1 retro A4:
+            // the Windows twin's write/log-only-on-change rule).
+            if (! (programs[(std::size_t) padId] == resolved))
+            {
+                programs[(std::size_t) padId] = resolved;
+                changed = true;
+            }
             programMirrorStale[(std::size_t) padId] = false;
         }
-        services.log (LogSeverity::info,
-                      "program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; "
-                      "undone program edits surface here)");
+        if (changed)
+            services.log (LogSeverity::info,
+                          "program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; "
+                          "undone program edits surface here)");
     }
 
     // Story 12: the source card's peaks feed (the Windows session's twin) -
@@ -6956,7 +7057,11 @@ private:
                 return juce::String::formatted ("note-repeat window overflow: %d events against %d capacity - refused",
                                                 (int) refusal.numberA, (int) refusal.numberB);
             case gc::core::engine::RefusalCode::commandRefused:
-                return juce::String ("refused: ") + juce::String (refusal.detail);
+            {
+                const juce::String detail (refusal.detail);
+                return detail.isNotEmpty() ? juce::String ("refused: ") + detail
+                                           : juce::String ("command refused");
+            }
             case gc::core::engine::RefusalCode::performanceRefused:
                 return juce::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
                                                 (int) refusal.numberA);

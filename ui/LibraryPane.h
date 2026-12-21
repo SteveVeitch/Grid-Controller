@@ -95,6 +95,7 @@ public:
         juce::StringArray summaryLines; // the pack summary (kits→banks, mapped/unsupported counts, refusals)
         juce::StringArray refusalLines; // the error state's per-file list (path + stage)
         juce::String busyWhat;          // what the busy state is doing ("importing samples" / "analyzing pack")
+        juce::String title;             // the card's heading; empty = the import default (epic-1 retro A3: reset cards)
 
         bool operator== (const ImportFeed&) const = default;
     };

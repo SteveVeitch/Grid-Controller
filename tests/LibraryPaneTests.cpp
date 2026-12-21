@@ -559,6 +559,19 @@ TEST_CASE ("story 16a: the honest states - empty, busy (mono progress), error + 
     pane.setImportFeed (busy);   // the guarded feed: unchanged → no-op
     CHECK (pane.importFeed().filesProcessed == 3);
 
+    // Epic-1 retro A3: an optional card heading round-trips through the feed;
+    // the default stays empty (the import card's own heading), and a busy feed
+    // with no file counters is still accepted (the reset pending card uses it).
+    CHECK (pane.importFeed().title.isEmpty());
+    gc::ui::LibraryPane::ImportFeed titled;
+    titled.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+    titled.title = "resetting project";
+    titled.busyWhat = "resetting";
+    pane.setImportFeed (titled);
+    CHECK (pane.importFeed().title == "resetting project");
+    CHECK (pane.importFeed().filesTotal == 0);
+    CHECK (pane.importFeed() == titled);   // a zero-total busy feed is a legal round-trip
+
     // The error state: every refused file names its path + stage (D8).
     gc::ui::LibraryPane::ImportFeed error;
     error.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;

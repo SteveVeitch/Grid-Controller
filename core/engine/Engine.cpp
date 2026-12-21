@@ -1491,8 +1491,10 @@ void Engine::applyProjectReset (std::uint64_t sequence)
     //    state untouched.
     if (auto result = controller_.resetToNewProject(); ! result.ok)
     {
+        // Epic-1 retro A3 (F2): the reason travels in the refusal DETAIL too,
+        // so the shells' verdict watcher can put it on the result card.
         noteEngineRefusal (RefusalCode::commandRefused,
-                           "engine: project reset refused: " + result.reason);
+                           "engine: project reset refused: " + result.reason, result.reason.toRawUTF8());
         return;
     }
 

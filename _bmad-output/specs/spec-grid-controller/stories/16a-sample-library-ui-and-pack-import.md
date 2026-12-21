@@ -228,3 +228,7 @@ Import commit = { per-WAV import results (hash per sampleName), program slots pe
 **Run 2026-12-02 (owner crash report, post-commit):**
 - The owner's `--ui` session aborted (WER `c0000409` FAST_FAIL_FATAL_APP_EXIT; `ucrtbase!terminate` whose return address resolved inside `UiSession::beginImport`). Root cause: the pack-analysis REFUSAL path ended on the worker (`finishImportThread(); return;`), so the message thread never joined the phase-1 thread; the NEXT import click destroyed a still-joinable `std::thread` - `std::terminate`. Fixed in both shells: every import thread starts through `startImportThread` (joins the previous thread first), and the Windows refusal now lands on the message thread (join + feed + `endImportFlow`) like every other result.
 - `cmake --build build` - zero warnings/errors; `ctest` 2/2 suites green; `grid-controller-windows.exe` exit 0 with the seven pack legs; `gradlew assembleDebug` - BUILD SUCCESSFUL.
+
+## Addendum - epic-1 retro A4 (F9, F10): Android shell drift (2026-12-21)
+
+Android `shells/android/SpikeUi.cpp` now matches the Windows twin in three places: `resyncMirrorsFromFeed` re-seeds `bankNamesMirror` from the doc (an undone kit import or a project reset restores bank names on the BankRow); `refusalTextFor` returns "command refused" for an empty commandRefused detail instead of "refused: "; `reseedStaleProgramMirrors` writes and logs only when the doc's program actually differs. Compile check is the next Fold7 `build-fold7.bat assembleDebug`; not compiled in the Windows gate.

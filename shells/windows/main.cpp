@@ -3750,6 +3750,42 @@ private:
             mainView->stepsPane().setPresetResult (result);
     }
 
+    // Story 22 / epic-1 retro A3 (F2): the reset verdict watcher. The enqueue is
+    // not the verdict: the engine frame's resetGeneration move is the applied
+    // signal; a newer engine-side commandRefused refusal is the refusal; 30
+    // ticks (3 s) with neither is a timeout. Both are read from ONE engine frame.
+    void serviceResetVerdict (const gc::core::engine::EngineTelemetryFrame& frame)
+    {
+        if (! resetPending.active)
+            return;
+        if (frame.resetGeneration != resetPending.generation)
+        {
+            showResetResult (true, {});
+            services.log (LogSeverity::info, "project reset applied (engine reset generation "
+                                                  + juce::String (frame.resetGeneration) + ")");
+            resetPending.active = false;
+            return;
+        }
+        const bool newerRefusal = frame.refusal.code == gc::core::engine::RefusalCode::commandRefused
+                                  && frame.refusal.stamp != resetPending.stamp;
+        if (newerRefusal || ++resetPending.ticks > 30)
+        {
+            // The engine left its state untouched: put the shell's commanded
+            // overlays back in step (the loopback-1 toggles read them).
+            commandedRecordArm = frame.recordArmed;
+            commandedNoteRepeat = frame.noteRepeatEnabled;
+            juce::String reason = newerRefusal ? refusalTextFor (frame.refusal)
+                                               : juce::String ("no verdict from the engine within 3 s");
+            if (newerRefusal && resetPending.micTakeCommitted)
+                reason << " (the open mic take was committed to the sample library first)";
+            showResetResult (false, reason);
+            services.log (LogSeverity::warning,
+                          newerRefusal ? "project reset refused by the engine: " + reason
+                                       : "project reset timed out (no reset generation, no refusal)");
+            resetPending.active = false;
+        }
+    }
+
     // Story 20: the tick verdict. The enqueue is not the verdict: a doc-revision
     // move is the applied signal; a new commandRefused refusal (or a 3 s timeout)
     // restores the mirror and reports the reason. This keeps the optimistic
@@ -4337,15 +4373,24 @@ private:
             showResetResult (false, "the project is open read-only (another instance holds the lock)");
             return;
         }
+        if (resetPending.active)
+        {
+            services.log (LogSeverity::warning, "project reset ignored: a reset is already awaiting its verdict");
+            return;
+        }
 
         // 1. Shell-side jobs that read the doc: export cancels, a pack import
         //    aborts/joins, an open mic capture commits into the kept library.
+        bool micTakeWasOpen = false;
         if (exportBusy_)
             arrangeExportCancelled();
         if (importThreadAlive_.load())
             libraryImportCancelled();
         if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+        {
+            micTakeWasOpen = true;
             commitMicCapture ("the project was reset - the take was committed to the library");
+        }
 
         // 2. The shell's commanded overlays/mirrors: the reset clears them, and
         //    the tick re-seeds the rest from the engine's feeds (sound is the
@@ -4361,31 +4406,62 @@ private:
         peaksFeedZone = -1;
         peaksFeedHash.clear();
 
-        // 3. ONE engine command (the engine thread is the single doc mutator).
+        // 3. Sample the verdict watermarks BEFORE the command is queued, so the
+        //    reset's own generation move or refusal is always newer than them.
+        {
+            gc::core::engine::EngineTelemetryFrame frame;
+            if (engine->readEngineTelemetry (frame))
+            {
+                resetPending.generation = frame.resetGeneration;
+                resetPending.stamp = frame.refusal.stamp;
+            }
+            else
+            {
+                resetPending.generation = lastSeenResetGeneration;
+                resetPending.stamp = lastRefusalStamp;
+            }
+            resetPending.ticks = 0;
+            resetPending.micTakeCommitted = micTakeWasOpen && ! captureCommitFailed_;
+        }
+        // 4. ONE engine command (the engine thread is the single doc mutator).
         if (auto status = engine->resetProject(); ! status.ok)
         {
             services.log (LogSeverity::error, "project reset refused: " + status.reason);
             showResetResult (false, status.reason);
             return;
         }
-        services.log (LogSeverity::info, "project reset requested (the library is kept)");
-        showResetResult (true, {});
+        resetPending.active = true;
+        services.log (LogSeverity::info, "project reset requested (the library is kept) - awaiting the engine verdict");
+        showResetPending();
     }
 
-    // Story 22's result card: the Library pane's done/error card (with its
-    // CLOSE cell) - visible on the cover, where the transport notice is not.
-    void showResetResult (bool ok, const juce::String& reason)
+    // Story 22 / retro A3: the reset cards ride the Library pane's import card
+    // through the ONE feed path (a terminal feed clears the queued snapshot,
+    // so a stale busy card can never cover the verdict).
+    [[nodiscard]] static gc::ui::LibraryPane::ImportFeed makeResetFeed (bool ok, const juce::String& reason)
     {
-        if (mainView == nullptr)
-            return;
         gc::ui::LibraryPane::ImportFeed feed;
         feed.phase = ok ? gc::ui::LibraryPane::ImportFeed::Phase::done
                         : gc::ui::LibraryPane::ImportFeed::Phase::error;
+        feed.title = ok ? "PROJECT RESET:" : "RESET REFUSED:";
         if (ok)
             feed.summaryLines.add ("Project reset - sample library kept");
         else
             feed.refusalLines.add ("reset refused: " + reason);
-        mainView->library().setImportFeed (feed);
+        return feed;
+    }
+
+    void showResetResult (bool ok, const juce::String& reason)
+    {
+        pushImportFeedToPane (makeResetFeed (ok, reason));
+    }
+
+    void showResetPending()
+    {
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+        feed.busyWhat = "resetting project";
+        pushImportFeedToPane (feed);
     }
 
     //==========================================================================
@@ -6719,6 +6795,8 @@ private:
                     session.lastRefusalStamp = rt.refusal.stamp;
                 if (hasEngine)
                     session.servicePresetVerdict (engineFrame.docRevision, rt.refusal);
+                if (hasEngine)
+                    session.serviceResetVerdict (engineFrame);
                 if (session.mainView != nullptr && session.mainView->stepsPane().presetCardOpen())
                     session.pushPresetKitReport();
 
@@ -7344,6 +7422,16 @@ private:
         int beforeTempo = gc::core::kDefaultTempoMilliBpm;
     };
     PresetApplyPending presetPending;
+    // Story 22 / epic-1 retro A3 (F2): the reset verdict watcher's state.
+    struct ResetVerdictPending
+    {
+        bool active = false;
+        std::uint32_t generation = 0;   // resetGeneration sampled at issue
+        std::uint64_t stamp = 0;        // engine refusal stamp sampled at issue
+        int ticks = 0;
+        bool micTakeCommitted = false;  // an open mic take went into the kept library first
+    };
+    ResetVerdictPending resetPending;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
     int lastStepsBank = -1;  // story 19: the Steps pane's fed bank/row (the tick's change gate)
     int lastStepsRow = -1;

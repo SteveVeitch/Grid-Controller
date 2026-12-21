@@ -684,9 +684,12 @@ void LibraryPane::paint (juce::Graphics& g)
             g.setFont (13.0f);
             g.drawText (import_.busyWhat.isNotEmpty() ? import_.busyWhat : "importing", card.removeFromTop (28).reduced (8, 0),
                         juce::Justification::centredLeft);
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
-            g.drawText (juce::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal),
-                        card.removeFromTop (24).reduced (8, 0), juce::Justification::centredLeft);
+            if (import_.filesTotal > 0)
+            {
+                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
+                g.drawText (juce::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal),
+                            card.removeFromTop (24).reduced (8, 0), juce::Justification::centredLeft);
+            }
             for (const auto& line : import_.summaryLines)
             {
                 auto lineRect = card.removeFromTop (18).reduced (8, 0);
@@ -716,7 +719,8 @@ void LibraryPane::paint (juce::Graphics& g)
 
             auto text = card.withTrimmedBottom (closeCell.getHeight() + 4).reduced (8, 2);
             g.setFont (13.0f);
-            g.drawText (import_.phase == ImportFeed::Phase::error ? "IMPORT REFUSED:" : "IMPORT SUMMARY:",
+            g.drawText (import_.title.isNotEmpty() ? import_.title
+                                                   : (import_.phase == ImportFeed::Phase::error ? "IMPORT REFUSED:" : "IMPORT SUMMARY:"),
                         text.removeFromTop (24).reduced (0, 0), juce::Justification::centredLeft);
             const auto& lines = import_.phase == ImportFeed::Phase::error ? import_.refusalLines : import_.summaryLines;
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
