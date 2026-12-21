@@ -11,6 +11,9 @@
 #include <juce_core/juce_core.h>
 
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -97,6 +100,9 @@ public:
     bool failFlush = false;
     bool failRename = false;
     bool failClose = false;
+    // A5 (F4): path-scoped because remove() also serves lock/temp cleanup —
+    // empty means no removal fails.
+    juce::String failRemovePath;
 
     [[nodiscard]] PortStatus open (const juce::String& p, FileAccessMode m, FileHandle& h) override { return inner.open (p, m, h); }
 
@@ -126,7 +132,12 @@ public:
     [[nodiscard]] PortStatus enumerate (const juce::String& p, std::vector<juce::String>& o) override { return inner.enumerate (p, o); }
     [[nodiscard]] PortStatus exists (const juce::String& p, bool& e) override { return inner.exists (p, e); }
     [[nodiscard]] PortStatus entryType (const juce::String& p, gc::core::io::EntryType& t) override { return inner.entryType (p, t); }
-    [[nodiscard]] PortStatus remove (const juce::String& p) override { return inner.remove (p); }
+    [[nodiscard]] PortStatus remove (const juce::String& p) override
+    {
+        if (failRemovePath.isNotEmpty() && p == failRemovePath)
+            return PortStatus::failure ("injected remove failure");
+        return inner.remove (p);
+    }
     [[nodiscard]] PortStatus openExclusiveCreate (const juce::String& p, FileHandle& h) override { return inner.openExclusiveCreate (p, h); }
 
     [[nodiscard]] PortStatus flush (FileHandle h) override
@@ -154,6 +165,149 @@ public:
 
 private:
     gc::core::io::IFileAccessPort& inner;
+};
+
+// A5 (F3): an observing FS wrapper that records every port call as
+// (kind, path), so two threads' file-event order can be asserted. Handle-only
+// calls (write/read/flush/close/seek) are resolved to a path through the
+// handle→path map filled in open/openExclusiveCreate. onEvent is invoked
+// OUTSIDE the record mutex — a parked callback must block nobody.
+class EventFs final : public gc::core::io::IFileAccessPort
+{
+public:
+    struct Event
+    {
+        juce::String kind;
+        juce::String path;
+    };
+
+    explicit EventFs (gc::core::io::IFileAccessPort& innerIn) : inner (innerIn) {}
+
+    std::function<void (const juce::String& path)> onEvent;
+
+    [[nodiscard]] std::size_t eventCount() const
+    {
+        const std::lock_guard<std::mutex> lock (mutex);
+        return events_.size();
+    }
+
+    [[nodiscard]] std::vector<Event> events() const
+    {
+        const std::lock_guard<std::mutex> lock (mutex);
+        return events_;
+    }
+
+    [[nodiscard]] PortStatus open (const juce::String& p, FileAccessMode m, FileHandle& h) override
+    {
+        const auto s = inner.open (p, m, h);
+        if (s.ok)
+            paths[h] = p;
+        record ("open", p);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus read (FileHandle h, void* d, std::size_t n, std::size_t& r) override
+    {
+        const auto s = inner.read (h, d, n, r);
+        record ("read", pathFor (h));
+        return s;
+    }
+
+    [[nodiscard]] PortStatus write (FileHandle h, const void* s, std::size_t n) override
+    {
+        const auto status = inner.write (h, s, n);
+        record ("write", pathFor (h));
+        return status;
+    }
+
+    [[nodiscard]] PortStatus close (FileHandle h) override
+    {
+        const auto s = inner.close (h);
+        record ("close", pathFor (h));
+        paths.erase (h);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus enumerate (const juce::String& p, std::vector<juce::String>& o) override
+    {
+        const auto s = inner.enumerate (p, o);
+        record ("enumerate", p);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus flush (FileHandle h) override
+    {
+        const auto s = inner.flush (h);
+        record ("flush", pathFor (h));
+        return s;
+    }
+
+    [[nodiscard]] PortStatus exists (const juce::String& p, bool& e) override
+    {
+        const auto s = inner.exists (p, e);
+        record ("exists", p);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus entryType (const juce::String& p, gc::core::io::EntryType& t) override
+    {
+        const auto s = inner.entryType (p, t);
+        record ("entryType", p);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus rename (const juce::String& from, const juce::String& to) override
+    {
+        const auto s = inner.rename (from, to);
+        record ("rename", to);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus remove (const juce::String& p) override
+    {
+        const auto s = inner.remove (p);
+        record ("remove", p);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus openExclusiveCreate (const juce::String& p, FileHandle& h) override
+    {
+        const auto s = inner.openExclusiveCreate (p, h);
+        if (s.ok)
+            paths[h] = p;
+        record ("openExclusiveCreate", p);
+        return s;
+    }
+
+    [[nodiscard]] PortStatus seek (FileHandle h, std::int64_t offset) override
+    {
+        const auto s = inner.seek (h, offset);
+        record ("seek", pathFor (h));
+        return s;
+    }
+
+private:
+    void record (const char* kind, const juce::String& path)
+    {
+        {
+            const std::lock_guard<std::mutex> lock (mutex);
+            events_.push_back (Event { kind, path });
+        }
+        if (onEvent)
+            onEvent (path);
+    }
+
+    [[nodiscard]] juce::String pathFor (FileHandle h) const
+    {
+        const std::lock_guard<std::mutex> lock (mutex);
+        const auto it = paths.find (h);
+        return it == paths.end() ? juce::String() : it->second;
+    }
+
+    gc::core::io::IFileAccessPort& inner;
+    mutable std::mutex mutex;
+    std::vector<Event> events_;
+    std::map<FileHandle, juce::String> paths;
 };
 
 // Captures every log line so the tests can assert the visible-reason behaviour.

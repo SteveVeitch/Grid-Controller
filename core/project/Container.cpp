@@ -9,10 +9,7 @@
 
 namespace gc::core::project
 {
-io::PortStatus Container::save (io::IFileAccessPort& fs,
-                                const juce::String& logicalPath,
-                                const ProjectDoc& doc,
-                                const undo::UndoStack* undoHistory)
+juce::String Container::serialise (const ProjectDoc& doc, const undo::UndoStack* undoHistory)
 {
     juce::var root = docToVar (doc);
     if (undoHistory != nullptr)
@@ -23,8 +20,15 @@ io::PortStatus Container::save (io::IFileAccessPort& fs,
     }
 
     // UTF-8 JSON, single line: the one serializer output (AD-9).
-    const juce::String jsonText = juce::JSON::toString (root, true);
-    auto status = writeAtomically (fs, logicalPath, jsonText);
+    return juce::JSON::toString (root, true);
+}
+
+io::PortStatus Container::save (io::IFileAccessPort& fs,
+                                const juce::String& logicalPath,
+                                const ProjectDoc& doc,
+                                const undo::UndoStack* undoHistory)
+{
+    auto status = writeAtomically (fs, logicalPath, serialise (doc, undoHistory));
     if (! status.ok)
         status.reason = "container save to '" + logicalPath + "': " + status.reason;
     return status;

@@ -1480,11 +1480,27 @@ void Engine::applyCommand (EngineCommand& command)
 
 void Engine::applyProjectReset (std::uint64_t sequence)
 {
-    // Story 22 (owner request 2026-12-15): start from scratch.
+    // Story 22 (owner request 2026-12-15): start from scratch. Epic-1 retro
+    // A2 (F1): the fallible controller reset runs FIRST; every engine-state
+    // clear below happens only after it has succeeded, so a refusal (not open /
+    // read-only / stage or autosave failure) leaves everything untouched.
     //
-    // 1. Release the AD-17 holds and discard any in-flight takes (a captured
+    // 1. The controller replaces the doc, clears the undo history, removes the
+    //    superseded autosave and saves the fresh project immediately (two-phase
+    //    on disk, epic-1 retro A5). A refusal leaves the doc and all engine
+    //    state untouched.
+    if (auto result = controller_.resetToNewProject(); ! result.ok)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           "engine: project reset refused: " + result.reason);
+        return;
+    }
+
+    // 2. Release the AD-17 holds and discard any in-flight takes (a captured
     //    take is NOT committed into the project being replaced; a mic capture
     //    on the shell side is the shell's to finalise into the kept library).
+    //    Only after the controller has replaced the doc: the holds release
+    //    against the fresh history.
     if (capturePending_)
         cancelCaptureSchedule();
     clearTake();
@@ -1493,16 +1509,6 @@ void Engine::applyProjectReset (std::uint64_t sequence)
     droppedSpanEvents_ = 0;
     sessionCaptureArmed_ = false;
     syncSessionTakeHold();
-
-    // 2. The controller replaces the doc, clears the undo history and saves the
-    //    fresh project immediately (the superseded autosave is removed). A
-    //    refusal (read-only / not open) leaves everything untouched.
-    if (auto result = controller_.resetToNewProject(); ! result.ok)
-    {
-        noteEngineRefusal (RefusalCode::commandRefused,
-                           "engine: project reset refused: " + result.reason);
-        return;
-    }
 
     // 3. Engine-only performance state (never persisted, AD-24).
     desired_.padMuteMask.clearAll();

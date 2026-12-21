@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include <cstdint>
+#include <mutex>
 
 #include "io/IFileAccessPort.h"
 #include "io/IPlatformServicesPort.h"
@@ -77,21 +78,24 @@ public:
     // point regardless of the interval.
     void requestAutosave();
 
-    // Story 22 (owner request 2026-12-15): reset to a brand-new empty project.
-    // Replaces the doc with its default state, clears the bounded undo/redo
-    // history, drops the relink report and saves IMMEDIATELY through the normal
-    // explicit-save path (which also removes the superseded autosave), so a
-    // relaunch can never restore the old project. The sample library (index,
-    // blobs, names, tags) is untouched. Not undoable — a lifecycle transition,
-    // like create/load. Refused with a reason when no project is open or the
-    // open project is read-only. The engine thread calls this (AD-3); the
-    // engine releases its capture/session holds first.
-
     // The shell's timer drives this: applies deferred serialization requests and
-    // evaluates the autosave interval against the quiescence gate.
+    // evaluates the autosave interval against the quiescence gate. Serialised
+    // against resetToNewProject()/save()/close() by serializationMutex_.
     [[nodiscard]] io::PortStatus tick (std::int64_t nowSeconds);
 
-    // Story 22: see the policy comment above requestAutosave().
+    // Story 22 (owner request 2026-12-15) + epic-1 retro A5 (F3/F4): reset to a
+    // brand-new empty project. Two-phase on disk: the fresh project is staged
+    // to the temp file, the superseded autosave is removed (a failed removal is
+    // a refusal that changes nothing on disk), and only then is the temp renamed
+    // over the project. Then the in-memory doc is replaced with its default
+    // state, the bounded undo/redo history cleared and the relink report
+    // dropped, so a relaunch can never restore the old project. The sample
+    // library (index, blobs, names, tags) is untouched. Not undoable — a
+    // lifecycle transition, like create/load. Refused with a reason when no
+    // project is open, the open project is read-only, the stage/remove fails
+    // (nothing on disk changed), or the final rename fails after the autosave
+    // was removed (the previous project file is intact and is re-autosaved at
+    // the next tick). The engine thread calls this (AD-3).
     [[nodiscard]] io::PortStatus resetToNewProject();
 
     [[nodiscard]] const Container::RelinkReport& relinkReport() const { return relinkReport_; }
@@ -119,12 +123,21 @@ public:
 
 private:
     [[nodiscard]] io::PortStatus loadFrom (const juce::String& logicalPath, bool acquireLock);
+    // Callers hold serializationMutex_.
     [[nodiscard]] io::PortStatus saveTo (const juce::String& logicalPath, const juce::String& what);
     [[nodiscard]] io::PortStatus acquireLockFor (const juce::String& projectLogicalPath);
     void releaseLock();
     void resolveAssetsAndLog();
     void log (io::LogSeverity severity, const juce::String& message) const;
 
+    // Epic-1 retro A5 (F3): serialises tick()/save()/resetToNewProject()/close()
+    // across the engine thread (reset) and the message thread (tick). Non-RT
+    // only — AD-3 forbids locks on the RT callback, not here. Nothing called
+    // under it may wait for the engine or message thread (both log sinks and
+    // the file adapters satisfy this today); the engine thread may stall for at
+    // most one container write behind a tick autosave, and the message thread
+    // for at most one reset's file work.
+    std::mutex serializationMutex_;
     io::IFileAccessPort& fs_;
     io::IPlatformServicesPort& services_;
     ProjectDoc doc_;

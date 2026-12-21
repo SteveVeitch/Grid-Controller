@@ -36,6 +36,10 @@ public:
 
     Container() = delete;
 
+    // The one serializer output (UTF-8 JSON, single line; AD-9). The two-phase
+    // reset (epic-1 retro A5) stages + commits this text itself.
+    [[nodiscard]] static juce::String serialise (const ProjectDoc& doc, const undo::UndoStack* undoHistory);
+
     // Atomic save. The caller captures the doc + undo boundary at a quiescent
     // point (AD-17); `undoHistory` may be null for a doc without stack.
     [[nodiscard]] static io::PortStatus save (io::IFileAccessPort& fs,

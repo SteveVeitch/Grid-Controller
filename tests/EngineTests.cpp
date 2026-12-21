@@ -8736,3 +8736,88 @@ TEST_CASE ("story 22: a reset lands even when the undo revision is already zero 
     CHECK (after.docRevision == 0);
     CHECK (after.trackFlags.count == 0);
 }
+
+TEST_CASE ("story 22/A2: a refused project reset leaves the pending take, the armed capture and the performance state intact")
+{
+    // Same harness shape as EngineHarness (MemoryFs + LogRecorder + one
+    // controller + one engine), but the FS is wrapped so the fallible reset's
+    // staging write can be refused. The fixture is a pending AD-17 take (the
+    // story-10 setup: count-in 0, arm, play, one pulled buffer) plus the other
+    // engine-only performance flags.
+    gc::testsupport::MemoryFs fs;
+    LogRecorder services;
+    services.appData = "appdata";
+    gc::testsupport::InjectingFs failing (fs);
+    auto controller = std::make_unique<gc::core::project::ProjectController> (failing, services);
+    auto engine = std::make_unique<Engine> (*controller, failing, services);
+    REQUIRE (controller->create ("engine-refused-reset.gcp").ok);
+    engine->runEngineLoopOnce();
+
+    REQUIRE (engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    engine->runEngineLoopOnce();
+    REQUIRE (engine->setRecordArm (true).ok);
+    REQUIRE (engine->transportPlay().ok);
+    engine->runEngineLoopOnce();
+    juce::AudioBuffer<float> buffer (2, kPullFrames);
+    engine->processAudio (buffer, 0);
+    engine->runEngineLoopOnce();
+    REQUIRE (engine->setPadMute (5, true).ok);
+    REQUIRE (engine->setCaptureArm (true).ok);
+    REQUIRE (engine->setArrangementPlay (true).ok);
+    engine->runEngineLoopOnce();
+
+    RtTelemetryFrame rtBefore;
+    EngineTelemetryFrame before;
+    REQUIRE (engine->readRtTelemetry (rtBefore));
+    REQUIRE (engine->readEngineTelemetry (before));
+    REQUIRE (rtBefore.capturePhase == gc::core::engine::CapturePhase::capturing);
+    REQUIRE (before.recordArmed);
+    REQUIRE (before.sessionFeed.captureArmed);
+    REQUIRE (before.arrangeFeed.arrangementPlay);
+    REQUIRE (before.padMuteMask.test (5));
+    const gc::core::project::ProjectDoc docBefore = controller->doc();
+    const int depthBefore = controller->undo().depth();
+
+    failing.failWrite = true;
+    REQUIRE (engine->resetProject().ok);   // the queue accepts; the engine refuses
+    engine->runEngineLoopOnce();
+    engine->processAudio (buffer, kPullFrames);   // relay the engine refusal into telemetry
+    engine->runEngineLoopOnce();
+
+    RtTelemetryFrame rt;
+    EngineTelemetryFrame after;
+    REQUIRE (engine->readRtTelemetry (rt));
+    REQUIRE (engine->readEngineTelemetry (after));
+    CHECK (after.refusal.code == gc::core::engine::RefusalCode::commandRefused);
+    CHECK (after.refusal.stamp > before.refusal.stamp);
+    CHECK (after.resetGeneration == before.resetGeneration);
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::capturing);
+    CHECK (after.recordArmed);
+    CHECK (after.sessionFeed.captureArmed);
+    CHECK (after.arrangeFeed.arrangementPlay);
+    CHECK (after.padMuteMask.test (5));
+    CHECK (controller->doc() == docBefore);
+    CHECK (controller->undo().depth() == depthBefore);
+    const auto saveRefused = controller->save();
+    CHECK_FALSE (saveRefused.ok);
+    CHECK (saveRefused.reason.contains ("capture session is pending commit"));
+
+    failing.failWrite = false;
+    REQUIRE (engine->resetProject().ok);
+    engine->runEngineLoopOnce();
+    engine->processAudio (buffer, 2 * kPullFrames);   // the RT sees the cleared capture phase
+    engine->runEngineLoopOnce();
+    EngineTelemetryFrame retried;
+    RtTelemetryFrame rtRetried;
+    REQUIRE (engine->readEngineTelemetry (retried));
+    REQUIRE (engine->readRtTelemetry (rtRetried));
+    CHECK (retried.resetGeneration == before.resetGeneration + 1);
+    CHECK_FALSE (rtRetried.capturePhase == gc::core::engine::CapturePhase::capturing);
+    CHECK_FALSE (retried.recordArmed);
+    CHECK_FALSE (retried.sessionFeed.captureArmed);
+    CHECK_FALSE (retried.arrangeFeed.arrangementPlay);
+    CHECK_FALSE (retried.padMuteMask.test (5));
+    CHECK (controller->doc() == gc::core::project::ProjectDoc {});
+    CHECK (controller->undo().depth() == 0);
+}

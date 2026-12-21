@@ -11,8 +11,11 @@
 #include <juce_core/juce_core.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -37,6 +40,7 @@ using gc::core::project::ProjectDoc;
 using gc::core::project::Track;
 
 // The shared harness (TestSupport.h) — reused verbatim by LibraryTests.cpp.
+using gc::testsupport::EventFs;
 using gc::testsupport::InjectingFs;
 using gc::testsupport::LogRecorder;
 using gc::testsupport::fileExists;
@@ -5820,6 +5824,243 @@ TEST_CASE ("story 22: a write failure leaves the old project and autosave intact
         juce::String reason;
         REQUIRE (gc::core::project::Container::load (fs, failedProject.getFullPathName(), loaded, nullptr, reason).ok);
         CHECK (loaded == before);                        // the old project file stands
+    }
+
+    dir.deleteRecursively();
+}
+
+//==============================================================================
+// Epic-1 retro A5 (F3/F4): the two-phase reset's failure and serialization
+// legs. All three rows use the same scratch/LogRecorder/PlainFsAdapter pattern
+// as the story-22 rows above.
+//==============================================================================
+
+TEST_CASE ("story 22/A5: a failed superseded-autosave removal refuses the reset and leaves everything untouched")
+{
+    const auto dir = scratchDir ("story22-a5-remove-failure");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+
+    gc::shell::windows::PlainFsAdapter realFs;
+    const auto project = dir.getChildFile ("proj.gcp");
+    InjectingFs failing (realFs);
+    gc::core::project::ProjectController controller (failing, services);
+    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+    REQUIRE (controller.save().ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
+    controller.requestAutosave();
+    REQUIRE (controller.tick (5).ok);
+
+    const auto autosave = controller.autosavePathFor (project.getFullPathName());
+    REQUIRE (fileExists (realFs, autosave));
+    const auto projectBytes = readFileBytes (realFs, project.getFullPathName());
+    const auto autosaveBytes = readFileBytes (realFs, autosave);
+    const ProjectDoc docBefore = controller.doc();
+    const int depthBefore = controller.undo().depth();
+    const bool dirtyBefore = controller.hasUnsavedChanges();
+
+    failing.failRemovePath = autosave;
+    const auto refused = controller.resetToNewProject();
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("could not be removed"));
+    CHECK (controller.doc() == docBefore);
+    CHECK (controller.undo().depth() == depthBefore);
+    CHECK (controller.hasUnsavedChanges() == dirtyBefore);
+    CHECK (readFileBytes (realFs, project.getFullPathName()) == projectBytes);
+    CHECK (readFileBytes (realFs, autosave) == autosaveBytes);
+    CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+
+    failing.failRemovePath.clear();
+    REQUIRE (controller.resetToNewProject().ok);
+    CHECK_FALSE (fileExists (realFs, autosave));
+    REQUIRE (controller.close().ok);
+    gc::core::project::ProjectController relaunched (realFs, services);
+    REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+    CHECK (relaunched.doc() == ProjectDoc {});
+    CHECK (relaunched.undo().depth() == 0);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 22/A5: a commit failure after the autosave removal refuses, keeps the old project file and re-autosaves")
+{
+    const auto dir = scratchDir ("story22-a5-commit-failure");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+
+    gc::shell::windows::PlainFsAdapter realFs;
+    const auto project = dir.getChildFile ("proj.gcp");
+    InjectingFs failing (realFs);
+    gc::core::project::ProjectController controller (failing, services);
+    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+    REQUIRE (controller.save().ok);
+    const ProjectDoc savedDoc = controller.doc();
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
+    controller.requestAutosave();
+    REQUIRE (controller.tick (5).ok);
+    // One more edit after the autosave: the commit-refusal leg must observe a
+    // genuinely dirty in-memory doc that cannot be written back.
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (3, "Hat"))).ok);
+
+    const auto autosave = controller.autosavePathFor (project.getFullPathName());
+    REQUIRE (fileExists (realFs, autosave));
+    const auto projectBytes = readFileBytes (realFs, project.getFullPathName());
+
+    failing.failRename = true;
+    const auto refused = controller.resetToNewProject();
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("already removed"));
+    CHECK (refused.reason.contains ("re-autosaved at the next tick"));
+    CHECK_FALSE (fileExists (realFs, autosave));
+    CHECK (controller.hasUnsavedChanges());
+    CHECK_FALSE (controller.doc() == ProjectDoc {});   // the old doc is still live
+    CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+    ProjectDoc loaded;
+    juce::String reason;
+    REQUIRE (gc::core::project::Container::load (realFs, project.getFullPathName(), loaded, nullptr, reason).ok);
+    CHECK (loaded == savedDoc);                    // the explicit save stands
+
+    failing.failRename = false;
+    REQUIRE (controller.tick (6).ok);
+    CHECK (fileExists (realFs, autosave));
+    CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+    ProjectDoc fromAutosave;
+    REQUIRE (gc::core::project::Container::load (realFs, autosave, fromAutosave, nullptr, reason).ok);
+    CHECK (fromAutosave == controller.doc());
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old project's autosave")
+{
+    // The serialization mutex decides the winner. Both orderings are exercised
+    // symmetrically: whichever thread parks first inside its file work holds the
+    // mutex, so the other thread cannot touch the filesystem at all until it is
+    // released. The 200 ms negative check can only pass wrongly (a scheduling
+    // stall), never fail wrongly — the decisive assertion is the event order.
+    const auto dir = scratchDir ("story22-a5-serialization");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+
+    gc::shell::windows::PlainFsAdapter realFs;
+    const auto project = dir.getChildFile ("proj.gcp");
+    EventFs eventsFs (realFs);
+
+    SUBCASE ("a tick parked on the autosave temp write serialises ahead of the reset")
+    {
+        auto controller = std::make_unique<gc::core::project::ProjectController> (eventsFs, services);
+        REQUIRE (controller->create (project.getFullPathName()).ok);
+        REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+        REQUIRE (controller->save().ok);
+        REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
+        controller->requestAutosave();
+
+        const auto autosavePath = controller->autosavePathFor (project.getFullPathName());
+        std::atomic<bool> parked { false };
+        std::atomic<bool> release { false };
+        eventsFs.onEvent = [&] (const juce::String& path)
+        {
+            if (path == autosavePath + ".tmp")
+            {
+                parked.store (true);
+                while (! release.load())
+                    std::this_thread::yield();
+            }
+        };
+        std::atomic<bool> tickOk { false };
+        std::atomic<bool> resetOk { false };
+        std::thread tickThread ([&] { tickOk.store (controller->tick (5).ok); });
+        while (! parked.load())
+            std::this_thread::yield();
+        const std::size_t tickEvents = eventsFs.eventCount();
+        std::thread resetThread ([&] { resetOk.store (controller->resetToNewProject().ok); });
+        std::this_thread::sleep_for (std::chrono::milliseconds (200));
+        CHECK (eventsFs.eventCount() == tickEvents);   // the reset could not make progress
+        release.store (true);
+        tickThread.join();
+        resetThread.join();
+        eventsFs.onEvent = {};
+
+        CHECK (tickOk.load());
+        CHECK (resetOk.load());
+        const auto log = eventsFs.events();
+        std::size_t lastParked = 0;
+        for (std::size_t i = 0; i < log.size(); ++i)
+            if (log[i].path == autosavePath + ".tmp")
+                lastParked = i;
+        REQUIRE (log.size() > lastParked + 1);
+        CHECK (log[lastParked + 1].path == autosavePath);  // the reset's autosave check follows
+        CHECK_FALSE (fileExists (realFs, autosavePath));
+        CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+        REQUIRE (controller->close().ok);
+        gc::core::project::ProjectController relaunched (realFs, services);
+        REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+        CHECK (relaunched.doc() == ProjectDoc {});
+        CHECK (relaunched.undo().depth() == 0);
+    }
+
+    SUBCASE ("a reset parked on the project temp write serialises ahead of a tick")
+    {
+        auto controller = std::make_unique<gc::core::project::ProjectController> (eventsFs, services);
+        REQUIRE (controller->create (project.getFullPathName()).ok);
+        REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+        REQUIRE (controller->save().ok);
+        REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
+        controller->requestAutosave();
+        REQUIRE (controller->tick (5).ok);
+        controller->requestAutosave();
+
+        const auto autosavePath = controller->autosavePathFor (project.getFullPathName());
+        std::atomic<bool> parked { false };
+        std::atomic<bool> release { false };
+        eventsFs.onEvent = [&] (const juce::String& path)
+        {
+            if (path == project.getFullPathName() + ".tmp")
+            {
+                parked.store (true);
+                while (! release.load())
+                    std::this_thread::yield();
+            }
+        };
+        std::atomic<bool> resetOk { false };
+        std::atomic<bool> tickOk { false };
+        std::thread resetThread ([&] { resetOk.store (controller->resetToNewProject().ok); });
+        while (! parked.load())
+            std::this_thread::yield();
+        const std::size_t resetEvents = eventsFs.eventCount();
+        std::thread tickThread ([&] { tickOk.store (controller->tick (6).ok); });
+        std::this_thread::sleep_for (std::chrono::milliseconds (200));
+        CHECK (eventsFs.eventCount() == resetEvents);   // the tick could not make progress
+        release.store (true);
+        resetThread.join();
+        tickThread.join();
+        eventsFs.onEvent = {};
+
+        CHECK (resetOk.load());
+        CHECK (tickOk.load());
+        const auto log = eventsFs.events();
+        std::size_t lastParked = 0;
+        for (std::size_t i = 0; i < log.size(); ++i)
+            if (log[i].path == project.getFullPathName() + ".tmp")
+                lastParked = i;
+        REQUIRE (log.size() > lastParked + 1);
+        CHECK (log[lastParked + 1].path == autosavePath);  // the reset's autosave check, then only the tick
+        CHECK_FALSE (fileExists (realFs, autosavePath));
+        CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+        ProjectDoc loaded;
+        juce::String reason;
+        REQUIRE (gc::core::project::Container::load (realFs, project.getFullPathName(), loaded, nullptr, reason).ok);
+        CHECK (loaded == ProjectDoc {});
+        REQUIRE (controller->close().ok);
+        gc::core::project::ProjectController relaunched (realFs, services);
+        REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+        CHECK (relaunched.doc() == ProjectDoc {});
+        CHECK (relaunched.undo().depth() == 0);
     }
 
     dir.deleteRecursively();

@@ -19,10 +19,15 @@ namespace gc::core::project
 // The temp lives next to the target so the rename stays on one logical volume.
 inline const char* kAtomicTempSuffix = ".tmp";
 
-[[nodiscard]] inline io::PortStatus writeAtomically (io::IFileAccessPort& fs,
-                                                     const juce::String& logicalPath,
-                                                     const void* bytes,
-                                                     std::size_t numBytes)
+// Epic-1 retro A5 (F4): the two-phase half of the atomic write — write + flush +
+// close <logicalPath>.tmp and LEAVE it staged (commitStagedWrite renames it over
+// the target later). The reset uses this to remove the superseded autosave
+// BEFORE committing the fresh project, so a failed removal is a refusal that
+// changes nothing on disk.
+[[nodiscard]] inline io::PortStatus stageAtomicWrite (io::IFileAccessPort& fs,
+                                                      const juce::String& logicalPath,
+                                                      const void* bytes,
+                                                      std::size_t numBytes)
 {
     if (logicalPath.endsWith (kAtomicTempSuffix))
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "' refused: the path already ends in the temp suffix '"
@@ -54,13 +59,30 @@ inline const char* kAtomicTempSuffix = ".tmp";
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "': temp close failed: " + s.reason);
     }
 
+    return io::PortStatus::success();
+}
+
+// Renames the staged temp over the target; on failure removes the temp and
+// reports it (the original target is intact).
+[[nodiscard]] inline io::PortStatus commitStagedWrite (io::IFileAccessPort& fs, const juce::String& logicalPath)
+{
+    const juce::String tempPath = logicalPath + kAtomicTempSuffix;
     if (auto s = fs.rename (tempPath, logicalPath); ! s.ok)
     {
         juce::ignoreUnused (fs.remove (tempPath)); // best effort: never leave a partial temp behind
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "': rename failed, the original file is intact: " + s.reason);
     }
-
     return io::PortStatus::success();
+}
+
+[[nodiscard]] inline io::PortStatus writeAtomically (io::IFileAccessPort& fs,
+                                                     const juce::String& logicalPath,
+                                                     const void* bytes,
+                                                     std::size_t numBytes)
+{
+    if (auto s = stageAtomicWrite (fs, logicalPath, bytes, numBytes); ! s.ok)
+        return s;
+    return commitStagedWrite (fs, logicalPath);
 }
 
 // Process death mid-save can leave a partial temp behind; a relaunched process

@@ -93,3 +93,9 @@ scratch - please add this." Post-v1; it does not gate any v1 acceptance result.
   ("all looks good on both windows and fold7") — the RESET cell on the cover by
   touch, confirm/cancel, the fresh project after reset, relaunch stays empty,
   library intact.
+
+### Addendum - A2/A5 hardening (epic-1 retro F1/F3/F4, 2026-12-21)
+
+- **Ordering (A2):** `Engine::applyProjectReset` calls `ProjectController::resetToNewProject()` first. The engine's take/capture/session-hold clears run only after it succeeds, so a refused reset changes nothing.
+- **Two-phase on-disk reset (A5/F4):** stage the fresh project to the temp file, check and remove the superseded autosave (failure = refusal, nothing changed on disk), then commit the staged temp over the project. A commit failure after the autosave removal is a refusal; the previous doc is re-autosaved at the next tick (`autosavePending_`).
+- **Serialisation (A5/F3):** `ProjectController::serializationMutex_` guards `tick()`, `save()`, `resetToNewProject()` and `close()`. The engine-thread undo-stack push race is a separate open ledger item.

@@ -351,6 +351,7 @@ io::PortStatus ProjectController::saveTo (const juce::String& logicalPath, const
 
 io::PortStatus ProjectController::save()
 {
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
     if (! isOpen_)
     {
         const juce::String reason = "save refused: no project is open";
@@ -389,6 +390,7 @@ io::PortStatus ProjectController::save()
 
 io::PortStatus ProjectController::resetToNewProject()
 {
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
     if (! isOpen_)
     {
         const juce::String reason = "reset refused: no project is open";
@@ -402,20 +404,64 @@ io::PortStatus ProjectController::resetToNewProject()
         return io::PortStatus::failure (reason);
     }
 
-    // Write the fresh project FIRST (the normal atomic temp+flush+rename
-    // container write, with an empty history): a failed write leaves the old
-    // project file AND its autosave untouched, and the in-memory doc is never
-    // half-reset.
+    // Epic-1 retro A5 (F3/F4): two-phase on disk. The fresh project does not
+    // read the live doc, so an engine capture hold does not gate it.
+    //
+    // 1. Stage the fresh project (empty history) in temp+flush+close: a failure
+    //    leaves the old project file AND its autosave untouched.
     ProjectDoc freshDoc;
     undo::UndoStack freshHistory (freshDoc);
-    if (auto written = Container::save (fs_, projectPath_, freshDoc, &freshHistory); ! written.ok)
+    const juce::String freshText = Container::serialise (freshDoc, &freshHistory);
+    const std::string freshBytes (freshText.toRawUTF8());
+    if (auto staged = stageAtomicWrite (fs_, projectPath_, freshBytes.data(), freshBytes.size()); ! staged.ok)
     {
-        log (io::LogSeverity::error, written.reason);
-        return written;
+        staged.reason = "container save to '" + projectPath_ + "': " + staged.reason;
+        log (io::LogSeverity::error, staged.reason);
+        return staged;
+    }
+    const juce::String tempPath = projectPath_ + kAtomicTempSuffix;
+
+    // 2. Remove the superseded autosave BEFORE committing the fresh project: a
+    //    failed check or removal is a refusal that changes nothing on disk (the
+    //    staged temp is discarded, the old project file and autosave remain).
+    //    This closes F4: the old project can never resurrect from a stale
+    //    autosave on relaunch.
+    const juce::String autosavePath = autosavePathFor (projectPath_);
+    bool autosaveExists = false;
+    if (auto s = fs_.exists (autosavePath, autosaveExists); ! s.ok)
+    {
+        juce::ignoreUnused (fs_.remove (tempPath));
+        const juce::String reason = "reset refused: the superseded autosave '" + autosavePath
+                                        + "' could not be checked: " + s.reason
+                                        + " - the project was not reset";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (autosaveExists)
+        if (auto s = fs_.remove (autosavePath); ! s.ok)
+        {
+            juce::ignoreUnused (fs_.remove (tempPath));
+            const juce::String reason = "reset refused: the superseded autosave '" + autosavePath
+                                            + "' could not be removed: " + s.reason
+                                            + " - the project was not reset (retry once the file is released)";
+            log (io::LogSeverity::error, reason);
+            return io::PortStatus::failure (reason);
+        }
+
+    // 3. Commit the staged fresh project over the old one.
+    if (auto committed = commitStagedWrite (fs_, projectPath_); ! committed.ok)
+    {
+        committed.reason = "container save to '" + projectPath_ + "': " + committed.reason;
+        autosavePending_ = true;   // the old doc is still live: re-autosave it at the next tick
+        const juce::String reason = "reset refused: " + committed.reason
+                                        + "; the superseded autosave was already removed - the previous project file is intact "
+                                          "and is re-autosaved at the next tick";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
     }
 
-    // The in-memory transition is atomic under the same gate discipline every
-    // command application uses.
+    // 4. The in-memory transition is atomic under the same gate discipline every
+    //    command application uses.
     {
         undo::QuiescenceGate::ScopedCommand scope (undo_.gate());
         doc_ = ProjectDoc {};
@@ -423,15 +469,6 @@ io::PortStatus ProjectController::resetToNewProject()
         relinkReport_ = {};
         undo_.gate().clearDeferredRequests();   // a stale deferred save must not rewrite after the reset
     }
-
-    // The fresh file is newer than any autosave by definition: remove it so a
-    // relaunch can never restore the replaced project.
-    const juce::String autosavePath = autosavePathFor (projectPath_);
-    bool autosaveExists = false;
-    if (auto s = fs_.exists (autosavePath, autosaveExists); ! s.ok)
-        log (io::LogSeverity::warning, s.reason);
-    else if (autosaveExists && ! fs_.remove (autosavePath).ok)
-        log (io::LogSeverity::warning, "could not remove the superseded autosave '" + autosavePath + "'");
 
     revisionAtLastWrite_ = undo_.revision();   // 0: the fresh state is what is on disk
     autosavePending_ = false;
@@ -452,6 +489,7 @@ void ProjectController::requestAutosave()
 
 io::PortStatus ProjectController::tick (std::int64_t nowSeconds)
 {
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
     if (! isOpen_)
         return io::PortStatus::success();
 
@@ -498,6 +536,7 @@ io::PortStatus ProjectController::tick (std::int64_t nowSeconds)
 
 io::PortStatus ProjectController::close()
 {
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
     if (! isOpen_)
         return io::PortStatus::success();
 
