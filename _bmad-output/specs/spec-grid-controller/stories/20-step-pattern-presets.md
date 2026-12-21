@@ -224,3 +224,9 @@ untouched; clips, programs, mixer state and regions are still untouched. The
 command's before/after slice, its pre-state comparison, duplicate check (now
 (pad, step, note) — a drum and a note-keyed record may share a slot) and the
 shells' plan/optimistic mirror all follow the same rule. No container change.
+
+## Addendum 2026-12-21 (Epic 1 retro A6 / F5+F7): dormant records and StepPresets length gate
+
+- ApplyStepPresetCommand (core/undo/DocCommands.h): alidBankSteps and stateFromVar no longer reject records with step >= state.length; records are bounded only by isValidPatternStep (persisted slot range 0..kMaxPatternLength-1). Legal dormant records past the pattern length no longer refuse every preset on a bank — and the persisted history rebuild no longer refuses its own record.
+- core/seq/StepPresets.h: PresetStep::length is now int (was std::uint8_t), the table gate uses kMaxStepLengthPercent (was the retired kMaxStepGatePercent), and the per-preset body is extracted as stepPresetWellFormed(const StepPreset&) so tests can pin the gate.
+- Tests (tests/StepPresetTests.cpp): slot-64 refusal pin; T1 dormant drum/note-keyed records replaced not refused; T1b preset shorter than current length; T2 history rebuild (factory + save/load/restoreHistory); T3 static_asserts and runtime 233/6400 lengths, all presets valid and within length.

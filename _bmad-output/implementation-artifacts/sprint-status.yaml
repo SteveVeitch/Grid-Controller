@@ -93,7 +93,7 @@ action_items:
       StepPresets.h:341 bound and widen PresetStep::length beyond uint8_t; add dormant-record
       and history-rebuild tests. (Epic 1 retro F5, F7)"
     owner: "dev loop"
-    status: open
+    status: done
     ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
   - id: "epic-1-retro-item-7-len-drag-roundtrip"
     epic: 1
