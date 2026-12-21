@@ -656,7 +656,9 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
         case Drag::editorLength:
             // Story 21: the non-linear LEN axis (2 px per percent inside one
             // 16th, 8 px per whole 16th above it, NATURAL one notch past the cap).
-            dragPreview = lengthFromDragAxis (lengthDragAxis (dragStartValue) + (int) dy);
+            // Epic-1 retro A7 (F6): a drag inside the start notch preserves the
+            // exact persisted value.
+            dragPreview = lengthAfterDrag (dragStartValue, (int) dy);
             break;
         case Drag::settingsLength:
             dragPreview = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength,
@@ -888,6 +890,20 @@ int Sequencer::lengthFromDragAxis (int axisPx) noexcept
     const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthCount,
                                          1 + (axisPx - kLengthAxisPercentEnd) / kLengthAxisSixteenthPx);
     return juce::jlimit (gc::core::kMinStepLengthPercent, gc::core::kMaxStepLengthPercent, sixteenths * 100);
+}
+
+int Sequencer::lengthAfterDrag (int lengthValue, int deltaPx) noexcept
+{
+    // Epic-1 retro A7 (F6): a persisted length > 100 sits at a whole-16th axis
+    // notch; a drag that does not leave that notch must keep the exact value
+    // (a recorded 233 / 570 / 1796), and only a move to a different notch
+    // commits the axis' quantised value.
+    const int startAxis = lengthDragAxis (lengthValue);
+    const int startQuantised = lengthFromDragAxis (startAxis);
+    const int quantised = lengthFromDragAxis (startAxis + deltaPx);
+    if (quantised == startQuantised)
+        return lengthValue;
+    return quantised;
 }
 
 //==============================================================================

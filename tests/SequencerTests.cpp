@@ -8,6 +8,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <memory>
 #include <vector>
 
 #include "Constants.h"
@@ -1889,4 +1890,146 @@ TEST_CASE ("story 21: a melodic record's editor drags and LEN toggle carry its n
     REQUIRE (d.listener.edits.size() == 1);
     CHECK (d.listener.edits[0].field == (int) Seq::StepField::length);
     CHECK (d.listener.edits[0].note == gc::core::kNoteUnset);
+}
+
+//==============================================================================
+// Epic-1 retro A7 (F6): the LEN drag preserves a persisted length inside its
+// start notch. Pure-helper pins cover every representative legal value (incl.
+// story 21's own recorded 233 / 570 / 1796); the headless UI cases pin that a
+// real notch-crossing drag commits ONE edit with the exact quantised value and
+// the record's note identity (never a silent quantise of the stored value).
+//==============================================================================
+
+TEST_CASE ("retro A7: lengthAfterDrag preserves every legal value on zero travel; same-notch preservation and notch crossing use the ONE axis mapping")
+{
+    using Seq = gc::ui::Sequencer;
+
+    // Zero travel is an exact no-op for every representative legal value — the
+    // canonical round-trip assertions keep passing alongside it.
+    for (const int p : { 0, 1, 2, 50, 99, 100, 233, 570, 1796, 6400 })
+    {
+        CHECK (Seq::lengthAfterDrag (p, 0) == p);
+        if (p == 0 || p == 1 || p == 2 || p == 50 || p == 99 || p == 100 || p == 6400)
+            CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (p)) == p);
+    }
+
+    // Same-notch exact preservation (the recorded values survive a small drag).
+    CHECK (Seq::lengthAfterDrag (233, 3) == 233);    // axis 208 + 3 = 211 -> 200 == start
+    CHECK (Seq::lengthAfterDrag (1796, 0) == 1796);
+    CHECK (Seq::lengthAfterDrag (6400, 4) == 6400);  // axis 704 + 4 = 708 still inside the cap notch
+
+    // Crossing a notch quantises to the axis' value — derive from the real pure
+    // functions so the pin follows the ONE mapping (no guessed arithmetic).
+    CHECK (Seq::lengthAfterDrag (233, 8)
+           == Seq::lengthFromDragAxis (Seq::lengthDragAxis (233) + 8));       // 300
+    CHECK (Seq::lengthAfterDrag (233, -1)
+           == Seq::lengthFromDragAxis (Seq::lengthDragAxis (233) - 1));       // 100
+    CHECK (Seq::lengthAfterDrag (100, 8)
+           == Seq::lengthFromDragAxis (Seq::lengthDragAxis (100) + 8));       // 200
+    CHECK (Seq::lengthAfterDrag (200, -8)
+           == Seq::lengthFromDragAxis (Seq::lengthDragAxis (200) - 8));       // 100
+
+    // Crossing up is monotone: a longer notch is a longer recorded length.
+    CHECK (Seq::lengthAfterDrag (100, 8) > 100);
+    CHECK (Seq::lengthAfterDrag (233, 8) > 233);
+    CHECK (Seq::lengthAfterDrag (570, 16) > 570);
+}
+
+TEST_CASE ("retro A7: a recorded drum length's notch-crossing LEN drag commits ONE edit with the exact quantised value")
+{
+    using Seq = gc::ui::Sequencer;
+    const auto makeFixtureWithLength = [] (int length)
+    {
+        auto f = std::make_unique<SequencerFixture>();
+        f->feedPattern();
+        Seq::PatternSummary fed;
+        fed.length = 16;
+        fed.swing = 50;
+        Seq::StepCell cell;
+        cell.bank = 0;
+        cell.pad = 1;
+        cell.stepIndex = 3;
+        cell.on = 1;
+        cell.velocity = 90;
+        cell.length = length;
+        fed.steps.push_back (cell);
+        f->sequencer.setPattern (fed);
+        f->mouseDownAt (f->geometry.gridCell (1, 3).toFloat().getCentre());
+        return f;
+    };
+
+    // 233 -> axis 208, +11 -> 219 -> 300 (a real notch crossing, past the 10 px tap slop).
+    {
+        auto f = makeFixtureWithLength (233);
+        const auto lenCell = f->geometry.editorCell (3).toFloat().getCentre();
+        f->sequencer.mouseDown (makeMouseEvent (f->sequencer, lenCell));
+        REQUIRE (f->sequencer.dragKind() == Seq::Drag::editorLength);
+        f->sequencer.mouseUp (makeMouseEvent (f->sequencer, lenCell + juce::Point<float> (0.0f, -11.0f)));
+        REQUIRE (f->listener.edits.size() == 1);
+        CHECK (f->listener.edits[0].bank == 0);
+        CHECK (f->listener.edits[0].pad == 1);
+        CHECK (f->listener.edits[0].stepIndex == 3);
+        CHECK (f->listener.edits[0].field == (int) Seq::StepField::length);
+        CHECK (f->listener.edits[0].value == 300);
+        CHECK (f->listener.edits[0].note == gc::core::kNoteUnset);
+    }
+
+    // 570 -> axis 232, +11 -> 243 -> 600. One edit, never a silent 500.
+    {
+        auto f = makeFixtureWithLength (570);
+        const auto lenCell = f->geometry.editorCell (3).toFloat().getCentre();
+        f->sequencer.mouseDown (makeMouseEvent (f->sequencer, lenCell));
+        REQUIRE (f->sequencer.dragKind() == Seq::Drag::editorLength);
+        f->sequencer.mouseUp (makeMouseEvent (f->sequencer, lenCell + juce::Point<float> (0.0f, -11.0f)));
+        REQUIRE (f->listener.edits.size() == 1);
+        CHECK (f->listener.edits[0].field == (int) Seq::StepField::length);
+        CHECK (f->listener.edits[0].value == 600);
+        CHECK (f->listener.edits[0].note == gc::core::kNoteUnset);
+    }
+}
+
+TEST_CASE ("retro A7: a melodic note record's recorded length drags with its note identity; a same-notch drag is a pure no-op")
+{
+    using Seq = gc::ui::Sequencer;
+
+    SequencerFixture f;
+    f.feedPattern();
+    {
+        Seq::PatternSummary summary;
+        summary.length = 16;
+        summary.swing = 50;
+        Seq::StepCell record;
+        record.bank = 0;
+        record.pad = 2;
+        record.stepIndex = 4;
+        record.on = 1;
+        record.velocity = 90;
+        record.length = 233;
+        record.note = 60;
+        summary.steps.push_back (record);
+        f.sequencer.setPattern (summary);
+        f.sequencer.setNoteEditorFeeds (true, 60);
+    }
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    REQUIRE (f.sequencer.selectedNote() == gc::core::kNoteUnset);
+
+    const auto lenCell = f.geometry.editorCell (3).toFloat().getCentre();
+
+    // A small same-notch move (+3 px) leaves the preview at the exact stored
+    // value (the pure helper preserves 233); it is inside the component's tap
+    // slop, so the toggle-on-tap path owns that gesture (pinned in story 21).
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, lenCell + juce::Point<float> (0.0f, -3.0f)));
+    CHECK (Seq::lengthAfterDrag (233, 3) == 233);
+
+    // Continuing the same gesture past the slop to a real notch crossing
+    // (+11 px) commits ONE note-qualified edit to 300.
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell + juce::Point<float> (0.0f, -11.0f)));
+    REQUIRE (f.listener.edits.size() == 1);
+    CHECK (f.listener.edits[0].bank == 0);
+    CHECK (f.listener.edits[0].pad == 2);
+    CHECK (f.listener.edits[0].stepIndex == 4);
+    CHECK (f.listener.edits[0].field == (int) Seq::StepField::length);
+    CHECK (f.listener.edits[0].value == 300);
+    CHECK (f.listener.edits[0].note == 60);
 }

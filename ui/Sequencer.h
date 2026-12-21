@@ -73,6 +73,11 @@ public:
     // headless tests pin the endpoints and monotonicity.
     [[nodiscard]] static int lengthDragAxis (int lengthValue) noexcept;
     [[nodiscard]] static int lengthFromDragAxis (int axisPx) noexcept;
+    // Epic-1 retro A7 (F6): a drag of deltaPx from a persisted length. When the
+    // drag stays inside the start value's axis notch the exact start value is
+    // preserved (a recorded 233 / 570 / 1796 no longer quantises on a no-travel
+    // drag); only stepping to a different notch commits the axis' quantised value.
+    [[nodiscard]] static int lengthAfterDrag (int lengthValue, int deltaPx) noexcept;
 
     // The running gesture kinds (the headless tests observe the armed drag).
     enum class Drag : int

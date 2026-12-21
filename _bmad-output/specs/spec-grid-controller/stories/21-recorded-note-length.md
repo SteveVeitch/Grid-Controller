@@ -240,3 +240,7 @@ acceptance result.
 - Final gate: `build-windows.bat test` - `gc_core_tests` **342 / 555,314**,
   `gc_ui_tests` **141 / 5,066**; golden `affb3e0eddf2a747` + both export goldens
   unchanged; `build-fold7.bat install` green.
+
+## Epic-1 retro A7 addendum (2026-12-21)
+
+- **LEN drag round-trip (retro F6, `ui/Sequencer.cpp` / `ui/Sequencer.h`):** the editor LEN drag now goes through `Sequencer::lengthAfterDrag`. A drag that stays inside the start value's whole-16th axis notch preserves the exact persisted length (e.g. 233, 570, 1796); a drag into a different notch commits the axis' quantised value, as before. The TAP rule is unchanged: a gesture ending within the 10 px tap slop is the natural toggle, so a real drag from a recorded value >100 crosses a notch first. Pinned by the pure helper and by two UI cases in `tests/SequencerTests.cpp` (crossing drags commit once with note identity). Residual (low): a drag of 10 px or less is a tap (story-21 behaviour). Ledger: `deferred-work.md` (A7/F6 FIXED).
