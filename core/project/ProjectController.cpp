@@ -126,6 +126,7 @@ io::PortStatus ProjectController::create (const juce::String& logicalPath)
     autosavePending_ = false;
     lastAutosaveSeconds_ = 0;
     revisionAtLastWrite_ = undo_.revision(); // the fresh doc starts clean
+    lastWriteWasAutosave_ = false;
 
     log (io::LogSeverity::info, "created a new project at '" + logicalPath + "'");
     return io::PortStatus::success();
@@ -200,6 +201,7 @@ io::PortStatus ProjectController::loadFrom (const juce::String& logicalPath, boo
     relinkReport_ = {};
     autosavePending_ = false;
     revisionAtLastWrite_ = undo_.revision();
+    lastWriteWasAutosave_ = false;   // the project file (openOrRestore overrides for an autosave source)
 
     log (io::LogSeverity::info, juce::String ("opened '") + logicalPath + "' (undo history: " + juce::String (undo_.depth())
                                     + " entries, redo: " + juce::String (undo_.redoDepth()) + ")");
@@ -310,6 +312,7 @@ io::PortStatus ProjectController::openOrRestore (const juce::String& logicalPath
     {
         log (io::LogSeverity::info, "process-death restore complete: the autosave is a complete, undo-consistent state");
     }
+    lastWriteWasAutosave_ = autosaveExists;   // restored an autosave (not the project file)
     projectPath_ = logicalPath; // an autosave source must not rename the project
 
     resolveAssetsAndLog();
@@ -334,6 +337,7 @@ io::PortStatus ProjectController::saveTo (const juce::String& logicalPath, const
     }
 
     revisionAtLastWrite_ = undo_.revision();
+    lastWriteWasAutosave_ = (logicalPath == autosavePathFor (projectPath_));
     log (io::LogSeverity::info, what + " written to '" + logicalPath + "' (" + juce::String (undo_.depth()) + " undo entries)");
     // An autosave beside the project is now stale by definition: the explicit
     // save is newer. Removing it keeps the openOrRestore policy sound.
@@ -471,6 +475,7 @@ io::PortStatus ProjectController::resetToNewProject()
     }
 
     revisionAtLastWrite_ = undo_.revision();   // 0: the fresh state is what is on disk
+    lastWriteWasAutosave_ = false;
     autosavePending_ = false;
     lastAutosaveSeconds_ = 0;
     log (io::LogSeverity::info, "project reset: a fresh empty project is open (the sample library is kept)");
@@ -532,6 +537,17 @@ io::PortStatus ProjectController::tick (std::int64_t nowSeconds)
     autosavePending_ = false;
     lastAutosaveSeconds_ = nowSeconds;
     return io::PortStatus::success();
+}
+
+ProjectController::SaveState ProjectController::saveState (std::int64_t docRevision) const
+{
+    if (! isOpen_)
+        return SaveState::closed;
+    if (readOnly_)
+        return SaveState::readOnly;
+    if (docRevision != revisionAtLastWrite_.load())
+        return SaveState::unsaved;
+    return lastWriteWasAutosave_.load() ? SaveState::autosaved : SaveState::saved;
 }
 
 io::PortStatus ProjectController::close()

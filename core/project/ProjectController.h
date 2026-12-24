@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 
@@ -102,6 +103,17 @@ public:
     // Revision-based dirty tracking (see UndoStack::revision): undo/redo count.
     [[nodiscard]] bool hasUnsavedChanges() const { return isOpen_ && undo_.revision() != revisionAtLastWrite_; }
 
+    // Story 28.1 (Epic 1 retro A14): the read-only save state for the chrome.
+    // The ONE owner of the write/autosave policy is this controller (AD-24): it
+    // publishes the state, the shell copies it into the transport state and the
+    // view paints it - nothing else derives a save state. `docRevision` is the
+    // engine frame's docRevision (the same undo_.revision() number taken on the
+    // engine thread, safe to read from the message thread while the engine
+    // runs): a revision still equal to the last write is saved/autosaved, a
+    // different one is unsaved. Safe to call from any thread.
+    enum class SaveState : std::uint8_t { closed, readOnly, saved, autosaved, unsaved };
+    [[nodiscard]] SaveState saveState (std::int64_t docRevision) const;
+
     // The autosave's logical path: the project file's name plus the source path's
     // hash inside the app-scoped directory (no absolute paths ever enter the doc
     // or the container; same-named projects in different directories never share
@@ -150,6 +162,10 @@ private:
     bool readOnly_ = false;
     std::int64_t lastAutosaveSeconds_ = 0;
     bool autosavePending_ = false;
-    std::int64_t revisionAtLastWrite_ = 0;
+    // Story 28.1: atomic because saveState() reads them from the message thread
+    // while the engine thread writes them (save/reset); the values are the same
+    // ones hasUnsavedChanges() always compared.
+    std::atomic<std::int64_t> revisionAtLastWrite_ { 0 };
+    std::atomic<bool> lastWriteWasAutosave_ { false };
 };
 } // namespace gc::core::project

@@ -6100,3 +6100,94 @@ TEST_CASE ("the persisted-history factory refuses an unknown op with the termina
     CHECK_FALSE (makeCommandPairFromRecord ("noSuchOp", juce::var(), pair, reason));
     CHECK (reason == "unknown undo op 'noSuchOp' in the persisted history");
 }
+
+//==============================================================================
+// Story 28.1 (Epic 1 retro A14): the read-only save state for the chrome.
+//==============================================================================
+
+TEST_CASE ("saveState: saved after create; unsaved after a command; autosaved after tick; saved after save; autosaved again")
+{
+    const auto dir = scratchDir ("savestate");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto project = dir.getChildFile ("proj.gcp");
+
+    gc::core::project::ProjectController controller (fs, services);
+    using SaveState = gc::core::project::ProjectController::SaveState;
+
+    CHECK (controller.saveState (0) == SaveState::closed);   // nothing open yet
+
+    REQUIRE (controller.create (project.getFullPathName()).ok);
+    CHECK (controller.saveState (controller.undo().revision()) == SaveState::saved);
+
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
+    CHECK (controller.saveState (controller.undo().revision()) == SaveState::unsaved);
+
+    controller.requestAutosave();
+    REQUIRE (controller.tick (1000).ok);
+    CHECK (controller.saveState (controller.undo().revision()) == SaveState::autosaved);
+
+    REQUIRE (controller.save().ok);
+    CHECK (controller.saveState (controller.undo().revision()) == SaveState::saved);
+
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (132000, 144000)).ok);
+    CHECK (controller.saveState (controller.undo().revision()) == SaveState::unsaved);
+    controller.requestAutosave();
+    REQUIRE (controller.tick (2000).ok);
+    CHECK (controller.saveState (controller.undo().revision()) == SaveState::autosaved);
+
+    // A revision from the engine frame lagging behind the last write reads
+    // unsaved (the stale-frame honesty rule); the same number reads autosaved.
+    CHECK (controller.saveState (controller.undo().revision() - 1) == SaveState::unsaved);
+
+    REQUIRE (controller.close().ok);
+    CHECK (controller.saveState (controller.undo().revision()) == SaveState::closed);
+
+    // readOnly while open read-only.
+    gc::core::project::ProjectController reader (fs, services);
+    REQUIRE (reader.openReadonly (project.getFullPathName()).ok);
+    CHECK (reader.saveState (reader.undo().revision()) == SaveState::readOnly);
+    REQUIRE (reader.close().ok);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("saveState: a restore from the autosave reads autosaved; a restore from the project file reads saved")
+{
+    const auto dir = scratchDir ("savestate-restore");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto project = dir.getChildFile ("proj2.gcp");
+    using SaveState = gc::core::project::ProjectController::SaveState;
+
+    {
+        gc::core::project::ProjectController controller (fs, services);
+        REQUIRE (controller.create (project.getFullPathName()).ok);
+        REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
+        controller.requestAutosave();
+        REQUIRE (controller.tick (1000).ok);
+        // Dropped without close(): only the autosave exists.
+    }
+    {
+        gc::core::project::ProjectController restored (fs, services);
+        REQUIRE (restored.openOrRestore (project.getFullPathName()).ok);
+        CHECK (restored.saveState (restored.undo().revision()) == SaveState::autosaved);
+        REQUIRE (restored.save().ok);
+        CHECK (restored.saveState (restored.undo().revision()) == SaveState::saved);
+        REQUIRE (restored.close().ok);
+    }
+    {
+        gc::core::project::ProjectController reopened (fs, services);
+        REQUIRE (reopened.open (project.getFullPathName()).ok);
+        CHECK (reopened.saveState (reopened.undo().revision()) == SaveState::saved);
+        REQUIRE (reopened.close().ok);
+    }
+
+    dir.deleteRecursively();
+}
