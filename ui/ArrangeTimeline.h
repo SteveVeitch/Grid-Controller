@@ -1153,6 +1153,26 @@ public:
         }
         [[nodiscard]] int clampedLaneScroll (int s) const { return juce::jlimit (0, maxLaneScroll(), s); }
         [[nodiscard]] int laneY (int index) const { return laneStackTop() + index * laneH - laneScroll; }
+        // Story 31 (D31-d): the lane scroll bar sits at the right edge of the
+        // name column with a thumb at least 44 px tall; it exists only when
+        // the lane stack is taller than the lane viewport.
+        [[nodiscard]] bool lanesScrollable() const { return maxLaneScroll() > 0; }
+        [[nodiscard]] juce::Rectangle<int> laneScrollTrack() const
+        {
+            const auto viewport = laneViewport();
+            return { nameW - 4, viewport.getY(), 4, viewport.getHeight() };
+        }
+        [[nodiscard]] juce::Rectangle<int> laneScrollThumb() const
+        {
+            const auto viewport = laneViewport();
+            const int stackH = juce::jmax (1, laneStackHeight());
+            const int thumbH = juce::jmin (viewport.getHeight(),
+                                           juce::jmax (44, viewport.getHeight() * viewport.getHeight() / stackH));
+            const int maxScroll = maxLaneScroll();
+            const int travel = juce::jmax (0, viewport.getHeight() - thumbH);
+            const int y = viewport.getY() + (maxScroll > 0 ? laneScroll * travel / maxScroll : 0);
+            return { nameW - 4, y, 4, thumbH };
+        }
 
         [[nodiscard]] juce::Rectangle<int> header() const { return { 0, 0, width, headerH }; }
         [[nodiscard]] juce::Rectangle<int> playToggle() const
@@ -1271,6 +1291,18 @@ public:
     // Story 24: the vertical lane scroll's observed state (the headless tests'
     // pin; the shells need none of this).
     [[nodiscard]] int laneScroll() const noexcept { return geometry().laneScroll; }
+
+    // Story 31 (D31-e): the header hint text - the full hint when it fits
+    // (748 px and wider), the short hint on narrow widths when the lanes
+    // scroll, otherwise nothing.
+    [[nodiscard]] juce::String headerHintText() const
+    {
+        if (getWidth() - 416 < 120)
+            return geometry().lanesScrollable() ? juce::String ("drag names to scroll") : juce::String();
+        return feed.hint.isNotEmpty()
+                   ? feed.hint
+                   : juce::String ("tap a lane to place the selected clip | drag to move | drag the edge to resize | X removes");
+    }
 
     // The span/region the gestures currently target (the tests' readout;
     // null = none).

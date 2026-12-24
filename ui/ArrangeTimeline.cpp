@@ -36,10 +36,16 @@ void ArrangeTimeline::paint (juce::Graphics& g)
 
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (12.0f);
-        g.drawText (feed.hint.isNotEmpty() ? feed.hint
-                                           : juce::String ("tap a lane to place the selected clip | drag to move | drag the edge to resize | X removes"),
-                    geo.header().withTrimmedLeft (300).withTrimmedRight (116).reduced (4, 0),
-                    juce::Justification::centredRight);
+        {
+            const auto hintText = headerHintText();
+            if (hintText.isNotEmpty())
+            {
+                const auto hintRect = geo.width - 416 < 120
+                                          ? geo.header().withTrimmedLeft (116).withTrimmedRight (116)
+                                          : geo.header().withTrimmedLeft (300).withTrimmedRight (116).reduced (4, 0);
+                g.drawFittedText (hintText, hintRect, juce::Justification::centredRight, 1, 0.7f);
+            }
+        }
 
         // Story 16: the Export card's toggle (a card inside Arrange - never a
         // tab; §1).
@@ -231,6 +237,15 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         }
     }
     g.restoreState();
+
+    // ---- story 31 (D31-d): the lane scroll bar (name column's right edge) ----
+    if (geo.lanesScrollable())
+    {
+        g.setColour (juce::Colour (Pad::rowStripe));
+        g.fillRect (geo.laneScrollTrack());
+        g.setColour (juce::Colour (laneScrollDrag_ ? Pad::tierActive : Pad::detailText));
+        g.fillRect (geo.laneScrollThumb());
+    }
 
     // ---- the playhead (telemetry; never a competing clock - AD-4) ----
     {

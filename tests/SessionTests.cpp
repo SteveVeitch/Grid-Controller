@@ -1599,3 +1599,128 @@ TEST_CASE ("story 31: a neighbour's raw body still selects the neighbour")
     REQUIRE (recorder.regionSelects.size() == 1);
     CHECK (recorder.regionSelects[0] == 2);
 }
+
+//==============================================================================
+// Story 31 (D31-d, D31-e): the lane scroll bar on the name column and the
+// cover-width short header hint.
+//==============================================================================
+
+TEST_CASE ("story 31: the scroll bar appears only when the lanes scroll and its thumb is at least 44 px tall")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    attachLaneRegion (feed, makeLaneRegion (1, 1));
+    feed.selectedRegionId = 1;   // region card open: the lane viewport ends above it
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    const auto open = timeline.geometry();
+    REQUIRE (open.lanesScrollable());
+    const auto track = open.laneScrollTrack();
+    const auto thumb = open.laneScrollThumb();
+    // Story-28 pane height 604: card top 212, lane viewport 68..212 = 144 px;
+    // thumb = max(44, 144 * 144 / 352) = 58 px.
+    CHECK (open.laneViewport().getY() == 68);
+    CHECK (open.laneViewport().getHeight() == 144);
+    CHECK (track.getX() == gc::ui::ArrangeTimeline::Geometry::nameW - 4);
+    CHECK (track.getWidth() == 4);
+    CHECK (track.getY() == open.laneViewport().getY());
+    CHECK (track.getHeight() == 144);
+    CHECK (thumb.getHeight() == 58);
+    CHECK (thumb.getHeight() >= 44);
+    CHECK (thumb.getY() == track.getY());
+    CHECK (thumb.getBottom() <= track.getBottom());
+
+    // The thumb paints in the detailText token at rest (pixel check).
+    juce::Image image (juce::Image::ARGB, 748, 604, true);
+    {
+        juce::Graphics graphics (image);
+        timeline.paint (graphics);
+    }
+    CHECK (image.getPixelAt (thumb.getCentreX(), thumb.getCentreY()).getARGB()
+           == juce::Colour (gc::ui::PadUiColours::detailText).getARGB());
+
+    // Cover pane 355 x 595: still a thumb at least 44 px tall.
+    timeline.setSize (355, 595);
+    timeline.resized();
+    const auto cover = timeline.geometry();
+    REQUIRE (cover.lanesScrollable());
+    CHECK (cover.laneScrollTrack().getHeight() == 135);
+    CHECK (cover.laneScrollThumb().getHeight() == 51);
+    CHECK (cover.laneScrollThumb().getHeight() >= 44);
+
+    // With no card the lanes all fit: no scroll bar.
+    feed.selectedRegionId = 0;
+    timeline.setFeed (feed);
+    timeline.resized();
+    const auto closed = timeline.geometry();
+    CHECK_FALSE (closed.lanesScrollable());
+    CHECK_FALSE (timeline.geometry().lanesScrollable());
+}
+
+TEST_CASE ("story 31: the thumb follows the lane scroll")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    attachLaneRegion (feed, makeLaneRegion (1, 1));
+    feed.selectedRegionId = 1;
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    const auto before = timeline.geometry();
+    const auto thumbBefore = before.laneScrollThumb();
+    const auto track = before.laneScrollTrack();
+    REQUIRE (before.maxLaneScroll() > 0);
+
+    const int nameY = before.laneViewport().getY() + 10;
+    const juce::Point<float> start (20.0f, (float) nameY);
+    const juce::Point<float> end (20.0f, (float) (nameY - 1000));
+    timeline.mouseDown (makeSessionMouseEvent (timeline, start));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, end));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, end));
+
+    const auto after = timeline.geometry();
+    REQUIRE (after.laneScroll == after.maxLaneScroll());
+    const auto thumbAfter = after.laneScrollThumb();
+    CHECK (thumbAfter.getY() > thumbBefore.getY());
+    CHECK (thumbAfter.getBottom() == track.getBottom());
+    CHECK (thumbAfter.getHeight() == thumbBefore.getHeight());
+}
+
+TEST_CASE ("story 31: the cover header shows the short hint and the wide header the long one")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    attachLaneRegion (feed, makeLaneRegion (1, 1));
+    feed.selectedRegionId = 1;
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    // Wide (748 px): the full hint, fitting the story-24/31 header rect.
+    const auto wide = timeline.headerHintText();
+    CHECK (wide.contains ("tap a lane to place the selected clip"));
+    CHECK_FALSE (wide == "drag names to scroll");
+
+    // Cover widths (355 / 401): the short hint when the lanes scroll.
+    for (const int w : { 355, 401 })
+    {
+        timeline.setSize (w, w == 355 ? 595 : 595);
+        timeline.resized();
+        REQUIRE (timeline.geometry().lanesScrollable());
+        CHECK (timeline.headerHintText() == "drag names to scroll");
+    }
+
+    // Cover width with nothing to scroll: nothing.
+    timeline.setSize (355, 595);
+    feed.selectedRegionId = 0;
+    timeline.setFeed (feed);
+    timeline.resized();
+    REQUIRE_FALSE (timeline.geometry().lanesScrollable());
+    CHECK (timeline.headerHintText().isEmpty());
+}

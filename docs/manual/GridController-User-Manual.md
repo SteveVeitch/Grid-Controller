@@ -320,6 +320,8 @@ Spans and regions cannot overlap each other on the same track. Placing, moving, 
 
 While a region, span or export card is open, the lanes end above the card. Drag a track's name cell up or down to scroll the lanes; on Windows the mouse wheel scrolls them too. Opening a region or span card brings its track into view. Tap the lane body, not the name cell, to place the selected clip.
 
+When the lanes do not all fit, a scroll bar appears on the track-name column. Drag the track names, or the bar, to move through the tracks.
+
 ## Region and span cards
 
 Tap a region to open the REGION card. It shows the region's name, START (BAR) and LENGTH (BARS) with - and + cells, a frame readout, a TRIM IN/OUT waveform strip, a FADE IN/OUT strip, **LOOP ON** or **LOOP OFF**, **REMOVE** and **CLOSE**. Drag the trim handles to choose which part of the source plays; drag the fade handles to set fade in and fade out. Each completed gesture commits one undoable edit. A short source with loop off plays once and then stays silent for the rest of the region; with loop on it repeats.
@@ -475,7 +477,7 @@ Windows behaves the same way when its window is resized: the layout reflows and 
 
 ## The cover screen
 
-The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
+The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. In Arrange the header shows a short hint, drag names to scroll, because the full hint does not fit. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
 
 ## Lock screen, calls and focus loss
 
@@ -560,6 +562,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 
 ## Arrange
 
+- Lane scroll bar on the track-name column; the selected region's amber resize bar.
 - **PLAY-ON** / **PLAY-OFF**; capture readout **CAP idle**, **ARMED**, **CAPTURING**; **EXPORT**.
 - Stream chips: **RDY**, **PRE**, **MISS**, **IDLE**; drops shown as a count followed by **DROP**.
 - Region card: **REGION**, **START (BAR)**, **LENGTH (BARS)**, **TRIM IN/OUT**, **FADE IN/OUT**, **LOOP ON** / **LOOP OFF**, **REMOVE**, **CLOSE**.
