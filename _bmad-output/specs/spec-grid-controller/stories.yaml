@@ -409,3 +409,19 @@
     section 2 (story 26.1-26.5). Every body moves verbatim; a scope-aware break
     walk is required for Engine::applyCommand (loop breaks stay break). Any
     behaviour change is a stop condition.
+
+- id: "27"
+  title: "Shared shell orchestration in ui/"
+  description: >-
+    Post-v1 structural hardening (Epic 1 retro A10, F8/F9): the identical
+    shell-orchestration twins in UiSession/PadSession move into the shared
+    ui/ShellOrchestration.{h,cpp} in six slices (support helpers, ShellMirrors +
+    mirror services, preset planning, verdict judges, import feed gate, pane
+    feeds). Behaviour-identical, [no-manual]. The parity ratchet drops 2365 ->
+    1873 identical twin lines; the tick body (27-G) stays a documented residual.
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/story-25-structural-hardening-blueprint.md
+    section 2 (story 27). Lower RATCHET_MAX_IDENTICAL_LINES and add
+    EXTRACTED_TO_UI entries in the same commit as each slice. Log strings and
+    feed order are byte-identical; 27-G is stop-gated.

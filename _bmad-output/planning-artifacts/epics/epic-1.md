@@ -425,6 +425,21 @@ unchanged, every commit `[no-manual]`.
 
 ---
 
+### Story 1.27: Shared shell orchestration in ui/ (post-v1)
+
+**Status:** done - **File:** [27-shared-shell-orchestration.md](../../specs/spec-grid-controller/stories/27-shared-shell-orchestration.md)
+
+Behaviour-identical extraction of the identical session-code twins from both
+shells into `ui/ShellOrchestration.{h,cpp}` (Epic 1 retro A10): ShellMirrors and
+the mirror services, preset planning, the reset/preset verdict judges, the
+import feed gate and the pane feeds - six slices, each lowering the
+`shell_twin_parity` ratchet (2,365 -> 1,873 identical twin lines). 21 new
+headless cases. The tick body (27-G) stays a documented residual twin.
+
+**Acceptance criteria:** in the story file.
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -446,8 +461,8 @@ unchanged, every commit `[no-manual]`.
 - **In progress:** 24 (Epic 1 close-out - docs/spec reconciliation, A9 record,
   ledger quick wins; owner legs W53, W137-W139, F153-F154 open)
 - **Hardening (post-v1 structural):** 25 (process gates - A12/A13, done), 26
-  (god-file split - A11, done), 27-28 next (A10 shared shell orchestration, A14
-  chrome honesty cells)
+  (god-file split - A11, done), 27 (shared shell orchestration - A10, done),
+  28 in progress (chrome honesty cells - A14)
 - **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)

@@ -42,7 +42,7 @@ development_status:
   1-24-epic-1-closeout: in-progress   # post-retro close-out (2026-12-24): A8 spec reconciliation (memlog 124-134 + re-derive), A9 verification-gap record (proposed for owner confirmation), ledger quick wins (count-in press, export active length, budget fixture, note-move selection, Arrange lane viewport/scroll), bookkeeping. Owner legs open: W53, W137-W139, F153-F154, F25-F30; calls Q-a/Q-b/Q-c
   1-25-process-gates: done   # post-v1 structural hardening (story-25 series, 2026-12-24; retro A12+A13): scripts/shell_twin_parity.py + ctest shell_twin_parity_check (drift = fail unless reasoned allow-list; ratchet 2365 identical twin lines; EXTRACTED_TO_UI re-fork guard; fail-closed exit 2; --self-test), README Rules review gate + session log, ui-framework section 5 item 14, memlog 135. Process/script only - no ui/core/shells change, [no-manual]. Gate: core 365/563,154, UI 168/7,027, manual_source_check passed, ctest 4/4; goldens unchanged
   1-26-god-file-split: done   # post-v1 structural hardening (story 26, 2026-12-24; retro A11): 10 domain headers + DocCommandFactory.h/.cpp (31-op table); 29 EngineApply handlers (12 loop breaks preserved); kMinPersistedTempoMilliBpm, MathOps.h divFloor, PatternStepOrder.h; hex colours to tokens. Zero behaviour change, goldens unchanged, [no-manual]. Gate: core 369/564,614, UI 169/7,032, ctest 4/4; build-fold7 assembleDebug green
-  1-27-shared-shell-orchestration: ready-for-dev   # post-v1 structural hardening (retro A10): extract the identical shell twins into ui/ShellOrchestration.*, one slice per commit, parity ratchet lowered per slice. Behaviour-identical, [no-manual]; Android compile gate only (device legs owner-owed)
+  1-27-shared-shell-orchestration: done   # post-v1 structural hardening (story 27, 2026-12-24; retro A10): ui/ShellOrchestration.{h,cpp} with ShellMirrors + 6 slices (27-A..27-F); 21 ShellOrchestrationTests cases; parity ratchet 2365 -> 1873 (150 pairs / 30 documented); 27-G tick body residual. Behaviour-identical, [no-manual]. Gate: core 371/564,644, UI 190/7,397, ctest 4/4; build-fold7 assembleDebug green
   1-28-chrome-honesty-cells: ready-for-dev   # post-v1 structural hardening (retro A14; the one user-facing story): OS output route, device buffer, save state in the transport strip (L1: 24 px status line; owner confirmation call), note-move refusal visible if the slot is reachable; manual master updated in the same commit; hands-check W140-W143 / F155-F158
   epic-1-retrospective: done
 action_items:
@@ -139,7 +139,8 @@ action_items:
       are ~38% near-duplicate lines; UiSession 4,808 lines, PadSession 5,590. (Epic
       1 retro F8)"
     owner: "future story"
-    status: open
+    status: done
+    note: "story 27 (2026-12-24): ui/ShellOrchestration.{h,cpp} - ShellMirrors, mirror services, preset planning, verdict judges, ImportFeedGate, pane feeds; ratchet 2365 -> 1873. 27-G tick body residual."
     ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md"
   - id: "epic-1-retro-item-11-god-file-remediation"
     epic: 1
