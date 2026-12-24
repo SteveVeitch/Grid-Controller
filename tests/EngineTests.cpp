@@ -9069,3 +9069,112 @@ TEST_CASE ("story 33: a backward locate during playback finds the target's first
     REQUIRE (harness.readEngine (afterPull));
     CHECK (afterPull.trackAudioFeed.tracks[0].underruns == underrunsBefore);
 }
+
+namespace
+{
+// Story 33 (33.4): eight tracks, one region each on the story-19 bar
+// geometry (bars 0/2/4/6/8, cycling over the eight tracks), 480 BPM (one bar
+// = 24,000 frames, the lookahead = 48,000 frames = 187.5 buffers), prefilled
+// at play and not serviced until the test calls runEngine.
+void setupStory33Stall (EngineHarness& harness)
+{
+    const juce::String hashHex = juce::String::repeatedString ("d", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    for (int i = 0; i < gc::core::kMaxTracks; ++i)
+        harness.addTrack (i + 1, "T", 1000, 0);
+    writeStreamCache (harness, hashHex, 48000, 1000);
+    const int bars[gc::core::kMaxTracks] = { 0, 2, 4, 6, 8, 0, 2, 4 };
+    for (int i = 0; i < gc::core::kMaxTracks; ++i)
+    {
+        gc::core::project::AudioRegion region;
+        region.trackId = i + 1;
+        region.name = "Region " + juce::String (i + 1);
+        region.hashHex = hashHex;
+        region.startBar = bars[i];
+        region.lengthBars = 64;
+        region.sourceLengthFrames = 1000;
+        region.loop = 1;
+        REQUIRE (addRegion (harness, region));
+    }
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+}
+} // namespace
+
+TEST_CASE ("story 33: a region track survives a scripted engine stall up to the lookahead without an underrun")
+{
+    constexpr std::int64_t kBarFrames = 24000;
+    const std::int64_t lookaheadFrames = std::min<std::int64_t> (gc::core::kStreamLookaheadBars * kBarFrames,
+                                                                 gc::core::kStreamRingFrames / 2);
+    const int lookaheadBuffers = (int) ((lookaheadFrames + kPullFrames - 1) / kPullFrames);   // 188
+    const int stallBuffers = lookaheadBuffers - 1;                                           // 187
+
+    {
+        // Up to the lookahead minus one buffer: no drop on any lane.
+        EngineHarness harness;
+        setupStory33Stall (harness);
+        for (int b = 0; b < stallBuffers; ++b)
+            juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+        harness.runEngine();
+        EngineTelemetryFrame frame;
+        REQUIRE (harness.readEngine (frame));
+        REQUIRE (frame.trackAudioFeed.trackCount == gc::core::kMaxTracks);
+        for (int t = 0; t < gc::core::kMaxTracks; ++t)
+        {
+            CHECK (frame.trackAudioFeed.tracks[(std::size_t) t].underruns == 0);
+            CHECK (frame.trackAudioFeed.tracks[(std::size_t) t].firstUnderrunSample == 0);
+        }
+    }
+    {
+        // Past the lookahead (one buffer beyond the lookahead count): exactly
+        // one underrun per region track, recorded at the first unfilled block.
+        EngineHarness harness;
+        setupStory33Stall (harness);
+        const int pulled = lookaheadBuffers + 1;   // 189 buffers
+        for (int b = 0; b < pulled; ++b)
+            juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+        harness.runEngine();
+        EngineTelemetryFrame frame;
+        REQUIRE (harness.readEngine (frame));
+        REQUIRE (frame.trackAudioFeed.trackCount == gc::core::kMaxTracks);
+        for (int t = 0; t < gc::core::kMaxTracks; ++t)
+        {
+            const auto& row = frame.trackAudioFeed.tracks[(std::size_t) t];
+            CHECK (row.underruns == 1);
+            // The first unwritten block after the lookahead prefilled blocks
+            // 0..187 (up to 48,000) starts at block 188 = 48,128.
+            CHECK (row.firstUnderrunSample == 48128);
+            CHECK (row.lastUnderrunSample == 48128);
+        }
+    }
+}
+
+TEST_CASE ("story 33: after a stall the fill catches up without a second underrun")
+{
+    EngineHarness harness;
+    setupStory33Stall (harness);
+    constexpr int kLookaheadBuffers = 188;
+    const int pulled = kLookaheadBuffers + 1;   // crosses into the unwritten block
+    for (int b = 0; b < pulled; ++b)
+        juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+    // The engine catches up the fill from the end of the stalled cursor.
+    harness.runEngine();
+    EngineTelemetryFrame afterStall;
+    REQUIRE (harness.readEngine (afterStall));
+    for (int t = 0; t < gc::core::kMaxTracks; ++t)
+        CHECK (afterStall.trackAudioFeed.tracks[(std::size_t) t].underruns == 1);
+
+    // The next buffers are stable and no second underrun is counted.
+    for (int b = pulled; b < pulled + 32; ++b)
+    {
+        juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+        harness.runEngine();
+    }
+    EngineTelemetryFrame afterCatchUp;
+    REQUIRE (harness.readEngine (afterCatchUp));
+    for (int t = 0; t < gc::core::kMaxTracks; ++t)
+        CHECK (afterCatchUp.trackAudioFeed.tracks[(std::size_t) t].underruns == 1);
+}
