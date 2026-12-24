@@ -2798,8 +2798,9 @@ public:
                 takeCounter_ = juce::jmax (takeCounter_,
                                            entry.name.fromFirstOccurrenceOf ("Take ", false, false).getIntValue() + 1);
         pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
+        refreshPatternFiles (fs, services, mainView);
 
-        // Story 15 (D12): the prewarm — the caches mint for every region asset
+        // Story 15 (D12): the prewarm - the caches mint for every region asset
         // at project open (visible progress; a failed mint names the asset and
         // the stage), and the peaks cache seeds beside it.
         prewarmRegionCaches();
@@ -3505,36 +3506,9 @@ private:
 
     void sequencerNoteMoved (int bank, int pad, int stepIndex, int note, int newNote) override
     {
-        const auto* current = findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
-        if (current == nullptr)
-            return;
-        if (findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, newNote) != nullptr)
-        {
-            // The target key is occupied: the visible refusal (a second
-            // note-keyed record on one key is not a command - the story's
-            // collision rule covers velocity overwrites, not note moves).
-            services.log (LogSeverity::warning, juce::String ("note move refused: the key ")
-                             + juce::String (newNote) + " already carries a record at step "
-                             + juce::String (stepIndex));
-            return;
-        }
-        if (engine == nullptr)
-            return;
-        if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetStepNoteCommand> (bank, pad, stepIndex, note, newNote)); ! status.ok)
-        {
-            services.log (LogSeverity::error, "note move refused: " + status.reason);
-            return;
-        }
-        auto moved = *current;   // the mirror stores what the doc now holds
-        moved.note = newNote;
-        eraseNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
-        mirrors.patternMirror.steps.push_back (moved);
-        pushProgramsToViews();
-        services.log (LogSeverity::info, juce::String ("note moved at ") + juce::String (bank) + "/"
-                          + juce::String (pad) + " step " + juce::String (stepIndex) + ": "
-                          + juce::String (note) + " -> " + juce::String (newNote)
-                          + " (SetStepNoteCommand on the engine thread; undoable, AD-10)");
+        IndexSampleNameLookup lookup (index);
+        noteMoved (mirrors, engine.get(), services, mainView, lookup, selectedPadId, commandedNoteRepeat,
+                   bank, pad, stepIndex, note, newNote);
     }
 
     // Story 20 (CAP-16): the preset chooser's ONE apply gesture. Resolve the
@@ -3609,6 +3583,7 @@ private:
             presetPending.unmatched.push_back ((int) role);
         presetPending.beforePattern = mirrors.patternMirror;
         presetPending.beforeTempo = mirrors.tempoMirrorMilli;
+        presetPending.patternName.clear();
 
         // The optimistic mirror: the command's exact end-state, canonically ordered.
         mirrors.patternMirror.length = after.length;
@@ -3642,20 +3617,34 @@ private:
         return plan.preset != nullptr && plan.refusal.isEmpty() && plan.identity;
     }
 
+    // Story 39 (Epic 2 W5): the pattern-file chooser's forwards. All bodies
+    // live in ui/ShellOrchestration (Section 27-H); these stay one-line twins.
+    void sequencerPatternSaveRequested (const juce::String& name) override
+    {
+        IndexSampleNameLookup lookup (index);
+        patternShellSave (mainView, mirrors, fs, services, lookup, name);
+    }
+
+    void sequencerPatternLoadChosen (const juce::String& name) override
+    {
+        IndexSampleNameLookup lookup (index);
+        patternShellLoad (mainView, mirrors, engine.get(), fs, services, lookup, presetPending, selectedPadId,
+                          commandedNoteRepeat, lastEngineDocRevision, lastRefusalStamp, name);
+    }
+
+    bool sequencerPatternAlreadyMatches (const juce::String& name) override
+    {
+        return patternShellAlreadyMatches (mainView, mirrors, fs, services, name);
+    }
+
+    int sequencerPatternStepCount (const juce::String& name) override
+    {
+        return patternShellStepCount (fs, services, name);
+    }
+
     void pushPresetKitReport()
     {
-        if (mainView == nullptr)
-            return;
-        gc::ui::Sequencer::PresetKitReport report;
-        report.bank = mainView->stepsPane().getBank();
-        report.available = engine != nullptr;
-        report.padForRole.fill (-1);
-        if (report.available)
-        {
-            const auto mapping = presetRoleMappingForBank (mirrors, report.bank, IndexSampleNameLookup (index));
-            report.padForRole = mapping.pad;
-        }
-        mainView->stepsPane().setPresetKitReport (report);
+        gc::ui::shell::pushPresetKitReport (mainView, mirrors, engine != nullptr, IndexSampleNameLookup (index));
     }
 
     [[nodiscard]] gc::ui::Sequencer::PresetResult makePresetResult (gc::ui::Sequencer::PresetResult::Outcome outcome,
@@ -3691,34 +3680,9 @@ private:
     // mirror honest without a UI-thread doc read.
     void servicePresetVerdict (std::int64_t docRevision, const gc::core::engine::Refusal& refusal)
     {
-        const auto verdict = judgePresetVerdict (presetPending, docRevision, refusal);
-        if (verdict == PresetVerdict::none)
-            return;
-        if (verdict == PresetVerdict::applied)
-        {
-            auto result = makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::applied,
-                                            presetPending.presetId, presetPending.bank);
-            result.stepCount = presetPending.stepCount;
-            result.unmatchedRoleIds = presetPending.unmatched;
-            pushPresetResult (result);
-            return;
-        }
-        mirrors.patternMirror = presetPending.beforePattern;
-        mirrors.tempoMirrorMilli = presetPending.beforeTempo;
-        mirrors.tempoCommandsInFlight = 0;
-        pushProgramsToViews();
-        if (verdict == PresetVerdict::refused)
-        {
-            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
-                                                presetPending.presetId, presetPending.bank,
-                                                refusalTextFor (refusal)));
-            services.log (LogSeverity::warning, "preset refused by the engine: " + refusalTextFor (refusal));
-            return;
-        }
-        pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
-                                            presetPending.presetId, presetPending.bank,
-                                            "no verdict from the engine within 3 s"));
-        services.log (LogSeverity::warning, "preset apply timed out (no doc revision, no refusal)");
+        IndexSampleNameLookup lookup (index);
+        servicePresetResult (presetPending, docRevision, refusal, mirrors, mainView, lookup, selectedPadId,
+                             commandedNoteRepeat, services);
     }
 
     // One undoable SetStepCommand from the mirror's before to the candidate
@@ -5216,13 +5180,7 @@ private:
 
     void pushProgramsToViews()
     {
-        if (mainView == nullptr)
-            return;
-        mainView->performGrid().setPrograms (gridProgramVector (mirrors, IndexSampleNameLookup (index)));
-        mainView->performGrid().setCaptureTier (mirrors.captureTier);   // story 8: the tier feed rides the same push
-        mainView->performGrid().setBankNames (mirrors.bankNamesMirror);   // story 16a: the BankRow's display names
-        mainView->editor().setProgram (editorSummary (mirrors, selectedPadId, IndexSampleNameLookup (index)));
-        pushPatternToViews (mainView, mirrors, commandedNoteRepeat);   // story 9: the Steps pane's pattern mirror rides the same push
+        gc::ui::shell::pushProgramsToViews (mainView, mirrors, IndexSampleNameLookup (index), selectedPadId, commandedNoteRepeat);
     }
 
     // Story 9 (AD-24): the Steps pane's pattern feed — the doc mirror (the

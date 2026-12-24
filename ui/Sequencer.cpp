@@ -59,6 +59,42 @@ Sequencer::CellMarks Sequencer::cellMarks (int row, int col) const
 void Sequencer::resized()
 {
     recomputeGeometry (geometry.firstCol);
+    if (patternNameField.isVisible())
+        patternNameField.setBounds (patternNameFieldCell());
+}
+
+void Sequencer::setupPatternNameField()
+{
+    patternNameField.setColour (juce::TextEditor::backgroundColourId, juce::Colour (Pad::paneBackground));
+    patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+    patternNameField.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (Pad::tierActive));
+    patternNameField.setColour (juce::TextEditor::textColourId, juce::Colour (Pad::text));
+    patternNameField.setFont (juce::FontOptions (14.0f));
+    patternNameField.setTextToShowWhenEmpty ("pattern name", juce::Colour (Pad::detailText));
+    patternNameField.onTextChange = [this]
+    {
+        if (patternSaveRefusal_.isNotEmpty())
+        {
+            patternSaveRefusal_.clear();
+            patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+            repaint();
+        }
+    };
+    patternNameField.setVisible (false);
+    addChildComponent (patternNameField);
+}
+
+void Sequencer::setPresetCardStage (PresetCard stage)
+{
+    presetCard = stage;
+    const bool saving = stage == PresetCard::patternSave;
+    if (patternNameField.isVisible() != saving)
+    {
+        patternNameField.setVisible (saving);
+        if (saving)
+            patternNameField.setBounds (patternNameFieldCell());
+    }
+    repaint();
 }
 
 //==============================================================================
@@ -591,7 +627,8 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
         drag = Drag::none;
         dragPreview = 0;
         pendingTap.valid = false;
-        presetCard = PresetCard::families;
+        confirmKind = ConfirmKind::preset;
+        setPresetCardStage (PresetCard::families);
         presetPending = -1;
         presetResult = {};
         repaint();
@@ -1190,6 +1227,108 @@ juce::Rectangle<int> Sequencer::presetCancelCell() const
     return { area.getRight() - 140, area.getBottom() - 52, 140, 52 };
 }
 
+// Story 39: the pattern-file cells. The two entry rows sit under the family
+// rows in the first card (44 px high, the touch floor); the save card's name
+// row holds the text field and DONE/CANCEL; the load card lists stored names
+// with EXPORT/IMPORT in its bottom row.
+juce::Rectangle<int> Sequencer::patternSaveRowCell() const
+{
+    const auto area = presetCardBounds();
+    const int y = area.getY() + 52 + gc::core::seq::kStepPresetFamilyCount * 52 + 8;
+    return { area.getX() + 8, y, area.getWidth() - 16, 44 };
+}
+
+juce::Rectangle<int> Sequencer::patternLoadRowCell() const
+{
+    auto row = patternSaveRowCell();
+    row.setY (row.getBottom() + 4);
+    return row;
+}
+
+juce::Rectangle<int> Sequencer::patternNameFieldCell() const
+{
+    const auto area = presetCardBounds();
+    auto inner = juce::Rectangle<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
+    inner.removeFromRight (72);
+    inner.removeFromRight (4);
+    inner.removeFromRight (72);
+    inner.removeFromRight (4);
+    return inner;
+}
+
+juce::Rectangle<int> Sequencer::patternSaveDoneCell() const
+{
+    const auto area = presetCardBounds();
+    const auto row = juce::Rectangle<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
+    return { row.getRight() - 72 - 4 - 72, row.getY(), 72, row.getHeight() };
+}
+
+juce::Rectangle<int> Sequencer::patternSaveCancelCell() const
+{
+    const auto area = presetCardBounds();
+    const auto row = juce::Rectangle<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
+    return { row.getRight() - 72, row.getY(), 72, row.getHeight() };
+}
+
+juce::Rectangle<int> Sequencer::patternListRowCell (int index) const
+{
+    const auto area = presetCardBounds();
+    return { area.getX() + 8, area.getY() + 52 + 4 + index * 48, area.getWidth() - 16, 44 };
+}
+
+juce::Rectangle<int> Sequencer::patternExportCell() const
+{
+    const auto area = presetCardBounds();
+    const auto row = juce::Rectangle<int> { area.getX() + 8, area.getBottom() - 48, area.getWidth() - 16, 44 };
+    return row.withWidth ((row.getWidth() - 4) / 2);
+}
+
+juce::Rectangle<int> Sequencer::patternImportCell() const
+{
+    auto cell = patternExportCell();
+    cell.setX (cell.getRight() + 4);
+    cell.setWidth (presetCardBounds().getWidth() - 16 - 4 - cell.getWidth());
+    return cell;
+}
+
+bool Sequencer::isValidPatternName (const juce::String& name, juce::String& outReason)
+{
+    outReason.clear();
+    if (name.isEmpty())
+    {
+        outReason = "enter a pattern name";
+        return false;
+    }
+    if (name.length() > gc::core::kMaxPatternFileNameChars)
+    {
+        outReason = "a pattern name is at most " + juce::String (gc::core::kMaxPatternFileNameChars)
+                    + " characters";
+        return false;
+    }
+    for (const auto ch : name)
+    {
+        const auto c = (juce::juce_wchar) ch;
+        const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                             || c == '-' || c == '_';
+        if (! allowed)
+        {
+            outReason = "use letters, digits, '-' or '_' only";
+            return false;
+        }
+    }
+    return true;
+}
+
+juce::String Sequencer::nextDefaultPatternName (const juce::StringArray& existing)
+{
+    for (int index = 1;; ++index)
+    {
+        const juce::String candidate = "Pattern-" + juce::String (index);
+        if (! existing.contains (candidate))
+            return candidate;
+    }
+}
+
 namespace
 {
 [[nodiscard]] int presetCountInFamily (gc::core::seq::StepPresetFamily family)
@@ -1223,15 +1362,26 @@ namespace
 
 juce::String Sequencer::presetStatusText() const
 {
+    if (presetResult.outcome == PresetResult::Outcome::saved)
+        return "Saved " + (presetResult.patternName.isNotEmpty() ? presetResult.patternName
+                                                                : juce::String ("pattern"));
     if (presetResult.outcome == PresetResult::Outcome::applied)
     {
+        if (presetResult.patternName.isNotEmpty())
+            return "Loaded " + presetResult.patternName;
         const auto* preset = gc::core::seq::stepPresetById (presetResult.presetId);
         return juce::String ("Applied ") + (preset != nullptr ? juce::String (preset->label) : juce::String ("preset"));
     }
     if (presetResult.outcome == PresetResult::Outcome::refused)
+    {
+        if (presetResult.patternName.isNotEmpty())
+            return presetResult.saving ? "Not saved" : "Not loaded";
         return "Not applied";
+    }
     if (presetResult.outcome == PresetResult::Outcome::unchanged)
     {
+        if (presetResult.patternName.isNotEmpty())
+            return "Already matches " + presetResult.patternName;
         const auto* preset = gc::core::seq::stepPresetById (presetResult.presetId);
         return juce::String ("Already matches ") + (preset != nullptr ? juce::String (preset->label) : juce::String ("this preset"));
     }
@@ -1263,8 +1413,28 @@ juce::String Sequencer::presetMissingRoles() const
     return joined;
 }
 
+juce::String Sequencer::patternConfirmSummaryText() const
+{
+    if (confirmKind == ConfirmKind::patternSaveOverwrite)
+        return juce::String ("Replace the stored pattern file '") + pendingPatternName
+               + "' with bank " + juce::String (getBank()) + "'s pattern.";
+    if (confirmKind == ConfirmKind::patternLoad)
+    {
+        int bankRecords = 0;
+        for (const auto& step : pattern.steps)
+            if (step.bank == getBank())
+                ++bankRecords;
+        return pendingPatternName + ": " + juce::String (pendingPatternSteps) + " step(s) replace "
+               + juce::String (bankRecords) + " record(s).";
+    }
+    return {};
+}
+
 juce::String Sequencer::presetConfirmSummaryText() const
 {
+    if (confirmKind == ConfirmKind::patternSaveOverwrite || confirmKind == ConfirmKind::patternLoad)
+        return patternConfirmSummaryText();
+
     const auto* preset = gc::core::seq::stepPresetById (presetPending);
     int bankRecords = 0;
     for (const auto& step : pattern.steps)
@@ -1297,7 +1467,65 @@ void Sequencer::emitPendingPreset()
     if (presetPending < 0)
         return;
     listener.sequencerPresetChosen (getBank(), presetPending);
-    presetCard = PresetCard::subgenres;
+    setPresetCardStage (PresetCard::subgenres);
+    presetResult = {};
+    repaint();
+}
+
+// Story 39: the pattern chooser's transitions (one home for the stage change,
+// the name field and the confirm/emit bookkeeping).
+void Sequencer::openPatternSave()
+{
+    confirmKind = ConfirmKind::preset;
+    selectedPatternName.clear();
+    pendingPatternName.clear();
+    patternSaveRefusal_.clear();
+    patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+    patternNameField.setText (nextDefaultPatternName (patternFileNames), false);
+    setPresetCardStage (PresetCard::patternSave);
+    patternNameField.setBounds (patternNameFieldCell());
+}
+
+void Sequencer::commitPatternSave()
+{
+    const juce::String name = patternNameField.getText().trim();
+    juce::String reason;
+    if (! isValidPatternName (name, reason))
+    {
+        patternSaveRefusal_ = reason;
+        patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::dangerRefusal));
+        repaint();
+        return;
+    }
+    patternSaveRefusal_.clear();
+    patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+    if (patternFileNames.contains (name))
+    {
+        // Story 39 D39-c: an existing name is overwritten only after the
+        // danger-token confirmation (the same OVERWRITE/CANCEL card).
+        pendingPatternName = name;
+        confirmKind = ConfirmKind::patternSaveOverwrite;
+        confirmReturnCard = PresetCard::patternSave;
+        setPresetCardStage (PresetCard::confirm);
+        return;
+    }
+    emitPatternSave (name);
+}
+
+void Sequencer::emitPatternSave (const juce::String& name)
+{
+    listener.sequencerPatternSaveRequested (name);
+    confirmKind = ConfirmKind::preset;
+    setPresetCardStage (PresetCard::families);
+    presetResult = {};
+    repaint();
+}
+
+void Sequencer::emitPatternLoad (const juce::String& name)
+{
+    listener.sequencerPatternLoadChosen (name);
+    confirmKind = ConfirmKind::preset;
+    setPresetCardStage (PresetCard::patternLoad);
     presetResult = {};
     repaint();
 }
@@ -1306,8 +1534,9 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
 {
     if (presetCloseCell().contains (position))
     {
-        presetCard = PresetCard::closed;
+        setPresetCardStage (PresetCard::closed);
         presetPending = -1;
+        confirmKind = ConfirmKind::preset;
         presetResult = {};
         repaint();
         return;
@@ -1315,11 +1544,23 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
 
     if (presetCard == PresetCard::families)
     {
+        if (patternSaveRowCell().contains (position))
+        {
+            openPatternSave();
+            return;
+        }
+        if (patternLoadRowCell().contains (position))
+        {
+            confirmKind = ConfirmKind::preset;
+            setPresetCardStage (PresetCard::patternLoad);
+            return;
+        }
         for (int i = 0; i < gc::core::seq::kStepPresetFamilyCount; ++i)
             if (presetFamilyCell (i).contains (position))
             {
                 presetFamily_ = (gc::core::seq::StepPresetFamily) i;
-                presetCard = PresetCard::subgenres;
+                confirmKind = ConfirmKind::preset;
+                setPresetCardStage (PresetCard::subgenres);
                 presetPending = -1;
                 repaint();
                 return;
@@ -1327,16 +1568,91 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
         return;
     }
 
+    if (presetCard == PresetCard::patternSave)
+    {
+        if (patternSaveDoneCell().contains (position))
+        {
+            commitPatternSave();
+            return;
+        }
+        if (patternSaveCancelCell().contains (position))
+        {
+            confirmKind = ConfirmKind::preset;
+            setPresetCardStage (PresetCard::families);
+            return;
+        }
+        return;
+    }
+
+    if (presetCard == PresetCard::patternLoad)
+    {
+        if (presetBackCell().contains (position))
+        {
+            confirmKind = ConfirmKind::preset;
+            setPresetCardStage (PresetCard::families);
+            return;
+        }
+        if (patternExportCell().contains (position))
+        {
+            if (selectedPatternName.isNotEmpty())
+                listener.sequencerPatternExportRequested (selectedPatternName);
+            return;
+        }
+        if (patternImportCell().contains (position))
+        {
+            listener.sequencerPatternImportRequested();
+            return;
+        }
+        const int areaBottom = presetCardBounds().getY() + presetCardBounds().getHeight() - 52;
+        for (int i = 0; i < patternFileNames.size(); ++i)
+        {
+            const auto row = patternListRowCell (i);
+            if (row.getY() + row.getHeight() > areaBottom)
+                break;
+            if (row.contains (position))
+            {
+                const juce::String name = patternFileNames[i];
+                selectedPatternName = name;
+                // Story 39 D39-d: the same question a preset asks - the shell
+                // answers through planPatternFile; a match emits straight
+                // through (the result reports Already matches, no command),
+                // otherwise the overwrite confirmation names the step count.
+                if (listener.sequencerPatternAlreadyMatches (name))
+                {
+                    emitPatternLoad (name);
+                }
+                else
+                {
+                    pendingPatternName = name;
+                    pendingPatternSteps = juce::jmax (0, listener.sequencerPatternStepCount (name));
+                    confirmKind = ConfirmKind::patternLoad;
+                    confirmReturnCard = PresetCard::patternLoad;
+                    setPresetCardStage (PresetCard::confirm);
+                }
+                repaint();
+                return;
+            }
+        }
+        return;
+    }
+
     if (presetCard == PresetCard::confirm)
     {
         if (presetConfirmCell().contains (position))
         {
-            emitPendingPreset();
+            if (confirmKind == ConfirmKind::patternSaveOverwrite)
+                emitPatternSave (pendingPatternName);
+            else if (confirmKind == ConfirmKind::patternLoad)
+                emitPatternLoad (pendingPatternName);
+            else
+                emitPendingPreset();
             return;
         }
         if (presetCancelCell().contains (position))
         {
-            presetCard = PresetCard::subgenres;
+            const auto back = confirmKind == ConfirmKind::preset ? PresetCard::subgenres : confirmReturnCard;
+            confirmKind = ConfirmKind::preset;
+            setPresetCardStage (back);
             repaint();
             return;
         }
@@ -1346,7 +1662,7 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
     // subgenres
     if (presetBackCell().contains (position))
     {
-        presetCard = PresetCard::families;
+        setPresetCardStage (PresetCard::families);
         repaint();
         return;
     }
@@ -1369,12 +1685,44 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
             // that already equals the bank's state is emitted straight through
             // and comes back as "Already matches" (no prompt, no command).
             if (targetHasSteps && ! listener.sequencerPresetAlreadyMatches (getBank(), id))
-                presetCard = PresetCard::confirm;
+            {
+                confirmKind = ConfirmKind::preset;
+                confirmReturnCard = PresetCard::subgenres;
+                setPresetCardStage (PresetCard::confirm);
+            }
             else
                 emitPendingPreset();
             repaint();
             return;
         }
+}
+
+void Sequencer::paintPresetStatusBlock (juce::Graphics& g, int x, int y, int width) const
+{
+    g.setColour (juce::Colour (presetResult.outcome == PresetResult::Outcome::refused ? Pad::dangerRefusal
+                                                                                        : Pad::detailText));
+    g.setFont (monoFont (12.0f));
+    g.drawFittedText (presetStatusText(), { x, y, width, 26 },
+                      juce::Justification::centredLeft, 1, 0.8f);
+    juce::String second;
+    if (presetResult.outcome == PresetResult::Outcome::refused
+        || presetResult.outcome == PresetResult::Outcome::unchanged)
+        second = presetResult.reason;
+    else if (presetResult.outcome == PresetResult::Outcome::saved)
+        second = presetResult.reason.isNotEmpty() ? presetResult.reason
+                                                  : juce::String (presetResult.stepCount) + " step(s) saved";
+    else if (presetResult.outcome == PresetResult::Outcome::applied)
+    {
+        if (presetResult.patternName.isNotEmpty())
+            second = juce::String (presetResult.stepCount) + " step(s) loaded";
+        else
+            second = juce::String (presetResult.stepCount) + " steps - silent: " + presetMissingRoles();
+    }
+    else
+        second = presetMissingRoles().isNotEmpty() ? "Missing: " + presetMissingRoles()
+                                                   : juce::String ("All roles mapped");
+    g.drawFittedText (second, { x, y + 24, width, 26 },
+                      juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void Sequencer::paintPresetCard (juce::Graphics& g) const
@@ -1402,6 +1750,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     g.saveState();
     g.reduceClipRegion (area);
     drawCell (presetCloseCell(), "CLOSE", false);
+    const bool showStatus = presetResult.outcome != PresetResult::Outcome::none;
 
     if (presetCard == PresetCard::families)
     {
@@ -1415,6 +1764,10 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
             drawCell (presetFamilyCell (i),
                       familyLabel (family) + " (" + juce::String (presetCountInFamily (family)) + ")", false);
         }
+        drawCell (patternSaveRowCell(), "SAVE FILE", false);
+        drawCell (patternLoadRowCell(), "LOAD FILE", false);
+        if (showStatus)
+            paintPresetStatusBlock (g, area.getX() + 8, patternLoadRowCell().getBottom() + 8, area.getWidth() - 16);
     }
     else if (presetCard == PresetCard::subgenres)
     {
@@ -1436,30 +1789,64 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
 
         const int perRow = area.getWidth() < 620 ? 3 : 6;
         const int rows = (count + perRow - 1) / perRow;
-        int y = area.getY() + 52 + rows * 56;
-        g.setColour (juce::Colour (presetResult.outcome == PresetResult::Outcome::refused ? Pad::dangerRefusal
-                                                                                            : Pad::detailText));
-        g.setFont (monoFont (12.0f));
-        g.drawFittedText (presetStatusText(), { area.getX() + 8, y, area.getWidth() - 16, 26 },
+        paintPresetStatusBlock (g, area.getX() + 8, area.getY() + 52 + rows * 56, area.getWidth() - 16);
+    }
+    else if (presetCard == PresetCard::patternSave)
+    {
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (15.0f));
+        g.drawFittedText ("SAVE FILE", { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
                           juce::Justification::centredLeft, 1, 0.8f);
-        juce::String second;
-        if (presetResult.outcome == PresetResult::Outcome::refused
-            || presetResult.outcome == PresetResult::Outcome::unchanged)
-            second = presetResult.reason;
-        else if (presetResult.outcome == PresetResult::Outcome::applied)
-            second = juce::String (presetResult.stepCount) + " steps - silent: " + presetMissingRoles();
-        else
-            second = presetMissingRoles().isNotEmpty() ? "Missing: " + presetMissingRoles()
-                                                       : juce::String ("All roles mapped");
-        g.drawFittedText (second, { area.getX() + 8, y + 24, area.getWidth() - 16, 26 },
-                          juce::Justification::centredLeft, 1, 0.8f);
+        drawCell (patternSaveDoneCell(), "DONE", false);
+        drawCell (patternSaveCancelCell(), "CANCEL", false);
+        if (patternSaveRefusal_.isNotEmpty())
+        {
+            g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.setFont (monoFont (12.0f));
+            g.drawFittedText (patternSaveRefusal_,
+                              { area.getX() + 12, patternNameFieldCell().getBottom() + 8, area.getWidth() - 24, 26 },
+                              juce::Justification::centredLeft, 1, 0.8f);
+        }
+        if (showStatus)
+            paintPresetStatusBlock (g, area.getX() + 8, patternNameFieldCell().getBottom() + 34,
+                                    area.getWidth() - 16);
+    }
+    else if (presetCard == PresetCard::patternLoad)
+    {
+        drawCell (presetBackCell(), "BACK", false);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (monoFont (15.0f));
+        g.drawFittedText ("LOAD FILE", { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
+                          juce::Justification::centred, 1, 0.8f);
+        const int listLimit = patternExportCell().getY() - 56;
+        for (int i = 0; i < patternFileNames.size(); ++i)
+        {
+            const auto row = patternListRowCell (i);
+            if (row.getBottom() > listLimit)
+                break;
+            drawCell (row, patternFileNames[i], patternFileNames[i] == selectedPatternName);
+        }
+        if (patternFileNames.isEmpty())
+        {
+            g.setColour (juce::Colour (Pad::detailText));
+            g.setFont (monoFont (12.0f));
+            g.drawFittedText ("no saved patterns", { area.getX() + 12, area.getY() + 60, area.getWidth() - 24, 26 },
+                              juce::Justification::centredLeft, 1, 0.8f);
+        }
+        if (showStatus)
+            paintPresetStatusBlock (g, area.getX() + 8, patternExportCell().getY() - 52, area.getWidth() - 16);
+        drawCell (patternExportCell(), "EXPORT", false);
+        drawCell (patternImportCell(), "IMPORT", false);
     }
     else // confirm
     {
         g.setColour (juce::Colour (Pad::dangerRefusal));
         g.setFont (monoFont (15.0f));
-        g.drawFittedText ("OVERWRITE BANK " + juce::String (getBank()) + "?",
-                          { area.getX() + 12, area.getY(), area.getWidth() - 24, 52 },
+        const juce::String title =
+            confirmKind == ConfirmKind::patternSaveOverwrite
+                ? juce::String ("OVERWRITE ") + pendingPatternName + "?"
+                : juce::String ("OVERWRITE BANK ") + juce::String (getBank()) + "?";
+        g.drawFittedText (title, { area.getX() + 12, area.getY(), area.getWidth() - 24, 52 },
                           juce::Justification::centredLeft, 1, 0.8f);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (12.0f));

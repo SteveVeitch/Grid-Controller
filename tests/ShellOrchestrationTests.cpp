@@ -911,3 +911,133 @@ TEST_CASE ("story 29: fillHistoryCells copies both depths")
     CHECK (state.undoDepth == 0);
     CHECK (state.redoDepth == 0);
 }
+
+//==============================================================================
+// Story 39 (Epic 2 W5): pattern files - the mirror snapshot, the identity rule
+// and the store directory.
+//==============================================================================
+TEST_CASE ("patternFileFromMirror carries the bank's records and the pad roles")
+{
+    shell::ShellMirrors mirrors;
+    FixedNameLookup names;
+    assignDrumPad (mirrors, names, 2 * gc::core::kPadsPerBank + 0, "808 Kick");
+    assignDrumPad (mirrors, names, 2 * gc::core::kPadsPerBank + 1, "808 Snare");
+    assignDrumPad (mirrors, names, 2 * gc::core::kPadsPerBank + 5, "808 Bass");
+    assignDrumPad (mirrors, names, 0 * gc::core::kPadsPerBank + 0, "Kick");
+    mirrors.patternMirror.length = 32;
+    mirrors.patternMirror.swing = 58;
+
+    project::PatternStep inBank;
+    inBank.bank = 2;
+    inBank.pad = 1;
+    inBank.step = 4;
+    inBank.velocity = 100;
+    inBank.on = 1;
+    project::PatternStep noteInBank;
+    noteInBank.bank = 2;
+    noteInBank.pad = 5;
+    noteInBank.step = 2;
+    noteInBank.note = 60;
+    noteInBank.on = 1;
+    project::PatternStep otherBank;
+    otherBank.bank = 0;
+    otherBank.pad = 0;
+    otherBank.step = 0;
+    otherBank.on = 1;
+    mirrors.patternMirror.steps = { inBank, otherBank, noteInBank };
+
+    const auto data = shell::patternFileFromMirror (mirrors, 2, "Pattern-1", names);
+    CHECK (data.name == "Pattern-1");
+    CHECK (data.length == 32);
+    CHECK (data.swing == 58);
+    REQUIRE (data.steps.size() == 2);
+    CHECK (data.steps[0].pad == 1);
+    CHECK (data.steps[0].step == 4);
+    CHECK (data.steps[0].velocity == 100);
+    CHECK (data.steps[1].pad == 5);
+    CHECK (data.steps[1].step == 2);
+    CHECK (data.steps[1].note == 60);
+    CHECK (data.padRoles[0] == "Kick");
+    CHECK (data.padRoles[1] == "Snare");
+    CHECK (data.padRoles[5] == "Bass");
+    CHECK (data.padRoles[2].isEmpty());
+    CHECK (data.padRoles[15].isEmpty());
+}
+
+TEST_CASE ("planPatternFile is identity when the bank already equals the file")
+{
+    shell::ShellMirrors mirrors;
+    FixedNameLookup names;
+    assignDrumPad (mirrors, names, gc::core::kPadsPerBank + 0, "Kick");
+    mirrors.patternMirror.length = 16;
+    mirrors.patternMirror.swing = 50;
+    project::PatternStep step;
+    step.bank = 1;
+    step.pad = 0;
+    step.step = 3;
+    step.velocity = 90;
+    step.on = 1;
+    project::PatternStep step2;
+    step2.bank = 1;
+    step2.pad = 0;
+    step2.step = 7;
+    step2.on = 1;
+    project::PatternStep other;
+    other.bank = 0;
+    other.pad = 0;
+    other.step = 0;
+    other.on = 1;
+    mirrors.patternMirror.steps = { step, other, step2 };
+
+    const auto file = shell::patternFileFromMirror (mirrors, 1, "Pattern-1", names);
+    CHECK (shell::planPatternFile (mirrors, 1, file));
+
+    // The name and the role table never decide identity; another bank's
+    // records never decide it either.
+    auto renamed = file;
+    renamed.name = "Other";
+    renamed.padRoles[0] = "Something";
+    CHECK (shell::planPatternFile (mirrors, 1, renamed));
+
+    // Record order never decides identity: the comparison is over the sorted set.
+    auto reversed = file;
+    std::swap (reversed.steps[0], reversed.steps[1]);
+    CHECK (shell::planPatternFile (mirrors, 1, reversed));
+
+    auto differentVelocity = file;
+    differentVelocity.steps[0].velocity = 100;
+    CHECK_FALSE (shell::planPatternFile (mirrors, 1, differentVelocity));
+    auto differentLength = file;
+    differentLength.length = 32;
+    CHECK_FALSE (shell::planPatternFile (mirrors, 1, differentLength));
+    auto differentSwing = file;
+    differentSwing.swing = 60;
+    CHECK_FALSE (shell::planPatternFile (mirrors, 1, differentSwing));
+    auto extraStep = file;
+    project::PatternFileStep extra;
+    extra.pad = 1;
+    extra.step = 0;
+    extra.on = 1;
+    extraStep.steps.push_back (extra);
+    CHECK_FALSE (shell::planPatternFile (mirrors, 1, extraStep));
+}
+
+TEST_CASE ("patternsDirectoryFor is the patterns folder inside the app data directory")
+{
+    gc::testsupport::LogRecorder services;
+    services.appData = scratchDir ("story39-patterns").getFullPathName();
+    const auto dir = shell::patternsDirectoryFor (services);
+    CHECK (dir == juce::File (services.appData).getChildFile ("patterns").getFullPathName());
+    CHECK (shell::patternFilePathFor (services, "Pattern-1")
+           == juce::File (dir).getChildFile ("Pattern-1.gcpat").getFullPathName());
+
+    // The refresh creates the directory and pushes the stored names sorted,
+    // ignoring anything that is not a .gcpat file.
+    gc::shell::windows::PlainFsAdapter fs;
+    REQUIRE (juce::File (dir).createDirectory().wasOk());
+    REQUIRE (juce::File (dir).getChildFile ("b-file.gcpat").replaceWithText ("{}"));
+    REQUIRE (juce::File (dir).getChildFile ("A-file.gcpat").replaceWithText ("{}"));
+    REQUIRE (juce::File (dir).getChildFile ("notes.txt").replaceWithText ("x"));
+    shell::refreshPatternFiles (fs, services, nullptr);
+    CHECK (juce::File (dir).exists());
+}

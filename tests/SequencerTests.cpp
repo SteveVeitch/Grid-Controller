@@ -82,6 +82,31 @@ struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
     }
     bool presetAlreadyMatches = false;
     std::vector<std::pair<int, int>> presetIdentityQueries;
+
+    // Story 39: the pattern-file chooser's gestures.
+    void sequencerPatternSaveRequested (const juce::String& name) override { patternSaves.push_back (name); }
+    void sequencerPatternLoadChosen (const juce::String& name) override { patternLoads.push_back (name); }
+    bool sequencerPatternAlreadyMatches (const juce::String& name) override
+    {
+        patternIdentityQueries.push_back (name);
+        return patternAlreadyMatches;
+    }
+    int sequencerPatternStepCount (const juce::String& name) override
+    {
+        patternStepQueries.push_back (name);
+        return patternStepCount;
+    }
+    void sequencerPatternExportRequested (const juce::String& name) override { patternExports.push_back (name); }
+    void sequencerPatternImportRequested() override { ++patternImports; }
+
+    std::vector<juce::String> patternSaves;
+    std::vector<juce::String> patternLoads;
+    std::vector<juce::String> patternIdentityQueries;
+    std::vector<juce::String> patternStepQueries;
+    std::vector<juce::String> patternExports;
+    int patternImports = 0;
+    bool patternAlreadyMatches = false;
+    int patternStepCount = 0;
 };
 
 // The pane's own Geometry at the tests' size — the tests do NOT mirror the
@@ -2487,4 +2512,150 @@ TEST_CASE ("story 36: a default step paints no mark at any width")
     f.sequencer.setBounds (0, 0, 355, 667);
     CHECK (f.sequencer.sequencerGeometry().colWidthPx < 26);
     checkNoMarks();
+}
+
+//==============================================================================
+// Story 39 (Epic 2 W5): the pattern-file chooser rows, the save name row and
+// the load list.
+//==============================================================================
+TEST_CASE ("story 39: the preset card shows SAVE FILE and LOAD FILE at 44 px at 355 and 748 px")
+{
+    for (const int width : { 355, 748 })
+    {
+        SequencerFixture f;
+        f.sequencer.setBounds (0, 0, width, 667);
+        f.feedPattern();
+        f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+        REQUIRE (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::families);
+        const auto card = f.sequencer.presetCardBounds();
+        const auto save = f.sequencer.patternSaveRowCell();
+        const auto load = f.sequencer.patternLoadRowCell();
+        CHECK (save.getHeight() >= 44);
+        CHECK (load.getHeight() >= 44);
+        CHECK (save.getY() >= f.sequencer.presetFamilyCell (2).getBottom());
+        CHECK (load.getY() >= save.getBottom());
+        CHECK (save.getX() >= card.getX());
+        CHECK (save.getRight() <= card.getRight());
+        CHECK (load.getRight() <= card.getRight());
+        CHECK (load.getBottom() <= card.getBottom());
+    }
+}
+
+TEST_CASE ("story 39: SAVE FILE opens the name row and DONE carries the typed name")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.patternSaveRowCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::patternSave);
+    CHECK (f.sequencer.patternNameEditor().isVisible());
+    CHECK (f.sequencer.patternNameEditor().getText() == "Pattern-1");
+
+    // The default name skips the names already stored.
+    f.sequencer.setPatternFiles ({ "Pattern-1", "Pattern-2" });
+    f.mouseDownAt (f.sequencer.patternSaveCancelCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::families);
+    f.mouseDownAt (f.sequencer.patternSaveRowCell().toFloat().getCentre());
+    CHECK (f.sequencer.patternNameEditor().getText() == "Pattern-3");
+
+    f.sequencer.patternNameEditor().setText ("MyBeat", false);
+    f.mouseDownAt (f.sequencer.patternSaveDoneCell().toFloat().getCentre());
+    REQUIRE (f.listener.patternSaves.size() == 1);
+    CHECK (f.listener.patternSaves[0] == "MyBeat");
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::families);
+    CHECK_FALSE (f.sequencer.patternNameEditor().isVisible());
+}
+
+TEST_CASE ("story 39: an untitled save is refused in the row")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.patternSaveRowCell().toFloat().getCentre());
+    f.sequencer.patternNameEditor().setText ("", false);
+    f.mouseDownAt (f.sequencer.patternSaveDoneCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::patternSave);
+    CHECK (f.sequencer.patternSaveRefusal().isNotEmpty());
+    CHECK (f.listener.patternSaves.empty());
+
+    // An existing name asks first (OVERWRITE / CANCEL).
+    f.sequencer.setPatternFiles ({ "Pattern-1" });
+    f.sequencer.patternNameEditor().setText ("Pattern-1", false);
+    f.mouseDownAt (f.sequencer.patternSaveDoneCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::confirm);
+    CHECK (f.listener.patternSaves.empty());
+    f.mouseDownAt (f.sequencer.presetCancelCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::patternSave);
+    f.mouseDownAt (f.sequencer.patternSaveDoneCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.presetConfirmCell().toFloat().getCentre());
+    REQUIRE (f.listener.patternSaves.size() == 1);
+    CHECK (f.listener.patternSaves[0] == "Pattern-1");
+}
+
+TEST_CASE ("story 39: LOAD FILE lists the stored names and a tap on the selected one asks the shell whether it already matches")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    f.sequencer.setPatternFiles ({ "Pattern-1", "Song-Fill" });
+    f.mouseDownAt (f.sequencer.sequencerGeometry().presetCell().toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.patternLoadRowCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::patternLoad);
+    CHECK (f.sequencer.patternFiles().size() == 2);
+
+    f.listener.patternAlreadyMatches = true;
+    f.mouseDownAt (f.sequencer.patternListRowCell (1).toFloat().getCentre());
+    REQUIRE (f.listener.patternIdentityQueries.size() == 1);
+    CHECK (f.listener.patternIdentityQueries[0] == "Song-Fill");
+    CHECK (f.sequencer.selectedPattern() == "Song-Fill");
+    REQUIRE (f.listener.patternLoads.size() == 1);
+    CHECK (f.listener.patternLoads[0] == "Song-Fill");
+
+    // A file the shell reports as different asks for OVERWRITE first, with the
+    // file's built step count in the confirmation.
+    f.listener.patternAlreadyMatches = false;
+    f.listener.patternStepCount = 12;
+    f.mouseDownAt (f.sequencer.patternListRowCell (0).toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::confirm);
+    CHECK (f.listener.patternLoads.size() == 1);
+    CHECK (f.sequencer.patternConfirmSummaryText().contains ("12 step(s)"));
+    f.mouseDownAt (f.sequencer.presetCancelCell().toFloat().getCentre());
+    CHECK (f.sequencer.presetCardStage() == gc::ui::Sequencer::PresetCard::patternLoad);
+    f.mouseDownAt (f.sequencer.patternListRowCell (0).toFloat().getCentre());
+    f.mouseDownAt (f.sequencer.presetConfirmCell().toFloat().getCentre());
+    REQUIRE (f.listener.patternLoads.size() == 2);
+    CHECK (f.listener.patternLoads[1] == "Pattern-1");
+
+    // EXPORT acts on the selected file; IMPORT asks the shell for its picker.
+    f.mouseDownAt (f.sequencer.patternExportCell().toFloat().getCentre());
+    REQUIRE (f.listener.patternExports.size() == 1);
+    CHECK (f.listener.patternExports[0] == "Pattern-1");
+    f.mouseDownAt (f.sequencer.patternImportCell().toFloat().getCentre());
+    CHECK (f.listener.patternImports == 1);
+}
+
+TEST_CASE ("story 39: the result feed renders Saved, Loaded, Already matches and the refusal text")
+{
+    SequencerFixture f;
+    gc::ui::Sequencer::PresetResult saved;
+    saved.outcome = gc::ui::Sequencer::PresetResult::Outcome::saved;
+    saved.patternName = "MyBeat";
+    saved.stepCount = 5;
+    f.sequencer.setPresetResult (saved);
+    CHECK (f.sequencer.presetStatusText().startsWith ("Saved"));
+    CHECK (f.sequencer.presetStatusText().contains ("MyBeat"));
+
+    gc::ui::Sequencer::PresetResult unchanged;
+    unchanged.outcome = gc::ui::Sequencer::PresetResult::Outcome::unchanged;
+    unchanged.patternName = "Song-Fill";
+    unchanged.reason = "bank 0 already matches this pattern - no change";
+    f.sequencer.setPresetResult (unchanged);
+    CHECK (f.sequencer.presetStatusText().contains ("Already matches"));
+    CHECK (f.sequencer.presetStatusText().contains ("Song-Fill"));
+
+    gc::ui::Sequencer::PresetResult refused;
+    refused.outcome = gc::ui::Sequencer::PresetResult::Outcome::refused;
+    refused.patternName = "Bad";
+    refused.reason = "pattern not loaded: field 'format' is 'x'";
+    f.sequencer.setPresetResult (refused);
+    CHECK (f.sequencer.presetStatusText() == "Not loaded");
 }

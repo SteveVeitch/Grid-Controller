@@ -25,6 +25,7 @@
 #include "io/IOutputRouteSource.h"
 #include "io/IPlatformServicesPort.h"
 #include "project/PatternStepOrder.h"
+#include "project/PatternFile.h"
 #include "project/Importer.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
@@ -219,6 +220,9 @@ struct PresetApplyPending
     std::vector<int> unmatched;
     gc::core::project::Pattern beforePattern {};
     int beforeTempo = gc::core::kDefaultTempoMilliBpm;
+    // Story 39: non-empty for a pattern-file load (the same watcher serves
+    // both); empty for a preset apply.
+    juce::String patternName;
 };
 
 enum class PresetVerdict { none, applied, refused, timedOut };
@@ -496,4 +500,92 @@ juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, 
 [[nodiscard]] std::vector<SampleEditor::Peak> bucketPeaks (const std::vector<SampleEditor::Peak>& peaks, int count);
 [[nodiscard]] std::vector<SampleEditor::Peak> bucketPeaks (
     const std::vector<gc::core::project::Importer::PeakBucket>& peaks, int count);
+
+//==============================================================================
+// Section 27-H: pattern files (story 39, Epic 2 W5). The shared bodies behind
+// the Steps pane's SAVE FILE / LOAD FILE cards and the platform export/import
+// pickers. Both shells keep one-line forwards for the store side; only the
+// two platform picker callbacks differ (INTENTIONAL_DIFFERENCES).
+//==============================================================================
+
+// Story 39: the selected bank's pattern as a portable pattern-file value.
+// Records come from the pattern mirror (every bank record, drum and note
+// keyed); each pad's role comes from its assigned sample's name through the
+// one role-name rule (via mapPresetRoles per pad), empty when unmatched; the
+// file's name is `name`.
+[[nodiscard]] gc::core::project::PatternFileData patternFileFromMirror (const ShellMirrors& mirrors,
+                                                                        int bank, const juce::String& name,
+                                                                        const SampleNameLookup& names);
+
+// Story 39 (D39-d): the ONE pattern-file identity rule (the PresetPlan rule):
+// true when the bank already equals what importing the file would write
+// (length, swing and the canonically sorted bank records all equal).
+[[nodiscard]] bool planPatternFile (const ShellMirrors& mirrors, int bank,
+                                    const gc::core::project::PatternFileData& file);
+
+// Story 39 (D39-b): saved pattern files live in <appData>/patterns/<name>.gcpat.
+[[nodiscard]] juce::String patternsDirectoryFor (const gc::core::io::IPlatformServicesPort& services);
+[[nodiscard]] juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& services,
+                                               const juce::String& name);
+
+// Story 39: creates the patterns directory (the projects store's precedent),
+// lists the stored .gcpat file names sorted and pushes them into the Steps
+// pane's chooser.
+void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
+                          gc::core::io::IPlatformServicesPort& services,
+                          MainView* mainView);
+
+// Story 39: the shell operation bodies (the listener forwards call these).
+void patternShellSave (MainView* mainView, const ShellMirrors& mirrors,
+                       gc::core::io::IFileAccessPort& fs,
+                       gc::core::io::IPlatformServicesPort& services,
+                       const SampleNameLookup& names, const juce::String& name);
+
+void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
+                       gc::core::engine::Engine* engine,
+                       gc::core::io::IFileAccessPort& fs,
+                       gc::core::io::IPlatformServicesPort& services,
+                       const SampleNameLookup& names,
+                       PresetApplyPending& pending, int selectedPadId, bool commandedNoteRepeat,
+                       std::int64_t lastDocRevision, std::uint64_t lastRefusalStamp,
+                       const juce::String& name);
+
+[[nodiscard]] bool patternShellAlreadyMatches (MainView* mainView, const ShellMirrors& mirrors,
+                                               gc::core::io::IFileAccessPort& fs,
+                                               gc::core::io::IPlatformServicesPort& services,
+                                               const juce::String& name);
+
+[[nodiscard]] int patternShellStepCount (gc::core::io::IFileAccessPort& fs,
+                                         gc::core::io::IPlatformServicesPort& services,
+                                         const juce::String& name);
+
+// Story 39.2: the shared export/import bodies. The platform picker supplies
+// the chosen destination/source as a port + logical path; the store side is
+// always the shell's app-scoped port.
+void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& storeFs,
+                           gc::core::io::IPlatformServicesPort& services, const juce::String& name,
+                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath);
+
+void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& sourceFs,
+                             const juce::String& sourceLogicalPath,
+                             gc::core::io::IFileAccessPort& storeFs,
+                             gc::core::io::IPlatformServicesPort& services);
+
+// Story 39 (extraction headroom for the pattern-file forwards): the shared
+// preset/notes bodies moved out of the shell twins.
+void pushProgramsToViews (MainView* mainView, const ShellMirrors& mirrors,
+                          const SampleNameLookup& names, int selectedPadId, bool commandedNoteRepeat);
+
+void noteMoved (ShellMirrors& mirrors, gc::core::engine::Engine* engine,
+                gc::core::io::IPlatformServicesPort& services, MainView* mainView,
+                const SampleNameLookup& names, int selectedPadId, bool commandedNoteRepeat,
+                int bank, int pad, int stepIndex, int note, int newNote);
+
+void pushPresetKitReport (MainView* mainView, const ShellMirrors& mirrors, bool engineAvailable,
+                          const SampleNameLookup& names);
+
+void servicePresetResult (PresetApplyPending& pending, std::int64_t docRevision,
+                          const gc::core::engine::Refusal& refusal, ShellMirrors& mirrors,
+                          MainView* mainView, const SampleNameLookup& names, int selectedPadId,
+                          bool commandedNoteRepeat, gc::core::io::IPlatformServicesPort& services);
 } // namespace gc::ui::shell

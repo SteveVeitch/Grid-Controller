@@ -193,6 +193,18 @@ A preset matches the pads of the selected bank by the names of the samples assig
 
 If the bank already contains pattern records, a confirmation asks before replacing it. Choose **OVERWRITE** to replace the bank's records (drum and note records both) or **CANCEL** to leave everything alone. Applying a preset that already matches the bank changes nothing and says so. One undo restores the bank.
 
+The first chooser card also has two rows for your own patterns: **SAVE FILE** and **LOAD FILE**.
+
+## Saving and loading a pattern file
+
+Tap **PRESET**, then **SAVE FILE**, type a name and tap **DONE**. A name is 1 to 32 letters, digits, - or _; the default is Pattern-1, Pattern-2 and so on. **CANCEL** leaves the card without saving. If a stored pattern already has that name, an OVERWRITE confirmation asks before replacing it. A save is not a project change.
+
+The file holds the selected bank's steps and the pattern length and swing; it does not hold the tempo. The steps land on the same pad numbers they were saved on.
+
+Tap **LOAD FILE** to see the saved patterns, then tap one to load it into the selected bank. If the bank already equals the file, nothing changes and the card says Already matches; otherwise a confirmation asks before the bank's records are replaced. One load is one undoable step.
+
+In the list, **EXPORT** writes the selected file to a place you choose and **IMPORT** reads a pattern file from one.
+
 # 5. Program
 
 ## Drum and melodic programs
@@ -527,7 +539,7 @@ Open the export card with **EXPORT** in the Arrange header. Choose mix or stems,
 
 ## Backing up and moving a project
 
-The projects folder and the sample library directory together are the full backup: copy both, and they restore on either the Fold7 or Windows. The project refers to samples by content hash, and the app relinks them on load. Exported WAV files are ordinary WAV files and can be copied anywhere.
+The projects folder and the sample library directory together are the full backup: copy both, and they restore on either the Fold7 or Windows. The project refers to samples by content hash, and the app relinks them on load. Exported WAV files are ordinary WAV files and can be copied anywhere. Saved pattern files live in a patterns folder inside the app's storage; copy it with the rest.
 
 # 14. Reset project
 
@@ -562,6 +574,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 - Record row: **IN**, **Q**, **REPEAT**, **Q>NOW**, **PRESET**.
 - Editor: **VEL**, **PROB**, **RATCH**, **LEN**, **STEP**, **DEL**; values ON and OFF; **LEN FULL** for a natural length.
 - Preset chooser: **PRESETS**, **BACK**, **OVERWRITE**, **CANCEL**, **CLOSE**.
+- Pattern files: **SAVE FILE**, **LOAD FILE**, **DONE**, **CANCEL**, **EXPORT**, **IMPORT**.
 - Lane caption: **NOTE** and **VEL**.
 - Cell marks: badges P, R and L, or three top-edge marks when narrow; a bottom bar for notes.
 

@@ -171,6 +171,23 @@ public:
         // tempo), so the OVERWRITE prompt is never shown for a no-op and the
         // identity rule stays in ONE place (the emit path's pre-check).
         virtual bool sequencerPresetAlreadyMatches (int bank, int presetId) = 0;
+        // Story 39 (Epic 2 W5): the pattern-file chooser's gestures. SAVE FILE's
+        // DONE (after any overwrite confirmation) asks the shell to write the
+        // selected bank to <name>.gcpat; LOAD FILE's chosen name asks it to
+        // import the file into the selected bank; the identity query answers
+        // whether the file already equals the bank (the
+        // sequencerPresetAlreadyMatches pattern through the ONE planPatternFile
+        // rule); the step-count query feeds the overwrite confirmation's built
+        // step count. Defaulted so a listener implementing only the preset
+        // surface still compiles.
+        virtual void sequencerPatternSaveRequested (const juce::String&) {}
+        virtual void sequencerPatternLoadChosen (const juce::String&) {}
+        virtual bool sequencerPatternAlreadyMatches (const juce::String&) { return false; }
+        virtual int sequencerPatternStepCount (const juce::String&) { return 0; }
+        // Story 39.2: the load list card's EXPORT and IMPORT cells (the
+        // platform picker; owned by the shell).
+        virtual void sequencerPatternExportRequested (const juce::String&) {}
+        virtual void sequencerPatternImportRequested() {}
     };
 
     // The doc mirror's step record (the shell's feed shape). Story 12: the
@@ -226,7 +243,9 @@ public:
     };
 
     // Story 20: the chooser's stage (UI-transient; never persisted).
-    enum class PresetCard : int { closed = 0, families, subgenres, confirm };
+    // Story 39: patternSave (the name row) and patternLoad (the stored list)
+    // extend the same modal card.
+    enum class PresetCard : int { closed = 0, families, subgenres, confirm, patternSave, patternLoad };
 
     // The selected bank's live role mapping (the shell's feed; -1 = unmatched).
     struct PresetKitReport
@@ -239,14 +258,25 @@ public:
     // The shell's apply verdict for the card's status row.
     struct PresetResult
     {
-        enum class Outcome : int { none = 0, applied, refused, unchanged };
+        // Story 39: `saved` reports a pattern file written; patternName names
+        // the file for load/save results; saving selects the "Not saved" word
+        // for a refused save (otherwise a pattern refusal reads "Not loaded").
+        enum class Outcome : int { none = 0, applied, refused, unchanged, saved };
         Outcome outcome = Outcome::none;
         int presetId = -1;
         int bank = 0;
         int stepCount = 0;
         std::vector<int> unmatchedRoleIds;
         juce::String reason;
+        juce::String patternName;
+        bool saving = false;
     };
+
+    // Story 39: the pattern-file name rule (story 34's: 1..32 letters, digits,
+    // '-' or '_') and the next default name Pattern-N (the first unused). Both
+    // pure statics so the row refusal and the headless tests share one rule.
+    [[nodiscard]] static bool isValidPatternName (const juce::String& name, juce::String& outReason);
+    [[nodiscard]] static juce::String nextDefaultPatternName (const juce::StringArray& existing);
 
     //==========================================================================
     // Layout geometry, computed once per resize — shared with the headless
@@ -556,6 +586,7 @@ public:
     {
         setOpaque (true);
         setWantsKeyboardFocus (false);
+        setupPatternNameField();
     }
 
     //==========================================================================
@@ -613,9 +644,23 @@ public:
         if (result.outcome == presetResult.outcome && result.presetId == presetResult.presetId
             && result.bank == presetResult.bank && result.stepCount == presetResult.stepCount
             && result.unmatchedRoleIds == presetResult.unmatchedRoleIds
-            && result.reason == presetResult.reason)
+            && result.reason == presetResult.reason && result.patternName == presetResult.patternName
+            && result.saving == presetResult.saving)
             return;
         presetResult = result;
+        repaint();
+    }
+
+    // Story 39 (D39-b): the stored pattern files' names (the shell lists the
+    // patterns folder and pushes the names; the LOAD FILE list and the default
+    // save name read this one feed).
+    void setPatternFiles (const juce::StringArray& names)
+    {
+        if (names == patternFileNames)
+            return;
+        patternFileNames = names;
+        if (selectedPatternName.isNotEmpty() && ! patternFileNames.contains (selectedPatternName))
+            selectedPatternName.clear();
         repaint();
     }
 
@@ -776,6 +821,22 @@ public:
     [[nodiscard]] juce::Rectangle<int> presetConfirmCell() const;
     [[nodiscard]] juce::Rectangle<int> presetCancelCell() const;
 
+    // Story 39: the pattern-file cards' observed state and cells (the
+    // headless tests' pins; the shells need none of these).
+    [[nodiscard]] const juce::StringArray& patternFiles() const noexcept { return patternFileNames; }
+    [[nodiscard]] juce::TextEditor& patternNameEditor() noexcept { return patternNameField; }
+    [[nodiscard]] juce::String patternSaveRefusal() const { return patternSaveRefusal_; }
+    [[nodiscard]] juce::String selectedPattern() const { return selectedPatternName; }
+    [[nodiscard]] juce::String patternConfirmSummaryText() const;
+    [[nodiscard]] juce::Rectangle<int> patternSaveRowCell() const;
+    [[nodiscard]] juce::Rectangle<int> patternLoadRowCell() const;
+    [[nodiscard]] juce::Rectangle<int> patternNameFieldCell() const;
+    [[nodiscard]] juce::Rectangle<int> patternSaveDoneCell() const;
+    [[nodiscard]] juce::Rectangle<int> patternSaveCancelCell() const;
+    [[nodiscard]] juce::Rectangle<int> patternListRowCell (int index) const;
+    [[nodiscard]] juce::Rectangle<int> patternExportCell() const;
+    [[nodiscard]] juce::Rectangle<int> patternImportCell() const;
+
     //==========================================================================
     // UI-transient state the headless tests observe (the PadGrid precedent).
     //==========================================================================
@@ -850,6 +911,15 @@ private:
     void handlePresetCardPress (juce::Point<int> position);
     void emitPendingPreset();
     void paintPresetCard (juce::Graphics& g) const;
+    // Story 39: the chooser's stage/confirm helpers (the one place the name
+    // field's visibility and bounds follow the card state).
+    void setupPatternNameField();
+    void setPresetCardStage (PresetCard stage);
+    void openPatternSave();
+    void commitPatternSave();
+    void emitPatternSave (const juce::String& name);
+    void emitPatternLoad (const juce::String& name);
+    void paintPresetStatusBlock (juce::Graphics& g, int x, int y, int width) const;
 
     Listener& listener;
 
@@ -888,6 +958,18 @@ private:
     int presetPending = -1;
     PresetKitReport presetKit {};
     PresetResult presetResult {};
+    // Story 39: the pattern-file chooser's state. The confirm card is shared
+    // by the preset and the two pattern prompts (confirmKind selects the
+    // wording and the emit, confirmReturnCard the CANCEL destination).
+    enum class ConfirmKind : int { preset = 0, patternSaveOverwrite, patternLoad };
+    ConfirmKind confirmKind = ConfirmKind::preset;
+    PresetCard confirmReturnCard = PresetCard::subgenres;
+    juce::StringArray patternFileNames;
+    juce::String selectedPatternName;
+    juce::String pendingPatternName;
+    int pendingPatternSteps = 0;
+    juce::String patternSaveRefusal_;
+    juce::TextEditor patternNameField;
 
     // Story 9a: an EMPTY slot's tap commits on RELEASE, so a pinch whose first
     // finger lands on the grid never programs a step (the magnify cancels it).

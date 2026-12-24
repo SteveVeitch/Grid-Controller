@@ -121,7 +121,7 @@ INTENTIONAL_DIFFERENCES = {
 # to shell::applyResetVerdict; the six project listener forwards and the
 # projectSwapJobs helper add fewer lines than the reset preamble and verdict
 # wrappers they replace).
-RATCHET_MAX_IDENTICAL_LINES = 1847
+RATCHET_MAX_IDENTICAL_LINES = 1794
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
@@ -165,6 +165,19 @@ EXTRACTED_TO_UI = [
     "refreshProjectList",
     "makeProjectFeed",
     "quiesceForProjectSwap",
+    # story 39 (Epic 2 W5): pattern files (shared bodies + store reads).
+    "patternFileFromMirror",
+    "planPatternFile",
+    "patternsDirectoryFor",
+    "refreshPatternFiles",
+    "patternShellSave",
+    "patternShellLoad",
+    "patternShellAlreadyMatches",
+    "patternShellStepCount",
+    "patternShellExportTo",
+    "patternShellImportFrom",
+    "noteMoved",
+    "servicePresetResult",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as

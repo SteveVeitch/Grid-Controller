@@ -1187,4 +1187,506 @@ std::vector<SampleEditor::Peak> bucketPeaks (const std::vector<gc::core::project
                                 return SampleEditor::Peak { bucket.minValue, bucket.maxValue };
                             });
 }
+
+//==============================================================================
+// Section 27-H: pattern files (story 39, Epic 2 W5).
+//==============================================================================
+namespace
+{
+[[nodiscard]] Sequencer::PresetResult makePatternResult (Sequencer::PresetResult::Outcome outcome,
+                                                         const juce::String& name, int bank,
+                                                         const juce::String& reason, bool saving)
+{
+    Sequencer::PresetResult result;
+    result.outcome = outcome;
+    result.presetId = -1;
+    result.bank = bank;
+    result.patternName = name;
+    result.reason = reason;
+    result.saving = saving;
+    return result;
+}
+
+void pushPatternResult (MainView* mainView, const Sequencer::PresetResult& result)
+{
+    if (mainView != nullptr)
+        mainView->stepsPane().setPresetResult (result);
+}
+
+// A direct sequential write through the port (the SAF export adapter binds the
+// one document the user chose and refuses rename; the store's own atomic write
+// applies to the app-scoped files only).
+[[nodiscard]] gc::core::io::PortStatus writeTextDirect (gc::core::io::IFileAccessPort& fs,
+                                                        const juce::String& logicalPath,
+                                                        const juce::String& text)
+{
+    const std::string bytes (text.toRawUTF8());
+    gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+    if (auto s = fs.open (logicalPath, gc::core::io::FileAccessMode::write, handle); ! s.ok)
+        return gc::core::io::PortStatus::failure (s.reason);
+    if (auto s = fs.write (handle, bytes.data(), bytes.size()); ! s.ok)
+    {
+        juce::ignoreUnused (fs.close (handle));
+        return gc::core::io::PortStatus::failure (s.reason);
+    }
+    if (auto s = fs.flush (handle); ! s.ok)
+    {
+        juce::ignoreUnused (fs.close (handle));
+        return gc::core::io::PortStatus::failure (s.reason);
+    }
+    if (auto s = fs.close (handle); ! s.ok)
+        return gc::core::io::PortStatus::failure (s.reason);
+    return gc::core::io::PortStatus::success();
+}
+} // namespace
+
+gc::core::project::PatternFileData patternFileFromMirror (const ShellMirrors& mirrors, int bank,
+                                                          const juce::String& name,
+                                                          const SampleNameLookup& names)
+{
+    gc::core::project::PatternFileData data;
+    data.name = name;
+    data.length = mirrors.patternMirror.length;
+    data.swing = mirrors.patternMirror.swing;
+    for (const auto& step : mirrors.patternMirror.steps)
+    {
+        if (step.bank != bank)
+            continue;
+        gc::core::project::PatternFileStep out;
+        out.pad = step.pad;
+        out.step = step.step;
+        out.note = step.note;
+        out.velocity = step.velocity;
+        out.offset = step.offset;
+        out.probability = step.probability;
+        out.ratchet = step.ratchet;
+        out.length = step.length;
+        out.on = step.on;
+        data.steps.push_back (out);
+    }
+
+    // Pad roles: each pad's assigned sample name through the one role-name
+    // rule (mapPresetRoles per pad so a duplicated role still names its pad).
+    for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
+    {
+        const int padId = bank * gc::core::kPadsPerBank + pad;
+        if (padId < 0 || padId >= (int) mirrors.programs.size())
+            continue;
+        const auto& program = mirrors.programs[(std::size_t) padId];
+        if (program.kind != gc::core::kPadProgramKindDrum || program.layers.empty())
+            continue;
+        const juce::String sampleName = names.sampleNameFor (program.layers.front().hashHex);
+        if (sampleName.isEmpty())
+            continue;
+        std::array<juce::String, gc::core::kPadsPerBank> padNames {};
+        std::array<bool, gc::core::kPadsPerBank> eligible {};
+        padNames[(std::size_t) pad] = sampleName;
+        eligible[(std::size_t) pad] = true;
+        const auto mapping = gc::core::seq::mapPresetRoles (padNames, eligible);
+        for (int r = 0; r < gc::core::seq::kStepPresetRoleCount; ++r)
+            if (mapping.pad[(std::size_t) r] == pad)
+            {
+                data.padRoles[pad] = gc::core::seq::stepPresetRoleName ((gc::core::seq::StepPresetRole) r);
+                break;
+            }
+    }
+    return data;
+}
+
+bool planPatternFile (const ShellMirrors& mirrors, int bank, const gc::core::project::PatternFileData& file)
+{
+    if (mirrors.patternMirror.length != file.length || mirrors.patternMirror.swing != file.swing)
+        return false;
+
+    std::vector<gc::core::project::PatternStep> before;
+    for (const auto& step : mirrors.patternMirror.steps)
+        if (step.bank == bank)
+            before.push_back (step);
+
+    std::vector<gc::core::project::PatternStep> after;
+    after.reserve (file.steps.size());
+    for (const auto& step : file.steps)
+        after.push_back (step.toPatternStep (bank));
+
+    std::sort (before.begin(), before.end(), gc::core::project::stepOrderLess);
+    std::sort (after.begin(), after.end(), gc::core::project::stepOrderLess);
+    return before == after;
+}
+
+juce::String patternsDirectoryFor (const gc::core::io::IPlatformServicesPort& services)
+{
+    return juce::File (services.appDataDirectory()).getChildFile ("patterns").getFullPathName();
+}
+
+juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& services, const juce::String& name)
+{
+    return juce::File (patternsDirectoryFor (services))
+        .getChildFile (name + gc::core::kPatternFileSuffix)
+        .getFullPathName();
+}
+
+void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
+                          gc::core::io::IPlatformServicesPort& services,
+                          MainView* mainView)
+{
+    const juce::String directory = patternsDirectoryFor (services);
+    static_cast<void> (juce::File (directory).createDirectory());
+    juce::StringArray names;
+    std::vector<juce::String> entries;
+    if (fs.enumerate (directory, entries).ok)
+    {
+        const juce::String suffix (gc::core::kPatternFileSuffix);
+        for (const auto& entry : entries)
+        {
+            if (! entry.endsWithIgnoreCase (suffix))
+                continue;
+            gc::core::io::EntryType type = gc::core::io::EntryType::none;
+            const juce::String path = juce::File (directory).getChildFile (entry).getFullPathName();
+            if (! fs.entryType (path, type).ok || type != gc::core::io::EntryType::file)
+                continue;
+            names.add (entry.dropLastCharacters (suffix.length()));
+        }
+    }
+    names.sort (true);
+    if (mainView != nullptr)
+        mainView->stepsPane().setPatternFiles (names);
+}
+
+void patternShellSave (MainView* mainView, const ShellMirrors& mirrors,
+                       gc::core::io::IFileAccessPort& fs,
+                       gc::core::io::IPlatformServicesPort& services,
+                       const SampleNameLookup& names, const juce::String& name)
+{
+    const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
+    auto fail = [&] (const juce::String& reason)
+    {
+        const juce::String text = "pattern not saved: " + reason;
+        services.log (gc::core::io::LogSeverity::warning, text);
+        pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
+                                                        text, true));
+    };
+    juce::String reason;
+    if (! Sequencer::isValidPatternName (name, reason))
+    {
+        fail (reason);
+        return;
+    }
+    static_cast<void> (juce::File (patternsDirectoryFor (services)).createDirectory());
+    auto data = patternFileFromMirror (mirrors, bank, name, names);
+    data.name = name;
+    if (auto status = gc::core::project::PatternFile::writePatternFile (
+            fs, patternFilePathFor (services, name), data); ! status.ok)
+    {
+        fail (status.reason);
+        return;
+    }
+    refreshPatternFiles (fs, services, mainView);
+    auto result = makePatternResult (Sequencer::PresetResult::Outcome::saved, name, bank, {}, false);
+    result.stepCount = (int) data.steps.size();
+    pushPatternResult (mainView, result);
+    services.log (gc::core::io::LogSeverity::info,
+                  juce::String ("pattern saved: '") + name + "' on bank " + juce::String (bank) + " ("
+                      + juce::String ((int) data.steps.size()) + " step(s))");
+}
+
+void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
+                       gc::core::engine::Engine* engine,
+                       gc::core::io::IFileAccessPort& fs,
+                       gc::core::io::IPlatformServicesPort& services,
+                       const SampleNameLookup& names,
+                       PresetApplyPending& pending, int selectedPadId, bool commandedNoteRepeat,
+                       std::int64_t lastDocRevision, std::uint64_t lastRefusalStamp,
+                       const juce::String& name)
+{
+    const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
+    auto fail = [&] (const juce::String& reason)
+    {
+        const juce::String text = "pattern not loaded: " + reason;
+        services.log (gc::core::io::LogSeverity::warning, text);
+        pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
+                                                        text, false));
+    };
+    if (engine == nullptr)
+    {
+        fail ("engine unavailable");
+        return;
+    }
+    gc::core::project::PatternFileData file;
+    juce::String reason;
+    if (auto status = gc::core::project::PatternFile::readPatternFile (
+            fs, patternFilePathFor (services, name), file, reason); ! status.ok)
+    {
+        fail (reason);
+        return;
+    }
+    if (planPatternFile (mirrors, bank, file))
+    {
+        auto result = makePatternResult (Sequencer::PresetResult::Outcome::unchanged, name, bank,
+                                         juce::String ("bank ") + juce::String (bank)
+                                             + " already matches this pattern - no change",
+                                         false);
+        result.stepCount = (int) file.steps.size();
+        pushPatternResult (mainView, result);
+        services.log (gc::core::io::LogSeverity::info,
+                      juce::String ("pattern already matches bank ") + juce::String (bank)
+                          + " - no command issued");
+        return;
+    }
+
+    auto command = std::make_unique<gc::core::undo::ImportPatternCommand> (bank, file);
+    if (auto status = engine->executeDocCommand (std::move (command)); ! status.ok)
+    {
+        fail (status.reason);
+        return;
+    }
+
+    pending.active = true;
+    pending.presetId = -1;
+    pending.bank = bank;
+    pending.revision = lastDocRevision;
+    pending.stamp = lastRefusalStamp;
+    pending.ticks = 0;
+    pending.stepCount = (int) file.steps.size();
+    pending.unmatched.clear();
+    pending.beforePattern = mirrors.patternMirror;
+    pending.beforeTempo = mirrors.tempoMirrorMilli;
+    pending.patternName = name;
+
+    // The optimistic mirror: the command's exact end-state, canonically ordered.
+    mirrors.patternMirror.length = file.length;
+    mirrors.patternMirror.swing = file.swing;
+    std::vector<gc::core::project::PatternStep> merged;
+    merged.reserve (mirrors.patternMirror.steps.size() + file.steps.size());
+    for (const auto& step : mirrors.patternMirror.steps)
+        if (step.bank != bank)
+            merged.push_back (step);
+    for (const auto& step : file.steps)
+        merged.push_back (step.toPatternStep (bank));
+    std::sort (merged.begin(), merged.end(), gc::core::project::stepOrderLess);
+    mirrors.patternMirror.steps = std::move (merged);
+    pushProgramsToViews (mainView, mirrors, names, selectedPadId, commandedNoteRepeat);
+    services.log (gc::core::io::LogSeverity::info,
+                  juce::String ("pattern loaded: '") + name + "' on bank " + juce::String (bank) + " ("
+                      + juce::String ((int) file.steps.size()) + " step(s); ONE undoable command)");
+}
+
+bool patternShellAlreadyMatches (MainView* mainView, const ShellMirrors& mirrors,
+                                 gc::core::io::IFileAccessPort& fs,
+                                 gc::core::io::IPlatformServicesPort& services,
+                                 const juce::String& name)
+{
+    if (mainView == nullptr)
+        return false;
+    gc::core::project::PatternFileData file;
+    juce::String reason;
+    if (! gc::core::project::PatternFile::readPatternFile (
+             fs, patternFilePathFor (services, name), file, reason).ok)
+        return false;
+    return planPatternFile (mirrors, mainView->stepsPane().getBank(), file);
+}
+
+int patternShellStepCount (gc::core::io::IFileAccessPort& fs,
+                           gc::core::io::IPlatformServicesPort& services,
+                           const juce::String& name)
+{
+    gc::core::project::PatternFileData file;
+    juce::String reason;
+    if (! gc::core::project::PatternFile::readPatternFile (
+             fs, patternFilePathFor (services, name), file, reason).ok)
+        return 0;
+    return (int) file.steps.size();
+}
+
+void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& storeFs,
+                           gc::core::io::IPlatformServicesPort& services, const juce::String& name,
+                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath)
+{
+    const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
+    auto fail = [&] (const juce::String& reason)
+    {
+        const juce::String text = "pattern not saved: " + reason;
+        services.log (gc::core::io::LogSeverity::warning, text);
+        pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
+                                                        text, true));
+    };
+    gc::core::project::PatternFileData file;
+    juce::String reason;
+    if (auto status = gc::core::project::PatternFile::readPatternFile (
+            storeFs, patternFilePathFor (services, name), file, reason); ! status.ok)
+    {
+        fail (reason);
+        return;
+    }
+    const juce::String text = gc::core::project::PatternFile::serialisePatternFile (file);
+    if (auto status = writeTextDirect (destFs, destLogicalPath, text); ! status.ok)
+    {
+        fail (status.reason);
+        return;
+    }
+    services.log (gc::core::io::LogSeverity::info,
+                  "pattern exported: '" + name + "' -> '" + destLogicalPath + "'");
+}
+
+void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& sourceFs,
+                             const juce::String& sourceLogicalPath,
+                             gc::core::io::IFileAccessPort& storeFs,
+                             gc::core::io::IPlatformServicesPort& services)
+{
+    const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
+    const juce::String sourceName = juce::File (sourceLogicalPath).getFileNameWithoutExtension();
+    auto fail = [&] (const juce::String& name, const juce::String& reason)
+    {
+        const juce::String text = "pattern not loaded: " + reason;
+        services.log (gc::core::io::LogSeverity::warning, text);
+        pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
+                                                        text, false));
+    };
+    gc::core::project::PatternFileData file;
+    juce::String reason;
+    if (auto status = gc::core::project::PatternFile::readPatternFile (
+            sourceFs, sourceLogicalPath, file, reason); ! status.ok)
+    {
+        fail (sourceName, reason);
+        return;
+    }
+    if (! Sequencer::isValidPatternName (file.name, reason))
+    {
+        fail (file.name, "the pattern name '" + file.name + "' is not usable: " + reason);
+        return;
+    }
+    static_cast<void> (juce::File (patternsDirectoryFor (services)).createDirectory());
+    if (auto status = gc::core::project::PatternFile::writePatternFile (
+            storeFs, patternFilePathFor (services, file.name), file); ! status.ok)
+    {
+        fail (file.name, status.reason);
+        return;
+    }
+    refreshPatternFiles (storeFs, services, mainView);
+    auto result = makePatternResult (Sequencer::PresetResult::Outcome::saved, file.name, bank, "imported",
+                                     false);
+    result.stepCount = (int) file.steps.size();
+    pushPatternResult (mainView, result);
+    services.log (gc::core::io::LogSeverity::info,
+                  "pattern imported: '" + file.name + "' from '" + sourceLogicalPath + "'");
+}
+
+void pushProgramsToViews (MainView* mainView, const ShellMirrors& mirrors,
+                          const SampleNameLookup& names, int selectedPadId, bool commandedNoteRepeat)
+{
+    if (mainView == nullptr)
+        return;
+    mainView->performGrid().setPrograms (gridProgramVector (mirrors, names));
+    mainView->performGrid().setCaptureTier (mirrors.captureTier);
+    mainView->performGrid().setBankNames (mirrors.bankNamesMirror);
+    mainView->editor().setProgram (editorSummary (mirrors, selectedPadId, names));
+    pushPatternToViews (mainView, mirrors, commandedNoteRepeat);
+}
+
+void noteMoved (ShellMirrors& mirrors, gc::core::engine::Engine* engine,
+                gc::core::io::IPlatformServicesPort& services, MainView* mainView,
+                const SampleNameLookup& names, int selectedPadId, bool commandedNoteRepeat,
+                int bank, int pad, int stepIndex, int note, int newNote)
+{
+    const auto* current = findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
+    if (current == nullptr)
+        return;
+    if (findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, newNote) != nullptr)
+    {
+        services.log (gc::core::io::LogSeverity::warning,
+                      juce::String ("note move refused: the key ") + juce::String (newNote)
+                          + " already carries a record at step " + juce::String (stepIndex));
+        return;
+    }
+    if (engine == nullptr)
+        return;
+    if (auto status = engine->executeDocCommand (
+            std::make_unique<gc::core::undo::SetStepNoteCommand> (bank, pad, stepIndex, note, newNote));
+        ! status.ok)
+    {
+        services.log (gc::core::io::LogSeverity::error, "note move refused: " + status.reason);
+        return;
+    }
+    auto moved = *current;
+    moved.note = newNote;
+    eraseNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
+    mirrors.patternMirror.steps.push_back (moved);
+    pushProgramsToViews (mainView, mirrors, names, selectedPadId, commandedNoteRepeat);
+    services.log (gc::core::io::LogSeverity::info,
+                  juce::String ("note moved at ") + juce::String (bank) + "/" + juce::String (pad)
+                      + " step " + juce::String (stepIndex) + ": " + juce::String (note) + " -> "
+                      + juce::String (newNote) + " (SetStepNoteCommand on the engine thread; undoable, AD-10)");
+}
+
+void pushPresetKitReport (MainView* mainView, const ShellMirrors& mirrors, bool engineAvailable,
+                          const SampleNameLookup& names)
+{
+    if (mainView == nullptr)
+        return;
+    Sequencer::PresetKitReport report;
+    report.bank = mainView->stepsPane().getBank();
+    report.available = engineAvailable;
+    report.padForRole.fill (-1);
+    if (report.available)
+    {
+        const auto mapping = presetRoleMappingForBank (mirrors, report.bank, names);
+        report.padForRole = mapping.pad;
+    }
+    mainView->stepsPane().setPresetKitReport (report);
+}
+
+void servicePresetResult (PresetApplyPending& pending, std::int64_t docRevision,
+                          const gc::core::engine::Refusal& refusal, ShellMirrors& mirrors,
+                          MainView* mainView, const SampleNameLookup& names, int selectedPadId,
+                          bool commandedNoteRepeat, gc::core::io::IPlatformServicesPort& services)
+{
+    const auto verdict = judgePresetVerdict (pending, docRevision, refusal);
+    if (verdict == PresetVerdict::none)
+        return;
+    const bool isPattern = pending.patternName.isNotEmpty();
+    auto makeResult = [&] (Sequencer::PresetResult::Outcome outcome, const juce::String& reason)
+    {
+        Sequencer::PresetResult result;
+        result.outcome = outcome;
+        result.presetId = pending.presetId;
+        result.bank = pending.bank;
+        result.reason = reason;
+        result.patternName = pending.patternName;
+        return result;
+    };
+    auto push = [&] (const Sequencer::PresetResult& result)
+    {
+        if (mainView != nullptr)
+            mainView->stepsPane().setPresetResult (result);
+    };
+    if (verdict == PresetVerdict::applied)
+    {
+        auto result = makeResult (Sequencer::PresetResult::Outcome::applied, {});
+        result.stepCount = pending.stepCount;
+        result.unmatchedRoleIds = pending.unmatched;
+        push (result);
+        return;
+    }
+    mirrors.patternMirror = pending.beforePattern;
+    if (! isPattern)
+    {
+        mirrors.tempoMirrorMilli = pending.beforeTempo;
+        mirrors.tempoCommandsInFlight = 0;
+    }
+    pushProgramsToViews (mainView, mirrors, names, selectedPadId, commandedNoteRepeat);
+    const juce::String prefix = isPattern ? juce::String ("pattern not loaded: ") : juce::String();
+    if (verdict == PresetVerdict::refused)
+    {
+        const juce::String text = refusalTextFor (refusal);
+        push (makeResult (Sequencer::PresetResult::Outcome::refused, prefix + text));
+        services.log (gc::core::io::LogSeverity::warning,
+                      isPattern ? prefix + text : juce::String ("preset refused by the engine: " + text));
+        return;
+    }
+    const juce::String timeout = "no verdict from the engine within 3 s";
+    push (makeResult (Sequencer::PresetResult::Outcome::refused, prefix + timeout));
+    services.log (gc::core::io::LogSeverity::warning,
+                  isPattern ? prefix + timeout
+                            : juce::String ("preset apply timed out (no doc revision, no refusal)"));
+}
+
 } // namespace gc::ui::shell
