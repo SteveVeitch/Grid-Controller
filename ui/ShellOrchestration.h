@@ -30,6 +30,22 @@
 #include "ui/MainView.h"
 #include "undo/DocCommands.h"
 
+namespace gc::core::io
+{
+class IAudioCapturePort;
+class CaptureRecorder;
+} // namespace gc::core::io
+
+namespace gc::core::project
+{
+class LibraryIndex;
+} // namespace gc::core::project
+
+namespace gc::core::engine
+{
+class Engine;
+} // namespace gc::core::engine
+
 namespace gc::ui::shell
 {
 //==============================================================================
@@ -262,4 +278,53 @@ void pushImportFeedToPane (MainView* mainView, ImportFeedGate& gate, const Libra
 // contract - the thread never touches the components): take the pending
 // snapshot once and apply it when dirty.
 void pushPendingImportFeed (MainView* mainView, ImportFeedGate& gate);
+
+//==============================================================================
+// Section 27-F: the pane feeds (the Perform/Program/Steps/Library/Arrange
+// feeds derived from the mirrors, the index, the controller and the frames).
+//==============================================================================
+
+// The rendered program mirror as the PadGrid's feed rows (the chord/mute
+// badges and names; a melodic pad carries its zone count and key base).
+[[nodiscard]] std::vector<PadGrid::ProgramInfo> gridProgramVector (const ShellMirrors& mirrors,
+                                                                  const SampleNameLookup& names);
+
+// The selected pad's editor summary (the empty summary drives the editor's
+// "no pad selected" state). The selection's ONE home is the pad grid (the
+// last-touched pad, every mode) - the shell reads it here, never a second
+// owner.
+[[nodiscard]] ProgramEditor::PadSummary editorSummary (const ShellMirrors& mirrors, int selectedPadId,
+                                                       const SampleNameLookup& names);
+
+// Story 9 (AD-24): the Steps pane's pattern feed - the doc mirror (the seeded
+// pre-start copy updated by the shell's own accepted commands and re-synced
+// from the engine's feed on a doc-revision change). Story 10: the record row's
+// display values ride the same push. Story 12: the note editor's feeds - the
+// selected row's melodic truth and the instrument's chromatic base.
+void pushPatternToViews (MainView* mainView, const ShellMirrors& mirrors, bool commandedNoteRepeat);
+
+// The capture card's feed (the recorder's state; the gate's refusal names
+// itself - the engine telemetry is the gate's observation channel) plus the
+// Library rows and the chooser's TRACK targets (story 15 D9).
+void pushLibraryFeeds (MainView* mainView,
+                       const gc::core::project::ProjectController* controller,
+                       const gc::core::project::LibraryIndex& index,
+                       const gc::core::io::IAudioCapturePort& capturePort,
+                       const gc::core::io::CaptureRecorder& recorder,
+                       const gc::core::engine::Engine* engine,
+                       bool captureCommitFailed,
+                       const juce::String& captureOpenRefusal);
+
+// The Arrange pane's feed completion: the clips (from the session feed's
+// rows), the doc's regions (the full records + the shells' peak cache), the
+// stream states (by trackId), the bar scale and the UI-transient selection/hint.
+void completeArrangeFeed (const gc::core::project::ProjectController* controller,
+                          const gc::core::engine::EngineTelemetryFrame& engineFrame,
+                          ArrangeTimeline::Feed& arrangeFeed,
+                          const std::map<std::int64_t, std::array<float, 64>>& regionPeaks,
+                          const std::map<std::int64_t, std::int64_t>& regionSourceTotals,
+                          std::int64_t selectedSessionClipId,
+                          std::int64_t selectedArrangeRegionId,
+                          const juce::String& sessionHintText,
+                          const ArrangeTimeline::Feed::ExportState& exportFeedState);
 } // namespace gc::ui::shell

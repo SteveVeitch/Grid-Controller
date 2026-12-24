@@ -2,6 +2,12 @@
 
 #include <algorithm>
 
+#include "engine/Engine.h"
+#include "engine/Transport.h"
+#include "io/CaptureRecorder.h"
+#include "io/IAudioCapturePort.h"
+#include "project/LibraryIndex.h"
+
 namespace gc::ui::shell
 {
 //==============================================================================
@@ -370,5 +376,294 @@ void pushPendingImportFeed (MainView* mainView, ImportFeedGate& gate)
     LibraryPane::ImportFeed feed;
     if (gate.take (feed) && mainView != nullptr)
         mainView->library().setImportFeed (feed);
+}
+
+//==============================================================================
+// Section 27-F: the pane feeds.
+//==============================================================================
+
+std::vector<PadGrid::ProgramInfo> gridProgramVector (const ShellMirrors& mirrors, const SampleNameLookup& names)
+{
+    std::vector<gc::ui::PadGrid::ProgramInfo> out;
+    for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+    {
+        const auto& program = mirrors.programs[(std::size_t) padId];
+        if (program.layers.empty() && program.zones.empty())
+            continue;
+        gc::ui::PadGrid::ProgramInfo info;
+        info.bank = program.bank;
+        info.pad = program.pad;
+        info.kind = program.kind;   // story 12: the NOTE segment's enable truth + the badge
+        std::vector<int> chokes, mutes;
+        if (program.kind == gc::core::kPadProgramKindMelodic)
+        {
+            // The melodic badge: the zone count + the chromatic base (the
+            // lowest zone's keyLow - the mapping decision).
+            info.zoneCount = (int) program.zones.size();
+            info.keyBase = program.zones.front().keyLow;
+            for (const auto& zone : program.zones)
+                info.keyBase = juce::jmin (info.keyBase, zone.keyLow);
+            info.name = names.sampleNameFor (program.zones.front().hashHex);
+        }
+        else
+        {
+            info.layerCount = (int) program.layers.size();
+            info.name = names.sampleNameFor (program.layers.front().hashHex);
+            for (const auto& layer : program.layers)
+            {
+                if (layer.chokeGroup > 0 && std::find (chokes.begin(), chokes.end(), layer.chokeGroup) == chokes.end())
+                    chokes.push_back (layer.chokeGroup);
+                if (layer.muteGroup > 0 && std::find (mutes.begin(), mutes.end(), layer.muteGroup) == mutes.end())
+                    mutes.push_back (layer.muteGroup);
+            }
+        }
+        info.chokeGroups = chokes;
+        info.muteGroups = mutes;
+        out.push_back (info);
+    }
+    return out;
+}
+
+ProgramEditor::PadSummary editorSummary (const ShellMirrors& mirrors, int selectedPadId, const SampleNameLookup& names)
+{
+    gc::ui::ProgramEditor::PadSummary summary;
+    const int selected = selectedPadId;   // the tick-synced mirror (see the tick timer)
+    if (selected < 0)
+        return summary;
+    const auto& program = mirrors.programs[(std::size_t) selected];
+    summary.bank = program.bank;
+    summary.pad = program.pad;
+    summary.outputTrackId = program.outputTrackId;
+    summary.kind = program.kind;   // story 12: the kind drives the card's branch
+    // Story 13 (D5): the Out selector's feed - Master plus the doc's tracks
+    // (the tracks mirror, doc order).
+    for (const auto& track : mirrors.tracksMirror)
+    {
+        summary.trackIds.push_back (track.id);
+        summary.trackNames.push_back (track.name);
+    }
+    summary.sharedValues[0] = program.sharedFilterType;
+    summary.sharedValues[1] = program.sharedFilterCutoffStep;
+    summary.sharedValues[2] = program.sharedFilterResonance;
+    summary.sharedValues[3] = program.sharedEnvAttackMs;
+    summary.sharedValues[4] = program.sharedEnvDecayMs;
+    summary.sharedValues[5] = program.sharedEnvSustain;
+    summary.sharedValues[6] = program.sharedEnvReleaseMs;
+    for (const auto& layer : program.layers)
+    {
+        gc::ui::ProgramEditor::LayerSummary layerSummary;
+        layerSummary.hashHex = layer.hashHex;
+        layerSummary.name = names.sampleNameFor (layer.hashHex);
+        layerSummary.values[gc::ui::ProgramEditor::level] = layer.level;
+        layerSummary.values[gc::ui::ProgramEditor::pan] = layer.pan;
+        layerSummary.values[gc::ui::ProgramEditor::tune] = layer.tune;
+        layerSummary.values[gc::ui::ProgramEditor::filterType] = layer.filterType;
+        layerSummary.values[gc::ui::ProgramEditor::cutoffStep] = layer.filterCutoffStep;
+        layerSummary.values[gc::ui::ProgramEditor::resonance] = layer.filterResonance;
+        layerSummary.values[gc::ui::ProgramEditor::attack] = layer.envAttackMs;
+        layerSummary.values[gc::ui::ProgramEditor::decay] = layer.envDecayMs;
+        layerSummary.values[gc::ui::ProgramEditor::sustain] = layer.envSustain;
+        layerSummary.values[gc::ui::ProgramEditor::release] = layer.envReleaseMs;
+        layerSummary.values[gc::ui::ProgramEditor::chokeGroup] = layer.chokeGroup;
+        layerSummary.values[gc::ui::ProgramEditor::muteGroup] = layer.muteGroup;
+        layerSummary.values[gc::ui::ProgramEditor::bandLow] = layer.bandLow;
+        layerSummary.values[gc::ui::ProgramEditor::bandHigh] = layer.bandHigh;
+        summary.layers.push_back (layerSummary);
+    }
+    // Story 12: the melodic zones (the zone rows' fields through the shared
+    // param-id space).
+    for (const auto& zone : program.zones)
+    {
+        gc::ui::ProgramEditor::LayerSummary zoneSummary;
+        zoneSummary.hashHex = zone.hashHex;
+        zoneSummary.name = names.sampleNameFor (zone.hashHex);
+        zoneSummary.values[gc::ui::ProgramEditor::zoneKeyLow] = zone.keyLow;
+        zoneSummary.values[gc::ui::ProgramEditor::zoneKeyHigh] = zone.keyHigh;
+        zoneSummary.values[gc::ui::ProgramEditor::zoneBandLow] = zone.bandLow;
+        zoneSummary.values[gc::ui::ProgramEditor::zoneBandHigh] = zone.bandHigh;
+        zoneSummary.values[gc::ui::ProgramEditor::zoneTune] = zone.tune;
+        zoneSummary.values[gc::ui::ProgramEditor::zoneLoopStart] = (int) zone.loopStart;
+        zoneSummary.values[gc::ui::ProgramEditor::zoneLoopEnd] = (int) zone.loopEnd;
+        summary.zones.push_back (zoneSummary);
+    }
+    return summary;
+}
+
+void pushPatternToViews (MainView* mainView, const ShellMirrors& mirrors, bool commandedNoteRepeat)
+{
+    if (mainView == nullptr)
+        return;
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = mirrors.patternMirror.length;
+    summary.swing = mirrors.patternMirror.swing;
+    summary.countInBars = mirrors.countInBarsMirror;
+    summary.quantiseStrength = mirrors.quantiseStrengthMirror;
+    summary.noteRepeatEnabled = commandedNoteRepeat;   // the engine's reflected state arrives on the transport feed
+    summary.steps.reserve (mirrors.patternMirror.steps.size());
+    for (const auto& step : mirrors.patternMirror.steps)
+        summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
+                                   step.probability, step.ratchet, step.length, step.note });
+    mainView->stepsPane().setPattern (summary);
+
+    // Story 12: the note editor's feeds - the selected row's melodic truth
+    // and the instrument's chromatic base (the program mirror's feed).
+    const int row = mainView->stepsPane().getSelectedRow();
+    const int rowPadId = mainView->stepsPane().getBank() * gc::core::kPadsPerBank + row;
+    const auto& rowProgram = mirrors.programs[(std::size_t) rowPadId];
+    const bool rowIsMelodic = rowProgram.kind == gc::core::kPadProgramKindMelodic && ! rowProgram.zones.empty();
+    int keyBase = 0;
+    if (rowIsMelodic)
+    {
+        keyBase = gc::core::kMaxNote;
+        for (const auto& zone : rowProgram.zones)
+            keyBase = juce::jmin (keyBase, zone.keyLow);
+    }
+    mainView->stepsPane().setNoteEditorFeeds (rowIsMelodic, keyBase);
+}
+
+void pushLibraryFeeds (MainView* mainView,
+                       const gc::core::project::ProjectController* controller,
+                       const gc::core::project::LibraryIndex& index,
+                       const gc::core::io::IAudioCapturePort& capturePort,
+                       const gc::core::io::CaptureRecorder& recorder,
+                       const gc::core::engine::Engine* engine,
+                       bool captureCommitFailed,
+                       const juce::String& captureOpenRefusal)
+{
+    if (mainView == nullptr)
+        return;
+
+    std::vector<gc::ui::LibraryPane::Row> rows;
+    for (const auto& entry : index.entries())
+    {
+        gc::ui::LibraryPane::Row row;
+        row.name = entry.name;
+        row.hashHex = entry.hashHex;
+        row.recorded = entry.origin == juce::String (gc::core::project::LibraryIndex::kOriginCapture);
+        row.sampleRate = entry.meta.sampleRate;
+        row.lengthSamples = entry.meta.lengthSamples;
+        row.tags = entry.tags;
+        rows.push_back (row);
+    }
+    mainView->library().setEntries (rows);
+
+    // Story 15 (D9): the chooser's TRACK targets (the 8 doc tracks).
+    if (controller != nullptr && controller->isOpen())
+    {
+        std::vector<std::int64_t> trackIds;
+        juce::StringArray trackNames;
+        for (const auto& track : controller->doc().tracks)
+        {
+            trackIds.push_back (track.id);
+            trackNames.add (track.name);
+        }
+        mainView->library().setChooserTracks (trackIds, trackNames);
+    }
+
+    gc::ui::LibraryPane::CaptureFeed feed;
+    feed.grantedRateHz = capturePort.currentInfo().sampleRate;
+    feed.grantedChannels = capturePort.currentInfo().inputChannels;
+    feed.modeReason = capturePort.currentInfo().modeReason;
+    feed.capSeconds = gc::core::kMaxCaptureSeconds;
+    feed.capturedFrames = recorder.capturedFrames();
+    feed.droppedFrames = recorder.droppedFrames();
+    feed.elapsedSeconds = recorder.sampleRate() > 0.0
+                              ? (double) recorder.capturedFrames() / recorder.sampleRate()
+                              : 0.0;
+
+    gc::core::engine::EngineTelemetryFrame engineFrame;
+    const bool hasEngine = engine != nullptr && engine->readEngineTelemetry (engineFrame);
+    if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
+    {
+        feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::capturing;
+    }
+    else if (captureCommitFailed)
+    {
+        feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
+        feed.commitRetryPending = true;   // the record tap goes through: the retry IS the gesture
+        feed.disabledReason = "the commit failed - the take's PCM is kept; press REC to retry";
+    }
+    else if (captureOpenRefusal.isNotEmpty())
+    {
+        feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
+        feed.disabledReason = captureOpenRefusal;
+    }
+    else if (hasEngine && ! engineFrame.micCaptureAllowed)
+    {
+        feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
+        feed.disabledReason = engineFrame.playbackOnly
+                                  ? juce::String ("Bluetooth output is active - mic recording disabled (playback only)")
+                                  : juce::String ("the mic-capture gate is closed (engine generation ")
+                                        + juce::String (engineFrame.micCaptureGateGeneration) + ")";
+    }
+    mainView->library().setCaptureFeed (feed);
+}
+
+void completeArrangeFeed (const gc::core::project::ProjectController* controller,
+                          const gc::core::engine::EngineTelemetryFrame& engineFrame,
+                          ArrangeTimeline::Feed& arrangeFeed,
+                          const std::map<std::int64_t, std::array<float, 64>>& regionPeaks,
+                          const std::map<std::int64_t, std::int64_t>& regionSourceTotals,
+                          std::int64_t selectedSessionClipId,
+                          std::int64_t selectedArrangeRegionId,
+                          const juce::String& sessionHintText,
+                          const ArrangeTimeline::Feed::ExportState& exportFeedState)
+{
+    if (controller == nullptr || ! controller->isOpen())
+        return;
+    const auto& doc = controller->doc();
+    for (int t = 0; t < engineFrame.sessionFeed.trackCount; ++t)
+    {
+        const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
+        for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
+        {
+            const auto& cell = row.slots[(std::size_t) s];
+            if (cell.clipId == 0)
+                continue;
+            arrangeFeed.clipIds.push_back (cell.clipId);
+            arrangeFeed.clipNames.add (juce::String::fromUTF8 (cell.name));
+            arrangeFeed.clipLengths.push_back (cell.lengthBars);
+            arrangeFeed.clipTracks.push_back (row.trackId);
+        }
+    }
+    const std::int64_t barFrames = gc::core::engine::Transport::barLengthSamples (doc.sampleRate, doc.tempoMilliBpm);
+    for (const auto& region : doc.regions)
+    {
+        arrangeFeed.regionRecords.push_back (region);
+        std::array<float, 64> peaks {};
+        if (auto it = regionPeaks.find (region.id); it != regionPeaks.end())
+            peaks = it->second;
+        arrangeFeed.regionPeaks.push_back (peaks);
+        arrangeFeed.regionSourceTotals.push_back (
+            regionSourceTotals.find (region.id) != regionSourceTotals.end()
+                ? regionSourceTotals.at (region.id)
+                : region.sourceOffsetFrames + region.sourceLengthFrames);
+    }
+    for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
+        arrangeFeed.trackStreamStates.push_back (
+            (int) engineFrame.trackAudioFeed.tracks[(std::size_t) t].state);
+    // 2026-12-10 (CAP-11 honesty): the counted underruns ride the same rows,
+    // so a dropout is visible on the lane, never silent.
+    for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
+        arrangeFeed.trackUnderruns.push_back (engineFrame.trackAudioFeed.tracks[(std::size_t) t].underruns);
+    for (const auto& region : doc.regions)
+    {
+        int streamState = (int) gc::core::engine::StreamState::idle;
+        for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
+            if (engineFrame.trackAudioFeed.tracks[(std::size_t) t].trackId == region.trackId)
+            {
+                streamState = (int) engineFrame.trackAudioFeed.tracks[(std::size_t) t].state;
+                break;
+            }
+        arrangeFeed.regionStreamStates.push_back (streamState);
+    }
+    arrangeFeed.barFrames = barFrames;
+    arrangeFeed.selectedClipId = selectedSessionClipId;
+    arrangeFeed.selectedRegionId = selectedArrangeRegionId;
+    arrangeFeed.captureArmed = engineFrame.sessionFeed.captureArmed;
+    arrangeFeed.captureActive = engineFrame.sessionFeed.captureActive;
+    arrangeFeed.hint = sessionHintText;
+    // Story 16: the Export card's shell-owned state rides the same feed.
+    arrangeFeed.exportState = exportFeedState;
 }
 } // namespace gc::ui::shell

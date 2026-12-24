@@ -8,10 +8,12 @@
 
 #include <juce_core/juce_core.h>
 
+
 #include "Constants.h"
 #include "PlainFsAdapter.h"
 #include "TestSupport.h"
 #include "engine/Telemetry.h"
+#include "engine/Transport.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
 #include "ui/ShellOrchestration.h"
@@ -660,4 +662,170 @@ TEST_CASE ("makeResetFeed builds the reset card's done and refused feeds")
     REQUIRE (refused.refusalLines.size() == 1);
     CHECK (refused.refusalLines[0] == "reset refused: the engine refused the reset");
     CHECK (refused.summaryLines.isEmpty());
+}
+
+//==============================================================================
+// 27-F: the pane feeds.
+//==============================================================================
+
+TEST_CASE ("gridProgramVector copies the mirrors")
+{
+    shell::ShellMirrors mirrors;
+    FixedNameLookup names;
+
+    // Pad 0 (bank 0, pad 0): one drum layer with a choke and a mute group.
+    {
+        project::PadProgram program = project::migrateLegacyPadProgram (0, 0, "h-kick");
+        program.layers[0].chokeGroup = 1;
+        program.layers[0].muteGroup = 2;
+        mirrors.programs[0] = program;
+        names.names["h-kick"] = "Kick";
+    }
+    // Pad 1: two drum layers sharing a choke group, distinct mute groups; the
+    // name comes from the first layer and the groups are de-duplicated in
+    // order.
+    {
+        project::PadProgram program = project::migrateLegacyPadProgram (0, 1, "h-hat");
+        project::PadLayer second;
+        second.hashHex = "h-hat2";
+        second.chokeGroup = 3;
+        second.muteGroup = 4;
+        program.layers[0].chokeGroup = 3;
+        program.layers[0].muteGroup = 0;
+        program.layers.push_back (second);
+        mirrors.programs[1] = program;
+        names.names["h-hat"] = "Closed Hat";
+        names.names["h-hat2"] = "Open Hat";
+    }
+    // Pad 17 (bank 1, pad 1): a melodic program with two zones; keyBase is the
+    // lowest zone's keyLow and the name comes from the first zone's hash.
+    {
+        project::PadProgram program;
+        program.bank = 1;
+        program.pad = 1;
+        program.kind = gc::core::kPadProgramKindMelodic;
+        project::InstrumentZone first;
+        first.hashHex = "h-bass";
+        first.keyLow = 60;
+        first.keyHigh = 72;
+        project::InstrumentZone second;
+        second.hashHex = "h-bass2";
+        second.keyLow = 48;
+        second.keyHigh = 59;
+        program.zones.push_back (first);
+        program.zones.push_back (second);
+        mirrors.programs[17] = program;
+        names.names["h-bass"] = "Bass";
+        names.names["h-bass2"] = "Bass Low";
+    }
+
+    const auto rows = shell::gridProgramVector (mirrors, names);
+    REQUIRE (rows.size() == 3);
+
+    CHECK (rows[0].bank == 0);
+    CHECK (rows[0].pad == 0);
+    CHECK (rows[0].kind == gc::core::kPadProgramKindDrum);
+    CHECK (rows[0].layerCount == 1);
+    CHECK (rows[0].name == "Kick");
+    CHECK (rows[0].chokeGroups == std::vector<int> { 1 });
+    CHECK (rows[0].muteGroups == std::vector<int> { 2 });
+
+    CHECK (rows[1].pad == 1);
+    CHECK (rows[1].layerCount == 2);
+    CHECK (rows[1].name == "Closed Hat");
+    CHECK (rows[1].chokeGroups == std::vector<int> { 3 });
+    CHECK (rows[1].muteGroups == std::vector<int> { 4 });
+
+    CHECK (rows[2].bank == 1);
+    CHECK (rows[2].pad == 1);
+    CHECK (rows[2].kind == gc::core::kPadProgramKindMelodic);
+    CHECK (rows[2].zoneCount == 2);
+    CHECK (rows[2].keyBase == 48);
+    CHECK (rows[2].layerCount == 0);
+    CHECK (rows[2].name == "Bass");
+    CHECK (rows[2].chokeGroups.empty());
+    CHECK (rows[2].muteGroups.empty());
+}
+
+TEST_CASE ("completeArrangeFeed carries track ids and names")
+{
+    ControllerFixture f ("arrange-feed");
+
+    engine::EngineTelemetryFrame frame;
+    const auto setName = [] (auto& slot, const char* text)
+    {
+        juce::String (text).copyToUTF8 (slot, (int) sizeof (slot));
+    };
+    frame.sessionFeed.trackCount = 2;
+    frame.sessionFeed.tracks[0].trackId = 11;
+    setName (frame.sessionFeed.tracks[0].name, "Drums");
+    frame.sessionFeed.tracks[0].slots[0].clipId = 101;
+    setName (frame.sessionFeed.tracks[0].slots[0].name, "Clip One");
+    frame.sessionFeed.tracks[0].slots[0].lengthBars = 2;
+    frame.sessionFeed.tracks[0].slots[2].clipId = 102;
+    setName (frame.sessionFeed.tracks[0].slots[2].name, "Clip Two");
+    frame.sessionFeed.tracks[0].slots[2].lengthBars = 4;
+    frame.sessionFeed.tracks[1].trackId = 22;
+    setName (frame.sessionFeed.tracks[1].name, "Bass");
+    frame.sessionFeed.captureArmed = true;
+    frame.sessionFeed.captureActive = false;
+
+    frame.trackAudioFeed.trackCount = 2;
+    frame.trackAudioFeed.tracks[0].trackId = 11;
+    frame.trackAudioFeed.tracks[0].state = engine::StreamState::ready;
+    frame.trackAudioFeed.tracks[0].underruns = 2;
+    frame.trackAudioFeed.tracks[1].trackId = 22;
+    frame.trackAudioFeed.tracks[1].state = engine::StreamState::idle;
+    frame.trackAudioFeed.tracks[1].underruns = 0;
+
+    const std::map<std::int64_t, std::array<float, 64>> regionPeaks;
+    const std::map<std::int64_t, std::int64_t> regionSourceTotals;
+    gc::ui::ArrangeTimeline::Feed::ExportState exportState;
+    exportState.busy = true;
+    exportState.done = false;
+    exportState.framesDone = 5;
+    exportState.framesTotal = 9;
+    exportState.filesWritten = 1;
+    exportState.message = "rendering";
+
+    gc::ui::ArrangeTimeline::Feed feed;
+    feed.arrange = frame.arrangeFeed;
+    feed.trackIds = { 11, 22 };
+    feed.trackNames = { "Drums", "Bass" };
+
+    shell::completeArrangeFeed (&f.controller, frame, feed, regionPeaks, regionSourceTotals,
+                                101, 0, "the slot is empty", exportState);
+
+    // The clips carry the session feed's ids, names, lengths and track ids.
+    CHECK (feed.clipIds == std::vector<std::int64_t> { 101, 102 });
+    REQUIRE (feed.clipNames.size() == 2);
+    CHECK (feed.clipNames[0] == "Clip One");
+    CHECK (feed.clipNames[1] == "Clip Two");
+    CHECK (feed.clipLengths == std::vector<int> { 2, 4 });
+    CHECK (feed.clipTracks == std::vector<std::int64_t> { 11, 11 });
+
+    // The doc's bar scale and the frame's stream states/underruns ride the
+    // same feed.
+    const auto& doc = f.controller.doc();
+    CHECK (feed.barFrames == engine::Transport::barLengthSamples (doc.sampleRate, doc.tempoMilliBpm));
+    CHECK (feed.trackStreamStates == std::vector<int> { (int) engine::StreamState::ready,
+                                                         (int) engine::StreamState::idle });
+    CHECK (feed.trackUnderruns == std::vector<std::int32_t> { 2, 0 });
+    CHECK (feed.regionRecords.empty());   // no doc regions in this fixture
+
+    // The UI-transient selections, the hint, the capture flags and the export
+    // state are copied through.
+    CHECK (feed.selectedClipId == 101);
+    CHECK (feed.selectedRegionId == 0);
+    CHECK (feed.captureArmed);
+    CHECK_FALSE (feed.captureActive);
+    CHECK (feed.hint == "the slot is empty");
+    CHECK (feed.exportState == exportState);
+
+    // A closed/absent controller leaves the feed untouched.
+    gc::ui::ArrangeTimeline::Feed untouched;
+    shell::completeArrangeFeed (nullptr, frame, untouched, regionPeaks, regionSourceTotals,
+                                101, 0, "hint", exportState);
+    CHECK (untouched.clipIds.empty());
+    CHECK (untouched.hint.isEmpty());
 }

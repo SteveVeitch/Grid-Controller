@@ -92,7 +92,6 @@ INTENTIONAL_DIFFERENCES = {
     "padGridNoteHit/3": "input-latency anchor differs by input source (touch event stamp vs pointer)",
     # -- cosmetic differences (same behaviour) ------------------------------
     "onPackCommitted/4": "Windows declares namesBefore then assigns; Android assigns at declaration",
-    "editorSummary/0": "Windows caches selectedPadId in a local; Android reads the member",
     "startMicCapture/0": "namespace qualification of AudioCaptureConfig differs (gc::core::io:: in Windows)",
     "programEditorAddZoneChosen/1": "Windows wraps the log string in juce::String(...), Android passes the literal",
     "onLooseImported/2": "platform wording: files/sample(s) vs documents/document(s) (SAF documents)",
@@ -112,12 +111,15 @@ INTENTIONAL_DIFFERENCES = {
 # judgePresetVerdict; the shell service wrappers keep the side effects).
 # Story 27-E: 2115 -> 2072 (makeResetFeed and the import feed pane functions
 # moved; ImportFeedGate is the guarded channel).
-RATCHET_MAX_IDENTICAL_LINES = 2072
+# Story 27-F: 2072 -> 1873 (gridProgramVector, editorSummary, pushPatternToViews,
+# pushLibraryFeeds, completeArrangeFeed moved - the pane feeds).
+RATCHET_MAX_IDENTICAL_LINES = 1873
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
 # Story 27-A: support helpers. 27-B: the mirror re-sync / re-seed / service.
 # 27-C: preset planning. 27-D: the verdict decisions. 27-E: import feed gate.
+# 27-F: the pane feeds.
 EXTRACTED_TO_UI = [
     "findStep",
     "findNoteRecord",
@@ -134,12 +136,18 @@ EXTRACTED_TO_UI = [
     "makeResetFeed",
     "pushImportFeedToPane",
     "pushPendingImportFeed",
+    "gridProgramVector",
+    "editorSummary",
+    "pushPatternToViews",
+    "pushLibraryFeeds",
+    "completeArrangeFeed",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as
 # broken (exit 2). Measured baseline 168; lowered with the ratchet when
-# extraction removes pairs. Story 27-A: 163, 27-B: 160, 27-C: 158, 27-E: 155.
-MIN_SHARED_PAIRS = 155
+# extraction removes pairs. Story 27-A: 163, 27-B: 160, 27-C: 158, 27-E: 155,
+# 27-F: 150.
+MIN_SHARED_PAIRS = 150
 
 
 # ---------------------------------------------------------------------------

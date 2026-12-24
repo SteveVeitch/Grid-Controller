@@ -1631,7 +1631,7 @@ public:
         mainView->performGrid().setLibraryEntries (libraryEntries());
         mainView->editor().setLibraryEntries (libraryEntries());
 
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
 
         // Story 15 (D12): the prewarm at open — the region caches mint with
         // visible progress; a failed mint names the asset and the stage.
@@ -1652,7 +1652,7 @@ public:
             if (entry.name.startsWith ("Take "))
                 takeCounter_ = juce::jmax (takeCounter_,
                                            entry.name.fromFirstOccurrenceOf ("Take ", false, false).getIntValue() + 1);
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
 
         services.log (LogSeverity::info, "pad grid: up - tap pads in Perform, pick the capture tier in the strip "
                                           "below the banks (Soft 50 / Medium 90 / Hard 120), edit programs in Program; "
@@ -3209,7 +3209,7 @@ private:
                 services.log (LogSeverity::error, "the tag edit was refused (unknown hash)");
             persistIndex();
         }
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
     }
 
     void libraryRemoveRequested (const juce::String& hashHex) override
@@ -3847,7 +3847,7 @@ public:
             // The mid-pack abort (D6): the command never landed (no partial
             // project state); the error feed names the file and the stage.
             persistIndex();
-            pushLibraryFeeds();
+            pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
             feed.refusalLines.add (reason);
             for (const auto& refusal : commit.refusals)
@@ -3886,7 +3886,7 @@ public:
                 ! status.ok)
             {
                 persistIndex();
-                pushLibraryFeeds();
+                pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
                 feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
                 feed.refusalLines.add (status.reason);
                 pushImportFeedToPane (mainView, importFeedGate, feed);
@@ -3903,7 +3903,7 @@ public:
         }
 
         persistIndex();
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
 
         if (! projectOpen)
         {
@@ -3997,7 +3997,7 @@ public:
             ++feed.filesProcessed;
         }
         persistIndex();
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
         if (refused > 0)
         {
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
@@ -4151,7 +4151,7 @@ public:
             return;
         }
         services.log (LogSeverity::info, "remove asset applied (RemoveAssetCommand; the pads/regions referencing it cleared in one command; undoable)");
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
         pushArrangeFeed();
     }
 
@@ -4265,7 +4265,7 @@ public:
                                       + juce::String (engineFrame.micCaptureGateGeneration)
                                       + " - capture is disabled, refusing to open";
             services.log (LogSeverity::warning, "mic capture refused: " + captureOpenRefusal_);
-            pushLibraryFeeds();
+            pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
             return;
         }
 
@@ -4278,7 +4278,7 @@ public:
         {
             captureOpenRefusal_ = started.reason;
             services.log (LogSeverity::error, "mic capture refused (recorder stage): " + started.reason);
-            pushLibraryFeeds();
+            pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
             return;
         }
 
@@ -4289,7 +4289,7 @@ public:
             captureOpenRefusal_ = opened.status.reason;
             recorder.reset();
             services.log (LogSeverity::error, "mic capture refused: " + opened.status.reason);
-            pushLibraryFeeds();
+            pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
             return;
         }
         captureOpenRefusal_ = juce::String();
@@ -4307,7 +4307,7 @@ public:
             {
                 captureOpenRefusal_ = restarted.reason;
                 services.log (LogSeverity::error, "mic capture refused (granted-shape stage): " + restarted.reason);
-                pushLibraryFeeds();
+                pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
                 return;
             }
             AudioCaptureConfig grantedConfig;
@@ -4327,7 +4327,7 @@ public:
                                                 + juce::String (reopened.info.inputChannels) + " ch)"
                                           : reopened.status.reason;
                 services.log (LogSeverity::error, "mic capture refused (granted-shape reopen stage): " + captureOpenRefusal_);
-                pushLibraryFeeds();
+                pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
                 return;
             }
             services.log (LogSeverity::info, "the capture restarted at the granted shape (the pre-grant warm-up, at most "
@@ -4336,7 +4336,7 @@ public:
 
         services.log (LogSeverity::info, "mic capture opened (" + opened.info.modeReason + ") - recording blind "
                                          "(no live monitoring; review by audition)");
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
     }
 
     // THE one commit (user stop / the cap / a gate close / an interruption
@@ -4352,7 +4352,7 @@ public:
             services.log (LogSeverity::warning, "mic capture abandoned: no frames were captured ("
                                                     + why + ") - nothing is stored");
             recorder.reset();
-            pushLibraryFeeds();
+            pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
             return;
         }
 
@@ -4369,7 +4369,7 @@ public:
             captureCommitFailed_ = true;
             services.log (LogSeverity::error, "the capture commit was refused: " + status.reason
                                                   + " - the take's PCM is kept; press REC to retry the commit");
-            pushLibraryFeeds();
+            pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
             return;
         }
 
@@ -4382,81 +4382,11 @@ public:
                                              + " frames (" + why + ")");
         recorder.reset();
         persistIndex();
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
     }
 
     // The capture card's feed (the recorder's state; the gate's refusal names
     // itself — the engine telemetry is the gate's observation channel).
-    void pushLibraryFeeds()
-    {
-        if (mainView == nullptr)
-            return;
-
-        std::vector<gc::ui::LibraryPane::Row> rows;
-        for (const auto& entry : index.entries())
-        {
-            gc::ui::LibraryPane::Row row;
-            row.name = entry.name;
-            row.hashHex = entry.hashHex;
-            row.recorded = entry.origin == juce::String (gc::core::project::LibraryIndex::kOriginCapture);
-            row.sampleRate = entry.meta.sampleRate;
-            row.lengthSamples = entry.meta.lengthSamples;
-            row.tags = entry.tags;
-            rows.push_back (row);
-        }
-        mainView->library().setEntries (rows);
-
-        // Story 15 (D9): the chooser's TRACK targets (the 8 doc tracks).
-        if (controller != nullptr && controller->isOpen())
-        {
-            std::vector<std::int64_t> trackIds;
-            juce::StringArray trackNames;
-            for (const auto& track : controller->doc().tracks)
-            {
-                trackIds.push_back (track.id);
-                trackNames.add (track.name);
-            }
-            mainView->library().setChooserTracks (trackIds, trackNames);
-        }
-
-        gc::ui::LibraryPane::CaptureFeed feed;
-        feed.grantedRateHz = capturePort.currentInfo().sampleRate;
-        feed.grantedChannels = capturePort.currentInfo().inputChannels;
-        feed.modeReason = capturePort.currentInfo().modeReason;
-        feed.capSeconds = gc::core::kMaxCaptureSeconds;
-        feed.capturedFrames = recorder.capturedFrames();
-        feed.droppedFrames = recorder.droppedFrames();
-        feed.elapsedSeconds = recorder.sampleRate() > 0.0
-                                  ? (double) recorder.capturedFrames() / recorder.sampleRate()
-                                  : 0.0;
-
-        gc::core::engine::EngineTelemetryFrame engineFrame;
-        const bool hasEngine = engine != nullptr && engine->readEngineTelemetry (engineFrame);
-        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
-        {
-            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::capturing;
-        }
-        else if (captureCommitFailed_)
-        {
-            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
-            feed.commitRetryPending = true;   // the record tap goes through: the retry IS the gesture
-            feed.disabledReason = "the commit failed - the take's PCM is kept; press REC to retry";
-        }
-        else if (captureOpenRefusal_.isNotEmpty())
-        {
-            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
-            feed.disabledReason = captureOpenRefusal_;
-        }
-        else if (hasEngine && ! engineFrame.micCaptureAllowed)
-        {
-            feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
-            feed.disabledReason = engineFrame.playbackOnly
-                                      ? juce::String ("Bluetooth output is active - mic recording disabled (playback only)")
-                                      : juce::String ("the mic-capture gate is closed (engine generation ")
-                                            + juce::String (engineFrame.micCaptureGateGeneration) + ")";
-        }
-        mainView->library().setCaptureFeed (feed);
-    }
 
     // The capture flow's tick (the drain rides the shell's existing 10 Hz UI
     // tick — no new thread roles, AD-3), plus the finalise paths.
@@ -4507,7 +4437,7 @@ public:
             }
         }
 
-        pushLibraryFeeds();
+        pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
     }
 
     // AD-25: the app's backgrounding finalises an open take visibly (keep +
@@ -4586,154 +4516,18 @@ private:
     {
         if (mainView == nullptr)
             return;
-        mainView->performGrid().setPrograms (gridProgramVector());
+        mainView->performGrid().setPrograms (gridProgramVector (mirrors, IndexSampleNameLookup (index)));
         mainView->performGrid().setCaptureTier (mirrors.captureTier);   // story 8: the tier feed rides the same push
         mainView->performGrid().setBankNames (mirrors.bankNamesMirror);   // story 16a: the BankRow's display names
-        mainView->editor().setProgram (editorSummary());
-        pushPatternToViews();   // story 9: the Steps pane's pattern mirror rides the same push
+        mainView->editor().setProgram (editorSummary (mirrors, selectedPadId, IndexSampleNameLookup (index)));
+        pushPatternToViews (mainView, mirrors, commandedNoteRepeat);   // story 9: the Steps pane's pattern mirror rides the same push
     }
 
     // Story 9 (AD-24): the Steps pane's pattern feed — the doc mirror (the
     // seeded pre-start copy updated by the shell's own accepted commands and
     // re-synced from the engine's feed on a doc-revision change). Story 10:
     // the record row's display values ride the same push.
-    void pushPatternToViews()
-    {
-        if (mainView == nullptr)
-            return;
-        gc::ui::Sequencer::PatternSummary summary;
-        summary.length = mirrors.patternMirror.length;
-        summary.swing = mirrors.patternMirror.swing;
-        summary.countInBars = mirrors.countInBarsMirror;
-        summary.quantiseStrength = mirrors.quantiseStrengthMirror;
-        summary.noteRepeatEnabled = commandedNoteRepeat;   // the engine's reflected state arrives on the transport feed
-        summary.steps.reserve (mirrors.patternMirror.steps.size());
-        for (const auto& step : mirrors.patternMirror.steps)
-            summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
-                                       step.probability, step.ratchet, step.length, step.note });
-        mainView->stepsPane().setPattern (summary);
 
-        // Story 12: the note editor's feeds - the selected row's melodic truth
-        // and the instrument's chromatic base (the program mirror's feed).
-        const int row = mainView->stepsPane().getSelectedRow();
-        const int rowPadId = mainView->stepsPane().getBank() * gc::core::kPadsPerBank + row;
-        const auto& rowProgram = mirrors.programs[(std::size_t) rowPadId];
-        const bool rowIsMelodic = rowProgram.kind == gc::core::kPadProgramKindMelodic && ! rowProgram.zones.empty();
-        int keyBase = 0;
-        if (rowIsMelodic)
-        {
-            keyBase = gc::core::kMaxNote;
-            for (const auto& zone : rowProgram.zones)
-                keyBase = juce::jmin (keyBase, zone.keyLow);
-        }
-        mainView->stepsPane().setNoteEditorFeeds (rowIsMelodic, keyBase);
-    }
-
-    [[nodiscard]] std::vector<gc::ui::PadGrid::ProgramInfo> gridProgramVector() const
-    {
-        std::vector<gc::ui::PadGrid::ProgramInfo> out;
-        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-        {
-            const auto& program = mirrors.programs[(std::size_t) padId];
-            if (program.layers.empty() && program.zones.empty())
-                continue;
-            gc::ui::PadGrid::ProgramInfo info;
-            info.bank = program.bank;
-            info.pad = program.pad;
-            info.kind = program.kind;   // story 12: the NOTE segment's enable truth + the badge
-            std::vector<int> chokes, mutes;
-            if (program.kind == gc::core::kPadProgramKindMelodic)
-            {
-                // The melodic badge: the zone count + the chromatic base (the
-                // lowest zone's keyLow - the mapping decision).
-                info.zoneCount = (int) program.zones.size();
-                info.keyBase = program.zones.front().keyLow;
-                for (const auto& zone : program.zones)
-                    info.keyBase = juce::jmin (info.keyBase, zone.keyLow);
-                info.name = index.nameFor (program.zones.front().hashHex);
-            }
-            else
-            {
-                info.layerCount = (int) program.layers.size();
-                info.name = index.nameFor (program.layers.front().hashHex);
-                for (const auto& layer : program.layers)
-                {
-                    if (layer.chokeGroup > 0 && std::find (chokes.begin(), chokes.end(), layer.chokeGroup) == chokes.end())
-                        chokes.push_back (layer.chokeGroup);
-                    if (layer.muteGroup > 0 && std::find (mutes.begin(), mutes.end(), layer.muteGroup) == mutes.end())
-                        mutes.push_back (layer.muteGroup);
-                }
-            }
-            info.chokeGroups = chokes;
-            info.muteGroups = mutes;
-            out.push_back (info);
-        }
-        return out;
-    }
-
-    [[nodiscard]] gc::ui::ProgramEditor::PadSummary editorSummary() const
-    {
-        gc::ui::ProgramEditor::PadSummary summary;
-        if (selectedPadId < 0)
-            return summary;
-        const auto& program = mirrors.programs[(std::size_t) selectedPadId];
-        summary.bank = program.bank;
-        summary.pad = program.pad;
-        summary.outputTrackId = program.outputTrackId;
-        summary.kind = program.kind;   // story 12: the kind drives the card's branch
-        // Story 13 (D5): the Out selector's feed — Master plus the doc's
-        // tracks (the tracks mirror, doc order).
-        for (const auto& track : mirrors.tracksMirror)
-        {
-            summary.trackIds.push_back (track.id);
-            summary.trackNames.push_back (track.name);
-        }
-        summary.sharedValues[0] = program.sharedFilterType;
-        summary.sharedValues[1] = program.sharedFilterCutoffStep;
-        summary.sharedValues[2] = program.sharedFilterResonance;
-        summary.sharedValues[3] = program.sharedEnvAttackMs;
-        summary.sharedValues[4] = program.sharedEnvDecayMs;
-        summary.sharedValues[5] = program.sharedEnvSustain;
-        summary.sharedValues[6] = program.sharedEnvReleaseMs;
-        for (const auto& layer : program.layers)
-        {
-            gc::ui::ProgramEditor::LayerSummary layerSummary;
-            layerSummary.hashHex = layer.hashHex;
-            layerSummary.name = index.nameFor (layer.hashHex);
-            layerSummary.values[gc::ui::ProgramEditor::level] = layer.level;
-            layerSummary.values[gc::ui::ProgramEditor::pan] = layer.pan;
-            layerSummary.values[gc::ui::ProgramEditor::tune] = layer.tune;
-            layerSummary.values[gc::ui::ProgramEditor::filterType] = layer.filterType;
-            layerSummary.values[gc::ui::ProgramEditor::cutoffStep] = layer.filterCutoffStep;
-            layerSummary.values[gc::ui::ProgramEditor::resonance] = layer.filterResonance;
-            layerSummary.values[gc::ui::ProgramEditor::attack] = layer.envAttackMs;
-            layerSummary.values[gc::ui::ProgramEditor::decay] = layer.envDecayMs;
-            layerSummary.values[gc::ui::ProgramEditor::sustain] = layer.envSustain;
-            layerSummary.values[gc::ui::ProgramEditor::release] = layer.envReleaseMs;
-            layerSummary.values[gc::ui::ProgramEditor::chokeGroup] = layer.chokeGroup;
-            layerSummary.values[gc::ui::ProgramEditor::muteGroup] = layer.muteGroup;
-            layerSummary.values[gc::ui::ProgramEditor::bandLow] = layer.bandLow;
-            layerSummary.values[gc::ui::ProgramEditor::bandHigh] = layer.bandHigh;
-            summary.layers.push_back (layerSummary);
-        }
-        // Story 12: the melodic zones (the zone rows' fields through the
-        // shared param-id space).
-        for (const auto& zone : program.zones)
-        {
-            gc::ui::ProgramEditor::LayerSummary zoneSummary;
-            zoneSummary.hashHex = zone.hashHex;
-            zoneSummary.name = index.nameFor (zone.hashHex);
-            zoneSummary.values[gc::ui::ProgramEditor::zoneKeyLow] = zone.keyLow;
-            zoneSummary.values[gc::ui::ProgramEditor::zoneKeyHigh] = zone.keyHigh;
-            zoneSummary.values[gc::ui::ProgramEditor::zoneBandLow] = zone.bandLow;
-            zoneSummary.values[gc::ui::ProgramEditor::zoneBandHigh] = zone.bandHigh;
-            zoneSummary.values[gc::ui::ProgramEditor::zoneTune] = zone.tune;
-            zoneSummary.values[gc::ui::ProgramEditor::zoneLoopStart] = (int) zone.loopStart;
-            zoneSummary.values[gc::ui::ProgramEditor::zoneLoopEnd] = (int) zone.loopEnd;
-            summary.zones.push_back (zoneSummary);
-        }
-        return summary;
-    }
 
     [[nodiscard]] std::vector<gc::ui::AssignPane::Entry> libraryEntries() const
     {
@@ -4817,7 +4611,7 @@ private:
                     {
                         session.lastStepsBank = steps.getBank();
                         session.lastStepsRow = steps.getSelectedRow();
-                        session.pushPatternToViews();
+                        pushPatternToViews (session.mainView, session.mirrors, session.commandedNoteRepeat);
                     }
                 }
 
@@ -4879,7 +4673,7 @@ private:
                     resyncMirrorsFromFeed (session.mirrors, engineFrame.patternFeed, session.controller.get(), session.services);
                     session.pushProgramsToViews();
                     session.lastSessionFeed = engineFrame.sessionFeed;
-                    session.pushLibraryFeeds();   // the chooser's track list is empty after the reset
+                    pushLibraryFeeds (session.mainView, session.controller.get(), session.index, session.capturePort, session.recorder, session.engine.get(), session.captureCommitFailed_, session.captureOpenRefusal_);   // the chooser's track list is empty after the reset
                     session.pushArrangeFeed();
                 }
                 if (hasEngine && engineFrame.docRevision != session.lastSeenDocRevision)
@@ -4969,7 +4763,7 @@ private:
                         arrangeFeed.trackIds.push_back (row.trackId);
                         arrangeFeed.trackNames.add (juce::String::fromUTF8 (row.name));
                     }
-                    session.completeArrangeFeed (engineFrame, arrangeFeed);
+                    completeArrangeFeed (session.controller.get(), engineFrame, arrangeFeed, session.regionPeaks, session.regionSourceTotals, session.selectedSessionClipId, session.selectedArrangeRegionId, session.sessionHintText, session.exportFeedState_);
                     session.mainView->arrangePane().setFeed (arrangeFeed);
                 }
 
@@ -6202,66 +5996,6 @@ private:
     // Story 15: the Arrange feed's completion — the clips' list, the audio
     // regions (the full records + the shells' peak cache), the stream states
     // (by trackId), the bar scale and the UI-transient selection/hint.
-    void completeArrangeFeed (const gc::core::engine::EngineTelemetryFrame& engineFrame,
-                              gc::ui::ArrangeTimeline::Feed& arrangeFeed)
-    {
-        if (controller == nullptr || ! controller->isOpen())
-            return;
-        const auto& doc = controller->doc();
-        for (int t = 0; t < engineFrame.sessionFeed.trackCount; ++t)
-        {
-            const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
-            for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
-            {
-                const auto& cell = row.slots[(std::size_t) s];
-                if (cell.clipId == 0)
-                    continue;
-                arrangeFeed.clipIds.push_back (cell.clipId);
-                arrangeFeed.clipNames.add (juce::String::fromUTF8 (cell.name));
-                arrangeFeed.clipLengths.push_back (cell.lengthBars);
-                arrangeFeed.clipTracks.push_back (row.trackId);
-            }
-        }
-        const std::int64_t barFrames = gc::core::engine::Transport::barLengthSamples (doc.sampleRate, doc.tempoMilliBpm);
-        for (const auto& region : doc.regions)
-        {
-            arrangeFeed.regionRecords.push_back (region);
-            std::array<float, 64> peaks {};
-            if (auto it = regionPeaks.find (region.id); it != regionPeaks.end())
-                peaks = it->second;
-            arrangeFeed.regionPeaks.push_back (peaks);
-            arrangeFeed.regionSourceTotals.push_back (
-                regionSourceTotals.find (region.id) != regionSourceTotals.end()
-                    ? regionSourceTotals[region.id]
-                    : region.sourceOffsetFrames + region.sourceLengthFrames);
-        }
-        for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
-            arrangeFeed.trackStreamStates.push_back (
-                (int) engineFrame.trackAudioFeed.tracks[(std::size_t) t].state);
-        // 2026-12-10 (CAP-11 honesty): the counted underruns ride the same rows,
-        // so a dropout is visible on the lane, never silent.
-        for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
-            arrangeFeed.trackUnderruns.push_back (engineFrame.trackAudioFeed.tracks[(std::size_t) t].underruns);
-        for (const auto& region : doc.regions)
-        {
-            int streamState = (int) gc::core::engine::StreamState::idle;
-            for (int t = 0; t < engineFrame.trackAudioFeed.trackCount; ++t)
-                if (engineFrame.trackAudioFeed.tracks[(std::size_t) t].trackId == region.trackId)
-                {
-                    streamState = (int) engineFrame.trackAudioFeed.tracks[(std::size_t) t].state;
-                    break;
-                }
-            arrangeFeed.regionStreamStates.push_back (streamState);
-        }
-        arrangeFeed.barFrames = barFrames;
-        arrangeFeed.selectedClipId = selectedSessionClipId;
-        arrangeFeed.selectedRegionId = selectedArrangeRegionId;
-        arrangeFeed.captureArmed = engineFrame.sessionFeed.captureArmed;
-        arrangeFeed.captureActive = engineFrame.sessionFeed.captureActive;
-        arrangeFeed.hint = sessionHintText;
-        // Story 16: the Export card's shell-owned state rides the same feed.
-        arrangeFeed.exportState = exportFeedState_;
-    }
 
     // The region gestures' re-push (a fresh engine frame; the tick covers the
     // steady state).
@@ -6280,7 +6014,7 @@ private:
             arrangeFeed.trackIds.push_back (row.trackId);
             arrangeFeed.trackNames.add (juce::String::fromUTF8 (row.name));
         }
-        completeArrangeFeed (engineFrame, arrangeFeed);
+        completeArrangeFeed (controller.get(), engineFrame, arrangeFeed, regionPeaks, regionSourceTotals, selectedSessionClipId, selectedArrangeRegionId, sessionHintText, exportFeedState_);
         mainView->arrangePane().setFeed (arrangeFeed);
     }
 
