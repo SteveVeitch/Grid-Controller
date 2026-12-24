@@ -2,7 +2,7 @@
 title: 'Story 27 - Shared shell orchestration in ui/'
 type: 'refactor'
 created: '2026-12-24'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 51e5ee9
 review_loop_iteration: 0
@@ -138,3 +138,5 @@ and the remaining identical pairs (1,873 lines / 120 pairs: `pushProgramsToViews
     functions.
   - Gate line: ctest 4/4 green, core 371/564,644, UI 190/7,397, goldens
     unchanged, Android compile green.
+
+- 2026-12-24 QA (verification pass, head e165421; no code changed): PASS. ui/ShellOrchestration.{h,cpp} present; tests/ShellOrchestrationTests.cpp has 21 TEST_CASE entries (claim met). Parity ratchet re-measured 1854 (<= 1873 claimed pre-28.2). Behaviour-identical: refusal literals preserved (see story 26 QA). Residual 27-G tick body remains ledgered, as claimed. Findings: (LOW, fixed) frontmatter read 'in-progress' - set to done. Shell call sites are compile-verified only (declared verification gap, unchanged). Gate figures are the ones recorded at HEAD e165421 (HANDOFF + sprint-status): gc_core_tests 371 / 564,644, gc_ui_tests 194 / 7,508, ctest 4/4 (manual_source_check and shell_twin_parity_check passed). This QA pass did NOT re-run ctest; it re-ran shell_twin_parity.py (+ --self-test) and generate_manual.py, both green.

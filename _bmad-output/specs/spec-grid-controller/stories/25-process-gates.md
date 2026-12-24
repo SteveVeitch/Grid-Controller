@@ -2,7 +2,7 @@
 title: 'Story 25 - Process gates: three-lens review and shell-twin parity'
 type: 'process'
 created: '2026-12-24'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: bcb1034
 review_loop_iteration: 0
@@ -133,3 +133,5 @@ no container change; no user-facing change.
   - **REV-4 (INFO):** the self-test path prints the fail-closed stderr lines
     while stdout is captured; the PASS/FAIL verdict is on stdout.
   - Gate line: ctest 4/4 green, goldens unchanged.
+
+- 2026-12-24 QA (verification pass, head e165421; no code changed): PASS. ACs 1-4 traced to 04a83b4/6c09f10: scripts/shell_twin_parity.py exists, ctest shell_twin_parity_check present, README Rules + ui-framework section 5 item 14 + memlog 135 (spec memlog line 140) present. Re-run: parity OK (149 shared pairs, 119 identical = 1854 windows lines, 30 documented differences); --self-test PASS. Findings: (LOW, fixed) frontmatter read status 'in-progress' while sprint-status says done - set to done. (INFO) the parity ratchet is 1854 here, the 27 record says 1873 pre-28.2 - consistent, not a defect. Gate figures are the ones recorded at HEAD e165421 (HANDOFF + sprint-status): gc_core_tests 371 / 564,644, gc_ui_tests 194 / 7,508, ctest 4/4 (manual_source_check and shell_twin_parity_check passed). This QA pass did NOT re-run ctest; it re-ran shell_twin_parity.py (+ --self-test) and generate_manual.py, both green.

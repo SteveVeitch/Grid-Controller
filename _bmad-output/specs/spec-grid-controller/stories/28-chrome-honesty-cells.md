@@ -2,7 +2,7 @@
 title: 'Story 28 - Chrome honesty cells: output route, device buffer and save state'
 type: 'feature'
 created: '2026-12-24'
-status: 'in-progress'
+status: 'review'
 route: 'dispatch'
 baseline_commit: 9087b69
 review_loop_iteration: 0
@@ -175,3 +175,5 @@ case.
     `--` when no project is open) has no test through the shell feed.
   - Gate line: ctest 4/4 green, core 371/564,644, UI 194/7,508, goldens
     unchanged, Android compile green.
+
+- 2026-12-24 QA (verification pass, head e165421; no code changed): PASS WITH FINDINGS - story stays eview (owner legs W140-W143 / F155-F158 OPEN; not stamped done). Verified: 28.1 two saveState cases (tests/ProjectTests.cpp:6108, :6158); 28.2 formatter/strip/feed cases (tests/PadGridTests.cpp:2813, :2872, :2894); 28.3 case (tests/SequencerTests.cpp:2091). Strings checked against ui/MainView.cpp:40-64 and paint 164-185, 298-330: 'BT route', 'BT: <name>', 'wired output', 'output unknown', 'buf --', 'buf %.1fms', 'READ ONLY', 'SAVED', 'AUTOSAVED', 'UNSAVED', '--' all match. Refusal 'note move refused: note N already holds a note at step S' at ui/Sequencer.cpp:845; message slot shown via transport.paneRefusalText (ui/MainView.cpp:330); 30-tick latch in ui/ShellOrchestration.cpp servicePaneRefusal (lines 286/305/691). Manual chapter map matches the sections (ch1 l.15-17, ch2 l.87-96, ch4 l.167, ch10 l.416-426, ch11 l.452-454, ch12 l.470, ch15 l.514-515) - the story's chapter list is correct. Manual claims verified TRUE: the save words and their amber colours (READ ONLY/UNSAVED amber = tierActive; SAVED/AUTOSAVED not), the '--' no-project dash, the BT route replacing the latency and output cells, the BT: name, output unknown, the note-move refusal and its 3 s latch. FINDINGS (manual wording, reported not edited): (F-1, LOW) docs/manual/GridController-User-Manual.md:422 lists the wide-line output name as the device name, BT: name, or 'output unknown', but ui/MainView.cpp:45 also shows the literal 'wired output' when a wired route has no name - the manual omits it. Suggested wording: 'or wired output when the device has no name'. (F-2, LOW) manual line 470 says 'On the cover the transport strip shows its status line only' and then lists the tempo cell and the six transport buttons below it - self-contradictory; suggested: 'On the cover the status line is the only readout row; the tempo cell and the six transport buttons sit below it.' (F-3, INFO, pre-existing wording) ui-framework.md section 3 Transport (line 64) still lists 'output meter' in the inventory. Frontmatter read 'in-progress' - set to review. Gate figures are the ones recorded at HEAD e165421 (HANDOFF + sprint-status): gc_core_tests 371 / 564,644, gc_ui_tests 194 / 7,508, ctest 4/4 (manual_source_check and shell_twin_parity_check passed). This QA pass did NOT re-run ctest; it re-ran shell_twin_parity.py (+ --self-test) and generate_manual.py, both green.

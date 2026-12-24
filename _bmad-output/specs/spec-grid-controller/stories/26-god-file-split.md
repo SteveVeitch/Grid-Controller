@@ -2,7 +2,7 @@
 title: 'Story 26 - God-file split: DocCommands by domain and Engine::applyCommand handlers'
 type: 'refactor'
 created: '2026-12-24'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 6c09f10
 review_loop_iteration: 0
@@ -132,3 +132,5 @@ section 2 (story 26.1-26.5). No user-facing change; every commit carries
     counts are the verification.
   - Gate line: ctest 4/4 green, core 369/564,614, UI 169/7,032, goldens
     unchanged, Android compile green.
+
+- 2026-12-24 QA (verification pass, head e165421; no code changed): PASS. Behaviour check: every one of the 567 distinct string literals in git show bcb1034:core/undo/DocCommands.h is present in the new core/undo, core/engine and core/project sources (0 missing), so no refusal or validator text changed. Core diff confined to stories 26 and 28.1 (ProjectController.* is 28.1; Transport/Sequencer/StepPresets are divFloor/sortStepsCanonical substitutions only, verified). kCurrentFormatVersion = 12 (core/project/ProjectDoc.h:187). Test claims present: CoreTests divFloor + stepOrderLess helper cases; ProjectTests factory table cases (31 ops, unknown-op refusal); PadGridTests colour-token case. Findings: (LOW, fixed) frontmatter read 'in-progress' - set to done. Gate figures are the ones recorded at HEAD e165421 (HANDOFF + sprint-status): gc_core_tests 371 / 564,644, gc_ui_tests 194 / 7,508, ctest 4/4 (manual_source_check and shell_twin_parity_check passed). This QA pass did NOT re-run ctest; it re-ran shell_twin_parity.py (+ --self-test) and generate_manual.py, both green.
