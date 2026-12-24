@@ -2776,6 +2776,17 @@ private:
         return patternShellStepCount (fs, services, name);
     }
 
+    void sequencerPatternExportRequested (const juce::String& name) override
+    {
+        patternExportName_ = name;
+        launchSafCreatePatternDocumentOnActivity (name + gc::core::kPatternFileSuffix);
+    }
+
+    void sequencerPatternImportRequested() override
+    {
+        launchSafOpenPatternDocumentOnActivity();
+    }
+
     void pushPresetKitReport()
     {
         gc::ui::shell::pushPresetKitReport (mainView, mirrors, engine != nullptr, IndexSampleNameLookup (index));
@@ -5588,6 +5599,7 @@ private:
     std::uint64_t lastRefusalStamp = 0;
     // Story 27-D: the pending structs live in ui/ShellOrchestration.h.
     PresetApplyPending presetPending;
+    juce::String patternExportName_;   // story 39.2: the selected file for the pending export picker
     // Story 22 / epic-1 retro A3 (F2): the reset verdict watcher's state.
     ResetVerdictPending resetPending;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
@@ -6101,6 +6113,29 @@ public:
             startMixExport (uri);
     }
 
+    // Story 39.2: the pattern export/import picker results. The shared bodies
+    // live in ui/ShellOrchestration (patternShellExportTo / patternShellImportFrom);
+    // the platform half is the SAF adapter over the picked document.
+    void onSafPatternPicked (bool create, const juce::String& uri)
+    {
+        if (uri.isEmpty())
+            return;
+        if (create)
+        {
+            auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
+            if (auto status = adapter->bind ("pattern/export.gcpat", juce::URL (uri)); ! status.ok)
+            {
+                services.log (LogSeverity::warning, "pattern not saved: " + status.reason);
+                return;
+            }
+            patternShellExportTo (mainView, fs, services, patternExportName_, *adapter, "pattern/export.gcpat");
+            return;
+        }
+        auto document = juce::AndroidDocument::fromDocument (juce::URL (uri));
+        gc::shell::android::SafReadAdapter source (document);
+        patternShellImportFrom (mainView, source, "pattern/import.gcpat", fs, services);
+    }
+
 private:
     void startMixExport (const juce::String& uri)
     {
@@ -6260,6 +6295,42 @@ private:
         if (cls == nullptr)
             return;
         jmethodID mid = env->GetStaticMethodID (cls, "launchSafExportTree", "()V");
+        if (mid != nullptr)
+            env->CallStaticVoidMethod (cls, mid);
+        env->DeleteLocalRef (cls);
+    }
+
+    // Story 39.2: the pattern-file picker bridges (ACTION_CREATE_DOCUMENT with
+    // mime application/json and ACTION_OPEN_DOCUMENT through MainActivity).
+    static void launchSafCreatePatternDocumentOnActivity (const juce::String& suggestedName)
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return;
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return;
+        jmethodID mid = env->GetStaticMethodID (cls, "launchSafCreatePatternDocument",
+                                                "(Ljava/lang/String;)V");
+        if (mid != nullptr)
+        {
+            jstring name = env->NewStringUTF (suggestedName.toRawUTF8());
+            env->CallStaticVoidMethod (cls, mid, name);
+            if (name != nullptr)
+                env->DeleteLocalRef (name);
+        }
+        env->DeleteLocalRef (cls);
+    }
+
+    static void launchSafOpenPatternDocumentOnActivity()
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return;
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return;
+        jmethodID mid = env->GetStaticMethodID (cls, "launchSafOpenPatternDocument", "()V");
         if (mid != nullptr)
             env->CallStaticVoidMethod (cls, mid);
         env->DeleteLocalRef (cls);
@@ -6661,6 +6732,26 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafExportPicked (JNIEnv* env, 
     {
         if (gc::shell::android::livePadSession_ != nullptr)
             gc::shell::android::livePadSession_->onSafExportPicked (tree == JNI_TRUE, target);
+    });
+}
+
+// Story 39.2: the pattern-file picker results (create = export destination,
+// open = import source).
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onSafPatternPicked (JNIEnv* env, jclass /*clazz*/,
+                                                                    jboolean create, jstring uri)
+{
+    juce::String target;
+    if (uri != nullptr)
+    {
+        const char* chars = env->GetStringUTFChars (uri, nullptr);
+        target = juce::String (chars);
+        env->ReleaseStringUTFChars (uri, chars);
+    }
+    juce::MessageManager::callAsync ([create, target]
+    {
+        if (gc::shell::android::livePadSession_ != nullptr)
+            gc::shell::android::livePadSession_->onSafPatternPicked (create == JNI_TRUE, target);
     });
 }
 

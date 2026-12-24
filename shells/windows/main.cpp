@@ -3642,6 +3642,40 @@ private:
         return patternShellStepCount (fs, services, name);
     }
 
+    void sequencerPatternExportRequested (const juce::String& name) override
+    {
+        const auto initial = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                 .getChildFile (name + gc::core::kPatternFileSuffix);
+        patternSaveChooser_ = std::make_unique<juce::FileChooser> ("Export pattern file", initial,
+                                                                   "*.gcpat", true);
+        const int flags = juce::FileBrowserComponent::saveMode
+                          | juce::FileBrowserComponent::canSelectFiles
+                          | juce::FileBrowserComponent::warnAboutOverwriting;
+        patternSaveChooser_->launchAsync (flags, [this, name] (const juce::FileChooser& chooser)
+        {
+            const auto chosen = chooser.getResult();
+            if (chosen == juce::File())
+                return;
+            patternShellExportTo (mainView, fs, services, name, fs, chosen.getFullPathName());
+        });
+    }
+
+    void sequencerPatternImportRequested() override
+    {
+        patternOpenChooser_ = std::make_unique<juce::FileChooser> (
+            "Import pattern file", juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+            "*.gcpat", true);
+        const int flags = juce::FileBrowserComponent::openMode
+                          | juce::FileBrowserComponent::canSelectFiles;
+        patternOpenChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
+        {
+            const auto chosen = chooser.getResult();
+            if (chosen == juce::File())
+                return;
+            patternShellImportFrom (mainView, fs, chosen.getFullPathName(), fs, services);
+        });
+    }
+
     void pushPresetKitReport()
     {
         gc::ui::shell::pushPresetKitReport (mainView, mirrors, engine != nullptr, IndexSampleNameLookup (index));
@@ -6671,6 +6705,8 @@ private:
     // chooser, the exporter (message-thread bounded chunks), and the
     // busy/progress/result the Export card reads through the Arrange feed.
     std::unique_ptr<juce::FileChooser> exportChooser_;
+    std::unique_ptr<juce::FileChooser> patternSaveChooser_;
+    std::unique_ptr<juce::FileChooser> patternOpenChooser_;
     std::unique_ptr<gc::core::mixdown::MixdownExporter> exporter_;
     ExportTimer exportTimer_ { *this };
     gc::ui::ArrangeTimeline::Feed::ExportState exportFeedState_ {};

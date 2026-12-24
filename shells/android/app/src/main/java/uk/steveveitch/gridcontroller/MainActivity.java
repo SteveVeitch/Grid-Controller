@@ -560,6 +560,17 @@ public class MainActivity extends Activity
     {
         super.onActivityResult (requestCode, resultCode, data);
 
+        // Story 39.2: the pattern-file pickers.
+        if (requestCode == SAF_PATTERN_CREATE_REQUEST_CODE || requestCode == SAF_PATTERN_OPEN_REQUEST_CODE)
+        {
+            final boolean create = requestCode == SAF_PATTERN_CREATE_REQUEST_CODE;
+            final String uri = (resultCode == RESULT_OK && data != null && data.getData() != null)
+                                   ? data.getData().toString() : "";
+            Log.i (TAG, "saf pattern picked: " + (uri.isEmpty() ? "cancelled" : uri) + " (create=" + create + ")");
+            onSafPatternPicked (create, uri);
+            return;
+        }
+
         // Story 16: the export destinations.
         if (requestCode == SAF_CREATE_REQUEST_CODE || requestCode == SAF_EXPORT_TREE_REQUEST_CODE)
         {
@@ -589,6 +600,68 @@ public class MainActivity extends Activity
             uriStrings[i] = uris.get(i).toString();
         Log.i (TAG, "saf picker: " + uriStrings.length + " document(s) picked (tree=" + tree + ")");
         onSafPicked (tree, uriStrings);
+    }
+
+    /** The JNI bridge for the pattern-file picker results (story 39.2). */
+    private static native void onSafPatternPicked (boolean create, String uri);
+
+    //==============================================================================
+    // Story 39.2: pattern-file export/import pickers. Export creates a JSON
+    // document (mime application/json, the .gcpat suffix in the title); import
+    // opens a document the user picks (application/json or octet-stream, the
+    // manifest's existing shortcut filter admits .gcpat). The results return
+    // through onSafPatternPicked and feed the shared ShellOrchestration bodies.
+    //==============================================================================
+    private static final int SAF_PATTERN_CREATE_REQUEST_CODE = 11605;
+    private static final int SAF_PATTERN_OPEN_REQUEST_CODE = 11606;
+
+    @SuppressWarnings ("unused")
+    public static void launchSafCreatePatternDocument (String suggestedName)
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+        {
+            Log.i (TAG, "saf pattern create: no activity to launch from (the export stays inert)");
+            return;
+        }
+        final Intent intent = new Intent (Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory (Intent.CATEGORY_OPENABLE);
+        intent.setType ("application/json");
+        intent.putExtra (Intent.EXTRA_TITLE, suggestedName);
+        try
+        {
+            activity.startActivityForResult (intent, SAF_PATTERN_CREATE_REQUEST_CODE);
+            Log.i (TAG, "saf pattern create: launched (" + suggestedName + ")");
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "saf pattern create: the picker could not launch: " + e.getMessage());
+        }
+    }
+
+    @SuppressWarnings ("unused")
+    public static void launchSafOpenPatternDocument()
+    {
+        final Activity activity = currentActivity;
+        if (activity == null)
+        {
+            Log.i (TAG, "saf pattern open: no activity to launch from (the import stays inert)");
+            return;
+        }
+        final Intent intent = new Intent (Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory (Intent.CATEGORY_OPENABLE);
+        intent.setType ("*/*");
+        intent.putExtra (Intent.EXTRA_MIME_TYPES,
+                         new String[] { "application/json", "application/octet-stream" });
+        try
+        {
+            activity.startActivityForResult (intent, SAF_PATTERN_OPEN_REQUEST_CODE);
+            Log.i (TAG, "saf pattern open: launched");
+        }
+        catch (Exception e)
+        {
+            Log.i (TAG, "saf pattern open: the picker could not launch: " + e.getMessage());
+        }
     }
 
     /** The JNI bridge (the C++ side exports the native method). */

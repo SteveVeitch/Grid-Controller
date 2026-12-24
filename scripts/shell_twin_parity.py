@@ -97,6 +97,10 @@ INTENTIONAL_DIFFERENCES = {
     "onLooseImported/2": "platform wording: files/sample(s) vs documents/document(s) (SAF documents)",
     "programEditorParamCommit/3": "Windows also bounds-checks padId against programs.size() (equivalent: selectedPadId is clamped 0..kPadCount-1)",
     "arrangeRegionRemove/1": "Android pushes the arrange feed eagerly; Windows relies on the tick's feed refresh",
+    # story 39.2 (Epic 2 W5): pattern-file export/import pickers (the store
+    # bodies live in ui/ShellOrchestration; only the picker halves differ).
+    "sequencerPatternExportRequested/1": "platform picker",
+    "sequencerPatternImportRequested/0": "platform picker",
 }
 
 # Maximum Windows-side line count of all identical method pairs. The ceiling

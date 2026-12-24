@@ -1041,3 +1041,50 @@ TEST_CASE ("patternsDirectoryFor is the patterns folder inside the app data dire
     shell::refreshPatternFiles (fs, services, nullptr);
     CHECK (juce::File (dir).exists());
 }
+
+TEST_CASE ("story 39: pattern files export from and import into the patterns store")
+{
+    const auto dir = scratchDir ("story39-export-import");
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::testsupport::LogRecorder services;
+    services.appData = dir.getFullPathName();
+    REQUIRE (juce::File (shell::patternsDirectoryFor (services)).createDirectory().wasOk());
+
+    project::PatternFileData data;
+    data.name = "Pattern-1";
+    data.length = 16;
+    data.swing = 50;
+    project::PatternFileStep step;
+    step.pad = 1;
+    step.step = 4;
+    step.velocity = 100;
+    step.on = 1;
+    data.steps.push_back (step);
+    REQUIRE (project::PatternFile::writePatternFile (fs, shell::patternFilePathFor (services, "Pattern-1"), data).ok);
+
+    const auto exported = dir.getChildFile ("exported.gcpat").getFullPathName();
+    shell::patternShellExportTo (nullptr, fs, services, "Pattern-1", fs, exported);
+    REQUIRE (juce::File (exported).existsAsFile());
+    project::PatternFileData roundTrip;
+    juce::String reason;
+    REQUIRE (project::PatternFile::readPatternFile (fs, exported, roundTrip, reason).ok);
+    CHECK (roundTrip == data);
+
+    // Export of a missing stored file refuses (nothing written).
+    const auto missing = dir.getChildFile ("missing.gcpat").getFullPathName();
+    shell::patternShellExportTo (nullptr, fs, services, "Nope", fs, missing);
+    CHECK_FALSE (juce::File (missing).existsAsFile());
+
+    // Import stores the picked file under its own name, ready to list and load.
+    project::PatternFileData other;
+    other.name = "Imported-1";
+    other.steps = data.steps;
+    const auto source = dir.getChildFile ("picked.gcpat").getFullPathName();
+    REQUIRE (project::PatternFile::writePatternFile (fs, source, other).ok);
+    shell::patternShellImportFrom (nullptr, fs, source, fs, services);
+    const auto stored = shell::patternFilePathFor (services, "Imported-1");
+    REQUIRE (juce::File (stored).existsAsFile());
+    project::PatternFileData loaded;
+    REQUIRE (project::PatternFile::readPatternFile (fs, stored, loaded, reason).ok);
+    CHECK (loaded == other);
+}
