@@ -3197,7 +3197,7 @@ private:
         packTitle_ = juce::String();
         packSampleTags_.clear();
         endImportThread();
-        pushImportFeedToPane (gc::ui::LibraryPane::ImportFeed {});
+        pushImportFeedToPane (mainView, importFeedGate, gc::ui::LibraryPane::ImportFeed {});
     }
 
     void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override
@@ -3335,24 +3335,12 @@ private:
     }
 
     // Story 22 / retro A3: the reset cards ride the import card's feed path.
-    [[nodiscard]] static gc::ui::LibraryPane::ImportFeed makeResetFeed (bool ok, const juce::String& reason)
-    {
-        gc::ui::LibraryPane::ImportFeed feed;
-        feed.phase = ok ? gc::ui::LibraryPane::ImportFeed::Phase::done
-                        : gc::ui::LibraryPane::ImportFeed::Phase::error;
-        feed.title = ok ? "PROJECT RESET:" : "RESET REFUSED:";
-        if (ok)
-            feed.summaryLines.add ("Project reset - sample library kept");
-        else
-            feed.refusalLines.add ("reset refused: " + reason);
-        return feed;
-    }
 
     // Story 22's result card: the Library pane's done/error card (with its
     // CLOSE cell) - visible on the cover, where the transport notice is not.
     void showResetResult (bool ok, const juce::String& reason)
     {
-        pushImportFeedToPane (makeResetFeed (ok, reason));
+        pushImportFeedToPane (mainView, importFeedGate, makeResetFeed (ok, reason, "PROJECT RESET:", "RESET REFUSED:"));
     }
 
     void showResetPending()
@@ -3360,7 +3348,7 @@ private:
         gc::ui::LibraryPane::ImportFeed feed;
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
         feed.busyWhat = "resetting project";
-        pushImportFeedToPane (feed);
+        pushImportFeedToPane (mainView, importFeedGate, feed);
     }
 
     //==========================================================================
@@ -3418,14 +3406,10 @@ public:
         if (! importThreadAlive_.compare_exchange_strong (expected, true))
             return false;
         importAbort_.store (false);
-        {
-            const std::lock_guard<std::mutex> lock (importFeedMutex_);
-            gc::ui::LibraryPane::ImportFeed feed;
-            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::analyzing;
-            feed.busyWhat = fromTree ? "analyzing pack tree" : "analyzing documents";
-            pendingImportFeed_ = feed;
-            importFeedDirty_ = true;
-        }
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::analyzing;
+        feed.busyWhat = fromTree ? "analyzing pack tree" : "analyzing documents";
+        importFeedGate.queue (feed);
         startImportThread ([this, uris = juce::StringArray (documentUris),
                             treeUri = juce::StringArray (treeUri), fromTree]
         {
@@ -3694,14 +3678,13 @@ public:
         std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String, juce::String>> results;
         for (int i = 0; i < looseUris.size(); ++i)
         {
+            importFeedGate.mutate ([i, &looseUris] (gc::ui::LibraryPane::ImportFeed& feed)
             {
-                const std::lock_guard<std::mutex> lock (importFeedMutex_);
-                pendingImportFeed_.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
-                pendingImportFeed_.busyWhat = "importing documents";
-                pendingImportFeed_.filesProcessed = i;
-                pendingImportFeed_.filesTotal = looseUris.size();
-                importFeedDirty_ = true;
-            }
+                feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+                feed.busyWhat = "importing documents";
+                feed.filesProcessed = i;
+                feed.filesTotal = looseUris.size();
+            });
             if (importAbort_.load())
                 break;
             auto doc = juce::AndroidDocument::fromDocument (juce::URL (looseUris[i]));
@@ -3738,7 +3721,7 @@ public:
             gc::ui::LibraryPane::ImportFeed feed;
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
             feed.refusalLines.add ("the project is not ready for import (no engine, or a command is mid-application)");
-            pushImportFeedToPane (feed);
+            pushImportFeedToPane (mainView, importFeedGate, feed);
             endImportFlow();
             return;
         }
@@ -3762,7 +3745,7 @@ public:
             feed.refusalLines.add (juce::String ("the pack needs ") + juce::String (banksNeeded)
                                        + " banks, but the pad grid holds only "
                                        + juce::String (gc::core::kPadBanks));
-            pushImportFeedToPane (feed);
+            pushImportFeedToPane (mainView, importFeedGate, feed);
             endImportFlow();
             return;
         }
@@ -3798,14 +3781,10 @@ public:
     void startPackCommitPhase (const gc::core::project::PackImporter::Analysis& analysis,
                                const std::vector<int>& targets)
     {
-        {
-            const std::lock_guard<std::mutex> lock (importFeedMutex_);
-            gc::ui::LibraryPane::ImportFeed feed;
-            feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
-            feed.busyWhat = "importing samples";
-            pendingImportFeed_ = feed;
-            importFeedDirty_ = true;
-        }
+        gc::ui::LibraryPane::ImportFeed feed;
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+        feed.busyWhat = "importing samples";
+        importFeedGate.queue (feed);
         startImportThread ([this, analysis = analysis, targets = targets]
         {
             packCommitThread (analysis, targets);
@@ -3825,12 +3804,13 @@ public:
         juce::String reason;
         auto progress = [this] (int done, int total)
         {
-            const std::lock_guard<std::mutex> lock (importFeedMutex_);
-            pendingImportFeed_.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
-            pendingImportFeed_.busyWhat = "importing samples";
-            pendingImportFeed_.filesProcessed = done;
-            pendingImportFeed_.filesTotal = total;
-            importFeedDirty_ = true;
+            importFeedGate.mutate ([done, total] (gc::ui::LibraryPane::ImportFeed& feed)
+            {
+                feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+                feed.busyWhat = "importing samples";
+                feed.filesProcessed = done;
+                feed.filesTotal = total;
+            });
         };
         const bool ok = pack.commit (analysis, targets, scratchIndex, commit, reason, progress).ok;
         juce::MessageManager::callAsync ([this, ok, commit = std::move (commit), reason,
@@ -3872,7 +3852,7 @@ public:
             feed.refusalLines.add (reason);
             for (const auto& refusal : commit.refusals)
                 feed.refusalLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
-            pushImportFeedToPane (feed);
+            pushImportFeedToPane (mainView, importFeedGate, feed);
             endImportFlow();
             return;
         }
@@ -3909,7 +3889,7 @@ public:
                 pushLibraryFeeds();
                 feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
                 feed.refusalLines.add (status.reason);
-                pushImportFeedToPane (feed);
+                pushImportFeedToPane (mainView, importFeedGate, feed);
                 endImportFlow();
                 return;
             }
@@ -3933,7 +3913,7 @@ public:
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
             feed.refusalLines.add ("the project was closed during the import; the samples were saved to the library, "
                                    "the pad banks were not assigned");
-            pushImportFeedToPane (feed);
+            pushImportFeedToPane (mainView, importFeedGate, feed);
             endImportFlow();
             return;
         }
@@ -3957,7 +3937,7 @@ public:
                                    + " file(s) ignored with the pack pick (a pack pick imports the pack only)");
         for (const auto& refusal : commit.refusals)
             feed.summaryLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
-        pushImportFeedToPane (feed);
+        pushImportFeedToPane (mainView, importFeedGate, feed);
         services.log (LogSeverity::info, summary);
         endImportFlow();
     }
@@ -4030,7 +4010,7 @@ public:
             feed.summaryLines.add (juce::String ((int) results.size())
                                        + " document(s) imported through the ONE importer");
         }
-        pushImportFeedToPane (feed);
+        pushImportFeedToPane (mainView, importFeedGate, feed);
         endImportFlow();
     }
 
@@ -4039,45 +4019,7 @@ public:
         gc::ui::LibraryPane::ImportFeed feed;
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
         feed.refusalLines.add (reason);
-        {
-            const std::lock_guard<std::mutex> lock (importFeedMutex_);
-            pendingImportFeed_ = feed;
-            importFeedDirty_ = true;
-        }
-    }
-
-    void pushImportFeedToPane (const gc::ui::LibraryPane::ImportFeed& feed)
-    {
-        // A terminal feed (done/error) must not be overwritten by a stale
-        // "importing" snapshot the 10 Hz tick may still hold: clear the pending
-        // slot in the same step that shows the terminal state (the Windows
-        // twin). Without this the busy card - which has no CLOSE by design -
-        // reappears over the summary and cannot be dismissed.
-        {
-            const std::lock_guard<std::mutex> lock (importFeedMutex_);
-            pendingImportFeed_ = {};
-            importFeedDirty_ = false;
-        }
-        if (mainView != nullptr)
-            mainView->library().setImportFeed (feed);
-    }
-
-    void pushPendingImportFeed()
-    {
-        gc::ui::LibraryPane::ImportFeed feed;
-        bool dirty = false;
-        {
-            const std::lock_guard<std::mutex> lock (importFeedMutex_);
-            if (importFeedDirty_)
-            {
-                feed = pendingImportFeed_;
-                pendingImportFeed_ = {};
-                importFeedDirty_ = false;
-                dirty = true;
-            }
-        }
-        if (dirty && mainView != nullptr)
-            mainView->library().setImportFeed (feed);
+        importFeedGate.queue (feed);
     }
 
     void joinImportThread()
@@ -5075,7 +5017,7 @@ private:
             session.tickCapture();
 
             // Story 16a: the import thread's guarded feed applies here (the busy state's observable contract).
-            session.pushPendingImportFeed();
+            pushPendingImportFeed (session.mainView, session.importFeedGate);
         }
 
         PadSession& session;
@@ -6749,9 +6691,7 @@ private:
     std::unique_ptr<std::thread> importThread_;
     std::atomic<bool> importThreadAlive_ { false };
     std::atomic<bool> importAbort_ { false };
-    mutable std::mutex importFeedMutex_;
-    gc::ui::LibraryPane::ImportFeed pendingImportFeed_ {};
-    bool importFeedDirty_ = false;
+    ImportFeedGate importFeedGate;   // story 27-E: the guarded import feed channel
     gc::core::project::PackImporter::Analysis pendingPackAnalysis_;
     std::vector<int> pendingPackTargets_;
     juce::String packTitle_;

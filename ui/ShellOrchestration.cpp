@@ -303,4 +303,72 @@ ResetVerdict judgeResetVerdict (ResetVerdictPending& pending, const gc::core::en
     }
     return ResetVerdict::none;
 }
+
+//==============================================================================
+// Section 27-E: the import feed gate and the reset card feed.
+//==============================================================================
+
+void ImportFeedGate::queue (const LibraryPane::ImportFeed& feed)
+{
+    const std::lock_guard<std::mutex> lock (mutex_);
+    pending_ = feed;
+    dirty_ = true;
+}
+
+void ImportFeedGate::mutate (const std::function<void (LibraryPane::ImportFeed&)>& fn)
+{
+    const std::lock_guard<std::mutex> lock (mutex_);
+    fn (pending_);
+    dirty_ = true;
+}
+
+bool ImportFeedGate::take (LibraryPane::ImportFeed& feed)
+{
+    const std::lock_guard<std::mutex> lock (mutex_);
+    if (! dirty_)
+        return false;
+    feed = pending_;
+    pending_ = {};
+    dirty_ = false;
+    return true;
+}
+
+void ImportFeedGate::clear()
+{
+    const std::lock_guard<std::mutex> lock (mutex_);
+    pending_ = {};
+    dirty_ = false;
+}
+
+LibraryPane::ImportFeed makeResetFeed (bool ok, const juce::String& reason,
+                                       const juce::String& okTitle,
+                                       const juce::String& refusedTitle)
+{
+    LibraryPane::ImportFeed feed;
+    feed.phase = ok ? LibraryPane::ImportFeed::Phase::done
+                    : LibraryPane::ImportFeed::Phase::error;
+    feed.title = ok ? okTitle : refusedTitle;
+    if (ok)
+        feed.summaryLines.add ("Project reset - sample library kept");
+    else
+        feed.refusalLines.add ("reset refused: " + reason);
+    return feed;
+}
+
+void pushImportFeedToPane (MainView* mainView, ImportFeedGate& gate, const LibraryPane::ImportFeed& feed)
+{
+    // A terminal feed (done/error) must not be overwritten by a stale
+    // "importing" snapshot the 10 Hz tick may still hold: clear the pending
+    // slot in the same step that shows the terminal state.
+    gate.clear();
+    if (mainView != nullptr)
+        mainView->library().setImportFeed (feed);
+}
+
+void pushPendingImportFeed (MainView* mainView, ImportFeedGate& gate)
+{
+    LibraryPane::ImportFeed feed;
+    if (gate.take (feed) && mainView != nullptr)
+        mainView->library().setImportFeed (feed);
+}
 } // namespace gc::ui::shell

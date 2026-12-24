@@ -570,3 +570,94 @@ TEST_CASE ("preset verdict: timed out after 30 ticks")
     CHECK (shell::judgePresetVerdict (pending, 7, refusal) == shell::PresetVerdict::timedOut);
     CHECK_FALSE (pending.active);
 }
+
+//==============================================================================
+// 27-E: the import feed gate and the reset card feed.
+//==============================================================================
+
+TEST_CASE ("a queued progress feed is taken once")
+{
+    shell::ImportFeedGate gate;
+    gc::ui::LibraryPane::ImportFeed out;
+    CHECK_FALSE (gate.take (out));   // nothing queued
+
+    gc::ui::LibraryPane::ImportFeed progress;
+    progress.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+    progress.busyWhat = "importing samples";
+    progress.filesProcessed = 2;
+    progress.filesTotal = 5;
+    gate.queue (progress);
+
+    gc::ui::LibraryPane::ImportFeed taken;
+    REQUIRE (gate.take (taken));
+    CHECK (taken.phase == gc::ui::LibraryPane::ImportFeed::Phase::importing);
+    CHECK (taken.busyWhat == "importing samples");
+    CHECK (taken.filesProcessed == 2);
+    CHECK (taken.filesTotal == 5);
+
+    // The pending slot was consumed: a second take sees nothing.
+    CHECK_FALSE (gate.take (taken));
+
+    // The tick's guarded application consumes the snapshot through the gate
+    // (a null mainView only skips the pane setter, never the clear).
+    gate.queue (progress);
+    shell::pushPendingImportFeed (nullptr, gate);
+    CHECK_FALSE (gate.take (taken));
+
+    // mutate() changes the pending snapshot in place and marks it dirty.
+    gate.queue (progress);
+    gate.mutate ([] (gc::ui::LibraryPane::ImportFeed& feed)
+    {
+        feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+        feed.busyWhat = "importing documents";
+        feed.filesProcessed = 3;
+        feed.filesTotal = 9;
+    });
+    REQUIRE (gate.take (taken));
+    CHECK (taken.busyWhat == "importing documents");
+    CHECK (taken.filesProcessed == 3);
+    CHECK (taken.filesTotal == 9);
+}
+
+TEST_CASE ("a terminal feed clears the pending snapshot")
+{
+    shell::ImportFeedGate gate;
+    gc::ui::LibraryPane::ImportFeed progress;
+    progress.phase = gc::ui::LibraryPane::ImportFeed::Phase::importing;
+    progress.busyWhat = "importing samples";
+    gate.queue (progress);
+
+    gc::ui::LibraryPane::ImportFeed terminal;
+    terminal.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
+    terminal.title = "PROJECT RESET:";
+    terminal.summaryLines.add ("Project reset - sample library kept");
+
+    // The terminal application clears the pending slot in the same step (a
+    // stale busy snapshot can never overwrite the terminal card).
+    shell::pushImportFeedToPane (nullptr, gate, terminal);
+    gc::ui::LibraryPane::ImportFeed out;
+    CHECK_FALSE (gate.take (out));
+
+    // clear() alone does the same.
+    gate.queue (progress);
+    gate.clear();
+    CHECK_FALSE (gate.take (out));
+}
+
+TEST_CASE ("makeResetFeed builds the reset card's done and refused feeds")
+{
+    const auto done = shell::makeResetFeed (true, {}, "PROJECT RESET:", "RESET REFUSED:");
+    CHECK (done.phase == gc::ui::LibraryPane::ImportFeed::Phase::done);
+    CHECK (done.title == "PROJECT RESET:");
+    REQUIRE (done.summaryLines.size() == 1);
+    CHECK (done.summaryLines[0] == "Project reset - sample library kept");
+    CHECK (done.refusalLines.isEmpty());
+
+    const auto refused = shell::makeResetFeed (false, "the engine refused the reset",
+                                               "PROJECT RESET:", "RESET REFUSED:");
+    CHECK (refused.phase == gc::ui::LibraryPane::ImportFeed::Phase::error);
+    CHECK (refused.title == "RESET REFUSED:");
+    REQUIRE (refused.refusalLines.size() == 1);
+    CHECK (refused.refusalLines[0] == "reset refused: the engine refused the reset");
+    CHECK (refused.summaryLines.isEmpty());
+}

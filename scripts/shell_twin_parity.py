@@ -110,12 +110,14 @@ INTENTIONAL_DIFFERENCES = {
 # moved; the preset sort lambda now uses project::stepOrderLess).
 # Story 27-D: 2129 -> 2115 (the verdict decisions moved to judgeResetVerdict /
 # judgePresetVerdict; the shell service wrappers keep the side effects).
-RATCHET_MAX_IDENTICAL_LINES = 2115
+# Story 27-E: 2115 -> 2072 (makeResetFeed and the import feed pane functions
+# moved; ImportFeedGate is the guarded channel).
+RATCHET_MAX_IDENTICAL_LINES = 2072
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
 # Story 27-A: support helpers. 27-B: the mirror re-sync / re-seed / service.
-# 27-C: preset planning. 27-D: the verdict decisions.
+# 27-C: preset planning. 27-D: the verdict decisions. 27-E: import feed gate.
 EXTRACTED_TO_UI = [
     "findStep",
     "findNoteRecord",
@@ -129,12 +131,15 @@ EXTRACTED_TO_UI = [
     "planPreset",
     "judgeResetVerdict",
     "judgePresetVerdict",
+    "makeResetFeed",
+    "pushImportFeedToPane",
+    "pushPendingImportFeed",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as
 # broken (exit 2). Measured baseline 168; lowered with the ratchet when
-# extraction removes pairs. Story 27-A: 163, 27-B: 160, 27-C: 158.
-MIN_SHARED_PAIRS = 158
+# extraction removes pairs. Story 27-A: 163, 27-B: 160, 27-C: 158, 27-E: 155.
+MIN_SHARED_PAIRS = 155
 
 
 # ---------------------------------------------------------------------------

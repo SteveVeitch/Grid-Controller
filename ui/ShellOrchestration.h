@@ -220,4 +220,46 @@ enum class ResetVerdict { none, applied, refused, timedOut };
 
 [[nodiscard]] ResetVerdict judgeResetVerdict (ResetVerdictPending& pending,
                                               const gc::core::engine::EngineTelemetryFrame& frame);
+
+//==============================================================================
+// Section 27-E: the import feed gate and the reset card feed (story 16a /
+// story 22). The gate is the guarded import-feed channel: the background
+// import thread queues progress/terminal feeds, the 10 Hz tick takes one, and
+// a terminal feed clears any stale pending snapshot in the same step.
+//==============================================================================
+struct ImportFeedGate
+{
+    // Replace the pending snapshot with a fresh feed (dirty = true).
+    void queue (const LibraryPane::ImportFeed& feed);
+    // Mutate the pending snapshot in place under the lock (progress rows) and
+    // mark it dirty.
+    void mutate (const std::function<void (LibraryPane::ImportFeed&)>& fn);
+    // Take the pending snapshot once; false when nothing was queued.
+    [[nodiscard]] bool take (LibraryPane::ImportFeed& feed);
+    // Drop the pending snapshot (the terminal feed's clear).
+    void clear();
+
+private:
+    mutable std::mutex mutex_;
+    LibraryPane::ImportFeed pending_ {};
+    bool dirty_ = false;
+};
+
+// Story 22 / retro A3: the reset cards ride the import card's feed path. The
+// title strings stay shell-side literals (the callers pass "PROJECT RESET:" /
+// "RESET REFUSED:", exactly as the card has always shown them).
+[[nodiscard]] LibraryPane::ImportFeed makeResetFeed (bool ok, const juce::String& reason,
+                                                     const juce::String& okTitle,
+                                                     const juce::String& refusedTitle);
+
+// Story 16a: the pane application of a feed. A terminal feed (done/error)
+// clears the pending snapshot in the same step that shows the terminal state
+// (a stale "importing" snapshot the 10 Hz tick may still hold must never
+// overwrite it). A null mainView is inert.
+void pushImportFeedToPane (MainView* mainView, ImportFeedGate& gate, const LibraryPane::ImportFeed& feed);
+
+// The 10 Hz tick's guarded-feed application (the busy state's observable
+// contract - the thread never touches the components): take the pending
+// snapshot once and apply it when dirty.
+void pushPendingImportFeed (MainView* mainView, ImportFeedGate& gate);
 } // namespace gc::ui::shell
