@@ -68,7 +68,7 @@ struct ExportFixture
     ProjectController controller { fs, services };
     juce::String hashHex;
 
-    bool build (int trackCount = 1)
+    bool build (int trackCount = 1, int stepLength = gc::core::kStepLengthNatural)
     {
         services.appData = "/appdata";
         const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
@@ -109,6 +109,7 @@ struct ExportFixture
         step.step = 0;
         step.on = 1;
         step.velocity = 120;
+        step.length = stepLength;
         if (! controller.undo().push (std::make_unique<SetStepCommand> (
                 0, 0, 0, SetStepCommand::Slot {}, SetStepCommand::Slot { true, step })).ok)
             return false;
@@ -340,6 +341,80 @@ TEST_CASE ("story 16: the mix export renders the live path bit-exactly (24-bit, 
     CHECK (anySignal);   // the programmed step sounds
     CHECK (exact);
     CHECK (maxDiff == 0);   // 0 LSB — stronger than the ±1 LSB criterion
+}
+
+TEST_CASE ("story 21 QA gap: an export with an active step length is bit-exact against the live render and the length is audible in the file")
+{
+    ExportFixture naturalFixture;
+    REQUIRE (naturalFixture.build (1, gc::core::kStepLengthNatural));
+    constexpr int kLengthPercent = 200;
+    ExportFixture lengthFixture;
+    REQUIRE (lengthFixture.build (1, kLengthPercent));
+
+    ExportRequest request;
+    request.bitDepth = gc::core::kExportBitDepth24;
+    request.sampleRateHz = gc::core::kExportRate48000;
+
+    MixdownExporter naturalExporter (naturalFixture.controller, naturalFixture.fs, naturalFixture.services);
+    REQUIRE (naturalExporter.begin (request, "/out/natural.wav", {}).ok);
+    REQUIRE (renderToEnd (naturalExporter));
+    REQUIRE (naturalExporter.result().ok);
+
+    MixdownExporter lengthExporter (lengthFixture.controller, lengthFixture.fs, lengthFixture.services);
+    REQUIRE (lengthExporter.begin (request, "/out/length.wav", {}).ok);
+    REQUIRE (renderToEnd (lengthExporter));
+    REQUIRE (lengthExporter.result().ok);
+
+    const auto naturalBytes = gc::testsupport::readFileBytes (naturalFixture.fs, "/out/natural.wav");
+    const auto lengthBytes = gc::testsupport::readFileBytes (lengthFixture.fs, "/out/length.wav");
+    const auto naturalInfo = parseWav (naturalBytes);
+    const auto lengthInfo = parseWav (lengthBytes);
+    REQUIRE (naturalInfo.ok);
+    REQUIRE (lengthInfo.ok);
+    REQUIRE (naturalInfo.frames == lengthInfo.frames);
+
+    const int naturalBars = naturalFixture.totalBars();
+    const int lengthBars = lengthFixture.totalBars();
+    REQUIRE (naturalBars == lengthBars);
+    const std::int64_t expectedFrames = (std::int64_t) naturalBars * kBarFrames;
+    REQUIRE (naturalInfo.frames == expectedFrames);
+
+    const auto checkExactAgainstLive = [&] (ExportFixture& fixture, const std::vector<char>& bytes, const WavInfo& info)
+    {
+        const auto live = renderLive (fixture, naturalBars);
+        REQUIRE (live.size() == (std::size_t) expectedFrames * 2);
+        std::int64_t maxDiff = 0;
+        for (std::size_t i = 0; i < live.size(); ++i)
+        {
+            const auto expected = quantize24 (live[i]);
+            const auto actual = readPcm24 (bytes, info.dataOffset + i * 3);
+            maxDiff = std::max (maxDiff, (std::int64_t) std::abs ((int) expected - (int) actual));
+        }
+        CHECK (maxDiff == 0);
+    };
+    checkExactAgainstLive (naturalFixture, naturalBytes, naturalInfo);
+    checkExactAgainstLive (lengthFixture, lengthBytes, lengthInfo);
+
+    // The source is 24,000 frames; a 200 % length cuts the step after two
+    // sixteenths (12,000 frames at 120 BPM), past one 16th and inside the source.
+    const int sixteenthFrames = (int) (kBarFrames / 16);
+    const std::int64_t cutFrame = (std::int64_t) sixteenthFrames * kLengthPercent / 100;
+    REQUIRE (cutFrame > sixteenthFrames);
+    REQUIRE (cutFrame < 24000);
+    bool identicalBeforeCut = true;
+    for (std::int64_t f = 0; f < cutFrame; ++f)
+        if (readPcm24 (naturalBytes, naturalInfo.dataOffset + (std::size_t) f * 6)
+            != readPcm24 (lengthBytes, lengthInfo.dataOffset + (std::size_t) f * 6))
+        {
+            identicalBeforeCut = false;
+            break;
+        }
+    CHECK (identicalBeforeCut);
+    bool differsAfterCut = false;
+    for (std::int64_t f = cutFrame; f < naturalInfo.frames && ! differsAfterCut; ++f)
+        differsAfterCut = readPcm24 (naturalBytes, naturalInfo.dataOffset + (std::size_t) f * 6)
+                          != readPcm24 (lengthBytes, lengthInfo.dataOffset + (std::size_t) f * 6);
+    CHECK (differsAfterCut);
 }
 
 TEST_CASE ("story 16: the cross-platform export golden is pinned (AD-7)")

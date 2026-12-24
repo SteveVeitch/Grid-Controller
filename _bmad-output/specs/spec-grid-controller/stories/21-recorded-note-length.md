@@ -135,16 +135,17 @@ acceptance result.
 - [x] New tests in section 3 of the blueprint pass
 - [x] `build-windows.bat test` green; golden `affb3e0eddf2a747` and export goldens unchanged
 - [x] `build-fold7.bat assembleDebug` green
-- [ ] `build-fold7.bat install` + ARM64 `engine_tests` (owner leg)
-- [ ] Fold7 hands-check rows for the short press, long press, cross-bar hold,
-      release-after-Stop and LEN gestures (F149-F151)
+- [x] `build-fold7.bat install` + ARM64 `engine_tests` (owner leg; 21 legs / 0 failed
+      on the Fold7, both export goldens bit-identical with Windows)
+- [x] Fold7 hands-check rows for the short press, long press, cross-bar hold,
+      release-after-Stop and LEN gestures (F149-F151, all P 2026-12-14)
 
 **Tracking:**
 
 - [x] `stories.yaml`, `sprint-status.yaml`, `epic-1.md`, `HANDOFF.md`
 - [x] `deferred-work.md` resolution entry; the melodic release-end follow-up
 - [x] `.memlog.md` decision; ui-framework section 3
-- [ ] `SPEC.md` re-derived (follow-up)
+- [x] `SPEC.md` re-derived (2026-12-14; re-derived again 2026-12-24 in story 24)
 
 **Acceptance Criteria:**
 

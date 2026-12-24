@@ -756,6 +756,60 @@ TEST_CASE ("story 12: the note move - the cell's vertical drag hands the identit
     CHECK (drum.listener.noteMoves.empty());
 }
 
+TEST_CASE ("story 24: a note move onto an occupied key calls the listener once and leaves the selection on the source note")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    // The melodic feed with a third record on the target key 64.
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    const auto makeCell = [] (int note, int velocity)
+    {
+        gc::ui::Sequencer::StepCell cell;
+        cell.bank = 0;
+        cell.pad = 2;
+        cell.stepIndex = 4;
+        cell.on = 1;
+        cell.velocity = velocity;
+        cell.note = note;
+        return cell;
+    };
+    summary.steps.push_back (makeCell (60, 90));
+    summary.steps.push_back (makeCell (72, 50));
+    summary.steps.push_back (makeCell (64, 70));
+    f.sequencer.setPattern (summary);
+    f.sequencer.setNoteEditorFeeds (true, 60);
+
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 60, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+    const auto cell60 = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell60);
+    CHECK (f.sequencer.selectedNote() == 60);
+    // Drag up 32 px: the target key 64 is occupied, so the listener is told
+    // once and the selection stays on the source note (60).
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    REQUIRE (f.listener.noteMoves.size() == 1);
+    CHECK (f.listener.noteMoves[0].bank == 0);
+    CHECK (f.listener.noteMoves[0].pad == 2);
+    CHECK (f.listener.noteMoves[0].stepIndex == 4);
+    CHECK (f.listener.noteMoves[0].note == 60);
+    CHECK (f.listener.noteMoves[0].newNote == 64);
+    CHECK (f.sequencer.selectedNote() == 60);
+
+    // A move to a free key (62) still moves the selection.
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
+    REQUIRE (f.listener.noteMoves.size() == 2);
+    CHECK (f.listener.noteMoves[1].note == 60);
+    CHECK (f.listener.noteMoves[1].newNote == 62);
+    CHECK (f.sequencer.selectedNote() == 62);
+}
+
 //==============================================================================
 // The step editor's sixth cell (DEL): one note-qualified removal per tap, never
 // the on/off toggle and never a cell tap. An unselected editor is inert.

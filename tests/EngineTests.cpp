@@ -8612,6 +8612,54 @@ TEST_CASE ("story 21: the drum sentinel and unstamped releases are accepted, mal
     CHECK (badNote.reason.contains ("note"));
 }
 
+TEST_CASE ("story 24: a press during the count-in is not recorded, its release pairs nothing, and a later press keeps its own length")
+{
+    RecordHarness h (120000);
+    // Settle the stream clock: the default one-bar count-in at 120 BPM is
+    // 96,000 frames anchored at the locate point (0).
+    h.pull (0);
+    h.harness.runEngine();
+    RtTelemetryFrame rt;
+    REQUIRE (h.harness.readRt (rt));
+    const std::int64_t streamBefore = rt.streamPosition;
+    const std::int64_t boundary = streamBefore + 96000;
+    REQUIRE (h.harness.engine->setRecordArm (true).ok);
+    REQUIRE (h.harness.engine->transportPlay().ok);
+    h.harness.runEngine();
+
+    // A press and release entirely inside the count-in: the transport is
+    // still stopped (the count holds it at the locate point), so the press is
+    // not recorded and the release has no open press to pair.
+    story21PressAndRelease (h, streamBefore + 10000, 3000);
+
+    // Cross the count-in boundary: the transport starts at the locate point
+    // and the capture opens.
+    h.pull (boundary);
+    h.harness.runEngine();
+
+    // A later press after the count-in keeps its own hold: 3000 samples at
+    // 120 BPM is 50 % of a 16th (6000 samples).
+    story21PressAndRelease (h, boundary + 6000, 3000);
+    h.pull (boundary + 12000);
+    h.harness.runEngine();
+
+    const int depthBefore = h.harness.controller->undo().depth();
+    REQUIRE (h.harness.engine->transportStop().ok);
+    h.harness.runEngine();
+    h.pull (boundary + 13000);
+    h.harness.runEngine();
+
+    const auto& doc = h.harness.controller->doc();
+    CHECK (doc.pattern.steps.size() == 1);
+    REQUIRE_FALSE (doc.pattern.steps.empty());
+    CHECK (doc.pattern.steps.front().length == 50);
+    CHECK (h.harness.controller->undo().depth() == depthBefore + 1);
+
+    RtTelemetryFrame refusalRt;
+    REQUIRE (h.harness.readRt (refusalRt));
+    CHECK (refusalRt.refusal.code != gc::core::engine::RefusalCode::recordPairTableFull);
+}
+
 //==============================================================================
 // Story 22 (owner request 2026-12-15): the project reset through the engine.
 //==============================================================================

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "Constants.h"
+#include "EngineScenario.h"
 #include "PlainFsAdapter.h"
 #include "TestSupport.h"
 #include "io/AuditionSource.h"
@@ -1649,4 +1650,60 @@ TEST_CASE ("the library index find() hands back stable storage (entries() is a c
     CHECK (index.find (hashA.toUpperCase()) == row);   // canonical lookup
 
     CHECK (index.find (juce::String::repeatedString ("0", 64)) == nullptr);
+}
+
+//==============================================================================
+// Story 24 A9: the 500-file import clause's functional half (headlessly, on
+// MemoryFs). No wall-clock assertion — the clause has no time bound.
+//==============================================================================
+
+TEST_CASE ("story 24 A9: 500 distinct imports land as 500 blobs and 500 entries; a second pass adds nothing")
+{
+    gc::testsupport::MemoryFs fs;
+    fs.directories["/store"] = true;   // the shell owns directory creation
+    gc::core::project::LibraryIndex index;
+    gc::core::project::Importer importer (fs, fs, "/store");
+
+    constexpr int kFileCount = 500;
+    std::vector<juce::String> paths;
+    paths.reserve (kFileCount);
+    for (int i = 0; i < kFileCount; ++i)
+    {
+        const auto bytes = makeWavBytes (1, 48000, 100 + i);
+        const auto path = juce::String ("/src/take-") + juce::String (i) + ".wav";
+        REQUIRE (gc::testsupport::writeFileBytes (fs, path, bytes.data(), bytes.size()));
+        paths.push_back (path);
+
+        gc::core::project::Importer::Result result;
+        REQUIRE (importer.import (path, "take " + juce::String (i), index, result).ok);
+        CHECK_FALSE (result.alreadyInStore);
+        CHECK_FALSE (result.alreadyInIndex);
+        CHECK (result.meta.format == "wav");
+        CHECK (result.meta.sampleRate == 48000);
+        CHECK (result.meta.channels == 1);
+        CHECK (result.meta.bits == 16);
+        CHECK (result.meta.lengthSamples == 100 + i);
+        CHECK (result.hashHex.length() == 64);
+    }
+    CHECK (index.size() == kFileCount);
+    auto blobCount = [&fs] () -> int
+    {
+        int count = 0;
+        for (const auto& entry : fs.files)
+            if (! entry.first.startsWith ("/src/"))
+                ++count;
+        return count;
+    };
+    CHECK (blobCount() == kFileCount);
+
+    // A second pass over the same 500 files is idempotent: nothing added.
+    for (int i = kFileCount - 1; i >= 0; --i)
+    {
+        gc::core::project::Importer::Result result;
+        REQUIRE (importer.import (paths[(std::size_t) i], "take " + juce::String (i), index, result).ok);
+        CHECK (result.alreadyInStore);
+        CHECK (result.alreadyInIndex);
+    }
+    CHECK (index.size() == kFileCount);
+    CHECK (blobCount() == kFileCount);
 }

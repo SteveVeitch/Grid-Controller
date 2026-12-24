@@ -1183,3 +1183,272 @@ TEST_CASE ("2026-12-10: a region's right edge on the lane resizes its span (one 
     CHECK (listener.regionEdits[0].second.lengthBars > 50);   // extended toward the drag's bar
     CHECK (listener.regionEdits[0].second.startBar == region.startBar);
 }
+
+//==============================================================================
+// Story 24: the lane viewport reflows above an open card and scrolls vertically
+// with the track-name column as the handle (the card no longer covers lanes).
+//==============================================================================
+
+namespace
+{
+gc::ui::ArrangeTimeline::Feed eightTrackArrangeFeed (int trackCount = 8)
+{
+    gc::ui::ArrangeTimeline::Feed feed;
+    for (int i = 1; i <= trackCount; ++i)
+    {
+        feed.trackIds.push_back (i);
+        feed.trackNames.add ("Track " + juce::String (i));
+        feed.trackStreamStates.push_back (0);
+        feed.trackUnderruns.push_back (0);
+    }
+    feed.clipIds = { 7 };
+    feed.clipNames.add ("Clip 7");
+    feed.clipLengths = { 1 };
+    feed.clipTracks = { 1 };
+    feed.selectedClipId = 7;
+    feed.barFrames = 96000;
+    return feed;
+}
+
+gc::core::project::AudioRegion makeLaneRegion (std::int64_t id, std::int64_t trackId)
+{
+    auto region = makeUiRegion (id, trackId);
+    region.startBar = 4;
+    region.lengthBars = 10;
+    return region;
+}
+
+void attachLaneRegion (gc::ui::ArrangeTimeline::Feed& feed, const gc::core::project::AudioRegion& region)
+{
+    feed.regionRecords.push_back (region);
+    feed.regionPeaks.emplace_back();
+    feed.regionSourceTotals.push_back (region.sourceOffsetFrames + region.sourceLengthFrames);
+    feed.regionStreamStates.push_back (2);
+}
+} // namespace
+
+TEST_CASE ("story 24: an open card reflows the lane viewport and the lane scroll clamps")
+{
+    struct Pin { int w; int h; int cardTop; int maxScroll; };
+    const Pin pins[] = {
+        { 401, 667, 275, 145 },
+        { 355, 656, 264, 156 },
+        { 748, 624, 232, 188 },
+        { 748, 772, 380, 40 },
+    };
+    for (const auto& pin : pins)
+    {
+        ArrangeListenerRecorder recorder;
+        gc::ui::ArrangeTimeline timeline (recorder);
+        timeline.setSize (pin.w, pin.h);
+        auto feed = eightTrackArrangeFeed();
+        attachLaneRegion (feed, makeLaneRegion (1, 1));
+        feed.selectedRegionId = 1;
+        timeline.setFeed (feed);
+        timeline.resized();
+
+        const auto g = timeline.geometry();
+        CHECK (g.cardRect().getY() == pin.cardTop);
+        CHECK (g.laneViewport().getY() == gc::ui::ArrangeTimeline::Geometry::laneStackTop());
+        CHECK (g.laneViewport().getBottom() == pin.cardTop);
+        CHECK (g.maxLaneScroll() == pin.maxScroll);
+        CHECK (gc::ui::ArrangeTimeline::Geometry::laneH == 44);
+        CHECK (g.barToX (gc::core::kMaxArrangementBars) <= pin.w);
+
+        // Scroll to the max through the name-column handle; every lane's
+        // bottom is then at or above the card top.
+        const int nameY = g.laneViewport().getY() + 10;
+        const juce::Point<float> start (20.0f, (float) nameY);
+        const juce::Point<float> end (20.0f, (float) (nameY - 1000));
+        timeline.mouseDown (makeSessionMouseEvent (timeline, start));
+        timeline.mouseDrag (makeSessionMouseEvent (timeline, end));
+        timeline.mouseUp (makeSessionMouseEvent (timeline, end));
+        const auto scrolled = timeline.geometry();
+        CHECK (scrolled.laneScroll == pin.maxScroll);
+        for (int lane = 0; lane < 8; ++lane)
+            CHECK (scrolled.laneY (lane) + gc::ui::ArrangeTimeline::Geometry::laneH <= pin.cardTop);
+        CHECK (scrolled.laneY (7) + gc::ui::ArrangeTimeline::Geometry::laneH == pin.cardTop);
+
+        // With the card closed the max scroll is 0 and the lanes return to the top.
+        feed.selectedRegionId = 0;
+        timeline.setFeed (feed);
+        timeline.resized();
+        const auto closed = timeline.geometry();
+        CHECK (closed.maxLaneScroll() == 0);
+        CHECK (timeline.laneScroll() == 0);
+    }
+}
+
+TEST_CASE ("story 24: the selected region's lane stays reachable while the region card is open (hands-check W91)")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 624);
+    auto feed = eightTrackArrangeFeed();
+    const auto region = makeLaneRegion (5, 8);
+    attachLaneRegion (feed, region);
+    timeline.setFeed (feed);
+
+    const auto geo = timeline.geometry();
+    const auto raw = geo.regionRect (7, region.startBar, region.lengthBars);
+    const auto tap = geo.hitRect (raw, 7).getCentre().toFloat();
+    timeline.mouseDown (makeSessionMouseEvent (timeline, tap));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, tap));
+    REQUIRE (recorder.regionSelects.size() == 1);
+    CHECK (recorder.regionSelects[0] == 5);
+
+    // The shell opens the card with the selection: the viewport shrinks and
+    // lane 8 is scrolled fully into view.
+    feed.selectedRegionId = 5;
+    timeline.setFeed (feed);
+    REQUIRE (timeline.card().isVisible());
+    const auto open = timeline.geometry();
+    const auto lane8 = open.lane (7);
+    CHECK (lane8.getY() >= open.laneViewport().getY());
+    CHECK (lane8.getBottom() <= open.laneViewport().getBottom());
+    CHECK (timeline.laneScroll() > 0);
+
+    // A drag on the lane's right edge resizes the selected region (one edit).
+    const auto block = open.regionRect (7, region.startBar, region.lengthBars);
+    const auto hit = open.hitRect (block, 7);
+    const juce::Point<float> edge ((float) (hit.getRight() - 3), (float) hit.getCentreY());
+    const juce::Point<float> target ((float) open.barToX (region.startBar + 60), (float) block.getCentreY());
+    timeline.mouseDown (makeSessionMouseEvent (timeline, edge));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, target));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, target));
+    REQUIRE (recorder.regionEdits.size() == 1);
+    CHECK (recorder.regionEdits[0].first.lengthBars == region.lengthBars);
+    CHECK (recorder.regionEdits[0].second.lengthBars > region.lengthBars);
+    CHECK (recorder.regionEdits[0].second.startBar == region.startBar);
+}
+
+TEST_CASE ("story 24: the track-name column scrolls the lanes and a tap there places nothing")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (401, 667);
+    auto feed = eightTrackArrangeFeed();
+    attachLaneRegion (feed, makeLaneRegion (1, 1));
+    feed.selectedRegionId = 1;   // region card open: max scroll 145
+    timeline.setFeed (feed);
+    timeline.resized();
+    REQUIRE (timeline.geometry().maxLaneScroll() > 0);
+
+    const float nameX = 20.0f;
+    const float insideY = (float) (timeline.geometry().laneViewport().getY() + 10);
+    // A tap on the name cell places nothing (even with a clip selected).
+    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
+    CHECK (recorder.placeIds.empty());
+    CHECK (recorder.moveBars.empty());
+    CHECK (timeline.laneScroll() == 0);
+
+    // A drag up scrolls and clamps at the max.
+    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
+    const int maxScroll = timeline.geometry().maxLaneScroll();
+    CHECK (timeline.laneScroll() == maxScroll);
+    CHECK (timeline.laneScroll() > 0);
+    CHECK (recorder.placeIds.empty());
+
+    // A drag down clamps back to 0.
+    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, 200.0f)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, 1200.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, 1200.0f)));
+    CHECK (timeline.laneScroll() == 0);
+
+    // The wheel scrolls (the sign matches the Sequencer's note axis).
+    juce::MouseWheelDetails wheel {};
+    wheel.deltaY = -0.5f;
+    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, juce::Point<float> (200.0f, 300.0f)), wheel);
+    CHECK (timeline.laneScroll() == 120);   // 0 + 0.5 * 240
+    wheel.deltaY = -10.0f;
+    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, juce::Point<float> (200.0f, 300.0f)), wheel);
+    CHECK (timeline.laneScroll() == maxScroll);
+    wheel.deltaY = 10.0f;
+    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, juce::Point<float> (200.0f, 300.0f)), wheel);
+    CHECK (timeline.laneScroll() == 0);
+
+    // With nothing to scroll, the drag is inert and places nothing.
+    feed.selectedRegionId = 0;
+    timeline.setFeed (feed);
+    timeline.resized();
+    REQUIRE (timeline.geometry().maxLaneScroll() == 0);
+    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 200.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 200.0f)));
+    CHECK (timeline.laneScroll() == 0);
+    CHECK (recorder.placeIds.empty());
+}
+
+TEST_CASE ("story 24: the Export card keeps lane 8 reachable on the Fold7 pane")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 624);
+    auto feed = eightTrackArrangeFeed();
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    const auto geo = timeline.geometry();
+    timeline.mouseDown (makeSessionMouseEvent (timeline, geo.exportToggle().getCentre().toFloat()));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, geo.exportToggle().getCentre().toFloat()));
+    REQUIRE (timeline.exportOpen());
+
+    const auto open = timeline.geometry();
+    CHECK (open.laneViewport().getBottom() == 376);
+    CHECK (open.maxLaneScroll() == 44);
+
+    const float nameX = 20.0f;
+    const float insideY = (float) (open.laneViewport().getY() + 10);
+    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
+    const auto scrolled = timeline.geometry();
+    CHECK (scrolled.laneScroll == 44);
+    CHECK (scrolled.lane (7).getBottom() <= scrolled.laneViewport().getBottom());
+}
+
+TEST_CASE ("story 24: closing the card returns the lanes to the top")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 624);
+    auto feed = eightTrackArrangeFeed();
+    const auto region = makeLaneRegion (5, 8);
+    attachLaneRegion (feed, region);
+    timeline.setFeed (feed);
+
+    const auto geo = timeline.geometry();
+    const auto raw = geo.regionRect (7, region.startBar, region.lengthBars);
+    const auto tap = geo.hitRect (raw, 7).getCentre().toFloat();
+    timeline.mouseDown (makeSessionMouseEvent (timeline, tap));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, tap));
+    REQUIRE (recorder.regionSelects.size() == 1);
+
+    feed.selectedRegionId = 5;
+    timeline.setFeed (feed);
+    REQUIRE (timeline.card().isVisible());
+    CHECK (timeline.laneScroll() > 0);
+
+    feed.selectedRegionId = 0;
+    timeline.setFeed (feed);
+    CHECK_FALSE (timeline.card().isVisible());
+    CHECK (timeline.laneScroll() == 0);
+
+    // Story 24 QA: on a pane shorter than the lane stack, closing the card
+    // still returns the lanes to the top instead of merely clamping to the
+    // short pane's maximum.
+    timeline.setSize (748, 400);
+    timeline.resized();
+    feed.selectedRegionId = 5;
+    timeline.setFeed (feed);
+    REQUIRE (timeline.card().isVisible());
+    CHECK (timeline.laneScroll() > 0);
+
+    feed.selectedRegionId = 0;
+    timeline.setFeed (feed);
+    CHECK_FALSE (timeline.card().isVisible());
+    CHECK (timeline.laneScroll() == 0);
+}

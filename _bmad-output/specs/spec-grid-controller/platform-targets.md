@@ -22,12 +22,14 @@ One deliverable, one test bed, one project format. The Fold7 sets the ceiling; W
 | | Windows 11 (test bed) | Fold7 (target) |
 |---|---|---|
 | API | WASAPI exclusive or ASIO | AAudio low-latency (Oboe) |
-| Buffer | 128–256 frames | 128–256 frames |
-| Round-trip target | ≤ 10 ms | ≤ 20 ms |
-| Worst case allowed | 15 ms | 25 ms |
+| Buffer request | 128–256 frames (app requests 256; a device grant is never silently clamped) | 128–256 frames (app requests 256; a device grant is never silently clamped) |
+| Granted buffer (accepted) | 3840 frames (80 ms, WASAPI exclusive) | 1536 frames (32 ms, AAudio exclusive MMAP, burst 96) |
+| Touch-to-real-time input | ±5 ms envelope (measured mean 0.21 / max 3.40 ms) | ±5 ms envelope (measured mean 0.08 / max 2.00 ms) |
+| Round-trip output latency | not measured (former ≤ 10 ms target retired) | not measured (former ≤ 20 ms target retired) |
+| Command latency at a buffer boundary | 80 ms by design | 32 ms by design |
 | Fallback | WASAPI shared (flagged, not silent) | AAudio legacy path (flagged, not silent) |
 
-Latency is measured round-trip at 48 kHz with the default kit and two inserts per track. A configuration that misses the worst case is reported to the owner rather than degraded silently — timing must never be quietly unreliable.
+Timing is stated in two parts. The enforced, measured clause is the touch-to-real-time input envelope of ±5 ms: performance input rides the note-ingress ring and is consumed at the next 256-frame RT sub-block (0.00–4.31 ms worst case over 2,883 measured hits on both platforms; Fold7 mean 0.08 / max 2.00 ms, Windows mean 0.21 / max 3.40 ms). Round-trip touch-to-output latency has NOT been measured; the former 10 ms / 20 ms round-trip targets and 15 ms / 25 ms worst cases are retired as acceptance numbers. The 128–256 frame window is a request, not an acceptance gate: the app keeps requesting 256 frames, and a device grant is accepted and reported with its numbers (3840 frames on the Windows test bed, 1536 frames on the Fold7, both in exclusive mode; shrinking them would mean leaving exclusive mode). A configuration that misses a limit is reported to the owner with its numbers rather than degraded silently — timing must never be quietly unreliable.
 
 ### Bluetooth (excluded from the budget)
 
@@ -39,7 +41,7 @@ Bluetooth output is permitted for playback review only, never for performance or
 | aptX Low Latency | ~40 ms, but not offered on Galaxy devices |
 | LE Audio / LC3 | 20–30 ms claim, 50–100 ms realistic end-to-end |
 
-Every case is 2–10× the round-trip budget, which is why CAP-15 disables performance input and microphone recording while Bluetooth is the active output. Delaying the speakers to match Bluetooth latency is not an acceptable workaround — it would put pad response roughly 200 ms behind the touch.
+Every case is 2–10× the output buffer boundary (32 ms Fold7 / 80 ms Windows), which is why CAP-15 disables performance input and microphone recording while Bluetooth is the active output. Delaying the speakers to match Bluetooth latency is not an acceptable workaround — it would put pad response roughly 200 ms behind the touch.
 
 Simultaneous split output (speakers plus a Bluetooth cue) is not achievable from an ordinary Android app: multi-device routing is a system-API feature (`setPreferredDeviceForStrategy`), and Samsung's Separate App Sound is a user setting that routes whole apps, not streams from one app.
 

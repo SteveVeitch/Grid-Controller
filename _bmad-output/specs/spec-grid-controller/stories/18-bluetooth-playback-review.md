@@ -48,11 +48,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Route detection both shells
-- [ ] Engine gate wiring (AD-21)
-- [ ] Persistent timing warning UI
-- [ ] micCaptureAllowed drive (story 11)
-- [ ] Restore without restart + transport survival (AD-12)
+- [x] Route detection both shells
+- [x] Engine gate wiring (AD-21)
+- [x] Persistent timing warning UI
+- [x] micCaptureAllowed drive (story 11)
+- [x] Restore without restart + transport survival (AD-12)
 
 **Acceptance Criteria:**
 - Given Bluetooth as sole output, performance and mic recording are disabled with a stated reason.
@@ -77,7 +77,7 @@ context:
 - Windows smoke exe (no args) exit 0, including the new playback-only leg (gate + generation, mic-gate close, record-arm refusal, a pad hit refused with the count, clean restore).
 - `gradlew assembleDebug` and `assembleRelease` green (VS dev shell + Studio JBR) — the Java classifier + JNI source compile for arm64-v8a.
 
-**Owner device legs still open (why this stays in review):** `build-fold7.bat install`; connect Bluetooth during playback (warning band appears, pad hits and Rec refuse with the stated reason, audio/transport continue with no restart), disconnect (gate clears, transport position preserved), a call/focus loss while gated, a 10-minute Bluetooth mix with no dropout, the cover-screen warning band, and the ARM64 `engine_tests` golden re-run (`affb3e0eddf2a747`).
+**Owner device legs (recorded P 2026-12-10 as rows F115-F124, including a 10 min 37 s Bluetooth run with no dropout):** `build-fold7.bat install`; connect Bluetooth during playback (warning band appears, pad hits and Rec refuse with the stated reason, audio/transport continue with no restart), disconnect (gate clears, transport position preserved), a call/focus loss while gated, a 10-minute Bluetooth mix with no dropout, the cover-screen warning band, and the ARM64 `engine_tests` golden re-run (`affb3e0eddf2a747`).
 
 ## Spec Change Log
 

@@ -49,11 +49,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Run acceptance scenario on Fold7
-- [ ] Measure latency/dropout/grant
-- [ ] Export null test
-- [ ] Record results + buffer-grant decision
-- [ ] Update HANDOFF checkpoints
+- [x] Run acceptance scenario on Fold7 - the automated A1-A7 leg ran 2026-12-12; the by-touch leg was not run - see the A9 record (waived for v1, owner-accepted 2026-12-13); microphone rows F25-F30 not run - see the A9 record (OPEN, needs a quiet room)
+- [x] Measure latency/dropout/grant - three 60 s Fold7 latency runs + one Windows run; 120 s 8-track acceptance leg; grants 3840 frames Windows / 1536 frames Fold7
+- [x] Export null test - export-vs-live exact identity; both export goldens bit-identical Windows x64 / Fold7 ARM64
+- [x] Record results + buffer-grant decision - run sheet sections 10h-10j; AD-13 reconciled by A8a 2026-12-24 (grants accepted, round-trip unmeasured)
+- [x] Update HANDOFF checkpoints
 
 **Acceptance Criteria:**
 - Given the full scenario runs on the Fold7, no dropout across the session.
@@ -109,6 +109,13 @@ context:
   defects reported). A1/A2 remain recorded as FAIL *as written* against the amended
   acceptance claim (8/8 sound, continuous, within budget, startup residue accepted and
   ledgered in `deferred-work.md` as the post-v1 streamer task).
+- **2026-12-24 - A9 close-out note.** The verification-gap dispositions (proposed
+  for owner confirmation 2026-12-24) are recorded in the addendum to
+  `epic-1-retro-2026-12-21.md` and in `deferred-work.md`; the task boxes above carry
+  their true outcomes. The microphone legs F25-F30 remain not run (OPEN - a quiet
+  room is needed); the by-touch scenario is waived for v1 on the owner's 2026-12-13
+  amended acceptance; the picked-path export and stems were executed (W92-W94,
+  F101-F103 P).
 
 ## Verification
 

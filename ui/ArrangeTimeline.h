@@ -34,8 +34,8 @@ namespace gc::ui
 // in/out handles, loop toggle and remove — each gesture is exactly ONE
 // undoable SetRegionCommand (the shell builds it; an unchanged gesture
 // commits nothing). The timeline fits ALL kMaxArrangementBars across the
-// width — no horizontal scroll anywhere (|5; the vertical lane scroll on the
-// cover is the pane host's).
+// width — no horizontal scroll anywhere (|5; story 24: the lanes scroll
+// vertically inside a viewport that ends above an open card).
 //
 // Story 16 (CAP-13/AD-16): the EXPORT CARD lives inside this pane (ui-framework
 // |1 — export is not a tab). A header toggle opens the card overlay: mix or
@@ -973,6 +973,7 @@ public:
             }
             return;
         }
+        const bool regionSelectionChanged = newFeed.selectedRegionId != feed.selectedRegionId;
         feed = newFeed;
         // The cards follow their doc mirrors while open (the command record
         // moves them; an unchanged feed repaints nothing).
@@ -980,6 +981,15 @@ public:
         refreshSpanCard();
         refreshExportCard();
         resized();
+        // Story 24: opening a region card brings its track into the lane
+        // viewport (the viewport now ends above the card).
+        if (regionSelectionChanged && feed.selectedRegionId != 0)
+            for (std::size_t i = 0; i < feed.regionRecords.size(); ++i)
+                if (feed.regionRecords[i].id == feed.selectedRegionId)
+                {
+                    ensureLaneVisible (trackIndexOfRegion (feed.regionRecords[i]));
+                    break;
+                }
         repaint();
     }
 
@@ -1095,6 +1105,7 @@ private:
         selectedSpanClipId_ = span.clipId;
         selectedSpanStart_ = span.startBar;
         refreshSpanCard();
+        ensureLaneVisible (trackIndexOfSpan (span.clipId));
         repaint();
     }
 
@@ -1124,6 +1135,24 @@ public:
         int trackCount = 0;
         int width = 0;
         int height = 0;
+        int overlayTop = 0;    // the lowest open card's top (0 = none); the lane viewport ends here
+        int laneScroll = 0;    // UI-transient vertical lane scroll, clamped to maxLaneScroll()
+
+        // Story 24: the lanes live in a viewport that ends at an open card's top
+        // and scroll vertically inside it; the track-name column is the handle.
+        static constexpr int laneStackTop() { return headerH + rulerH; }
+        [[nodiscard]] int laneStackHeight() const { return trackCount * laneH; }
+        [[nodiscard]] juce::Rectangle<int> laneViewport() const
+        {
+            return { 0, laneStackTop(), width,
+                     juce::jmax (0, (overlayTop > 0 ? overlayTop : height) - laneStackTop()) };
+        }
+        [[nodiscard]] int maxLaneScroll() const
+        {
+            return juce::jmax (0, laneStackHeight() - laneViewport().getHeight());
+        }
+        [[nodiscard]] int clampedLaneScroll (int s) const { return juce::jlimit (0, maxLaneScroll(), s); }
+        [[nodiscard]] int laneY (int index) const { return laneStackTop() + index * laneH - laneScroll; }
 
         [[nodiscard]] juce::Rectangle<int> header() const { return { 0, 0, width, headerH }; }
         [[nodiscard]] juce::Rectangle<int> playToggle() const
@@ -1140,12 +1169,12 @@ public:
         {
             return { nameW, headerH, juce::jmax (1, width - nameW), rulerH };
         }
-        // The visible lanes (vertical scroll is the pane host's; the geometry
-        // lays out all 8 and the parent clips).
+        // The visible lanes (story 24: the lane viewport scrolls vertically
+        // above an open card; the geometry lays out all 8 and the paint clips).
         [[nodiscard]] int laneCount() const { return trackCount; }
         [[nodiscard]] juce::Rectangle<int> lane (int index) const
         {
-            return { 0, headerH + rulerH + index * laneH, width, laneH };
+            return { 0, laneY (index), width, laneH };
         }
         [[nodiscard]] juce::Rectangle<int> laneName (int index) const
         {
@@ -1157,7 +1186,7 @@ public:
         }
         [[nodiscard]] juce::Rectangle<int> laneBody (int index) const
         {
-            return { nameW, headerH + rulerH + index * laneH,
+            return { nameW, laneY (index),
                      juce::jmax (1, width - nameW), laneH };
         }
         // One bar's x span inside the lane body (all kMaxArrangementBars fit —
@@ -1217,8 +1246,25 @@ public:
         g.trackCount = (int) feed.trackIds.size();
         g.width = getWidth();
         g.height = getHeight();
+        const auto includeCardTop = [&g] (int top)
+        {
+            g.overlayTop = g.overlayTop == 0 ? top : juce::jmin (g.overlayTop, top);
+        };
+        if (regionCard.isVisible())
+            includeCardTop (g.cardRect().getY());
+        if (spanCard.isVisible())
+            includeCardTop (g.spanCardRect().getY());
+        if (exportOpen_)
+            includeCardTop (g.exportCardRect().getY());
+        if (g.overlayTop == 0)
+            laneScroll_ = 0;   // Story 24 QA: no open card returns the lanes to the top
+        g.laneScroll = g.clampedLaneScroll (laneScroll_);
         return g;
     }
+
+    // Story 24: the vertical lane scroll's observed state (the headless tests'
+    // pin; the shells need none of this).
+    [[nodiscard]] int laneScroll() const noexcept { return geometry().laneScroll; }
 
     // The span/region the gestures currently target (the tests' readout;
     // null = none).
@@ -1240,6 +1286,9 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override
     {
+        // Story 24: closing a card returns the lanes to the top (the clamp
+        // runs before the bounds are laid out).
+        laneScroll_ = geometry().laneScroll;
         regionCard.setBounds (geometry().cardRect());
         spanCard.setBounds (geometry().spanCardRect());
         exportCardPanel.setBounds (geometry().exportCardRect());
@@ -1258,6 +1307,7 @@ public:
         {
             exportOpen_ = ! exportOpen_;
             exportCardPanel.setVisible (exportOpen_);
+            laneScroll_ = geometry().laneScroll;
             repaint();
             return;
         }
@@ -1266,6 +1316,17 @@ public:
         // child's events do not reach the pane).
         if (regionCard.isVisible() && g.cardRect().contains (position))
             return;
+
+        // Story 24: the track-name column is the vertical lane scroll handle
+        // (the lane viewport ends above an open card). A press here never
+        // reaches the lane body, so a name-cell tap can never place a clip.
+        if (position.x < Geometry::nameW && g.laneViewport().contains (position))
+        {
+            laneScrollDrag_ = true;
+            laneScrollDragStartY_ = position.y;
+            laneScrollDragStartScroll_ = laneScroll_;
+            return;
+        }
 
         // The arrangement-play toggle (an explicit target state — the shell
         // derives the target from the FED state (the commanded overlay's one
@@ -1397,6 +1458,18 @@ public:
 
     void mouseDrag (const juce::MouseEvent& event) override
     {
+        if (laneScrollDrag_)
+        {
+            const auto g = geometry();
+            const int delta = laneScrollDragStartY_ - event.position.toInt().y;
+            const int newScroll = g.clampedLaneScroll (laneScrollDragStartScroll_ + delta);
+            if (newScroll != laneScroll_)
+            {
+                laneScroll_ = newScroll;
+                repaint();
+            }
+            return;
+        }
         if (regionResizeActive)
         {
             const auto g = geometry();
@@ -1449,6 +1522,11 @@ public:
 
     void mouseUp (const juce::MouseEvent& event) override
     {
+        if (laneScrollDrag_)
+        {
+            laneScrollDrag_ = false;
+            return;
+        }
         if (regionResizeActive)
         {
             regionResizeActive = false;
@@ -1469,6 +1547,7 @@ public:
             {
                 // The tap: selection + the card opens (D7).
                 listener.arrangeRegionSelected (dragRegion.id);
+                ensureLaneVisible (trackIndexOfRegion (dragRegion));
                 repaint();
                 return;
             }
@@ -1560,6 +1639,19 @@ public:
         dragMode = DragMode::none;
     }
 
+    // Story 24: the lanes scroll vertically inside the viewport when a card is
+    // open; the wheel sign matches the Sequencer's note-axis handler.
+    void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
+    {
+        juce::ignoreUnused (event);
+        const auto g = geometry();
+        const int newScroll = g.clampedLaneScroll (laneScroll_ + (int) (-wheel.deltaY * 240.0f));
+        if (newScroll == laneScroll_)
+            return;
+        laneScroll_ = newScroll;
+        repaint();
+    }
+
 private:
     enum class DragMode { none, place, move, resize };
 
@@ -1600,6 +1692,7 @@ private:
         {
             pane.exportOpen_ = false;
             pane.exportCardPanel.setVisible (false);
+            pane.laneScroll_ = pane.geometry().laneScroll;
             pane.repaint();
         }
         ArrangeTimeline& pane;
@@ -1618,10 +1711,35 @@ private:
     [[nodiscard]] int laneAt (juce::Point<int> position) const
     {
         const auto g = geometry();
+        if (! g.laneViewport().contains (position))
+            return -1;
         for (int i = 0; i < g.laneCount(); ++i)
             if (g.lane (i).contains (position))
                 return i;
         return -1;
+    }
+
+    // Story 24: the minimal scroll that brings a lane fully into the viewport,
+    // clamped (called when a region or span card opens).
+    void ensureLaneVisible (int laneIndex)
+    {
+        const auto g = geometry();
+        if (laneIndex < 0 || laneIndex >= g.laneCount())
+            return;
+        const auto viewport = g.laneViewport();
+        const int top = g.laneY (laneIndex);
+        const int bottom = top + Geometry::laneH;
+        int target = g.laneScroll;
+        if (top < viewport.getY())
+            target -= viewport.getY() - top;
+        else if (bottom > viewport.getBottom())
+            target += bottom - viewport.getBottom();
+        target = g.clampedLaneScroll (target);
+        if (target != laneScroll_)
+        {
+            laneScroll_ = target;
+            repaint();
+        }
     }
 
     [[nodiscard]] int trackIndexOfSpan (std::int64_t clipId) const
@@ -1719,6 +1837,14 @@ private:
     int dragRegionAnchorBar = 0;
     int dragRegionPreviewBar = 0;
     bool dragRegionMoved = false;
+
+    // Story 24: the lane viewport's vertical scroll (UI-transient, AD-24) and
+    // its name-column drag handle. Mutable: geometry() resets it lazily when
+    // no card is open (closing a card returns the lanes to the top).
+    mutable int laneScroll_ = 0;
+    bool laneScrollDrag_ = false;
+    int laneScrollDragStartY_ = 0;
+    int laneScrollDragStartScroll_ = 0;
 
     [[nodiscard]] std::int64_t dragLaneTrackId() const;
 

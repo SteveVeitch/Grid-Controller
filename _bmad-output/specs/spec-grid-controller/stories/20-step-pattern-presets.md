@@ -192,8 +192,8 @@ How the parameters act (one bar = 16 sixteenths unless stated):
   **127 cases / 4,728 assertions** (11 story-20 cases in
   `tests/SequencerTests.cpp`); golden `affb3e0eddf2a747` unchanged (no engine
   change); Windows smoke exit 0; `build-fold7.bat` assembleDebug green.
-- Owner device legs (keeps the story in review): hands-checks W122-W127 /
-  F139-F144 - apply on a named kit, overwrite confirm/cancel, a partially named
+- Owner device legs (recorded P 2026-12-10 as rows W122-W127 and F139-F145): hands-checks W122-W127 /
+  F139-F145 - apply on a named kit, overwrite confirm/cancel, a partially named
   kit's silent-role summary, an unnamed bank refused, exact undo, the chooser at
   cover width by touch, and an audible genre check.
 

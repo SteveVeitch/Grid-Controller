@@ -153,7 +153,7 @@ Every gesture commits exactly one undoable step on release. An unchanged gesture
 
 For a melodic pad's row, a NOTE strip appears under the velocity lane: steps run left to right, and the vertical axis is the note number. Each recorded note is a cell showing its note number and filled to its velocity; the selected record has an amber outline.
 
-Tap a note cell to select it. Drag a note cell up or down to move it to another note; the commit is one undoable move. Drag the empty strip vertically to scroll the note axis (it spans notes 0 to 127). The velocity lane follows the selected note when you drag it, and the step editor edits the selected note record, note-qualified.
+Tap a note cell to select it. Drag a note cell up or down to move it to another note; the commit is one undoable move. If the target key already holds a note at that step, the move is refused and the selection stays on the original note. Drag the empty strip vertically to scroll the note axis (it spans notes 0 to 127). The velocity lane follows the selected note when you drag it, and the step editor edits the selected note record, note-qualified.
 
 ## Pattern settings: LEN and SWING
 
@@ -300,6 +300,8 @@ There are 8 track lanes. Two kinds of blocks appear in them:
 - A region is an audio file placed at a bar, coloured by its track, with its name and a small waveform. A region is created from the Library's sample editor with a track target; it lands at the playhead's bar. Drag a region sideways to move it in whole bars; tap it to select it and open the region card. The selected region's X removes it.
 
 Spans and regions cannot overlap each other on the same track. Placing, moving, resizing or removing any of them is one undoable step.
+
+While a region, span or export card is open, the lanes end above the card. Drag a track's name cell up or down to scroll the lanes; on Windows the mouse wheel scrolls them too. Opening a region or span card brings its track into view. Tap the lane body, not the name cell, to place the selected clip.
 
 ## Region and span cards
 

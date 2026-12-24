@@ -354,3 +354,22 @@
     12 (overlay dismiss cell, warning band never covered, issues no command). The
     implementation blueprint is
     _bmad-output/implementation-artifacts/user-manual-blueprint.md.
+- id: "24"
+  title: Epic 1 close-out
+  description: >-
+    Post-v1 close-out raised from the Epic 1 retrospective (2026-12-21):
+    reconcile the spec to what shipped (A8: latency envelope/AD-13, CAP-16
+    shipped post-v1, preset prompt rule, ui-framework mixer/sequencer/Arrange
+    wording, mockup note, stale story text), record the A9 verification-gap
+    dispositions as a proposal for owner confirmation, and close the ledger
+    quick wins (count-in press, export with an active length, budget fixture,
+    note-move selection, Arrange lane viewport/scroll). No new engine feature
+    and no container change.
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Read _bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md
+    first - its ADs bind this story. AD-13 is the latency decision being
+    reconciled; AD-1 (shared ui/ tree), AD-10 (one undoable command per
+    gesture), AD-24 (UI-transient lane scroll and selection). SPEC.md and its
+    companions change only via memlog append + bmad-spec re-derive. Blueprint:
+    _bmad-output/implementation-artifacts/epic-1-closeout-blueprint.md.

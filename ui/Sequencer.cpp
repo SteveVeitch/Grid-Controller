@@ -821,12 +821,16 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
             break;
         case Drag::noteMove:
             // Story 12: the record's note MOVE — the identity + the target
-            // note (an unchanged drag commits nothing). The selection follows
-            // the moved record (the cell lands at the new key).
+            // note (an unchanged drag commits nothing).
             if (value != dragStartValue)
             {
+                // Story 24: follow the move only when the target key is free. An
+                // occupied key is refused by the shell (no command), so the
+                // selection stays on the source note.
+                const bool targetFree = findNoteRecord (bank, dragTargetPad, dragTargetStep, value) == nullptr;
                 listener.sequencerNoteMoved (bank, dragTargetPad, dragTargetStep, dragTargetNote, value);
-                selectedNote_ = value;
+                if (targetFree)
+                    selectedNote_ = value;
             }
             break;
         case Drag::pan:

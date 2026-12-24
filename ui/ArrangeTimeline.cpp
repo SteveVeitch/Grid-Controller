@@ -65,7 +65,9 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         }
     }
 
-    // ---- the lanes ----
+    // ---- the lanes (story 24: clipped to the viewport above an open card) ----
+    g.saveState();
+    g.reduceClipRegion (geo.laneViewport());
     for (int t = 0; t < geo.laneCount(); ++t)
     {
         const juce::uint32 trackColour = Pad::trackColours[(std::size_t) (t % 8)];
@@ -214,11 +216,12 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             g.drawRect (rect, 1);
         }
     }
+    g.restoreState();
 
     // ---- the playhead (telemetry; never a competing clock - AD-4) ----
     {
         const int x = geo.barToX ((int) feed.arrange.playheadBar);
-        const float bottom = (float) (geo.headerH + geo.rulerH + juce::jmax (geo.laneCount(), 0) * geo.laneH);
+        const float bottom = (float) geo.laneViewport().getBottom();
         g.setColour (juce::Colour (Pad::rtTeal));
         g.drawLine ((float) x, (float) geo.ruler().getY(), (float) x, bottom, 2.0f);
     }

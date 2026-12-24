@@ -46,7 +46,7 @@ narrative and `implementation-artifacts/sprint-status.yaml` for live status.
 ## Requirements & Constraints
 
 - The Fold7 sets the ceiling; Windows is held to the same limits. Budgets: 64 voices (32/program), 8 stereo tracks, 4+2 inserts, 4 sends, 512 MB pool, 44.1/48 kHz only, 32-bit float DSP.
-- Acceptance: audition ≤200 ms; 500-file import; load ≤5 s; cold start ≤6 s; 30 min at 50% voice budget, no dropout; round-trip latency ≤10 ms Windows / ≤20 ms Fold7 (worst 15/25 ms) at 128–256 frame buffers, measured 48 kHz, default kit + 2 inserts/track.
+- Acceptance: audition ≤200 ms; 500-file import; load ≤5 s; cold start ≤6 s; 30 min at 50% voice budget, no dropout; ±5 ms touch-to-real-time input envelope (measured) at a 128–256 frame buffer request (app requests 256; the 3840-frame Windows / 1536-frame Fold7 grants are accepted); round-trip output latency unmeasured (former 10/20 ms targets retired).
 - Touch-only (no pen or pressure sensing): velocity is authored; targets ≥44 dp; 16 simultaneous touches register distinctly; ±5 ms pad timing.
 - Internal clock only; no controllers, MIDI, sync, network, or accounts — permanent. Out: plugin hosting, stem separation, 96 kHz/surround — anything absent from the capability list is deferred.
 - Transport survives focus loss, calls, screen-off, and fold/unfold; process death restores the last autosave. Every refusal names a visible reason; a latency miss is reported with the numbers.

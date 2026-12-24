@@ -24,8 +24,8 @@ The epic narrative is here. The machine-readable story registry is
 Live status is tracked in
 [`sprint-status.yaml`](../../implementation-artifacts/sprint-status.yaml).
 
-> **Story identity.** Story numbers are project-wide and stable (`1`…`19`, plus
-> `16a` inserted between `15` and `16`). They are *not* epic-relative. This is
+> **Story identity.** Story numbers are project-wide and stable (`1`…`24`, plus
+> `16a` inserted between `15` and `16`, `9a` and `18a`). They are *not* epic-relative. This is
 > deliberate: the spec, memlog, deferred-work ledger and commit history all refer
 > to these ids, so renumbering to `1.N` would break every cross-reference. The
 > `Story 1.<id>` headings below encode the canonical id in the minor position.
@@ -42,9 +42,9 @@ in the map below; the acceptance detail lives in each story file, not here.
 - **Budgets:** 64 stereo voices (32 per program), 8 stereo audio tracks, 4 track
   inserts + 2 master inserts, 4 send buses, 512 MB sample pool, 44.1/48 kHz only,
   32-bit float DSP.
-- **Latency:** ≤ 200 ms audition; round-trip ≤ 10 ms Windows / ≤ 20 ms Fold7 at
-  128–256 frame buffers (worst 15/25 ms), measured at 48 kHz with the default kit
-  and two inserts per track.
+- **Latency:** ≤ 200 ms audition; 128–256 frame buffer request (app requests 256;
+  the 3840-frame Windows / 1536-frame Fold7 grants are accepted; round-trip output
+  latency unmeasured); ±5 ms touch-to-real-time input envelope (measured).
 - **Responsiveness:** cold start ≤ 6 s; project load ≤ 5 s; 500-file import;
   30 min at 50 % voice budget with no dropout.
 - **Input:** touch only (no pen/pressure). Velocity is authored. Targets ≥ 44 dp;
@@ -339,8 +339,8 @@ As the owner, I want one-tap drum & bass, house and hardstyle starting patterns
 in the Steps pane, so that a genre feel is immediate and editable rather than
 programmed from an empty grid.
 
-**Acceptance criteria:** in the story file. Parked as backlog (2026-12-09); eight
-product questions need an owner answer before development.
+**Acceptance criteria:** in the story file. Shipped post-v1 (story 20, done
+2026-12-10; owner legs F139-F145 P).
 
 ---
 
@@ -377,6 +377,20 @@ as part of the release and inside each client (Windows and Fold7). Owner request
 
 ---
 
+### Story 1.24: Epic 1 close-out
+
+**Status:** in-progress · **File:** [24-epic-1-closeout.md](../../specs/spec-grid-controller/stories/24-epic-1-closeout.md)
+
+As the owner, I want the Epic 1 retrospective's spec reconciliation (A8), its
+verification-gap decision record (A9) and the ledger quick wins closed so that
+the spec, the epic view and the records match what shipped. Raised from the
+retrospective of 2026-12-21; no container change and no new engine feature.
+Blueprint: `_bmad-output/implementation-artifacts/epic-1-closeout-blueprint.md`.
+
+**Acceptance criteria:** in the story file.
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -395,6 +409,8 @@ as part of the release and inside each client (Windows and Fold7). Owner request
 ## Status at a glance
 
 - **Done:** 1-23 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21, 22, 23)
+- **In progress:** 24 (Epic 1 close-out - docs/spec reconciliation, A9 record,
+  ledger quick wins; owner legs W53, W137-W139, F153-F154 open)
 - **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)

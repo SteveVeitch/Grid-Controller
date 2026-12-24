@@ -593,18 +593,18 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
 TEST_CASE ("story 20: ApplyStepPresetCommand's step budget is all-or-nothing with the numbers")
 {
     ProjectDoc doc;
-    // Fill banks 0 and 2 to the budget with distinct (bank, pad, step) records.
+    // Fill banks 0 and 2 to the budget with distinct (bank, pad, step) records; 32 steps x 16 pads per bank.
     for (int i = 0; i < (int) gc::core::kMaxPatternSteps; ++i)
     {
         PatternStep s;
         s.bank = i % 2 == 0 ? 0 : 2;
         s.pad = i % gc::core::kPadsPerBank;
-        s.step = (i / gc::core::kPadsPerBank) % gc::core::kMinPatternLength;
+        s.step = (i / gc::core::kPadsPerBank) % gc::core::kMaxPatternLength;
         s.on = 1;
         s.note = i % 2 == 0 ? gc::core::kNoteUnset : 60;   // note-keyed on bank 2 to avoid duplicates
         doc.pattern.steps.push_back (s);
     }
-    doc.pattern.length = gc::core::kMinPatternLength;   // 16 slots, 32 pads → no duplicates per bank/note
+    doc.pattern.length = gc::core::kMaxPatternLength;   // 64 slots: distinct (bank, pad, step) records; 32 steps x 16 pads per bank
 
     undo::ApplyStepPresetCommand::State before;
     before.length = doc.pattern.length;

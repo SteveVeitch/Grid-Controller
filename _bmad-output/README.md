@@ -6,7 +6,7 @@ point; each folder has a short `README.md` too.
 ## Read in this order (new session)
 
 1. [`HANDOFF.md`](HANDOFF.md) — settled decisions, locked facts, owner residuals. **Read first.**
-2. [`specs/spec-grid-controller/SPEC.md`](specs/spec-grid-controller/SPEC.md) — the contract (15 v1 capabilities plus post-v1 CAP-16, constraints, success signal).
+2. [`specs/spec-grid-controller/SPEC.md`](specs/spec-grid-controller/SPEC.md) - the contract (15 v1 capabilities plus post-v1 CAP-16, shipped in story 20, constraints, success signal).
 3. [`planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md`](planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md) — the binding ADs.
 4. [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) — Epic 1, containing every story.
 5. [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml) — live story status.
@@ -31,7 +31,7 @@ point; each folder has a short `README.md` too.
 - **Story files:** [`specs/spec-grid-controller/stories/`](specs/spec-grid-controller/stories/) — one file per story, named `<id>-<slug>.md`
 - **Live status:** [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml)
 
-Story ids are project-wide and stable (`1`…`20`, plus `9a`, `16a` and `18a`
+Story ids are project-wide and stable (`1`…`24`, plus `9a`, `16a` and `18a`
 inserted where they were raised), **not** epic-relative. All stories are in
 Epic 1.
 
@@ -46,17 +46,25 @@ Epic 1.
 - **Story status:** update `sprint-status.yaml` when a story changes state.
 - **User-facing changes:** update the user manual master `docs/manual/GridController-User-Manual.md` in the SAME commit - every control, label, gesture, default, range, limit, confirmation, refusal, workflow or version the change touches. The generator fails on any ALL-CAPS `ui/` control label the manual does not document and `manual_source_check` guards generated drift; rules in `docs/manual/README.md`.
 
-## Status at a glance (2026-12-15)
+## Status at a glance (2026-12-24)
 
-- **Done:** every story — 1–20 plus 9a, 16a, 18a and the post-v1 stories 21
-  (recorded note length, container v12, stamped done 2026-12-14) and 22 (reset
-  project, owner-confirmed on Windows + Fold7 2026-12-15). Also fixed 2026-12-15:
-  the preset reset rule (a preset clears the whole selected bank, drum +
-  note-keyed records). v1 is complete and accepted: story 19 was owner-stamped
-  done 2026-12-13 (automated leg A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2
-  accepted as a small startup/transition underrun residue — see the run sheet
+- **Done:** every story — 1-20 plus 9a, 16a, 18a and the post-v1 stories 21
+  (recorded note length, container v12, stamped done 2026-12-14), 22 (reset
+  project, owner-confirmed on Windows + Fold7 2026-12-15) and 23 (user manual,
+  release v1.0.1, 2026-12-21). Also fixed 2026-12-15: the preset reset rule (a
+  preset clears the whole selected bank, drum + note-keyed records). v1 is
+  complete and accepted: story 19 was owner-stamped done 2026-12-13 (automated
+  leg A3/A4/A5/A7 PASS, A6 PARTIAL keyguard, A1/A2 accepted as a small
+  startup/transition underrun residue — see the run sheet
   [`routines/logs/story19-acceptance-run-20261210.md`](routines/logs/story19-acceptance-run-20261210.md)).
-- **Open:** nothing gating. Optional follow-ups and the post-v1 backlog live at
-  the end of [`implementation-artifacts/deferred-work.md`](implementation-artifacts/deferred-work.md)
+  The Epic 1 retrospective is complete (`epic-1-retro-2026-12-21.md`, verdict
+  `accepted-with-open-items`); its fix-now items A1-A7 are done and A8/A9 are
+  recorded in story 24.
+- **In progress:** story 24 (Epic 1 close-out — A8 spec reconciliation via the
+  memlog and a re-derive, the A9 verification-gap record proposed for owner
+  confirmation, ledger quick wins; owner legs W53, W137-W139, F153-F154 open).
+- **Open:** nothing gating v1. Optional follow-ups, the post-v1 backlog and the
+  A9 gaps (waivers proposed for owner confirmation; microphone take OPEN) live
+  at the end of [`implementation-artifacts/deferred-work.md`](implementation-artifacts/deferred-work.md)
   (full-zero streamer task, autosave/save indicator, chrome OS-route surfacing,
-  a few reasoned test gaps).
+  mockup refresh, A9 record, a few reasoned test gaps).

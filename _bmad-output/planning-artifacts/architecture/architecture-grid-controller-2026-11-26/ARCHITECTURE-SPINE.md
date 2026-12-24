@@ -99,7 +99,7 @@ companions:
 
 - **Binds:** platform-targets latency table; CAP-4; CAP-11/CAP-12
 - **Prevents:** quietly unreliable timing; per-shell buffer/rate choices; measurement ambiguity
-- **Rule:** Buffers are 128–256 frames; round-trip targets are ≤10 ms (test bed) and ≤20 ms (Fold7), worst-case allowances 15 ms and 25 ms. A configuration that misses the worst case is reported to the owner with the numbers — never degraded silently. Latency is measured at 48 kHz with the default kit and two inserts per track.
+- **Rule:** The 128–256 frame buffer window is a request, not an acceptance gate: the app keeps requesting 256 frames and never silently clamps a device grant, which is reported with its numbers. The shipped grants are accepted — 3840 frames (80 ms, test bed) and 1536 frames (32 ms, Fold7) in exclusive mode. The enforced, measured timing clause is the ±5 ms touch-to-real-time input envelope (CAP-4); round-trip output latency is not measured, and the former 10 ms / 20 ms round-trip targets and 15 ms / 25 ms worst cases are retired as acceptance numbers. A configuration that misses a limit is reported to the owner with the numbers — never degraded silently. (Reconciled 2026-12-24, story 24 / retro A8a; spec memlog 124.)
 
 ### AD-14 — Build topology: CMake core, two consumers [ASSUMPTION]
 

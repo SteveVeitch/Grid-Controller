@@ -65,7 +65,7 @@ context:
 
 ## Implementation Notes
 
-Implemented 2026-12-03 (status `in-review`; the Fold7 legs are the owner's).
+Implemented 2026-12-03 (status done; the Fold7 legs F107-F114 and F134 were recorded P on 2026-12-10).
 
 **D1 display move (shell).** `MainActivity` registers a `DisplayManager.DisplayListener` and also signals from `onConfigurationChanged`; both call `signalDisplayChange(reason)`, which logs the activity/decor display ids, current window metrics and density, then calls the native `onDisplayChanged(displayId, widthPx, heightPx, density)`. The C++ bridge coalesces signals with a 150 ms single-shot `DisplaySettleTimer` and `PadSession::reattachToCurrentDisplay()` re-creates JUCE's heavyweight window (`removeFromDesktop()` → `addToDesktop(peer->getStyleFlags())` → `setFullScreen(true)` → `setVisible(true)`) so it resolves the current Activity's `WindowManager`. The engine/transport/selection are untouched — the Activity is never recreated (AD-2). Diagnostics for the R2 risk (the Activity itself may not follow the fold): JUCE's primary display bounds/scale are logged before and after, and the Activity/decor display ids are logged on every signal.
 
@@ -91,7 +91,7 @@ Implemented 2026-12-03 (status `in-review`; the Fold7 legs are the owner's).
 - `build-windows.bat test` — **green 2026-12-03**: `gc_core_tests` 278 cases / 220,153 assertions; `gc_ui_tests` 87 cases / 1,724 assertions (10 new story-17 cases; the 8-track cover loops drive the assertion count); golden `affb3e0eddf2a747` unchanged (no core changes).
 - `build\shells\windows\grid-controller-windows.exe` (default smoke) — **exit 0** (all pre-existing legs; the UI is not touched by the smoke).
 - `build-fold7.bat` (debug) and `build-fold7.bat release` — **BUILD SUCCESSFUL** 2026-12-03 (Java + CMake, arm64-v8a).
-- Owner device legs (open): `build-fold7.bat install`; fold/unfold during playback (log one `display settle: window re-attached`, continuous audio, no Activity recreation); lock the screen during playback (service keeps it alive; the notification shows); start a call / lose focus (transport stops, position preserved, no auto-resume); share a WAV and an `.xpa` from another app, cold and warm; touch every pane on the cover (Mix rows + insert card, Arrange tiny span/region cards, Steps editor); push/run `/data/local/tmp/engine_tests` (the ARM64 golden must still read `affb3e0eddf2a747`).
+- Owner device legs (recorded P 2026-12-10 as rows F107-F114 and F134; the ARM64 `engine_tests` re-run passed 21 legs / 0 failed): `build-fold7.bat install`; fold/unfold during playback (log one `display settle: window re-attached`, continuous audio, no Activity recreation); lock the screen during playback (service keeps it alive; the notification shows); start a call / lose focus (transport stops, position preserved, no auto-resume); share a WAV and an `.xpa` from another app, cold and warm; touch every pane on the cover (Mix rows + insert card, Arrange tiny span/region cards, Steps editor); push/run `/data/local/tmp/engine_tests` (the ARM64 golden must still read `affb3e0eddf2a747`).
 - Story-2 residual settled by design here: locked playback no longer depends on the cached process surviving — the foreground service pins it; the physical-fold window-follow is attempted with logged evidence (R2).
 
 ## Spec Change Log

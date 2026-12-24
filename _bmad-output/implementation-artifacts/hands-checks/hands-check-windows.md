@@ -502,7 +502,7 @@ Run on the next Windows build; report one line per row (`W133 P - ...`).
   the recorded hit is SHORT (cut at the press length), not the sample's full tail.
   Do the same with a long hold (about half a bar): the recorded hit sounds for that
   hold and crosses into the next step. Undo once: the whole take goes.
-- **W134** - Steps step editor: the third cell reads `LEN` (`LEN FULL` on a natural
+- **W134** - Steps step editor: the fourth cell reads `LEN` (`LEN FULL` on a natural
   record). Drag it up inside one 16th: the value steps in single percents; keep going:
   it jumps in whole 16ths (`100%`, `200%`, ...). Tap it: it toggles back to
   `LEN FULL`; a second tap returns the last non-natural length. One command per
@@ -555,3 +555,15 @@ unchanged, Windows smoke and Android `assembleDebug` green.
 
 Run on the next Windows build; report one line per row (`W136 P - ...`).
 - **W136** - Library tab: the top band shows search, `?`, RESET, IMPORT with no overlap and no horizontal scroll at the default window and at 355/401 px width. Tap `?`: the manual opens on its contents list, covering the pane, transport strip and tab bar. Tap a chapter: it opens at the top; scroll with the wheel or drag; tap CONTENTS to return; tap CLOSE: the underlying tab is unchanged. While a pattern plays, opening the manual does not stop playback. With Bluetooth playback-only active, the warning band stays visible above the transport.
+
+---
+
+## Story 24 - Epic 1 close-out (Windows, 2026-12-24)
+
+Run on the next Windows build; report one line per row (`W137 P - ...`). All three rows are OPEN (not yet run).
+
+- **W137** - Eight tracks, Arrange: select a region on track 8. The RegionCard opens and lane 8 stays visible above the card (scrolled into view); drag its right edge to resize it - the length changes by one bar per drag.
+- **W138** - With a card open and more lanes than fit: drag the track-name cells up or down to scroll the lanes (clamped, no horizontal scroll); the mouse wheel scrolls them too; a tap on a track-name cell places nothing (no clip lands at bar 0).
+- **W139** - Steps NOTE lane: drag a note onto a key that already holds a note at that step. The move is refused (no command, no undo entry) and the selection stays on the original note. A move onto a free key still selects the new key.
+
+Also still open from the story-24 scope: **W53** (move a note by mouse on the new build).

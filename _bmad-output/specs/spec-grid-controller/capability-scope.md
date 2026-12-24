@@ -6,7 +6,7 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 
 | Area | v1 target | Status |
 |---|---|---|
-| Audio engine | 32-bit float DSP, 44.1 / 48 kHz, 128–256 frame buffers | In |
+| Audio engine | 32-bit float DSP, 44.1 / 48 kHz, 128–256 frame buffer request (app requests 256; device grants 3840 Windows / 1536 Fold7 accepted; ±5 ms touch-to-RT input measured, round-trip unmeasured) | In |
 | Polyphony | 64 stereo voices at 48 kHz, 32 per program | In, limited |
 | Drum program | 4 layers per pad, 8 banks × 16 pads, choke and mute groups | In |
 | Melodic instrument | Multisample key and velocity zones, loop points, shared filter and amp envelope | In |
@@ -32,7 +32,7 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Stem separation | None | Deferred |
 | Plugin hosting | None — built-in instruments and effects only | Deferred |
 | DAW project interchange | WAV and stem export only | Deferred |
-| Pattern starting points (CAP-16) | One-tap genre/subgenre step presets: 13 one-bar skeletons by family and subgenre | Deferred (post-v1) |
+| Pattern starting points (CAP-16) | One-tap genre/subgenre step presets: 13 one-bar skeletons by family and subgenre | In (shipped post-v1) |
 | External controllers, MIDI I/O, sync | None; internal clock only, permanently | Out |
 | Multi-channel audio interface role | None | Out |
 | CV/gate, DIN MIDI, analogue I/O | None | Out |
@@ -42,9 +42,9 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Split output (speakers plus Bluetooth cue) | None | Out |
 | Distribution to other users | None | Out |
 
-## Post-v1 backlog
+## Post-v1 (shipped)
 
-**CAP-16 - Pattern starting points.** One-tap step presets for the Steps pane: 13 deterministic one-bar skeletons across Drum & Bass (Liquid, Jungle, Neurofunk, Roller, Techstep, Halftime), House (Deep, Tech, Chicago), and Hardstyle (Euphoric, Rawstyle, Hardcore, Gabba). A preset writes the skeleton, the genre time feel, and the native tempo into the selected bank as one undoable command, mapping roles from the assigned sample names and naming every unmatched role. It is post-v1 only and is not part of the v1 success signal. Exclusions: no tempo or genre library beyond these 13 presets, no auto-arrangement, no melodic-zone presets, and no third-party sample or pattern content.
+**CAP-16 - Pattern starting points.** Shipped post-v1 in story 20 (done 2026-12-10; owner legs F139-F145 all P). One-tap step presets for the Steps pane: 13 deterministic one-bar skeletons across Drum & Bass (Liquid, Jungle, Neurofunk, Roller, Techstep, Halftime), House (Deep, Tech, Chicago), and Hardstyle (Euphoric, Rawstyle, Hardcore, Gabba). A preset writes the skeleton, the genre time feel, and the native tempo into the selected bank as one undoable command, replacing all of that bank's pattern records (drum and note-keyed alike), mapping roles from the assigned sample names and naming every unmatched role. The overwrite confirmation is asked only when the preset would change the bank; an already-matching preset is reported with no prompt, no command and no history entry. CAP-16 shipped in story 20 and stays outside the v1 success signal. Exclusions: no tempo or genre library beyond these 13 presets, no auto-arrangement, no melodic-zone presets, and no third-party sample or pattern content.
 
 ## What the ceiling costs
 
