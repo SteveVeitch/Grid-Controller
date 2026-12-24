@@ -1,5 +1,7 @@
 #include "seq/StepPresets.h"
 
+#include "project/PatternStepOrder.h"
+
 #include <algorithm>
 
 namespace gc::core::seq
@@ -107,13 +109,7 @@ PresetStepBuild buildPresetSteps (const StepPreset& preset, int bank, const Role
         build.steps.push_back (step);
     }
 
-    std::sort (build.steps.begin(), build.steps.end(), [] (const project::PatternStep& a, const project::PatternStep& b)
-    {
-        if (a.step != b.step) return a.step < b.step;
-        if (a.bank != b.bank) return a.bank < b.bank;
-        if (a.pad != b.pad) return a.pad < b.pad;
-        return a.note < b.note;
-    });
+    project::sortStepsCanonical (build.steps);
 
     for (int r = 0; r < kStepPresetRoleCount; ++r)
         if (used[(std::size_t) r] && mapping.pad[(std::size_t) r] < 0)

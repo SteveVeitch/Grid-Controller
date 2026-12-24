@@ -3,19 +3,13 @@
 #include <algorithm>
 #include <limits>
 
+#include "MathOps.h"
+
 namespace gc::core::seq
 {
 namespace
 {
-// divFloor on the (documented) non-negative transport domain — the Transport
-// grid's helper shape, kept byte-for-byte in spirit so the two grids agree.
-[[nodiscard]] constexpr std::int64_t divFloor (std::int64_t numerator, std::int64_t denominator) noexcept
-{
-    const std::int64_t quotient = numerator / denominator;
-    if ((numerator % denominator) != 0 && ((numerator < 0) != (denominator < 0)))
-        return quotient - 1;
-    return quotient;
-}
+// divFloor is gc::core::divFloor (MathOps.h) - the Transport grid's helper.
 
 // The splitmix64 finalizer (pure integer, no libm — AD-7). One stream per
 // render pass; the state advances exactly once per resolved step (the

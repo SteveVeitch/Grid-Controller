@@ -15,6 +15,8 @@
 #include <vector>
 
 #include "Constants.h"
+#include "MathOps.h"
+#include "project/PatternStepOrder.h"
 #include "io/CaptureRecorder.h"
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
@@ -411,4 +413,55 @@ TEST_CASE ("capture recorder: the drain cadence absorbs the UI tick with headroo
     CHECK (recorder.capturedFrames() == 2000 * 256);
     recorder.stopCapture();
     recorder.reset();
+}
+
+TEST_CASE ("divFloor is floor for negative and positive operands (retro A11 helper)")
+{
+    // The ONE floor-division helper (gc::core::divFloor, MathOps.h). Compared
+    // against an independent std::floor computation over a small exact table.
+    for (int n = -21; n <= 21; ++n)
+    {
+        for (int d : { 1, 2, 3, 4, 5, 7, 100, -1, -2, -3, -7, -100 })
+        {
+            const std::int64_t expected = (std::int64_t) std::floor ((double) n / (double) d);
+            CHECK (gc::core::divFloor ((std::int64_t) n, (std::int64_t) d) == expected);
+        }
+    }
+    // The non-negative domain the transport/sequencer grids use: plain division.
+    CHECK (gc::core::divFloor (0, 4) == 0);
+    CHECK (gc::core::divFloor (7, 4) == 1);
+    CHECK (gc::core::divFloor (8, 4) == 2);
+    CHECK (gc::core::divFloor (-1, 4) == -1);
+    CHECK (gc::core::divFloor (-4, 4) == -1);
+    CHECK (gc::core::divFloor (-5, 4) == -2);
+}
+
+TEST_CASE ("stepOrderLess is a strict weak ordering equal to the legacy comparator (retro A11 helper)")
+{
+    // 30 records with ties on every key component except note.
+    std::vector<gc::core::project::PatternStep> steps;
+    for (int i = 0; i < 30; ++i)
+    {
+        gc::core::project::PatternStep s;
+        s.step = i % 7;
+        s.bank = (i / 2) % 3;
+        s.pad = (i / 3) % 5;
+        s.note = (i % 4 == 0) ? -1 : (i % 12);
+        steps.push_back (s);
+    }
+    for (const auto& a : steps)
+        for (const auto& b : steps)
+        {
+            const bool legacy = a.step != b.step ? a.step < b.step
+                              : a.bank != b.bank ? a.bank < b.bank
+                              : a.pad != b.pad ? a.pad < b.pad
+                              : a.note < b.note;
+            CHECK (gc::core::project::stepOrderLess (a, b) == legacy);
+            if (gc::core::project::stepOrderLess (a, b) && gc::core::project::stepOrderLess (b, a))
+                FAIL_CHECK ("stepOrderLess is not asymmetric");
+        }
+    auto sorted = steps;
+    gc::core::project::sortStepsCanonical (sorted);
+    CHECK (std::is_sorted (sorted.begin(), sorted.end(), gc::core::project::stepOrderLess));
+    CHECK (sorted.size() == steps.size());
 }

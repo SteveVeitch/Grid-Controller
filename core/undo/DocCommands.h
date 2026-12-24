@@ -8,21 +8,17 @@
 #include <utility>
 #include <vector>
 
+#include "MathOps.h"
+#include "project/PatternStepOrder.h"
 #include "undo/UndoCommand.h"
 
 namespace gc::core::undo
 {
-namespace
-{
 // The persisted-value ranges the load codec enforces (ProjectDoc) — commands and
 // restored records must enforce the very same ones, or a command could produce a
-// doc this build's own loader refuses.
-constexpr int kMinTempoMilliBpm = 1;      // tempo is a positive integer
-constexpr int kMinLevelPercent = 0;       // level 0..1000
-constexpr int kMaxLevelPercent = 1000;
-constexpr int kMinPan = -100;             // pan -100..100
-constexpr int kMaxPan = 100;
-} // namespace
+// doc this build's own loader refuses. They live in Constants.h (Epic 1 retro
+// A11 / F13): kMinPersistedTempoMilliBpm (the 1 milli-BPM floor),
+// kMinLevel / kMaxLevel (0..1000) and kMinPan / kMaxPan (-100..100).
 
 // The lenient rebuild version used by the persisted-history factory and the
 // story-20 preset state codec: absent story-12 keys read the migrated defaults;
@@ -67,7 +63,7 @@ public:
             outReason = juce::String ("the doc's tempo (") + juce::String (doc.tempoMilliBpm) + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
             return nullptr;
         }
-        if (after < kMinTempoMilliBpm)
+        if (after < kMinPersistedTempoMilliBpm)
         {
             outReason = juce::String ("refused tempo ") + juce::String (after) + ": the persisted tempo must be a positive integer";
             return nullptr;
@@ -999,13 +995,7 @@ public:
         // canonical; the pre-state is a SET comparison, so sort copies.
         auto sortCanonical = [] (std::vector<project::PatternStep>& steps)
         {
-            std::sort (steps.begin(), steps.end(), [] (const project::PatternStep& a, const project::PatternStep& b)
-            {
-                if (a.step != b.step) return a.step < b.step;
-                if (a.bank != b.bank) return a.bank < b.bank;
-                if (a.pad != b.pad) return a.pad < b.pad;
-                return a.note < b.note;
-            });
+            project::sortStepsCanonical (steps);
         };
         auto currentSorted = currentBank;
         auto beforeSorted = before.bankSteps;
@@ -1039,13 +1029,7 @@ public:
                 merged.push_back (step);
         for (const auto& step : after.bankSteps)
             merged.push_back (step);
-        std::sort (merged.begin(), merged.end(), [] (const project::PatternStep& a, const project::PatternStep& b)
-        {
-            if (a.step != b.step) return a.step < b.step;
-            if (a.bank != b.bank) return a.bank < b.bank;
-            if (a.pad != b.pad) return a.pad < b.pad;
-            return a.note < b.note;
-        });
+        project::sortStepsCanonical (merged);
         doc.pattern.steps = std::move (merged);
         doc.pattern.length = after.length;
         doc.pattern.swing = after.swing;
@@ -1127,7 +1111,7 @@ private:
                             + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
             return false;
         }
-        if (state.tempoMilliBpm < kMinTempoMilliBpm)
+        if (state.tempoMilliBpm < kMinPersistedTempoMilliBpm)
         {
             outReason = juce::String ("the tempo ") + juce::String (state.tempoMilliBpm)
                             + " is not a positive integer";
@@ -1288,14 +1272,6 @@ public:
     }
 
 private:
-    [[nodiscard]] static std::int64_t divFloor (std::int64_t numerator, std::int64_t denominator) noexcept
-    {
-        const std::int64_t quotient = numerator / denominator;
-        if ((numerator % denominator) != 0 && ((numerator < 0) != (denominator < 0)))
-            return quotient - 1;
-        return quotient;
-    }
-
     std::vector<std::int64_t> before;   // the pre-quantise offsets (the exact inverse's restore list)
     std::vector<std::int64_t> after;    // the target offsets
     int strength = 0;
@@ -1338,10 +1314,10 @@ public:
                 outReason = juce::String ("track ") + juce::String ((juce::int64) id) + " no longer matches the recorded pre-state";
                 return nullptr;
             }
-            if (levelAfter < kMinLevelPercent || levelAfter > kMaxLevelPercent || panAfter < kMinPan || panAfter > kMaxPan)
+            if (levelAfter < kMinLevel || levelAfter > kMaxLevel || panAfter < kMinPan || panAfter > kMaxPan)
             {
                 outReason = juce::String ("refused mixer move on track ") + juce::String ((juce::int64) id)
-                                + ": level " + juce::String (levelAfter) + " is outside " + juce::String (kMinLevelPercent) + ".." + juce::String (kMaxLevelPercent)
+                                + ": level " + juce::String (levelAfter) + " is outside " + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel)
                                 + " or pan " + juce::String (panAfter) + " is outside " + juce::String (kMinPan) + ".." + juce::String (kMaxPan);
                 return nullptr;
             }
@@ -1502,10 +1478,10 @@ public:
                             + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
             return nullptr;
         }
-        if (after < kMinLevelPercent || after > kMaxLevelPercent)
+        if (after < kMinLevel || after > kMaxLevel)
         {
             outReason = juce::String ("refused master level ") + juce::String (after) + ": outside "
-                            + juce::String (kMinLevelPercent) + ".." + juce::String (kMaxLevelPercent);
+                            + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel);
             return nullptr;
         }
         if (before == after)
@@ -3217,13 +3193,7 @@ public:
         // is re-derived below).
         auto sortedCopy = [] (std::vector<project::PatternStep> steps)
         {
-            std::sort (steps.begin(), steps.end(), [] (const project::PatternStep& a, const project::PatternStep& b)
-            {
-                if (a.step != b.step) return a.step < b.step;
-                if (a.bank != b.bank) return a.bank < b.bank;
-                if (a.pad != b.pad) return a.pad < b.pad;
-                return a.note < b.note;
-            });
+            project::sortStepsCanonical (steps);
             return steps;
         };
         if (! restore)
@@ -4432,9 +4402,9 @@ struct CommandPair
             outReason = "setTempo record lacks integer before/after";
             return false;
         }
-        if (before < kMinTempoMilliBpm || after < kMinTempoMilliBpm)
+        if (before < kMinPersistedTempoMilliBpm || after < kMinPersistedTempoMilliBpm)
         {
-            outReason = juce::String ("setTempo record carries a tempo outside the persisted range (must be >= ") + juce::String (kMinTempoMilliBpm) + ")";
+            outReason = juce::String ("setTempo record carries a tempo outside the persisted range (must be >= ") + juce::String (kMinPersistedTempoMilliBpm) + ")";
             return false;
         }
         outPair.forward = std::make_unique<SetTempoCommand> (before, after);
@@ -4480,10 +4450,10 @@ struct CommandPair
             outReason = "setTrackMixer record lacks its integer fields";
             return false;
         }
-        if (lb < kMinLevelPercent || lb > kMaxLevelPercent || la < kMinLevelPercent || la > kMaxLevelPercent
+        if (lb < kMinLevel || lb > kMaxLevel || la < kMinLevel || la > kMaxLevel
             || pb < kMinPan || pb > kMaxPan || pa < kMinPan || pa > kMaxPan)
         {
-            outReason = juce::String ("setTrackMixer record carries a level outside ") + juce::String (kMinLevelPercent) + ".." + juce::String (kMaxLevelPercent)
+            outReason = juce::String ("setTrackMixer record carries a level outside ") + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel)
                             + " or a pan outside " + juce::String (kMinPan) + ".." + juce::String (kMaxPan);
             return false;
         }
@@ -4720,11 +4690,11 @@ struct CommandPair
             outReason = "setMasterMixer record lacks integer before/after";
             return false;
         }
-        if (before < kMinLevelPercent || before > kMaxLevelPercent
-            || after < kMinLevelPercent || after > kMaxLevelPercent)
+        if (before < kMinLevel || before > kMaxLevel
+            || after < kMinLevel || after > kMaxLevel)
         {
             outReason = juce::String ("setMasterMixer record carries a level outside ")
-                            + juce::String (kMinLevelPercent) + ".." + juce::String (kMaxLevelPercent);
+                            + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel);
             return false;
         }
         if (before == after)

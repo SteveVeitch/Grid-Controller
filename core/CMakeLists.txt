@@ -5,6 +5,7 @@
 
 add_library (gc_core STATIC
     Constants.h
+    MathOps.h
     dsp/Effects.h
     dsp/Effects.cpp
     io/PortStatus.h
@@ -20,6 +21,7 @@ add_library (gc_core STATIC
     io/CaptureRecorder.h
     io/CaptureRecorder.cpp
     project/ProjectDoc.h
+    project/PatternStepOrder.h
     project/AtomicFile.h
     project/GuardedDecode.h
     project/GuardedDecode.cpp

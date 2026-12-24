@@ -1,6 +1,7 @@
 #include "engine/Transport.h"
 
 #include "Constants.h"
+#include "MathOps.h"
 #include "engine/MixerGraph.h"
 #include "seq/Sequencer.h"
 
@@ -8,16 +9,8 @@ namespace gc::core::engine
 {
 namespace
 {
-// floor division on non-negative numerators is plain division; the helper keeps
-// the beat math exact for the (documented) non-negative transport domain.
-[[nodiscard]] constexpr std::int64_t divFloor (std::int64_t numerator, std::int64_t denominator) noexcept
-{
-    const std::int64_t quotient = numerator / denominator;
-    if ((numerator % denominator) != 0 && ((numerator < 0) != (denominator < 0)))
-        return quotient - 1;
-    return quotient;
-}
-
+// The floor-division helper (gc::core::divFloor, MathOps.h) keeps the beat math
+// exact for the (documented) non-negative transport domain.
 [[nodiscard]] constexpr std::int64_t divCeil (std::int64_t numerator, std::int64_t denominator) noexcept
 {
     const std::int64_t quotient = numerator / denominator;

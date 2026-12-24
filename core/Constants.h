@@ -315,7 +315,7 @@ inline constexpr int kDefaultQuantiseStrength = 100;   // a fresh quantise lands
 // residual is at most half a 16th span against the plain grid line, plus the
 // swing displacement (swing 100 % delays an odd 16th by its full pair's half on
 // each side = one span). Derived once, at the SLOWEST LEGAL TEMPO — the ONE
-// persisted tempo floor, DocCommands.h's kMinTempoMilliBpm (1 milli-BPM), and
+// persisted tempo floor, kMinPersistedTempoMilliBpm (1 milli-BPM), and
 // the pinned project-rate ceiling kDefaultSampleRateHz (nothing above 48 kHz in
 // v1, AD-8):
 //   span(slowest) = kDefaultSampleRateHz · 15000 / 1           (one 16th)
@@ -365,7 +365,12 @@ inline constexpr int kTempoNudgeFineMilliBpm = 1000;     // 1 BPM
 inline constexpr int kTempoNudgeCoarseMilliBpm = 10000;  // 10 BPM
 inline constexpr int kTempoControlMinMilliBpm = 20000;   // 20.0 BPM
 inline constexpr int kTempoControlMaxMilliBpm = 300000;  // 300.0 BPM
-inline constexpr int kDefaultTempoMilliBpm = 120000;     // 120.0 BPM — the project's default tempo (ProjectDoc uses this)
+// The loader/command floor for the persisted tempo (1 milli-BPM, an integer
+// above zero). NOT the UI reach (kTempoControlMinMilliBpm, 20 BPM) - the ONE
+// home shared by the loader and the tempo commands (Epic 1 retro A11 / F13;
+// moved here from DocCommands.h).
+inline constexpr int kMinPersistedTempoMilliBpm = 1;
+inline constexpr int kDefaultTempoMilliBpm = 120000;     // 120.0 BPM - the project's default tempo (ProjectDoc uses this)
 static_assert (kDefaultTempoMilliBpm >= kTempoControlMinMilliBpm
                    && kDefaultTempoMilliBpm <= kTempoControlMaxMilliBpm,
                "the default tempo must sit inside the control's reach");
