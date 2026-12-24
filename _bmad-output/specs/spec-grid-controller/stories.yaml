@@ -425,3 +425,23 @@
     section 2 (story 27). Lower RATCHET_MAX_IDENTICAL_LINES and add
     EXTRACTED_TO_UI entries in the same commit as each slice. Log strings and
     feed order are byte-identical; 27-G is stop-gated.
+
+- id: "28"
+  title: "Chrome honesty cells: output route, device buffer and save state"
+  description: >-
+    Post-v1 structural hardening (Epic 1 retro A14, F17) - the one user-facing
+    story of the series: layout L1 adds a 24 px status line to the transport
+    strip at every width (position, sample rate, voice count, output cell
+    BT route or buf X.Xms, save state SAVED/AUTOSAVED/UNSAVED/READ ONLY); the
+    hardcoded Master becomes the classified output route name; the message slot
+    regains its width; the refused note move names its reason in the message
+    slot (story 28.3); ProjectController::saveState (28.1). Manual master updated
+    in the same commits; ui-framework sections 3/4/5 item 15; memlog 136-137.
+    Owner legs W140-W143 / F155-F158 open.
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/story-25-structural-hardening-blueprint.md
+    section 2 (story 28.0-28.3) and section 3 (manual impact table). The manual
+    master must change in the same commit as the chrome (manual_source_check).
+    Layout L1 is the blueprint's recommended default - confirm by touch on the
+    cover (F155/F156).

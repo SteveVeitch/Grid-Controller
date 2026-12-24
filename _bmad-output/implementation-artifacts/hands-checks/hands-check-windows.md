@@ -567,3 +567,12 @@ Run on the next Windows build; report one line per row (`W137 P - ...`). All thr
 - **W139** - Steps NOTE lane: drag a note onto a key that already holds a note at that step. The move is refused (no command, no undo entry) and the selection stays on the original note. A move onto a free key still selects the new key.
 
 Also still open from the story-24 scope: **W53** (move a note by mouse on the new build).
+
+## Story 28 - Chrome honesty cells (Windows, 2026-12-24)
+
+Run on the next Windows build (this change adds the 24 px status line to the transport strip); report one line per row (`W140 P - ...`). All four rows are OPEN (not yet run).
+
+- **W140** - Transport strip at the default window (748 px class): the status line shows position, 48.0kHz, 0/64, buf 80.0ms (or the granted buffer) and a save word; line 1 ends with the output device name instead of Master; nothing overlaps and nothing scrolls horizontally.
+- **W141** - Make one edit (tap a step): the save word reads UNSAVED; within about 30 seconds of letting the app idle it reads AUTOSAVED (or SAVED after an explicit save). A refusal reason is readable in the message slot (for example a region whose cache was deleted shows its stream state/refusal).
+- **W142** - Resize the window to 355 and 401 px: the status line still shows all five readouts on one row, the tempo cell and the six buttons are unchanged in size and position, and no pane scrolls horizontally.
+- **W143** - Steps NOTE lane: drag a note onto an occupied key. The move is refused, the selection stays, and the reason shows in the transport strip's message slot for three seconds (and clears on the next tap or a successful move).

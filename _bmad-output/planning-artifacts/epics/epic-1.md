@@ -440,6 +440,25 @@ headless cases. The tick body (27-G) stays a documented residual twin.
 
 ---
 
+### Story 1.28: Chrome honesty cells - output route, device buffer and save state (post-v1)
+
+**Status:** review - **File:** [28-chrome-honesty-cells.md](../../specs/spec-grid-controller/stories/28-chrome-honesty-cells.md)
+
+The one user-facing story of the structural-hardening series (Epic 1 retro
+A14): layout L1 adds a 24 px status line to the transport strip at every width
+(position, sample rate, voice count, the output cell `BT route` or `buf X.Xms`,
+and the save state `SAVED` / `AUTOSAVED` / `UNSAVED` / `READ ONLY`); the
+hardcoded `Master` becomes the classified output route name; the message slot
+regains its width and a refused Steps note move names its reason for three
+seconds. `ProjectController::saveState` publishes the save state (AD-24). The
+manual master, ui-framework sections 3/4/5 and memlog 136-137 ship in the same
+commits. Owner legs W140-W143 and F155-F158 open (incl. the L1 layout
+confirmation on the cover).
+
+**Acceptance criteria:** in the story file.
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -461,8 +480,10 @@ headless cases. The tick body (27-G) stays a documented residual twin.
 - **In progress:** 24 (Epic 1 close-out - docs/spec reconciliation, A9 record,
   ledger quick wins; owner legs W53, W137-W139, F153-F154 open)
 - **Hardening (post-v1 structural):** 25 (process gates - A12/A13, done), 26
-  (god-file split - A11, done), 27 (shared shell orchestration - A10, done),
-  28 in progress (chrome honesty cells - A14)
+  (god-file split - A11, done), 27 (shared shell orchestration - A10, done), 28
+  in review (chrome honesty cells - A14; owner legs W140-W143, F155-F158 open)
+- **Retro action items:** A1-A8, A10-A13 done; A9 recorded (owner confirmation
+  open); A14 done (story 28 in review)
 - **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)

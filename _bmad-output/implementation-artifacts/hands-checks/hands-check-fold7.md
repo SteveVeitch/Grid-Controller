@@ -427,3 +427,12 @@ Run by touch on the next Fold7 build; report one line per row (`F153 P - ...`). 
 - **F154** - Open the acceptance project: the relink log must read 47 resolved / 0 missing. Otherwise re-import the source for hash 07f65817... (the blob exists; the index name entry was missed by the 2026-12-10 reconstruction).
 
 Still OPEN from the prior pass: **F25-F30** (microphone take - needs a quiet room).
+
+## Story 28 - Chrome honesty cells (Fold7, 2026-12-24)
+
+Run by touch on the next Fold7 build; report one line per row (`F155 P - ...`). All four rows are OPEN (not yet run). F155/F156 also confirm the layout L1 decision (the 24 px transport status line at every width).
+
+- **F155** - Unfolded: the status line shows position, sample rate, voice count, buf 32.0ms (expected on the device) and a save word; line 1 ends with the output device name instead of Master; an edit reads UNSAVED and settles to AUTOSAVED (or SAVED after an explicit save) within about 30 seconds; nothing overlaps and nothing scrolls sideways.
+- **F156** - Cover: the status line shows all five readouts on one row, the tempo cell and the six transport buttons are unchanged in size and position; fold and unfold during playback - the strip keeps its readouts and playback does not restart.
+- **F157** - Connect and disconnect a Bluetooth output: the output cell reads BT route, the output name reads BT: followed by the device name, and both return to the buffer and the wired device name on disconnect; the other readouts stay.
+- **F158** - W143 by touch on the cover: a refused note move names its reason in the transport strip's message slot for three seconds.
