@@ -1010,4 +1010,20 @@ static_assert (kExportStemNameChars >= kMaxRegionNameChars,
 //==============================================================================
 inline constexpr int kSampleEditorStepMs = 10;
 static_assert (kSampleEditorStepMs > 0, "the trim stepper step is a positive number of milliseconds");
+
+//==============================================================================
+// Story 34 (Epic 2 W2): the projects store (D34-a..D34-h) - one named project
+// per <appData>/projects/<name>.gcp plus a sibling autosave and a registry
+// file <appData>/projects.json. A project's name is its file stem (D34-b).
+//==============================================================================
+inline constexpr int kMaxProjectNameChars = 32;
+inline constexpr int kProjectRegistryFormatVersion = 1;
+inline constexpr const char* kDefaultProjectStem = "Project-1";
+inline constexpr const char* kProjectFileSuffix = ".gcp";
+inline constexpr const char* kAutosaveFileSuffix = ".autosave";
+
+static_assert (kMaxProjectNameChars > 0 && kMaxProjectNameChars <= 64,
+               "a project name's bound is positive and stays a sane file-stem length");
+static_assert (kProjectRegistryFormatVersion >= 1, "the registry format is versioned from 1");
+static_assert (kDefaultProjectStem[0] != '\0', "the default project stem is non-empty");
 } // namespace gc::core

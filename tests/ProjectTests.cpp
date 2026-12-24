@@ -6191,3 +6191,261 @@ TEST_CASE ("saveState: a restore from the autosave reads autosaved; a restore fr
 
     dir.deleteRecursively();
 }
+
+//==============================================================================
+// Story 34 (Epic 2 W2): the projects store, registry and migration.
+//==============================================================================
+
+TEST_CASE ("story 34: project names are validated")
+{
+    juce::String reason;
+    using gc::core::project::ProjectController;
+    for (const char* good : { "A", "Project-1", "snare_kit_2", "123", "a-b_c", "AbCdEfGhIjKlMnOpQrStUvWxYz123456" })
+        CHECK (ProjectController::isValidProjectName (good, reason));
+    CHECK (reason.isEmpty());
+
+    for (const char* bad : { "", "a b", "a/b", "a.b", "a\\b", "a:b", "a*b", "a?b", "a#b", "abc-def-tail-too-long-name-1234567890",
+                             "caf\xC3\xA9", "a\tb" })
+        CHECK_FALSE (ProjectController::isValidProjectName (bad, reason));
+    CHECK (reason.isNotEmpty());
+
+    CHECK_FALSE (ProjectController::isValidProjectName (juce::String::repeatedString ("x", gc::core::kMaxProjectNameChars + 1), reason));
+    CHECK (reason.contains ("longer than"));
+    CHECK (juce::String (gc::core::kMaxProjectNameChars) == "32");
+}
+
+TEST_CASE ("story 34: the next default name skips used ones")
+{
+    using gc::core::project::ProjectController;
+    CHECK (ProjectController::nextDefaultProjectName ({}) == "Project-1");
+    CHECK (ProjectController::nextDefaultProjectName ({ "Other" }) == "Project-1");
+    CHECK (ProjectController::nextDefaultProjectName ({ "Project-1" }) == "Project-2");
+    CHECK (ProjectController::nextDefaultProjectName ({ "project-1", "Project-2" }) == "Project-3");
+    CHECK (ProjectController::nextDefaultProjectName ({ "Project-2", "Project-4" }) == "Project-1");
+}
+
+TEST_CASE ("story 34: listProjects returns only project files, sorted")
+{
+    const auto dir = scratchDir ("story34-list");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("beta.gcp").getFullPathName(), "b", 1));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("Alpha.gcp").getFullPathName(), "a", 1));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("notes.txt").getFullPathName(), "n", 1));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("alpha.gcp-1234.autosave").getFullPathName(), "x", 1));
+    REQUIRE (projectsDir.getChildFile ("Folder.gcp").createDirectory().wasOk());
+
+    gc::core::project::ProjectController controller (fs, services);
+    std::vector<juce::String> names;
+    REQUIRE (controller.listProjects (names).ok);
+    REQUIRE (names.size() == 2);
+    CHECK (names[0] == "Alpha");
+    CHECK (names[1] == "beta");
+
+    // A missing projects directory lists as empty (a fresh install before the
+    // shell creates it).
+    LogRecorder servicesB;
+    servicesB.appData = dir.getChildFile ("appdata-missing").getFullPathName();
+    juce::File (servicesB.appData).createDirectory();
+    gc::core::project::ProjectController fresh (fs, servicesB);
+    std::vector<juce::String> none;
+    CHECK (fresh.listProjects (none).ok);
+    CHECK (none.empty());
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: the autosave is a sibling of its project")
+{
+    const auto dir = scratchDir ("story34-autosave-sibling");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    juce::File (services.appData).createDirectory();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.createNamed ("Song").ok);
+    const auto projectPath = juce::File (gc::core::project::ProjectController::projectPathFor (services, "Song"));
+    CHECK (projectPath.getParentDirectory() == projectsDir);
+
+    const auto autosave = juce::File (controller.autosavePathFor (projectPath.getFullPathName()));
+    CHECK (autosave.getParentDirectory() == projectPath.getParentDirectory());
+    CHECK (autosave.getFileName().startsWith (projectPath.getFileName()));
+    CHECK (autosave.getFileName().endsWith (gc::core::kAutosaveFileSuffix));
+
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 140000)).ok);
+    controller.requestAutosave();
+    REQUIRE (controller.tick (5).ok);
+    CHECK (fileExists (fs, autosave.getFullPathName()));
+
+    // Same-named projects in different directories keep distinct slots.
+    const auto dirA = dir.getChildFile ("a").getChildFile ("p.gcp").getFullPathName();
+    const auto dirB = dir.getChildFile ("b").getChildFile ("p.gcp").getFullPathName();
+    CHECK (gc::core::project::ProjectController::autosavePathFor (services, dirA)
+           != gc::core::project::ProjectController::autosavePathFor (services, dirB));
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: migration moves the legacy project and its autosave once and is a no-op the second time")
+{
+    const auto dir = scratchDir ("story34-migration");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
+    const auto legacyAutosave = juce::File (services.appData)
+                                    .getChildFile ("grid-ui.gcp-" + juce::String ((juce::int64) juce::String (legacyPath).hashCode64()) + ".autosave")
+                                    .getFullPathName();
+
+    {
+        gc::core::project::ProjectController legacy (fs, services);
+        REQUIRE (legacy.create (legacyPath).ok);
+        REQUIRE (legacy.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 144000)).ok);
+        REQUIRE (legacy.save().ok);
+        REQUIRE (legacy.close().ok);
+    }
+    REQUIRE (fileExists (fs, legacyPath));
+    // The pre-story-34 autosave lived in the app-data root under the old name
+    // formula: write it there by hand (a copy of the saved container).
+    const auto legacyBytes = readFileBytes (fs, legacyPath);
+    REQUIRE_FALSE (legacyBytes.empty());
+    REQUIRE (gc::testsupport::writeFileBytes (fs, legacyAutosave, legacyBytes.data(), legacyBytes.size()));
+    REQUIRE (fileExists (fs, legacyAutosave));
+
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.migrateLegacyProject (legacyPath).ok);
+    const auto targetPath = gc::core::project::ProjectController::projectPathFor (services, "Project-1");
+    const auto targetAutosave = gc::core::project::ProjectController::autosavePathFor (services, targetPath);
+    CHECK (fileExists (fs, targetPath));
+    CHECK_FALSE (fileExists (fs, legacyPath));
+    CHECK (fileExists (fs, targetAutosave));
+    CHECK_FALSE (fileExists (fs, legacyAutosave));
+    CHECK (controller.activeProjectName() == "Project-1");
+
+    std::vector<juce::String> names;
+    REQUIRE (controller.listProjects (names).ok);
+    REQUIRE (names.size() == 1);
+    CHECK (names[0] == "Project-1");
+
+    // The migrated project restores the autosaved state.
+    REQUIRE (controller.openOrRestore (targetPath).ok);
+    CHECK (controller.doc().tempoMilliBpm == 144000);
+    REQUIRE (controller.close().ok);
+
+    // Second call: projects/ already holds a project -> a no-op success.
+    REQUIRE (controller.migrateLegacyProject (legacyPath).ok);
+    CHECK_FALSE (fileExists (fs, legacyPath));
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: a failed migration rename leaves both files and reports the reason")
+{
+    const auto dir = scratchDir ("story34-migration-fail");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter realFs;
+    const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
+    const auto legacyAutosave = juce::File (services.appData)
+                                    .getChildFile ("grid-ui.gcp-" + juce::String ((juce::int64) juce::String (legacyPath).hashCode64()) + ".autosave")
+                                    .getFullPathName();
+    {
+        gc::core::project::ProjectController legacy (realFs, services);
+        REQUIRE (legacy.create (legacyPath).ok);
+        REQUIRE (legacy.save().ok);
+        REQUIRE (legacy.close().ok);
+    }
+    const auto legacyBytes = readFileBytes (realFs, legacyPath);
+    REQUIRE_FALSE (legacyBytes.empty());
+    REQUIRE (gc::testsupport::writeFileBytes (realFs, legacyAutosave, legacyBytes.data(), legacyBytes.size()));
+
+    InjectingFs failing (realFs);
+    failing.failRename = true;
+    gc::core::project::ProjectController controller (failing, services);
+    const auto refused = controller.migrateLegacyProject (legacyPath);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("migration refused"));
+    CHECK (services.hasLine ("migration of"));
+    CHECK (fileExists (realFs, legacyPath));
+    CHECK (fileExists (realFs, legacyAutosave));
+    CHECK_FALSE (fileExists (realFs, gc::core::project::ProjectController::projectPathFor (services, "Project-1")));
+
+    std::vector<juce::String> names;
+    REQUIRE (controller.listProjects (names).ok);
+    CHECK (names.empty());
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: createNamed writes the file at once and refuses an existing name")
+{
+    const auto dir = scratchDir ("story34-createnamed");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    {
+        gc::core::project::ProjectController controller (fs, services);
+        juce::String reason;
+        const auto invalid = controller.createNamed ("bad name");
+        CHECK_FALSE (invalid.ok);
+        CHECK (invalid.reason.contains ("create refused"));
+
+        REQUIRE (controller.createNamed ("Set_One").ok);
+        const auto path = gc::core::project::ProjectController::projectPathFor (services, "Set_One");
+        CHECK (fileExists (fs, path));
+        CHECK (controller.isOpen());
+        CHECK (controller.projectName() == "Set_One");
+        CHECK (controller.activeProjectName() == "Set_One");
+        CHECK (controller.doc() == ProjectDoc {});
+        CHECK (controller.undo().depth() == 0);
+        CHECK_FALSE (controller.hasUnsavedChanges());
+
+        // The fresh container is on disk and loadable immediately.
+        ProjectDoc loaded;
+        juce::String loadReason;
+        REQUIRE (gc::core::project::Container::load (fs, path, loaded, nullptr, loadReason).ok);
+        CHECK (loaded == ProjectDoc {});
+        REQUIRE (controller.close().ok);
+    }
+    {
+        gc::core::project::ProjectController controller (fs, services);
+        const auto duplicate = controller.createNamed ("set_one");   // unique ignoring case
+        CHECK_FALSE (duplicate.ok);
+        CHECK (duplicate.reason.contains ("already exists"));
+
+        // A second distinct name works and becomes the registry's active project.
+        REQUIRE (controller.createNamed ("Set_Two").ok);
+        CHECK (controller.activeProjectName() == "Set_Two");
+        REQUIRE (controller.close().ok);
+    }
+    {
+        gc::core::project::ProjectController reader (fs, services);
+        CHECK (reader.activeProjectName() == "Set_Two");
+        std::vector<juce::String> names;
+        REQUIRE (reader.listProjects (names).ok);
+        REQUIRE (names.size() == 2);
+        CHECK (names[0] == "Set_One");
+        CHECK (names[1] == "Set_Two");
+    }
+
+    dir.deleteRecursively();
+}
