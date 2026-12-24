@@ -18,7 +18,10 @@ void ProgramEditor::resized()
     if (bounds.isEmpty())
         return;
 
+    const int oldContentHeight = contentHeight();
     geometry = Geometry::compute (bounds.getWidth(), bounds.getHeight(), (int) program.layers.size(), (int) program.zones.size());
+    if (contentHeight() != oldContentHeight && onContentHeightChanged != nullptr)
+        onContentHeightChanged();
 
     // The shared picker's territory while shown (laid out even while hidden, so
     // its first show is already positioned and sized).

@@ -194,8 +194,17 @@ public:
         setOpaque (true);
         compactDensity = compact;
         addAndMakeVisible (padGrid);
-        addAndMakeVisible (programEditor);
-        programEditor.setVisible (false);
+        // Story 32.1 (Epic 2 W3, D32-a): the Program editor is hosted in the
+        // same vertical-only viewport as the Mixer (the melodic card's lower
+        // controls exceed the cover's pane height; no horizontal scrolling).
+        addChildComponent (programViewport);
+        programViewport.setViewedComponent (&programEditor, false);
+        programViewport.setScrollBarsShown (true, false, true, false);
+        programViewport.setScrollBarThickness (44);
+        programViewport.setSingleStepSizes (44, 44);
+        programViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+        programEditor.onContentHeightChanged = [this] { fitProgramToViewport(); };
+        programViewport.setVisible (false);
         addAndMakeVisible (sequencer);
         sequencer.setVisible (false);
         addAndMakeVisible (libraryPane);
@@ -277,6 +286,12 @@ public:
     [[nodiscard]] bool isCompactDensity() const noexcept { return compactDensity; }
     [[nodiscard]] bool mixerScrollsHorizontally() const noexcept { return mixerViewport.canScrollHorizontally(); }
     [[nodiscard]] int mixerViewportWidth() const noexcept { return mixerViewport.getWidth(); }
+    // Story 32.1: the Program viewport's scroll reach readout (0 when the card fits).
+    [[nodiscard]] int programScrollMax() const noexcept
+    {
+        return juce::jmax (0, programEditor.contentHeight() - programViewport.getMaximumVisibleHeight());
+    }
+    [[nodiscard]] bool programViewportVisible() const noexcept { return programViewport.isVisible(); }
 
     //==========================================================================
     // Story 18 (AD-12/AD-21) — the playback-only warning surface's test seams
@@ -676,6 +691,21 @@ private:
             mixer.setSize (w, h);
     }
 
+    // Story 32.1: the Program editor's content height drives the viewport's
+    // viewed component size; the second pass catches the scrollbar appearing
+    // (which shrinks the visible width by 44 px).
+    void fitProgramToViewport()
+    {
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const int w = juce::jmax (1, programViewport.getMaximumVisibleWidth());
+            const int h = juce::jmax (programViewport.getMaximumVisibleHeight(), programEditor.contentHeight());
+            if (programEditor.getWidth() == w && programEditor.getHeight() == h)
+                break;
+            programEditor.setSize (w, h);
+        }
+    }
+
     void applyDensityForWidth()
     {
         const bool shouldBeCompact = getWidth() < Mixer::Geometry::expandedMinWidth;
@@ -708,7 +738,8 @@ private:
             if (widePerform)
             {
                 auto editorArea = pane.removeFromRight (juce::jmin (520, pane.getWidth() / 2));
-                programEditor.setBounds (editorArea.reduced (4));
+                programViewport.setBounds (editorArea.reduced (4));
+                fitProgramToViewport();
                 padGrid.setBounds (pane.reduced (4));
             }
             else
@@ -747,12 +778,13 @@ private:
         }
         else
         {
-            programEditor.setBounds (pane.reduced (4));
+            programViewport.setBounds (pane.reduced (4));
+            fitProgramToViewport();
             padGrid.setBounds (pane.reduced (4));
         }
 
         padGrid.setVisible (tabIndex == Tab::perform);
-        programEditor.setVisible (tabIndex == Tab::program || (tabIndex == Tab::perform && widePerform));
+        programViewport.setVisible (tabIndex == Tab::program || (tabIndex == Tab::perform && widePerform));
         sequencer.setVisible (tabIndex == Tab::steps);
         mixerViewport.setVisible (tabIndex == Tab::mix);
         libraryPane.setVisible (tabIndex == Tab::library);
@@ -916,6 +948,7 @@ private:
 
     PadGrid padGrid;               // the Perform pane
     ProgramEditor programEditor;   // the Program pane (+ the wide inspector)
+    juce::Viewport programViewport;   // story 32: the Program pane's vertical-only host
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
     Mixer mixer;                   // story 13: the Mix pane (CAP-12)
     juce::Viewport mixerViewport;  // story 17: the Mix pane's vertical-only host

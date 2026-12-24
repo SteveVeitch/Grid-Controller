@@ -504,9 +504,12 @@ public:
                                    && std::equal (std::begin (a.values), std::end (a.values), std::begin (b.values));
                            }))
             return;
+        const int oldContentHeight = contentHeight();
         program = summary;
         selectedZone = juce::jlimit (-1, (int) program.zones.size() - 1, selectedZone);
         geometry = Geometry::compute (getWidth(), getHeight(), (int) program.layers.size(), (int) program.zones.size());
+        if (contentHeight() != oldContentHeight && onContentHeightChanged != nullptr)
+            onContentHeightChanged();
         repaint();
     }
 
@@ -560,6 +563,26 @@ public:
 
     [[nodiscard]] int layerCount() const noexcept { return (int) program.layers.size(); }
     [[nodiscard]] const Geometry& editorGeometry() const noexcept { return geometry; }
+
+    // Story 32.1 (Epic 2 W3, D32-a): the full content height the host's
+    // vertical viewport sizes to. Melodic: the zone rows, add row, key strip,
+    // shared card and source card (362 / 526 / 608 / 690 for 1 / 3 / 4 / 5
+    // zones); drum: the mute-activity row's bottom.
+    [[nodiscard]] int contentHeight() const
+    {
+        if (isMelodic())
+            return Geometry::headerH + Geometry::gap
+                   + geometry.zoneCount * (Geometry::rowH + Geometry::gap)
+                   + Geometry::addRowH + Geometry::gap
+                   + (geometry.zoneCount * Geometry::keyRowH + Geometry::keyAxisH) + Geometry::gap
+                   + Geometry::sharedRowH + Geometry::gap
+                   + (Geometry::sourceWaveH + Geometry::gap + Geometry::sourceLoopH);
+        return juce::jmax (1, geometry.muteActivityRow().getBottom());
+    }
+
+    // The host refits its viewport when the content height changes (the feed
+    // switches pad/layer count). Fired only on a real change.
+    std::function<void()> onContentHeightChanged;
 
     // Story 32 spike: the cell rects a row paints, read from the ONE geometry
     // the paint and hit-test paths use (the headless measurement seam).

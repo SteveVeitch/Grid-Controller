@@ -1106,24 +1106,24 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     auto* editor = &view.editor();
     auto* sequencer = &view.stepsPane();
     CHECK (grid->isVisible());                          // wide Perform: the inspector rides along
-    CHECK (editor->isVisible());
+    CHECK (view.programViewportVisible());
 
     // The Program tab: the editor alone. Steps: the shared Sequencer pane
     // (story 9 replaced the honest placeholder with the real component).
     view.setTab (gc::ui::MainView::Tab::program);
     CHECK (view.getTab() == gc::ui::MainView::Tab::program);
     CHECK_FALSE (grid->isVisible());
-    CHECK (editor->isVisible());
+    CHECK (view.programViewportVisible());
     view.setTab (gc::ui::MainView::Tab::steps);
     CHECK_FALSE (grid->isVisible());
-    CHECK_FALSE (editor->isVisible());
+    CHECK_FALSE (view.programViewportVisible());
     CHECK (sequencer->isVisible());
 
     // Back to Perform (wide), the panes return holding their state — the
     // SAME components, never rebuilt (a tab switch restarts nothing).
     view.setTab (gc::ui::MainView::Tab::perform);
     CHECK (grid->isVisible());
-    CHECK (editor->isVisible());
+    CHECK (view.programViewportVisible());
     CHECK (&view.performGrid() == grid);
     CHECK (&view.editor() == editor);
     CHECK (&view.stepsPane() == sequencer);
@@ -1133,7 +1133,7 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     view.setBounds (0, 0, 700, 900);
     view.resized();
     CHECK (grid->isVisible());
-    CHECK_FALSE (editor->isVisible());
+    CHECK_FALSE (view.programViewportVisible());
 }
 
 //==============================================================================
@@ -3187,4 +3187,76 @@ TEST_CASE ("story 32 spike: Program editor cell rects at 748 / 401 / 355 px" * d
                 checkRow (melodic.editor.zoneCellRects (zone), true, width, "melodic");
         }
     }
+}
+
+TEST_CASE ("story 32: contentHeight is 362 / 526 / 608 / 690 for 1 / 3 / 4 / 5 zones")
+{
+    EditorRecorder listener;
+    gc::ui::ProgramEditor editor { listener };
+    editor.setBounds (0, 0, 748, 604);
+    for (const auto& [zones, expected] : { std::pair<int, int> { 1, 362 }, { 3, 526 }, { 4, 608 }, { 5, 690 } })
+    {
+        editor.setProgram (makeMelodicSummary (zones));
+        editor.resized();
+        CHECK (editor.contentHeight() == expected);
+    }
+
+    editor.setProgram (makePadSummary (4));
+    editor.resized();
+    CHECK (editor.contentHeight() == 496);   // the drum card's mute-activity row bottom
+}
+
+TEST_CASE ("story 32: with five zones the source loop strip is reachable by scrolling at 748 x 604")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    view.setBounds (0, 0, 748, 756);   // the 604 px Program pane content height
+    view.resized();
+    view.setTab (gc::ui::MainView::Tab::program);
+    view.editor().setProgram (makeMelodicSummary (5));
+    view.resized();
+
+    const int contentH = view.editor().contentHeight();
+    CHECK (contentH == 690);
+    const int visibleH = 604;
+    const int scrollMax = view.programScrollMax();
+    CHECK (scrollMax == contentH - visibleH);
+    CHECK (scrollMax > 0);
+    const int loopBottom = view.editor().editorGeometry().sourceLoopStrip().getBottom();
+    CHECK (visibleH + scrollMax >= loopBottom);
+    CHECK (view.editor().getHeight() == contentH);
+    // The 44 px scrollbar is subtracted from the editor's width.
+    CHECK (view.editor().getWidth() == 740 - 44);
+}
+
+TEST_CASE ("story 32: the drum card at four layers does not scroll at 748 x 604")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    view.setBounds (0, 0, 748, 756);
+    view.resized();
+    view.setTab (gc::ui::MainView::Tab::program);
+    view.editor().setProgram (makePadSummary (4));
+    view.resized();
+
+    CHECK (view.editor().contentHeight() == 496);
+    CHECK (view.programScrollMax() == 0);
+    CHECK (view.editor().getHeight() == 604);
+    CHECK (view.editor().getWidth() == 740);
 }

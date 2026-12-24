@@ -205,6 +205,8 @@ A drum pad has up to four layers, listed as L1 to L4. Each layer row shows the a
 
 Tap a layer's name cell to open the sample picker. Tap **+ Add layer** to add a layer, and tap the small x on a row to remove it. Previewing a change is non-undoable; lifting your finger commits one undoable change.
 
+If the card is taller than the pane, a scroll bar appears at the right; drag it to reach the lower controls.
+
 ## Velocity bands
 
 Each layer sounds only for velocities inside its band. The band strip runs from 1 to 127; drag a band's edges to narrow or widen it, and tap inside the strip to audition the layer at that velocity. When bands overlap, the layer order decides.
@@ -222,6 +224,8 @@ A melodic pad has up to eight zones, listed as Z1 to Z8. Each zone row has field
 A note is played by the first zone in document order whose key range contains the note and whose velocity band contains the hit velocity. If no zone contains the note, the nearest zone boundary is used and the note still sounds. A note outside the zone's range is played at the nearest boundary pitch.
 
 Tap **+ Add zone (up to 8)** to add a zone and the x on a row to remove it. Overlapping zones are legal; the first containing zone wins. A single-key zone is legal.
+
+With four or more zones the card scrolls; the shared filter, the envelope and the source card are below the zones.
 
 ## The shared filter and envelope
 
@@ -547,6 +551,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 - Drum layers: L1 to L4; fields **LVL**, **PAN**, **TUNE**, **FLT**, **CUT**, **RES**, **ATK**, **DEC**, **SUS**, **REL**; **CHOKE**, **MUTE**, groups shown as **G1** and so on; **+ Add layer**.
 - Melodic zones: Z1 to Z8; fields **KEY LO**, **KEY HI**, **BAND LO**, **BAND HI**, **TUNE**, **LOOP IN**, **LOOP OUT**; **+ Add zone (up to 8)**.
 - Output: **Out: Master** or **Out:** a track name.
+- Scroll bar when the card is taller than the pane.
 
 ## Mix
 
