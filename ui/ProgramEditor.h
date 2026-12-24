@@ -560,6 +560,34 @@ public:
 
     [[nodiscard]] int layerCount() const noexcept { return (int) program.layers.size(); }
     [[nodiscard]] const Geometry& editorGeometry() const noexcept { return geometry; }
+
+    // Story 32 spike: the cell rects a row paints, read from the ONE geometry
+    // the paint and hit-test paths use (the headless measurement seam).
+    struct CellRects
+    {
+        juce::Rectangle<int> name, choke, mute, remove;
+        juce::Rectangle<int> value[10];
+    };
+    [[nodiscard]] CellRects layerCellRects (int layer) const
+    {
+        CellRects r;
+        r.name = geometry.nameCell (layer);
+        r.choke = geometry.chokeCell (layer);
+        r.mute = geometry.muteCell (layer);
+        r.remove = geometry.removeCell (layer);
+        for (int p = 0; p < 10; ++p)
+            r.value[p] = geometry.paramCell (layer, p);
+        return r;
+    }
+    [[nodiscard]] CellRects zoneCellRects (int zone) const
+    {
+        CellRects r;
+        r.name = geometry.zoneNameCell (zone);
+        r.remove = geometry.zoneRemoveCell (zone);
+        for (int p = (int) zoneKeyLow; p <= (int) zoneLoopEnd; ++p)
+            r.value[p - (int) zoneKeyLow] = geometry.zoneValueCell (zone, p);
+        return r;
+    }
     // Story 12: the selected zone row (UI-transient; -1 = none) and the
     // melodic kind truth — the headless tests pin the surfaces.
     [[nodiscard]] int selectedZoneIndex() const noexcept { return selectedZone; }

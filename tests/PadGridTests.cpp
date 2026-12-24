@@ -3145,3 +3145,46 @@ TEST_CASE ("story 29: the transport cells are unchanged at 748 / 401 / 355 px")
                 .removeFromRight (6 * buttonW + 8)));
     }
 }
+
+TEST_CASE ("story 32 spike: Program editor cell rects at 748 / 401 / 355 px" * doctest::may_fail())
+{
+    auto checkRow = [] (const gc::ui::ProgramEditor::CellRects& r, bool melodic, int width, const char* what)
+    {
+        std::vector<juce::Rectangle<int>> cells;
+        cells.push_back (r.name);
+        if (! melodic)
+        {
+            cells.push_back (r.choke);
+            cells.push_back (r.mute);
+        }
+        cells.push_back (r.remove);
+        for (int p = 0; p < 10; ++p)
+            if (! r.value[p].isEmpty())
+                cells.push_back (r.value[p]);
+        for (std::size_t i = 0; i < cells.size(); ++i)
+            for (std::size_t j = i + 1; j < cells.size(); ++j)
+            {
+                INFO ("width " << width << " " << juce::String (what) << " pair " << i << "/" << j);
+                CHECK_FALSE (cells[i].intersects (cells[j]));
+            }
+    };
+
+    for (const int width : { 748, 401, 355 })
+    {
+        for (const int height : { 604, 595 })
+        {
+            EditorFixture drum;
+            drum.editor.setBounds (0, 0, width, height);
+            drum.editor.setProgram (makePadSummary (4));
+            drum.editor.resized();
+            for (int layer = 0; layer < 4; ++layer)
+                checkRow (drum.editor.layerCellRects (layer), false, width, "drum");
+
+            MelodicFixture melodic;
+            melodic.editor.setBounds (0, 0, width, height);
+            melodic.feed (5);
+            for (int zone = 0; zone < 5; ++zone)
+                checkRow (melodic.editor.zoneCellRects (zone), true, width, "melodic");
+        }
+    }
+}
