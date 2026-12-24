@@ -694,7 +694,8 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
             break;
         case Drag::editorLength:
             // Story 21: the non-linear LEN axis (2 px per percent inside one
-            // 16th, 8 px per whole 16th above it, NATURAL one notch past the cap).
+            // 16th, 8 px per whole 16th above it up to one bar; story 30: 8 px
+            // per whole beat above one bar, NATURAL one notch past the cap).
             // Epic-1 retro A7 (F6): a drag inside the start notch preserves the
             // exact persisted value.
             dragPreview = lengthAfterDrag (dragStartValue, (int) dy);
@@ -907,18 +908,27 @@ bool Sequencer::armDrag (Drag kind, juce::Point<float> position, int startValue)
 }
 
 // Story 21: the ONE LEN axis mapping (see the header). Up is always longer:
-// 1..100 % at 2 px per percent, then whole 16ths at 8 px each, with NATURAL as
-// the last notch above the cap (so a full-up drag always reaches "FULL", and a
-// short drag near the bottom stays inside one 16th where the useful range is).
+// 1..100 % at 2 px per percent, then whole 16ths at 8 px each up to one bar
+// (1600 %), then whole beats at 8 px each up to the cap (6400 %), with NATURAL
+// as the last notch above the cap (424 px end to end). A full-up drag always
+// reaches "FULL", and a short drag near the bottom stays inside one 16th where
+// the useful range is.
 namespace
 {
 constexpr int kLengthAxisPercentPx = 2;                              // px per 1 % inside one 16th
 constexpr int kLengthAxisSixteenthPx = 8;                            // px per whole 16th above it
+constexpr int kLengthAxisBeatPx = kLengthAxisSixteenthPx;            // story 30: px per whole beat above one bar
 constexpr int kLengthAxisPercentEnd = 100 * kLengthAxisPercentPx;    // 200 px at one 16th
-constexpr int kLengthAxisSixteenthCount = gc::core::kMaxStepLengthPercent / 100;   // 64
-constexpr int kLengthAxisNatural = kLengthAxisPercentEnd
-                                   + (kLengthAxisSixteenthCount - 1) * kLengthAxisSixteenthPx
-                                   + kLengthAxisSixteenthPx;         // the notch above the cap
+constexpr int kLengthAxisOneBarPercent = 100 * gc::core::kDefaultPatternLength;   // 1600 % = one bar
+constexpr int kLengthAxisSixteenthNotches = kLengthAxisOneBarPercent / 100;       // 16
+constexpr int kLengthAxisOneBar = kLengthAxisPercentEnd
+                                   + (kLengthAxisSixteenthNotches - 1) * kLengthAxisSixteenthPx;   // 320 px
+constexpr int kLengthAxisBeatPercent = 100 * gc::core::kSixteenthsPerBeat;        // 400 % = one beat
+constexpr int kLengthAxisBeatNotches = (gc::core::kMaxStepLengthPercent - kLengthAxisOneBarPercent)
+                                       / kLengthAxisBeatPercent;   // 12 notches above one bar
+constexpr int kLengthAxisNatural = kLengthAxisOneBar
+                                   + kLengthAxisBeatNotches * kLengthAxisBeatPx
+                                   + kLengthAxisBeatPx;         // 424 px: the notch above the cap
 } // namespace
 
 int Sequencer::lengthDragAxis (int lengthValue) noexcept
@@ -927,8 +937,14 @@ int Sequencer::lengthDragAxis (int lengthValue) noexcept
         return kLengthAxisNatural;
     if (lengthValue <= 100)
         return lengthValue * kLengthAxisPercentPx;
-    const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthCount, lengthValue / 100);
-    return kLengthAxisPercentEnd + (sixteenths - 1) * kLengthAxisSixteenthPx;
+    if (lengthValue <= kLengthAxisOneBarPercent)
+    {
+        const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthNotches, lengthValue / 100);
+        return kLengthAxisPercentEnd + (sixteenths - 1) * kLengthAxisSixteenthPx;
+    }
+    const int beats = juce::jlimit (0, kLengthAxisBeatNotches,
+                                    (lengthValue - kLengthAxisOneBarPercent) / kLengthAxisBeatPercent);
+    return kLengthAxisOneBar + beats * kLengthAxisBeatPx;
 }
 
 int Sequencer::lengthFromDragAxis (int axisPx) noexcept
@@ -941,9 +957,16 @@ int Sequencer::lengthFromDragAxis (int axisPx) noexcept
                                         (axisPx + kLengthAxisPercentPx / 2) / kLengthAxisPercentPx);
         return juce::jmin (100, percent);
     }
-    const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthCount,
-                                         1 + (axisPx - kLengthAxisPercentEnd) / kLengthAxisSixteenthPx);
-    return juce::jlimit (gc::core::kMinStepLengthPercent, gc::core::kMaxStepLengthPercent, sixteenths * 100);
+    if (axisPx < kLengthAxisOneBar)
+    {
+        const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthNotches,
+                                             1 + (axisPx - kLengthAxisPercentEnd) / kLengthAxisSixteenthPx);
+        return sixteenths * 100;
+    }
+    const int beats = juce::jlimit (0, kLengthAxisBeatNotches,
+                                    (axisPx - kLengthAxisOneBar) / kLengthAxisBeatPx);
+    return juce::jmin (gc::core::kMaxStepLengthPercent,
+                       kLengthAxisOneBarPercent + beats * kLengthAxisBeatPercent);
 }
 
 int Sequencer::lengthAfterDrag (int lengthValue, int deltaPx) noexcept

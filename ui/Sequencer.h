@@ -69,8 +69,10 @@ public:
 
     // Story 21: the LEN drag's ONE non-linear axis. Value 0 (natural) sits at
     // the top notch; 1..100 % maps at 2 px per percent; above one 16th the axis
-    // jumps in whole 16ths at 8 px each, up to the cap. Pure static so the
-    // headless tests pin the endpoints and monotonicity.
+    // jumps in whole 16ths at 8 px each up to one bar (1600 %); story 30: above
+    // one bar it jumps in whole beats (400 %) at 8 px each up to the cap
+    // (6400 %), natural one notch above (424 px). Pure static so the headless
+    // tests pin the endpoints and monotonicity.
     [[nodiscard]] static int lengthDragAxis (int lengthValue) noexcept;
     [[nodiscard]] static int lengthFromDragAxis (int axisPx) noexcept;
     // Epic-1 retro A7 (F6): a drag of deltaPx from a persisted length. When the

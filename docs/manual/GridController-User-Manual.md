@@ -154,7 +154,7 @@ Select a step in the grid and the editor row shows its values in six cells: **VE
 - **VEL** is the step's velocity, 1 to 127. Drag up or down.
 - **PROB** is the probability the step fires, 0 to 100 percent. A lower value makes the step fire only sometimes.
 - **RATCH** is the ratchet count: the step fires that many times inside its slot.
-- **LEN** is the step's length. LEN FULL means natural (the sound decides). A percentage sets how long the step sounds relative to one sixteenth, up to 6400 percent. A drag sets the value; a tap toggles between FULL and the last set length.
+- **LEN** is the step's length. LEN FULL means natural (the sound decides). A percentage sets how long the step sounds relative to one sixteenth, up to 6400 percent. Drag up for a longer step: the first 100 percent moves in 1 percent steps, above that the drag moves in whole sixteenths up to one bar, then in whole beats up to 6400 percent. A tap toggles between FULL and the last set length.
 - **STEP** is the step's on/off switch. Turning a step OFF silences it but keeps its settings, so you can bring it back with its values intact.
 - **DEL** removes the record for good. Undo restores every field.
 

@@ -1750,11 +1750,13 @@ TEST_CASE ("story 21: the LEN drag commits once per gesture - 2 px per percent i
     CHECK (Seq::lengthFromDragAxis (100) == 50);
     CHECK (Seq::lengthFromDragAxis (200) == 100);
     CHECK (Seq::lengthFromDragAxis (0) == gc::core::kMinStepLengthPercent);
-    CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (6400) - 1) == 6300);
+    // Story 30: above one bar the axis quantises to whole beats, so the notch
+    // below 6400 % lands on the previous beat (6000 %), not 6300 %.
+    CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (6400) - 1) == 6000);
     CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (0)) == gc::core::kStepLengthNatural);
     for (int p = 1; p < 100; ++p)
         CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (p)) == p);
-    for (int p = 100; p <= 6400; p += 100)
+    for (int p = 100; p <= 1600; p += 100)
         CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (p)) == p);
 
     SequencerFixture f;
@@ -1970,7 +1972,7 @@ TEST_CASE ("retro A7: lengthAfterDrag preserves every legal value on zero travel
     // Same-notch exact preservation (the recorded values survive a small drag).
     CHECK (Seq::lengthAfterDrag (233, 3) == 233);    // axis 208 + 3 = 211 -> 200 == start
     CHECK (Seq::lengthAfterDrag (1796, 0) == 1796);
-    CHECK (Seq::lengthAfterDrag (6400, 4) == 6400);  // axis 704 + 4 = 708 still inside the cap notch
+    CHECK (Seq::lengthAfterDrag (6400, 4) == 6400);  // axis 416 + 4 = 420 still inside the cap notch
 
     // Crossing a notch quantises to the axis' value — derive from the real pure
     // functions so the pin follows the ONE mapping (no guessed arithmetic).
@@ -2277,4 +2279,79 @@ TEST_CASE ("story 30: an odd length (17) steps to 32 and 16")
     f.clickAt (f.geometry.lengthMinusCell().toFloat().getCentre());
     REQUIRE (f.listener.lengths.size() == 2);
     CHECK (f.listener.lengths[1] == 16);
+}
+
+TEST_CASE ("story 30: the LEN axis reaches 6400 % within 424 px and natural within 424 px")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (Seq::lengthDragAxis (gc::core::kStepLengthNatural) == 424);
+    CHECK (Seq::lengthDragAxis (gc::core::kMaxStepLengthPercent) == 416);
+    CHECK (Seq::lengthDragAxis (gc::core::kMaxStepLengthPercent) < 424);
+    CHECK (Seq::lengthDragAxis (gc::core::kStepLengthNatural) <= 424);
+    CHECK (Seq::lengthFromDragAxis (423) == 6400);
+    CHECK (Seq::lengthFromDragAxis (424) == gc::core::kStepLengthNatural);
+    CHECK (Seq::lengthFromDragAxis (500) == gc::core::kStepLengthNatural);
+    // Monotone up the whole axis.
+    int previous = -1;
+    for (int axis = 0; axis <= 424; ++axis)
+    {
+        const int value = Seq::lengthFromDragAxis (axis);
+        if (axis <= 423)
+            CHECK (value >= previous);
+        previous = value;
+    }
+}
+
+TEST_CASE ("story 30: above one bar the axis lands on whole beats (2000, 2400, ... 6400)")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (Seq::lengthDragAxis (1600) == 320);
+    for (int beats = 0; beats <= 12; ++beats)
+    {
+        const int value = 1600 + beats * 400;
+        const int expectedAxis = 320 + beats * 8;
+        CHECK (Seq::lengthDragAxis (value) == expectedAxis);
+        CHECK (Seq::lengthFromDragAxis (expectedAxis) == value);
+        for (int within = 0; within < 8; ++within)
+            CHECK (Seq::lengthFromDragAxis (expectedAxis + within) == value);
+    }
+    CHECK (Seq::lengthDragAxis (2000) == 328);
+    CHECK (Seq::lengthDragAxis (2400) == 336);
+    CHECK (Seq::lengthDragAxis (6400) == 416);
+    CHECK (Seq::lengthFromDragAxis (328) == 2000);
+    CHECK (Seq::lengthFromDragAxis (336) == 2400);
+    CHECK (Seq::lengthFromDragAxis (416) == 6400);
+}
+
+TEST_CASE ("story 30: values up to 1600 % keep the whole-sixteenth notches (100, 200, ..., 1600)")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (Seq::lengthDragAxis (100) == 200);
+    CHECK (Seq::lengthDragAxis (200) == 208);
+    CHECK (Seq::lengthDragAxis (1500) == 312);
+    CHECK (Seq::lengthDragAxis (1600) == 320);
+    for (int p = 100; p <= 1600; p += 100)
+    {
+        const int expectedAxis = 200 + ((p / 100) - 1) * 8;
+        CHECK (Seq::lengthDragAxis (p) == expectedAxis);
+        CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (p)) == p);
+    }
+    // The first 200 px (W134's pinned distances) are unchanged.
+    CHECK (Seq::lengthDragAxis (1) == 2);
+    CHECK (Seq::lengthDragAxis (56) == 112);
+    CHECK (Seq::lengthFromDragAxis (112) == 56);
+    CHECK (Seq::lengthFromDragAxis (116) == 58);
+    CHECK (Seq::lengthDragAxis (900) == 264);
+    CHECK (Seq::lengthFromDragAxis (Seq::lengthDragAxis (900) + 8) == 1000);
+}
+
+TEST_CASE ("story 30: a recorded 1796 survives a drag that stays in its notch")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (Seq::lengthDragAxis (1796) == Seq::lengthDragAxis (1600));
+    CHECK (Seq::lengthAfterDrag (1796, 0) == 1796);
+    CHECK (Seq::lengthAfterDrag (1796, 3) == 1796);
+    CHECK (Seq::lengthAfterDrag (1796, 7) == 1796);
+    CHECK (Seq::lengthAfterDrag (1796, 8) == 2000);
+    CHECK (Seq::lengthAfterDrag (1796, -1) == 1500);
 }
