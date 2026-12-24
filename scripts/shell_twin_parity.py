@@ -115,7 +115,9 @@ INTENTIONAL_DIFFERENCES = {
 # pushLibraryFeeds, completeArrangeFeed moved - the pane feeds).
 # Story 29 (Epic 2 W1): 1854 -> 1850 (mainViewPlayPressed body moved to
 # shell::playTransport; mainViewRedoPressed is a one-line forward pair).
-RATCHET_MAX_IDENTICAL_LINES = 1850
+# Story 37 (Epic 2 W5): 1850 -> 1848 (libraryRowOpened feeds the editor through
+# shell::bucketPeaks - one shared line replaces the twin conversion loop).
+RATCHET_MAX_IDENTICAL_LINES = 1848
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
@@ -151,6 +153,9 @@ EXTRACTED_TO_UI = [
     "fillHistoryCells",
     "redoLastDocCommand",
     "playTransport",
+    # story 37 (Epic 2 W5): the sample editor's peak-bucket builder (both
+    # shells feed the editor through shell::bucketPeaks).
+    "bucketPeaks",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as

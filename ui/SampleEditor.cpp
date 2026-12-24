@@ -31,7 +31,8 @@ void SampleEditor::paint (juce::Graphics& g)
                 titleBounds().removeFromRight (titleBounds().getWidth() / 3),
                 juce::Justification::centredRight);
 
-    // The waveform: bucketed min/max bars; the trimmed-out regions veil. The
+    // The waveform: one min/max column per pixel from the visible window's
+    // buckets (story 37 D37-b/D37-c); the trimmed-out regions veil. The
     // play/selection accent is the §2 amber on the handles (the RT teal is
     // reserved for RT telemetry — §2).
     const auto wave = waveBounds();
@@ -40,27 +41,51 @@ void SampleEditor::paint (juce::Graphics& g)
     if (! entry.peaks.empty() && wave.getWidth() > 0)
     {
         const int buckets = (int) entry.peaks.size();
-        const float barW = (float) wave.getWidth() / (float) buckets;
+        const double total = (double) entry.lengthSamples;
+        const bool zoomed = zoomSpan > 0.0 && total > 0.0;
+        const double span = zoomed ? zoomSpan : total;
+        const double first = zoomed ? zoomFirst : 0.0;
         const float midY = (float) wave.getCentreY();
         const float halfH = (float) wave.getHeight() * 0.5f - 1.0f;
-        for (int i = 0; i < buckets; ++i)
+        for (int px = 0; px < wave.getWidth(); ++px)
         {
-            const float frameRatio = (float) (std::int64_t) i / (float) buckets;
-            const bool outside = (std::int64_t) (frameRatio * (double) entry.lengthSamples) < inFrame
-                                 || frameRatio * (double) entry.lengthSamples >= (double) outFrame;
-            const auto bar = juce::Rectangle<float> (wave.getX() + (float) i * barW, 0.0f, juce::jmax (1.0f, barW - 1.0f),
-                                                     (float) wave.getHeight());
-            const float lo = entry.peaks[(std::size_t) i].minV;
-            const float hi = entry.peaks[(std::size_t) i].maxV;
+            const double f0 = span > 0.0 ? first + (double) px / (double) wave.getWidth() * span : 0.0;
+            const double f1 = span > 0.0 ? first + (double) (px + 1) / (double) wave.getWidth() * span : 0.0;
+            int b0 = 0;
+            int b1 = buckets - 1;
+            if (total > 0.0)
+            {
+                b0 = juce::jlimit (0, buckets - 1, (int) (f0 / total * (double) buckets));
+                b1 = juce::jlimit (0, buckets - 1, (int) ((f1 - 1e-9) / total * (double) buckets));
+            }
+            if (b1 < b0)
+                b1 = b0;
+            float lo = 1.0f;
+            float hi = -1.0f;
+            for (int b = b0; b <= b1; ++b)
+            {
+                lo = juce::jmin (lo, entry.peaks[(std::size_t) b].minV);
+                hi = juce::jmax (hi, entry.peaks[(std::size_t) b].maxV);
+            }
+            if (lo > hi)
+                lo = hi = 0.0f;
+            const double centreFrame = span > 0.0
+                                           ? first + ((double) px + 0.5) / (double) wave.getWidth() * span
+                                           : 0.0;
+            const bool outside = centreFrame < (double) inFrame || centreFrame >= (double) outFrame;
             auto top = midY - hi * halfH;
             auto bottom = midY - lo * halfH;
             g.setColour (juce::Colour (outside ? Pad::buttonIdle : Pad::detailText));
-            g.fillRect (bar.withTop (top).withBottom (bottom));
+            g.fillRect (juce::Rectangle<float> ((float) (wave.getX() + px), top, 1.0f,
+                                                juce::jmax (1.0f, bottom - top)));
         }
-        // The in/out handles (the §2 amber; the dragged one brightens).
+        // The in/out handles (the §2 amber; the dragged one brightens). A
+        // handle scrolled out of the visible window is not drawn.
         const auto paintHandle = [&] (std::int64_t frame, bool dragged)
         {
             const int x = xAtFrame (frame);
+            if (x < wave.getX() || x > wave.getRight())
+                return;
             g.setColour (juce::Colour (dragged ? Pad::tierActive : Pad::padSelected));
             g.fillRect (x - 1, wave.getY(), 3, wave.getHeight());
         };
@@ -135,13 +160,37 @@ void SampleEditor::paint (juce::Graphics& g)
     }
 }
 
+//==============================================================================
+// Story 37 (D37-b): the visible window's mapping and the pinch/pan zoom.
+// =============================================================================
+SampleEditor::Zoom SampleEditor::zoom() const
+{
+    const int width = waveBounds().getWidth();
+    const double total = (double) entry.lengthSamples;
+    const bool zoomed = zoomSpan > 0.0;
+    const double span = zoomed ? zoomSpan : total;
+    const double first = zoomed ? zoomFirst : 0.0;
+    return { first, width > 0 ? span / (double) width : 0.0 };
+}
+
+double SampleEditor::minVisibleSpan() const
+{
+    const int width = waveBounds().getWidth();
+    double span = (double) width / kEditorMaxZoomPxPerFrame;
+    span = juce::jmax (1.0, span);
+    return juce::jmin (span, (double) juce::jmax<std::int64_t> (1, entry.lengthSamples));
+}
+
 std::int64_t SampleEditor::frameAtX (int x) const
 {
     const auto wave = waveBounds();
     if (wave.getWidth() <= 0 || entry.lengthSamples <= 0)
         return 0;
-    const double ratio = (double) (x - wave.getX()) / (double) wave.getWidth();
-    return (std::int64_t) (juce::jlimit (0.0, 1.0, ratio) * (double) entry.lengthSamples + 0.5);
+    const bool zoomed = zoomSpan > 0.0;
+    const double span = zoomed ? zoomSpan : (double) entry.lengthSamples;
+    const double first = zoomed ? zoomFirst : 0.0;
+    const double ratio = juce::jlimit (0.0, 1.0, (double) (x - wave.getX()) / (double) wave.getWidth());
+    return (std::int64_t) (first + ratio * span + 0.5);
 }
 
 int SampleEditor::xAtFrame (std::int64_t frame) const
@@ -149,12 +198,57 @@ int SampleEditor::xAtFrame (std::int64_t frame) const
     const auto wave = waveBounds();
     if (entry.lengthSamples <= 0)
         return wave.getX();
-    return wave.getX() + (int) ((double) frame * (double) wave.getWidth() / (double) entry.lengthSamples);
+    const bool zoomed = zoomSpan > 0.0;
+    const double span = zoomed ? zoomSpan : (double) entry.lengthSamples;
+    const double first = zoomed ? zoomFirst : 0.0;
+    if (span <= 0.0)
+        return wave.getX();
+    return wave.getX() + (int) (((double) frame - first) * (double) wave.getWidth() / span);
+}
+
+void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
+{
+    if (! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+        return;
+    if (dragging == Drag::in || dragging == Drag::out)
+        return;
+    const auto wave = waveBounds();
+    if (wave.getWidth() <= 0 || entry.lengthSamples <= 0)
+        return;
+    bodyTapPending = false;
+    dragging = Drag::none;
+    const double total = (double) entry.lengthSamples;
+    const double oldSpan = zoomSpan > 0.0 ? zoomSpan : total;
+    const double oldFirst = zoomSpan > 0.0 ? zoomFirst : 0.0;
+    const double focalX = juce::jlimit ((double) wave.getX(), (double) wave.getRight(),
+                                        (double) event.position.getX());
+    const double v = (focalX - (double) wave.getX()) / (double) wave.getWidth();
+    const double focalFrame = oldFirst + v * oldSpan;
+    const double newSpan = juce::jlimit (minVisibleSpan(), total, oldSpan / (double) scaleFactor);
+    if (newSpan >= total - 1e-9)
+    {
+        // Pinch-out returns to fit and never zooms out past it.
+        if (zoomSpan != 0.0 || zoomFirst != 0.0)
+        {
+            zoomSpan = 0.0;
+            zoomFirst = 0.0;
+            repaint();
+        }
+        return;
+    }
+    double newFirst = focalFrame - v * newSpan;
+    newFirst = juce::jlimit (0.0, juce::jmax (0.0, total - newSpan), newFirst);
+    if (newSpan == zoomSpan && newFirst == zoomFirst)
+        return;
+    zoomSpan = newSpan;
+    zoomFirst = newFirst;
+    repaint();
 }
 
 //==============================================================================
 // Gestures: a wave tap grabs the NEAREST handle (touch-friendly — no small
-// grab zones), the drag previews locally, and the TRIM tap commits exactly
+// grab zones), a handle drag previews locally, a body drag pans the zoomed
+// view (with a slop so a tap never pans), and the TRIM tap commits exactly
 // once. The chooser's bank/pad taps commit one assign request each.
 //==============================================================================
 void SampleEditor::mouseDown (const juce::MouseEvent& event)
@@ -232,21 +326,34 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
-    // The wave: grab the NEAREST handle (touch-friendly — no small grab zones),
-    // then the drag previews until release.
+    // The wave: a tap grabs the NEAREST handle (touch-friendly — no small
+    // grab zones), a drag near a handle moves it, and a body drag pans the
+    // zoomed view after the 3 px slop (story 37 D37-b).
     const auto wave = waveBounds();
     if (wave.contains (position) && entry.lengthSamples > 0)
     {
-        const std::int64_t frame = frameAtX (position.x);
-        const int positionX = position.x;
         const int inX = xAtFrame (inFrame);
         const int outX = xAtFrame (outFrame);
-        dragging = (std::abs (positionX - inX) <= std::abs (positionX - outX)) ? Drag::in : Drag::out;
-        if (dragging == Drag::in)
-            inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+        const int dIn = std::abs (position.x - inX);
+        const int dOut = std::abs (position.x - outX);
+        if (juce::jmin (dIn, dOut) <= kHandleGrabPx)
+        {
+            dragging = dIn <= dOut ? Drag::in : Drag::out;
+            const std::int64_t frame = frameAtX (position.x);
+            if (dragging == Drag::in)
+                inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+            else
+                outFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+            repaint();
+        }
         else
-            outFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
-        repaint();
+        {
+            dragging = Drag::pan;
+            panDownX = position.x;
+            panLastX = position.x;
+            panStarted = false;
+            bodyTapPending = true;
+        }
     }
 }
 
@@ -254,6 +361,30 @@ void SampleEditor::mouseDrag (const juce::MouseEvent& event)
 {
     if (dragging == Drag::none)
         return;
+    if (dragging == Drag::pan)
+    {
+        const int x = event.position.toInt().x;
+        if (! panStarted)
+        {
+            if (std::abs (x - panDownX) <= kPanSlopPx)
+                return;   // a tap never pans
+            panStarted = true;
+            panLastX = panDownX;
+            bodyTapPending = false;
+        }
+        const int dx = x - panLastX;
+        panLastX = x;
+        if (dx == 0 || zoomSpan <= 0.0 || entry.lengthSamples <= 0)
+            return;
+        const int width = waveBounds().getWidth();
+        if (width <= 0)
+            return;
+        const double framesPerPx = zoomSpan / (double) width;
+        const double maxFirst = juce::jmax (0.0, (double) entry.lengthSamples - zoomSpan);
+        zoomFirst = juce::jlimit (0.0, maxFirst, zoomFirst - (double) dx * framesPerPx);
+        repaint();
+        return;
+    }
     const std::int64_t frame = frameAtX (event.position.toInt().x);
     if (dragging == Drag::in)
         inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
@@ -264,7 +395,23 @@ void SampleEditor::mouseDrag (const juce::MouseEvent& event)
 
 void SampleEditor::mouseUp (const juce::MouseEvent&)
 {
+    // A body tap (below the pan slop) grabs the nearest handle: the tap
+    // previews only; TRIM stays the one commit.
+    if (dragging == Drag::pan && ! panStarted && bodyTapPending && entry.lengthSamples > 0)
+    {
+        const auto wave = waveBounds();
+        const int x = juce::jlimit (wave.getX() - 1, wave.getRight(), panDownX);
+        const std::int64_t frame = frameAtX (x);
+        const int inX = xAtFrame (inFrame);
+        const int outX = xAtFrame (outFrame);
+        if (std::abs (x - inX) <= std::abs (x - outX))
+            inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+        else
+            outFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+    }
     dragging = Drag::none;   // the preview ends; the TRIM tap is the only commit
+    panStarted = false;
+    bodyTapPending = false;
     repaint();
 }
 } // namespace gc::ui

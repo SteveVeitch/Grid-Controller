@@ -3099,7 +3099,7 @@ private:
         if (mainView == nullptr)
             return;
         std::vector<gc::core::project::Importer::PeakBucket> peaks;
-        if (auto status = captureImporter().readPeaks (hashHex, 256, peaks); ! status.ok)
+        if (auto status = captureImporter().readPeaks (hashHex, 512, peaks); ! status.ok)
         {
             services.log (LogSeverity::error, "the editor could not read the entry's waveform: " + status.reason);
             return;
@@ -3114,9 +3114,7 @@ private:
             feed.channels = row->meta.channels;
             feed.lengthSamples = row->meta.lengthSamples;
         }
-        feed.peaks.reserve (peaks.size());
-        for (const auto& bucket : peaks)
-            feed.peaks.push_back ({ bucket.minValue, bucket.maxValue });
+        feed.peaks = bucketPeaks (peaks, 512);
         mainView->library().setEditorEntry (feed);
     }
 

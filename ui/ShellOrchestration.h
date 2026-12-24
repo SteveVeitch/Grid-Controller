@@ -25,10 +25,12 @@
 #include "io/IOutputRouteSource.h"
 #include "io/IPlatformServicesPort.h"
 #include "project/PatternStepOrder.h"
+#include "project/Importer.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
 #include "seq/StepPresets.h"
 #include "ui/MainView.h"
+#include "ui/SampleEditor.h"
 #include "undo/DocCommands.h"
 
 namespace gc::core::io
@@ -373,4 +375,12 @@ void serviceOutputRoute (gc::core::io::IPlatformServicesPort& services,
 // at the 10 Hz tick - the assign notice's countdown). Returns the text to feed
 // into TransportState::paneRefusalText.
 juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, juce::String& refusalText);
+
+// Story 37 (D37-c): the sample editor's waveform buckets - min/max aggregation
+// of `peaks` into exactly `count` buckets (identity when the source already
+// has `count` buckets). One home so both shells feed the same 512-bucket
+// waveform to the editor.
+[[nodiscard]] std::vector<SampleEditor::Peak> bucketPeaks (const std::vector<SampleEditor::Peak>& peaks, int count);
+[[nodiscard]] std::vector<SampleEditor::Peak> bucketPeaks (
+    const std::vector<gc::core::project::Importer::PeakBucket>& peaks, int count);
 } // namespace gc::ui::shell

@@ -744,4 +744,59 @@ void serviceOutputRoute (gc::core::io::IPlatformServicesPort& services,
             services.log (gc::core::io::LogSeverity::error, "output mode command refused: " + status.reason);
     }
 }
+
+// Story 37 (D37-c): the shared peak-bucket builder (both shells feed the
+// editor through it - one home, no twin loop).
+namespace
+{
+template <typename GetPeak>
+std::vector<SampleEditor::Peak> bucketPeaksImpl (int sourceCount, int count, GetPeak getPeak)
+{
+    std::vector<SampleEditor::Peak> out;
+    if (count <= 0 || sourceCount <= 0)
+        return out;
+    out.assign ((std::size_t) count, SampleEditor::Peak {});
+    if (sourceCount == count)
+    {
+        for (int i = 0; i < count; ++i)
+            out[(std::size_t) i] = getPeak (i);
+        return out;
+    }
+    for (int b = 0; b < count; ++b)
+    {
+        int s0 = (int) ((std::int64_t) sourceCount * b / count);
+        int s1 = (int) ((std::int64_t) sourceCount * (b + 1) / count);
+        s0 = juce::jlimit (0, sourceCount - 1, s0);
+        s1 = juce::jmin (sourceCount, juce::jmax (s0 + 1, s1));
+        float lo = 1.0f;
+        float hi = -1.0f;
+        for (int i = s0; i < s1; ++i)
+        {
+            const auto peak = getPeak (i);
+            lo = juce::jmin (lo, peak.minV);
+            hi = juce::jmax (hi, peak.maxV);
+        }
+        if (lo > hi)
+            lo = hi = 0.0f;
+        out[(std::size_t) b] = { lo, hi };
+    }
+    return out;
+}
+} // namespace
+
+std::vector<SampleEditor::Peak> bucketPeaks (const std::vector<SampleEditor::Peak>& peaks, int count)
+{
+    return bucketPeaksImpl ((int) peaks.size(), count,
+                            [&peaks] (int i) { return peaks[(std::size_t) i]; });
+}
+
+std::vector<SampleEditor::Peak> bucketPeaks (const std::vector<gc::core::project::Importer::PeakBucket>& peaks, int count)
+{
+    return bucketPeaksImpl ((int) peaks.size(), count,
+                            [&peaks] (int i)
+                            {
+                                const auto& bucket = peaks[(std::size_t) i];
+                                return SampleEditor::Peak { bucket.minValue, bucket.maxValue };
+                            });
+}
 } // namespace gc::ui::shell

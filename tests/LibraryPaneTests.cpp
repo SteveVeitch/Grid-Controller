@@ -10,6 +10,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -778,4 +779,144 @@ TEST_CASE ("story 37 spike: the sample editor's button cells fit the pane at 355
             CHECK (cell.getRight() <= width);
         }
     }
+}
+
+//==============================================================================
+// Story 37 (D37-b): zoom, pan and the visible-window mapping.
+//==============================================================================
+
+TEST_CASE ("story 37: frameAtX and xAtFrame round-trip at fit and at 4x zoom")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    const auto wave = editor.waveBounds();
+    REQUIRE (wave.getWidth() > 0);
+
+    const auto checkMapping = [&] (double maxFrameTolerance)
+    {
+        for (int i = 0; i <= 8; ++i)
+        {
+            const int x = wave.getX() + wave.getWidth() * i / 8;
+            const std::int64_t frame = editor.frameAtX (x);
+            const int x2 = editor.xAtFrame (frame);
+            CHECK (std::abs (x2 - x) <= 1);
+        }
+        const auto zoom = editor.zoom();
+        const double visible = zoom.framesPerPx * (double) wave.getWidth();
+        for (int i = 0; i <= 8; ++i)
+        {
+            const std::int64_t frame = (std::int64_t) (zoom.firstFrame + visible * (double) i / 8.0);
+            const int x = editor.xAtFrame (frame);
+            const std::int64_t frame2 = editor.frameAtX (x);
+            CHECK (std::abs ((double) (frame2 - frame)) <= maxFrameTolerance);
+        }
+    };
+
+    // Fit: firstFrame 0, the whole entry across the wave width.
+    const auto fit = editor.zoom();
+    CHECK (fit.firstFrame == 0.0);
+    CHECK (fit.framesPerPx == doctest::Approx (9600.0 / (double) wave.getWidth()));
+    CHECK (editor.frameAtX (wave.getX()) == 0);
+    CHECK (editor.frameAtX (wave.getRight()) == 9600);
+    checkMapping (std::ceil (fit.framesPerPx) + 1.0);
+
+    // Pinch in 4x at the centre: framesPerPx is a quarter of fit.
+    const int centreX = wave.getX() + wave.getWidth() / 2;
+    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) centreX, (float) wave.getCentreY()), 1000), 4.0f);
+    const auto fourX = editor.zoom();
+    CHECK (fourX.framesPerPx == doctest::Approx (fit.framesPerPx / 4.0).epsilon (1e-6));
+    CHECK (fourX.firstFrame > 0.0);
+    checkMapping (std::ceil (fourX.framesPerPx) + 1.0);
+}
+
+TEST_CASE ("story 37: a pinch keeps the frame under the fingers")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    const auto wave = editor.waveBounds();
+
+    for (const float scale : { 2.5f, 1.5f })
+    {
+        const int focalX = wave.getX() + wave.getWidth() / 3 + 17;
+        const std::int64_t before = editor.frameAtX (focalX);
+        editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) focalX, (float) wave.getCentreY()), 1000), scale);
+        const std::int64_t after = editor.frameAtX (focalX);
+        CHECK (std::abs (after - before) <= 1);
+    }
+    CHECK (editor.zoom().framesPerPx < 9600.0 / (double) wave.getWidth());
+
+    // The tightest pinch stops at one frame = 8 px wide.
+    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY()), 1100), 100000.0f);
+    const auto zoom = editor.zoom();
+    CHECK (zoom.framesPerPx >= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame - 1e-9);
+    CHECK (zoom.framesPerPx <= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame + 1e-3);
+}
+
+TEST_CASE ("story 37: a pinch-out returns to fit and never zooms out past it")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    const auto wave = editor.waveBounds();
+    const double fitFramesPerPx = 9600.0 / (double) wave.getWidth();
+    const auto centre = juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY());
+
+    editor.mouseMagnify (makeMouseEvent (editor, centre, 1000), 4.0f);
+    REQUIRE (editor.zoom().framesPerPx < fitFramesPerPx);
+
+    // Pinch out past fit: returns exactly to fit (firstFrame 0; span 0).
+    editor.mouseMagnify (makeMouseEvent (editor, centre, 1100), 0.1f);
+    CHECK (editor.zoom().firstFrame == 0.0);
+    CHECK (editor.zoom().framesPerPx == doctest::Approx (fitFramesPerPx));
+
+    // Pinching out at fit stays at fit.
+    editor.mouseMagnify (makeMouseEvent (editor, centre, 1200), 0.5f);
+    CHECK (editor.zoom().firstFrame == 0.0);
+    CHECK (editor.zoom().framesPerPx == doctest::Approx (fitFramesPerPx));
+}
+
+TEST_CASE ("story 37: a drag on the waveform pans and commits nothing")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    const auto wave = editor.waveBounds();
+    const auto centre = juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY());
+
+    // Zoom 4x, then drag the body right: the visible window moves earlier.
+    editor.mouseMagnify (makeMouseEvent (editor, centre, 1000), 4.0f);
+    const double firstBefore = editor.zoom().firstFrame;
+    REQUIRE (firstBefore > 0.0);
+
+    const int startX = wave.getCentreX();
+    editor.mouseDown (makeMouseEvent (editor, juce::Point<float> ((float) startX, (float) wave.getCentreY()), 2000));
+    editor.mouseDrag (makeMouseEvent (editor, juce::Point<float> ((float) (startX + 2), (float) wave.getCentreY()), 2020));
+    CHECK (editor.zoom().firstFrame == doctest::Approx (firstBefore));   // inside the 3 px slop: no pan
+    editor.mouseDrag (makeMouseEvent (editor, juce::Point<float> ((float) (startX + 60), (float) wave.getCentreY()), 2040));
+    editor.mouseUp (makeMouseEvent (editor, juce::Point<float> ((float) (startX + 60), (float) wave.getCentreY()), 2060));
+
+    CHECK (editor.zoom().firstFrame < firstBefore);
+    CHECK (editor.getInFrame() == 0);      // the handles never moved
+    CHECK (editor.getOutFrame() == 9600);
+    CHECK (listener.trims.empty());        // no commit
+    CHECK (listener.normalises == 0);
+
+    // At fit there is nothing to pan: a drag still commits nothing.
+    gc::ui::SampleEditor fitted (listener);
+    fitted.setSize (800, 700);
+    fitted.setEntry (makeEntryFeed ("Take 1"));
+    const auto fitWave = fitted.waveBounds();
+    fitted.mouseDown (makeMouseEvent (fitted, juce::Point<float> ((float) fitWave.getCentreX(), (float) fitWave.getCentreY()), 3000));
+    fitted.mouseDrag (makeMouseEvent (fitted, juce::Point<float> ((float) (fitWave.getCentreX() + 60), (float) fitWave.getCentreY()), 3020));
+    fitted.mouseUp (makeMouseEvent (fitted, juce::Point<float> ((float) (fitWave.getCentreX() + 60), (float) fitWave.getCentreY()), 3040));
+    CHECK (fitted.zoom().firstFrame == 0.0);
+    CHECK (fitted.getInFrame() == 0);
+    CHECK (fitted.getOutFrame() == 9600);
+    CHECK (listener.trims.empty());
 }

@@ -52,6 +52,17 @@ public:
         float maxV = 0.0f;
     };
 
+    // Story 37 (D37-b): the waveform's visible window. framesPerPx is
+    // frames per screen pixel (at fit it is entry.lengthSamples / width).
+    struct Zoom
+    {
+        double firstFrame = 0.0;
+        double framesPerPx = 0.0;
+    };
+
+    // Story 37 (D37-b): one frame is at most 8 px wide at the tightest zoom.
+    static constexpr double kEditorMaxZoomPxPerFrame = 8.0;
+
     class Listener
     {
     public:
@@ -107,6 +118,10 @@ public:
         outFrame = entry.lengthSamples;
         refusal.clear();
         dragging = Drag::none;
+        zoomFirst = 0.0;
+        zoomSpan = 0.0;   // story 37: a new entry re-fits the waveform
+        panStarted = false;
+        bodyTapPending = false;
         showChooser = false;
         auditioning = false;
         repaint();
@@ -153,6 +168,12 @@ public:
     [[nodiscard]] bool chooserOpen() const noexcept { return showChooser; }
     [[nodiscard]] bool isAuditioning() const noexcept { return auditioning; }
     [[nodiscard]] int selectedChooserBank() const noexcept { return chooserBank; }
+    // Story 37: the visible window (fit = firstFrame 0, framesPerPx =
+    // lengthSamples / wave width), the readout text, and the frame/x mapping
+    // through the visible window (public for the headless tests).
+    [[nodiscard]] Zoom zoom() const;
+    [[nodiscard]] std::int64_t frameAtX (int x) const;
+    [[nodiscard]] int xAtFrame (std::int64_t frame) const;
 
     //==========================================================================
     // Geometry (public so the headless tests can assert the 44 dp floor and
@@ -170,9 +191,15 @@ public:
     {
         return getLocalBounds().withTrimmedTop (30 + juce::jmax (80, getHeight() / 3) + 2).removeFromTop (20).reduced (8, 0);
     }
+    [[nodiscard]] bool buttonsWrapped() const noexcept { return getWidth() < 560; }
     [[nodiscard]] juce::Rectangle<int> buttonRowBounds() const
     {
-        return getLocalBounds().removeFromBottom (bottomButtonsHeight ()).reduced (8, 4).removeFromTop (48);
+        return getLocalBounds().removeFromBottom (bottomButtonsHeight()).reduced (8, 4).removeFromTop (48);
+    }
+    [[nodiscard]] juce::Rectangle<int> buttonRow2Bounds() const
+    {
+        const auto row = buttonRowBounds();
+        return row.withY (row.getBottom() + 4);
     }
     [[nodiscard]] juce::Rectangle<int> chooserBounds() const
     {
@@ -185,8 +212,16 @@ public:
     [[nodiscard]] juce::Rectangle<int> trimCell() const    { return buttonRowBounds().removeFromLeft (88).reduced (2, 2); }
     [[nodiscard]] juce::Rectangle<int> normCell() const    { return buttonRowBounds().withTrimmedLeft (88).removeFromLeft (88).reduced (2, 2); }
     [[nodiscard]] juce::Rectangle<int> backCell() const    { return buttonRowBounds().withTrimmedLeft (176).removeFromLeft (72).reduced (2, 2); }
-    [[nodiscard]] juce::Rectangle<int> auditionCell() const { return buttonRowBounds().withTrimmedLeft (248).removeFromLeft (88).reduced (2, 2); }
-    [[nodiscard]] juce::Rectangle<int> assignToggleCell() const { return buttonRowBounds().withTrimmedLeft (336).removeFromLeft (88).reduced (2, 2); }
+    [[nodiscard]] juce::Rectangle<int> auditionCell() const
+    {
+        return buttonsWrapped() ? buttonRow2Bounds().removeFromLeft (88).reduced (2, 2)
+                                : buttonRowBounds().withTrimmedLeft (248).removeFromLeft (88).reduced (2, 2);
+    }
+    [[nodiscard]] juce::Rectangle<int> assignToggleCell() const
+    {
+        return buttonsWrapped() ? buttonRow2Bounds().withTrimmedLeft (88).removeFromLeft (88).reduced (2, 2)
+                                : buttonRowBounds().withTrimmedLeft (336).removeFromLeft (88).reduced (2, 2);
+    }
     // Story 15 (D9): the chooser's track row — the 8 doc tracks (every cell
     // clears 44 dp).
     [[nodiscard]] juce::Rectangle<int> chooserTrackRow() const
@@ -227,17 +262,24 @@ public:
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
+    // Story 37 (D37-b): pinch zoom on the waveform (the story-9a pattern —
+    // the frame under the fingers stays under them).
+    void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
 
 private:
-    enum class Drag : int { none, in, out };
+    enum class Drag : int { none, in, out, pan };
+
+    // Story 37: the handle grab radius (half the 44 dp touch floor) and the
+    // pan slop a tap must exceed before it pans (D37-b).
+    static constexpr int kHandleGrabPx = 22;
+    static constexpr int kPanSlopPx = 3;
 
     // The chooser's height: the 48 px track row (story 15) + the 48 px
     // bank-row strip + four 44 px grid rows (every cell clears the 44 dp
     // floor).
     [[nodiscard]] static int chooserHeight() { return 48 + 48 + 4 * 44 + 12; }
-    [[nodiscard]] static int bottomButtonsHeight() { return 56; }
-    [[nodiscard]] std::int64_t frameAtX (int x) const;
-    [[nodiscard]] int xAtFrame (std::int64_t frame) const;
+    [[nodiscard]] int bottomButtonsHeight() const { return buttonsWrapped() ? 108 : 56; }
+    [[nodiscard]] double minVisibleSpan() const;
 
     Listener& listener;
     EntryFeed entry;
@@ -249,6 +291,15 @@ private:
     std::int64_t inFrame = 0;      // UI-transient handles (AD-24)
     std::int64_t outFrame = 0;
     Drag dragging = Drag::none;
+    // Story 37 (D37-b): UI-transient zoom/pan (AD-24) — span 0 = fit; a
+    // gesture never changes the handles except a handle drag and never
+    // commits (TRIM is the only commit).
+    double zoomFirst = 0.0;
+    double zoomSpan = 0.0;
+    int panDownX = 0;
+    int panLastX = 0;
+    bool panStarted = false;
+    bool bodyTapPending = false;
     bool showChooser = false;
     bool auditioning = false;      // the commanded overlay (loopback-1)
     int chooserBank = 0;
