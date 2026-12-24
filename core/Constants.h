@@ -1002,4 +1002,12 @@ static_assert (kExportChunkFrames > 0 && kEngineSubBlockFrames > 0
                 "the export chunk is a whole number of RT sub-blocks (the one block discipline)");
 static_assert (kExportStemNameChars >= kMaxRegionNameChars,
                 "the stem name bound covers the longest persisted track-ish name");
+
+//==============================================================================
+// Story 37 (Epic 2 W5): the sample editor's trim stepper step (D37-d) - one
+// tap moves IN/OUT by 10 ms at the entry's stored sample rate, rounded to
+// whole frames. UI-transient handles only; TRIM is still the one commit.
+//==============================================================================
+inline constexpr int kSampleEditorStepMs = 10;
+static_assert (kSampleEditorStepMs > 0, "the trim stepper step is a positive number of milliseconds");
 } // namespace gc::core

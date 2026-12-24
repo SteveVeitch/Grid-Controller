@@ -174,6 +174,10 @@ public:
     [[nodiscard]] Zoom zoom() const;
     [[nodiscard]] std::int64_t frameAtX (int x) const;
     [[nodiscard]] int xAtFrame (std::int64_t frame) const;
+    // Story 37 (D37-d): pure readout formatting - mm:ss.mmm from frames at
+    // the entry's stored sample rate, and the full info line.
+    [[nodiscard]] static juce::String formatFrames (std::int64_t frames, int sampleRate);
+    [[nodiscard]] juce::String infoLineText() const;
 
     //==========================================================================
     // Geometry (public so the headless tests can assert the 44 dp floor and
@@ -209,6 +213,22 @@ public:
                                   .removeFromTop (chooserHeight())
                                   .reduced (8, 4);
     }
+    // Story 37 (D37-d): the four stepper cells in a 44 px row under the info
+    // readout (IN -, IN +, OUT -, OUT +; 64 px wide each).
+    [[nodiscard]] juce::Rectangle<int> stepperRowBounds() const
+    {
+        const int top = infoBounds().getBottom() + 2;
+        return { 8, top, juce::jmax (0, getWidth() - 16), 44 };
+    }
+    [[nodiscard]] juce::Rectangle<int> stepperCell (int index) const
+    {
+        const auto row = stepperRowBounds();
+        return { row.getX() + index * (64 + 4), row.getY(), 64, row.getHeight() };
+    }
+    [[nodiscard]] juce::Rectangle<int> inMinusCell() const { return stepperCell (0); }
+    [[nodiscard]] juce::Rectangle<int> inPlusCell() const { return stepperCell (1); }
+    [[nodiscard]] juce::Rectangle<int> outMinusCell() const { return stepperCell (2); }
+    [[nodiscard]] juce::Rectangle<int> outPlusCell() const { return stepperCell (3); }
     [[nodiscard]] juce::Rectangle<int> trimCell() const    { return buttonRowBounds().removeFromLeft (88).reduced (2, 2); }
     [[nodiscard]] juce::Rectangle<int> normCell() const    { return buttonRowBounds().withTrimmedLeft (88).removeFromLeft (88).reduced (2, 2); }
     [[nodiscard]] juce::Rectangle<int> backCell() const    { return buttonRowBounds().withTrimmedLeft (176).removeFromLeft (72).reduced (2, 2); }
@@ -280,6 +300,7 @@ private:
     [[nodiscard]] static int chooserHeight() { return 48 + 48 + 4 * 44 + 12; }
     [[nodiscard]] int bottomButtonsHeight() const { return buttonsWrapped() ? 108 : 56; }
     [[nodiscard]] double minVisibleSpan() const;
+    [[nodiscard]] std::int64_t stepFrames() const;
 
     Listener& listener;
     EntryFeed entry;

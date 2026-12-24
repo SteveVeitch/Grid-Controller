@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 #include "Constants.h"
@@ -919,4 +920,138 @@ TEST_CASE ("story 37: a drag on the waveform pans and commits nothing")
     CHECK (fitted.getInFrame() == 0);
     CHECK (fitted.getOutFrame() == 9600);
     CHECK (listener.trims.empty());
+}
+
+//==============================================================================
+// Story 37 (D37-d): readouts and the trim steppers.
+//==============================================================================
+
+TEST_CASE ("story 37: the readout formats frames and seconds")
+{
+    CHECK (gc::ui::SampleEditor::formatFrames (0, 48000) == "00:00.000");
+    CHECK (gc::ui::SampleEditor::formatFrames (4800, 48000) == "00:00.100");
+    CHECK (gc::ui::SampleEditor::formatFrames (48000, 48000) == "00:01.000");
+    CHECK (gc::ui::SampleEditor::formatFrames (44100 * 61, 44100) == "01:01.000");
+    CHECK (gc::ui::SampleEditor::formatFrames (1234, 48000) == "00:00.026");
+    CHECK (gc::ui::SampleEditor::formatFrames (-5, 48000) == "00:00.000");
+    CHECK (gc::ui::SampleEditor::formatFrames (4800, 0) == "00:00.000");
+
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    CHECK (editor.infoLineText() == "IN 00:00.000 (0)  OUT 00:00.200 (9600)  LEN 00:00.200");
+    editor.setHandles (4800, 9600);
+    CHECK (editor.infoLineText() == "IN 00:00.100 (4800)  OUT 00:00.200 (9600)  LEN 00:00.100");
+}
+
+TEST_CASE ("story 37: the steppers move a handle by 10 ms and never past the other handle or the ends")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));   // 9600 frames at 48000: 10 ms = 480 frames
+
+    const auto tap = [&] (const juce::Rectangle<int>& cell, juce::int64 timeMs)
+    {
+        editor.mouseDown (makeMouseEvent (editor, cell.getCentre().toFloat(), timeMs));
+        editor.mouseUp (makeMouseEvent (editor, cell.getCentre().toFloat(), timeMs + 10));
+    };
+
+    tap (editor.inPlusCell(), 1000);
+    CHECK (editor.getInFrame() == 480);
+    tap (editor.inMinusCell(), 1100);
+    CHECK (editor.getInFrame() == 0);
+    tap (editor.inMinusCell(), 1200);      // at the start: inert
+    CHECK (editor.getInFrame() == 0);
+
+    tap (editor.outMinusCell(), 1300);
+    CHECK (editor.getOutFrame() == 9120);
+    tap (editor.outPlusCell(), 1400);
+    CHECK (editor.getOutFrame() == 9600);
+    tap (editor.outPlusCell(), 1500);      // at the end: inert
+    CHECK (editor.getOutFrame() == 9600);
+
+    // Never past the other handle.
+    editor.setHandles (4320, 4800);
+    tap (editor.inPlusCell(), 1600);
+    CHECK (editor.getInFrame() == 4800);
+    CHECK (editor.getOutFrame() == 4800);
+    editor.setHandles (4320, 4800);
+    tap (editor.outMinusCell(), 1700);
+    CHECK (editor.getOutFrame() == 4320);
+
+    // The steppers only move the UI-transient handles: no commit happened;
+    // TRIM still commits exactly once.
+    CHECK (listener.trims.empty());
+    editor.setHandles (0, 9600);
+    tap (editor.inPlusCell(), 1800);
+    editor.mouseDown (makeMouseEvent (editor, editor.trimCell().getCentre().toFloat(), 1900));
+    REQUIRE (listener.trims.size() == 1);
+    CHECK (listener.trims[0].first == 480);
+    CHECK (listener.trims[0].second == 9600);
+
+    // A 44.1 kHz entry steps 441 frames (10 ms rounded to whole frames).
+    gc::ui::SampleEditor other (listener);
+    other.setSize (800, 700);
+    auto feed = makeEntryFeed ("Take 2");
+    feed.sampleRate = 44100;
+    feed.lengthSamples = 4410;
+    other.setEntry (feed);
+    other.mouseDown (makeMouseEvent (other, other.outMinusCell().getCentre().toFloat(), 2000));
+    CHECK (other.getOutFrame() == 4410 - 441);
+}
+
+TEST_CASE ("story 37: every editor cell is at least 44 px at 355 and 748 px")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    for (const int width : { 355, 748 })
+    {
+        editor.setSize (width, 700);
+        editor.setEntry (makeEntryFeed ("Take 1"));
+        INFO ("width = " << width);
+
+        const std::pair<const char*, juce::Rectangle<int>> cells[] = {
+            { "IN -", editor.inMinusCell() },
+            { "IN +", editor.inPlusCell() },
+            { "OUT -", editor.outMinusCell() },
+            { "OUT +", editor.outPlusCell() },
+            { "TRIM", editor.trimCell() },
+            { "NORMALISE", editor.normCell() },
+            { "BACK", editor.backCell() },
+            { "TRIG", editor.auditionCell() },
+            { "ASSIGN", editor.assignToggleCell() },
+        };
+        for (const auto& [name, cell] : cells)
+        {
+            INFO (name << " = [" << cell.getX() << "," << cell.getY() << " " << cell.getWidth() << "x"
+                       << cell.getHeight() << "]");
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getX() >= 0);
+            CHECK (cell.getRight() <= width);
+        }
+        // The four steppers are 64 px wide, 44 px tall, and no two cells overlap.
+        for (const auto& cell : { editor.inMinusCell(), editor.inPlusCell(), editor.outMinusCell(), editor.outPlusCell() })
+        {
+            CHECK (cell.getWidth() == 64);
+            CHECK (cell.getHeight() == 44);
+        }
+        for (std::size_t i = 0; i < std::size (cells); ++i)
+            for (std::size_t j = i + 1; j < std::size (cells); ++j)
+                CHECK_FALSE (cells[i].second.intersects (cells[j].second));
+
+        if (width < 560)
+        {
+            // D37-e: the narrow row wraps to two rows.
+            CHECK (editor.backCell().getY() == editor.trimCell().getY());
+            CHECK (editor.auditionCell().getY() > editor.trimCell().getY());
+            CHECK (editor.assignToggleCell().getY() == editor.auditionCell().getY());
+        }
+        else
+        {
+            CHECK (editor.assignToggleCell().getY() == editor.trimCell().getY());
+        }
+    }
 }

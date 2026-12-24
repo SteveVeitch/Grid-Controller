@@ -383,7 +383,7 @@ Each row shows the entry's name, its rate and duration, the TAGS cell, the MIC c
 
 ## The sample editor: TRIM, NORMALISE, ASSIGN
 
-The editor shows the entry's waveform. Pinch the waveform to zoom in and drag it sideways to move along the sample; pinch out to see the whole entry again. Drag the in and out handles to choose the range to keep; the readout shows the frame numbers. **TRIM** commits the trim as a new library entry (unchanged when the range is the whole file). **NORMALISE** raises the entry to the fixed -1 dBFS target as a new library entry. Both mint a new entry; the original is kept, and **BACK** steps back through the entries you made this session. **TRIG** / **STOP** auditions the current entry.
+The editor shows the entry's waveform. Pinch the waveform to zoom in and drag it sideways to move along the sample; pinch out to see the whole entry again. Drag the in and out handles to choose the range to keep; the readout shows the frame numbers. Four cells under the waveform, **IN -**, **IN +**, **OUT -** and **OUT +**, move a handle by 10 milliseconds per tap. The readout shows each handle's time and frame and the length between them. **TRIM** commits the trim as a new library entry (unchanged when the range is the whole file). **NORMALISE** raises the entry to the fixed -1 dBFS target as a new library entry. Both mint a new entry; the original is kept, and **BACK** steps back through the entries you made this session. **TRIG** / **STOP** auditions the current entry.
 
 **ASSIGN** opens the chooser: pick a bank cell (0 to 7) and a pad cell to assign this entry to that pad, or tap a track name to place it on that track as a region (see below). Tap ASSIGN again to close the chooser.
 
@@ -580,7 +580,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 - Capture card: **REC** / **STOP** / **MIC X**, the elapsed and dropped readouts.
 - Rows: **TRIG** / **STOP**, the tags cell (TAG or T with a count), the **MIC** chip.
 - Tag editor: **TAGS:**, **ADD**, **REMOVE ENTRY**, **DONE**, **CANCEL**.
-- Sample editor: **TRIM**, **NORMALISE**, **BACK**, **TRIG** / **STOP**, **ASSIGN**.
+- Sample editor: **IN -**, **IN +**, **OUT -**, **OUT +**, **TRIM**, **NORMALISE**, **BACK**, **TRIG** / **STOP**, **ASSIGN**.
 - Confirmations: **PROCEED**, **REMOVE**, **RESET**, **CANCEL**.
 - Import and reset cards: **IMPORT SUMMARY:**, **IMPORT REFUSED:**, **CLOSE**.
 

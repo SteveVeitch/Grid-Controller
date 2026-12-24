@@ -93,12 +93,25 @@ void SampleEditor::paint (juce::Graphics& g)
         paintHandle (outFrame, dragging == Drag::out);
     }
 
-    // The mono frame readout (the in/out numbers — §2's mono-data rule).
-    g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+    // The mono readout (story 37 D37-d): IN/OUT as time and frames, LEN as
+    // time between them — §2's mono-data rule.
+    g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
     g.setColour (juce::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? Pad::dangerRefusal : Pad::text));
-    g.drawText (juce::String::formatted ("in %lld  out %lld  of %lld frames",
-                                         (long long) inFrame, (long long) outFrame, (long long) entry.lengthSamples),
-                infoBounds(), juce::Justification::centredLeft);
+    g.drawFittedText (infoLineText(), infoBounds(), juce::Justification::centredLeft, 1, 0.6f);
+
+    // Story 37 (D37-d): the four trim steppers in their own 44 px row.
+    const auto paintStepper = [&] (const juce::Rectangle<int>& cell, const char* label)
+    {
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (cell);
+        g.setColour (juce::Colour (Pad::text));
+        g.setFont (13.0f);
+        g.drawFittedText (label, cell, juce::Justification::centred, 1, 0.7f);
+    };
+    paintStepper (inMinusCell(), "IN -");
+    paintStepper (inPlusCell(), "IN +");
+    paintStepper (outMinusCell(), "OUT -");
+    paintStepper (outPlusCell(), "OUT +");
 
     // The buttons.
     const auto paintButton = [&] (const juce::Rectangle<int>& cell, const char* label, juce::uint32 fill)
@@ -120,6 +133,8 @@ void SampleEditor::paint (juce::Graphics& g)
     // The compact assign chooser (the INVERSE of AssignPane: pad target).
     if (showChooser)
     {
+        g.setColour (juce::Colour (Pad::paneBackground));
+        g.fillRect (chooserBounds());
         // Story 15 (D9): the TRACK targets (the 8 doc tracks) — the CAP-3
         // ledger leg's assign-to-track targets.
         for (int index = 0; index < (int) chooserTrackIds.size(); ++index)
@@ -179,6 +194,38 @@ double SampleEditor::minVisibleSpan() const
     double span = (double) width / kEditorMaxZoomPxPerFrame;
     span = juce::jmax (1.0, span);
     return juce::jmin (span, (double) juce::jmax<std::int64_t> (1, entry.lengthSamples));
+}
+
+//==============================================================================
+// Story 37 (D37-d): the readout formatting and the 10 ms trim step.
+//==============================================================================
+juce::String SampleEditor::formatFrames (std::int64_t frames, int sampleRate)
+{
+    if (sampleRate <= 0 || frames <= 0)
+        return "00:00.000";
+    const std::int64_t totalMs = (frames * 1000 + (std::int64_t) sampleRate / 2) / (std::int64_t) sampleRate;
+    const std::int64_t minutes = totalMs / 60000;
+    const std::int64_t seconds = (totalMs / 1000) % 60;
+    const std::int64_t millis = totalMs % 1000;
+    return juce::String::formatted ("%02lld:%02lld.%03lld", (long long) minutes, (long long) seconds,
+                                    (long long) millis);
+}
+
+juce::String SampleEditor::infoLineText() const
+{
+    const std::int64_t lengthFrames = juce::jmax<std::int64_t> (0, outFrame - inFrame);
+    return "IN " + formatFrames (inFrame, entry.sampleRate)
+           + " (" + juce::String ((juce::int64) inFrame) + ")"
+           + "  OUT " + formatFrames (outFrame, entry.sampleRate)
+           + " (" + juce::String ((juce::int64) outFrame) + ")"
+           + "  LEN " + formatFrames (lengthFrames, entry.sampleRate);
+}
+
+std::int64_t SampleEditor::stepFrames() const
+{
+    if (entry.sampleRate <= 0)
+        return 0;
+    return ((std::int64_t) entry.sampleRate * (std::int64_t) gc::core::kSampleEditorStepMs + 500) / 1000;
 }
 
 std::int64_t SampleEditor::frameAtX (int x) const
@@ -280,6 +327,37 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
                 listener.editorAssignChosen (chooserBank, pad);   // ONE assign request per pad tap
                 return;
             }
+    }
+
+    // Story 37 (D37-d): the four trim steppers — they move a handle by 10 ms
+    // (rounded to whole frames at the entry's stored rate) and never commit:
+    // they never pass the other handle or the ends. TRIM stays the one commit.
+    {
+        const auto applyStep = [&] (bool movesIn, std::int64_t direction)
+        {
+            const std::int64_t step = stepFrames();
+            if (step <= 0 || entry.lengthSamples <= 0)
+                return;
+            if (movesIn)
+            {
+                if (direction < 0)
+                    inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame - step);
+                else
+                    inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame + step);
+            }
+            else
+            {
+                if (direction < 0)
+                    outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame - step);
+                else
+                    outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame + step);
+            }
+            repaint();
+        };
+        if (inMinusCell().contains (position))  { applyStep (true, -1);  return; }
+        if (inPlusCell().contains (position))   { applyStep (true, 1);   return; }
+        if (outMinusCell().contains (position)) { applyStep (false, -1); return; }
+        if (outPlusCell().contains (position))  { applyStep (false, 1);  return; }
     }
 
     // The button row.
