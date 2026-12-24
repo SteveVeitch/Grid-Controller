@@ -460,6 +460,11 @@ struct TrackAudioRow
     std::int64_t activeRegionId = 0;
     std::int32_t underruns = 0;
     std::int64_t playheadBar = 0;
+    // Story 33 (D33-c): the playhead (in samples) of the first and the last
+    // underrun counted — 0 when none. The device re-measure classifies each
+    // lane's drops by where its first underrun happened.
+    std::int64_t firstUnderrunSample = 0;
+    std::int64_t lastUnderrunSample = 0;
 
     bool operator== (const TrackAudioRow&) const = default;
 };

@@ -50,6 +50,9 @@ inline constexpr int          kMetronomeBeatsPerBar      = 4;     // the click's
 inline constexpr float        kMetronomeClickAccentGain  = 0.50f; // downbeat click peak
 inline constexpr float        kMetronomeClickBeatGain    = 0.35f; // off-beat click peak
 inline constexpr float        kSendReturnGain            = 1.0f;  // send-bus returns sum to master at unity (return level is a later story's refinement)
+// Story 33 (D33-d): the slow doc-apply log threshold (ms) - one log line per
+// single command apply that exceeds it, naming the op label and the duration.
+inline constexpr int          kSlowApplyLogMs             = 50;
 
 // Story 6: the pad grid (CAP-4) — AD-8: defined once, identical for both
 // targets; the loader, the commands, the engine masks and both shells' UIs all

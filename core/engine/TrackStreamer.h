@@ -144,6 +144,10 @@ private:
     // each buffer start; the producer's validated fill origin — AD-20).
     std::atomic<std::int64_t> rtCursor_ { 0 };
     std::atomic<std::int32_t> underruns_ { 0 };
+    // Story 33 (D33-c): the playhead (in samples) of the first and last
+    // underrun counted (set at the three count sites; first only when it was 0).
+    std::atomic<std::int64_t> firstUnderrunSample_ { 0 };
+    std::atomic<std::int64_t> lastUnderrunSample_ { 0 };
 
     // Producer-side fill state.
     std::int64_t lastOrigin_ = -1;      // the previous fill origin (a BACKWARD move re-anchors)

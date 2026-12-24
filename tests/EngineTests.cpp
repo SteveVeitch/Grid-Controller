@@ -38,6 +38,7 @@
 #include "engine/SamplePool.h"
 #include "engine/SpscQueue.h"
 #include "engine/Telemetry.h"
+#include "engine/TrackStreamer.h"
 #include "engine/Transport.h"
 #include "engine/VoicePool.h"
 #include "io/InputLatency.h"
@@ -8874,4 +8875,49 @@ TEST_CASE ("story 22/A2: a refused project reset leaves the pending take, the ar
     CHECK_FALSE (retried.padMuteMask.test (5));
     CHECK (controller->doc() == gc::core::project::ProjectDoc {});
     CHECK (controller->undo().depth() == 0);
+}
+
+//==============================================================================
+// Story 33 (Epic 2, W4): streamer fill stability - underrun positions, the idle
+// re-anchor, the locate target's synchronous prefill, and the stall stress.
+//==============================================================================
+
+TEST_CASE ("story 33: an underrun publishes its first and last playhead sample")
+{
+    EngineHarness harness;
+    const juce::String cachePath = "story33-cache.pcm";
+    std::vector<float> pcm (100 * 2, 0.1f);
+    REQUIRE (gc::core::project::writeAtomically (harness.fs, cachePath, pcm.data(),
+                                                 pcm.size() * sizeof (float)).ok);
+
+    gc::core::engine::TrackStreamer streamer (1);
+    gc::core::engine::TrackStreamer::RegionRow row;
+    row.regionId = 1;
+    row.trackId = 1;
+    row.startSample = 0;
+    row.endSample = 4800000;
+    row.sourceOffsetFrames = 0;
+    row.sourceLengthFrames = 100;
+    row.loop = 1;
+    row.version = 1u;
+    const juce::String paths[1] = { cachePath };
+    // Fill the lookahead at 0 (blocks 0.. around 48,000 frames at 120 BPM).
+    streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
+
+    gc::core::engine::MixerGraph mixer;
+    // A never-written block span at a known position: one counted gap at 60,000.
+    streamer.mixInto (0, mixer, 60000, kPullFrames);
+    auto afterFirst = streamer.stateRow (0);
+    CHECK (afterFirst.underruns == 1);
+    CHECK (afterFirst.firstUnderrunSample == 60000);
+    CHECK (afterFirst.lastUnderrunSample == 60000);
+
+    // A stable read closes the gap edge; a second far jump counts again and
+    // keeps the first sample.
+    streamer.mixInto (0, mixer, 0, kPullFrames);
+    streamer.mixInto (0, mixer, 70000, kPullFrames);
+    auto afterSecond = streamer.stateRow (0);
+    CHECK (afterSecond.underruns == 2);
+    CHECK (afterSecond.firstUnderrunSample == 60000);
+    CHECK (afterSecond.lastUnderrunSample == 70000);
 }

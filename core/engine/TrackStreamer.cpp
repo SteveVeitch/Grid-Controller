@@ -411,7 +411,9 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
                 if (! producerGapOpen_)
                 {
                     producerGapOpen_ = true;
-                    underruns_.fetch_add (1, std::memory_order_acq_rel);
+                    if (underruns_.fetch_add (1, std::memory_order_acq_rel) == 0)
+                        firstUnderrunSample_.store (position, std::memory_order_relaxed);
+                    lastUnderrunSample_.store (position, std::memory_order_relaxed);
                 }
                 const float silence[kStreamChannels] = { 0.0f, 0.0f };
                 writeFrames (silence, position, 1);
@@ -519,7 +521,9 @@ void TrackStreamer::mixInto (int stripIndex, MixerGraph& mixer, std::int64_t tra
             if (! gapOpen_)
             {
                 gapOpen_ = true;
-                underruns_.fetch_add (1, std::memory_order_acq_rel);
+                if (underruns_.fetch_add (1, std::memory_order_acq_rel) == 0)
+                    firstUnderrunSample_.store (position, std::memory_order_relaxed);
+                lastUnderrunSample_.store (position, std::memory_order_relaxed);
             }
             const int run = (int) std::min<std::int64_t> (blockStart + kEngineSubBlockFrames - position,
                                                           (std::int64_t) (frames - done));
@@ -627,7 +631,9 @@ void TrackStreamer::mixInto (int stripIndex, MixerGraph& mixer, std::int64_t tra
             if (! gapOpen_)
             {
                 gapOpen_ = true;
-                underruns_.fetch_add (1, std::memory_order_acq_rel);
+                if (underruns_.fetch_add (1, std::memory_order_acq_rel) == 0)
+                    firstUnderrunSample_.store (position, std::memory_order_relaxed);
+                lastUnderrunSample_.store (position, std::memory_order_relaxed);
             }
         }
         position += run;
@@ -647,6 +653,8 @@ TrackAudioRow TrackStreamer::stateRow (std::int64_t playheadBar) const noexcept
     // real counted starvation.
     row.underruns = hasRegions_ ? underruns_.load (std::memory_order_acquire) : 0;
     row.playheadBar = playheadBar;
+    row.firstUnderrunSample = firstUnderrunSample_.load (std::memory_order_acquire);
+    row.lastUnderrunSample = lastUnderrunSample_.load (std::memory_order_acquire);
     return row;
 }
 

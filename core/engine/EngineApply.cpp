@@ -1,5 +1,7 @@
 #include "engine/Engine.h"
 
+#include <chrono>
+
 #include "engine/EngineInternal.h"
 #include "undo/DocCommands.h"
 
@@ -803,10 +805,22 @@ void Engine::applyDocCommandCommand (EngineCommand& command)
             noteEngineRefusal (RefusalCode::commandRefused, "engine: a doc command arrived carrying no command object");
             return;
         }
+        // Story 33 (D33-d): time the one command apply; a single apply above
+        // the threshold logs its op label and duration (no behaviour change).
+        const juce::String opLabel = command.doc->label() + " (" + command.doc->op() + ")";
+        const auto applyStart = std::chrono::steady_clock::now();
         // The QuiescenceGate discipline inside push is unchanged; the engine
         // thread is the single doc mutator while it runs.
         if (auto result = controller_.undo().push (std::move (command.doc)); ! result.ok)
             noteEngineRefusal (RefusalCode::commandRefused, "engine: doc command refused: " + result.reason);
+        const auto applyMs = std::chrono::duration_cast<std::chrono::milliseconds> (
+                                 std::chrono::steady_clock::now() - applyStart)
+                                 .count();
+        if (applyMs > gc::core::kSlowApplyLogMs)
+            services_.log (io::LogSeverity::info,
+                           "engine: slow doc command apply " + opLabel + " took "
+                               + juce::String ((juce::int64) applyMs) + " ms (threshold "
+                               + juce::String (gc::core::kSlowApplyLogMs) + " ms)");
         return;   // the revision notice rebuilds the strips and the tempo
 }
 } // namespace gc::core::engine
