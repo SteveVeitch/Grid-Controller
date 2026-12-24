@@ -40,6 +40,16 @@ add_library (gc_core STATIC
     undo/UndoCommand.h
     undo/QuiescenceGate.h
     undo/DocCommands.h
+    undo/DocCommandsSupport.h
+    undo/DocCommandsTransport.h
+    undo/DocCommandsPattern.h
+    undo/DocCommandsRecord.h
+    undo/DocCommandsMixer.h
+    undo/DocCommandsTrack.h
+    undo/DocCommandsLibrary.h
+    undo/DocCommandsProgram.h
+    undo/DocCommandsClip.h
+    undo/DocCommandsRegion.h
     undo/UndoStack.h
     seq/Sequencer.h
     seq/Sequencer.cpp
