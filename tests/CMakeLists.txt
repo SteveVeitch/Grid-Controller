@@ -69,3 +69,12 @@ add_test (NAME manual_source_check
             --source "${PROJECT_SOURCE_DIR}/docs/manual/GridController-User-Manual.md"
             --ui-dir "${PROJECT_SOURCE_DIR}/ui" --version "${PROJECT_VERSION}"
             --check "${CMAKE_BINARY_DIR}/ui/manual/ManualContent.cpp")
+
+# Story 25 (Epic 1 retro A13): the shell-twin parity check. Fails on a drifted
+# same-signature method pair between the two shells (an A4-class defect) that
+# is not in the script's reasoned allow-list, on the duplicated-line ratchet
+# rising, and on a method extracted to ui/ being re-forked into a shell.
+add_test (NAME shell_twin_parity_check
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/shell_twin_parity.py"
+            --windows "${PROJECT_SOURCE_DIR}/shells/windows/main.cpp"
+            --android "${PROJECT_SOURCE_DIR}/shells/android/SpikeUi.cpp")
