@@ -104,21 +104,27 @@ INTENTIONAL_DIFFERENCES = {
 # only ever goes down (story 27 lowers it as twins are extracted).
 # Story 27-A: 2365 -> 2300 (findStep, findNoteRecord, eraseNoteRecord,
 # eraseStep, refusalTextFor moved to ui/ShellOrchestration).
-RATCHET_MAX_IDENTICAL_LINES = 2300
+# Story 27-B: 2300 -> 2193 (resyncMirrorsFromFeed, reseedStaleProgramMirrors,
+# serviceTempoMirror moved; ShellMirrors in ui/ShellOrchestration).
+RATCHET_MAX_IDENTICAL_LINES = 2193
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
-# not be re-defined in either shell. Story 27-A: 27-A support helpers.
+# not be re-defined in either shell.
+# Story 27-A: support helpers. 27-B: the mirror re-sync / re-seed / service.
 EXTRACTED_TO_UI = [
     "findStep",
     "findNoteRecord",
     "eraseNoteRecord",
     "eraseStep",
     "refusalTextFor",
+    "resyncMirrorsFromFeed",
+    "reseedStaleProgramMirrors",
+    "serviceTempoMirror",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as
 # broken (exit 2). Measured baseline 168; lowered with the ratchet when
-# extraction removes pairs. Story 27-A: 163 shared pairs.
+# extraction removes pairs. Story 27-A: 163 shared pairs, 27-B: 160.
 MIN_SHARED_PAIRS = 160
 
 

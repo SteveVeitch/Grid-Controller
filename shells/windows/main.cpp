@@ -2751,7 +2751,7 @@ public:
                 services.log (LogSeverity::error, "ui: the asset add command was refused");
                 return false;
             }
-            if (programs[0].layers.empty())
+            if (mirrors.programs[0].layers.empty())
             {
                 if (! engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
                         0, 0,
@@ -2767,7 +2767,7 @@ public:
                 // issued — a restored project that already programs pad 0 keeps
                 // its own program, or later edits would carry the wrong pre-state
                 // and be refused.
-                programs[0] = gc::core::project::migrateLegacyPadProgram (0, 0, firstHash);
+                mirrors.programs[0] = gc::core::project::migrateLegacyPadProgram (0, 0, firstHash);
             }
         }
         pushProgramsToViews();
@@ -2783,7 +2783,7 @@ public:
         auto& grid = mainView->performGrid();
         auto& editor = mainView->editor();
         grid.setPrograms (gridProgramVector());
-        grid.setCaptureTier (captureTier);   // story 8: the TierRow's active segment starts on the doc-mirror tier
+        grid.setCaptureTier (mirrors.captureTier);   // story 8: the TierRow's active segment starts on the doc-mirror tier
         grid.setLibraryEntries (libraryEntries());
         editor.setLibraryEntries (libraryEntries());
         pushPatternToViews();   // story 9: the Steps pane's pattern mirror (seeded pre-start)
@@ -2844,7 +2844,7 @@ private:
         const int padId = bank * gc::core::kPadsPerBank + pad;
         selectedPadId = padId;   // the last-touched pad drives the editor feed
         pushProgramsToViews();
-        if (programs[(std::size_t) padId].layers.empty() || engine == nullptr)
+        if (mirrors.programs[(std::size_t) padId].layers.empty() || engine == nullptr)
             return;   // matrix row: an unassigned pad is silent by design — no ingress event
 
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
@@ -2858,12 +2858,12 @@ private:
         // The live hits carry the doc-mirror capture tier (story 8: the tier
         // is PROJECT state, seeded before the engine started and updated only
         // from accepted SetCaptureTierCommands — AD-24).
-        if (auto status = engine->triggerSample (programs[(std::size_t) padId].layers.front().hashHex,
-                                                 gc::core::kNoTrackId, captureTier, padId, capture); ! status.ok)
+        if (auto status = engine->triggerSample (mirrors.programs[(std::size_t) padId].layers.front().hashHex,
+                                                 gc::core::kNoTrackId, mirrors.captureTier, padId, capture); ! status.ok)
             services.log (LogSeverity::warning, "pad hit refused: " + status.reason);
         // The band strip's marker: the UI knows the velocity it just sent.
         if (mainView != nullptr)
-            mainView->editor().setMarkerVelocity (captureTier);
+            mainView->editor().setMarkerVelocity (mirrors.captureTier);
     }
 
     void padGridMuteSet (int padId, bool enable) override
@@ -2890,7 +2890,7 @@ private:
         // Friendly pre-check: choosing the sample already on the pad builds an
         // identical program, which the doc would refuse as an identity command.
         // Report it as a notice instead (no command, no red refusal, no entry).
-        if (padId >= 0 && padId < (int) programs.size() && programs[(std::size_t) padId] == after)
+        if (padId >= 0 && padId < (int) mirrors.programs.size() && mirrors.programs[(std::size_t) padId] == after)
         {
             const auto sampleName = index.nameFor (hashHex);
             assignNoticeText = juce::String ("Already assigned to B") + juce::String (bank) + "-"
@@ -2918,12 +2918,12 @@ private:
         // on success, feed the views. A refusal surfaces in the log and (from
         // the engine's telemetry) the transport readout.
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetCaptureTierCommand> (captureTier, velocity)); ! status.ok)
+                std::make_unique<gc::core::undo::SetCaptureTierCommand> (mirrors.captureTier, velocity)); ! status.ok)
         {
             services.log (LogSeverity::error, "capture tier command refused: " + status.reason);
             return;
         }
-        captureTier = velocity;
+        mirrors.captureTier = velocity;
         services.log (LogSeverity::info, juce::String ("capture tier set to ") + juce::String (velocity)
                                              + " (SetCaptureTierCommand applied on the engine thread; undoable, AD-10)");
         pushProgramsToViews();
@@ -2950,7 +2950,7 @@ private:
     {
         if (engine == nullptr)
             return;
-        if (auto status = engine->setPadHeld (padId, held, captureTier); ! status.ok)
+        if (auto status = engine->setPadHeld (padId, held, mirrors.captureTier); ! status.ok)
             services.log (LogSeverity::warning, juce::String ("pad held refused: ") + status.reason);
         // Story 21: the drum release is a RECORD-ONLY note-off (the sentinel
         // cuts no voice) that closes the recorded press so the take measures
@@ -2980,17 +2980,17 @@ private:
         anchor.streamPosition = audioPort != nullptr ? audioPort->renderedSamplePosition() : 0;
         anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
         const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, currentRateHz());
-        if (auto status = engine->triggerPadNote (instrumentPadId, note, captureTier, capture); ! status.ok)
+        if (auto status = engine->triggerPadNote (instrumentPadId, note, mirrors.captureTier, capture); ! status.ok)
             services.log (LogSeverity::warning, "note hit refused: " + status.reason);
         else if (mainView != nullptr)
-            mainView->editor().setMarkerVelocity (captureTier);
+            mainView->editor().setMarkerVelocity (mirrors.captureTier);
     }
 
     void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) override
     {
         if (engine == nullptr)
             return;
-        if (auto status = engine->setPadHeld (instrumentPadId, held, captureTier, note); ! status.ok)
+        if (auto status = engine->setPadHeld (instrumentPadId, held, mirrors.captureTier, note); ! status.ok)
             services.log (LogSeverity::warning, juce::String ("note held refused: ") + status.reason);
         // The release half is the note-off: the loop's sustain ends and the
         // shared amp envelope releases (the ONE ingress channel, AD-23).
@@ -3029,9 +3029,9 @@ private:
         if (selectedPadId < 0)
             return;
         auto& padId = selectedPadId;
-        if ((std::size_t) padId >= programs.size() || layer >= (int) programs[(std::size_t) padId].layers.size())
+        if ((std::size_t) padId >= mirrors.programs.size() || layer >= (int) mirrors.programs[(std::size_t) padId].layers.size())
             return;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         auto& layerRecord = after.layers[(std::size_t) layer];
         switch (paramId)
         {
@@ -3067,9 +3067,9 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        if (layer >= (int) programs[(std::size_t) padId].layers.size())
+        if (layer >= (int) mirrors.programs[(std::size_t) padId].layers.size())
             return;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         after.layers[(std::size_t) layer].bandLow = low;
         after.layers[(std::size_t) layer].bandHigh = high;
         commitProgram (padId, after);
@@ -3080,7 +3080,7 @@ private:
         if (engine == nullptr || selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        const auto& program = programs[(std::size_t) padId];
+        const auto& program = mirrors.programs[(std::size_t) padId];
         if (layer >= (int) program.layers.size())
             return;
         // ONE ingress hit at the band midpoint through the one ingress port;
@@ -3108,9 +3108,9 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId].layers.empty()
+        auto after = mirrors.programs[(std::size_t) padId].layers.empty()
                          ? gc::core::project::PadProgram{}
-                         : programs[(std::size_t) padId];
+                         : mirrors.programs[(std::size_t) padId];
         after.bank = padId / gc::core::kPadsPerBank;
         after.pad = padId % gc::core::kPadsPerBank;
         if ((int) after.layers.size() >= gc::core::kMaxLayersPerPad)
@@ -3126,7 +3126,7 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         if (layer >= (int) after.layers.size())
             return;
         after.layers.erase (after.layers.begin() + layer);
@@ -3156,7 +3156,7 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         if (zone >= (int) after.zones.size())
             return;
         switch (paramId)
@@ -3187,7 +3187,7 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         if ((int) after.zones.size() >= gc::core::kMaxInstrumentZones)
             return;   // the editor never offered the add row past eight
         gc::core::project::InstrumentZone zone;
@@ -3212,7 +3212,7 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         if (zone >= (int) after.zones.size())
             return;
         after.zones.erase (after.zones.begin() + zone);
@@ -3226,7 +3226,7 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         if (zone >= (int) after.zones.size())
             return;
         after.zones[(std::size_t) zone].keyLow = low;
@@ -3258,7 +3258,7 @@ private:
         if (selectedPadId < 0)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         if (zone >= (int) after.zones.size())
             return;
         after.zones[(std::size_t) zone].loopStart = loopStart;
@@ -3274,7 +3274,7 @@ private:
     {
         if (selectedPadId < 0 || engine == nullptr)
             return;
-        auto after = programs[(std::size_t) selectedPadId];
+        auto after = mirrors.programs[(std::size_t) selectedPadId];
         if (after.kind == gc::core::kPadProgramKindMelodic)
         {
             if (after.zones.empty())
@@ -3309,7 +3309,7 @@ private:
         if (selectedPadId < 0 || engine == nullptr)
             return;
         const int padId = selectedPadId;
-        auto after = programs[(std::size_t) padId];
+        auto after = mirrors.programs[(std::size_t) padId];
         if (after.outputTrackId == trackId)
             return;   // unchanged gesture commits nothing (AD-10)
         after.outputTrackId = trackId;
@@ -3330,14 +3330,14 @@ private:
         // matrix's defaults — the component owns selection; the shell owns the
         // command). The success log lives in commitStep's success path, so a
         // refused command never logs an apply that did not happen.
-        if (findStep (patternMirror, bank, pad, stepIndex) != nullptr)
+        if (findStep (mirrors.patternMirror, bank, pad, stepIndex) != nullptr)
             return;
         gc::core::project::PatternStep step;
         step.bank = bank;
         step.pad = pad;
         step.step = stepIndex;
         step.on = 1;
-        step.velocity = captureTier;
+        step.velocity = mirrors.captureTier;
         commitStep (bank, pad, stepIndex, step,
                     juce::String ("step programmed at ") + juce::String (bank) + "/"
                         + juce::String (pad) + " step " + juce::String (stepIndex)
@@ -3346,7 +3346,7 @@ private:
 
     void sequencerLaneCommitted (int bank, int pad, int stepIndex, int velocity) override
     {
-        const auto* current = findStep (patternMirror, bank, pad, stepIndex);
+        const auto* current = findStep (mirrors.patternMirror, bank, pad, stepIndex);
         if (current == nullptr)
             return;   // an empty slot's lane stub does not drag (the component's rule)
         auto after = *current;
@@ -3361,8 +3361,8 @@ private:
         // drum record is never touched); the sentinel moves the slot's drum
         // record.
         const auto* current = note == gc::core::kNoteUnset
-                                  ? findStep (patternMirror, bank, pad, stepIndex)
-                                  : findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+                                  ? findStep (mirrors.patternMirror, bank, pad, stepIndex)
+                                  : findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
         if (current == nullptr)
             return;
         auto after = *current;
@@ -3396,12 +3396,12 @@ private:
         // ONE undoable command from the mirror's length (explicit target
         // end-state, AD-22); store back ONLY on success.
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetPatternLengthCommand> (patternMirror.length, length)); ! status.ok)
+                std::make_unique<gc::core::undo::SetPatternLengthCommand> (mirrors.patternMirror.length, length)); ! status.ok)
         {
             services.log (LogSeverity::error, "pattern length command refused: " + status.reason);
             return;
         }
-        patternMirror.length = length;
+        mirrors.patternMirror.length = length;
         pushProgramsToViews();
     }
 
@@ -3410,12 +3410,12 @@ private:
         if (engine == nullptr)
             return;
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetSwingCommand> (patternMirror.swing, swing)); ! status.ok)
+                std::make_unique<gc::core::undo::SetSwingCommand> (mirrors.patternMirror.swing, swing)); ! status.ok)
         {
             services.log (LogSeverity::error, "swing command refused: " + status.reason);
             return;
         }
-        patternMirror.swing = swing;
+        mirrors.patternMirror.swing = swing;
         pushProgramsToViews();
     }
 
@@ -3429,12 +3429,12 @@ private:
         if (engine == nullptr)
             return;
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetCountInBarsCommand> (countInBarsMirror, bars)); ! status.ok)
+                std::make_unique<gc::core::undo::SetCountInBarsCommand> (mirrors.countInBarsMirror, bars)); ! status.ok)
         {
             services.log (LogSeverity::error, "count-in command refused: " + status.reason);
             return;
         }
-        countInBarsMirror = bars;
+        mirrors.countInBarsMirror = bars;
         pushProgramsToViews();
     }
 
@@ -3443,12 +3443,12 @@ private:
         if (engine == nullptr)
             return;
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (quantiseStrengthMirror, strength)); ! status.ok)
+                std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (mirrors.quantiseStrengthMirror, strength)); ! status.ok)
         {
             services.log (LogSeverity::error, "quantise strength command refused: " + status.reason);
             return;
         }
-        quantiseStrengthMirror = strength;
+        mirrors.quantiseStrengthMirror = strength;
         pushProgramsToViews();
     }
 
@@ -3492,7 +3492,7 @@ private:
     //==========================================================================
     void sequencerNoteLaneCommitted (int bank, int pad, int stepIndex, int note, int velocity) override
     {
-        const auto* current = findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        const auto* current = findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
         if (current == nullptr)
             return;   // the record vanished from the mirror (the feed lags): nothing to edit
         auto after = *current;
@@ -3502,10 +3502,10 @@ private:
 
     void sequencerNoteMoved (int bank, int pad, int stepIndex, int note, int newNote) override
     {
-        const auto* current = findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+        const auto* current = findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
         if (current == nullptr)
             return;
-        if (findNoteRecord (patternMirror, bank, pad, stepIndex, newNote) != nullptr)
+        if (findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, newNote) != nullptr)
         {
             // The target key is occupied: the visible refusal (a second
             // note-keyed record on one key is not a command - the story's
@@ -3525,8 +3525,8 @@ private:
         }
         auto moved = *current;   // the mirror stores what the doc now holds
         moved.note = newNote;
-        eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
-        patternMirror.steps.push_back (moved);
+        eraseNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
+        mirrors.patternMirror.steps.push_back (moved);
         pushProgramsToViews();
         services.log (LogSeverity::info, juce::String ("note moved at ") + juce::String (bank) + "/"
                           + juce::String (pad) + " step " + juce::String (stepIndex) + ": "
@@ -3604,15 +3604,15 @@ private:
         presetPending.unmatched.clear();
         for (const auto role : build.unmatched)
             presetPending.unmatched.push_back ((int) role);
-        presetPending.beforePattern = patternMirror;
-        presetPending.beforeTempo = tempoMirrorMilli;
+        presetPending.beforePattern = mirrors.patternMirror;
+        presetPending.beforeTempo = mirrors.tempoMirrorMilli;
 
         // The optimistic mirror: the command's exact end-state, canonically ordered.
-        patternMirror.length = after.length;
-        patternMirror.swing = after.swing;
+        mirrors.patternMirror.length = after.length;
+        mirrors.patternMirror.swing = after.swing;
         std::vector<gc::core::project::PatternStep> merged;
-        merged.reserve (patternMirror.steps.size() + after.bankSteps.size());
-        for (const auto& step : patternMirror.steps)
+        merged.reserve (mirrors.patternMirror.steps.size() + after.bankSteps.size());
+        for (const auto& step : mirrors.patternMirror.steps)
             if (step.bank != bank)
                 merged.push_back (step);
         for (const auto& step : after.bankSteps)
@@ -3625,9 +3625,9 @@ private:
             if (a.pad != b.pad) return a.pad < b.pad;
             return a.note < b.note;
         });
-        patternMirror.steps = std::move (merged);
-        tempoMirrorMilli = after.tempoMilliBpm;
-        tempoCommandsInFlight = 2;   // the story-18a optimistic window (the preset sets the tempo)
+        mirrors.patternMirror.steps = std::move (merged);
+        mirrors.tempoMirrorMilli = after.tempoMilliBpm;
+        mirrors.tempoCommandsInFlight = 2;   // the story-18a optimistic window (the preset sets the tempo)
         pushProgramsToViews();
         services.log (LogSeverity::info, juce::String ("preset applied: ") + preset->label + " on bank "
                                              + juce::String (bank) + " (" + juce::String ((int) after.bankSteps.size())
@@ -3644,9 +3644,9 @@ private:
         for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
         {
             const int padId = bank * gc::core::kPadsPerBank + pad;
-            if (padId < 0 || padId >= (int) programs.size())
+            if (padId < 0 || padId >= (int) mirrors.programs.size())
                 continue;
-            const auto& program = programs[(std::size_t) padId];
+            const auto& program = mirrors.programs[(std::size_t) padId];
             if (program.kind != gc::core::kPadProgramKindDrum || program.layers.empty())
                 continue;
             names[(std::size_t) pad] = index.nameFor (program.layers.front().hashHex);
@@ -3686,10 +3686,10 @@ private:
             return plan;
         }
 
-        plan.before.length = patternMirror.length;
-        plan.before.swing = patternMirror.swing;
-        plan.before.tempoMilliBpm = tempoMirrorMilli;
-        for (const auto& step : patternMirror.steps)
+        plan.before.length = mirrors.patternMirror.length;
+        plan.before.swing = mirrors.patternMirror.swing;
+        plan.before.tempoMilliBpm = mirrors.tempoMirrorMilli;
+        for (const auto& step : mirrors.patternMirror.steps)
             if (step.bank == bank)
                 plan.before.bankSteps.push_back (step);
 
@@ -3809,9 +3809,9 @@ private:
         }
         if (refusal.code == gc::core::engine::RefusalCode::commandRefused && refusal.stamp != presetPending.stamp)
         {
-            patternMirror = presetPending.beforePattern;
-            tempoMirrorMilli = presetPending.beforeTempo;
-            tempoCommandsInFlight = 0;
+            mirrors.patternMirror = presetPending.beforePattern;
+            mirrors.tempoMirrorMilli = presetPending.beforeTempo;
+            mirrors.tempoCommandsInFlight = 0;
             pushProgramsToViews();
             pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
                                                 presetPending.presetId, presetPending.bank,
@@ -3822,9 +3822,9 @@ private:
         }
         if (++presetPending.ticks > 30)
         {
-            patternMirror = presetPending.beforePattern;
-            tempoMirrorMilli = presetPending.beforeTempo;
-            tempoCommandsInFlight = 0;
+            mirrors.patternMirror = presetPending.beforePattern;
+            mirrors.tempoMirrorMilli = presetPending.beforeTempo;
+            mirrors.tempoCommandsInFlight = 0;
             pushProgramsToViews();
             pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
                                                 presetPending.presetId, presetPending.bank,
@@ -3844,7 +3844,7 @@ private:
         if (engine == nullptr)
             return;
         gc::core::undo::SetStepCommand::Slot beforeSlot;
-        if (const auto* current = findStep (patternMirror, bank, pad, stepIndex); current != nullptr)
+        if (const auto* current = findStep (mirrors.patternMirror, bank, pad, stepIndex); current != nullptr)
         {
             beforeSlot.present = true;
             beforeSlot.step = *current;
@@ -3858,8 +3858,8 @@ private:
             services.log (LogSeverity::error, "step command refused: " + status.reason);
             return;
         }
-        eraseStep (patternMirror, bank, pad, stepIndex);
-        patternMirror.steps.push_back (after);
+        eraseStep (mirrors.patternMirror, bank, pad, stepIndex);
+        mirrors.patternMirror.steps.push_back (after);
         pushProgramsToViews();
         if (successLog.isNotEmpty())
             services.log (LogSeverity::info, successLog);
@@ -3875,7 +3875,7 @@ private:
         if (engine == nullptr)
             return;
         gc::core::undo::SetStepCommand::Slot beforeSlot;
-        if (const auto* current = findNoteRecord (patternMirror, bank, pad, stepIndex, note); current != nullptr)
+        if (const auto* current = findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note); current != nullptr)
         {
             beforeSlot.present = true;
             beforeSlot.step = *current;
@@ -3889,8 +3889,8 @@ private:
             services.log (LogSeverity::error, "step command refused: " + status.reason);
             return;
         }
-        eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
-        patternMirror.steps.push_back (after);
+        eraseNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
+        mirrors.patternMirror.steps.push_back (after);
         pushProgramsToViews();
         if (successLog.isNotEmpty())
             services.log (LogSeverity::info, successLog);
@@ -3907,8 +3907,8 @@ private:
             return;
         gc::core::undo::SetStepCommand::Slot beforeSlot;
         const gc::core::project::PatternStep* current = note == gc::core::kNoteUnset
-                                                            ? findStep (patternMirror, bank, pad, stepIndex)
-                                                            : findNoteRecord (patternMirror, bank, pad, stepIndex, note);
+                                                            ? findStep (mirrors.patternMirror, bank, pad, stepIndex)
+                                                            : findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
         if (current == nullptr)
         {
             // The mirror lags (or the record is gone): a stale-mirror DEL must
@@ -3929,9 +3929,9 @@ private:
             return;
         }
         if (note == gc::core::kNoteUnset)
-            eraseNoteRecord (patternMirror, bank, pad, stepIndex, gc::core::kNoteUnset);
+            eraseNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, gc::core::kNoteUnset);
         else
-            eraseNoteRecord (patternMirror, bank, pad, stepIndex, note);
+            eraseNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
         pushProgramsToViews();
         services.log (LogSeverity::info,
                       juce::String ("step deleted at ") + juce::String (bank) + "/" + juce::String (pad)
@@ -3968,7 +3968,7 @@ private:
         if (engine == nullptr)
             return;
         const juce::int64 frames = gc::core::engine::Transport::barStartSamples (
-            juce::jlimit (0, gc::core::kMaxArrangementBars - 1, bar), 48000, tempoMirrorMilli);
+            juce::jlimit (0, gc::core::kMaxArrangementBars - 1, bar), 48000, mirrors.tempoMirrorMilli);
         if (auto status = engine->transportLocate (frames); ! status.ok)
             services.log (LogSeverity::warning, "transport locate refused: " + status.reason);
         else
@@ -4015,12 +4015,12 @@ private:
         if (engine == nullptr)
             return;
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetCountInBarsCommand> (countInBarsMirror, bars)); ! status.ok)
+                std::make_unique<gc::core::undo::SetCountInBarsCommand> (mirrors.countInBarsMirror, bars)); ! status.ok)
         {
             services.log (LogSeverity::error, "count-in command refused: " + status.reason);
             return;
         }
-        countInBarsMirror = bars;
+        mirrors.countInBarsMirror = bars;
         pushProgramsToViews();
     }
 
@@ -4029,12 +4029,12 @@ private:
         if (engine == nullptr)
             return;
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (quantiseStrengthMirror, strength)); ! status.ok)
+                std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (mirrors.quantiseStrengthMirror, strength)); ! status.ok)
         {
             services.log (LogSeverity::error, "quantise strength command refused: " + status.reason);
             return;
         }
-        quantiseStrengthMirror = strength;
+        mirrors.quantiseStrengthMirror = strength;
         pushProgramsToViews();
     }
 
@@ -4071,49 +4071,26 @@ private:
     {
         if (engine == nullptr)
             return;
-        const int target = gc::core::nudgedTempoMilliBpm (tempoMirrorMilli, deltaMilliBpm);
-        if (target == tempoMirrorMilli)
+        const int target = gc::core::nudgedTempoMilliBpm (mirrors.tempoMirrorMilli, deltaMilliBpm);
+        if (target == mirrors.tempoMirrorMilli)
             return;   // at the control's bound: nothing to command
         if (auto status = engine->executeDocCommand (
-                std::make_unique<gc::core::undo::SetTempoCommand> (tempoMirrorMilli, target)); ! status.ok)
+                std::make_unique<gc::core::undo::SetTempoCommand> (mirrors.tempoMirrorMilli, target)); ! status.ok)
         {
             services.log (LogSeverity::error, "tempo command refused: " + status.reason);
             return;
         }
-        tempoMirrorMilli = target;
+        mirrors.tempoMirrorMilli = target;
         // The enqueue success is NOT the engine verdict (pushCommand is
         // enqueue-only): keep the optimistic base for the next two UI ticks so
         // rapid taps chain in order, then serviceTempoMirror adopts the feed's
         // truth if the engine refused the command (the mirror can never stick).
-        tempoCommandsInFlight = 2;
+        mirrors.tempoCommandsInFlight = 2;
         services.log (LogSeverity::info, juce::String::formatted (
                           "tempo %.1f BPM (one undoable SetTempoCommand on the engine thread, AD-10)",
                           (double) target / 1000.0));
     }
 
-    // The tempo mirror's verdict service (2026-12-05): with no tempo command
-    // outstanding the feed is the truth; for the two ticks after an enqueue the
-    // optimistic base is kept so rapid taps chain in order, then a still-
-    // differing feed value is adopted (an engine-side refusal, or a doc change
-    // this shell did not issue) so the mirror never sticks.
-    void serviceTempoMirror (int feedMilliBpm)
-    {
-        if (tempoCommandsInFlight <= 0)
-        {
-            tempoMirrorMilli = feedMilliBpm;
-            return;
-        }
-        if (--tempoCommandsInFlight > 0)
-            return;
-        if (tempoMirrorMilli != feedMilliBpm)
-        {
-            services.log (LogSeverity::warning,
-                          juce::String::formatted (
-                              "tempo mirror re-seeded from the feed (%d mBPM): the last tempo command was refused or superseded",
-                              feedMilliBpm));
-            tempoMirrorMilli = feedMilliBpm;
-        }
-    }
 
     //==========================================================================
     // gc::ui::MainView::Listener — story 11: the Library pane's capture/
@@ -4401,7 +4378,7 @@ private:
         presetPending.active = false;
         commandedRecordArm = false;
         commandedNoteRepeat = false;
-        tempoCommandsInFlight = 0;
+        mirrors.tempoCommandsInFlight = 0;
         selectedSessionClipId = 0;
         selectedArrangeRegionId = 0;
         sessionHintText.clear();
@@ -4748,10 +4725,10 @@ private:
             // discipline), the bank-name mirror rides the same push.
             for (const auto& slot : slots)
                 if (slot.afterPresent)
-                    programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = slot.after;
+                    mirrors.programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = slot.after;
                 else
-                    programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = {};
-            bankNamesMirror = namesAfter;
+                    mirrors.programs[(std::size_t) (slot.bank * gc::core::kPadsPerBank + slot.pad)] = {};
+            mirrors.bankNamesMirror = namesAfter;
             pushProgramsToViews();
         }
 
@@ -5413,28 +5390,28 @@ private:
     //==========================================================================
     void seedProgramsFromDoc()
     {
-        for (auto& program : programs)
+        for (auto& program : mirrors.programs)
             program = gc::core::project::PadProgram {};
         for (const auto& pad : controller->doc().pads)
         {
             if (pad.bank < 0 || pad.bank >= gc::core::kPadBanks || pad.pad < 0 || pad.pad >= gc::core::kPadsPerBank)
                 continue;
-            programs[(std::size_t) (pad.bank * gc::core::kPadsPerBank + pad.pad)] = pad;
+            mirrors.programs[(std::size_t) (pad.bank * gc::core::kPadsPerBank + pad.pad)] = pad;
         }
         // Story 8 (AD-24): the capture tier's doc mirror seeds in the SAME
         // pre-start read — once the engine thread runs it is the single doc
         // mutator, so this is the tier's one safe full-doc source.
-        captureTier = controller->doc().captureVelocity;
+        mirrors.captureTier = controller->doc().captureVelocity;
         // Story 9 (AD-24): the pattern's doc mirror seeds in the SAME read —
         // steps/lane/pattern length/swing are PROJECT state (container v5).
-        patternMirror = controller->doc().pattern;
+        mirrors.patternMirror = controller->doc().pattern;
         // Story 10 (AD-24): the record surfaces' doc mirrors seed in the SAME
         // read (count-in bars + quantise strength are PROJECT state).
-        countInBarsMirror = controller->doc().countInBars;
-        tempoMirrorMilli = controller->doc().tempoMilliBpm;
-        quantiseStrengthMirror = controller->doc().quantiseStrength;
+        mirrors.countInBarsMirror = controller->doc().countInBars;
+        mirrors.tempoMirrorMilli = controller->doc().tempoMilliBpm;
+        mirrors.quantiseStrengthMirror = controller->doc().quantiseStrength;
         // Story 16a (D6): the bank names' doc mirror seeds in the SAME read.
-        bankNamesMirror = controller->doc().bankNames;
+        mirrors.bankNamesMirror = controller->doc().bankNames;
     }
 
     // One undoable SetPadProgramCommand from the mirror's before to the
@@ -5445,7 +5422,7 @@ private:
     {
         if (engine == nullptr)
             return;
-        const auto& before = programs[(std::size_t) padId];
+        const auto& before = mirrors.programs[(std::size_t) padId];
         gc::core::undo::SetPadProgramCommand::Slot beforeSlot;
         if (! before.layers.empty() || ! before.zones.empty())
         {
@@ -5466,7 +5443,7 @@ private:
             services.log (LogSeverity::error, "program command refused: " + status.reason);
             return;
         }
-        programs[(std::size_t) padId] = after;
+        mirrors.programs[(std::size_t) padId] = after;
         pushProgramsToViews();
     }
 
@@ -5475,8 +5452,8 @@ private:
         if (mainView == nullptr)
             return;
         mainView->performGrid().setPrograms (gridProgramVector());
-        mainView->performGrid().setCaptureTier (captureTier);   // story 8: the tier feed rides the same push
-        mainView->performGrid().setBankNames (bankNamesMirror);   // story 16a: the BankRow's display names
+        mainView->performGrid().setCaptureTier (mirrors.captureTier);   // story 8: the tier feed rides the same push
+        mainView->performGrid().setBankNames (mirrors.bankNamesMirror);   // story 16a: the BankRow's display names
         mainView->editor().setProgram (editorSummary());
         pushPatternToViews();   // story 9: the Steps pane's pattern mirror rides the same push
     }
@@ -5490,13 +5467,13 @@ private:
         if (mainView == nullptr)
             return;
         gc::ui::Sequencer::PatternSummary summary;
-        summary.length = patternMirror.length;
-        summary.swing = patternMirror.swing;
-        summary.countInBars = countInBarsMirror;
-        summary.quantiseStrength = quantiseStrengthMirror;
+        summary.length = mirrors.patternMirror.length;
+        summary.swing = mirrors.patternMirror.swing;
+        summary.countInBars = mirrors.countInBarsMirror;
+        summary.quantiseStrength = mirrors.quantiseStrengthMirror;
         summary.noteRepeatEnabled = commandedNoteRepeat;   // the engine's reflected state arrives on the transport feed
-        summary.steps.reserve (patternMirror.steps.size());
-        for (const auto& step : patternMirror.steps)
+        summary.steps.reserve (mirrors.patternMirror.steps.size());
+        for (const auto& step : mirrors.patternMirror.steps)
             summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
                                        step.probability, step.ratchet, step.length, step.note });
         mainView->stepsPane().setPattern (summary);
@@ -5505,7 +5482,7 @@ private:
         // and the instrument's chromatic base (the program mirror's feed).
         const int row = mainView->stepsPane().getSelectedRow();
         const int rowPadId = mainView->stepsPane().getBank() * gc::core::kPadsPerBank + row;
-        const auto& rowProgram = programs[(std::size_t) rowPadId];
+        const auto& rowProgram = mirrors.programs[(std::size_t) rowPadId];
         const bool rowIsMelodic = rowProgram.kind == gc::core::kPadProgramKindMelodic && ! rowProgram.zones.empty();
         int keyBase = 0;
         if (rowIsMelodic)
@@ -5522,7 +5499,7 @@ private:
         std::vector<gc::ui::PadGrid::ProgramInfo> out;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
-            const auto& program = programs[(std::size_t) padId];
+            const auto& program = mirrors.programs[(std::size_t) padId];
             if (program.layers.empty() && program.zones.empty())
                 continue;
             gc::ui::PadGrid::ProgramInfo info;
@@ -5569,14 +5546,14 @@ private:
         const int selected = selectedPadId;   // the tick-synced mirror (see the tick timer)
         if (selected < 0)
             return summary;
-        const auto& program = programs[(std::size_t) selected];
+        const auto& program = mirrors.programs[(std::size_t) selected];
         summary.bank = program.bank;
         summary.pad = program.pad;
         summary.outputTrackId = program.outputTrackId;
         summary.kind = program.kind;   // story 12: the kind drives the card's branch
         // Story 13 (D5): the Out selector's feed — Master plus the doc's
         // tracks (the tracks mirror, doc order).
-        for (const auto& track : tracksMirror)
+        for (const auto& track : mirrors.tracksMirror)
         {
             summary.trackIds.push_back (track.id);
             summary.trackNames.push_back (track.name);
@@ -5775,13 +5752,13 @@ private:
         // program's copy with only the output field moved.
         const int padId = bank * gc::core::kPadsPerBank + pad;
         if (padId < 0 || padId >= gc::core::kPadCount
-            || programs[(std::size_t) padId].layers.empty())
+            || mirrors.programs[(std::size_t) padId].layers.empty())
             return;   // routing requires the track to exist first AND the pad to be programmed (D1)
         gc::core::undo::SetPadProgramCommand::Slot before, after;
         before.present = true;
-        before.program = programs[(std::size_t) padId];
+        before.program = mirrors.programs[(std::size_t) padId];
         after.present = true;
-        after.program = programs[(std::size_t) padId];
+        after.program = mirrors.programs[(std::size_t) padId];
         after.program.outputTrackId = trackId;
         if (engine != nullptr)
             juce::ignoreUnused (engine->executeDocCommand (
@@ -5832,8 +5809,8 @@ private:
         // track (or saying none is); cancelling commits nothing.
         juce::StringArray routed;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-            if (programs[(std::size_t) padId].outputTrackId == trackId
-                && ! programs[(std::size_t) padId].layers.empty())
+            if (mirrors.programs[(std::size_t) padId].outputTrackId == trackId
+                && ! mirrors.programs[(std::size_t) padId].layers.empty())
                 routed.add (juce::String ("bank ") + juce::String (padId / gc::core::kPadsPerBank)
                                 + " pad " + juce::String (padId % gc::core::kPadsPerBank));
         juce::String text = "Remove track " + juce::String ((juce::int64) trackId) + "? ";
@@ -5855,7 +5832,7 @@ private:
             juce::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::RemoveTrackCommand> (
                     [&] () -> gc::core::project::Track {
-                        for (const auto& track : tracksMirror)
+                        for (const auto& track : mirrors.tracksMirror)
                             if (track.id == trackId)
                                 return track;
                         return gc::core::project::Track {};
@@ -5949,7 +5926,7 @@ private:
 
     [[nodiscard]] const gc::core::project::Clip* findMirroredClip (std::int64_t clipId) const
     {
-        for (const auto& clip : clipsMirror)
+        for (const auto& clip : mirrors.clipsMirror)
             if (clip.id == clipId)
                 return &clip;
         return nullptr;
@@ -6723,7 +6700,7 @@ private:
                 {
                     session.lastEngineDocRevision = engineFrame.docRevision;
                     state.tempoMilliBpm = engineFrame.tempoMilliBpm;
-                    session.serviceTempoMirror (engineFrame.tempoMilliBpm);
+                    serviceTempoMirror (session.mirrors, engineFrame.tempoMilliBpm, session.services);
                     state.metronome = engineFrame.metronomeEnabled;   // the engine's reflected target state
                     // Story 10 (AD-22/AD-24): the engine's reflected record
                     // arm / note repeat (the taps derive from the shell's
@@ -6753,7 +6730,8 @@ private:
                 {
                     session.lastSeenResetGeneration = engineFrame.resetGeneration;
                     session.lastSeenDocRevision = engineFrame.docRevision;
-                    session.resyncMirrorsFromFeed (engineFrame.patternFeed);
+                    resyncMirrorsFromFeed (session.mirrors, engineFrame.patternFeed, session.controller.get(), session.services);
+                    session.pushProgramsToViews();
                     session.lastSessionFeed = engineFrame.sessionFeed;
                     session.pushLibraryFeeds();   // the chooser's track list is empty after the reset
                     session.pushArrangeFeed();
@@ -6761,7 +6739,8 @@ private:
                 if (hasEngine && engineFrame.docRevision != session.lastSeenDocRevision)
                 {
                     session.lastSeenDocRevision = engineFrame.docRevision;
-                    session.resyncMirrorsFromFeed (engineFrame.patternFeed);
+                    resyncMirrorsFromFeed (session.mirrors, engineFrame.patternFeed, session.controller.get(), session.services);
+                    session.pushProgramsToViews();
                     // Story 15 (D12): the prewarm rides the doc-revision change
                     // — a newly assigned region's cache mints (or is reused)
                     // on the next tick, off the gesture path.
@@ -6806,7 +6785,7 @@ private:
                 // Story 12: the stale program mirrors' reseed retry — a digest
                 // change whose gate-checked doc read was skipped (a command
                 // mid-application) retries on every tick until it lands.
-                session.reseedStaleProgramMirrors();
+                juce::ignoreUnused (reseedStaleProgramMirrors (session.mirrors, session.controller.get(), session.services));
 
                 // The editor's engine-state feed: the ACTIVITY chips (AD-24).
                 if (hasEngine)
@@ -7076,109 +7055,7 @@ private:
         return info.sampleRate > 0.0 ? (int) info.sampleRate : (int) gc::core::kDefaultSampleRateHz;
     }
 
-    // Story 10 (AD-24): the mirror re-sync — the engine's pattern feed is the
-    // exchanged copy the shells re-sync from on a doc-revision change (the
-    // undo button moves the doc outside this shell's commands). The mirrors
-    // are replaced wholesale: length/swing/steps (offsets included), the
-    // count-in and strength mirrors, and the capture tier.
-    void resyncMirrorsFromFeed (const gc::core::engine::PatternFeed& feed)
-    {
-        patternMirror.length = feed.length;
-        patternMirror.swing = feed.swing;
-        patternMirror.steps.assign (feed.steps, feed.steps + feed.stepCount);
-        countInBarsMirror = feed.countInBars;
-        quantiseStrengthMirror = feed.quantiseStrength;
-        if (gc::ui::PadGrid::isTierVelocity (feed.captureVelocity))
-            captureTier = feed.captureVelocity;
 
-        // Story 13: the TRACKS mirror re-seed (the tracks mirror feeds the
-        // Out selector and the mixer commands' doc rows) — a gate-checked
-        // read, the same discipline the program mirrors use.
-        if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
-        {
-            tracksMirror = controller->doc().tracks;
-            // Story 14: the CLIPS mirror rides the same gate-checked read —
-            // the Session pane's edit gestures build their SetClip /
-            // LoadClip commands' before/after from it (the doc rows).
-            clipsMirror = controller->doc().clips;
-            // Story 16a (D6): the BANK-NAME mirror rides the same re-sync —
-            // an undone ImportPadKitCommand restores the doc's names, and the
-            // BankRow must follow (the doc-revision change surfaces here).
-            bankNamesMirror = controller->doc().bankNames;
-        }
-
-        // Story 12: the PROGRAM digest re-seed - the story-10 ledger item's
-        // settle. A doc revision this shell did not command (an undone
-        // SetPadProgramCommand) lands here; a digest change (kind + layer/
-        // zone count + the first hash's key, per pad) flags that pad's full
-        // mirror copy stale, and the gate-checked re-seed (retried every tick
-        // until the gate allows the doc read) replaces the copy - the grid's
-        // badges AND the editor's feed follow the undo.
-        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-        {
-            const auto& row = feed.programDigest[padId];
-            auto& mirrored = programDigestMirror[(std::size_t) padId];
-            if (mirrored.kind == row.kind && mirrored.layerCount == row.layerCount
-                && mirrored.zoneCount == row.zoneCount && mirrored.firstHashKey == row.firstHashKey
-                && mirrored.programKey == row.programKey)
-                continue;
-            mirrored = row;
-            programMirrorStale[(std::size_t) padId] = true;
-        }
-        reseedStaleProgramMirrors();
-        pushProgramsToViews();
-    }
-
-    // The stale program mirrors' re-seed: a GATE-CHECKED doc read (the same
-    // quiescence discipline the autosave's save path runs - the ledgered
-    // plain-counter race class applies and is accepted there). A busy gate
-    // retries on the next tick (commands apply in microseconds on the engine
-    // thread; the 10 Hz tick outpaces any real delay).
-    void reseedStaleProgramMirrors()
-    {
-        bool anyStale = false;
-        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-            if (programMirrorStale[(std::size_t) padId])
-            {
-                anyStale = true;
-                break;
-            }
-        if (! anyStale || controller == nullptr || ! controller->isOpen())
-            return;
-        if (! controller->undo().gate().isQuiescent())
-            return;   // a command is mid-application: the next tick retries
-        const auto& doc = controller->doc();
-        bool changed = false;
-        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-        {
-            if (! programMirrorStale[(std::size_t) padId])
-                continue;
-            const int bank = padId / gc::core::kPadsPerBank;
-            const int pad = padId % gc::core::kPadsPerBank;
-            const gc::core::project::PadProgram* docProgram = nullptr;
-            for (const auto& program : doc.pads)
-                if (program.bank == bank && program.pad == pad)
-                {
-                    docProgram = &program;
-                    break;
-                }
-            const gc::core::project::PadProgram emptyProgram {};
-            const auto& resolved = docProgram != nullptr ? *docProgram : emptyProgram;
-            // The digest and the doc can be one publish apart; only touch the
-            // mirror when the doc's program ACTUALLY differs (an idempotent
-            // re-seed - a feed/doc phase difference must not loop forever).
-            if (! (programs[(std::size_t) padId] == resolved))
-            {
-                programs[(std::size_t) padId] = resolved;
-                changed = true;
-            }
-            programMirrorStale[(std::size_t) padId] = false;
-        }
-        if (changed)
-            services.log (LogSeverity::info,
-                          "program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; "
-                          "undone program edits surface here)");
-    }
 
     // Story 12: the source card's peaks feed — the SELECTED ZONE's blob read
     // through the Importer's peaks path (the guarded decode, off-RT), cached
@@ -7191,10 +7068,10 @@ private:
         if (mainView == nullptr || selectedPadId < 0)
             return;
         auto& editor = mainView->editor();
-        if (! editor.isMelodic() || selectedPadId >= (int) programs.size())
+        if (! editor.isMelodic() || selectedPadId >= (int) mirrors.programs.size())
             return;
         const int zone = editor.selectedZoneIndex();
-        const auto& program = programs[(std::size_t) selectedPadId];
+        const auto& program = mirrors.programs[(std::size_t) selectedPadId];
         if (zone < 0 || zone >= (int) program.zones.size())
             return;
         const auto& zoneRecord = program.zones[(std::size_t) zone];
@@ -7276,20 +7153,9 @@ private:
     bool captureCommitFailed_ = false;
     int takeCounter_ = 1;
 
-    // The rendered program mirror (story 7): seeded from the doc before the
-    // engine starts, then updated from the commands this shell issues. An
-    // empty layers list = the pad is unassigned.
-    std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
-    // Story 16a (D6): the banks' display-name mirror - PROJECT state, seeded
-    // before the engine starts and updated only from accepted
-    // ImportPadKitCommands (the story-7 mirror pattern).
-    std::array<juce::String, gc::core::kPadBanks> bankNamesMirror {};
-    // Story 13: the tracks mirror (the Out selector's feed and the mixer
-    // commands' doc rows; re-seeded with the pattern feed's revision).
-    std::vector<gc::core::project::Track> tracksMirror;
-    // Story 14: the clips mirror (the Session pane's edit commands' doc rows;
-    // the same gate-checked re-seed).
-    std::vector<gc::core::project::Clip> clipsMirror;
+    // Story 27-B (ui/ShellOrchestration.h): the doc mirrors the shell
+    // re-syncs from the engine's pattern feed and updates from its commands.
+    ShellMirrors mirrors;
     // Story 14: the last-touched session slot's clip (the UI-transient
     // selection the Arrange pane's place gesture reads, AD-24) and the
     // session/arrange panes' refusal/hint line (stale-but-honest, the
@@ -7298,26 +7164,10 @@ private:
     std::int64_t selectedSessionClipId = 0;
     juce::String sessionHintText;
     gc::core::engine::SessionFeed lastSessionFeed {};
-    // Story 9 (AD-24): the pattern's doc mirror — PROJECT state, seeded before
-    // engine.start() and updated ONLY from the step/length/swing commands this
-    // shell issued (the story-7 mirror pattern) plus the story-10 feed
-    // re-sync. No engine-side component reads it.
-    gc::core::project::Pattern patternMirror {};
-    // Story 8 (AD-24): the capture tier's doc mirror — PROJECT state, seeded
-    // before engine.start() and updated ONLY from accepted SetCaptureTier
-    // commands (the story-7 mirror pattern). No engine-side component reads it.
-    int captureTier = gc::core::kDefaultCaptureVelocity;
-    // Story 10 (AD-24): the record surfaces' doc mirrors — PROJECT state,
-    // seeded pre-start, updated from accepted commands and re-synced from the
-    // engine's pattern feed on a doc-revision change (the undo surface).
-    int countInBarsMirror = gc::core::kDefaultCountInBars;
-    int tempoMirrorMilli = gc::core::kDefaultTempoMilliBpm;   // the tempo drawer's doc mirror
-    int tempoCommandsInFlight = 0;      // ticks of optimistic tolerance after an enqueue
     // Story 20 follow-up: a short-lived friendly notice in the transport strip
     // (e.g. "Already assigned to B3-0 (Virus Reese)"). UI-transient, 30 ticks.
     juce::String assignNoticeText;
     int assignNoticeTicks = 0;
-    int quantiseStrengthMirror = gc::core::kDefaultQuantiseStrength;
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
     std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark
@@ -7353,14 +7203,6 @@ private:
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
     int lastStepsBank = -1;  // story 19: the Steps pane's fed bank/row (the tick's change gate)
     int lastStepsRow = -1;
-
-    // Story 12: the program digest mirror + the stale flags — the pattern
-    // feed's per-pad digest (kind + layer/zone count + the first hash's key)
-    // is compared on every revision change; a flagged pad's full copy
-    // re-seeds through the gate-checked doc read (the story-10 ledger item's
-    // settle).
-    std::array<gc::core::engine::ProgramDigestRow, gc::core::kPadCount> programDigestMirror {};
-    std::array<bool, gc::core::kPadCount> programMirrorStale {};
 
     // Story 12: the source card's peaks-feed cache (the selected zone's
     // identity — the entry is immutable, so the cache is exact).

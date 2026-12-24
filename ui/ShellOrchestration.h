@@ -55,4 +55,67 @@ void eraseStep (gc::core::project::Pattern& pattern, int bank, int pad, int step
 // numbers carry the 64/32 story-7 pair for the voice budget, and the story-9
 // pair (attempted/capacity) for the sequencer window.
 [[nodiscard]] juce::String refusalTextFor (const gc::core::engine::Refusal& refusal);
+
+//==============================================================================
+// Section 27-B: the shell mirrors (the doc mirrors the shells re-sync from
+// the engine's pattern feed and update from their own accepted commands) and
+// the mirror verdict services (the F9/A4 class).
+//==============================================================================
+struct ShellMirrors
+{
+    // The rendered program mirror (story 7): seeded from the doc before the
+    // engine starts, then updated from the commands the shell issues. An
+    // empty layers list = the pad is unassigned.
+    std::array<gc::core::project::PadProgram, gc::core::kPadCount> programs {};
+    // Story 16a (D6): the banks' display-name mirror - PROJECT state, seeded
+    // before the engine starts and updated only from accepted
+    // ImportPadKitCommands (the story-7 mirror pattern).
+    std::array<juce::String, gc::core::kPadBanks> bankNamesMirror {};
+    // Story 13: the tracks mirror (the Out selector's feed and the mixer
+    // commands' doc rows; re-seeded with the pattern feed's revision).
+    std::vector<gc::core::project::Track> tracksMirror;
+    // Story 14: the clips mirror (the Session pane's edit commands' doc rows;
+    // the same gate-checked re-seed).
+    std::vector<gc::core::project::Clip> clipsMirror;
+    // Story 9 (AD-24): the pattern's doc mirror - PROJECT state, seeded before
+    // engine.start() and updated ONLY from the step/length/swing commands this
+    // shell issued (the story-7 mirror pattern) plus the story-10 feed
+    // re-sync. No engine-side component reads it.
+    gc::core::project::Pattern patternMirror {};
+    // Story 8 (AD-24): the capture tier's doc mirror.
+    int captureTier = gc::core::kDefaultCaptureVelocity;
+    // Story 10 (AD-24): the record surfaces' doc mirrors.
+    int countInBarsMirror = gc::core::kDefaultCountInBars;
+    int tempoMirrorMilli = gc::core::kDefaultTempoMilliBpm;   // the tempo drawer's doc mirror
+    int tempoCommandsInFlight = 0;      // ticks of optimistic tolerance after an enqueue
+    int quantiseStrengthMirror = gc::core::kDefaultQuantiseStrength;
+    // Story 12: the program digest mirror + the stale flags - the pattern
+    // feed's per-pad digest is compared on every revision change; a flagged
+    // pad's full copy re-seeds through the gate-checked doc read.
+    std::array<gc::core::engine::ProgramDigestRow, gc::core::kPadCount> programDigestMirror {};
+    std::array<bool, gc::core::kPadCount> programMirrorStale {};
+};
+
+// Story 10 (AD-24): the mirror re-sync - the engine's pattern feed is the
+// exchanged copy the shells re-sync from on a doc-revision change. The
+// mirrors are replaced wholesale: length/swing/steps (offsets included), the
+// count-in and strength mirrors, and the capture tier. The trailing view
+// push (pushProgramsToViews) stays in the shell, called immediately after.
+void resyncMirrorsFromFeed (ShellMirrors& mirrors, const gc::core::engine::PatternFeed& feed,
+                            gc::core::project::ProjectController* controller,
+                            gc::core::io::IPlatformServicesPort& services);
+
+// The stale program mirrors' re-seed: a GATE-CHECKED doc read. A busy gate
+// retries on the next tick. Returns whether the mirror actually changed (the
+// log line is written only on a real change).
+[[nodiscard]] bool reseedStaleProgramMirrors (ShellMirrors& mirrors,
+                                              gc::core::project::ProjectController* controller,
+                                              gc::core::io::IPlatformServicesPort& services);
+
+// The tempo mirror's verdict service (2026-12-05): with no tempo command
+// outstanding the feed is the truth; for the two ticks after an enqueue the
+// optimistic base is kept so rapid taps chain in order, then a still-
+// differing feed value is adopted (an engine-side refusal, or a doc change
+// this shell did not issue) so the mirror never sticks.
+void serviceTempoMirror (ShellMirrors& mirrors, int feedMilliBpm, gc::core::io::IPlatformServicesPort& services);
 } // namespace gc::ui::shell

@@ -82,4 +82,119 @@ juce::String refusalTextFor (const gc::core::engine::Refusal& refusal)
             return {};
     }
 }
+
+//==============================================================================
+// Section 27-B: ShellMirrors and the mirror verdict services.
+//==============================================================================
+
+void resyncMirrorsFromFeed (ShellMirrors& mirrors, const gc::core::engine::PatternFeed& feed,
+                            gc::core::project::ProjectController* controller,
+                            gc::core::io::IPlatformServicesPort& services)
+{
+    mirrors.patternMirror.length = feed.length;
+    mirrors.patternMirror.swing = feed.swing;
+    mirrors.patternMirror.steps.assign (feed.steps, feed.steps + feed.stepCount);
+    mirrors.countInBarsMirror = feed.countInBars;
+    mirrors.quantiseStrengthMirror = feed.quantiseStrength;
+    if (PadGrid::isTierVelocity (feed.captureVelocity))
+        mirrors.captureTier = feed.captureVelocity;
+
+    // Story 13: the TRACKS mirror re-seed (the tracks mirror feeds the
+    // Out selector and the mixer commands' doc rows) - a gate-checked
+    // read, the same discipline the program mirrors use.
+    if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
+    {
+        mirrors.tracksMirror = controller->doc().tracks;
+        // Story 14: the CLIPS mirror rides the same gate-checked read.
+        mirrors.clipsMirror = controller->doc().clips;
+        // Story 16a (D6) / epic-1 retro A4 (F9): the BANK-NAME mirror rides
+        // the same re-sync - an undone ImportPadKitCommand (or a project
+        // reset) restores the doc's names, and the BankRow must follow.
+        mirrors.bankNamesMirror = controller->doc().bankNames;
+    }
+
+    // Story 12: the PROGRAM digest re-seed - a digest change (kind + layer/
+    // zone count + the first hash's key, per pad) flags that pad's full
+    // mirror copy stale, and the gate-checked re-seed (retried every tick
+    // until the gate allows the doc read) replaces the copy.
+    for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+    {
+        const auto& row = feed.programDigest[padId];
+        auto& mirrored = mirrors.programDigestMirror[(std::size_t) padId];
+        if (mirrored.kind == row.kind && mirrored.layerCount == row.layerCount
+            && mirrored.zoneCount == row.zoneCount && mirrored.firstHashKey == row.firstHashKey
+            && mirrored.programKey == row.programKey)
+            continue;
+        mirrored = row;
+        mirrors.programMirrorStale[(std::size_t) padId] = true;
+    }
+    juce::ignoreUnused (reseedStaleProgramMirrors (mirrors, controller, services));
+}
+
+bool reseedStaleProgramMirrors (ShellMirrors& mirrors, gc::core::project::ProjectController* controller,
+                                gc::core::io::IPlatformServicesPort& services)
+{
+    bool anyStale = false;
+    for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+        if (mirrors.programMirrorStale[(std::size_t) padId])
+        {
+            anyStale = true;
+            break;
+        }
+    if (! anyStale || controller == nullptr || ! controller->isOpen())
+        return false;
+    if (! controller->undo().gate().isQuiescent())
+        return false;   // a command is mid-application: the next tick retries
+    const auto& doc = controller->doc();
+    bool changed = false;
+    for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+    {
+        if (! mirrors.programMirrorStale[(std::size_t) padId])
+            continue;
+        const int bank = padId / gc::core::kPadsPerBank;
+        const int pad = padId % gc::core::kPadsPerBank;
+        const gc::core::project::PadProgram* docProgram = nullptr;
+        for (const auto& program : doc.pads)
+            if (program.bank == bank && program.pad == pad)
+            {
+                docProgram = &program;
+                break;
+            }
+        const gc::core::project::PadProgram emptyProgram {};
+        const auto& resolved = docProgram != nullptr ? *docProgram : emptyProgram;
+        // The digest and the doc can be one publish apart; only touch the
+        // mirror when the doc's program ACTUALLY differs (an idempotent
+        // re-seed - a feed/doc phase difference must not loop forever).
+        if (! (mirrors.programs[(std::size_t) padId] == resolved))
+        {
+            mirrors.programs[(std::size_t) padId] = resolved;
+            changed = true;
+        }
+        mirrors.programMirrorStale[(std::size_t) padId] = false;
+    }
+    if (changed)
+        services.log (gc::core::io::LogSeverity::info,
+                      "program mirrors re-seeded from the doc (the pattern feed's digest flagged the change; "
+                      "undone program edits surface here)");
+    return changed;
+}
+
+void serviceTempoMirror (ShellMirrors& mirrors, int feedMilliBpm, gc::core::io::IPlatformServicesPort& services)
+{
+    if (mirrors.tempoCommandsInFlight <= 0)
+    {
+        mirrors.tempoMirrorMilli = feedMilliBpm;
+        return;
+    }
+    if (--mirrors.tempoCommandsInFlight > 0)
+        return;
+    if (mirrors.tempoMirrorMilli != feedMilliBpm)
+    {
+        services.log (gc::core::io::LogSeverity::warning,
+                      juce::String::formatted (
+                          "tempo mirror re-seeded from the feed (%d mBPM): the last tempo command was refused or superseded",
+                          feedMilliBpm));
+        mirrors.tempoMirrorMilli = feedMilliBpm;
+    }
+}
 } // namespace gc::ui::shell
