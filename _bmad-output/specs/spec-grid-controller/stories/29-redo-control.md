@@ -103,11 +103,12 @@ feature work beyond publishing availability; container stays v12.
   `0x1e4528859f1d50fa`.
 - Android compile gate `build-fold7.bat` (assembleDebug) green at each
   Android-touching commit. No on-device run.
-- Owner legs OPEN: **W144** (Windows), **F159** (Fold7).
+- Owner leg **F159** (Fold7): **P** 2026-12-24 - owner report on the release build ("works as described").
+- Owner leg **W144** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate (blind, edge-case, verification-gap): NOT run yet.
-- Owner device legs W144 / F159: OPEN.
+- Owner device legs: F159 PASSED 2026-12-24; W144 OPEN.
 - Status: `review` (implementation and tests green; no done stamp).

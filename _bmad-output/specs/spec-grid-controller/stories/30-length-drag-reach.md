@@ -86,11 +86,12 @@ engine change.
   pairs, 132 identical = 1,794 Windows lines, 32 documented differences).
 - Goldens unchanged: `affb3e0eddf2a747`, `0x87a86aeb5a008909`,
   `0x1e4528859f1d50fa`. Android `assembleDebug` green; no device run.
-- Owner legs OPEN: **W145** (Windows), **F160** (Fold7, cover).
+- Owner leg **F160** (Fold7, cover): **P** 2026-12-24 - owner report on the release build ("works as described").
+- Owner leg **W145** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner device legs W145 / F160: OPEN.
+- Owner device legs: F160 PASSED 2026-12-24; W145 OPEN.
 - Status: `review`.

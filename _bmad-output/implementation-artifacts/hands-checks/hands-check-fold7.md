@@ -439,10 +439,10 @@ Run by touch on the next Fold7 build; report one line per row (`F155 P - ...`). 
 
 ## Epic 2 - Stories 29-39 (Fold7, 2026-12-24)
 
-Run by touch on the next Fold7 build; report one line per row (`F159 P - ...`). All nine rows are OPEN (not yet run).
+Run by touch on the next Fold7 build; report one line per row (`F159 P - ...`). Seven of the nine rows are OPEN; F159 and F160 PASSED 2026-12-24 (owner report, release build at 473ecb3: "works as described").
 
-- **F159** - W144 by touch (short tap = undo, 350 ms hold = one redo; hint dimmed with nothing to redo).
-- **F160** - W145 on the cover: LEN `-` / `+` steppers walk 16, 32, 64 then `+` is dimmed; drag LEN 100 % to 6400 % in one swipe.
+- **F159** - W144 by touch (short tap = undo, 350 ms hold = one redo; hint dimmed with nothing to redo). -> **P** 2026-12-24 - owner: works as described.
+- **F160** - W145 on the cover: LEN `-` / `+` steppers walk 16, 32, 64 then `+` is dimmed; drag LEN 100 % to 6400 % in one swipe. -> **P** 2026-12-24 - owner: works as described.
 - **F161** - W146 on the cover and unfolded: the amber grip is where the drag works; the lane scroll bar shows with the region card open and dragging the names moves the lanes.
 - **F162** - W147 on the cover and unfolded: a five-zone melodic program scrolls to the source card; no two cells overlap and every cell is at least 44 px on the cover.
 - **F163** - Story 33 release acceptance: three RELEASE runs of the plain acceptance leg at the story-33 build; record per track the underruns and the first/last underrun playhead. Target A1/A2 strict zero; if drops remain classify each by its first-underrun playhead (before the first region start = fill, at a region boundary = handoff, after a slow apply = the log names the op) and write the numbers to the ledger.
