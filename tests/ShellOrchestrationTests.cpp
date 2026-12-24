@@ -46,6 +46,29 @@ struct ControllerFixture
     gc::testsupport::LogRecorder services;
     project::ProjectController controller;
 };
+
+// A fixed sample-name table for the preset planner (the shell's
+// index.nameFor behind the SampleNameLookup interface).
+struct FixedNameLookup final : shell::SampleNameLookup
+{
+    std::map<juce::String, juce::String> names;
+
+    [[nodiscard]] juce::String sampleNameFor (const juce::String& hashHex) const override
+    {
+        const auto it = names.find (hashHex);
+        return it == names.end() ? juce::String() : it->second;
+    }
+};
+
+// A drum program on pad padId with a layer whose hash maps to `sampleName`.
+void assignDrumPad (shell::ShellMirrors& mirrors, FixedNameLookup& names, int padId,
+                    const juce::String& sampleName)
+{
+    const juce::String hash = "hash-" + juce::String (padId);
+    mirrors.programs[(std::size_t) padId] = project::migrateLegacyPadProgram (
+        padId / gc::core::kPadsPerBank, padId % gc::core::kPadsPerBank, hash);
+    names.names[hash] = sampleName;
+}
 } // namespace
 
 //==============================================================================
@@ -292,4 +315,131 @@ TEST_CASE ("serviceTempoMirror keeps the optimistic value for two ticks then ado
     shell::serviceTempoMirror (mirrors, 100000, services);
     CHECK (mirrors.tempoMirrorMilli == 100000);
     CHECK (services.entries.size() == 1);
+}
+
+//==============================================================================
+// 27-C: preset planning.
+//==============================================================================
+
+namespace
+{
+// Bank 2 with a full 7-role kit on pads 0..6.
+void fillFullKit (shell::ShellMirrors& mirrors, FixedNameLookup& names, int bank)
+{
+    const int base = bank * gc::core::kPadsPerBank;
+    assignDrumPad (mirrors, names, base + 0, "Kick");
+    assignDrumPad (mirrors, names, base + 1, "Snare");
+    assignDrumPad (mirrors, names, base + 2, "Clap");
+    assignDrumPad (mirrors, names, base + 3, "Closed Hat");
+    assignDrumPad (mirrors, names, base + 4, "Open Hat");
+    assignDrumPad (mirrors, names, base + 5, "Perc");
+    assignDrumPad (mirrors, names, base + 6, "Bass");
+}
+} // namespace
+
+TEST_CASE ("the role mapping prefers the specific role and the lowest pad")
+{
+    shell::ShellMirrors mirrors;
+    FixedNameLookup names;
+    // Bank 0: "Bass Drum" is a kick (not a bass), "Open Hat" is an open hat
+    // (not a closed hat); pad 2 is also a kick but pad 0 is the lower pad.
+    assignDrumPad (mirrors, names, 0, "Bass Drum");
+    assignDrumPad (mirrors, names, 1, "Open Hat");
+    assignDrumPad (mirrors, names, 2, "Kick 808");
+    assignDrumPad (mirrors, names, 5, "Bass");
+    // A melodic program's zones are not drum roles (ignored).
+    project::PadProgram melodic;
+    melodic.bank = 0;
+    melodic.pad = 3;
+    melodic.kind = gc::core::kPadProgramKindMelodic;
+    project::InstrumentZone zone;
+    zone.hashHex = "zone-hash";
+    zone.keyLow = 60;
+    zone.keyHigh = 72;
+    melodic.zones.push_back (zone);
+    mirrors.programs[3] = melodic;
+    names.names["zone-hash"] = "Kick";
+
+    const auto mapping = shell::presetRoleMappingForBank (mirrors, 0, names);
+    CHECK (mapping.pad[(std::size_t) gc::core::seq::StepPresetRole::kick] == 0);
+    CHECK (mapping.pad[(std::size_t) gc::core::seq::StepPresetRole::openHat] == 1);
+    CHECK (mapping.pad[(std::size_t) gc::core::seq::StepPresetRole::bass] == 5);
+    CHECK (mapping.pad[(std::size_t) gc::core::seq::StepPresetRole::closedHat] == -1);
+    CHECK (mapping.pad[(std::size_t) gc::core::seq::StepPresetRole::snare] == -1);
+}
+
+TEST_CASE ("planPreset is identity when the bank already matches")
+{
+    shell::ShellMirrors mirrors;
+    FixedNameLookup names;
+    fillFullKit (mirrors, names, 2);
+    // A dangling record on another bank must not enter the plan's before side.
+    project::PatternStep otherBank;
+    otherBank.bank = 3;
+    otherBank.pad = 0;
+    otherBank.step = 1;
+    otherBank.on = 1;
+    otherBank.velocity = 90;
+    mirrors.patternMirror.steps.push_back (otherBank);
+
+    const auto plan = shell::planPreset (mirrors, 2, 0, names);
+    REQUIRE (plan.preset != nullptr);
+    CHECK (plan.refusal.isEmpty());
+    CHECK_FALSE (plan.identity);
+    CHECK_FALSE (plan.build.steps.empty());
+    for (const auto& step : plan.before.bankSteps)
+        CHECK (step.bank == 2);
+
+    // Apply the plan's exact end state to the mirror and re-plan: the preset
+    // now matches (the UI's OVERWRITE confirm gate skips the prompt).
+    mirrors.patternMirror.length = plan.after.length;
+    mirrors.patternMirror.swing = plan.after.swing;
+    mirrors.tempoMirrorMilli = plan.after.tempoMilliBpm;
+    std::vector<project::PatternStep> merged;
+    for (const auto& step : mirrors.patternMirror.steps)
+        if (step.bank != 2)
+            merged.push_back (step);
+    for (const auto& step : plan.after.bankSteps)
+        merged.push_back (step);
+    mirrors.patternMirror.steps = merged;
+
+    const auto again = shell::planPreset (mirrors, 2, 0, names);
+    REQUIRE (again.preset != nullptr);
+    CHECK (again.refusal.isEmpty());
+    CHECK (again.identity);
+    CHECK (again.before == again.after);
+    CHECK (again.build.steps == plan.build.steps);
+
+    // An unknown preset id is a null plan (no refusal, no build).
+    const auto unknown = shell::planPreset (mirrors, 2, 999, names);
+    CHECK (unknown.preset == nullptr);
+    CHECK_FALSE (unknown.identity);
+}
+
+TEST_CASE ("planPreset names the missing roles for an unmapped bank")
+{
+    shell::ShellMirrors mirrors;
+    FixedNameLookup names;
+
+    const auto plan = shell::planPreset (mirrors, 0, 0, names);
+    REQUIRE (plan.preset != nullptr);
+    CHECK (plan.build.steps.empty());
+    CHECK_FALSE (plan.identity);
+    CHECK (plan.refusal.startsWith ("refused: bank 0 has no recognisable role names - missing: "));
+    REQUIRE_FALSE (plan.build.unmatched.empty());
+    for (const auto role : plan.build.unmatched)
+        CHECK (plan.refusal.contains (gc::core::seq::stepPresetRoleName (role)));
+    CHECK (plan.refusal.contains ("Kick"));
+
+    // A partial kit builds what it can and names only the unmatched roles.
+    shell::ShellMirrors partial;
+    FixedNameLookup partialNames;
+    assignDrumPad (partial, partialNames, 0, "Kick");
+    const auto partialPlan = shell::planPreset (partial, 0, 0, partialNames);
+    REQUIRE (partialPlan.preset != nullptr);
+    CHECK (partialPlan.refusal.isEmpty());
+    CHECK_FALSE (partialPlan.build.steps.empty());
+    CHECK_FALSE (partialPlan.build.unmatched.empty());
+    for (const auto& step : partialPlan.build.steps)
+        CHECK (step.pad == 0);   // only the mapped kick sounds
 }

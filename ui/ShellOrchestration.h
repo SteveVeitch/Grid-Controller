@@ -23,9 +23,12 @@
 #include "Constants.h"
 #include "engine/Telemetry.h"
 #include "io/IPlatformServicesPort.h"
+#include "project/PatternStepOrder.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
+#include "seq/StepPresets.h"
 #include "ui/MainView.h"
+#include "undo/DocCommands.h"
 
 namespace gc::ui::shell
 {
@@ -118,4 +121,56 @@ void resyncMirrorsFromFeed (ShellMirrors& mirrors, const gc::core::engine::Patte
 // differing feed value is adopted (an engine-side refusal, or a doc change
 // this shell did not issue) so the mirror never sticks.
 void serviceTempoMirror (ShellMirrors& mirrors, int feedMilliBpm, gc::core::io::IPlatformServicesPort& services);
+
+//==============================================================================
+// Section 27-C: preset planning (story 20) - the selected bank's role mapping
+// and the ONE preset plan (the identity test the UI's confirm gate and the
+// apply path both use).
+//==============================================================================
+
+// The sample-name lookup a preset planner reads (the shell's index.nameFor).
+// Kept as an interface so gc_ui stays free of LibraryIndex and the planner is
+// testable with a fixed table.
+struct SampleNameLookup
+{
+    virtual ~SampleNameLookup() = default;
+    [[nodiscard]] virtual juce::String sampleNameFor (const juce::String& hashHex) const = 0;
+};
+
+// The shell-side adapter over its LibraryIndex (nameFor), templated so the
+// header never names LibraryIndex.
+template <typename IndexT>
+struct IndexSampleNameLookup final : SampleNameLookup
+{
+    explicit IndexSampleNameLookup (const IndexT& indexIn) : index (indexIn) {}
+
+    [[nodiscard]] juce::String sampleNameFor (const juce::String& hashHex) const override
+    {
+        return index.nameFor (hashHex);
+    }
+
+    const IndexT& index;
+};
+template <typename IndexT>
+IndexSampleNameLookup (const IndexT&) -> IndexSampleNameLookup<IndexT>;
+
+// Story 20: the ONE preset plan - the identity test (the UI's confirm gate)
+// and the apply path both use it, so a no-op never prompts and never issues a
+// command. The plan is derived from the authoritative mirror.
+struct PresetPlan
+{
+    const gc::core::seq::StepPreset* preset = nullptr;
+    gc::core::seq::PresetStepBuild build {};
+    gc::core::undo::ApplyStepPresetCommand::State before, after;
+    bool identity = false;
+    juce::String refusal;   // non-empty: the bank has no matched role
+};
+
+// Story 20: the selected bank's role mapping from the assigned sample names
+// (drum programs only; a melodic program's zones are not drum roles).
+[[nodiscard]] gc::core::seq::RoleMapping presetRoleMappingForBank (const ShellMirrors& mirrors, int bank,
+                                                                  const SampleNameLookup& names);
+
+[[nodiscard]] PresetPlan planPreset (const ShellMirrors& mirrors, int bank, int presetId,
+                                     const SampleNameLookup& names);
 } // namespace gc::ui::shell

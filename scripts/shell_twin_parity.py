@@ -106,11 +106,14 @@ INTENTIONAL_DIFFERENCES = {
 # eraseStep, refusalTextFor moved to ui/ShellOrchestration).
 # Story 27-B: 2300 -> 2193 (resyncMirrorsFromFeed, reseedStaleProgramMirrors,
 # serviceTempoMirror moved; ShellMirrors in ui/ShellOrchestration).
-RATCHET_MAX_IDENTICAL_LINES = 2193
+# Story 27-C: 2193 -> 2129 (presetRoleMappingForBank, planPreset, PresetPlan
+# moved; the preset sort lambda now uses project::stepOrderLess).
+RATCHET_MAX_IDENTICAL_LINES = 2129
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
 # Story 27-A: support helpers. 27-B: the mirror re-sync / re-seed / service.
+# 27-C: preset planning.
 EXTRACTED_TO_UI = [
     "findStep",
     "findNoteRecord",
@@ -120,12 +123,14 @@ EXTRACTED_TO_UI = [
     "resyncMirrorsFromFeed",
     "reseedStaleProgramMirrors",
     "serviceTempoMirror",
+    "presetRoleMappingForBank",
+    "planPreset",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as
 # broken (exit 2). Measured baseline 168; lowered with the ratchet when
-# extraction removes pairs. Story 27-A: 163 shared pairs, 27-B: 160.
-MIN_SHARED_PAIRS = 160
+# extraction removes pairs. Story 27-A: 163, 27-B: 160, 27-C: 158.
+MIN_SHARED_PAIRS = 158
 
 
 # ---------------------------------------------------------------------------

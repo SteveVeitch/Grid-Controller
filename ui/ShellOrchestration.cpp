@@ -197,4 +197,64 @@ void serviceTempoMirror (ShellMirrors& mirrors, int feedMilliBpm, gc::core::io::
         mirrors.tempoMirrorMilli = feedMilliBpm;
     }
 }
+
+//==============================================================================
+// Section 27-C: preset planning.
+//==============================================================================
+
+gc::core::seq::RoleMapping presetRoleMappingForBank (const ShellMirrors& mirrors, int bank,
+                                                     const SampleNameLookup& names)
+{
+    std::array<juce::String, gc::core::kPadsPerBank> padNames {};
+    std::array<bool, gc::core::kPadsPerBank> eligible {};
+    for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
+    {
+        const int padId = bank * gc::core::kPadsPerBank + pad;
+        if (padId < 0 || padId >= (int) mirrors.programs.size())
+            continue;
+        const auto& program = mirrors.programs[(std::size_t) padId];
+        if (program.kind != gc::core::kPadProgramKindDrum || program.layers.empty())
+            continue;
+        padNames[(std::size_t) pad] = names.sampleNameFor (program.layers.front().hashHex);
+        eligible[(std::size_t) pad] = padNames[(std::size_t) pad].isNotEmpty();
+    }
+    return gc::core::seq::mapPresetRoles (padNames, eligible);
+}
+
+PresetPlan planPreset (const ShellMirrors& mirrors, int bank, int presetId, const SampleNameLookup& names)
+{
+    PresetPlan plan;
+    plan.preset = gc::core::seq::stepPresetById (presetId);
+    if (plan.preset == nullptr)
+        return plan;
+
+    const auto mapping = presetRoleMappingForBank (mirrors, bank, names);
+    plan.build = gc::core::seq::buildPresetSteps (*plan.preset, bank, mapping);
+    if (plan.build.steps.empty())
+    {
+        juce::String missing;
+        for (std::size_t i = 0; i < plan.build.unmatched.size(); ++i)
+            missing << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName (plan.build.unmatched[i]);
+        plan.refusal = juce::String ("refused: bank ") + juce::String (bank)
+                       + " has no recognisable role names - missing: " + missing;
+        return plan;
+    }
+
+    plan.before.length = mirrors.patternMirror.length;
+    plan.before.swing = mirrors.patternMirror.swing;
+    plan.before.tempoMilliBpm = mirrors.tempoMirrorMilli;
+    for (const auto& step : mirrors.patternMirror.steps)
+        if (step.bank == bank)
+            plan.before.bankSteps.push_back (step);
+
+    plan.after.length = plan.preset->length;
+    plan.after.swing = plan.preset->swing;
+    plan.after.tempoMilliBpm = plan.preset->nativeMilliBpm;
+    plan.after.bankSteps = plan.build.steps;
+
+    std::sort (plan.before.bankSteps.begin(), plan.before.bankSteps.end(),
+               gc::core::project::stepOrderLess);
+    plan.identity = plan.before == plan.after;
+    return plan;
+}
 } // namespace gc::ui::shell

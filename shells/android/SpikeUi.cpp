@@ -2654,7 +2654,7 @@ private:
             return;
         }
 
-        const auto plan = planPreset (bank, presetId);
+        const auto plan = planPreset (mirrors, bank, presetId, IndexSampleNameLookup (index));
         if (plan.refusal.isNotEmpty())
         {
             services.log (LogSeverity::warning, plan.refusal);
@@ -2714,14 +2714,7 @@ private:
                 merged.push_back (step);
         for (const auto& step : after.bankSteps)
             merged.push_back (step);
-        std::sort (merged.begin(), merged.end(), [] (const gc::core::project::PatternStep& a,
-                                                    const gc::core::project::PatternStep& b)
-        {
-            if (a.step != b.step) return a.step < b.step;
-            if (a.bank != b.bank) return a.bank < b.bank;
-            if (a.pad != b.pad) return a.pad < b.pad;
-            return a.note < b.note;
-        });
+        std::sort (merged.begin(), merged.end(), gc::core::project::stepOrderLess);
         mirrors.patternMirror.steps = std::move (merged);
         mirrors.tempoMirrorMilli = after.tempoMilliBpm;
         mirrors.tempoCommandsInFlight = 2;
@@ -2732,78 +2725,6 @@ private:
                                              + " BPM; ONE undoable command)");
     }
 
-    [[nodiscard]] gc::core::seq::RoleMapping presetRoleMappingForBank (int bank) const
-    {
-        std::array<juce::String, gc::core::kPadsPerBank> names {};
-        std::array<bool, gc::core::kPadsPerBank> eligible {};
-        for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
-        {
-            const int padId = bank * gc::core::kPadsPerBank + pad;
-            if (padId < 0 || padId >= (int) mirrors.programs.size())
-                continue;
-            const auto& program = mirrors.programs[(std::size_t) padId];
-            if (program.kind != gc::core::kPadProgramKindDrum || program.layers.empty())
-                continue;
-            names[(std::size_t) pad] = index.nameFor (program.layers.front().hashHex);
-            eligible[(std::size_t) pad] = names[(std::size_t) pad].isNotEmpty();
-        }
-        return gc::core::seq::mapPresetRoles (names, eligible);
-    }
-
-    // Story 20: the ONE preset plan — the identity test (the UI's confirm gate)
-    // and the apply path both use it, so a no-op never prompts and never
-    // issues a command. The plan is derived from the authoritative mirror.
-    struct PresetPlan
-    {
-        const gc::core::seq::StepPreset* preset = nullptr;
-        gc::core::seq::PresetStepBuild build {};
-        gc::core::undo::ApplyStepPresetCommand::State before, after;
-        bool identity = false;
-        juce::String refusal;   // non-empty: the bank has no matched role
-    };
-
-    [[nodiscard]] PresetPlan planPreset (int bank, int presetId) const
-    {
-        PresetPlan plan;
-        plan.preset = gc::core::seq::stepPresetById (presetId);
-        if (plan.preset == nullptr)
-            return plan;
-
-        const auto mapping = presetRoleMappingForBank (bank);
-        plan.build = gc::core::seq::buildPresetSteps (*plan.preset, bank, mapping);
-        if (plan.build.steps.empty())
-        {
-            juce::String missing;
-            for (std::size_t i = 0; i < plan.build.unmatched.size(); ++i)
-                missing << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName (plan.build.unmatched[i]);
-            plan.refusal = juce::String ("refused: bank ") + juce::String (bank)
-                           + " has no recognisable role names - missing: " + missing;
-            return plan;
-        }
-
-        plan.before.length = mirrors.patternMirror.length;
-        plan.before.swing = mirrors.patternMirror.swing;
-        plan.before.tempoMilliBpm = mirrors.tempoMirrorMilli;
-        for (const auto& step : mirrors.patternMirror.steps)
-            if (step.bank == bank)
-                plan.before.bankSteps.push_back (step);
-
-        plan.after.length = plan.preset->length;
-        plan.after.swing = plan.preset->swing;
-        plan.after.tempoMilliBpm = plan.preset->nativeMilliBpm;
-        plan.after.bankSteps = plan.build.steps;
-
-        std::sort (plan.before.bankSteps.begin(), plan.before.bankSteps.end(),
-                   [] (const gc::core::project::PatternStep& a, const gc::core::project::PatternStep& b)
-        {
-            if (a.step != b.step) return a.step < b.step;
-            if (a.bank != b.bank) return a.bank < b.bank;
-            if (a.pad != b.pad) return a.pad < b.pad;
-            return a.note < b.note;
-        });
-        plan.identity = plan.before == plan.after;
-        return plan;
-    }
 
     // Story 20: the UI's confirm gate — the same identity test the apply path
     // runs, so the OVERWRITE prompt is never shown for a no-op.
@@ -2811,7 +2732,7 @@ private:
     {
         if (engine == nullptr)
             return false;
-        const auto plan = planPreset (bank, presetId);
+        const auto plan = planPreset (mirrors, bank, presetId, IndexSampleNameLookup (index));
         return plan.preset != nullptr && plan.refusal.isEmpty() && plan.identity;
     }
 
@@ -2825,7 +2746,7 @@ private:
         report.padForRole.fill (-1);
         if (report.available)
         {
-            const auto mapping = presetRoleMappingForBank (report.bank);
+            const auto mapping = presetRoleMappingForBank (mirrors, report.bank, IndexSampleNameLookup (index));
             report.padForRole = mapping.pad;
         }
         mainView->stepsPane().setPresetKitReport (report);
