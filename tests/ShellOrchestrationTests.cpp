@@ -443,3 +443,130 @@ TEST_CASE ("planPreset names the missing roles for an unmapped bank")
     for (const auto& step : partialPlan.build.steps)
         CHECK (step.pad == 0);   // only the mapped kick sounds
 }
+
+//==============================================================================
+// 27-D: the verdict watchers.
+//==============================================================================
+
+TEST_CASE ("reset verdict: applied on a generation move")
+{
+    shell::ResetVerdictPending pending;
+    engine::EngineTelemetryFrame frame;
+
+    // Inactive: no verdict and no state change.
+    CHECK (shell::judgeResetVerdict (pending, frame) == shell::ResetVerdict::none);
+    CHECK_FALSE (pending.active);
+
+    pending.active = true;
+    pending.generation = 3;
+    pending.stamp = 10;
+    frame.resetGeneration = 4;
+    CHECK (shell::judgeResetVerdict (pending, frame) == shell::ResetVerdict::applied);
+    CHECK_FALSE (pending.active);
+}
+
+TEST_CASE ("reset verdict: refused on a newer commandRefused")
+{
+    shell::ResetVerdictPending pending;
+    pending.active = true;
+    pending.generation = 3;
+    pending.stamp = 10;
+
+    engine::EngineTelemetryFrame frame;
+    frame.resetGeneration = 3;
+    // An older refusal stamp is not a verdict; the tick budget counts.
+    frame.refusal.code = engine::RefusalCode::commandRefused;
+    frame.refusal.stamp = 10;
+    CHECK (shell::judgeResetVerdict (pending, frame) == shell::ResetVerdict::none);
+    CHECK (pending.active);
+    CHECK (pending.ticks == 1);
+
+    // A newer commandRefused refusal is the refusal.
+    frame.refusal.stamp = 11;
+    CHECK (shell::judgeResetVerdict (pending, frame) == shell::ResetVerdict::refused);
+    CHECK_FALSE (pending.active);
+}
+
+TEST_CASE ("reset verdict: timed out after 30 ticks")
+{
+    shell::ResetVerdictPending pending;
+    pending.active = true;
+    pending.generation = 0;
+    pending.stamp = 5;
+    engine::EngineTelemetryFrame frame;
+    // A different refusal code is never the reset's refusal.
+    frame.refusal.code = engine::RefusalCode::voiceBudgetExhausted;
+    frame.refusal.stamp = 6;
+
+    for (int tick = 1; tick <= 30; ++tick)
+    {
+        CHECK (shell::judgeResetVerdict (pending, frame) == shell::ResetVerdict::none);
+        CHECK (pending.active);
+        CHECK (pending.ticks == tick);
+    }
+    CHECK (shell::judgeResetVerdict (pending, frame) == shell::ResetVerdict::timedOut);
+    CHECK_FALSE (pending.active);
+}
+
+TEST_CASE ("preset verdict: applied on a doc-revision move")
+{
+    shell::PresetApplyPending pending;
+    engine::Refusal refusal;
+
+    CHECK (shell::judgePresetVerdict (pending, 7, refusal) == shell::PresetVerdict::none);
+    CHECK_FALSE (pending.active);
+
+    pending.active = true;
+    pending.revision = 7;
+    pending.stamp = 2;
+    CHECK (shell::judgePresetVerdict (pending, 8, refusal) == shell::PresetVerdict::applied);
+    CHECK_FALSE (pending.active);
+}
+
+TEST_CASE ("preset verdict: refused on a newer commandRefused")
+{
+    shell::PresetApplyPending pending;
+    pending.active = true;
+    pending.revision = 7;
+    pending.stamp = 2;
+
+    engine::Refusal refusal;
+    refusal.code = engine::RefusalCode::commandRefused;
+    refusal.stamp = 2;   // the same refusal the enqueue already saw: not newer
+    CHECK (shell::judgePresetVerdict (pending, 7, refusal) == shell::PresetVerdict::none);
+    CHECK (pending.active);
+    CHECK (pending.ticks == 1);
+
+    refusal.stamp = 3;
+    CHECK (shell::judgePresetVerdict (pending, 7, refusal) == shell::PresetVerdict::refused);
+    CHECK_FALSE (pending.active);
+
+    // A refusal of another code is never the preset's refusal.
+    shell::PresetApplyPending pending2;
+    pending2.active = true;
+    pending2.revision = 7;
+    pending2.stamp = 2;
+    engine::Refusal other;
+    other.code = engine::RefusalCode::seqWindowOverflow;
+    other.stamp = 99;
+    CHECK (shell::judgePresetVerdict (pending2, 7, other) == shell::PresetVerdict::none);
+    CHECK (pending2.active);
+}
+
+TEST_CASE ("preset verdict: timed out after 30 ticks")
+{
+    shell::PresetApplyPending pending;
+    pending.active = true;
+    pending.revision = 7;
+    pending.stamp = 2;
+    engine::Refusal refusal;
+
+    for (int tick = 1; tick <= 30; ++tick)
+    {
+        CHECK (shell::judgePresetVerdict (pending, 7, refusal) == shell::PresetVerdict::none);
+        CHECK (pending.active);
+        CHECK (pending.ticks == tick);
+    }
+    CHECK (shell::judgePresetVerdict (pending, 7, refusal) == shell::PresetVerdict::timedOut);
+    CHECK_FALSE (pending.active);
+}

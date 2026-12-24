@@ -3678,34 +3678,29 @@ private:
     // ticks (3 s) with neither is a timeout. Both are read from ONE engine frame.
     void serviceResetVerdict (const gc::core::engine::EngineTelemetryFrame& frame)
     {
-        if (! resetPending.active)
+        const auto verdict = judgeResetVerdict (resetPending, frame);
+        if (verdict == ResetVerdict::none)
             return;
-        if (frame.resetGeneration != resetPending.generation)
+        if (verdict == ResetVerdict::applied)
         {
             showResetResult (true, {});
             services.log (LogSeverity::info, "project reset applied (engine reset generation "
                                                   + juce::String (frame.resetGeneration) + ")");
-            resetPending.active = false;
             return;
         }
-        const bool newerRefusal = frame.refusal.code == gc::core::engine::RefusalCode::commandRefused
-                                  && frame.refusal.stamp != resetPending.stamp;
-        if (newerRefusal || ++resetPending.ticks > 30)
-        {
-            // The engine left its state untouched: put the shell's commanded
-            // overlays back in step (the loopback-1 toggles read them).
-            commandedRecordArm = frame.recordArmed;
-            commandedNoteRepeat = frame.noteRepeatEnabled;
-            juce::String reason = newerRefusal ? refusalTextFor (frame.refusal)
-                                               : juce::String ("no verdict from the engine within 3 s");
-            if (newerRefusal && resetPending.micTakeCommitted)
-                reason << " (the open mic take was committed to the sample library first)";
-            showResetResult (false, reason);
-            services.log (LogSeverity::warning,
-                          newerRefusal ? "project reset refused by the engine: " + reason
-                                       : "project reset timed out (no reset generation, no refusal)");
-            resetPending.active = false;
-        }
+        // The engine left its state untouched: put the shell's commanded
+        // overlays back in step (the loopback-1 toggles read them).
+        commandedRecordArm = frame.recordArmed;
+        commandedNoteRepeat = frame.noteRepeatEnabled;
+        const bool newerRefusal = verdict == ResetVerdict::refused;
+        juce::String reason = newerRefusal ? refusalTextFor (frame.refusal)
+                                           : juce::String ("no verdict from the engine within 3 s");
+        if (newerRefusal && resetPending.micTakeCommitted)
+            reason << " (the open mic take was committed to the sample library first)";
+        showResetResult (false, reason);
+        services.log (LogSeverity::warning,
+                      newerRefusal ? "project reset refused by the engine: " + reason
+                                   : "project reset timed out (no reset generation, no refusal)");
     }
 
     // Story 20: the tick verdict. The enqueue is not the verdict: a doc-revision
@@ -3714,43 +3709,34 @@ private:
     // mirror honest without a UI-thread doc read.
     void servicePresetVerdict (std::int64_t docRevision, const gc::core::engine::Refusal& refusal)
     {
-        if (! presetPending.active)
+        const auto verdict = judgePresetVerdict (presetPending, docRevision, refusal);
+        if (verdict == PresetVerdict::none)
             return;
-        if (docRevision != presetPending.revision)
+        if (verdict == PresetVerdict::applied)
         {
             auto result = makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::applied,
                                             presetPending.presetId, presetPending.bank);
             result.stepCount = presetPending.stepCount;
             result.unmatchedRoleIds = presetPending.unmatched;
             pushPresetResult (result);
-            presetPending.active = false;
             return;
         }
-        if (refusal.code == gc::core::engine::RefusalCode::commandRefused && refusal.stamp != presetPending.stamp)
+        mirrors.patternMirror = presetPending.beforePattern;
+        mirrors.tempoMirrorMilli = presetPending.beforeTempo;
+        mirrors.tempoCommandsInFlight = 0;
+        pushProgramsToViews();
+        if (verdict == PresetVerdict::refused)
         {
-            mirrors.patternMirror = presetPending.beforePattern;
-            mirrors.tempoMirrorMilli = presetPending.beforeTempo;
-            mirrors.tempoCommandsInFlight = 0;
-            pushProgramsToViews();
             pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
                                                 presetPending.presetId, presetPending.bank,
                                                 refusalTextFor (refusal)));
             services.log (LogSeverity::warning, "preset refused by the engine: " + refusalTextFor (refusal));
-            presetPending.active = false;
             return;
         }
-        if (++presetPending.ticks > 30)
-        {
-            mirrors.patternMirror = presetPending.beforePattern;
-            mirrors.tempoMirrorMilli = presetPending.beforeTempo;
-            mirrors.tempoCommandsInFlight = 0;
-            pushProgramsToViews();
-            pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
-                                                presetPending.presetId, presetPending.bank,
-                                                "no verdict from the engine within 3 s"));
-            services.log (LogSeverity::warning, "preset apply timed out (no doc revision, no refusal)");
-            presetPending.active = false;
-        }
+        pushPresetResult (makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::refused,
+                                            presetPending.presetId, presetPending.bank,
+                                            "no verdict from the engine within 3 s"));
+        services.log (LogSeverity::warning, "preset apply timed out (no doc revision, no refusal)");
     }
 
     // One undoable SetStepCommand from the mirror's before to the candidate
@@ -7095,29 +7081,9 @@ private:
     // Story 20: the preset verdict watcher's last-known telemetry watermarks.
     std::int64_t lastEngineDocRevision = -1;
     std::uint64_t lastRefusalStamp = 0;
-    struct PresetApplyPending
-    {
-        bool active = false;
-        int presetId = -1;
-        int bank = 0;
-        std::int64_t revision = 0;
-        std::uint64_t stamp = 0;
-        int ticks = 0;
-        int stepCount = 0;
-        std::vector<int> unmatched;
-        gc::core::project::Pattern beforePattern {};
-        int beforeTempo = gc::core::kDefaultTempoMilliBpm;
-    };
+    // Story 27-D: the pending structs live in ui/ShellOrchestration.h.
     PresetApplyPending presetPending;
     // Story 22 / epic-1 retro A3 (F2): the reset verdict watcher's state.
-    struct ResetVerdictPending
-    {
-        bool active = false;
-        std::uint32_t generation = 0;   // resetGeneration sampled at issue
-        std::uint64_t stamp = 0;        // engine refusal stamp sampled at issue
-        int ticks = 0;
-        bool micTakeCommitted = false;  // an open mic take went into the kept library first
-    };
     ResetVerdictPending resetPending;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
     int lastStepsBank = -1;  // story 19: the Steps pane's fed bank/row (the tick's change gate)

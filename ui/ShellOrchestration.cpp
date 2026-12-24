@@ -257,4 +257,50 @@ PresetPlan planPreset (const ShellMirrors& mirrors, int bank, int presetId, cons
     plan.identity = plan.before == plan.after;
     return plan;
 }
+
+//==============================================================================
+// Section 27-D: the verdict watchers' decision halves.
+//==============================================================================
+
+PresetVerdict judgePresetVerdict (PresetApplyPending& pending, std::int64_t docRevision,
+                                  const gc::core::engine::Refusal& refusal)
+{
+    if (! pending.active)
+        return PresetVerdict::none;
+    if (docRevision != pending.revision)
+    {
+        pending.active = false;
+        return PresetVerdict::applied;
+    }
+    if (refusal.code == gc::core::engine::RefusalCode::commandRefused && refusal.stamp != pending.stamp)
+    {
+        pending.active = false;
+        return PresetVerdict::refused;
+    }
+    if (++pending.ticks > 30)
+    {
+        pending.active = false;
+        return PresetVerdict::timedOut;
+    }
+    return PresetVerdict::none;
+}
+
+ResetVerdict judgeResetVerdict (ResetVerdictPending& pending, const gc::core::engine::EngineTelemetryFrame& frame)
+{
+    if (! pending.active)
+        return ResetVerdict::none;
+    if (frame.resetGeneration != pending.generation)
+    {
+        pending.active = false;
+        return ResetVerdict::applied;
+    }
+    const bool newerRefusal = frame.refusal.code == gc::core::engine::RefusalCode::commandRefused
+                              && frame.refusal.stamp != pending.stamp;
+    if (newerRefusal || ++pending.ticks > 30)
+    {
+        pending.active = false;
+        return newerRefusal ? ResetVerdict::refused : ResetVerdict::timedOut;
+    }
+    return ResetVerdict::none;
+}
 } // namespace gc::ui::shell

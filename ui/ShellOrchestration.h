@@ -173,4 +173,51 @@ struct PresetPlan
 
 [[nodiscard]] PresetPlan planPreset (const ShellMirrors& mirrors, int bank, int presetId,
                                      const SampleNameLookup& names);
+
+//==============================================================================
+// Section 27-D: the verdict watchers - the pending state structs and the pure
+// decision halves of serviceResetVerdict / servicePresetVerdict. The side
+// effects (showResetResult, the logs, the commanded-overlay restore, the
+// mirror restore) stay in the shell.
+//==============================================================================
+
+// Story 20: the preset verdict watcher's state. The enqueue is not the
+// verdict: a doc-revision move is the applied signal; a new commandRefused
+// refusal (or a 3 s timeout) restores the mirror and reports the reason.
+struct PresetApplyPending
+{
+    bool active = false;
+    int presetId = -1;
+    int bank = 0;
+    std::int64_t revision = 0;
+    std::uint64_t stamp = 0;
+    int ticks = 0;
+    int stepCount = 0;
+    std::vector<int> unmatched;
+    gc::core::project::Pattern beforePattern {};
+    int beforeTempo = gc::core::kDefaultTempoMilliBpm;
+};
+
+enum class PresetVerdict { none, applied, refused, timedOut };
+
+[[nodiscard]] PresetVerdict judgePresetVerdict (PresetApplyPending& pending, std::int64_t docRevision,
+                                                const gc::core::engine::Refusal& refusal);
+
+// Story 22 / epic-1 retro A3 (F2): the reset verdict watcher's state. The
+// enqueue is not the verdict: the engine frame's resetGeneration move is the
+// applied signal; a newer engine-side commandRefused refusal is the refusal;
+// 30 ticks (3 s) with neither is a timeout.
+struct ResetVerdictPending
+{
+    bool active = false;
+    std::uint32_t generation = 0;   // resetGeneration sampled at issue
+    std::uint64_t stamp = 0;        // engine refusal stamp sampled at issue
+    int ticks = 0;
+    bool micTakeCommitted = false;  // an open mic take went into the kept library first
+};
+
+enum class ResetVerdict { none, applied, refused, timedOut };
+
+[[nodiscard]] ResetVerdict judgeResetVerdict (ResetVerdictPending& pending,
+                                              const gc::core::engine::EngineTelemetryFrame& frame);
 } // namespace gc::ui::shell

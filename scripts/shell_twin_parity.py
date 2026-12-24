@@ -108,12 +108,14 @@ INTENTIONAL_DIFFERENCES = {
 # serviceTempoMirror moved; ShellMirrors in ui/ShellOrchestration).
 # Story 27-C: 2193 -> 2129 (presetRoleMappingForBank, planPreset, PresetPlan
 # moved; the preset sort lambda now uses project::stepOrderLess).
-RATCHET_MAX_IDENTICAL_LINES = 2129
+# Story 27-D: 2129 -> 2115 (the verdict decisions moved to judgeResetVerdict /
+# judgePresetVerdict; the shell service wrappers keep the side effects).
+RATCHET_MAX_IDENTICAL_LINES = 2115
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
 # Story 27-A: support helpers. 27-B: the mirror re-sync / re-seed / service.
-# 27-C: preset planning.
+# 27-C: preset planning. 27-D: the verdict decisions.
 EXTRACTED_TO_UI = [
     "findStep",
     "findNoteRecord",
@@ -125,6 +127,8 @@ EXTRACTED_TO_UI = [
     "serviceTempoMirror",
     "presetRoleMappingForBank",
     "planPreset",
+    "judgeResetVerdict",
+    "judgePresetVerdict",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as
