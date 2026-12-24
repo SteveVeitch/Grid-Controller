@@ -133,6 +133,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                                        ? dragRegionLengthPreview
                                        : region.lengthBars;
             auto rect = geo.regionRect (t, startBar, lengthBars);
+            const auto blockRect = rect;
             g.setColour (juce::Colour (trackColour).withAlpha (0.55f));
             g.fillRect (rect);
             g.setColour (juce::Colour (trackColour));
@@ -156,12 +157,25 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             g.setFont (11.0f);
             g.drawText (region.name, rect.reduced (3, 0), juce::Justification::centred, 1);
 
-            // The selected region's remove zone affordance.
+            // The selected region's remove zone + resize grip affordances
+            // (story 31 D31-a: the grip is painted where it is hit - the
+            // right edgeDragPx of the widened hit rect - joined to the block
+            // by a 1 px line when it sits outside the raw block).
             if (region.id == feed.selectedRegionId && ! isDragged)
             {
                 auto zone = rect.removeFromLeft (Geometry::removeZonePx);
                 g.setColour (juce::Colour (Pad::dangerRefusal));
                 g.drawText ("X", zone, juce::Justification::centred);
+                const auto grip = geo.regionGrip (blockRect, t);
+                g.setColour (juce::Colour (Pad::tierActive));
+                g.fillRect (grip);
+                if (! blockRect.contains (grip))
+                {
+                    const int lineY = blockRect.getCentreY();
+                    const int x1 = grip.getX() >= blockRect.getRight() ? blockRect.getRight() : grip.getRight();
+                    const int x2 = grip.getX() >= blockRect.getRight() ? grip.getX() : blockRect.getX();
+                    g.fillRect (x1, lineY, juce::jmax (1, x2 - x1), 1);
+                }
             }
         }
 

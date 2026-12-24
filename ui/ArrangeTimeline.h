@@ -1218,6 +1218,12 @@ public:
             x = juce::jlimit (body.getX(), juce::jmax (body.getX(), body.getRight() - w), x);
             return { x, rect.getY(), w, rect.getHeight() };
         }
+        // Story 31 (D31-a): the selected region's resize grip is the right
+        // edgeDragPx of its widened hit rect - painted where it is hit.
+        [[nodiscard]] juce::Rectangle<int> regionGrip (juce::Rectangle<int> rawRect, int laneIndex) const
+        {
+            return hitRect (rawRect, laneIndex).removeFromRight (edgeDragPx);
+        }
         // The region card overlays the lane area's bottom (the editor-card
         // precedent; it never scrolls horizontally). Story 17 adds the START
         // row (six 48 dp rows + the waveform strip).
@@ -1270,6 +1276,8 @@ public:
     // null = none).
     [[nodiscard]] const gc::core::project::ArrangementSpan* draggedSpan() const { return dragActive ? &dragSpan : nullptr; }
     [[nodiscard]] const gc::core::project::AudioRegion* draggedRegion() const { return regionDragActive ? &dragRegion : nullptr; }
+    // Story 31: the resize gesture's readout (the grip drag).
+    [[nodiscard]] bool regionResizeInProgress() const noexcept { return regionResizeActive; }
     // The card children (the headless tests drive their gestures by position).
     [[nodiscard]] RegionCard& card() noexcept { return regionCard; }
     [[nodiscard]] SpanCard& spanCardEditor() noexcept { return spanCard; }
@@ -1352,45 +1360,59 @@ public:
         if (laneIndex < 0)
             return;
 
-        // Story 15: the REGIONS first. The selected region's remove zone,
-        // then the move bodies (later regions hit first).
+        // Story 15/31 (D31-b, D31-c): the REGIONS in three passes - (1) the
+        // selected region's remove zone and resize grip (the X is live
+        // whenever painted), (2) raw rects (later regions first), (3) the
+        // widened hit rects (later regions first).
+        const auto startRegionMove = [&] (const gc::core::project::AudioRegion& region)
+        {
+            regionDragActive = true;
+            dragRegion = region;
+            dragRegionAnchorBar = g.xToBar (position.x) - region.startBar;
+            dragRegionPreviewBar = region.startBar;
+            dragRegionMoved = false;
+            repaint();
+        };
+        for (int i = (int) feed.regionRecords.size() - 1; i >= 0; --i)
+        {
+            const auto& region = feed.regionRecords[(std::size_t) i];
+            if (region.id != feed.selectedRegionId || trackIndexOfRegion (region) != laneIndex)
+                continue;
+            const auto rawRect = g.regionRect (laneIndex, region.startBar, region.lengthBars);
+            auto zone = rawRect;
+            if (zone.removeFromLeft (Geometry::removeZonePx).contains (position))
+            {
+                listener.arrangeRegionRemove (region);
+                return;
+            }
+            if (g.regionGrip (rawRect, laneIndex).contains (position))
+            {
+                regionResizeActive = true;
+                dragRegion = region;
+                dragRegionLengthPreview = region.lengthBars;
+                return;
+            }
+        }
+        for (int i = (int) feed.regionRecords.size() - 1; i >= 0; --i)
+        {
+            const auto& region = feed.regionRecords[(std::size_t) i];
+            if (trackIndexOfRegion (region) != laneIndex)
+                continue;
+            if (g.regionRect (laneIndex, region.startBar, region.lengthBars).contains (position))
+            {
+                startRegionMove (region);
+                return;
+            }
+        }
         for (int i = (int) feed.regionRecords.size() - 1; i >= 0; --i)
         {
             const auto& region = feed.regionRecords[(std::size_t) i];
             if (trackIndexOfRegion (region) != laneIndex)
                 continue;
             const auto rawRect = g.regionRect (laneIndex, region.startBar, region.lengthBars);
-            auto rect = rawRect;
-            // The remove zone only exists when the block is wide enough to
-            // hold it honestly; a tiny block selects and edits through the card.
-            if (region.id == feed.selectedRegionId)
-            {
-                if (rawRect.getWidth() >= Geometry::minHitW
-                    && rect.removeFromLeft (Geometry::removeZonePx).contains (position))
-                {
-                    listener.arrangeRegionRemove (region);
-                    return;
-                }
-                // 2026-12-10 (hands-check W91): the right edge resizes the span,
-                // and it uses the WIDENED selection hit rect so a 16 px block
-                // (4 bars at the overview zoom) still has a reachable edge.
-                auto hit = g.hitRect (rawRect, laneIndex);
-                if (hit.removeFromRight (Geometry::edgeDragPx).contains (position))
-                {
-                    regionResizeActive = true;
-                    dragRegion = region;
-                    dragRegionLengthPreview = region.lengthBars;
-                    return;
-                }
-            }
             if (g.hitRect (rawRect, laneIndex).contains (position))
             {
-                regionDragActive = true;
-                dragRegion = region;
-                dragRegionAnchorBar = g.xToBar (position.x) - region.startBar;
-                dragRegionPreviewBar = region.startBar;
-                dragRegionMoved = false;
-                repaint();
+                startRegionMove (region);
                 return;
             }
         }

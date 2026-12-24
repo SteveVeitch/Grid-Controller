@@ -314,6 +314,8 @@ There are 8 track lanes. Two kinds of blocks appear in them:
 - A clip span is a clip placed at a bar, coloured by its track, with the clip name. Select a clip in Session, then tap its track's lane to place it at that bar. Drag a span to move it, drag its edge to resize it, and tap its X to remove it.
 - A region is an audio file placed at a bar, coloured by its track, with its name and a small waveform. A region is created from the Library's sample editor with a track target; it lands at the playhead's bar. Drag a region sideways to move it in whole bars; tap it to select it and open the region card. The selected region's X removes it.
 
+The selected region shows an amber bar at its right edge. Drag that bar to change its length in whole bars; on the overview a short region's bar sits a little to the right of the block and is joined to it by a thin line. The X at the left of the selected region removes it.
+
 Spans and regions cannot overlap each other on the same track. Placing, moving, resizing or removing any of them is one undoable step.
 
 While a region, span or export card is open, the lanes end above the card. Drag a track's name cell up or down to scroll the lanes; on Windows the mouse wheel scrolls them too. Opening a region or span card brings its track into view. Tap the lane body, not the name cell, to place the selected clip.

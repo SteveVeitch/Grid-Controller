@@ -894,7 +894,7 @@ TEST_CASE ("the Arrange pane (story 17): a 1-bar region selects by touch and its
     timeline.mouseUp (makeSessionMouseEvent (timeline, tap));
     REQUIRE (recorder.regionSelects.size() == 1);
     CHECK (recorder.regionSelects[0] == 5);
-    CHECK (recorder.regionRemovals.empty());   // the raw 1 px block has no remove zone
+    CHECK (recorder.regionRemovals.empty());
 
     // The shell opens the card with its selection; START −/+ is bar-precise.
     feed.selectedRegionId = 5;
@@ -907,10 +907,12 @@ TEST_CASE ("the Arrange pane (story 17): a 1-bar region selects by touch and its
     CHECK (recorder.regionEdits[0].second.startBar == 199);
     CHECK (recorder.regionEdits[0].second.lengthBars == 1);
 
-    // A tap on the raw left edge is a SELECT (not an invisible remove).
+    // Story 31 (D31-c): the selected region's X is live whenever painted -
+    // the 1 px block IS the painted remove zone.
     timeline.mouseDown (makeSessionMouseEvent (timeline, raw.getTopLeft().toFloat()));
     timeline.mouseUp (makeSessionMouseEvent (timeline, raw.getTopLeft().toFloat()));
-    CHECK (recorder.regionRemovals.empty());
+    REQUIRE (recorder.regionRemovals.size() == 1);
+    CHECK (recorder.regionRemovals[0].id == 5);
 }
 
 TEST_CASE ("the Arrange pane (story 17): the region/span/export cards fit the cover with 44 dp cells")
@@ -1451,4 +1453,149 @@ TEST_CASE ("story 24: closing the card returns the lanes to the top")
     timeline.setFeed (feed);
     CHECK_FALSE (timeline.card().isVisible());
     CHECK (timeline.laneScroll() == 0);
+}
+
+//==============================================================================
+// Story 31 (W3): the selected region's resize grip is painted where it is
+// hit, the X is live for a narrow region, and regions hit-test in three passes.
+//==============================================================================
+
+TEST_CASE ("story 31: the region resize grip is painted where it is hit")
+{
+    struct Pin { int w; int h; };
+    for (const auto pin : { Pin { 748, 604 }, Pin { 355, 595 } })
+    {
+        ArrangeListenerRecorder recorder;
+        gc::ui::ArrangeTimeline timeline (recorder);
+        timeline.setSize (pin.w, pin.h);
+        auto feed = eightTrackArrangeFeed();
+        auto region = makeUiRegion (1, 1);
+        region.startBar = 4;
+        region.lengthBars = 4;
+        attachLaneRegion (feed, region);
+        feed.selectedRegionId = 1;
+        timeline.setFeed (feed);
+        timeline.resized();
+
+        const auto geo = timeline.geometry();
+        const auto raw = geo.regionRect (0, 4, 4);
+        const auto grip = geo.regionGrip (raw, 0);
+        CHECK (grip.getWidth() == gc::ui::ArrangeTimeline::Geometry::edgeDragPx);
+        CHECK_FALSE (raw.contains (grip));
+
+        // The grip is painted in the amber token at the exact hit cell.
+        juce::Image image (juce::Image::ARGB, pin.w, pin.h, true);
+        {
+            juce::Graphics graphics (image);
+            timeline.paint (graphics);
+        }
+        CHECK (image.getPixelAt (grip.getCentreX(), grip.getCentreY()).getARGB()
+               == juce::Colour (gc::ui::PadUiColours::tierActive).getARGB());
+
+        // A drag from the grip centre starts a resize (not a move).
+        const juce::Point<float> start (grip.getCentre().toFloat());
+        timeline.mouseDown (makeSessionMouseEvent (timeline, start));
+        REQUIRE (timeline.regionResizeInProgress());
+        CHECK_FALSE (timeline.draggedRegion() != nullptr);
+        const juce::Point<float> target ((float) geo.barToX (4 + 10 - 1), (float) raw.getCentreY());
+        timeline.mouseDrag (makeSessionMouseEvent (timeline, target));
+        timeline.mouseUp (makeSessionMouseEvent (timeline, target));
+        REQUIRE (recorder.regionEdits.size() == 1);
+        CHECK (recorder.regionEdits[0].first.lengthBars == 4);
+        CHECK (recorder.regionEdits[0].second.lengthBars == 10);
+    }
+}
+
+TEST_CASE ("story 31: the selected region's X is live for a 2 px region")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    auto region = makeUiRegion (1, 1);
+    region.startBar = 4;
+    region.lengthBars = 1;
+    attachLaneRegion (feed, region);
+    feed.selectedRegionId = 1;
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    const auto geo = timeline.geometry();
+    const auto raw = geo.regionRect (0, 4, 1);
+    REQUIRE (raw.getWidth() == 2);
+    CHECK (raw.getWidth() < gc::ui::ArrangeTimeline::Geometry::minHitW);
+    const juce::Point<float> press = raw.getTopLeft().toFloat();
+    timeline.mouseDown (makeSessionMouseEvent (timeline, press));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, press));
+    REQUIRE (recorder.regionRemovals.size() == 1);
+    CHECK (recorder.regionRemovals[0].id == 1);
+}
+
+TEST_CASE ("story 31: the grip wins over a neighbouring region's widened rect")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    auto selected = makeUiRegion (1, 1);
+    selected.startBar = 10;
+    selected.lengthBars = 1;
+    auto neighbour = makeUiRegion (2, 1);
+    neighbour.startBar = 21;
+    neighbour.lengthBars = 4;
+    attachLaneRegion (feed, selected);
+    attachLaneRegion (feed, neighbour);
+    feed.selectedRegionId = 1;
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    const auto geo = timeline.geometry();
+    const auto rawSelected = geo.regionRect (0, 10, 1);
+    const auto grip = geo.regionGrip (rawSelected, 0);
+    const auto rawNeighbour = geo.regionRect (0, 21, 4);
+    REQUIRE (rawNeighbour.intersects (grip));
+
+    // The press sits inside the neighbour's raw and widened rect but inside
+    // the selected region's grip: the grip wins.
+    const juce::Point<float> press ((float) grip.getCentreX(), (float) grip.getCentreY());
+    const juce::Point<float> pressF (press);
+    timeline.mouseDown (makeSessionMouseEvent (timeline, pressF));
+    REQUIRE (timeline.regionResizeInProgress());
+    CHECK_FALSE (timeline.draggedRegion() != nullptr);
+    CHECK (recorder.regionSelects.empty());
+    timeline.mouseUp (makeSessionMouseEvent (timeline, pressF));
+    CHECK (recorder.regionMoves.empty());
+}
+
+TEST_CASE ("story 31: a neighbour's raw body still selects the neighbour")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    auto selected = makeUiRegion (1, 1);
+    selected.startBar = 10;
+    selected.lengthBars = 1;
+    auto neighbour = makeUiRegion (2, 1);
+    neighbour.startBar = 21;
+    neighbour.lengthBars = 4;
+    attachLaneRegion (feed, selected);
+    attachLaneRegion (feed, neighbour);
+    feed.selectedRegionId = 1;
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    const auto geo = timeline.geometry();
+    const auto grip = geo.regionGrip (geo.regionRect (0, 10, 1), 0);
+    const auto rawNeighbour = geo.regionRect (0, 21, 4);
+    const juce::Point<int> body (juce::jmax (rawNeighbour.getX(), grip.getRight()) + 1, rawNeighbour.getCentreY());
+    REQUIRE (rawNeighbour.contains (body));
+    REQUIRE_FALSE (grip.contains (body));
+    const juce::Point<float> press (body.toFloat());
+    timeline.mouseDown (makeSessionMouseEvent (timeline, press));
+    REQUIRE (timeline.draggedRegion() != nullptr);
+    CHECK (timeline.draggedRegion()->id == 2);
+    timeline.mouseUp (makeSessionMouseEvent (timeline, press));
+    REQUIRE (recorder.regionSelects.size() == 1);
+    CHECK (recorder.regionSelects[0] == 2);
 }
