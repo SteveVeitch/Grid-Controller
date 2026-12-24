@@ -6065,3 +6065,38 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
 
     dir.deleteRecursively();
 }
+
+TEST_CASE ("the persisted-history factory table: 31 unique ops, every command op handled (retro A11)")
+{
+    using namespace gc::core::undo;
+    std::vector<juce::String> ops;
+    for (const auto& handler : kDocCommandRecordHandlers)
+        ops.push_back (juce::String (handler.op));
+    CHECK (ops.size() == 31);
+    std::sort (ops.begin(), ops.end());
+    CHECK (std::adjacent_find (ops.begin(), ops.end()) == ops.end());   // unique
+
+    const std::vector<juce::String> expected {
+        "setTempo", "setCaptureTier", "setTrackMixer", "addTrack", "removeTrack",
+        "setInsert", "setMasterMixer", "setSend", "addAsset", "removeAsset",
+        "setPadProgram", "setStep", "setStepNote", "setPatternLength", "setSwing",
+        "setCountInBars", "setQuantiseStrength", "commitTake", "quantise",
+        "importPadKit", "setPadAssignment", "addClip", "removeClip", "setClip",
+        "loadClip", "commitArrangement", "setSpan", "addRegion", "removeRegion",
+        "setRegion", "applyStepPreset"
+    };
+    std::vector<juce::String> sortedExpected = expected;
+    std::sort (sortedExpected.begin(), sortedExpected.end());
+    CHECK (ops == sortedExpected);
+    for (const auto& handler : kDocCommandRecordHandlers)
+        CHECK (handler.rebuild != nullptr);
+}
+
+TEST_CASE ("the persisted-history factory refuses an unknown op with the terminal reason (retro A11)")
+{
+    using namespace gc::core::undo;
+    CommandPair pair;
+    juce::String reason;
+    CHECK_FALSE (makeCommandPairFromRecord ("noSuchOp", juce::var(), pair, reason));
+    CHECK (reason == "unknown undo op 'noSuchOp' in the persisted history");
+}
