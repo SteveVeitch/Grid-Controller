@@ -28,7 +28,7 @@ The top of the pane belongs to the tab you picked. Some panes also open cards, d
 
 ## Opening and closing this manual
 
-Open the Library tab. In the top band, immediately left of **RESET**, tap **?**. The manual opens over the whole pane, the transport strip and the tab bar. Its header reads USER MANUAL with the app version. Playback keeps running while you read; only input to the app underneath is paused.
+Open the Library tab. In the top band, immediately left of **PROJECTS**, tap **?**. The manual opens over the whole pane, the transport strip and the tab bar. Its header reads USER MANUAL with the app version. Playback keeps running while you read; only input to the app underneath is paused.
 
 The manual opens on its contents list. Tap a chapter to read it. The **CONTENTS** cell at the top left returns to the list. The **CLOSE** cell at the top right closes the manual and returns you to the tab you were on before.
 
@@ -493,7 +493,7 @@ Windows behaves the same way when its window is resized: the layout reflows and 
 
 ## The cover screen
 
-The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; on the cover each Program layer or zone is shown on three lines so that every cell stays at least 44 px; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. In Arrange the header shows a short hint, drag names to scroll, because the full hint does not fit. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
+The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; on the cover each Program layer or zone is shown on three lines so that every cell stays at least 44 px; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. In Arrange, when the lanes scroll, the header shows a short hint, drag names to scroll, because the full hint does not fit. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
 
 ## Lock screen, calls and focus loss
 
