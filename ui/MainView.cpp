@@ -34,6 +34,32 @@ juce::Rectangle<int> MainView::tempoDrawerCell (int index) const
 }
 
 //==============================================================================
+// Story 28.0: the transport strip's data-cell rects (the headless measurement
+// seam; mirrors the paint computation exactly).
+//==============================================================================
+MainView::ChromeCells MainView::chromeCells() const
+{
+    ChromeCells cells;
+    auto strip = appBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH);
+    auto data = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8);
+    const bool tempoWide = getWidth() >= tempoWideMinWidth;
+    if (tempoWide)
+        data.removeFromLeft (tempoCellBoundsImpl().getRight() + 4 - strip.getX());
+    data = data.reduced (8, 0);
+    if (! tempoWide)
+        return cells;   // the compact strip paints only mm:ss and the tempo cell (pre-28.2)
+
+    cells.line1 = data.removeFromTop (transportH / 2 - 4);
+    cells.line2 = data;
+    auto l2 = cells.line2;
+    l2.removeFromLeft (110);   // voices
+    l2.removeFromLeft (110);   // latency
+    l2.removeFromLeft (120);   // REC phase
+    cells.noticeSlot = l2;
+    return cells;
+}
+
+//==============================================================================
 // Painting: the pane (Perform's pad grid and inspector are child components;
 // everything else is painted here), the transport strip (all numbers in the
 // mono face — position, latency, budget counts) and the tab bar.

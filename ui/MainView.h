@@ -282,6 +282,18 @@ public:
     //==========================================================================
     [[nodiscard]] juce::Rectangle<int> tempoCellBounds() const;
     [[nodiscard]] juce::Rectangle<int> tempoDrawerCell (int index) const;
+
+    // Story 28.0 (Epic 1 retro A14): the transport strip's data-cell rects -
+    // the headless measurement seam (the paint path reads exactly these). The
+    // status line is the story-28.2 24 px band (empty before it lands).
+    struct ChromeCells
+    {
+        juce::Rectangle<int> statusLine;
+        juce::Rectangle<int> line1;
+        juce::Rectangle<int> line2;
+        juce::Rectangle<int> noticeSlot;
+    };
+    [[nodiscard]] ChromeCells chromeCells() const;
     [[nodiscard]] bool isTempoDrawerOpen() const noexcept { return openDrawer == Drawer::tempo; }
     [[nodiscard]] bool isQuantiseDrawerOpen() const noexcept { return openDrawer == Drawer::quantise; }
     [[nodiscard]] bool tempoCellWide() const noexcept { return getWidth() >= tempoWideMinWidth; }

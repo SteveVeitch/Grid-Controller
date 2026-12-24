@@ -2802,3 +2802,47 @@ TEST_CASE ("every replaced raw colour literal equals its ui-framework token (ret
     CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x40).getARGB() == (juce::uint32) 0x40ffb454);
     CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x1f).getARGB() == (juce::uint32) 0x1fffb454);
 }
+
+//==============================================================================
+// Story 28.0 (Epic 1 retro A14): the transport strip's data cells measured at
+// the three widths. Settles finding V1: before the story-28.2 status line the
+// notice/refusal slot is 0 px wide at 748 px (and absent on the compact strip).
+//==============================================================================
+
+TEST_CASE ("story 28.0: transport data cells at 748 / 401 / 355 px")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    view.setBounds (0, 0, 748, 900);
+    view.resized();
+    {
+        const auto cells = view.chromeCells();
+        // The pre-28.2 measurement: the notice/refusal slot has no width at
+        // 748 px (110 + 110 + 120 = 340 px handed out of a 332 px block).
+        CHECK (cells.line1.getHeight() > 0);
+        CHECK (cells.line2.getHeight() > 0);
+        CHECK (cells.noticeSlot.getWidth() == 0);
+    }
+    view.setBounds (0, 0, 401, 900);
+    view.resized();
+    {
+        const auto cells = view.chromeCells();
+        CHECK (cells.line1.isEmpty());
+        CHECK (cells.noticeSlot.isEmpty());
+    }
+    view.setBounds (0, 0, 355, 900);
+    view.resized();
+    {
+        const auto cells = view.chromeCells();
+        CHECK (cells.line1.isEmpty());
+        CHECK (cells.noticeSlot.isEmpty());
+    }
+}
