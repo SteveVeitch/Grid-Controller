@@ -73,7 +73,8 @@ public:
         nameEditor.setColour (juce::TextEditor::backgroundColourId, juce::Colour (PadUiColours::rowStripe));
         nameEditor.setColour (juce::TextEditor::outlineColourId, juce::Colour (PadUiColours::rowStripe));
         nameEditor.setColour (juce::TextEditor::textColourId, juce::Colour (PadUiColours::text));
-        nameEditor.setColour (juce::TextEditor::highlightColourId, juce::Colour (0x1fffb454));
+        nameEditor.setColour (juce::TextEditor::highlightColourId,
+                              juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x1f));
         nameEditor.setFont (juce::Font (juce::FontOptions (14.0f)));
         nameEditor.setIndents (4, 2);
         nameEditor.onReturnKey = [this] { commitEditorName(); };

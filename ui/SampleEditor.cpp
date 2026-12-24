@@ -70,7 +70,7 @@ void SampleEditor::paint (juce::Graphics& g)
 
     // The mono frame readout (the in/out numbers — §2's mono-data rule).
     g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
-    g.setColour (juce::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? 0xffff6f61 : Pad::text));
+    g.setColour (juce::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? Pad::dangerRefusal : Pad::text));
     g.drawText (juce::String::formatted ("in %lld  out %lld  of %lld frames",
                                          (long long) inFrame, (long long) outFrame, (long long) entry.lengthSamples),
                 infoBounds(), juce::Justification::centredLeft);
@@ -129,7 +129,7 @@ void SampleEditor::paint (juce::Graphics& g)
     // The refusal line (the visible reason; the §2 danger token).
     if (refusal.isNotEmpty())
     {
-        g.setColour (juce::Colour (0xffff6f61));
+        g.setColour (juce::Colour (Pad::dangerRefusal));
         g.setFont (12.0f);
         g.drawText (refusal, getLocalBounds().removeFromBottom (18).reduced (8, 0), juce::Justification::centredLeft);
     }

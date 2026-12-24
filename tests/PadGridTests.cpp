@@ -2792,3 +2792,13 @@ TEST_CASE ("story 23: resizing with the manual open keeps it open and tracks the
     }
     CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
 }
+
+TEST_CASE ("every replaced raw colour literal equals its ui-framework token (retro A11 / F13)")
+{
+    using namespace gc::ui;
+    CHECK (juce::Colour (PadUiColours::dangerRefusal).getARGB() == (juce::uint32) 0xffff6f61);
+    CHECK (juce::Colour (PadUiColours::background).getARGB() == (juce::uint32) 0xff101418);
+    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x80).getARGB() == (juce::uint32) 0x80ffb454);
+    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x40).getARGB() == (juce::uint32) 0x40ffb454);
+    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x1f).getARGB() == (juce::uint32) 0x1fffb454);
+}

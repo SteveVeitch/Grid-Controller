@@ -22,7 +22,7 @@ LibraryPane::LibraryPane (Listener& listenerIn)
     searchField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
     searchField.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (Pad::tierActive));
     searchField.setColour (juce::TextEditor::textColourId, juce::Colour (Pad::text));
-    searchField.setColour (juce::TextEditor::highlightColourId, juce::Colour (0x1fffb454));   // the §2 amber's soft bg
+    searchField.setColour (juce::TextEditor::highlightColourId, juce::Colour (Pad::tierActive).withAlpha ((juce::uint8) 0x1f));   // the §2 amber's soft bg
     searchField.setFont (juce::FontOptions (14.0f));
     searchField.setTextToShowWhenEmpty ("search the library", juce::Colour (Pad::detailText));
     searchField.onTextChange = [this] { searchTextChanged(); };
@@ -656,7 +656,7 @@ void LibraryPane::paint (juce::Graphics& g)
             stateLine = "MIC DISABLED: " + capture_.disabledReason;
         else
             stateLine = juce::String ("MIC READY - record a take (cap ") + juce::String (capture_.capSeconds) + "s)";
-        g.setColour (juce::Colour (capture_.phase == CaptureFeed::Phase::disabled ? 0xffff6f61 : Pad::text));
+        g.setColour (juce::Colour (capture_.phase == CaptureFeed::Phase::disabled ? Pad::dangerRefusal : Pad::text));
         g.drawText (stateLine, line1, juce::Justification::centredLeft);
 
         juce::String dataLine;
@@ -666,7 +666,7 @@ void LibraryPane::paint (juce::Graphics& g)
                                                 capture_.grantedChannels, (long long) capture_.droppedFrames);
         else
             dataLine = capture_.modeReason;
-        g.setColour (juce::Colour (capture_.droppedFrames > 0 ? 0xffff6f61 : Pad::detailText));
+        g.setColour (juce::Colour (capture_.droppedFrames > 0 ? Pad::dangerRefusal : Pad::detailText));
         g.drawText (dataLine, line2, juce::Justification::centredLeft);
     }
 
@@ -725,7 +725,7 @@ void LibraryPane::paint (juce::Graphics& g)
             auto card = importCard();
             g.setColour (juce::Colour (Pad::paneBackground));
             g.fillRect (card);
-            g.setColour (juce::Colour (import_.phase == ImportFeed::Phase::error ? 0xffff6f61 : Pad::tierActive));
+            g.setColour (juce::Colour (import_.phase == ImportFeed::Phase::error ? Pad::dangerRefusal : Pad::tierActive));
             g.drawRect (card);
 
             const auto closeCell = importCloseCell();
@@ -847,7 +847,7 @@ void LibraryPane::paint (juce::Graphics& g)
             g.setFont (13.0f);
             g.drawText (overlayTags_[(std::size_t) i], row.reduced (8, 0), juce::Justification::centredLeft);
             const auto x = overlayTagRemoveCell (i);
-            g.setColour (juce::Colour (0xffff6f61));
+            g.setColour (juce::Colour (Pad::dangerRefusal));
             g.fillRect (x);
             g.setColour (juce::Colour (Pad::text));
             g.drawText ("x", x, juce::Justification::centred);
@@ -862,7 +862,7 @@ void LibraryPane::paint (juce::Graphics& g)
         // (The add-field paints itself — the token-styled TextEditor child.)
 
         const auto removeCell = overlayRemoveEntryCell();
-        g.setColour (juce::Colour (0xffff6f61));
+        g.setColour (juce::Colour (Pad::dangerRefusal));
         g.fillRect (removeCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
@@ -881,7 +881,7 @@ void LibraryPane::paint (juce::Graphics& g)
         auto area = overlayArea();
         g.setColour (juce::Colour (Pad::paneBackground));
         g.fillRect (area);
-        g.setColour (juce::Colour (0xffff6f61));
+        g.setColour (juce::Colour (Pad::dangerRefusal));
         g.drawRect (area);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);

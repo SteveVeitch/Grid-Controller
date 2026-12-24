@@ -95,7 +95,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                                            : state == (int) gc::core::engine::StreamState::preparing ? Pad::tierActive
                                            : Pad::detailText));
             g.fillRect (chip);
-            g.setColour (juce::Colour (0xff101418));
+            g.setColour (juce::Colour (Pad::background));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
             g.drawText (text, chip, juce::Justification::centred);
 
@@ -140,7 +140,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             // The bounded 64-bucket waveform (the shells' cache; no decode).
             if (i < feed.regionPeaks.size())
             {
-                g.setColour (juce::Colour (0xff101418).withAlpha (0.8f));
+                g.setColour (juce::Colour (Pad::background).withAlpha (0.8f));
                 const int midY = rect.getCentreY();
                 const int bucketW = juce::jmax (1, rect.getWidth() / 64);
                 for (int bucket = 0; bucket < 64; ++bucket)
@@ -152,7 +152,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                     g.fillRect (rect.getX() + bucket * bucketW, midY - h, bucketW, h * 2);
                 }
             }
-            g.setColour (juce::Colour (0xff101418));
+            g.setColour (juce::Colour (Pad::background));
             g.setFont (11.0f);
             g.drawText (region.name, rect.reduced (3, 0), juce::Justification::centred, 1);
 
@@ -188,7 +188,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                 g.setColour (juce::Colour (Pad::tierActive));
                 g.drawRect (rect, 2);
             }
-            g.setColour (juce::Colour (0xff101418));
+            g.setColour (juce::Colour (Pad::background));
             g.setFont (11.0f);
             g.drawText (clipName (span.clipId), rect.reduced (3, 0), juce::Justification::centred, 1);
 

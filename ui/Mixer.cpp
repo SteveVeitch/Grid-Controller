@@ -40,7 +40,7 @@ void Mixer::paint (juce::Graphics& g)
         auto remove = geometry.removeCell (i);
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (remove);
-        g.setColour (juce::Colour (0xffff6f61));
+        g.setColour (juce::Colour (Pad::dangerRefusal));
         g.drawText ("x", remove, juce::Justification::centred);
 
         // M/S (D4: engine state - the flags' reflected overlay).
@@ -48,7 +48,7 @@ void Mixer::paint (juce::Graphics& g)
         const bool muted = flagIndex >= 0 && feed.flags.muted[flagIndex];
         const bool soloed = flagIndex >= 0 && feed.flags.soloed[flagIndex];
         auto mute = geometry.muteCell (i);
-        g.setColour (juce::Colour (muted ? 0xffff6f61 : Pad::buttonIdle));
+        g.setColour (juce::Colour (muted ? Pad::dangerRefusal : Pad::buttonIdle));
         g.fillRect (mute);
         g.setColour (juce::Colour (Pad::text));
         g.drawText ("M", mute, juce::Justification::centred);
