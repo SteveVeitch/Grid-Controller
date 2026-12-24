@@ -829,3 +829,27 @@ TEST_CASE ("completeArrangeFeed carries track ids and names")
     CHECK (untouched.clipIds.empty());
     CHECK (untouched.hint.isEmpty());
 }
+
+//==============================================================================
+// Story 29 (Epic 2 W1): the transport strip's undo/redo depths feed.
+//==============================================================================
+
+TEST_CASE ("story 29: fillHistoryCells copies both depths")
+{
+    gc::ui::MainView::TransportState state;
+    state.undoDepth = 9;
+    state.redoDepth = 9;
+
+    engine::EngineTelemetryFrame frame;
+    frame.undoDepth = 3;
+    frame.redoDepth = 2;
+    shell::fillHistoryCells (state, frame);
+    CHECK (state.undoDepth == 3);
+    CHECK (state.redoDepth == 2);
+
+    // A fresh frame (no history) clears both.
+    const engine::EngineTelemetryFrame empty;
+    shell::fillHistoryCells (state, empty);
+    CHECK (state.undoDepth == 0);
+    CHECK (state.redoDepth == 0);
+}

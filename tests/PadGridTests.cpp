@@ -970,6 +970,7 @@ struct ShellListener final : public gc::ui::MainView::Listener
     std::vector<bool> metronomes;
     std::vector<bool> records;       // story 10: the record arm taps
     int undos = 0;
+    int redos = 0;   // story 29: the Undo hold's redo gesture
     std::vector<int> countIns;
     std::vector<int> strengths;
     std::vector<bool> noteRepeats;
@@ -982,6 +983,7 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void mainViewMetronomeSet (bool enabled) override { metronomes.push_back (enabled); }
     void mainViewRecordSet (bool armed) override { records.push_back (armed); }
     void mainViewUndoPressed() override { ++undos; }
+    void mainViewRedoPressed() override { ++redos; }
     void mainViewCountInSet (int bars) override { countIns.push_back (bars); }
     void mainViewQuantiseStrengthSet (int strength) override { strengths.push_back (strength); }
     void mainViewNoteRepeatSet (bool enabled) override { noteRepeats.push_back (enabled); }
@@ -1308,6 +1310,8 @@ TEST_CASE ("the main view: the transport strip issues explicit target end-states
     CHECK (mainListener.records.size() == 2);          // the drawer toggle issues no command
     const auto undoCell = playCell.translated (4 * buttonW, 0);
     view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 3005));
+    CHECK (mainListener.undos == 0);                   // story 29: undo fires on release
+    view.mouseUp (makeMouseEvent (view, undoCell.getCentre().toFloat(), 3006));
     CHECK (mainListener.undos == 1);                   // the undo op's one tap
 
     const auto metroCell = playCell.translated (5 * buttonW, 0);
@@ -2930,4 +2934,214 @@ TEST_CASE ("story 28.2: setTransportState stores the new chrome cells and repain
     CHECK (view.transportStateForTests().saveState == 4);
     CHECK (view.transportStateForTests().outputRoute == 2);
     CHECK (view.transportStateForTests().outputRouteName == "WH-1000XM5");
+}
+
+//==============================================================================
+// Story 29 (Epic 2 W1): the Undo cell's press-and-hold redo gesture, its
+// availability readouts and the unchanged six-cell geometry.
+//==============================================================================
+
+TEST_CASE ("story 29: a short press on Undo fires undo on release and nothing on press")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 748, 900);
+    view.resized();
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    auto strip = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72);
+    auto cells = strip.removeFromRight (6 * buttonW + 8);
+    const auto undoCell = cells.removeFromLeft (5 * buttonW).removeFromRight (buttonW).reduced (2, 4);
+
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 100));
+    CHECK (mainListener.undos == 0);   // nothing on press
+    CHECK (mainListener.redos == 0);
+    CHECK (view.undoHoldPending());
+    CHECK_FALSE (view.undoHoldActive());
+
+    view.mouseUp (makeMouseEvent (view, undoCell.getCentre().toFloat(), 120));
+    CHECK (mainListener.undos == 1);   // one undo on release
+    CHECK (mainListener.redos == 0);
+    CHECK_FALSE (view.undoHoldPending());
+    CHECK_FALSE (view.undoHoldActive());
+
+    // Rapid tapping keeps working: every release inside the cell fires one undo.
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 130));
+    view.mouseUp (makeMouseEvent (view, undoCell.getCentre().toFloat(), 140));
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 150));
+    view.mouseUp (makeMouseEvent (view, undoCell.getCentre().toFloat(), 160));
+    CHECK (mainListener.undos == 3);
+    CHECK (mainListener.redos == 0);
+}
+
+TEST_CASE ("story 29: a 350 ms hold fires redo once and the release fires nothing")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 748, 900);
+    view.resized();
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    auto strip = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72);
+    auto cells = strip.removeFromRight (6 * buttonW + 8);
+    const auto undoCell = cells.removeFromLeft (5 * buttonW).removeFromRight (buttonW).reduced (2, 4);
+
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 200));
+    CHECK_FALSE (view.undoHoldActive());
+    view.triggerUndoHold();                      // the 350 ms timer's body
+    CHECK (mainListener.redos == 1);             // one redo
+    CHECK (mainListener.undos == 0);
+    CHECK (view.undoHoldActive());
+    CHECK (view.undoHoldPending());
+    {
+        // The active paint path renders without touching the engine.
+        juce::Image image (juce::Image::ARGB, view.getWidth(), view.getHeight(), true);
+        juce::Graphics g (image);
+        view.paint (g);
+    }
+    view.triggerUndoHold();                      // a duplicate tick is inert
+    CHECK (mainListener.redos == 1);
+
+    view.mouseUp (makeMouseEvent (view, undoCell.getCentre().toFloat(), 600));
+    CHECK (mainListener.redos == 1);             // the release does nothing
+    CHECK (mainListener.undos == 0);
+    CHECK_FALSE (view.undoHoldActive());
+    CHECK_FALSE (view.undoHoldPending());
+}
+
+TEST_CASE ("story 29: a release outside the cell cancels")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 748, 900);
+    view.resized();
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    auto strip = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72);
+    auto cells = strip.removeFromRight (6 * buttonW + 8);
+    const auto playCell = cells.removeFromLeft (buttonW).reduced (2, 4);
+    const auto undoCell = cells.removeFromLeft (4 * buttonW).removeFromRight (buttonW).reduced (2, 4);
+
+    // Press on Undo, release over the Play cell: nothing fires and the hold clears.
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 300));
+    REQUIRE (view.undoHoldPending());
+    view.mouseUp (makeMouseEvent (view, playCell.getCentre().toFloat(), 320));
+    CHECK (mainListener.undos == 0);
+    CHECK (mainListener.redos == 0);
+    CHECK_FALSE (view.undoHoldPending());
+    CHECK_FALSE (view.undoHoldActive());
+
+    // A release inside the cell but more than 10 px from the press also cancels.
+    const juce::Point<float> nearLeft ((float) undoCell.getX() + 3.0f, (float) undoCell.getCentreY());
+    const juce::Point<float> nearRight ((float) undoCell.getRight() - 3.0f, (float) undoCell.getCentreY());
+    REQUIRE (nearLeft.getDistanceFrom (nearRight) > 10.0f);
+    view.mouseDown (makeMouseEvent (view, nearLeft, 330));
+    view.mouseUp (makeMouseEvent (view, nearRight, 340));
+    CHECK (mainListener.undos == 0);
+    CHECK (mainListener.redos == 0);
+}
+
+TEST_CASE ("story 29: the hold hint is dimmed with no redo and Undo is dimmed with no undo")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 748, 900);
+    view.resized();
+
+    // No history: both dimmed.
+    CHECK (view.undoHintDimmed());
+    CHECK (view.undoLabelDimmed());
+
+    gc::ui::MainView::TransportState fed;
+    fed.undoDepth = 2;
+    fed.redoDepth = 1;
+    view.setTransportState (fed);
+    CHECK (view.transportStateForTests().undoDepth == 2);
+    CHECK (view.transportStateForTests().redoDepth == 1);
+    CHECK_FALSE (view.undoHintDimmed());
+    CHECK_FALSE (view.undoLabelDimmed());
+
+    // A change of ONLY the depths is adopted (the equality guard compares both).
+    auto changed = fed;
+    changed.undoDepth = 0;
+    changed.redoDepth = 0;
+    view.setTransportState (changed);
+    CHECK (view.transportStateForTests().undoDepth == 0);
+    CHECK (view.transportStateForTests().redoDepth == 0);
+    CHECK (view.undoHintDimmed());
+    CHECK (view.undoLabelDimmed());
+
+    // Undo available, nothing to redo: the label lights, the hint stays dimmed.
+    changed.undoDepth = 1;
+    changed.redoDepth = 0;
+    view.setTransportState (changed);
+    CHECK_FALSE (view.undoLabelDimmed());
+    CHECK (view.undoHintDimmed());
+}
+
+TEST_CASE ("story 29: the transport cells are unchanged at 748 / 401 / 355 px")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    for (const int width : { 748, 401, 355 })
+    {
+        view.setBounds (0, 0, width, 900);
+        view.resized();
+
+        auto buttons = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72)
+                           .removeFromRight (6 * buttonW + 8);
+        CHECK (buttons.getRight() == width);
+        CHECK (buttons.getX() == width - 6 * buttonW - 8);
+        for (int index = 0; index < 6; ++index)
+        {
+            const auto expected = buttons.removeFromLeft (buttonW).reduced (2, 4);
+            CHECK (expected.getWidth() == 44);
+            CHECK (expected.getHeight() == 64);
+            CHECK (expected.getX() == width - 8 - 6 * buttonW + index * buttonW + 2);
+            CHECK (expected.getY() == 900 - 48 - 72 + 4);
+            CHECK (expected.getRight() <= width);
+            CHECK (expected.getBottom() <= 900 - 48);
+        }
+        CHECK (buttons.getWidth() == 8);   // the right padding is untouched
+        CHECK_FALSE (view.tempoCellBounds().intersects (
+            view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72)
+                .removeFromRight (6 * buttonW + 8)));
+    }
 }

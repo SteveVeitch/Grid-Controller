@@ -222,7 +222,8 @@ void MainView::paint (juce::Graphics& g)
                     break;
                 case TransportButton::undo:
                     fill = Pad::buttonIdle;
-                    label = "Undo";
+                    // Story 29 (Epic 2 W1): the label reads Redo while a hold fires.
+                    label = undoHoldFired ? "Redo" : "Undo";
                     break;
                 case TransportButton::metronome:
                     fill = transport.metronome ? Pad::buttonActive : Pad::buttonIdle;
@@ -231,9 +232,34 @@ void MainView::paint (juce::Graphics& g)
             }
             g.setColour (juce::Colour (fill));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
-            g.setFont (14.0f);
-            g.drawText (label, cell, juce::Justification::centred);
+            if (button == TransportButton::undo)
+            {
+                // Story 29 (Epic 2 W1): the Undo cell paints its availability
+                // (label dimmed with no undo) and the hold hint underneath in
+                // 10 px detailText ("hold: Redo", dimmed to 50% alpha with no
+                // redo; Pad::text while the hold is active). The 64 px cell
+                // shows the hint (>= 48 px tall).
+                const bool showHint = cell.getHeight() >= 48;
+                auto labelArea = showHint ? cell.withTrimmedBottom (14) : cell;
+                const bool labelDim = transport.undoDepth == 0 && ! undoHoldFired;
+                g.setColour (juce::Colour (labelDim ? Pad::detailText : Pad::text));
+                g.setFont (14.0f);
+                g.drawText (label, labelArea, juce::Justification::centred);
+                if (showHint)
+                {
+                    const auto hintArea = cell.removeFromBottom (14);
+                    const juce::uint32 hintColour = undoHoldFired ? Pad::text : Pad::detailText;
+                    g.setColour (juce::Colour (hintColour).withAlpha (transport.redoDepth == 0 ? 0.5f : 1.0f));
+                    g.setFont (10.0f);
+                    g.drawText ("hold: Redo", hintArea, juce::Justification::centred);
+                }
+            }
+            else
+            {
+                g.setColour (juce::Colour (Pad::text));
+                g.setFont (14.0f);
+                g.drawText (label, cell, juce::Justification::centred);
+            }
         }
 
         // ---- the tempo cell (2026-12-05): a visible 44 dp button; a tap

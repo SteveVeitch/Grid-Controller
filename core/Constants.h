@@ -355,6 +355,13 @@ static_assert (kMaxCountInClicks >= kMetronomeBeatsPerBar,
 inline constexpr int kTransportStripButtonWidth = 48;
 static_assert (kTransportStripButtonWidth >= 44, "the transport strip's buttons clear the 44 dp touch target");
 
+// Story 29 (Epic 2 W1): the one press-and-hold interval (about a third of a
+// second) — the Session clip hold (SessionGrid) and the transport strip's Undo
+// hold for redo share this value.
+inline constexpr int kHoldGestureMs = 350;
+static_assert (kHoldGestureMs > 0 && kHoldGestureMs < 1000,
+               "the hold gesture fits inside a second");
+
 //==============================================================================
 // Tempo authoring (2026-12-05, owner request): CAP-1 makes the tempo PROJECT
 // state but v1 shipped no authoring surface — the transport strip's tempo cell

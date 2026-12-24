@@ -680,6 +680,25 @@ void fillStreamCells (MainView::TransportState& state, gc::core::io::OutputRoute
                           : (int) gc::core::project::ProjectController::SaveState::closed;
 }
 
+// Story 29 (Epic 2 W1): the undo/redo depths feed and the play/redo forwards.
+void fillHistoryCells (MainView::TransportState& state, const gc::core::engine::EngineTelemetryFrame& frame)
+{
+    state.undoDepth = (int) frame.undoDepth;
+    state.redoDepth = (int) frame.redoDepth;
+}
+
+void playTransport (gc::core::engine::Engine& engine, gc::core::io::IPlatformServicesPort& services)
+{
+    if (auto status = engine.transportPlay(); ! status.ok)
+        services.log (gc::core::io::LogSeverity::warning, "transport play refused: " + status.reason);
+}
+
+void redoLastDocCommand (gc::core::engine::Engine& engine, gc::core::io::IPlatformServicesPort& services)
+{
+    if (auto status = engine.redoLastDocCommand(); ! status.ok)
+        services.log (gc::core::io::LogSeverity::warning, "redo refused: " + status.reason);
+}
+
 // Story 28.3 (Epic 1 retro A14): the pane refusal's three-second latch (the
 // transport strip's message slot).
 juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, juce::String& refusalText)

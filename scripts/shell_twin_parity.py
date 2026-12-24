@@ -113,7 +113,9 @@ INTENTIONAL_DIFFERENCES = {
 # moved; ImportFeedGate is the guarded channel).
 # Story 27-F: 2072 -> 1873 (gridProgramVector, editorSummary, pushPatternToViews,
 # pushLibraryFeeds, completeArrangeFeed moved - the pane feeds).
-RATCHET_MAX_IDENTICAL_LINES = 1854
+# Story 29 (Epic 2 W1): 1854 -> 1850 (mainViewPlayPressed body moved to
+# shell::playTransport; mainViewRedoPressed is a one-line forward pair).
+RATCHET_MAX_IDENTICAL_LINES = 1850
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
@@ -145,6 +147,10 @@ EXTRACTED_TO_UI = [
     # ui/ShellOrchestration serviceOutputRoute), extracted when it grew the
     # route/name memory the chrome needs.
     "applyOutputRoute",
+    # story 29 (Epic 2 W1): the undo/redo depth feed and the play/redo forwards.
+    "fillHistoryCells",
+    "redoLastDocCommand",
+    "playTransport",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as

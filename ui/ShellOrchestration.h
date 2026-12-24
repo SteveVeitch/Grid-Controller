@@ -343,6 +343,19 @@ void fillStreamCells (MainView::TransportState& state,
                       int bufferFrames, std::int64_t docRevision,
                       const gc::core::project::ProjectController* controller);
 
+// Story 29 (Epic 2 W1): copies the undo/redo depths into the transport state
+// from the engine telemetry frame (the engine thread reads the stack - never
+// the message thread; AD-24).
+void fillHistoryCells (MainView::TransportState& state,
+                       const gc::core::engine::EngineTelemetryFrame& frame);
+
+// Story 29 (Epic 2 W1): the transport strip's play and redo forwards. One home
+// so the two shells stay one-line identical forwards (the shell-twin ratchet).
+void playTransport (gc::core::engine::Engine& engine,
+                    gc::core::io::IPlatformServicesPort& services);
+void redoLastDocCommand (gc::core::engine::Engine& engine,
+                         gc::core::io::IPlatformServicesPort& services);
+
 // The output route's classification handler (the story-18 AD-12/AD-21 body
 // that used to be the identical applyOutputRoute twin in both shells; extracted
 // here in story 28.2 because it grew its route/name memory). Remembers the

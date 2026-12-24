@@ -300,7 +300,7 @@ public:
                     holdTrackIndex = t;
                     holdSlotIndex = s;
                     holdFired = false;
-                    startTimer (350);   // the hold gestures (D7)
+                    startTimer (clipHoldMs);   // the hold gestures (D7)
                     return;
                 }
     }
@@ -389,6 +389,13 @@ public:
     }
 
 private:
+    // Story 29 (Epic 2 W1): the clip hold keeps its own 350 ms value and is
+    // pinned equal to the app's one hold interval (kHoldGestureMs); no
+    // behaviour change.
+    static constexpr int clipHoldMs = 350;
+    static_assert (clipHoldMs == gc::core::kHoldGestureMs,
+                   "the Session clip hold shares the app's hold gesture interval");
+
     // The hold timer: the fire delegates to triggerPendingHold().
     void timerCallback() override
     {

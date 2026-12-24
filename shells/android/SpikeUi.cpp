@@ -2939,13 +2939,7 @@ private:
     // gc::ui::MainView::Listener — the transport strip's buttons and the Q
     // drawer's gestures (story 10; the Windows session's twin).
     //==========================================================================
-    void mainViewPlayPressed() override
-    {
-        if (engine == nullptr)
-            return;
-        if (auto status = engine->transportPlay(); ! status.ok)
-            services.log (LogSeverity::warning, "transport play refused: " + status.reason);
-    }
+    void mainViewPlayPressed() override { if (engine != nullptr) playTransport (*engine, services); }
 
     void mainViewStopPressed() override
     {
@@ -3000,6 +2994,9 @@ private:
         if (auto status = engine->undoLastDocCommand(); ! status.ok)
             services.log (LogSeverity::warning, "undo refused: " + status.reason);
     }
+
+    // Story 29 (Epic 2 W1): a 350 ms hold on Undo is the one redo gesture.
+    void mainViewRedoPressed() override { if (engine != nullptr) redoLastDocCommand (*engine, services); }
 
     void mainViewCountInSet (int bars) override
     {
@@ -4632,6 +4629,7 @@ private:
                 fillStreamCells (state, session.mirrors.lastOutputRoute, session.mirrors.lastOutputRouteName,
                                  session.audioPort.currentInfo().bufferFrames,
                                  session.lastEngineDocRevision, session.controller.get());
+                fillHistoryCells (state, engineFrame);
                 if (session.assignNoticeTicks > 0 && --session.assignNoticeTicks == 0)
                     session.assignNoticeText.clear();
                 state.paneRefusalText = servicePaneRefusal (session.mainView->stepsPane(),

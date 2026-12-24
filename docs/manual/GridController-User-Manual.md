@@ -21,7 +21,7 @@ The top of the pane belongs to the tab you picked. Some panes also open cards, d
 ## Touch gestures: tap, hold, drag, pinch
 
 - A tap selects, toggles or launches, depending on the control.
-- A hold (about a third of a second) opens the secondary action: in Session, hold an empty slot to capture a clip and hold a filled slot to open its editor.
+- A hold (about a third of a second) opens the secondary action: in Session, hold an empty slot to capture a clip and hold a filled slot to open its editor; on the transport strip, hold **Undo** to redo the last undone step.
 - A drag sets a value: drag a mixer cell up or down, drag the step editor cells, drag a trim or fade handle. The value commits when you lift your finger. An unchanged drag commits nothing.
 - A pinch on the Steps grid zooms it; drag the beat header to pan a zoomed grid.
 - A vertical flick scrolls a list. Lists scroll vertically only; nothing scrolls sideways.
@@ -80,7 +80,7 @@ Trimming or normalising a library entry never edits it in place. It creates a ne
 
 Every change you make to project state is one undoable step: a step programmed, a value dragged, a pad muted or assigned, a clip captured, a region moved, a take committed, a preset applied, a project reset. Tap **Undo** on the transport strip to undo the last step.
 
-Undo steps are one per gesture, not one per change inside a drag. A gesture that changes nothing adds no step. The undo history is part of the project and survives save and reload. There is no redo control.
+Undo steps are one per gesture, not one per change inside a drag. A gesture that changes nothing adds no step. The undo history is part of the project and survives save and reload. To redo a step you undid, press and hold **Undo** for about a third of a second. Each hold redoes one step. The hint under the Undo label is dimmed when there is nothing to redo.
 
 ## Save and autosave
 
@@ -425,9 +425,11 @@ On the cover screen only the status line shows these readouts; chapter 12 descri
 
 The save state is the word SAVED, AUTOSAVED, UNSAVED or READ ONLY; chapter 2 explains each one.
 
-## Undo
+## Undo and Redo
 
 Tap **Undo** to undo the last undoable step. Every command from a gesture, a drag, a tap toggle, a take commit, a clip edit or a region edit is a step. Non-undoable things are performance state only: pad mute, track mute and solo, the selected tab, the selected pad or step, and previews while a drag is still in flight.
+
+Undo acts when you release the button. Press and hold it for about a third of a second to redo the last undone step instead; one hold is one redo. A new edit clears the redo steps.
 
 ## Note repeat
 
@@ -510,6 +512,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 ## Transport strip
 
 - **Play**, **Stop**, **Rec**, **Q**, **Undo**, **Click**: the six transport buttons.
+- **Undo** also redoes: press and hold it for one redo.
 - **TEMPO**: the caption of the tempo cell on wide screens; the drawer holds -10, -1, +1 and +10.
 - Status line: position (mm:ss.t), sample rate, voice count (active/64), the output cell (BT route or buf followed by one device buffer in ms), and the save state (SAVED, AUTOSAVED, UNSAVED, READ ONLY).
 - Readouts on the wide strip: position, rate, output device name (or BT: name, or output unknown), touch latency (or BT route), record phase (REC --, REC armed, REC count-in, REC capture), and the refusal or notice line.

@@ -44,6 +44,7 @@ namespace gc::ui
 class MainView final : public juce::Component
                       , private LibraryPane::Listener
                       , private ManualPane::Listener
+                      , private juce::Timer
 {
 public:
     enum class Tab : int { perform = 0, steps, mix, program, session, arrange, library };
@@ -77,6 +78,9 @@ public:
         // engine target state).
         virtual void mainViewRecordSet (bool armed) = 0;
         virtual void mainViewUndoPressed() = 0;
+        // Story 29 (Epic 2 W1): a 350 ms hold on Undo is the one redo gesture
+        // (defaulted so existing recorders keep compiling).
+        virtual void mainViewRedoPressed() {}
         virtual void mainViewCountInSet (int bars) = 0;
         virtual void mainViewQuantiseStrengthSet (int strength) = 0;
         virtual void mainViewNoteRepeatSet (bool enabled) = 0;
@@ -167,6 +171,10 @@ public:
         juce::String outputRouteName;
         int bufferFrames = 0;             // 0 = no stream yet
         int saveState = 0;                // 0 closed / 1 readOnly / 2 saved / 3 autosaved / 4 unsaved
+        // Story 29 (Epic 2 W1): the undo/redo availability from the engine
+        // telemetry frame (the Undo cell's dimmed label and hint).
+        int undoDepth = 0;
+        int redoDepth = 0;
     };
 
     MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener,
@@ -232,7 +240,8 @@ public:
             && state.capturePhase == transport.capturePhase && state.countInBeat == transport.countInBeat
             && state.playbackOnly == transport.playbackOnly
             && state.outputRoute == transport.outputRoute && state.outputRouteName == transport.outputRouteName
-            && state.bufferFrames == transport.bufferFrames && state.saveState == transport.saveState)
+            && state.bufferFrames == transport.bufferFrames && state.saveState == transport.saveState
+            && state.undoDepth == transport.undoDepth && state.redoDepth == transport.redoDepth)
             return;
         const bool warningChanged = state.playbackOnly != transport.playbackOnly;
         transport = state;
@@ -279,6 +288,22 @@ public:
     [[nodiscard]] const TransportState& transportStateForTests() const noexcept { return transport; }
     [[nodiscard]] bool latencyChipVisible() const noexcept { return ! transport.playbackOnly; }
     [[nodiscard]] bool recordButtonDimmed() const noexcept { return transport.playbackOnly; }
+    // Story 29 (Epic 2 W1): the Undo hold gesture's seams - the hold is armed
+    // from mouseDown, fires redo once at kHoldGestureMs (triggerUndoHold is the
+    // timer's body and the tests' seam), and release fires undo otherwise.
+    [[nodiscard]] bool undoHoldPending() const noexcept { return undoPressArmed; }
+    [[nodiscard]] bool undoHoldActive() const noexcept { return undoHoldFired; }
+    [[nodiscard]] bool undoHintDimmed() const noexcept { return transport.redoDepth == 0; }
+    [[nodiscard]] bool undoLabelDimmed() const noexcept { return transport.undoDepth == 0; }
+    void triggerUndoHold()
+    {
+        stopTimer();
+        if (! undoPressArmed || undoHoldFired)
+            return;
+        undoHoldFired = true;
+        listener.mainViewRedoPressed();
+        repaint();
+    }
     [[nodiscard]] static const char* warningText() noexcept
     {
         return "BLUETOOTH: PLAYBACK ONLY - TIMING UNRELIABLE";
@@ -476,7 +501,14 @@ public:
                         repaint();
                         return;
                     case TransportButton::undo:
-                        listener.mainViewUndoPressed();
+                        // Story 29 (Epic 2 W1, D29-b): the Undo cell fires on
+                        // release; a press held to kHoldGestureMs fires one
+                        // redo instead (the timer's callback). Undo cannot
+                        // stay on press or a hold would undo then redo.
+                        undoPressArmed = true;
+                        undoHoldFired = false;
+                        undoPressStart = event.position;
+                        startTimer (gc::core::kHoldGestureMs);
                         return;
                     case TransportButton::metronome:
                     {
@@ -584,6 +616,23 @@ public:
 
     void mouseUp (const juce::MouseEvent& event) override
     {
+        // Story 29 (Epic 2 W1, D29-b): released within the Undo cell and the
+        // press slop before the hold fired = one undo; released after the hold
+        // fired, outside the cell, or too far away = nothing (cancelled).
+        if (undoPressArmed)
+        {
+            stopTimer();
+            const bool insideCell = transportButtonCell (TransportButton::undo)
+                                        .contains (event.position.toInt());
+            const bool withinSlop = event.position.getDistanceFrom (undoPressStart) <= pressSlopPx;
+            const bool fireUndo = ! undoHoldFired && insideCell && withinSlop;
+            undoPressArmed = false;
+            undoHoldFired = false;
+            if (fireUndo)
+                listener.mainViewUndoPressed();
+            repaint();
+            return;
+        }
         const DrawerDrag kind = drawerDrag;
         if (kind == DrawerDrag::none)
             return;
@@ -833,6 +882,8 @@ private:
     }
 
     static constexpr int transportH = 72;   // two data lines; the buttons clear 44 px
+    // Story 29 (Epic 2 W1): the Undo release slop (matches Sequencer::Geometry::tapSlopPx).
+    static constexpr float pressSlopPx = 10.0f;
     // Story 28.2 (Epic 1 retro A14, layout L1): a 24 px status line opens the
     // transport stack at every width; the whole strip block is statusH +
     // transportH (the buttons and tempo cell stay in the bottom 72 px row).
@@ -842,8 +893,16 @@ private:
     static constexpr int drawerH = 48;      // the Q drawer's compact row (≥ 44 dp)
     static constexpr int warningH = 26;     // story 18: the persistent playback-only warning band
 
+    // Story 29 (Epic 2 W1): the Undo hold timer's callback - the same body as
+    // the public triggerUndoHold() test seam.
+    void timerCallback() override { triggerUndoHold(); }
+
     Listener& listener;
     TransportState transport {};
+    // Story 29: the Undo press-and-hold state (see mouseDown/mouseUp/timerCallback).
+    bool undoPressArmed = false;
+    bool undoHoldFired = false;
+    juce::Point<float> undoPressStart;
     bool commandedMetro = false;        // the metronome's commanded overlay (loopback-1)
     bool commandedRecordArm = false;    // story 10: the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // story 10: the note-repeat toggle's commanded overlay (loopback-1)
