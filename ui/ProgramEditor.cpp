@@ -102,11 +102,11 @@ void ProgramEditor::paint (juce::Graphics& g)
         g.fillRect (nameCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText ("L" + juce::String (layer + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft);
+        g.drawFittedText ("L" + juce::String (layer + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft, 1, 0.7f);
         g.setFont (12.0f);
         g.setColour (juce::Colour (Pad::detailText));
-        g.drawText (summary.name.isNotEmpty() ? summary.name : summary.hashHex,
-                    nameCell.reduced (2, 0), juce::Justification::centredLeft);
+        g.drawFittedText (summary.name.isNotEmpty() ? summary.name : summary.hashHex,
+                          nameCell.reduced (2, 0), juce::Justification::centredLeft, 1, 0.7f);
 
         for (int p = 0; p < (int) Param::paramCount; ++p)
         {
@@ -119,11 +119,11 @@ void ProgramEditor::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::detailText));
             g.setFont (9.0f);
-            g.drawText (valueNames[p], cell.removeFromTop (12), juce::Justification::centred);
+            g.drawFittedText (valueNames[p], cell.removeFromTop (12), juce::Justification::centred, 1, 0.7f);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (draggingHere ? valueText (param, dragValue) : valueText (param, summary.values[p]),
-                        cell, juce::Justification::centred);
+            g.drawFittedText (draggingHere ? valueText (param, dragValue) : valueText (param, summary.values[p]),
+                              cell, juce::Justification::centred, 1, 0.7f);
         }
 
         // The choke/mute membership cells (the persisted 0..8 values authored
@@ -137,12 +137,12 @@ void ProgramEditor::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::detailText));
             g.setFont (9.0f);
-            g.drawText (membership == Param::chokeGroup ? "CHOKE" : "MUTE",
-                        cell.removeFromTop (12), juce::Justification::centred);
+            g.drawFittedText (membership == Param::chokeGroup ? "CHOKE" : "MUTE",
+                              cell.removeFromTop (12), juce::Justification::centred, 1, 0.7f);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (draggingHere ? valueText (membership, dragValue) : valueText (membership, summary.values[membership]),
-                        cell, juce::Justification::centred);
+            g.drawFittedText (draggingHere ? valueText (membership, dragValue) : valueText (membership, summary.values[membership]),
+                              cell, juce::Justification::centred, 1, 0.7f);
         }
 
         auto removeCell = geometry.removeCell (layer);
@@ -283,11 +283,11 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
         g.fillRect (nameCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText ("Z" + juce::String (zone + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft);
+        g.drawFittedText ("Z" + juce::String (zone + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft, 1, 0.7f);
         g.setFont (12.0f);
         g.setColour (juce::Colour (Pad::detailText));
-        g.drawText (summary.name.isNotEmpty() ? summary.name : summary.hashHex,
-                    nameCell.reduced (2, 0), juce::Justification::centredLeft);
+        g.drawFittedText (summary.name.isNotEmpty() ? summary.name : summary.hashHex,
+                          nameCell.reduced (2, 0), juce::Justification::centredLeft, 1, 0.7f);
 
         for (int p = (int) Param::zoneKeyLow; p <= (int) Param::zoneLoopEnd; ++p)
         {
@@ -300,11 +300,11 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::detailText));
             g.setFont (9.0f);
-            g.drawText (zoneCellNames[p - (int) Param::zoneKeyLow], cell.removeFromTop (12), juce::Justification::centred);
+            g.drawFittedText (zoneCellNames[p - (int) Param::zoneKeyLow], cell.removeFromTop (12), juce::Justification::centred, 1, 0.7f);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (draggingHere ? valueText (param, dragValue) : valueText (param, summary.values[p]),
-                        cell, juce::Justification::centred);
+            g.drawFittedText (draggingHere ? valueText (param, dragValue) : valueText (param, summary.values[p]),
+                              cell, juce::Justification::centred, 1, 0.7f);
         }
 
         auto removeCell = geometry.zoneRemoveCell (zone);
@@ -372,12 +372,12 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::detailText));
             g.setFont (9.0f);
-            g.drawText (names[p - (int) Param::sharedFilter], cell.removeFromTop (12), juce::Justification::centred);
+            g.drawFittedText (names[p - (int) Param::sharedFilter], cell.removeFromTop (12), juce::Justification::centred, 1, 0.7f);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (draggingHere ? valueText (param, dragValue)
-                                     : valueText (param, program.sharedValue (p)),
-                        cell, juce::Justification::centred);
+            g.drawFittedText (draggingHere ? valueText (param, dragValue)
+                                           : valueText (param, program.sharedValue (p)),
+                              cell, juce::Justification::centred, 1, 0.7f);
         }
     }
 

@@ -182,12 +182,19 @@ public:
         static constexpr int nameCellW = 160;   // the layer's sample name
         static constexpr int rightCellsW = 200; // choke + mute + remove
         static constexpr int edgeGrabPx = 10;   // a band-edge drag grabs within this many px of the edge
+        // Story 32.2 (Epic 2 W3, D32-b): below 646 px the six value cells no
+        // longer fit beside the name and right cells, so a row becomes three
+        // 44 px lines (name + CHOKE/MUTE/remove, then two value lines). 646 px
+        // is the narrowest width where the expanded row fits six 44 px cells.
+        static constexpr int compactMaxWidth = 646;
+        static constexpr int rowCompactH = 44;
 
         int width = 0;
         int height = 0;
         int paramCellW = 0;
         int layerCount = 0;
         int zoneCount = 0;
+        bool compact = false;
 
         [[nodiscard]] static Geometry compute (int widthIn, int heightIn, int layers, int zones = 0)
         {
@@ -196,11 +203,24 @@ public:
             g.height = heightIn;
             g.layerCount = layers;
             g.zoneCount = zones;
+            g.compact = widthIn < compactMaxWidth;
             // Six value-cell columns share the middle region (the name cell
             // and the choke/mute/remove cells are fixed).
             const int middle = widthIn - 12 - nameCellW - rightCellsW;
             g.paramCellW = juce::jmax (36, (middle - 5 * 2) / 6);
             return g;
+        }
+
+        // The row area height: one 52 px row expanded, three 44 px lines compact.
+        [[nodiscard]] int rowHeight() const
+        {
+            return compact ? (3 * rowCompactH + 2 * gap) : rowH;
+        }
+
+        // One 44 px line inside a compact row area (line 0..2).
+        [[nodiscard]] juce::Rectangle<int> rowLine (const juce::Rectangle<int>& area, int line) const
+        {
+            return { area.getX(), area.getY() + line * (rowCompactH + gap), area.getWidth(), rowCompactH };
         }
 
         [[nodiscard]] juce::Rectangle<int> header() const
@@ -219,23 +239,37 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> rowArea (int layer) const
         {
-            const int top = headerH + gap + layer * (rowH + gap);
-            return { 6, top, width - 12, rowH };
+            const int top = headerH + gap + layer * (rowHeight() + gap);
+            return { 6, top, width - 12, rowHeight() };
         }
 
         [[nodiscard]] juce::Rectangle<int> nameCell (int layer) const
         {
+            if (compact)
+            {
+                const auto line = rowLine (rowArea (layer), 0);
+                const int nameW = line.getWidth() - (60 + 60 + 56) - 3 * gap;
+                return { line.getX(), line.getY(), nameW, line.getHeight() };
+            }
             return rowArea (layer).removeFromLeft (nameCellW).reduced (2, 2);
         }
 
         // The ten value cells: level..resonance across the row's upper half,
-        // attack..release across the lower half (6 + 4 columns).
+        // attack..release across the lower half (6 + 4 columns). Compact: the
+        // upper six on line two, the lower four on line three.
         [[nodiscard]] juce::Rectangle<int> paramCell (int layer, int param) const
         {
-            auto row = rowArea (layer);
-            row.removeFromLeft (nameCellW);
             const bool upper = param <= (int) resonance;
             const int column = upper ? param : param - (int) attack;
+            if (compact)
+            {
+                const auto line = rowLine (rowArea (layer), upper ? 1 : 2);
+                const int count = upper ? 6 : 4;
+                const int cellW = juce::jmax (44, (line.getWidth() - (count - 1) * gap) / count);
+                return { line.getX() + column * (cellW + gap), line.getY(), cellW, line.getHeight() };
+            }
+            auto row = rowArea (layer);
+            row.removeFromLeft (nameCellW);
             const int half = rowH / 2 - 2;
             auto cell = upper ? row.removeFromTop (half) : row.removeFromBottom (half);
             for (int i = 0; i < column; ++i)
@@ -246,12 +280,22 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> chokeCell (int layer) const
         {
+            if (compact)
+            {
+                const auto line = rowLine (rowArea (layer), 0);
+                return { line.getRight() - 56 - gap - 60 - gap - 60, line.getY(), 60, line.getHeight() };
+            }
             auto row = rowArea (layer);
             return row.removeFromRight (rightCellsW).removeFromLeft (60).reduced (2, 2);
         }
 
         [[nodiscard]] juce::Rectangle<int> muteCell (int layer) const
         {
+            if (compact)
+            {
+                const auto line = rowLine (rowArea (layer), 0);
+                return { line.getRight() - 56 - gap - 60, line.getY(), 60, line.getHeight() };
+            }
             auto row = rowArea (layer);
             // The SECOND column of the right region — distinct from the choke
             // cell (the same removeFromRight/left chain would overlap them).
@@ -260,12 +304,17 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> removeCell (int layer) const
         {
+            if (compact)
+            {
+                const auto line = rowLine (rowArea (layer), 0);
+                return { line.getRight() - 56, line.getY(), 56, line.getHeight() };
+            }
             return rowArea (layer).removeFromRight (56).reduced (4, 4);
         }
 
         [[nodiscard]] juce::Rectangle<int> addRow() const
         {
-            const int top = headerH + gap + gc::core::kMaxLayersPerPad * (rowH + gap);
+            const int top = headerH + gap + gc::core::kMaxLayersPerPad * (rowHeight() + gap);
             return { 6, top, width - 12, addRowH };
         }
 
@@ -334,24 +383,37 @@ public:
         //======================================================================
         [[nodiscard]] juce::Rectangle<int> zoneRowArea (int zone) const
         {
-            const int top = headerH + gap + zone * (rowH + gap);
-            return { 6, top, width - 12, rowH };
+            const int top = headerH + gap + zone * (rowHeight() + gap);
+            return { 6, top, width - 12, rowHeight() };
         }
 
         [[nodiscard]] juce::Rectangle<int> zoneNameCell (int zone) const
         {
+            if (compact)
+            {
+                const auto line = rowLine (zoneRowArea (zone), 0);
+                return { line.getX(), line.getY(), line.getWidth() - 56 - gap, line.getHeight() };
+            }
             return zoneRowArea (zone).removeFromLeft (nameCellW).reduced (2, 2);
         }
 
         // The seven zone cells: keyLow/keyHigh, bandLow/bandHigh (the upper
-        // half), tune + the loop pair (the lower half).
+        // half), tune + the loop pair (the lower half). Compact: the four
+        // key/band cells on line two, tune + the loop pair on line three.
         [[nodiscard]] juce::Rectangle<int> zoneValueCell (int zone, int param) const
         {
+            const bool upper = param <= (int) zoneBandHigh;
+            const int column = upper ? param - (int) zoneKeyLow : param - (int) zoneTune;
+            if (compact)
+            {
+                const auto line = rowLine (zoneRowArea (zone), upper ? 1 : 2);
+                const int count = upper ? 4 : 3;
+                const int cellW = juce::jmax (44, (line.getWidth() - (count - 1) * gap) / count);
+                return { line.getX() + column * (cellW + gap), line.getY(), cellW, line.getHeight() };
+            }
             auto row = zoneRowArea (zone);
             row.removeFromLeft (nameCellW);
             row.removeFromRight (56);   // the remove cell
-            const bool upper = param <= (int) zoneBandHigh;
-            const int column = upper ? param - (int) zoneKeyLow : param - (int) zoneTune;
             const int half = rowH / 2 - 2;
             const int cellW = juce::jmax (36, (row.getWidth() - 3 * 2) / 4);
             auto cell = upper ? row.removeFromTop (half) : row.removeFromBottom (half);
@@ -363,6 +425,11 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> zoneRemoveCell (int zone) const
         {
+            if (compact)
+            {
+                const auto line = rowLine (zoneRowArea (zone), 0);
+                return { line.getRight() - 56, line.getY(), 56, line.getHeight() };
+            }
             return zoneRowArea (zone).removeFromRight (56).reduced (4, 4);
         }
 
@@ -376,7 +443,7 @@ public:
             // position; a card whose bottom controls cannot be reached buys
             // nothing. (8 zones still exceed the pane: a viewport for that case
             // is ledgered in deferred-work.)
-            const int top = headerH + gap + zoneCount * (rowH + gap);
+            const int top = headerH + gap + zoneCount * (rowHeight() + gap);
             return { 6, top, width - 12, addRowH };
         }
 
@@ -414,16 +481,22 @@ public:
         [[nodiscard]] juce::Rectangle<int> sharedCard() const
         {
             const int top = keyStrip().getBottom() + gap;
-            return { 6, top, width - 12, sharedRowH };
+            return { 6, top, width - 12, compact ? (2 * rowCompactH + gap) : sharedRowH };
         }
 
         // The seven shared cells across the card (FLT/CUT/RES upper,
-        // ATK/DEC/SUS/REL lower).
+        // ATK/DEC/SUS/REL lower). Compact: two lines of four 44 px cells.
         [[nodiscard]] juce::Rectangle<int> sharedCell (int param) const
         {
-            auto row = sharedCard();
             const bool upper = param <= (int) sharedRes;
             const int column = upper ? param - (int) sharedFilter : param - (int) sharedAttack;
+            if (compact)
+            {
+                const auto line = rowLine (sharedCard(), upper ? 0 : 1);
+                const int cellW = juce::jmax (44, (line.getWidth() - 3 * gap) / 4);
+                return { line.getX() + column * (cellW + gap), line.getY(), cellW, line.getHeight() };
+            }
+            auto row = sharedCard();
             const int half = sharedRowH / 2 - 2;
             const int cellW = juce::jmax (44, (row.getWidth() - 6 * 2) / 4);
             auto cell = upper ? row.removeFromTop (half) : row.removeFromBottom (half);
@@ -572,7 +645,7 @@ public:
     {
         if (isMelodic())
             return Geometry::headerH + Geometry::gap
-                   + geometry.zoneCount * (Geometry::rowH + Geometry::gap)
+                   + geometry.zoneCount * (geometry.rowHeight() + Geometry::gap)
                    + Geometry::addRowH + Geometry::gap
                    + (geometry.zoneCount * Geometry::keyRowH + Geometry::keyAxisH) + Geometry::gap
                    + Geometry::sharedRowH + Geometry::gap

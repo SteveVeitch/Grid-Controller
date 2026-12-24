@@ -481,7 +481,7 @@ Windows behaves the same way when its window is resized: the layout reflows and 
 
 ## The cover screen
 
-The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. In Arrange the header shows a short hint, drag names to scroll, because the full hint does not fit. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
+The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; on the cover each Program layer or zone is shown on three lines so that every cell stays at least 44 px; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. In Arrange the header shows a short hint, drag names to scroll, because the full hint does not fit. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
 
 ## Lock screen, calls and focus loss
 

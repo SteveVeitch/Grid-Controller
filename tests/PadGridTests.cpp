@@ -3146,7 +3146,7 @@ TEST_CASE ("story 29: the transport cells are unchanged at 748 / 401 / 355 px")
     }
 }
 
-TEST_CASE ("story 32 spike: Program editor cell rects at 748 / 401 / 355 px" * doctest::may_fail())
+TEST_CASE ("story 32 spike: Program editor cell rects at 748 / 401 / 355 px")
 {
     auto checkRow = [] (const gc::ui::ProgramEditor::CellRects& r, bool melodic, int width, const char* what)
     {
@@ -3259,4 +3259,111 @@ TEST_CASE ("story 32: the drum card at four layers does not scroll at 748 x 604"
     CHECK (view.programScrollMax() == 0);
     CHECK (view.editor().getHeight() == 604);
     CHECK (view.editor().getWidth() == 740);
+}
+
+TEST_CASE ("story 32: at 355 and 401 px every Program cell is at least 44 x 44 px and no two cells of one row intersect")
+{
+    auto checkCells = [] (const gc::ui::ProgramEditor::CellRects& r, bool melodic, int width)
+    {
+        std::vector<juce::Rectangle<int>> cells;
+        cells.push_back (r.name);
+        if (! melodic)
+        {
+            cells.push_back (r.choke);
+            cells.push_back (r.mute);
+        }
+        cells.push_back (r.remove);
+        for (int p = 0; p < 10; ++p)
+            if (! r.value[p].isEmpty())
+                cells.push_back (r.value[p]);
+        for (std::size_t i = 0; i < cells.size(); ++i)
+        {
+            INFO ("width " << width << (melodic ? " melodic" : " drum") << " cell " << i);
+            CHECK (cells[i].getWidth() >= 44);
+            CHECK (cells[i].getHeight() >= 44);
+            CHECK (cells[i].getX() >= 0);
+            CHECK (cells[i].getRight() <= width - 6);
+            for (std::size_t j = i + 1; j < cells.size(); ++j)
+            {
+                INFO ("width " << width << " pair " << i << "/" << j);
+                CHECK_FALSE (cells[i].intersects (cells[j]));
+            }
+        }
+    };
+
+    for (const int width : { 355, 401 })
+    {
+        EditorFixture drum;
+        drum.editor.setBounds (0, 0, width, 595);
+        drum.editor.setProgram (makePadSummary (4));
+        drum.editor.resized();
+        CHECK (drum.editor.editorGeometry().compact);
+        for (int layer = 0; layer < 4; ++layer)
+            checkCells (drum.editor.layerCellRects (layer), false, width);
+
+        MelodicFixture melodic;
+        melodic.editor.setBounds (0, 0, width, 595);
+        melodic.feed (5);
+        CHECK (melodic.editor.editorGeometry().compact);
+        for (int zone = 0; zone < 5; ++zone)
+            checkCells (melodic.editor.zoneCellRects (zone), true, width);
+    }
+}
+
+TEST_CASE ("story 32: at 748 px the expanded layout is byte-identical to before")
+{
+    EditorFixture f;
+    f.editor.setBounds (0, 0, 748, 604);
+    f.editor.setProgram (makePadSummary (4));
+    f.editor.resized();
+    CHECK_FALSE (f.editor.editorGeometry().compact);
+
+    // The four-layer drum row rects recorded by the story-32 spike at 748 px.
+    const auto row0 = f.editor.layerCellRects (0);
+    CHECK (row0.name == juce::Rectangle<int> (8, 50, 156, 48));
+    CHECK (row0.choke == juce::Rectangle<int> (544, 50, 56, 48));
+    CHECK (row0.mute == juce::Rectangle<int> (608, 50, 56, 48));
+    CHECK (row0.remove == juce::Rectangle<int> (690, 52, 48, 44));
+    CHECK (row0.value[0] == juce::Rectangle<int> (167, 49, 59, 22));
+    CHECK (row0.value[3] == juce::Rectangle<int> (356, 49, 59, 22));
+    CHECK (row0.value[5] == juce::Rectangle<int> (482, 49, 59, 22));
+    CHECK (row0.value[6] == juce::Rectangle<int> (167, 77, 59, 22));
+    CHECK (row0.value[9] == juce::Rectangle<int> (356, 77, 59, 22));
+
+    const auto row1 = f.editor.layerCellRects (1);
+    CHECK (row1.name == juce::Rectangle<int> (8, 106, 156, 48));
+    CHECK (row1.value[0] == juce::Rectangle<int> (167, 105, 59, 22));
+}
+
+TEST_CASE ("story 32: the compact drum card scrolls at 401 x 595 and its mute chips are reachable")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+
+    view.setBounds (0, 0, 401, 747);   // the 595 px cover Program pane content height
+    view.resized();
+    view.setTab (gc::ui::MainView::Tab::program);
+    view.editor().setProgram (makePadSummary (4));
+    view.resized();
+
+    CHECK (view.editor().editorGeometry().compact);
+    const int contentH = view.editor().contentHeight();
+    CHECK (contentH == 848);
+    const int visibleH = 595;
+    const int scrollMax = view.programScrollMax();
+    CHECK (scrollMax == contentH - visibleH);
+    CHECK (scrollMax > 0);
+    const auto& geometry = view.editor().editorGeometry();
+    CHECK (visibleH + scrollMax >= geometry.muteActivityRow().getBottom());
+    CHECK (visibleH + scrollMax >= geometry.muteChip (1).getBottom());
+    CHECK (visibleH + scrollMax >= geometry.muteChip (8).getBottom());
+    CHECK (view.editor().getHeight() == contentH);
+    CHECK (view.editor().getWidth() == 393 - 44);
 }
