@@ -193,6 +193,14 @@ stamped done. Per-story device legs are recorded in
 [`HANDOFF.md`](_bmad-output/HANDOFF.md) and
 [`hands-checks/`](_bmad-output/implementation-artifacts/hands-checks/).
 
+## Keeping the user manual current
+
+`docs/manual/GridController-User-Manual.md` is the one authored master of the in-app manual (rules: [`docs/manual/README.md`](docs/manual/README.md)). **Any change that adds, removes, renames or alters a user-facing feature - controls, labels, gestures, defaults, ranges, limits, confirmations, refusals, workflows, the version - updates that master in the same commit**, because the build generates the in-app content and the release HTML from it.
+
+The build is the guard rail: `scripts/generate_manual.py` (run on every build and by the `manual_source_check` ctest) fails when the manual is non-ASCII, breaks chapter structure, references a `**NAME**` label that no longer exists in `ui/`, or when `ui/` paints an ALL-CAPS control label the manual never mentions. A label that is genuinely never user-facing goes in the script's `NON_MANUAL_UI_LITERALS` allow-list with a reason. The QA pass spot-checks the changed manual wording against the code.
+
+The push guard `.githooks/pre-push` (enable once per clone: `git config core.hooksPath .githooks`) refuses a push that changes `ui/`, `core/` or `shells/` code without changing the manual master - unless a commit message carries `[no-manual]` for a non-user-facing change - and validates the master before the push leaves.
+
 ## Tooling
 
 Project scaffolding is BMAD. `.agents/` holds generated skill renders and is not committed — regenerate it with the BMAD installer after cloning. OpenCode configuration lives in `.opencode/`.

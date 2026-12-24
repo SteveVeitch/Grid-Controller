@@ -94,7 +94,17 @@ Binding headline: one platform-neutral C++20 core (JUCE 9, AGPLv3) behind ports;
 
 `SPEC.md` is **derived** from `.memlog.md`. Never hand-edit `SPEC.md`. Append to the memlog, then re-derive with the `bmad-spec` skill.
 
-## Implementation — Epic 1
+## User manual currency (hard rule)
+
+The user manual is a shipped deliverable. `docs/manual/GridController-User-Manual.md` is the **one authored master**; the build generates the in-app content (`build/ui/manual/ManualContent.cpp`, embedded in `gc_ui`) and the HTML from it - never hand-edit generated files.
+
+- **Any change that adds, removes, renames or alters a user-facing feature - a control or its label, a gesture, a default, a range or limit, a confirmation/refusal/warning text, a workflow, the version - updates the master in the SAME commit.** Feature code without manual wording is an incomplete change.
+- `scripts/generate_manual.py` runs on every build and in `manual_source_check` (ctest) and fails on: non-ASCII text; broken chapter/section structure; stale `**NAME**` labels not found in `ui/`; **any ALL-CAPS control label painted by `ui/` that the master does not document** (genuinely internal strings go in the script's `NON_MANUAL_UI_LITERALS` with a reason); and generated-content drift.
+- The plan blueprint lists the manual chapters/sections that change; the bmad-qa pass spot-checks the changed manual sentences against the paint/gesture code (the generator proves labels exist, not that the prose is true).
+- Authorship rules and format: `docs/manual/README.md` (loaded with every session).
+- Push guard: `.githooks/pre-push` (enable once per clone: `git config core.hooksPath .githooks`) refuses a push that touches `ui/`, `core/` or `shells/` code without changing the manual master - unless a commit message in the push carries `[no-manual]` - and validates the master with the generator before the push leaves. `SKIP_MANUAL_HOOK=1` bypasses it.
+
+## Implementation - Epic 1
 
 - Story artifacts live in `_bmad-output/specs/spec-grid-controller/stories/` (one file per story; status in frontmatter; frozen intent block is owner-locked), with live status in `_bmad-output/implementation-artifacts/sprint-status.yaml` and the human-facing epic view in `_bmad-output/planning-artifacts/epics/epic-1.md`. Deferred work is the append-only `_bmad-output/implementation-artifacts/deferred-work.md` (append at the end, never splice mid-file).
 - Story 1 (core/shell skeleton + WASAPI-exclusive tone) and story 2 (Android bring-up + on-device JUCE spike) are done, reviewed, and pushed. Story 2's spike outcome unblocked story 17 (fold lifecycle), which was implemented with both recorded findings addressed: display-move shell work (with the R2 device evidence still to be read) and the AD-25 foreground service.
@@ -176,7 +186,8 @@ Spec changes follow this order:
    ```
 
 2. Re-derive `SPEC.md` with the `bmad-spec` skill.
-3. Commit and push.
+3. Update `docs/manual/GridController-User-Manual.md` for any user-facing change in the same commit (see "User manual currency" above; `build-windows.bat test` + `manual_source_check` gate it).
+4. Commit and push.
 
 `.gitignore` excludes `.agents/` (generated skill renders), `.opencode/node_modules`, `.bmad-loop/runs`, `_bmad/config.user.*`, and audio files.
 

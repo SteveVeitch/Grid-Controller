@@ -13,8 +13,11 @@ Validation runs in every mode and fails non-zero naming file and line:
   * ASCII only (tab, LF, printable 0x20-0x7E);
   * chapter numbering 1..N in order; every chapter/section has a block;
   * every one of the seven tab names appears as a whole word in a chapter title;
-  * every **NAME** control label appears inside a quoted string literal of
-    ui/*.h or ui/*.cpp, or starts with a run-time-built prefix allow-list entry;
+  * every **NAME** control label appears as a word-bounded literal in ui/*.h or
+    ui/*.cpp, or matches an exact run-time-built label pattern;
+  * every ALL-CAPS control label painted by ui/ appears in the master (a new
+    feature's label cannot ship undocumented; non-controls go in the reasoned
+    NON_MANUAL_UI_LITERALS allow-list);
   * balanced ** markers.
 
 --check regenerates the C++ in memory and byte-compares it with the built
@@ -48,6 +51,85 @@ RUNTIME_LABEL_PATTERNS = (
 )
 
 WORD_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+
+# Technical UI string literals that are never manual content. Kept short and
+# each entry needs a reason: a NEW user-facing label must be written into the
+# manual master, so this list is the deliberate escape hatch for non-controls.
+NON_MANUAL_UI_LITERALS = {
+    "MIC DISABLED: ",   # capture-card refusal prefix; the visible reason follows it
+    "OVERWRITE BANK ",  # preset confirm title built at run time ("OVERWRITE BANK " + bank + "?"); the manual documents OVERWRITE
+    "NOTE:",            # the callout prefix painted by ManualPane itself
+}
+
+LABEL_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 :.,-><%/()?+_")
+
+
+def cpp_string_literals(path):
+    """Every double-quoted literal in a C++ file, ignoring comments and char
+    literals (so a comment that mentions PROB 100% is not a painted label)."""
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    literals = []
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "/" and i + 1 < n and text[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+        elif c == '"':
+            i += 1
+            buf = []
+            while i < n and text[i] != '"':
+                if text[i] == "\\" and i + 1 < n:
+                    buf.append(text[i + 1])
+                    i += 2
+                else:
+                    buf.append(text[i])
+                    i += 1
+            i += 1
+            literals.append("".join(buf))
+        elif c == "'":
+            i += 1
+            while i < n and text[i] != "'":
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        else:
+            i += 1
+    return literals
+
+
+def looks_like_control_label(literal):
+    """An ALL-CAPS display literal (e.g. 'IMPORT', 'LEN FULL', 'BT route' is not
+    one because it has lowercase letters)."""
+    if len(literal.strip()) < 2:
+        return False
+    if any(ch not in LABEL_CHARS for ch in literal):
+        return False
+    if not any(ch.isupper() for ch in literal):
+        return False
+    return any(literal[i].isupper() and literal[i + 1].isupper() for i in range(len(literal) - 1))
+
+
+def audit_ui_labels(ui_dir, manual_text):
+    """Control labels painted by ui/ that the manual never mentions. A new
+    feature's labels must be documented in the master; anything genuinely not
+    user-facing belongs in NON_MANUAL_UI_LITERALS with a reason."""
+    missing = set()
+    for path in sorted(Path(ui_dir).glob("*.h")) + sorted(Path(ui_dir).glob("*.cpp")):
+        for literal in cpp_string_literals(path):
+            if literal in NON_MANUAL_UI_LITERALS:
+                continue
+            if not looks_like_control_label(literal):
+                continue
+            if literal.strip() in manual_text:
+                continue
+            missing.add(literal.strip())
+    return sorted(missing)
 
 
 def contains_as_words(token, literal):
@@ -252,6 +334,29 @@ def validate(source_path, chapters, ui_dir):
     for tab in TAB_NAMES:
         if not re.search(r"\b" + re.escape(tab) + r"\b", titles):
             fail(source_path, 1, f"no chapter title names the tab '{tab}'")
+
+    # Every ALL-CAPS control label painted by ui/ must be documented in the
+    # master: a new feature's label cannot ship without manual wording. (The
+    # manual is authored here; a label that is genuinely internal goes in the
+    # script's NON_MANUAL_UI_LITERALS allow-list with a reason.)
+    plain_manual = "\n".join(
+        block.text
+        for chapter in chapters
+        for section in chapter.sections
+        for block in section.blocks
+    )
+    uncovered = audit_ui_labels(ui_dir, plain_manual)
+    if uncovered:
+        listing = ", ".join(repr(label) for label in uncovered)
+        fail(
+            source_path,
+            1,
+            "ui/ paints control label(s) the manual does not document: "
+            f"{listing}. Add them to docs/manual/GridController-User-Manual.md "
+            "(the generated content must stay in step with the app), or add a "
+            "reasoned entry to NON_MANUAL_UI_LITERALS in scripts/generate_manual.py "
+            "for a literal that is never user-facing.",
+        )
 
 
 def cpp_escape(text):

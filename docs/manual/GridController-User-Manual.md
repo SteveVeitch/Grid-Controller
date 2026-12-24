@@ -26,7 +26,7 @@ The top of the pane belongs to the tab you picked. Some panes also open cards, d
 
 ## Opening and closing this manual
 
-Open the Library tab. In the top band, immediately left of **RESET**, tap **?**. The manual opens over the whole pane, the transport strip and the tab bar. Playback keeps running while you read; only input to the app underneath is paused.
+Open the Library tab. In the top band, immediately left of **RESET**, tap **?**. The manual opens over the whole pane, the transport strip and the tab bar. Its header reads USER MANUAL with the app version. Playback keeps running while you read; only input to the app underneath is paused.
 
 The manual opens on its contents list. Tap a chapter to read it. The **CONTENTS** cell at the top left returns to the list. The **CLOSE** cell at the top right closes the manual and returns you to the tab you were on before.
 
@@ -186,7 +186,7 @@ The Program tab edits the selected pad (the last pad you touched in Perform). Th
 
 ## Layers and their controls
 
-A drum pad has up to four layers, listed as L1 to L4. Each layer row shows the assigned sample's name and a field row with **LVL**, **PAN**, **TUNE**, **FLT**, **CUT**, **RES**, **ATK**, **DEC**, **SUS** and **REL**. Drag a field up or down to change it.
+A drum pad has up to four layers, listed as L1 to L4. Each layer row shows the assigned sample's name and a field row with **LVL**, **PAN**, **TUNE**, **FLT**, **CUT**, **RES**, **ATK**, **DEC**, **SUS** and **REL**. Drag a field up or down to change it. FLT selects the filter type: LP (low-pass), HP (high-pass) or off.
 
 Tap a layer's name cell to open the sample picker. Tap **+ Add layer** to add a layer, and tap the small x on a row to remove it. Previewing a change is non-undoable; lifting your finger commits one undoable change.
 
@@ -210,7 +210,7 @@ Tap **+ Add zone (up to 8)** to add a zone and the x on a row to remove it. Over
 
 ## The shared filter and envelope
 
-Melodic pads have one filter and envelope shared by all zones: **FLT**, **CUT**, **RES**, **ATK**, **DEC**, **SUS**, **REL**. Drag a control to change it. These are the same controls a drum layer has, applied to the whole instrument.
+Melodic pads have one filter and envelope shared by all zones: **FLT**, **CUT**, **RES**, **ATK**, **DEC**, **SUS**, **REL**. Drag a control to change it. FLT selects LP (low-pass), HP (high-pass) or off. These are the same controls a drum layer has, applied to the whole instrument.
 
 ## Output routing
 
@@ -328,7 +328,7 @@ The capture readout in the header shows CAP idle, ARMED or CAPTURING and counts 
 
 **EXPORT** in the header opens the export card. It offers two formats and two depths and two rates. FORMAT is **MIX** (one WAV of the whole arrangement) or **STEMS** (one WAV per track: the track's own post-fader, post-insert output, without send returns or master inserts). BIT DEPTH is **16-BIT** or **24-BIT**. SAMPLE RATE is **44.1 kHz** or **48 kHz**.
 
-The export renders from bar 0 to the end of the arrangement plus a two-bar tail. It refuses when the arrangement has nothing in it, when a capture is pending, or while a command is still being applied; the card names the reason. The card shows progress and then the result, naming how many files were written and how many frames. **CANCEL** during a render cancels it and removes the partial file. On Windows you pick a save file for a mix or a folder for stems; on Android you pick a document for a mix or a tree for stems.
+The export renders from bar 0 to the end of the arrangement plus a two-bar tail. It refuses when the arrangement has nothing in it, when a capture is pending, or while a command is still being applied; the card names the reason. While rendering the card reads RENDERING with a percentage and a frame count, then shows the result, naming how many files were written and how many frames. **CANCEL** during a render cancels it and removes the partial file. On Windows you pick a save file for a mix or a folder for stems; on Android you pick a document for a mix or a tree for stems.
 
 # 9. Library
 

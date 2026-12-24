@@ -1,0 +1,80 @@
+#!/bin/sh
+# Grid Controller pre-push guard (2026-12-24).
+#
+# 1. Refuses a push that changes code under ui/, core/ or shells/ without also
+#    updating the user manual master docs/manual/GridController-User-Manual.md
+#    (a feature added or adjusted must ship its manual wording in the same
+#    push). Add [no-manual] to a commit message for a change that is genuinely
+#    not user-facing (a refactor, a test-only fix), or set SKIP_MANUAL_HOOK=1.
+# 2. Validates the manual master with scripts/generate_manual.py (the same
+#    check the build and manual_source_check run: ASCII, structure, tab
+#    coverage, **NAME** labels, every ALL-CAPS ui/ control label documented).
+#
+# Enable once per clone:  git config core.hooksPath .githooks
+# Rules: docs/manual/README.md
+
+repo_root=$(git rev-parse --show-toplevel) || exit 1
+cd "$repo_root" || exit 1
+
+if [ "$SKIP_MANUAL_HOOK" = "1" ]; then
+    echo "pre-push: SKIP_MANUAL_HOOK=1 - user manual guard skipped." >&2
+    exit 0
+fi
+
+status=0
+zero=0000000000000000000000000000000000000000
+empty_tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+manual_file="docs/manual/GridController-User-Manual.md"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue   # deleting a remote ref
+    base=$remote_sha
+    [ "$base" = "$zero" ] && base=$empty_tree
+
+    changed=$(git diff --name-only "$base" "$local_sha" 2>/dev/null)
+    code_changed=$(printf '%s\n' "$changed" | grep -E '^(ui|core|shells)/.*\.(cpp|h)$' || true)
+    manual_changed=$(printf '%s\n' "$changed" | grep -x "$manual_file" || true)
+
+    if [ -n "$code_changed" ] && [ -z "$manual_changed" ]; then
+        if [ "$base" = "$empty_tree" ]; then
+            msgs=$(git log --format=%B "$local_sha" 2>/dev/null)
+        else
+            msgs=$(git log --format=%B "$base..$local_sha" 2>/dev/null)
+        fi
+        case "$msgs" in
+            *"[no-manual]"*) ;;
+            *)
+                echo "pre-push: BLOCKED - code under ui/, core/ or shells/ changes without a user manual update." >&2
+                echo "pre-push: update $manual_file for the feature added or adjusted (see docs/manual/README.md)," >&2
+                echo "pre-push: or put [no-manual] in a commit message when nothing user-facing changed." >&2
+                status=1
+                ;;
+        esac
+    fi
+done
+
+py=""
+for candidate in python python3 py; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        py=$candidate
+        break
+    fi
+done
+
+if [ -n "$py" ]; then
+    tmp=$(mktemp -d 2>/dev/null || mktemp -d -t gc-manual)
+    if ! "$py" scripts/generate_manual.py \
+            --source "$manual_file" \
+            --ui-dir ui \
+            --version check \
+            --cpp "$tmp/ManualContent.cpp" \
+            --html "$tmp/manual.html"; then
+        echo "pre-push: BLOCKED - the user manual master failed validation (fix before pushing)." >&2
+        status=1
+    fi
+    rm -rf "$tmp"
+else
+    echo "pre-push: python not found on PATH - user manual validation skipped." >&2
+fi
+
+exit $status

@@ -44,6 +44,7 @@ Epic 1.
 - **Deferred work:** append to [`implementation-artifacts/deferred-work.md`](implementation-artifacts/deferred-work.md)
   at the end. Never splice mid-file; never rewrite old entries.
 - **Story status:** update `sprint-status.yaml` when a story changes state.
+- **User-facing changes:** update the user manual master `docs/manual/GridController-User-Manual.md` in the SAME commit - every control, label, gesture, default, range, limit, confirmation, refusal, workflow or version the change touches. The generator fails on any ALL-CAPS `ui/` control label the manual does not document and `manual_source_check` guards generated drift; rules in `docs/manual/README.md`.
 
 ## Status at a glance (2026-12-15)
 
