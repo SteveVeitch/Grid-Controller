@@ -603,6 +603,11 @@ struct EngineTelemetryFrame
     // every mirror when it moves: a reset lands the revision at 0, so the
     // revision-based re-sync can miss it (the shells may already have seen 0).
     std::uint32_t resetGeneration = 0;
+    // Story 29 (Epic 2 W1): the undo/redo availability the transport strip's
+    // Undo cell paints with - read from the stack on the engine thread beside
+    // docRevision (AD-24: never a message-thread read of the stack).
+    std::int32_t undoDepth = 0;
+    std::int32_t redoDepth = 0;
 };
 
 // A single-writer seqlock: one producer publishes a frame with two sequence

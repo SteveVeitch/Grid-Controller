@@ -3461,6 +3461,10 @@ void Engine::publishEngineTelemetry()
     frame.playbackOnly = desired_.playbackOnly;
     frame.playbackOnlyGeneration = desired_.playbackOnlyGeneration;
     frame.resetGeneration = desired_.resetGeneration;   // story 22: the shells' post-reset re-seed trigger
+    // Story 29 (Epic 2 W1): the undo/redo depths on the same engine thread as
+    // the doc revision - the transport strip's availability readout.
+    frame.undoDepth = (std::int32_t) controller_.undo().depth();
+    frame.redoDepth = (std::int32_t) controller_.undo().redoDepth();
     engineTelemetry_.publish (frame);
 }
 

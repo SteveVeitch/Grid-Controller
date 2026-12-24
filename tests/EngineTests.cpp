@@ -9178,3 +9178,47 @@ TEST_CASE ("story 33: after a stall the fill catches up without a second underru
     for (int t = 0; t < gc::core::kMaxTracks; ++t)
         CHECK (afterCatchUp.trackAudioFeed.tracks[(std::size_t) t].underruns == 1);
 }
+
+//==============================================================================
+// Story 29 (Epic 2 W1): the telemetry frame carries the undo and redo depth
+// (the engine-thread publish beside docRevision - the transport strip's
+// availability readout never reads the stack from the message thread).
+//==============================================================================
+TEST_CASE ("story 29: the telemetry frame carries the undo and redo depth")
+{
+    EngineHarness harness;
+
+    // Two doc commands: undo depth 2, redo depth 0.
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetTempoCommand> (120000, 96000)).ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetTempoCommand> (96000, 100000)).ok);
+    harness.runEngine();
+    EngineTelemetryFrame frame;
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.undoDepth == 2);
+    CHECK (frame.redoDepth == 0);
+
+    // One undo: (1, 1).
+    REQUIRE (harness.engine->undoLastDocCommand().ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.undoDepth == 1);
+    CHECK (frame.redoDepth == 1);
+
+    // One redo: (2, 0).
+    REQUIRE (harness.engine->redoLastDocCommand().ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.undoDepth == 2);
+    CHECK (frame.redoDepth == 0);
+
+    // A new command clears the redo side: (3, 0).
+    REQUIRE (harness.engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetTempoCommand> (100000, 110000)).ok);
+    harness.runEngine();
+    REQUIRE (harness.readEngine (frame));
+    CHECK (frame.undoDepth == 3);
+    CHECK (frame.redoDepth == 0);
+}
