@@ -379,6 +379,394 @@ void pushPendingImportFeed (MainView* mainView, ImportFeedGate& gate)
 }
 
 //==============================================================================
+// Section 27-G: the project browser glue (story 35).
+//==============================================================================
+
+bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const juce::String& micCommitReason)
+{
+    bool micTakeWasOpen = false;
+    if (jobs.exportBusy && jobs.cancelExport)
+        jobs.cancelExport();
+    if (jobs.importThreadAlive && jobs.cancelImport)
+        jobs.cancelImport();
+    if (jobs.micCapturing && jobs.commitMicCapture)
+    {
+        micTakeWasOpen = true;
+        jobs.commitMicCapture (micCommitReason);
+    }
+    return micTakeWasOpen;
+}
+
+void refreshProjectList (const gc::core::project::ProjectController& controller, ProjectPane& pane)
+{
+    std::vector<juce::String> listed;
+    juce::StringArray names;
+    if (controller.listProjects (listed).ok)
+        for (const auto& name : listed)
+            names.add (name);
+    pane.setProjects (names, controller.projectName());
+}
+
+LibraryPane::ImportFeed makeProjectFeed (const juce::String& title, const juce::String& line)
+{
+    LibraryPane::ImportFeed feed;
+    const bool refused = title == ProjectPane::projectRefusedCardTitle();
+    feed.phase = refused ? LibraryPane::ImportFeed::Phase::error
+                         : LibraryPane::ImportFeed::Phase::done;
+    feed.title = title;
+    if (refused)
+        feed.refusalLines.add (line);
+    else
+        feed.summaryLines.add (line);
+    return feed;
+}
+
+void showProjectPending (MainView* mainView, ImportFeedGate& gate, const juce::String& what)
+{
+    LibraryPane::ImportFeed feed;
+    feed.phase = LibraryPane::ImportFeed::Phase::importing;
+    feed.busyWhat = what;
+    pushImportFeedToPane (mainView, gate, feed);
+}
+
+void showProjectResult (MainView* mainView, ImportFeedGate& gate, bool ok, const juce::String& line)
+{
+    pushImportFeedToPane (mainView, gate,
+                          makeProjectFeed (ok ? ProjectPane::projectsCardTitle()
+                                              : ProjectPane::projectRefusedCardTitle(),
+                                           line));
+}
+
+gc::core::io::PortStatus requestProjectOpen (gc::core::project::ProjectController& controller,
+                                             gc::core::engine::Engine& engine,
+                                             gc::core::io::IPlatformServicesPort& services,
+                                             ResetVerdictPending& pending,
+                                             const juce::String& name,
+                                             bool created,
+                                             bool micTakeCommitted,
+                                             std::uint32_t lastSeenResetGeneration,
+                                             std::uint64_t lastRefusalStamp)
+{
+    if (pending.active)
+        return gc::core::io::PortStatus::failure ("a project operation is already awaiting its verdict");
+    {
+        gc::core::engine::EngineTelemetryFrame frame;
+        if (engine.readEngineTelemetry (frame))
+        {
+            pending.generation = frame.resetGeneration;
+            pending.stamp = frame.refusal.stamp;
+        }
+        else
+        {
+            pending.generation = lastSeenResetGeneration;
+            pending.stamp = lastRefusalStamp;
+        }
+        pending.ticks = 0;
+        pending.micTakeCommitted = micTakeCommitted;
+        pending.projectName = name;
+        pending.projectCreated = created;
+    }
+    const auto path = gc::core::project::ProjectController::projectPathFor (services, name);
+    if (auto status = engine.openProject (path); ! status.ok)
+    {
+        pending.projectName.clear();
+        pending.projectCreated = false;
+        return status;
+    }
+    pending.active = true;
+    juce::ignoreUnused (controller);
+    services.log (gc::core::io::LogSeverity::info,
+                  juce::String (created ? "project create requested: '" : "project open requested: '") + name
+                      + "' - awaiting the engine verdict");
+    return gc::core::io::PortStatus::success();
+}
+
+void projectShellCreate (gc::core::project::ProjectController* controller,
+                         gc::core::engine::Engine* engine,
+                         gc::core::io::IFileAccessPort* fs,
+                         gc::core::io::IPlatformServicesPort& services,
+                         ResetVerdictPending& pending,
+                         MainView* mainView,
+                         ImportFeedGate& gate,
+                         bool captureCommitFailed,
+                         std::uint32_t lastSeenResetGeneration,
+                         std::uint64_t lastRefusalStamp,
+                         const ProjectSwapJobs& jobs)
+{
+    if (controller == nullptr || engine == nullptr || fs == nullptr)
+        return;
+    if (pending.active)
+    {
+        services.log (gc::core::io::LogSeverity::warning,
+                      "project create ignored: a project operation is already awaiting its verdict");
+        return;
+    }
+    const bool micTakeWasOpen = quiesceForProjectSwap (jobs, "the project was changed - the take was committed to the library");
+    std::vector<juce::String> existing;
+    if (auto status = controller->listProjects (existing); ! status.ok)
+    {
+        showProjectResult (mainView, gate, false, "create refused: " + status.reason);
+        return;
+    }
+    const juce::String name = gc::core::project::ProjectController::nextDefaultProjectName (existing);
+    {
+        gc::core::project::ProjectController creator (*fs, services);
+        if (auto status = creator.createNamed (name); ! status.ok)
+        {
+            showProjectResult (mainView, gate, false, status.reason);
+            return;
+        }
+    }
+    if (auto status = requestProjectOpen (*controller, *engine, services, pending, name, true,
+                                          micTakeWasOpen && ! captureCommitFailed,
+                                          lastSeenResetGeneration, lastRefusalStamp);
+        ! status.ok)
+    {
+        juce::ignoreUnused (controller->deleteProject (name));
+        showProjectResult (mainView, gate, false, "project switch refused: " + status.reason);
+        return;
+    }
+    showProjectPending (mainView, gate, "creating project");
+}
+
+void projectShellOpen (gc::core::project::ProjectController* controller,
+                       gc::core::engine::Engine* engine,
+                       gc::core::io::IPlatformServicesPort& services,
+                       ResetVerdictPending& pending,
+                       MainView* mainView,
+                       ImportFeedGate& gate,
+                       bool captureCommitFailed,
+                       std::uint32_t lastSeenResetGeneration,
+                       std::uint64_t lastRefusalStamp,
+                       const ProjectSwapJobs& jobs,
+                       const juce::String& name)
+{
+    if (controller == nullptr || engine == nullptr || name.isEmpty())
+        return;
+    if (pending.active)
+    {
+        services.log (gc::core::io::LogSeverity::warning,
+                      "project open ignored: a project operation is already awaiting its verdict");
+        return;
+    }
+    const bool micTakeWasOpen = quiesceForProjectSwap (jobs, "the project was changed - the take was committed to the library");
+    if (auto status = requestProjectOpen (*controller, *engine, services, pending, name, false,
+                                          micTakeWasOpen && ! captureCommitFailed,
+                                          lastSeenResetGeneration, lastRefusalStamp);
+        ! status.ok)
+    {
+        showProjectResult (mainView, gate, false, "project switch refused: " + status.reason);
+        return;
+    }
+    showProjectPending (mainView, gate, "opening project");
+}
+
+void projectShellRename (gc::core::project::ProjectController* controller,
+                         gc::core::io::IPlatformServicesPort& services,
+                         MainView* mainView,
+                         ImportFeedGate& gate,
+                         const juce::String& newName)
+{
+    if (controller == nullptr)
+        return;
+    if (! controller->isOpen())
+    {
+        showProjectResult (mainView, gate, false, "rename refused: no project is open");
+        return;
+    }
+    juce::String reason;
+    if (! gc::core::project::ProjectController::isValidProjectName (newName, reason))
+    {
+        showProjectResult (mainView, gate, false, "rename refused: " + reason);
+        return;
+    }
+    const juce::String oldName = controller->projectName();
+    std::vector<juce::String> existing;
+    if (auto status = controller->listProjects (existing); ! status.ok)
+    {
+        showProjectResult (mainView, gate, false, "rename refused: " + status.reason);
+        return;
+    }
+    for (const auto& other : existing)
+        if (other.equalsIgnoreCase (newName) && ! other.equalsIgnoreCase (oldName))
+        {
+            showProjectResult (mainView, gate, false,
+                               "rename refused: the name '" + newName + "' is already used");
+            return;
+        }
+    if (auto status = controller->renameOpenProject (newName); ! status.ok)
+    {
+        showProjectResult (mainView, gate, false, status.reason);
+        return;
+    }
+    if (mainView != nullptr)
+        refreshProjectList (*controller, mainView->projects());
+    services.log (gc::core::io::LogSeverity::info, "project renamed to '" + newName + "'");
+    showProjectResult (mainView, gate, true, "Renamed to " + newName);
+}
+
+void projectShellDuplicate (gc::core::project::ProjectController* controller,
+                            gc::core::io::IPlatformServicesPort& services,
+                            MainView* mainView,
+                            ImportFeedGate& gate)
+{
+    if (controller == nullptr)
+        return;
+    if (! controller->isOpen())
+    {
+        showProjectResult (mainView, gate, false, "duplicate refused: no project is open");
+        return;
+    }
+    std::vector<juce::String> existing;
+    if (auto status = controller->listProjects (existing); ! status.ok)
+    {
+        showProjectResult (mainView, gate, false, "duplicate refused: " + status.reason);
+        return;
+    }
+    const juce::String base = controller->projectName();
+    juce::String copyName;
+    for (int n = 2; n < 10000; ++n)
+    {
+        const juce::String suffix = "-" + juce::String (n);
+        const int keep = juce::jmin (base.length(), 32 - suffix.length());
+        const juce::String candidate = base.substring (0, keep) + suffix;
+        bool taken = false;
+        for (const auto& other : existing)
+            if (other.equalsIgnoreCase (candidate))
+            {
+                taken = true;
+                break;
+            }
+        if (! taken)
+        {
+            copyName = candidate;
+            break;
+        }
+    }
+    if (copyName.isEmpty())
+    {
+        showProjectResult (mainView, gate, false, "duplicate refused: no free copy name");
+        return;
+    }
+    if (auto status = controller->duplicateOpenProject (copyName); ! status.ok)
+    {
+        showProjectResult (mainView, gate, false, status.reason);
+        return;
+    }
+    if (mainView != nullptr)
+        refreshProjectList (*controller, mainView->projects());
+    services.log (gc::core::io::LogSeverity::info, "project duplicated as '" + copyName + "'");
+    showProjectResult (mainView, gate, true, "Copied to " + copyName);
+}
+
+void projectShellDelete (gc::core::project::ProjectController* controller,
+                         gc::core::io::IPlatformServicesPort& services,
+                         MainView* mainView,
+                         ImportFeedGate& gate,
+                         const juce::String& name)
+{
+    if (controller == nullptr || name.isEmpty())
+        return;
+    if (controller->isOpen() && name.equalsIgnoreCase (controller->projectName()))
+    {
+        showProjectResult (mainView, gate, false,
+                           "delete refused: '" + name + "' is open - open another project first");
+        return;
+    }
+    if (auto status = controller->deleteProject (name); ! status.ok)
+    {
+        showProjectResult (mainView, gate, false, status.reason);
+        return;
+    }
+    if (mainView != nullptr)
+        refreshProjectList (*controller, mainView->projects());
+    services.log (gc::core::io::LogSeverity::info, "project deleted: '" + name + "'");
+    showProjectResult (mainView, gate, true, "Deleted " + name);
+}
+
+void applyResetVerdict (ResetVerdictPending& pending,
+                        const gc::core::engine::EngineTelemetryFrame& frame,
+                        bool& commandedRecordArm,
+                        bool& commandedNoteRepeat,
+                        MainView* mainView,
+                        ImportFeedGate& gate,
+                        const gc::core::project::ProjectController* controller,
+                        const std::function<void (bool, const juce::String&)>& showResetResult,
+                        gc::core::io::IPlatformServicesPort& services)
+{
+    const auto verdict = judgeResetVerdict (pending, frame);
+    if (verdict == ResetVerdict::none)
+        return;
+    const bool projectOpen = pending.projectName.isNotEmpty();
+    const bool created = pending.projectCreated;
+    const juce::String projectName = pending.projectName;
+    if (verdict == ResetVerdict::applied)
+    {
+        if (projectOpen)
+        {
+            if (mainView != nullptr && controller != nullptr)
+                refreshProjectList (*controller, mainView->projects());
+            showProjectResult (mainView, gate, true, juce::String (created ? "Created " : "Opened ") + projectName);
+            services.log (gc::core::io::LogSeverity::info,
+                          juce::String (created ? "project created and opened: '" : "project open applied: '")
+                              + projectName + "' (engine reset generation "
+                              + juce::String ((int) frame.resetGeneration) + ")");
+        }
+        else
+        {
+            if (showResetResult)
+                showResetResult (true, {});
+            services.log (gc::core::io::LogSeverity::info,
+                          "project reset applied (engine reset generation "
+                              + juce::String ((int) frame.resetGeneration) + ")");
+        }
+        pending.projectName.clear();
+        pending.projectCreated = false;
+        return;
+    }
+    commandedRecordArm = frame.recordArmed;
+    commandedNoteRepeat = frame.noteRepeatEnabled;
+    const bool newerRefusal = verdict == ResetVerdict::refused;
+    juce::String reason = newerRefusal ? refusalTextFor (frame.refusal)
+                                       : juce::String ("no verdict from the engine within 3 s");
+    if (newerRefusal && pending.micTakeCommitted)
+        reason << " (the open mic take was committed to the sample library first)";
+    if (projectOpen)
+    {
+        juce::String detail;
+        if (newerRefusal)
+        {
+            detail = juce::String (frame.refusal.detail);
+            if (detail.startsWith ("engine: project open refused: "))
+                detail = detail.fromFirstOccurrenceOf ("engine: project open refused: ", false, false);
+            if (detail.startsWith ("switch refused: "))
+                detail = detail.fromFirstOccurrenceOf ("switch refused: ", false, false);
+            if (detail.isEmpty())
+                detail = reason;
+        }
+        else
+            detail = "no verdict from the engine within 3 s";
+        juce::String line = "project switch refused: " + detail;
+        if (newerRefusal && pending.micTakeCommitted)
+            line << " (the open mic take was committed to the sample library first)";
+        showProjectResult (mainView, gate, false, line);
+        services.log (gc::core::io::LogSeverity::warning,
+                      newerRefusal ? "project open refused by the engine: " + detail
+                                   : juce::String ("project open timed out (no reset generation, no refusal)"));
+    }
+    else
+    {
+        if (showResetResult)
+            showResetResult (false, reason);
+        services.log (gc::core::io::LogSeverity::warning,
+                      newerRefusal ? "project reset refused by the engine: " + reason
+                                   : juce::String ("project reset timed out (no reset generation, no refusal)"));
+    }
+    pending.projectName.clear();
+    pending.projectCreated = false;
+}
+
+//==============================================================================
 // Section 27-F: the pane feeds.
 //==============================================================================
 

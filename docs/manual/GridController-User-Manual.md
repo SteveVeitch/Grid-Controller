@@ -513,6 +513,8 @@ Tap **PROJECTS** in the Library top band to open the project screen. The list sh
 
 None of these is an undo step.
 
+The result of an operation shows in a card in the Library pane: PROJECTS: with the one-line result (Opened, Created, Renamed to, Copied to, Deleted), or PROJECT REFUSED: with the reason.
+
 The first time the app runs after this change it moves the existing project into the folder as Project-1.
 
 ## The sample library on disk

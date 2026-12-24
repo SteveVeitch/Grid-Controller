@@ -117,7 +117,11 @@ INTENTIONAL_DIFFERENCES = {
 # shell::playTransport; mainViewRedoPressed is a one-line forward pair).
 # Story 37 (Epic 2 W5): 1850 -> 1848 (libraryRowOpened feeds the editor through
 # shell::bucketPeaks - one shared line replaces the twin conversion loop).
-RATCHET_MAX_IDENTICAL_LINES = 1848
+# Story 35 (Epic 2 W2): 1848 -> 1847 (serviceResetVerdict's side effects moved
+# to shell::applyResetVerdict; the six project listener forwards and the
+# projectSwapJobs helper add fewer lines than the reset preamble and verdict
+# wrappers they replace).
+RATCHET_MAX_IDENTICAL_LINES = 1847
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
@@ -156,6 +160,11 @@ EXTRACTED_TO_UI = [
     # story 37 (Epic 2 W5): the sample editor's peak-bucket builder (both
     # shells feed the editor through shell::bucketPeaks).
     "bucketPeaks",
+    # story 35 (Epic 2 W2): project browser glue (list refresh, project cards,
+    # the swap quiesce preamble).
+    "refreshProjectList",
+    "makeProjectFeed",
+    "quiesceForProjectSwap",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as

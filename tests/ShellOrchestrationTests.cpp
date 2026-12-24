@@ -665,6 +665,64 @@ TEST_CASE ("makeResetFeed builds the reset card's done and refused feeds")
 }
 
 //==============================================================================
+// 27-G: the project browser glue (story 35).
+//==============================================================================
+
+namespace
+{
+struct ProjectPaneListenerStub final : public gc::ui::ProjectPane::Listener
+{
+    void projectOpenRequested (const juce::String&) override {}
+    void projectCreateRequested() override {}
+    void projectRenameRequested (const juce::String&) override {}
+    void projectDuplicateRequested() override {}
+    void projectDeleteRequested (const juce::String&) override {}
+    void projectResetRequested() override {}
+};
+} // namespace
+
+TEST_CASE ("refreshProjectList pushes names and the active project")
+{
+    const auto dir = scratchDir ("story35-refresh");
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::testsupport::LogRecorder services;
+    services.appData = dir.getFullPathName();
+    REQUIRE (juce::File (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+
+    project::ProjectController controller (fs, services);
+    REQUIRE (controller.createNamed ("Song-One").ok);
+    REQUIRE (controller.close().ok);
+    REQUIRE (controller.createNamed ("Song-Two").ok);
+
+    ProjectPaneListenerStub listener;
+    gc::ui::ProjectPane pane (listener);
+    shell::refreshProjectList (controller, pane);
+    CHECK (pane.projects().size() == 2);
+    CHECK (pane.projects().contains ("Song-One"));
+    CHECK (pane.projects().contains ("Song-Two"));
+    CHECK (pane.activeProject() == "Song-Two");
+    CHECK (pane.selectedProject() == "Song-Two");
+}
+
+TEST_CASE ("makeProjectFeed carries its title")
+{
+    const auto done = shell::makeProjectFeed (gc::ui::ProjectPane::projectsCardTitle(), "Opened Song One");
+    CHECK (done.phase == gc::ui::LibraryPane::ImportFeed::Phase::done);
+    CHECK (done.title == "PROJECTS:");
+    REQUIRE (done.summaryLines.size() == 1);
+    CHECK (done.summaryLines[0] == "Opened Song One");
+    CHECK (done.refusalLines.isEmpty());
+
+    const auto refused = shell::makeProjectFeed (gc::ui::ProjectPane::projectRefusedCardTitle(),
+                                                 "rename refused: the name 'Set' is already used");
+    CHECK (refused.phase == gc::ui::LibraryPane::ImportFeed::Phase::error);
+    CHECK (refused.title == "PROJECT REFUSED:");
+    REQUIRE (refused.refusalLines.size() == 1);
+    CHECK (refused.refusalLines[0] == "rename refused: the name 'Set' is already used");
+    CHECK (refused.summaryLines.isEmpty());
+}
+
+//==============================================================================
 // 27-F: the pane feeds.
 //==============================================================================
 

@@ -1514,45 +1514,85 @@ public:
             services.log (LogSeverity::info, "pad grid: imported 'grid default one-shot' as " + imported.hashHex);
         }
 
-        projectPath = juce::File (appData)
-                          .getChildFile (acceptanceMode != acceptanceOff ? "grid-acceptance.gcp" : "grid-ui.gcp")
-                          .getFullPathName();
-        if (acceptanceMode == acceptanceRun)
-        {
-            // A clean build each run: clear the acceptance project and its
-            // autosave/scratch through the port (the smoke idiom, visible).
-            const auto autosave = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
-            for (const auto& artifact : { projectPath, projectPath + ".lock", autosave,
-                                          autosave + ".tmp", projectPath + ".tmp" })
-                juce::ignoreUnused (fs.remove (artifact));
-        }
-        bool projectExists = false;
-        if (auto s = fs.exists (projectPath, projectExists); ! s.ok)
-        {
-            services.log (LogSeverity::error, "pad grid: could not check the project path: " + s.reason);
-            return false;
-        }
-        // A lone autosave is a real project state (the normal case after a
-        // clean quit that only autosaved): openOrRestore prefers it. Only a
-        // first run with NEITHER file creates a new project. (The Windows
-        // shell's twin — this check was missing here, so the Android shell
-        // created a fresh project on every launch and overwrote the autosave.)
-        bool autosaveExists = false;
-        if (auto s = fs.exists (gc::core::project::ProjectController::autosavePathFor (services, projectPath),
-                                autosaveExists);
-            ! s.ok)
-        {
-            services.log (LogSeverity::error, "pad grid: could not check the autosave path: " + s.reason);
-            return false;
-        }
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
-        const bool createdNewProject = ! (projectExists || autosaveExists);
-        const auto openedProject = createdNewProject ? controller->create (projectPath)
-                                                     : controller->openOrRestore (projectPath);
-        if (! openedProject.ok)
+        bool createdNewProject = false;
+        if (acceptanceMode == acceptanceOff)
         {
-            services.log (LogSeverity::error, "pad grid: could not open the project: " + openedProject.reason);
-            return false;
+            // Story 35 / 34 (D34-h, D34-f): the projects store on Android. The
+            // shell creates the projects directory (the file port has no
+            // mkdir); the legacy single project (grid-ui.gcp) moves into the
+            // store as Project-1 once; launch opens the registry's active
+            // project or creates the default on a first run. The acceptance
+            // harness keeps its own grid-acceptance.gcp path below.
+            if (! juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk())
+            {
+                services.log (LogSeverity::error, "pad grid: could not create the projects directory");
+                return false;
+            }
+            const juce::String legacyPath = juce::File (appData).getChildFile ("grid-ui.gcp").getFullPathName();
+            if (auto migrated = controller->migrateLegacyProject (legacyPath); ! migrated.ok)
+                services.log (LogSeverity::warning, "pad grid: legacy project migration refused: " + migrated.reason);
+            juce::String activeName = controller->activeProjectName();
+            createdNewProject = activeName.isEmpty();
+            if (createdNewProject)
+            {
+                std::vector<juce::String> existing;
+                if (auto s = controller->listProjects (existing); ! s.ok)
+                {
+                    services.log (LogSeverity::error, "pad grid: could not list the projects: " + s.reason);
+                    return false;
+                }
+                activeName = gc::core::project::ProjectController::nextDefaultProjectName (existing);
+            }
+            const auto openedProject = createdNewProject
+                                           ? controller->createNamed (activeName)
+                                           : controller->openOrRestore (gc::core::project::ProjectController::projectPathFor (services, activeName));
+            if (! openedProject.ok)
+            {
+                services.log (LogSeverity::error, "pad grid: could not open the project: " + openedProject.reason);
+                return false;
+            }
+            projectPath = gc::core::project::ProjectController::projectPathFor (services, activeName);
+        }
+        else
+        {
+            projectPath = juce::File (appData).getChildFile ("grid-acceptance.gcp").getFullPathName();
+            if (acceptanceMode == acceptanceRun)
+            {
+                // A clean build each run: clear the acceptance project and its
+                // autosave/scratch through the port (the smoke idiom, visible).
+                const auto autosave = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
+                for (const auto& artifact : { projectPath, projectPath + ".lock", autosave,
+                                              autosave + ".tmp", projectPath + ".tmp" })
+                    juce::ignoreUnused (fs.remove (artifact));
+            }
+            bool projectExists = false;
+            if (auto s = fs.exists (projectPath, projectExists); ! s.ok)
+            {
+                services.log (LogSeverity::error, "pad grid: could not check the project path: " + s.reason);
+                return false;
+            }
+            // A lone autosave is a real project state (the normal case after a
+            // clean quit that only autosaved): openOrRestore prefers it. Only a
+            // first run with NEITHER file creates a new project. (The Windows
+            // shell's twin - this check was missing here, so the Android shell
+            // created a fresh project on every launch and overwrote the autosave.)
+            bool autosaveExists = false;
+            if (auto s = fs.exists (gc::core::project::ProjectController::autosavePathFor (services, projectPath),
+                                    autosaveExists);
+                ! s.ok)
+            {
+                services.log (LogSeverity::error, "pad grid: could not check the autosave path: " + s.reason);
+                return false;
+            }
+            createdNewProject = ! (projectExists || autosaveExists);
+            const auto openedProject = createdNewProject ? controller->create (projectPath)
+                                                         : controller->openOrRestore (projectPath);
+            if (! openedProject.ok)
+            {
+                services.log (LogSeverity::error, "pad grid: could not open the project: " + openedProject.reason);
+                return false;
+            }
         }
 
         if (acceptanceMode == acceptanceVerify)
@@ -2775,29 +2815,8 @@ private:
     // commandRefused refusal is the refusal; 30 ticks (3 s) is a timeout.
     void serviceResetVerdict (const gc::core::engine::EngineTelemetryFrame& frame)
     {
-        const auto verdict = judgeResetVerdict (resetPending, frame);
-        if (verdict == ResetVerdict::none)
-            return;
-        if (verdict == ResetVerdict::applied)
-        {
-            showResetResult (true, {});
-            services.log (LogSeverity::info, "project reset applied (engine reset generation "
-                                                  + juce::String (frame.resetGeneration) + ")");
-            return;
-        }
-        // The engine left its state untouched: put the shell's commanded
-        // overlays back in step (the loopback-1 toggles read them).
-        commandedRecordArm = frame.recordArmed;
-        commandedNoteRepeat = frame.noteRepeatEnabled;
-        const bool newerRefusal = verdict == ResetVerdict::refused;
-        juce::String reason = newerRefusal ? refusalTextFor (frame.refusal)
-                                           : juce::String ("no verdict from the engine within 3 s");
-        if (newerRefusal && resetPending.micTakeCommitted)
-            reason << " (the open mic take was committed to the sample library first)";
-        showResetResult (false, reason);
-        services.log (LogSeverity::warning,
-                      newerRefusal ? "project reset refused by the engine: " + reason
-                                   : "project reset timed out (no reset generation, no refusal)");
+        applyResetVerdict (resetPending, frame, commandedRecordArm, commandedNoteRepeat, mainView,
+                           importFeedGate, controller.get(), [this] (bool ok, const juce::String& reason) { showResetResult (ok, reason); }, services);
     }
 
     void servicePresetVerdict (std::int64_t docRevision, const gc::core::engine::Refusal& refusal)
@@ -3254,6 +3273,47 @@ private:
 
     void libraryRemoveCancelled() override {}
 
+    // Story 35 (Epic 2 W2): the Library PROJECTS cell and the project browser
+    // overlay's six operations (D35-b/D35-f; all shell logic lives in
+    // ui/ShellOrchestration). None of these is an undo step.
+    void libraryProjectsRequested() override
+    {
+        if (mainView != nullptr && controller != nullptr)
+            refreshProjectList (*controller, mainView->projects());
+    }
+    void projectCreateRequested() override
+    {
+        projectShellCreate (controller.get(), engine.get(), &fs, services, resetPending, mainView, importFeedGate, captureCommitFailed_, lastSeenResetGeneration, lastRefusalStamp, projectSwapJobs());
+    }
+    void projectOpenRequested (const juce::String& name) override
+    {
+        projectShellOpen (controller.get(), engine.get(), services, resetPending, mainView, importFeedGate, captureCommitFailed_, lastSeenResetGeneration, lastRefusalStamp, projectSwapJobs(), name);
+    }
+    void projectRenameRequested (const juce::String& newName) override
+    {
+        projectShellRename (controller.get(), services, mainView, importFeedGate, newName);
+    }
+    void projectDuplicateRequested() override
+    {
+        projectShellDuplicate (controller.get(), services, mainView, importFeedGate);
+    }
+    void projectDeleteRequested (const juce::String& name) override
+    {
+        projectShellDelete (controller.get(), services, mainView, importFeedGate, name);
+    }
+    void projectResetRequested() override
+    {
+        if (mainView != nullptr)
+            mainView->library().showResetConfirm();
+    }
+
+    [[nodiscard]] ProjectSwapJobs projectSwapJobs()
+    {
+        return { exportBusy_, importThreadAlive_.load(), recorder.state() == gc::core::io::CaptureRecorder::State::capturing,
+                 [this] { arrangeExportCancelled(); }, [this] { libraryImportCancelled(); },
+                 [this] (const juce::String& reason) { commitMicCapture (reason); } };
+    }
+
     //==========================================================================
     // Story 22 (owner request 2026-12-15): RESET PROJECT - start from scratch.
     // The Android twin of the Windows session's handler: stop the shell-side
@@ -3279,16 +3339,7 @@ private:
             return;
         }
 
-        bool micTakeWasOpen = false;
-        if (exportBusy_)
-            arrangeExportCancelled();
-        if (importThreadAlive_.load())
-            libraryImportCancelled();
-        if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
-        {
-            micTakeWasOpen = true;
-            commitMicCapture ("the project was reset - the take was committed to the library");
-        }
+        const bool micTakeWasOpen = quiesceForProjectSwap (projectSwapJobs(), "the project was reset - the take was committed to the library");
 
         presetPending.active = false;
         commandedRecordArm = false;

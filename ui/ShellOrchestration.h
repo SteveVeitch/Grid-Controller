@@ -237,6 +237,11 @@ struct ResetVerdictPending
     std::uint64_t stamp = 0;        // engine refusal stamp sampled at issue
     int ticks = 0;
     bool micTakeCommitted = false;  // an open mic take went into the kept library first
+    // Story 35: the same watcher and verdict rule serve a project open (the
+    // engine's projectOpen command bumps resetGeneration on success and sets
+    // commandRefused on refusal). An empty projectName = a project reset.
+    juce::String projectName;
+    bool projectCreated = false;    // the open created the project (Created vs Opened)
 };
 
 enum class ResetVerdict { none, applied, refused, timedOut };
@@ -285,6 +290,114 @@ void pushImportFeedToPane (MainView* mainView, ImportFeedGate& gate, const Libra
 // contract - the thread never touches the components): take the pending
 // snapshot once and apply it when dirty.
 void pushPendingImportFeed (MainView* mainView, ImportFeedGate& gate);
+
+//==============================================================================
+// Section 27-G: the project browser glue (story 35, Epic 2 W2). The shared
+// shell logic for the ProjectPane overlay: the list refresh, the result cards
+// (title literals live in ui/ProjectPane), the project-swap quiesce preamble
+// and the open/create/rename/duplicate/delete operations. The shells keep
+// one-line forwards only; the engine verdict shares ResetVerdictPending and
+// judgeResetVerdict (see applyResetVerdict).
+//==============================================================================
+
+// The shell-owned jobs stopped before a project swap: export cancels, an
+// import aborts/joins, an open microphone take commits into the kept library.
+struct ProjectSwapJobs
+{
+    bool exportBusy = false;
+    bool importThreadAlive = false;
+    bool micCapturing = false;
+    std::function<void()> cancelExport;
+    std::function<void()> cancelImport;
+    std::function<void (const juce::String&)> commitMicCapture;
+};
+
+// Returns true when an open microphone take was committed (the caller folds
+// in its own captureCommitFailed_ flag for the verdict note).
+[[nodiscard]] bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const juce::String& micCommitReason);
+
+// Lists through the controller and pushes the names plus the open project's
+// name into the pane (selection follows the active project).
+void refreshProjectList (const gc::core::project::ProjectController& controller, ProjectPane& pane);
+
+// Builds a project result card feed (the makeResetFeed shape): a refused
+// title yields the error phase and its line in refusalLines, otherwise the
+// done phase and summaryLines.
+[[nodiscard]] LibraryPane::ImportFeed makeProjectFeed (const juce::String& title, const juce::String& line);
+
+void showProjectPending (MainView* mainView, ImportFeedGate& gate, const juce::String& what);
+void showProjectResult (MainView* mainView, ImportFeedGate& gate, bool ok, const juce::String& line);
+
+// Samples the verdict watermarks, arms the shared watcher and enqueues the
+// engine's ONE projectOpen command (D34-g) for `name`. `created` makes the
+// applied card say Created rather than Opened.
+[[nodiscard]] gc::core::io::PortStatus requestProjectOpen (gc::core::project::ProjectController& controller,
+                                                           gc::core::engine::Engine& engine,
+                                                           gc::core::io::IPlatformServicesPort& services,
+                                                           ResetVerdictPending& pending,
+                                                           const juce::String& name,
+                                                           bool created,
+                                                           bool micTakeCommitted,
+                                                           std::uint32_t lastSeenResetGeneration,
+                                                           std::uint64_t lastRefusalStamp);
+
+// The shell operation bodies (both shells call these from their one-line
+// listener forwards). Null pointers are inert.
+void projectShellCreate (gc::core::project::ProjectController* controller,
+                         gc::core::engine::Engine* engine,
+                         gc::core::io::IFileAccessPort* fs,
+                         gc::core::io::IPlatformServicesPort& services,
+                         ResetVerdictPending& pending,
+                         MainView* mainView,
+                         ImportFeedGate& gate,
+                         bool captureCommitFailed,
+                         std::uint32_t lastSeenResetGeneration,
+                         std::uint64_t lastRefusalStamp,
+                         const ProjectSwapJobs& jobs);
+
+void projectShellOpen (gc::core::project::ProjectController* controller,
+                       gc::core::engine::Engine* engine,
+                       gc::core::io::IPlatformServicesPort& services,
+                       ResetVerdictPending& pending,
+                       MainView* mainView,
+                       ImportFeedGate& gate,
+                       bool captureCommitFailed,
+                       std::uint32_t lastSeenResetGeneration,
+                       std::uint64_t lastRefusalStamp,
+                       const ProjectSwapJobs& jobs,
+                       const juce::String& name);
+
+void projectShellRename (gc::core::project::ProjectController* controller,
+                         gc::core::io::IPlatformServicesPort& services,
+                         MainView* mainView,
+                         ImportFeedGate& gate,
+                         const juce::String& newName);
+
+void projectShellDuplicate (gc::core::project::ProjectController* controller,
+                            gc::core::io::IPlatformServicesPort& services,
+                            MainView* mainView,
+                            ImportFeedGate& gate);
+
+void projectShellDelete (gc::core::project::ProjectController* controller,
+                         gc::core::io::IPlatformServicesPort& services,
+                         MainView* mainView,
+                         ImportFeedGate& gate,
+                         const juce::String& name);
+
+// The full verdict side effects for the shared watcher (reset and project
+// open): refresh the project list and show the project card for an open, or
+// invoke showResetResult for a reset; restore the commanded toggles on a
+// non-applied verdict. Shells keep serviceResetVerdict as a thin forward so
+// the existing call site stays.
+void applyResetVerdict (ResetVerdictPending& pending,
+                        const gc::core::engine::EngineTelemetryFrame& frame,
+                        bool& commandedRecordArm,
+                        bool& commandedNoteRepeat,
+                        MainView* mainView,
+                        ImportFeedGate& gate,
+                        const gc::core::project::ProjectController* controller,
+                        const std::function<void (bool, const juce::String&)>& showResetResult,
+                        gc::core::io::IPlatformServicesPort& services);
 
 //==============================================================================
 // Section 27-F: the pane feeds (the Perform/Program/Steps/Library/Arrange
