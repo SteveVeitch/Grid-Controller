@@ -70,6 +70,8 @@ using RecordRebuilder = bool (*) (const juce::String& op, const juce::var& recor
                           CommandPair& outPair, juce::String& outReason);
 [[nodiscard]] bool rebuildApplyStepPresetRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason);
+[[nodiscard]] bool rebuildImportPatternRecord (const juce::String& op, const juce::var& record,
+                          CommandPair& outPair, juce::String& outReason);
 
 } // namespace detail
 
@@ -80,7 +82,7 @@ struct DocCommandRecordHandler
 };
 
 // One row per op string, in the factory's original branch order.
-inline constexpr std::array<DocCommandRecordHandler, 31> kDocCommandRecordHandlers = {{
+inline constexpr std::array<DocCommandRecordHandler, 32> kDocCommandRecordHandlers = {{
     { "setTempo", &detail::rebuildSetTempoRecord },
     { "setCaptureTier", &detail::rebuildSetCaptureTierRecord },
     { "setTrackMixer", &detail::rebuildSetTrackMixerRecord },
@@ -111,7 +113,8 @@ inline constexpr std::array<DocCommandRecordHandler, 31> kDocCommandRecordHandle
     { "addRegion", &detail::rebuildAddRegionRecord },
     { "removeRegion", &detail::rebuildAddRegionRecord },
     { "setRegion", &detail::rebuildSetRegionRecord },
-    { "applyStepPreset", &detail::rebuildApplyStepPresetRecord }
+    { "applyStepPreset", &detail::rebuildApplyStepPresetRecord },
+    { "importPattern", &detail::rebuildImportPatternRecord }
 }};
 
 [[nodiscard]] bool makeCommandPairFromRecord (const juce::String& op, const juce::var& record,

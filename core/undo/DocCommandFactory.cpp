@@ -1677,6 +1677,43 @@ namespace gc::core::undo::detail
     outPair.inverse = std::make_unique<ApplyStepPresetCommand> (bank, after, before);
     return true;
 }
+
+[[nodiscard]] bool rebuildImportPatternRecord (const juce::String& op, const juce::var& record,
+                          CommandPair& outPair, juce::String& outReason)
+{
+    juce::ignoreUnused (op);
+    auto* object = record.getDynamicObject();
+    int bank = 0;
+    if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
+        || bank < 0 || bank >= gc::core::kPadBanks)
+    {
+        outReason = "the importPattern record lacks a valid bank";
+        return false;
+    }
+    ImportPatternCommand::State before, after;
+    if (! ImportPatternCommand::stateFromVar (object->getProperty ("before"), before, outReason)
+        || ! ImportPatternCommand::stateFromVar (object->getProperty ("after"), after, outReason))
+    {
+        outReason = "bad importPattern record: " + outReason;
+        return false;
+    }
+    for (const auto* state : { &before, &after })
+        for (const auto& step : state->bankSteps)
+            if (step.bank != bank)
+            {
+                outReason = juce::String ("the importPattern record targets bank ") + juce::String (bank)
+                                + " but carries a step on bank " + juce::String (step.bank);
+                return false;
+            }
+    if (before == after)
+    {
+        outReason = "the importPattern record is an identity (before == after); such a record is not a command";
+        return false;
+    }
+    outPair.forward = std::make_unique<ImportPatternCommand> (bank, before, after);
+    outPair.inverse = std::make_unique<ImportPatternCommand> (bank, after, before);
+    return true;
+}
 } // namespace gc::core::undo::detail
 
 namespace gc::core::undo

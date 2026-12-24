@@ -6066,13 +6066,13 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
     dir.deleteRecursively();
 }
 
-TEST_CASE ("the persisted-history factory table: 31 unique ops, every command op handled (retro A11)")
+TEST_CASE ("the persisted-history factory table: 32 unique ops, every command op handled (retro A11)")
 {
     using namespace gc::core::undo;
     std::vector<juce::String> ops;
     for (const auto& handler : kDocCommandRecordHandlers)
         ops.push_back (juce::String (handler.op));
-    CHECK (ops.size() == 31);
+    CHECK (ops.size() == 32);
     std::sort (ops.begin(), ops.end());
     CHECK (std::adjacent_find (ops.begin(), ops.end()) == ops.end());   // unique
 
@@ -6083,7 +6083,7 @@ TEST_CASE ("the persisted-history factory table: 31 unique ops, every command op
         "setCountInBars", "setQuantiseStrength", "commitTake", "quantise",
         "importPadKit", "setPadAssignment", "addClip", "removeClip", "setClip",
         "loadClip", "commitArrangement", "setSpan", "addRegion", "removeRegion",
-        "setRegion", "applyStepPreset"
+        "setRegion", "applyStepPreset", "importPattern"
     };
     std::vector<juce::String> sortedExpected = expected;
     std::sort (sortedExpected.begin(), sortedExpected.end());
@@ -6099,6 +6099,227 @@ TEST_CASE ("the persisted-history factory refuses an unknown op with the termina
     juce::String reason;
     CHECK_FALSE (makeCommandPairFromRecord ("noSuchOp", juce::var(), pair, reason));
     CHECK (reason == "unknown undo op 'noSuchOp' in the persisted history");
+}
+
+//==============================================================================
+// Story 38 (Epic 2 W5): the portable pattern file's ImportPatternCommand.
+//==============================================================================
+
+namespace
+{
+gc::core::project::PatternFileStep makeFileStep (int pad, int step, int note = gc::core::kNoteUnset, int velocity = 90)
+{
+    gc::core::project::PatternFileStep s;
+    s.pad = pad;
+    s.step = step;
+    s.note = note;
+    s.velocity = velocity;
+    s.on = 1;
+    return s;
+}
+
+void pushStep (gc::core::undo::UndoStack& stack, const gc::core::project::PatternStep& step)
+{
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
+                 step.bank, step.pad, step.step, step.note,
+                 gc::core::undo::SetStepCommand::Slot {},
+                 gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+}
+} // namespace
+
+TEST_CASE ("story 38: an import replaces the bank's records and sets length and swing; undo restores exactly")
+{
+    using namespace gc::core::undo;
+    using namespace gc::core::project;
+
+    ProjectDoc doc;
+    UndoStack stack (doc);
+
+    auto makeStep = [] (int bank, int pad, int step, int note)
+    {
+        PatternStep s;
+        s.bank = bank;
+        s.pad = pad;
+        s.step = step;
+        s.note = note;
+        s.on = 1;
+        return s;
+    };
+    pushStep (stack, makeStep (0, 1, 2, gc::core::kNoteUnset));
+    pushStep (stack, makeStep (1, 0, 4, gc::core::kNoteUnset));
+    pushStep (stack, makeStep (1, 3, 9, 60));
+    pushStep (stack, makeStep (2, 2, 5, gc::core::kNoteUnset));
+    const int tempoBefore = doc.tempoMilliBpm;
+    const ProjectDoc before = doc;
+
+    PatternFileData file;
+    file.name = "Pattern 1";
+    file.length = 32;
+    file.swing = 62;
+    file.steps.push_back (makeFileStep (5, 1));
+    file.steps.push_back (makeFileStep (5, 1, 64));   // chord on the same pad/step
+    file.steps.push_back (makeFileStep (7, 10));
+
+    REQUIRE (stack.push (std::make_unique<ImportPatternCommand> (1, file)).ok);
+    const ProjectDoc applied = doc;
+
+    CHECK (doc.pattern.length == 32);
+    CHECK (doc.pattern.swing == 62);
+    CHECK (doc.tempoMilliBpm == tempoBefore);
+
+    // Other banks survive; bank 1's old drum AND note-keyed records are gone.
+    std::vector<PatternStep> bank0, bank1, bank2;
+    for (const auto& s : doc.pattern.steps)
+    {
+        if (s.bank == 0) bank0.push_back (s);
+        if (s.bank == 1) bank1.push_back (s);
+        if (s.bank == 2) bank2.push_back (s);
+    }
+    CHECK (bank0.size() == 1);
+    CHECK (bank2.size() == 1);
+    REQUIRE (bank1.size() == 3);
+    std::vector<PatternStep> expected;
+    for (const auto& s : file.steps)
+        expected.push_back (s.toPatternStep (1));
+    sortStepsCanonical (expected);
+    CHECK (bank1 == expected);
+
+    // Canonical doc order.
+    std::vector<PatternStep> sorted = doc.pattern.steps;
+    sortStepsCanonical (sorted);
+    CHECK (doc.pattern.steps == sorted);
+
+    REQUIRE (stack.undo().ok);
+    CHECK (doc == before);
+    REQUIRE (stack.redo().ok);
+    CHECK (doc == applied);
+}
+
+TEST_CASE ("story 38: an import that equals the bank is refused with nothing changed")
+{
+    using namespace gc::core::undo;
+    using namespace gc::core::project;
+
+    ProjectDoc doc;
+    UndoStack stack (doc);
+    PatternStep existing;
+    existing.bank = 1;
+    existing.pad = 5;
+    existing.step = 1;
+    existing.on = 1;
+    pushStep (stack, existing);
+
+    PatternFileData file;
+    file.name = "Same";
+    file.length = doc.pattern.length;
+    file.swing = doc.pattern.swing;
+    file.steps.push_back (makeFileStep (5, 1));
+    const ProjectDoc before = doc;
+    const int depthBefore = stack.depth();
+
+    juce::String reason;
+    auto command = std::make_unique<ImportPatternCommand> (1, file);
+    const auto refused = stack.push (std::move (command));
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("refused pattern import: the bank already holds this pattern"));
+    CHECK (doc == before);
+    CHECK (stack.depth() == depthBefore);
+
+    // Out-of-range bank refuses naming the bank and touches nothing.
+    const auto badBank = stack.push (std::make_unique<ImportPatternCommand> (gc::core::kPadBanks, file));
+    CHECK_FALSE (badBank.ok);
+    CHECK (badBank.reason.contains ("refused pattern import: bank "));
+    CHECK (doc == before);
+    CHECK (stack.depth() == depthBefore);
+}
+
+TEST_CASE ("story 38: an import over the budget is refused whole")
+{
+    using namespace gc::core::undo;
+    using namespace gc::core::project;
+
+    ProjectDoc doc;
+    for (int i = 0; i < 500; ++i)
+    {
+        PatternStep s;
+        s.bank = 0;
+        s.pad = i % gc::core::kPadsPerBank;
+        s.step = i / gc::core::kPadsPerBank;
+        s.on = 1;
+        doc.pattern.steps.push_back (s);
+    }
+    sortStepsCanonical (doc.pattern.steps);
+    juce::String reason;
+    REQUIRE (isValidPattern (doc.pattern, reason));
+    const ProjectDoc before = doc;
+
+    PatternFileData over;
+    over.length = 16;
+    over.swing = 50;
+    for (int i = 0; i < 13; ++i)
+        over.steps.push_back (makeFileStep (i, 0));
+
+    UndoStack stack (doc);
+    auto command = std::make_unique<ImportPatternCommand> (1, over);
+    juce::String why;
+    CHECK (command->apply (doc, why) == nullptr);
+    CHECK (why == "refused pattern import: the pattern would carry 513 step records (the budget is 512)");
+    CHECK (doc == before);
+
+    // At exactly the 512-record budget the same import applies.
+    PatternFileData fits = over;
+    fits.steps.pop_back();
+    REQUIRE (stack.push (std::make_unique<ImportPatternCommand> (1, fits)).ok);
+    CHECK (doc.pattern.steps.size() == gc::core::kMaxPatternSteps);
+}
+
+TEST_CASE ("story 38: the import's history record round-trips through save, reload and restoreHistory")
+{
+    using namespace gc::core::undo;
+    using namespace gc::core::project;
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("import-pattern-history");
+    const auto filePath = dir.getChildFile ("proj.gcp");
+
+    ProjectDoc doc;
+    UndoStack stack (doc);
+    PatternStep oldStep;
+    oldStep.bank = 1;
+    oldStep.pad = 3;
+    oldStep.step = 9;
+    oldStep.note = 60;
+    oldStep.on = 1;
+    pushStep (stack, oldStep);
+    const ProjectDoc preApply = doc;
+
+    PatternFileData file;
+    file.name = "History";
+    file.length = 32;
+    file.swing = 60;
+    file.steps.push_back (makeFileStep (0, 4, gc::core::kNoteUnset, 120));
+    file.steps.push_back (makeFileStep (2, 11, 61, 100));
+
+    REQUIRE (stack.push (std::make_unique<ImportPatternCommand> (1, file)).ok);
+    const ProjectDoc applied = doc;
+    REQUIRE (Container::save (fs, filePath.getFullPathName(), doc, &stack).ok);
+
+    ProjectDoc loaded;
+    juce::var history;
+    juce::String reason;
+    REQUIRE (Container::load (fs, filePath.getFullPathName(), loaded, &history, reason).ok);
+    CHECK (loaded.formatVersion == kCurrentFormatVersion);
+    CHECK (loaded == doc);
+
+    UndoStack restored (loaded);
+    REQUIRE (restored.restoreHistory (history, reason).ok);
+    CHECK (restored.depth() == stack.depth());
+    REQUIRE (restored.undo().ok);
+    CHECK (loaded == preApply);
+    REQUIRE (restored.redo().ok);
+    CHECK (loaded == applied);
+
+    dir.deleteRecursively();
 }
 
 //==============================================================================

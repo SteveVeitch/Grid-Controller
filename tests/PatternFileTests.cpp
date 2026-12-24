@@ -16,6 +16,8 @@
 #include "PlainFsAdapter.h"
 #include "TestSupport.h"
 #include "project/PatternFile.h"
+#include "undo/DocCommands.h"
+#include "undo/UndoStack.h"
 
 namespace
 {
@@ -257,6 +259,47 @@ TEST_CASE ("story 38: a file above the size cap refuses before it is read")
     CHECK (reason.contains ("cap"));
 
     dir.deleteRecursively();
+}
+
+TEST_CASE ("story 38: a file's steps build a command that the core accepts")
+{
+    // End to end from file text: text -> parse -> ImportPatternCommand -> core.
+    auto data = makeData();
+    data.length = 16;
+    data.swing = 62;
+    data.steps.clear();
+    data.steps.push_back (makeStep (2, 0, gc::core::kNoteUnset, 100));
+    data.steps.push_back (makeStep (2, 8, gc::core::kNoteUnset, 80));
+    data.steps.push_back (makeStep (4, 12, 63, 110));
+    data.steps.back().length = 250;
+
+    const juce::String text = project::PatternFile::serialisePatternFile (data);
+    project::PatternFileData parsed;
+    juce::String reason;
+    REQUIRE (project::PatternFile::parsePatternFile (text, parsed, reason));
+
+    project::ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+    const auto original = doc;
+    const auto pushed = stack.push (std::make_unique<gc::core::undo::ImportPatternCommand> (2, parsed));
+    REQUIRE (pushed.ok);
+
+    CHECK (doc.pattern.length == 16);
+    CHECK (doc.pattern.swing == 62);
+    REQUIRE (doc.pattern.steps.size() == 3);
+    for (const auto& step : doc.pattern.steps)
+    {
+        CHECK (step.bank == 2);
+        CHECK (project::isValidPatternStep (step, reason));
+    }
+    CHECK (doc.pattern.steps[1] == parsed.steps[1].toPatternStep (2));
+    CHECK (doc.pattern.steps[2].note == 63);
+    CHECK (doc.pattern.steps[2].length == 250);
+
+    REQUIRE (stack.undo().ok);
+    CHECK (doc == original);
+    REQUIRE (stack.redo().ok);
+    CHECK (doc.pattern.steps.size() == 3);
 }
 
 TEST_CASE ("story 38: an empty step list is a valid file")

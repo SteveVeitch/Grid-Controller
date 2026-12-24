@@ -10,10 +10,11 @@
 #include <vector>
 
 #include "undo/UndoCommand.h"
+#include "project/PatternFile.h"
 #include "project/PatternStepOrder.h"
 #include "undo/DocCommandsSupport.h"
 
-// Pattern commands: steps, the velocity lane, note moves, length, swing and presets.
+// Pattern commands: steps, the velocity lane, note moves, length, swing, presets and pattern import.
 
 namespace gc::core::undo
 {
@@ -609,14 +610,23 @@ public:
         }
         if (! validScalars (out, outReason))
             return false;
-        auto* steps = object->getProperty ("steps").getArray();
+        return decodeBankSteps (object->getProperty ("steps"), out.bankSteps, outReason);
+    }
+
+    // Story 38: the shared history-state step decoder/validator — the preset
+    // record and the importPattern record use the same lenient step decode,
+    // the ONE per-step validator and the duplicate check.
+    static bool decodeBankSteps (const juce::var& stepsVar, std::vector<project::PatternStep>& outSteps,
+                                 juce::String& outReason)
+    {
+        auto* steps = stepsVar.getArray();
         if (steps == nullptr)
         {
             outReason = "the state lacks a steps array";
             return false;
         }
-        out.bankSteps.clear();
-        out.bankSteps.reserve ((std::size_t) steps->size());
+        outSteps.clear();
+        outSteps.reserve ((std::size_t) steps->size());
         for (const auto& stepVar : *steps)
         {
             project::PatternStep step;
@@ -628,7 +638,7 @@ public:
             // (isValidPatternStep: the persisted slot range 0..kMaxPatternLength-1),
             // never by the state's own length — a dormant record (step >= length)
             // is legal doc state and must round-trip through history restore.
-            for (const auto& prior : out.bankSteps)
+            for (const auto& prior : outSteps)
                 if (prior.pad == step.pad && prior.step == step.step && prior.note == step.note)
                 {
                     outReason = juce::String ("the preset state carries duplicate pad/step/note ")
@@ -636,7 +646,7 @@ public:
                                     + "/" + juce::String (step.note);
                     return false;
                 }
-            out.bankSteps.push_back (step);
+            outSteps.push_back (step);
         }
         return true;
     }
@@ -696,5 +706,224 @@ private:
     int bank;
     State before;
     State after;
+};
+
+//==============================================================================
+// Story 38 (D38-a..D38-e): the pattern file import — ONE undoable command,
+// modelled on ApplyStepPresetCommand: it replaces the target bank's records
+// (drum and note-keyed alike, the whole-bank rule) and sets the pattern length
+// and swing (never the tempo). All-or-nothing against the 512-record budget;
+// identity refused; every refusal happens before any mutation; the inverse is
+// an ImportPatternCommand built from the captured before-state.
+//==============================================================================
+class ImportPatternCommand final : public UndoCommand
+{
+public:
+    struct State
+    {
+        int length = gc::core::kDefaultPatternLength;
+        int swing = gc::core::kDefaultSwingPercent;
+        std::vector<project::PatternStep> bankSteps;   // ALL target-bank records (drum + note-keyed)
+
+        bool operator== (const State&) const = default;
+    };
+
+    ImportPatternCommand (int bankIn, const project::PatternFileData& fileIn)
+        : bank (bankIn), file (fileIn), fromFile (true) {}
+
+    ImportPatternCommand (int bankIn, State beforeIn, State afterIn)
+        : bank (bankIn), before (std::move (beforeIn)), after (std::move (afterIn)), fromFile (false) {}
+
+    [[nodiscard]] juce::String label() const override
+    {
+        return "import pattern";
+    }
+
+    [[nodiscard]] juce::String op() const override { return "importPattern"; }
+
+    [[nodiscard]] juce::var record() const override
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("bank", bank);
+        object->setProperty ("before", stateToVar (before));
+        object->setProperty ("after", stateToVar (after));
+        return juce::var (object);
+    }
+
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    {
+        if (bank < 0 || bank >= gc::core::kPadBanks)
+        {
+            outReason = juce::String ("refused pattern import: bank ") + juce::String (bank)
+                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1);
+            return nullptr;
+        }
+
+        // Build and validate the target state from the file (or take the
+        // concrete before/after pair on an undo/redo/restored-command apply).
+        State target;
+        if (fromFile)
+        {
+            target.length = file.length;
+            target.swing = file.swing;
+            target.bankSteps.reserve (file.steps.size());
+            for (const auto& step : file.steps)
+                target.bankSteps.push_back (step.toPatternStep (bank));
+            if (! validScalars (target.length, target.swing, outReason)
+                || ! validBankSteps (bank, target, outReason))
+            {
+                outReason = "refused pattern import: " + outReason;
+                return nullptr;
+            }
+            project::sortStepsCanonical (target.bankSteps);
+        }
+        else
+        {
+            if (! validScalars (before.length, before.swing, outReason)
+                || ! validScalars (after.length, after.swing, outReason)
+                || ! validBankSteps (bank, before, outReason)
+                || ! validBankSteps (bank, after, outReason))
+            {
+                outReason = "refused pattern import: " + outReason;
+                return nullptr;
+            }
+            target = after;
+            project::sortStepsCanonical (target.bankSteps);
+        }
+
+        // The doc's current target-bank state (canonical set shape).
+        State current;
+        current.length = doc.pattern.length;
+        current.swing = doc.pattern.swing;
+        for (const auto& step : doc.pattern.steps)
+            if (step.bank == bank)
+                current.bankSteps.push_back (step);
+        project::sortStepsCanonical (current.bankSteps);
+
+        // A concrete command must still sit on its recorded pre-state.
+        if (! fromFile)
+        {
+            State expectedBefore = before;
+            project::sortStepsCanonical (expectedBefore.bankSteps);
+            if (! (current == expectedBefore))
+            {
+                outReason = juce::String ("refused pattern import: the pattern's length/swing or bank ")
+                                + juce::String (bank) + "'s step records no longer match the recorded pre-state";
+                return nullptr;
+            }
+        }
+
+        if (current == target)
+        {
+            outReason = "refused pattern import: the bank already holds this pattern";
+            return nullptr;
+        }
+
+        // All-or-nothing budget before anything moves (AD-5).
+        const int afterTotal = (int) doc.pattern.steps.size() - (int) current.bankSteps.size()
+                               + (int) target.bankSteps.size();
+        if (afterTotal > (int) gc::core::kMaxPatternSteps)
+        {
+            outReason = juce::String ("refused pattern import: the pattern would carry ") + juce::String (afterTotal)
+                            + " step records (the budget is " + juce::String ((int) gc::core::kMaxPatternSteps) + ")";
+            return nullptr;
+        }
+
+        // The mutation: drop ALL the target bank's records (drum and
+        // note-keyed alike), insert the file's records, keep the doc's
+        // canonical (step, bank, pad, note) order; every other bank survives.
+        std::vector<project::PatternStep> merged;
+        merged.reserve ((std::size_t) afterTotal);
+        for (const auto& step : doc.pattern.steps)
+            if (step.bank != bank)
+                merged.push_back (step);
+        for (const auto& step : target.bankSteps)
+            merged.push_back (step);
+        project::sortStepsCanonical (merged);
+        doc.pattern.steps = std::move (merged);
+        doc.pattern.length = target.length;
+        doc.pattern.swing = target.swing;
+
+        // The exact inverse: an ImportPatternCommand built from the before-state.
+        before = current;
+        after = target;
+        fromFile = false;
+        return std::make_unique<ImportPatternCommand> (bank, target, current);
+    }
+
+    static juce::var stateToVar (const State& state)
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("length", state.length);
+        object->setProperty ("swing", state.swing);
+        juce::Array<juce::var> steps;
+        for (const auto& step : state.bankSteps)
+            steps.add (project::patternStepToVar (step));
+        object->setProperty ("steps", steps);
+        return juce::var (object);
+    }
+
+    static bool stateFromVar (const juce::var& v, State& out, juce::String& outReason)
+    {
+        auto* object = v.getDynamicObject();
+        if (object == nullptr
+            || ! project::detail::varToInt (object->getProperty ("length"), out.length)
+            || ! project::detail::varToInt (object->getProperty ("swing"), out.swing))
+        {
+            outReason = "the state lacks its integer length/swing fields";
+            return false;
+        }
+        if (! validScalars (out.length, out.swing, outReason))
+            return false;
+        return ApplyStepPresetCommand::decodeBankSteps (object->getProperty ("steps"), out.bankSteps, outReason);
+    }
+
+private:
+    static bool validScalars (int length, int swing, juce::String& outReason)
+    {
+        if (length < gc::core::kMinPatternLength || length > gc::core::kMaxPatternLength)
+        {
+            outReason = juce::String ("the length ") + juce::String (length) + " is outside "
+                            + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength);
+            return false;
+        }
+        if (swing < gc::core::kMinSwingPercent || swing > gc::core::kMaxSwingPercent)
+        {
+            outReason = juce::String ("the swing ") + juce::String (swing) + " is outside "
+                            + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+            return false;
+        }
+        return true;
+    }
+
+    static bool validBankSteps (int bank, const State& state, juce::String& outReason)
+    {
+        for (const auto& step : state.bankSteps)
+        {
+            if (! project::isValidPatternStep (step, outReason))
+                return false;
+            if (step.bank != bank)
+            {
+                outReason = juce::String ("a pattern step names bank ") + juce::String (step.bank)
+                                + " but the command targets bank " + juce::String (bank);
+                return false;
+            }
+            for (const auto& prior : state.bankSteps)
+                if (&prior != &step && prior.step == step.step && prior.pad == step.pad && prior.note == step.note)
+                {
+                    outReason = juce::String ("the state carries duplicate pad/step/note ")
+                                    + juce::String (step.pad) + "/" + juce::String (step.step)
+                                    + "/" + juce::String (step.note);
+                    return false;
+                }
+        }
+        return true;
+    }
+
+    int bank;
+    project::PatternFileData file;
+    State before;
+    State after;
+    bool fromFile = false;
 };
 } // namespace gc::core::undo
