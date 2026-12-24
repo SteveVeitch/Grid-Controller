@@ -39,19 +39,20 @@ A Windows hands-check (stories 1–18) was run and paused **before the Session p
 
 ## Epic structure & navigation
 
-All work is tracked as **Epic 1** — the single v1 epic; every story lives in it.
+All v1 work was tracked as **Epic 1** (stories 1–28, including 9a, 16a, 18a and post-v1 20–23); **Epic 2 (stories 29–39, 2026-12-24) is the product-features epic** - see `_bmad-output/planning-artifacts/epics/epic-2.md`. Story files live in the same `stories/` directory and `stories.yaml`; sprint-status keys are `epic-2` + `2-<id>-<slug>`. Next free ids/story numbers: **40+**; next hands-check rows **W152+ / F168+**; next spec memlog entry **153+**; next architecture memlog entry **62+**.
 
 | Artifact | Path |
 |---|---|
 | Epic 1 (all stories, coverage map, dependencies) | `_bmad-output/planning-artifacts/epics/epic-1.md` |
+| Epic 2 (stories 29-39, workstreams W1-W5) | `_bmad-output/planning-artifacts/epics/epic-2.md` |
 | Machine story registry | `_bmad-output/specs/spec-grid-controller/stories.yaml` |
 | Story files (canonical intent + implementation notes) | `_bmad-output/specs/spec-grid-controller/stories/` |
 | Live status | `_bmad-output/implementation-artifacts/sprint-status.yaml` |
 | Compiled developer context | `_bmad-output/implementation-artifacts/epic-1-context.md` |
 | Navigation map | `_bmad-output/README.md` |
 
-Story ids are project-wide and stable (`1`…`20`, plus `9a`, `16a` and `18a`), **not**
-epic-relative. Status 2026-12-10: **every story is done except 19** — 1–18,
+Story ids are project-wide and stable (`1`…`20`, plus `9a`, `16a` and `18a` for Epic 1; `29`…`39` for Epic 2), **not**
+epic-relative. Status 2026-12-10: **every Epic 1 story is done except 19** — 1–18,
 16a, 9a, 18a and the post-v1 story 20. 19 (success-signal acceptance run) is
 ready-for-dev and is the last piece of work; it needs a quiet room for the
 microphone legs.
@@ -195,7 +196,25 @@ Spec changes follow this order:
 
 ## Next step
 
-### RESUME HERE - 2026-12-24 (latest): structural hardening stories 25-28 (retro A10-A14)
+### RESUME HERE - 2026-12-24 (latest): Epic 2 (stories 29-39) implemented, verified, in review
+
+- **QA verdict (2026-12-24 QA pass at 2e4b892):** all 11 stories **PASS** acceptance verification (code read, not just tests) and stay `review` - the three-lens review gate has NOT been run and the owner device legs are OPEN, so nothing is stamped done. Two manual wording defects found and FIXED in `docs/manual/GridController-User-Manual.md` (commit `2e4b892`): ch. 1 pointed the manual's `?` cell at `**RESET**`, which story 35 renamed to `**PROJECTS**` in the band; ch. 12 stated the cover Arrange header always shows the short hint, but `ui/ArrangeTimeline.h` `headerHintText` paints `drag names to scroll` only when the lanes scroll. No code defects found. Bookkeeping sane: stories.yaml (ids 29-39) and sprint-status.yaml (`epic-2: in-progress`, `2-29`..`2-39` all `review`) parse clean; story files 29-39 + epic-2.md present; SPEC.md/capability-scope.md carry both new capability meanings (named projects; pattern file); ui-framework sections 3/5 match the code; deferred-work.md appended only (+36 lines); hands-check rows W144-W151 / F159-F167 appended OPEN.
+- **Done (27 commits `5111574..7b45dbd`, blueprint `implementation-artifacts/epic-2-blueprint.md`):**
+  - **33 streamer stability:** `reanchorPending_` (one re-anchor per transport op, reset no longer depends on `activeRowValid_`), locate prefill at the TARGET (`serviceStreamersAt`, the one AD-20 exception; arch memlog 61), per-track first/last underrun playhead telemetry, 50 ms slow-apply log, scripted-stall stress tests; W4(a) ledger retraction recorded. F163 (3 release acceptance runs) OPEN.
+  - **29 redo:** Undo fires on RELEASE; a 350 ms hold (`kHoldGestureMs`) is ONE redo; `undoDepth`/`redoDepth` in the telemetry frame; `hold: Redo` hint (dimmed with nothing to redo), label reads `Redo` while a hold fires.
+  - **30 length reach:** two 44 px LEN steppers walk `{4, 8, 16, 32, 64}` (`kPatternLengthLadder`), inert+dimmed at the ends; step LEN axis reaches 6400 % in 424 px (whole beats above 1600 %).
+  - **36 Steps marks:** narrow cells (<26 px) paint 3 px top-edge P/R/L marks; melodic note-only slots paint a bottom bar with the count at 26 px+.
+  - **31 Arrange reach:** the region resize grip is painted where it is hit (8 px amber on the widened rect + 1 px connector), three-pass hit order, `X` live whenever painted; 4 px lane scroll bar (thumb >= 44 px); short cover hint.
+  - **32 Program layout:** vertical-only Viewport (the Mixer's config) with `contentHeight()`; F1 confirmed real (96/106 overlapping cell pairs at 401/355 px) and fixed by compact three-line rows below 646 px; Q-e records the 24 px expanded value cells.
+  - **37 sample editor:** pinch zoom/pan (story-9a rules), 512-bucket peaks (`shell::bucketPeaks`), `IN -`/`IN +`/`OUT -`/`OUT +` steppers at 10 ms, time+frame readout, button row wraps below 560 px; "audition the trimmed range" ledgered OPEN.
+  - **34 project store:** `<appData>/projects/<name>.gcp` + sibling autosaves + `projects.json` registry (active/recent), idempotent soft-fail migration to `Project-1`, `createNamed`/`switchTo`/`switchToPath`, rename/duplicate/delete (open project refuses; delete asks first), engine command `projectOpen` (reset's A2 order, `clearStateForProjectSwap`, `resetGeneration` bump). Container stays v12.
+  - **35 project browser:** the Library band's `RESET` cell is now `PROJECTS`; RESET lives inside the project screen (Q-d records the alternative). Full-pane MainView overlay: list, action row `OPEN`/`RENAME`/`DUPLICATE`/`DEL`/`RESET` (RENAME/DUPLICATE for the open project only), rename row, `DELETE PROJECT?` card, `PROJECTS:`/`PROJECT REFUSED:` cards, launch migration in both shells.
+  - **38/39 pattern file:** `.gcpat` UTF-8 JSON v1 (256 KiB cap, strict keys, non-ASCII refused) holding ONE bank's records + length + swing (no tempo, pads by pad number); `ImportPatternCommand` (factory table 32 ops); preset-chooser `SAVE FILE`/`LOAD FILE` rows, `patterns/<name>.gcpat` store, preset-rule overwrite prompt + `Already matches`, `EXPORT`/`IMPORT` through the platform pickers (Windows FileChooser; Android `ACTION_CREATE_DOCUMENT` mime application/json + `ACTION_OPEN_DOCUMENT` via a MainActivity/JNI bridge, compile-gated only).
+- **GATE at HEAD (Windows, 2026-12-24, `build-windows.bat test`, `CMAKE_BUILD_PARALLEL_LEVEL=2`, re-run after the QA manual fixes):** ctest 4/4 - `gc_core_tests` **404 cases / 567,163 assertions**, `gc_ui_tests` **249 cases / 14,349 assertions**, `manual_source_check` passed, `shell_twin_parity_check` passed (164 shared pairs, 132 identical = 1,794 Windows lines, 32 documented differences; ratchet 1,794). Goldens `affb3e0eddf2a747` + `0x87a86aeb5a008909` + `0x1e4528859f1d50fa` unchanged; container v12. `build-fold7.bat` assembleDebug green at each Android-touching commit; no Fold7 attached, no device run.
+- **OPEN (Epic 2):** (1) the **three-lens review gate on the Epic 2 diff** (mandatory before any done stamp, `_bmad-output/README.md` Rules) - not yet run; (2) owner device legs **W144-W151** (Windows) and **F159-F167** (Fold7, by touch; F163 = the story-33 release acceptance runs, three of them, record per-track underruns + first/last playhead); (3) owner calls **Q-d** (RESET placement), **Q-e** (expanded Program value cells 24 px), **Q-f** (streamer ring doubling if F163 still shows drops), **Q-g** (pattern file one bank / no tempo) - defaults implemented, each decision is its own story.
+- **Pre-existing open items untouched:** story 28 legs W140-W143 / F155-F158, story 24 legs W53 / W137-W139 / F153-F154, F25-F30 (microphone take), Q-a/Q-b/Q-c, A9 confirmation, the 2.2 layout confirmation, and the ledgered low residuals in `deferred-work.md`.
+
+### RESUME HERE - 2026-12-24: structural hardening stories 25-28 (retro A10-A14)
 
 - **QA verdict (2026-12-24 hardening session, QA pass at e165421):** stories 25, 26, 27 PASS (frontmatter drift fixed to `done`); story 28 PASS WITH FINDINGS, stays `review` (frontmatter fixed to `review`). Refusal strings: 567/567 old DocCommands.h literals present in the split. Manual chrome claims verified against ui/MainView.cpp; two LOW manual wording findings reported, NOT edited: manual line 422 omits the `wired output` fallback (ui/MainView.cpp:45); manual line 470 says the cover strip shows "its status line only" and then lists the tempo cell and transport buttons. Re-run: shell_twin_parity OK (1854 lines, 30 differences), `--self-test` PASS, generate_manual.py exit 0. Owner legs W140-W143 / F155-F158 still OPEN.
 - **Done this session (all pushed-local, one story per coherent commit series):**
