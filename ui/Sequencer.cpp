@@ -1,8 +1,55 @@
 #include "ui/Sequencer.h"
 
+#include <algorithm>
+
 namespace gc::ui
 {
 using Pad = PadUiColours;
+
+namespace
+{
+using StepCell = gc::ui::Sequencer::StepCell;
+using PatternSummary = gc::ui::Sequencer::PatternSummary;
+
+// Story 36: the slot's note-keyed records (bounded by the pattern budget).
+bool stepHasNoteRecords (int bankIn, int padIn, int stepIn, const PatternSummary& pattern)
+{
+    const std::size_t bound = std::min<std::size_t> (pattern.steps.size(), gc::core::kMaxPatternSteps);
+    for (std::size_t i = 0; i < bound; ++i)
+        if (pattern.steps[i].bank == bankIn && pattern.steps[i].pad == padIn
+            && pattern.steps[i].stepIndex == stepIn && pattern.steps[i].note != gc::core::kNoteUnset)
+            return true;
+    return false;
+}
+
+int noteRecordCount (int bankIn, int padIn, int stepIn, const PatternSummary& pattern)
+{
+    int count = 0;
+    const std::size_t bound = std::min<std::size_t> (pattern.steps.size(), gc::core::kMaxPatternSteps);
+    for (std::size_t i = 0; i < bound; ++i)
+        if (pattern.steps[i].bank == bankIn && pattern.steps[i].pad == padIn
+            && pattern.steps[i].stepIndex == stepIn && pattern.steps[i].note != gc::core::kNoteUnset)
+            ++count;
+    return count;
+}
+} // namespace
+
+//==============================================================================
+// Story 36: the grid cell's marks (the paint and the tests' one seam).
+//==============================================================================
+Sequencer::CellMarks Sequencer::cellMarks (int row, int col) const
+{
+    CellMarks marks;
+    marks.noteCount = noteRecordCount (bank, row, col, pattern);
+    const auto* drum = findDrumRecord (bank, row, col);
+    if (drum != nullptr)
+    {
+        marks.probability = drum->probability != gc::core::kDefaultStepProbability;
+        marks.ratchet = drum->ratchet != gc::core::kDefaultRatchet;
+        marks.length = drum->length != gc::core::kStepLengthNatural;
+    }
+    return marks;
+}
 
 //==============================================================================
 // resizes(): the geometry is the one computed layout (the shared-geometry
@@ -189,39 +236,76 @@ void Sequencer::paint (juce::Graphics& g)
         for (int col = geometry.firstCol; col <= geometry.lastVisibleColumn(); ++col)
         {
             const auto cell = geometry.gridCell (row, col);
-            const auto* step = findStep (bank, row, col);
+            // Story 36: the grid cell is the DRUM record; a melodic row's
+            // note-only slot paints the bottom bar instead.
+            const auto* step = findDrumRecord (bank, row, col);
+            const auto marks = cellMarks (row, col);
+            const bool noteSlot = rowMelodic && step == nullptr
+                                  && stepHasNoteRecords (bank, row, col, pattern);
             g.setColour (juce::Colour (step != nullptr && step->on != 0 ? Pad::padAssigned : Pad::padUnassigned));
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::buttonIdle));
             g.drawRect (cell.toFloat(), 1.0f);
 
-            if (step == nullptr)
-                continue;
-
-            g.setColour (juce::Colour (step->on != 0 ? Pad::text : Pad::detailText));
-            if (cell.getWidth() >= 24)
+            if (step != nullptr)
             {
-                // The step's velocity badge (the lane's value, mono).
-                g.setFont (monoFont (cell.getHeight() >= 24 ? 11.0f : 9.0f));
-                g.drawText (juce::String (step->velocity), cell.reduced (2),
-                            juce::Justification::bottomLeft);
+                g.setColour (juce::Colour (step->on != 0 ? Pad::text : Pad::detailText));
+                if (cell.getWidth() >= 24)
+                {
+                    // The step's velocity badge (the lane's value, mono).
+                    g.setFont (monoFont (cell.getHeight() >= 24 ? 11.0f : 9.0f));
+                    g.drawText (juce::String (step->velocity), cell.reduced (2),
+                                juce::Justification::bottomLeft);
+                }
+                // The non-default badges: probability / ratchet / length, top-right.
+                juce::String badges;
+                if (step->probability != gc::core::kDefaultStepProbability)
+                    badges << "P" << step->probability << " ";
+                if (step->ratchet != gc::core::kDefaultRatchet)
+                    badges << "R" << step->ratchet << " ";
+                if (step->length != gc::core::kStepLengthNatural)
+                    badges << "L" << step->length;
+                if (badges.isNotEmpty() && cell.getWidth() >= 26)
+                {
+                    g.setFont (monoFont (9.0f));
+                    g.drawText (badges.trim(), cell.reduced (2), juce::Justification::topRight);
+                }
+                else if (cell.getWidth() >= 6 && cell.getWidth() < 26)
+                {
+                    // Story 36: narrow cells paint the three top-edge marks
+                    // (probability left third, ratchet middle, length right).
+                    const int thirdW = cell.getWidth() / 3;
+                    const int x0 = cell.getX();
+                    const int x1 = x0 + thirdW;
+                    const int x2 = cell.getX() + (2 * cell.getWidth()) / 3;
+                    const int x3 = cell.getRight();
+                    const int y = cell.getY();
+                    g.setColour (juce::Colour (Pad::tierActive));
+                    if (marks.probability)
+                        g.fillRect (x0, y, x1 - x0, 3);
+                    if (marks.ratchet)
+                        g.fillRect (x1, y, x2 - x1, 3);
+                    if (marks.length)
+                        g.fillRect (x2, y, x3 - x2, 3);
+                }
             }
-            // The non-default badges: probability / ratchet / length, top-right.
-            juce::String badges;
-            if (step->probability != gc::core::kDefaultStepProbability)
-                badges << "P" << step->probability << " ";
-            if (step->ratchet != gc::core::kDefaultRatchet)
-                badges << "R" << step->ratchet << " ";
-            if (step->length != gc::core::kStepLengthNatural)
-                badges << "L" << step->length;
-            if (badges.isNotEmpty() && cell.getWidth() >= 26)
+            else if (noteSlot)
             {
-                g.setFont (monoFont (9.0f));
-                g.drawText (badges.trim(), cell.reduced (2), juce::Justification::topRight);
+                // Story 36: a melodic slot holding note records paints a 3 px
+                // bar along the bottom edge; wide cells show the note count.
+                g.setColour (juce::Colour (Pad::text));
+                g.fillRect (cell.getX(), cell.getBottom() - 3, cell.getWidth(), 3);
+                if (cell.getWidth() >= 26)
+                {
+                    g.setFont (monoFont (9.0f));
+                    auto textCell = cell.withBottom (cell.getBottom() - 3).reduced (2, 0);
+                    g.drawText (juce::String ("N") + juce::String (marks.noteCount), textCell,
+                                juce::Justification::bottomRight);
+                }
             }
 
             // The amber Accent (ui-framework §2) marks the UI-transient selection.
-            if (row == selectedRow && col == selectedStep)
+            if ((step != nullptr || noteSlot) && row == selectedRow && col == selectedStep)
             {
                 g.setColour (juce::Colour (Pad::tierActive));
                 g.drawRect (cell.toFloat().reduced (1.0f), 2.0f);

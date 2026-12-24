@@ -2355,3 +2355,136 @@ TEST_CASE ("story 30: a recorded 1796 survives a drag that stays in its notch")
     CHECK (Seq::lengthAfterDrag (1796, 8) == 2000);
     CHECK (Seq::lengthAfterDrag (1796, -1) == 1500);
 }
+
+//==============================================================================
+// Story 36 (W5): Steps grid display polish - narrow-cell marks and note bar.
+//==============================================================================
+
+TEST_CASE ("story 36: a narrow cell paints the top-edge marks for a non-default probability, ratchet and length")
+{
+    using Seq = gc::ui::Sequencer;
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 355, 667);
+
+    Seq::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    auto add = [&summary] (int pad, int step, auto configure)
+    {
+        Seq::StepCell cell;
+        cell.bank = 0;
+        cell.pad = pad;
+        cell.stepIndex = step;
+        cell.on = 1;
+        cell.velocity = 90;
+        configure (cell);
+        summary.steps.push_back (cell);
+    };
+    add (0, 1, [] (Seq::StepCell& c) { c.probability = 50; });
+    add (0, 2, [] (Seq::StepCell& c) { c.ratchet = 3; });
+    add (0, 3, [] (Seq::StepCell& c) { c.length = 200; });
+    add (0, 4, [] (Seq::StepCell& c) { c.probability = 50; c.ratchet = 2; c.length = 60; });
+    f.sequencer.setPattern (summary);
+
+    const auto g = f.sequencer.sequencerGeometry();
+    REQUIRE (g.colWidthPx < 26);
+    CHECK (g.colWidthPx >= 6);
+
+    const auto prob = f.sequencer.cellMarks (0, 1);
+    CHECK (prob.probability);
+    CHECK_FALSE (prob.ratchet);
+    CHECK_FALSE (prob.length);
+    CHECK (prob.noteCount == 0);
+
+    const auto ratchet = f.sequencer.cellMarks (0, 2);
+    CHECK_FALSE (ratchet.probability);
+    CHECK (ratchet.ratchet);
+    CHECK_FALSE (ratchet.length);
+
+    const auto length = f.sequencer.cellMarks (0, 3);
+    CHECK_FALSE (length.probability);
+    CHECK_FALSE (length.ratchet);
+    CHECK (length.length);
+
+    const auto all = f.sequencer.cellMarks (0, 4);
+    CHECK (all.probability);
+    CHECK (all.ratchet);
+    CHECK (all.length);
+}
+
+TEST_CASE ("story 36: a melodic slot with only note records reports its note count and no drum record")
+{
+    using Seq = gc::ui::Sequencer;
+    SequencerFixture f;
+    f.feedPattern();
+
+    Seq::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    Seq::StepCell note60;
+    note60.bank = 0;
+    note60.pad = 2;
+    note60.stepIndex = 4;
+    note60.on = 1;
+    note60.velocity = 90;
+    note60.probability = 50;   // a note field, never a drum mark
+    note60.note = 60;
+    summary.steps.push_back (note60);
+    Seq::StepCell note72 = note60;
+    note72.note = 72;
+    note72.probability = gc::core::kDefaultStepProbability;
+    summary.steps.push_back (note72);
+    Seq::StepCell drum;
+    drum.bank = 0;
+    drum.pad = 1;
+    drum.stepIndex = 4;
+    drum.on = 1;
+    drum.velocity = 90;
+    summary.steps.push_back (drum);
+    f.sequencer.setPattern (summary);
+    f.sequencer.setNoteEditorFeeds (true, 60);
+
+    const auto notes = f.sequencer.cellMarks (2, 4);
+    CHECK (notes.noteCount == 2);
+    CHECK_FALSE (notes.probability);
+    CHECK_FALSE (notes.ratchet);
+    CHECK_FALSE (notes.length);
+
+    const auto drums = f.sequencer.cellMarks (1, 4);
+    CHECK (drums.noteCount == 0);
+    CHECK_FALSE (drums.probability);
+    CHECK_FALSE (drums.ratchet);
+    CHECK_FALSE (drums.length);
+}
+
+TEST_CASE ("story 36: a default step paints no mark at any width")
+{
+    using Seq = gc::ui::Sequencer;
+    SequencerFixture f;
+    Seq::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    Seq::StepCell cell;
+    cell.bank = 0;
+    cell.pad = 0;
+    cell.stepIndex = 0;
+    cell.on = 1;
+    cell.velocity = 90;
+    summary.steps.push_back (cell);
+    f.sequencer.setPattern (summary);
+
+    const auto checkNoMarks = [&f] ()
+    {
+        const auto marks = f.sequencer.cellMarks (0, 0);
+        CHECK_FALSE (marks.probability);
+        CHECK_FALSE (marks.ratchet);
+        CHECK_FALSE (marks.length);
+        CHECK (marks.noteCount == 0);
+    };
+    f.sequencer.setBounds (0, 0, 1000, 900);
+    CHECK (f.sequencer.sequencerGeometry().colWidthPx >= 26);
+    checkNoMarks();
+    f.sequencer.setBounds (0, 0, 355, 667);
+    CHECK (f.sequencer.sequencerGeometry().colWidthPx < 26);
+    checkNoMarks();
+}

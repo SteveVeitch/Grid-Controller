@@ -200,6 +200,17 @@ public:
         }
     };
 
+    // Story 36: the grid cell's readout markers (paint and the headless tests
+    // share the one rule). The three flags are the drum record's non-default
+    // fields; noteCount is the number of note-keyed records in the slot.
+    struct CellMarks
+    {
+        bool probability = false;
+        bool ratchet = false;
+        bool length = false;
+        int noteCount = 0;
+    };
+
     struct PatternSummary
     {
         int length = gc::core::kDefaultPatternLength;
@@ -734,6 +745,10 @@ public:
     // scroll path's clamp).
     [[nodiscard]] int noteScrollYForTests() const noexcept { return noteScrollY; }
 
+    // Story 36: the grid cell's readout marks (the three drum flags + the note
+    // record count). The paint and the headless tests share this one rule.
+    [[nodiscard]] CellMarks cellMarks (int row, int col) const;
+
     // Story 9a: the zoom/window's observed state + the ONE programmatic path
     // (the tests' pins; a shell need not call these).
     [[nodiscard]] float zoomFactor() const noexcept { return geometry.effectiveZoom(); }
@@ -790,6 +805,18 @@ private:
         for (const auto& step : pattern.steps)
             if (step.sameSlotAs (bankIn, padIn, stepIn))
                 return &step;
+        return nullptr;
+    }
+
+    // Story 36: the slot's DRUM record (note sentinel only) — note-keyed
+    // records are the melodic row's notes, not the cell's drum step.
+    [[nodiscard]] const StepCell* findDrumRecord (int bankIn, int padIn, int stepIn) const
+    {
+        const std::size_t bound = std::min<std::size_t> (pattern.steps.size(), gc::core::kMaxPatternSteps);
+        for (std::size_t i = 0; i < bound; ++i)
+            if (pattern.steps[i].sameSlotAs (bankIn, padIn, stepIn)
+                && pattern.steps[i].note == gc::core::kNoteUnset)
+                return &pattern.steps[i];
         return nullptr;
     }
 

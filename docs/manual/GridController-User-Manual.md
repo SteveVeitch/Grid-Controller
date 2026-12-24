@@ -143,6 +143,8 @@ By default every step column fits the width, all the way to 64 steps. Pinch on t
 
 A tap on an empty grid cell programs a step with the defaults: the current tier's velocity, probability 100 percent, ratchet 1, length natural. The tap commits on release, and a pinch or drag starting on the cell programs nothing. Tap a filled cell to select its record for the editor below.
 
+A step with a probability, ratchet or length other than the default shows a letter badge at the top of its cell. When the cells are narrow, three small marks along the top of the cell stand for the same three things: probability at the left, ratchet in the middle, length at the right. On a melodic row, a cell that holds recorded notes shows a bar along its bottom edge; when the cell is wide enough the note count appears beside it as N followed by the count.
+
 ## The velocity lane
 
 Below the grid, each programmed step has a bar in the velocity lane. Drag a bar up or down to set that step's velocity. The bar is absent for empty steps and does not drag.
@@ -533,6 +535,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 - Editor: **VEL**, **PROB**, **RATCH**, **LEN**, **STEP**, **DEL**; values ON and OFF; **LEN FULL** for a natural length.
 - Preset chooser: **PRESETS**, **BACK**, **OVERWRITE**, **CANCEL**, **CLOSE**.
 - Lane caption: **NOTE** and **VEL**.
+- Cell marks: badges P, R and L, or three top-edge marks when narrow; a bottom bar for notes.
 
 ## Program
 
