@@ -616,12 +616,14 @@ struct ResetListener final : public PaneListener
 {
     int resetConfirms = 0;
     int resetCancels = 0;
+    int projectsRequests = 0;
     void libraryResetConfirmed() override { ++resetConfirms; }
     void libraryResetCancelled() override { ++resetCancels; }
+    void libraryProjectsRequested() override { ++projectsRequests; }
 };
 } // namespace
 
-TEST_CASE ("story 22: the RESET cell sits in the top band at every width, clearing 44 dp without overlap")
+TEST_CASE ("story 35: the band cell reads PROJECTS at the RESET cell's rect and opens the project screen")
 {
     for (const int width : { 355, 401, 748 })
     {
@@ -629,20 +631,30 @@ TEST_CASE ("story 22: the RESET cell sits in the top band at every width, cleari
         gc::ui::LibraryPane pane (listener);
         pane.setSize (width, 800);
 
-        const auto reset = pane.resetCell();
+        const auto projects = pane.projectsCell();
         const auto import = pane.importCell();
         const auto search = pane.searchCell();
-        CHECK (reset.getHeight() >= 44);
-        CHECK (reset.getWidth() >= 44);
-        CHECK (reset.getRight() <= width);
+        // The old RESET cell's exact rect: 80 px wide right of the manual
+        // cell, 72 x 44 after the insets.
+        CHECK (projects == juce::Rectangle<int> (width - 152, 4, 72, 44));
+        CHECK (projects.getHeight() >= 44);
+        CHECK (projects.getWidth() >= 44);
+        CHECK (projects.getRight() <= width);
         CHECK (import.getHeight() >= 44);
         CHECK (import.getRight() <= width);
         CHECK (search.getHeight() >= 44);
         CHECK (search.getWidth() >= 120);
-        CHECK_FALSE (reset.intersects (import));
-        CHECK_FALSE (reset.intersects (search));
+        CHECK_FALSE (projects.intersects (import));
+        CHECK_FALSE (projects.intersects (search));
         CHECK_FALSE (import.intersects (search));
-        CHECK (reset.getY() == import.getY());   // the same 52 px band, no new row
+        CHECK (projects.getY() == import.getY());   // the same 52 px band, no new row
+
+        // A tap asks the host for the project screen - it no longer opens the
+        // reset confirmation directly (RESET lives on the project screen).
+        pane.mouseDown (makeMouseEvent (pane, projects.toFloat().getCentre(), 1));
+        CHECK (listener.projectsRequests == 1);
+        CHECK_FALSE (pane.resetConfirmIsOpen());
+        CHECK_FALSE (pane.importConfirmIsOpen());
     }
 }
 
@@ -661,7 +673,7 @@ struct ManualRequestListener final : public PaneListener
 };
 } // namespace
 
-TEST_CASE ("story 23: the ? cell sits left of RESET and a tap asks MainView to open the manual")
+TEST_CASE ("story 23: the ? cell sits left of PROJECTS and a tap asks MainView to open the manual")
 {
     for (const int width : { 355, 401, 748 })
     {
@@ -670,21 +682,21 @@ TEST_CASE ("story 23: the ? cell sits left of RESET and a tap asks MainView to o
         pane.setSize (width, 800);
 
         const auto manual = pane.manualCell();
-        const auto reset = pane.resetCell();
+        const auto projects = pane.projectsCell();
         const auto import = pane.importCell();
         const auto search = pane.searchCell();
         CHECK (manual.getWidth() >= 48);
         CHECK (manual.getHeight() >= 44);
         CHECK (manual.getRight() <= width);
         CHECK (manual.getY() == import.getY());   // the same 52 px band
-        CHECK (manual.getX() < reset.getX());     // immediately left of RESET
-        CHECK_FALSE (manual.intersects (reset));
+        CHECK (manual.getX() < projects.getX());  // immediately left of PROJECTS
+        CHECK_FALSE (manual.intersects (projects));
         CHECK_FALSE (manual.intersects (import));
         CHECK_FALSE (manual.intersects (search));
         CHECK (search.getWidth() >= 120);
         CHECK (juce::String (gc::ui::LibraryPane::manualCellText()) == "?");
 
-        // An idle tap only notifies — no confirmation overlay, no second pane.
+        // An idle tap only notifies - no confirmation overlay, no second pane.
         pane.mouseDown (makeMouseEvent (pane, manual.toFloat().getCentre(), 1));
         CHECK (listener.manualRequests == 1);
         CHECK_FALSE (pane.resetConfirmIsOpen());
@@ -693,14 +705,15 @@ TEST_CASE ("story 23: the ? cell sits left of RESET and a tap asks MainView to o
     }
 }
 
-TEST_CASE ("story 22: a RESET tap asks in-pane; only the explicit confirm reaches the shell and cancel is inert")
+TEST_CASE ("story 22: the reset confirmation asks in-pane; only the explicit confirm reaches the shell and cancel is inert")
 {
     ResetListener listener;
     gc::ui::LibraryPane pane (listener);
     pane.setSize (401, 800);
 
-    // The idle tap opens the confirmation only (nothing issued yet).
-    pane.mouseDown (makeMouseEvent (pane, pane.resetCell().toFloat().getCentre(), 1));
+    // The project screen opens the existing confirmation without issuing
+    // anything (showResetConfirm is the one entry point).
+    pane.showResetConfirm();
     CHECK (pane.resetConfirmIsOpen());
     CHECK (listener.resetConfirms == 0);
     CHECK (listener.resetCancels == 0);
@@ -717,7 +730,7 @@ TEST_CASE ("story 22: a RESET tap asks in-pane; only the explicit confirm reache
     CHECK (listener.resetCancels == 1);
 
     // Re-open and confirm: exactly one reset, the overlay closes.
-    pane.mouseDown (makeMouseEvent (pane, pane.resetCell().toFloat().getCentre(), 4));
+    pane.showResetConfirm();
     REQUIRE (pane.resetConfirmIsOpen());
     pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 5));
     CHECK_FALSE (pane.resetConfirmIsOpen());
@@ -727,6 +740,24 @@ TEST_CASE ("story 22: a RESET tap asks in-pane; only the explicit confirm reache
     // The confirm and cancel cells clear the 44 dp floor.
     CHECK (pane.overlayConfirmCell().getHeight() >= 44);
     CHECK (pane.overlayCancelCell().getHeight() >= 44);
+}
+
+TEST_CASE ("story 35: the reset confirmation still opens from the project screen")
+{
+    ResetListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (401, 800);
+
+    // The project screen's RESET action routes to libraryPane.showResetConfirm
+    // (MainView closes the overlay first). The confirmation is the existing
+    // story-22 card and its confirm still reaches the shell's reset command.
+    pane.showResetConfirm();
+    REQUIRE (pane.resetConfirmIsOpen());
+    CHECK (juce::String (gc::ui::LibraryPane::resetTitleText()) == "RESET PROJECT?");
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 1));
+    CHECK_FALSE (pane.resetConfirmIsOpen());
+    CHECK (listener.resetConfirms == 1);
+    CHECK (listener.resetCancels == 0);
 }
 
 TEST_CASE ("story 22: the reset copy is ASCII-only and names what it clears and what it keeps")

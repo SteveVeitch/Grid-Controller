@@ -10,6 +10,7 @@
 #include "ui/Mixer.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
+#include "ui/ProjectPane.h"
 #include "ui/Sequencer.h"
 #include "ui/SessionGrid.h"
 
@@ -44,6 +45,7 @@ namespace gc::ui
 class MainView final : public juce::Component
                       , private LibraryPane::Listener
                       , private ManualPane::Listener
+                      , private ProjectPane::Listener
                       , private juce::Timer
 {
 public:
@@ -123,6 +125,16 @@ public:
         // listener implementations without the control compiling).
         virtual void libraryResetConfirmed() {}
         virtual void libraryResetCancelled() {}
+        // Story 35 (D35-a/D35-b): the project browser overlay's operations.
+        // The shell issues create/open/rename/duplicate/delete/reset; defaults
+        // keep listener implementations without the project screen compiling.
+        virtual void libraryProjectsRequested() {}
+        virtual void projectCreateRequested() {}
+        virtual void projectOpenRequested (const juce::String&) {}
+        virtual void projectRenameRequested (const juce::String&) {}
+        virtual void projectDuplicateRequested() {}
+        virtual void projectDeleteRequested (const juce::String&) {}
+        virtual void projectResetRequested() {}
     };
 
     // The transport strip's feed — everything comes from telemetry (AD-4),
@@ -189,6 +201,7 @@ public:
           libraryPane (*this),
           sessionGrid (sessionListener),
           arrangeTimeline (arrangeListener),
+          projectPane (*this),
           manualPane (*this)
     {
         setOpaque (true);
@@ -229,6 +242,9 @@ public:
         arrangeTimeline.setVisible (false);
         // Story 23: the user manual overlay is the last-added child (topmost);
         // hidden until the Library pane's ? cell opens it.
+        // Story 35: the project browser overlay sits directly beneath the
+        // manual (last-but-one; hidden until the Library PROJECTS cell opens).
+        addChildComponent (projectPane);
         addChildComponent (manualPane);
     }
 
@@ -442,12 +458,55 @@ public:
     void libraryManualRequested() override { openManual(); }
     // Story 23: the overlay's CLOSE cell.
     void manualCloseRequested() override { closeManual(); }
+    // Story 35: the Library PROJECTS cell opens the shared project browser
+    // overlay; the shell refreshes the list through the listener.
+    void libraryProjectsRequested() override
+    {
+        openProjects();
+        listener.libraryProjectsRequested();
+    }
+    // Story 35: the project browser's operations route to the shell after the
+    // overlay closes, so the resulting card is visible in the Library pane.
+    void projectOpenRequested (const juce::String& name) override
+    {
+        closeProjects();
+        listener.projectOpenRequested (name);
+    }
+    void projectCreateRequested() override
+    {
+        closeProjects();
+        listener.projectCreateRequested();
+    }
+    void projectRenameRequested (const juce::String& newName) override
+    {
+        closeProjects();
+        listener.projectRenameRequested (newName);
+    }
+    void projectDuplicateRequested() override
+    {
+        closeProjects();
+        listener.projectDuplicateRequested();
+    }
+    void projectDeleteRequested (const juce::String& name) override
+    {
+        closeProjects();
+        listener.projectDeleteRequested (name);
+    }
+    void projectResetRequested() override
+    {
+        closeProjects();
+        listener.projectResetRequested();
+    }
+    void projectCloseRequested() override { closeProjects(); }
 
     //==========================================================================
     // Story 23 - the user manual overlay's test seams.
     //==========================================================================
     [[nodiscard]] bool manualOpen() const noexcept { return manualPane.isVisible(); }
     [[nodiscard]] ManualPane& manual() noexcept { return manualPane; }
+    // Story 35 - the project browser overlay's test seams.
+    [[nodiscard]] bool projectsOpen() const noexcept { return projectPane.isVisible(); }
+    [[nodiscard]] ProjectPane& projects() noexcept { return projectPane; }
 
     //==========================================================================
     // juce::Component
@@ -461,8 +520,9 @@ public:
             return;
         // Story 23: the manual overlay covers the tabs/transport while open;
         // the overlay child receives the taps itself (topmost child), and this
-        // guard is the second lock so nothing beneath ever fires.
-        if (manualPane.isVisible())
+        // guard is the second lock so nothing beneath ever fires. Story 35:
+        // the same lock for the project browser overlay.
+        if (manualPane.isVisible() || projectPane.isVisible())
             return;
         const auto position = event.position.toInt();
 
@@ -801,6 +861,11 @@ private:
         manualPane.setBounds (appBounds().withTrimmedBottom (transport.playbackOnly
                                                                  ? warningH + stripBlockHeight() + tabBarH
                                                                  : 0));
+        // Story 35 (D35-b): the project browser overlay follows the manual's
+        // rule: covers the pane, strip and tabs, stops above the warning band.
+        projectPane.setBounds (appBounds().withTrimmedBottom (transport.playbackOnly
+                                                                  ? warningH + stripBlockHeight() + tabBarH
+                                                                  : 0));
     }
 
     // Story 23: the manual overlay's open/close. Opening closes any strip
@@ -811,6 +876,8 @@ private:
     {
         openDrawer = Drawer::none;
         drawerDrag = DrawerDrag::none;
+        if (projectPane.isVisible())
+            closeProjects();
         if (manualPane.currentChapter() < 0)
             manualPane.showContents();
         manualPane.setVisible (true);
@@ -824,6 +891,31 @@ private:
         if (! manualPane.isVisible())
             return;
         manualPane.setVisible (false);
+        repaint();
+    }
+
+    // Story 35 (D35-b): the project browser overlay's open/close - mirrors
+    // the manual's one-overlay-at-a-time rule (opening closes a strip drawer
+    // and any open manual). It issues nothing itself (AD-24).
+    void openProjects()
+    {
+        openDrawer = Drawer::none;
+        drawerDrag = DrawerDrag::none;
+        if (manualPane.isVisible())
+            closeManual();
+        projectPane.setVisible (true);
+        projectPane.toFront (false);
+        if (manualPane.isVisible())
+            manualPane.toFront (false);
+        layoutPanes();
+        repaint();
+    }
+
+    void closeProjects()
+    {
+        if (! projectPane.isVisible())
+            return;
+        projectPane.setVisible (false);
         repaint();
     }
 
@@ -956,6 +1048,7 @@ private:
     LibraryPane libraryPane;       // story 11: the Library pane (CAP-3 + the CAP-2 surface)
     SessionGrid sessionGrid;       // story 14: the Session pane (CAP-10)
     ArrangeTimeline arrangeTimeline;   // story 14: the Arrange pane (CAP-10's capture/playback)
+    ProjectPane projectPane;       // story 35: the project browser overlay (last-but-one; manual stays topmost)
     ManualPane manualPane;         // story 23: the user manual overlay (topmost child)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)

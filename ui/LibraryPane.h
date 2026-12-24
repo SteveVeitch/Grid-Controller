@@ -156,11 +156,14 @@ public:
         // A shell that never offers the control needs no override.
         virtual void libraryResetConfirmed() {}
         virtual void libraryResetCancelled() {}
-        // Story 23: the user manual's entry cell (the ? cell left of RESET).
+        // Story 23: the user manual's entry cell (the ? cell left of PROJECTS).
         // The host (MainView) owns the overlay, so the shells never see this
         // callback; the default is a no-op so other listener implementations
         // still compile.
         virtual void libraryManualRequested() {}
+        // Story 35 (D35-a): the band's PROJECTS cell opens the shared project
+        // browser overlay (owned by MainView; the shell refreshes the list).
+        virtual void libraryProjectsRequested() {}
     };
 
     explicit LibraryPane (Listener& listenerIn);
@@ -239,6 +242,14 @@ public:
                "regions and mixer settings. Undo history is cleared. This cannot be undone. "
                "Your sample library is kept (samples, names and tags).";
     }
+    // Story 35: the project screen's RESET cell opens the existing story-22
+    // confirmation unchanged (the overlay's cells and listener calls are the
+    // same as when the old band cell opened it).
+    void showResetConfirm()
+    {
+        overlay_ = Overlay::resetConfirm;
+        repaint();
+    }
     [[nodiscard]] const juce::String& overlayHash() const { return overlayHash_; }
     [[nodiscard]] int overlayTagCount() const { return (int) overlayTags_.size(); }
     [[nodiscard]] juce::String overlayTag (int index) const
@@ -274,17 +285,16 @@ public:
     {
         return getLocalBounds().removeFromTop (52).removeFromRight (76).reduced (4, 4);
     }
-    // Story 22: the RESET control — the 80 px cell immediately left of IMPORT
-    // in the same 52 px band (72 x 44 after the insets; no new row, nothing
-    // scrolls). The confirm cell lives in the overlay, far from this top-right
-    // cell, so a double-tap cannot confirm a destructive action by accident.
-    [[nodiscard]] juce::Rectangle<int> resetCell() const
+    // Story 35 (D35-a): the PROJECTS control - the 80 px cell immediately
+    // left of IMPORT (was RESET, same rect: 72 x 44 after the insets). A tap
+    // opens the shared project browser overlay; RESET now lives on that
+    // screen and reuses the story-22 confirmation (showResetConfirm).
+    [[nodiscard]] juce::Rectangle<int> projectsCell() const
     {
         return getLocalBounds().removeFromTop (52).withTrimmedRight (76).removeFromRight (80).reduced (4, 4);
     }
     // Story 23: the user manual's entry cell - the 56 px band immediately LEFT
-    // of RESET (48 x 44 after the insets; no new row, nothing scrolls). The
-    // destructive RESET keeps its place next to IMPORT.
+    // of PROJECTS (48 x 44 after the insets; no new row, nothing scrolls).
     [[nodiscard]] juce::Rectangle<int> manualCell() const
     {
         return getLocalBounds().removeFromTop (52).withTrimmedRight (156).removeFromRight (56).reduced (4, 4);
@@ -424,7 +434,7 @@ private:
     void applyEditorFeed (const SampleEditor::EntryFeed& feed);
     [[nodiscard]] int bandWidthForSearch() const
     {
-        // The search field's band: the top row minus IMPORT (76), RESET (80)
+        // The search field's band: the top row minus IMPORT (76), PROJECTS (80)
         // and the manual cell's band (56) plus their gaps - the field still
         // clears 120 px at a 355 px window (123 px).
         return juce::jmax (0, getLocalBounds().getWidth() - 216);

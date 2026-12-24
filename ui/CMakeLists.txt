@@ -27,6 +27,8 @@ add_library (gc_ui STATIC
     ManualMarkup.cpp
     ManualPane.h
     ManualPane.cpp
+    ProjectPane.h
+    ProjectPane.cpp
     ShellOrchestration.h
     ShellOrchestration.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)

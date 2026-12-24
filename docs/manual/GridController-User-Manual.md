@@ -84,7 +84,7 @@ Undo steps are one per gesture, not one per change inside a drag. A gesture that
 
 ## Save and autosave
 
-The app autosaves while you work: about every 30 seconds when no change is in flight. On launch it restores the most recent autosaved or saved project. Project reset, take recording and export briefly hold the autosave so a half-finished change is never written.
+The app autosaves while you work: about every 30 seconds when no change is in flight. On launch it restores the most recent autosaved or saved project. Project reset, take recording and export briefly hold the autosave so a half-finished change is never written. Switching to another project autosaves the one you leave.
 
 The transport strip's status line shows the save state as one word:
 
@@ -359,7 +359,7 @@ The export renders from bar 0 to the end of the arrangement plus a two-bar tail.
 
 ## Search and tags
 
-The Library tab's top band has a search field, a **?** cell that opens this manual, **RESET**, and **IMPORT**. Type in the search field to filter the rows by name or tag.
+The Library tab's top band has a search field, a **?** cell that opens this manual, **PROJECTS**, and **IMPORT**. Type in the search field to filter the rows by name or tag.
 
 Below the band is a row of tag chips when any tags exist. Tap a chip to filter the rows to that tag; tap it again to clear the filter. On a library row the TAGS cell opens the tag editor: **TAGS:** shows the entry's name, the entry's tags each have an x to remove it, **ADD** adds the text in the field, **REMOVE ENTRY** removes the library entry (with a confirmation that names everything that references it), **DONE** saves the tags, and **CANCEL** leaves without saving.
 
@@ -393,7 +393,7 @@ In the assign chooser, tapping a track name places the whole sample as a new reg
 
 ## RESET
 
-The **RESET** cell opens a confirmation titled RESET PROJECT?. It states exactly what will be cleared: the whole project including pads, patterns, tracks, clips, arrangement, regions and mixer settings, and the undo history. It also states what is kept: the sample library with its samples, names and tags.
+Open **PROJECTS** in the Library top band, select the open project and tap **RESET**. The confirmation titled RESET PROJECT? opens. It states exactly what will be cleared: the whole project including pads, patterns, tracks, clips, arrangement, regions and mixer settings, and the undo history. It also states what is kept: the sample library with its samples, names and tags.
 
 Tap **RESET** to confirm; **CANCEL** closes the confirmation with nothing changed. Confirming stops playback at bar 0, cuts sounding voices, clears performance state, and writes a fresh empty project. The library is untouched.
 
@@ -495,7 +495,25 @@ The Android system navigation bar or taskbar is never covered: the tab bar and t
 
 The project is saved as a single versioned project file plus an autosave alongside it. The app writes the autosave about every 30 seconds while idle, and it never writes while a take, a capture, a preset or an export is mid-flight. On launch the most recent state is restored, preferring the autosave.
 
+Projects live in a projects folder inside the app's own storage, one file each, each with its autosave beside it. The app opens the project you used last.
+
 Older project files load and are migrated to the current version on save. You do not need to manage the files to use the app.
+
+## Several projects: PROJECTS
+
+Tap **PROJECTS** in the Library top band to open the project screen. The list shows every project with the open one highlighted. Tap a project to select it.
+
+- **OPEN** switches to the selected project. The project you leave is autosaved first.
+- **NEW** creates a project named Project-1, Project-2 and so on and opens it.
+- **RENAME** shows a name field in place of the button row; type a new name and tap **DONE** to apply it, or **CANCEL** to leave it. A name is 1 to 32 letters, digits, - or _; no two projects may share a name.
+- **DUPLICATE** saves a copy of the open project named with -2, -3 and so on.
+- **DEL** asks first in a confirmation that names the file and what it holds; **DELETE** removes the project file and its autosave, **CANCEL** leaves it. The sample library is kept. The open project must be opened away from before it can be deleted.
+- **RESET** is chapter 14: select the open project and tap RESET.
+- **CLOSE** leaves the screen.
+
+None of these is an undo step.
+
+The first time the app runs after this change it moves the existing project into the folder as Project-1.
 
 ## The sample library on disk
 
@@ -507,13 +525,13 @@ Open the export card with **EXPORT** in the Arrange header. Choose mix or stems,
 
 ## Backing up and moving a project
 
-The project file and the sample library directory together are the full backup: copy both, and they restore on either the Fold7 or Windows. The project refers to samples by content hash, and the app relinks them on load. Exported WAV files are ordinary WAV files and can be copied anywhere.
+The projects folder and the sample library directory together are the full backup: copy both, and they restore on either the Fold7 or Windows. The project refers to samples by content hash, and the app relinks them on load. Exported WAV files are ordinary WAV files and can be copied anywhere.
 
 # 14. Reset project
 
 ## Starting over
 
-To start over without losing your samples, open the Library tab and tap **RESET**. The confirmation titled RESET PROJECT? explains what is cleared and what is kept. Confirm with **RESET** or back out with **CANCEL**.
+To start over without losing your samples, open the Library tab, tap **PROJECTS**, select the open project and tap **RESET**. The confirmation titled RESET PROJECT? explains what is cleared and what is kept. Confirm with **RESET** or back out with **CANCEL**.
 
 Confirming clears the whole project: pad assignments and programs, patterns and presets applied, tracks, mixer settings, clips, arrangement and regions, and the undo history. It stops playback at bar 0 and cuts any sounding voices. It writes a fresh, empty project at once and removes the superseded autosave, so the next launch opens empty too.
 
@@ -576,13 +594,21 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 
 ## Library
 
-- Top band: search field, **?**, **RESET**, **IMPORT**.
+- Top band: search field, **?**, **PROJECTS**, **IMPORT**.
 - Capture card: **REC** / **STOP** / **MIC X**, the elapsed and dropped readouts.
 - Rows: **TRIG** / **STOP**, the tags cell (TAG or T with a count), the **MIC** chip.
 - Tag editor: **TAGS:**, **ADD**, **REMOVE ENTRY**, **DONE**, **CANCEL**.
 - Sample editor: **IN -**, **IN +**, **OUT -**, **OUT +**, **TRIM**, **NORMALISE**, **BACK**, **TRIG** / **STOP**, **ASSIGN**.
 - Confirmations: **PROCEED**, **REMOVE**, **RESET**, **CANCEL**.
 - Import and reset cards: **IMPORT SUMMARY:**, **IMPORT REFUSED:**, **CLOSE**.
+
+## Projects
+
+- Header: **PROJECTS**, **NEW**, **CLOSE**.
+- Action row: **OPEN**, **RENAME**, **DUPLICATE**, **DEL**, **RESET**.
+- Rename row: name field, **DONE**, **CANCEL**.
+- Delete confirmation: **DELETE PROJECT?**, **DELETE**, **CANCEL**.
+- Result cards: **PROJECTS:**, **PROJECT REFUSED:**.
 
 ## Manual
 

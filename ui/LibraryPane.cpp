@@ -405,12 +405,11 @@ void LibraryPane::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
-    if (resetCell().contains (position))
+    if (projectsCell().contains (position))
     {
-        // Story 22: the destructive control asks in-pane (the text is static -
-        // no shell round trip); only the explicit RESET tap reaches the shell.
-        overlay_ = Overlay::resetConfirm;
-        repaint();
+        // Story 35 (D35-a): the PROJECTS cell asks the host to open the shared
+        // project browser (the shell refreshes its list on the same gesture).
+        listener.libraryProjectsRequested();
         return;
     }
 
@@ -586,13 +585,12 @@ void LibraryPane::paint (juce::Graphics& g)
     // ---- story 22: the RESET PROJECT control (danger token: destructive —
     // ui-framework §2; it always asks in-pane before anything is issued) ----
     {
-        const auto cell = resetCell();
+        const auto cell = projectsCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (cell);
-        g.setColour (juce::Colour (Pad::dangerRefusal));
-        g.drawRect (cell, 1);
+        g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText ("RESET", cell, juce::Justification::centred);
+        g.drawFittedText ("PROJECTS", cell.reduced (2, 0), juce::Justification::centred, 1, 0.7f);
     }
 
     // ---- the tag-chip filter row (D7): the index's distinct tags; the active

@@ -1005,6 +1005,27 @@ struct ShellListener final : public gc::ui::MainView::Listener
     // Story 22: the reset confirmation routes through MainView to the shell.
     int resetConfirms = 0;
     void libraryResetConfirmed() override { ++resetConfirms; }
+    // Story 35: the project browser callbacks.
+    gc::ui::MainView* view = nullptr;
+    int projectsListRequests = 0;
+    int projectCreates = 0;
+    std::vector<juce::String> projectOpens;
+    std::vector<juce::String> projectRenames;
+    int projectDuplicates = 0;
+    std::vector<juce::String> projectDeletes;
+    int projectResets = 0;
+    void libraryProjectsRequested() override { ++projectsListRequests; }
+    void projectCreateRequested() override { ++projectCreates; }
+    void projectOpenRequested (const juce::String& name) override { projectOpens.push_back (name); }
+    void projectRenameRequested (const juce::String& name) override { projectRenames.push_back (name); }
+    void projectDuplicateRequested() override { ++projectDuplicates; }
+    void projectDeleteRequested (const juce::String& name) override { projectDeletes.push_back (name); }
+    void projectResetRequested() override
+    {
+        ++projectResets;
+        if (view != nullptr)
+            view->library().showResetConfirm();
+    }
 };
 
 // Story 13: the Mixer pane's listener — the tests' recorder (the MixerTests
@@ -2650,15 +2671,226 @@ TEST_CASE ("story 22: the Library pane's reset confirmation routes through MainV
     ArrangeListenerStub arrangeListener;
     gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
                            sessionListener, arrangeListener);
+    mainListener.view = &view;
     view.setSize (748, 900);
     view.setTab (gc::ui::MainView::Tab::library);
 
     auto& pane = view.library();
-    pane.setSize (401, 800);   // the cover width: the RESET cell is reachable
-    pane.mouseDown (makeMouseEvent (pane, pane.resetCell().toFloat().getCentre(), 1));
+    pane.setSize (401, 800);   // the cover width: the PROJECTS cell is reachable
+    pane.mouseDown (makeMouseEvent (pane, pane.projectsCell().toFloat().getCentre(), 1));
+    REQUIRE (view.projectsOpen());
+    view.projects().setProjects ({"Project-1"}, "Project-1");
+    view.projects().mouseDown (makeMouseEvent (view.projects(),
+                                               view.projects().actionCell (4).toFloat().getCentre(), 2));
+    CHECK_FALSE (view.projectsOpen());
+    CHECK (mainListener.projectResets == 1);
     REQUIRE (pane.resetConfirmIsOpen());
-    pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 2));
+    pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 3));
     CHECK (mainListener.resetConfirms == 1);
+}
+
+//==============================================================================
+// Story 35 (Epic 2 W2): the shared project browser overlay.
+//==============================================================================
+namespace
+{
+struct ProjectViewFixture
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view { gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                            sessionListener, arrangeListener };
+
+    ProjectViewFixture (int width = 401, int height = 832)
+    {
+        mainListener.view = &view;
+        view.setBounds (0, 0, width, height);
+        view.resized();
+        view.setTab (gc::ui::MainView::Tab::library);
+    }
+
+    void openScreen()
+    {
+        auto& pane = view.library();
+        if (pane.getWidth() != view.getWidth() || pane.getHeight() == 0)
+            pane.setSize (view.getWidth(), view.getHeight());
+        pane.mouseDown (makeMouseEvent (pane, pane.projectsCell().toFloat().getCentre(), 1));
+    }
+
+    void tapProjectPane (juce::Point<int> p, int button = 2)
+    {
+        view.projects().mouseDown (makeMouseEvent (view.projects(), p.toFloat(), button));
+    }
+};
+} // namespace
+
+TEST_CASE ("story 35: the project overlay covers the pane, strip and tabs, stops above the warning band and blocks what is under it")
+{
+    ProjectViewFixture f;
+    f.openScreen();
+    REQUIRE (f.view.projectsOpen());
+    CHECK (f.mainListener.projectsListRequests == 1);
+    CHECK (f.view.projects().getBounds() == f.view.getLocalBounds());
+
+    // While open, a synthetic tap routed at MainView beneath the overlay
+    // changes nothing (the overlay is the second lock).
+    SafeAreaFixture geometry;
+    geometry.resize (401, 832);
+    for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
+    {
+        f.view.mouseDown (makeMouseEvent (f.view, geometry.tabCellAt (0, t).getCentre().toFloat(), 3));
+        CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
+    }
+    f.view.mouseDown (makeMouseEvent (f.view, geometry.transportCellAt (0, 0).getCentre().toFloat(), 4));
+    CHECK (f.mainListener.plays.empty());
+    CHECK (f.mainListener.stops.empty());
+    CHECK (f.mainListener.undos == 0);
+    CHECK (f.mainListener.projectsListRequests == 1);
+
+    // Story 28.2: the overlay stops above the Bluetooth warning band.
+    gc::ui::MainView::TransportState state;
+    state.playbackOnly = true;
+    f.view.setTransportState (state);
+    REQUIRE (f.view.warningVisible());
+    CHECK (f.view.projects().getBounds().getBottom() == f.view.warningBounds().getY());
+    CHECK_FALSE (f.view.projects().getBounds().intersects (f.view.warningBounds()));
+}
+
+TEST_CASE ("story 35: every project cell is at least 44 px at 355 and 748 px")
+{
+    for (const int width : { 355, 748 })
+    {
+        ProjectViewFixture f (width, 832);
+        f.openScreen();
+        REQUIRE (f.view.projectsOpen());
+        auto& p = f.view.projects();
+        p.setProjects ({ "Project-1", "Project-2" }, "Project-1");
+
+        for (const auto& cell : { p.newCell(), p.closeCell() })
+        {
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getRight() <= width);
+        }
+        for (int i = 0; i < gc::ui::ProjectPane::actionCount; ++i)
+        {
+            const auto cell = p.actionCell (i);
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getRight() <= width);
+        }
+        CHECK (p.rowRect (0).getHeight() >= 44);
+        CHECK (p.rowRect (1).getHeight() >= 44);
+
+        // Rename row in place of the action row.
+        f.tapProjectPane (p.actionCell (1).getCentre());
+        REQUIRE (p.isRenaming());
+        for (const auto& cell : { p.renameFieldCell(), p.renameDoneCell(), p.renameCancelCell() })
+        {
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getRight() <= width);
+        }
+        // Rename cancel leaves no state.
+        f.tapProjectPane (p.renameCancelCell().getCentre());
+        CHECK_FALSE (p.isRenaming());
+
+        // Delete card cells clear 44 dp and are not adjacent to the DEL cell.
+        f.tapProjectPane (p.actionCell (3).getCentre());
+        REQUIRE (p.pendingDelete() == "Project-1");
+        for (const auto& cell : { p.deleteConfirmCell(), p.deleteCancelCell() })
+        {
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getRight() <= width);
+        }
+        CHECK (p.deleteConfirmCell().getY() > p.actionCell (3).getBottom() + 44);
+        CHECK_FALSE (p.deleteConfirmCell().intersects (p.actionCell (3)));
+    }
+}
+
+TEST_CASE ("story 35: OPEN is inert for the open project and RESET for any other")
+{
+    ProjectViewFixture f;
+    f.openScreen();
+    auto& p = f.view.projects();
+    p.setProjects ({ "Project-1", "Project-2" }, "Project-1");
+
+    // Selecting the open project: OPEN dimmed/inert; RESET enabled.
+    CHECK_FALSE (p.actionEnabled (0));
+    CHECK (p.actionEnabled (4));
+    f.tapProjectPane (p.actionCell (0).getCentre());
+    CHECK (f.mainListener.projectOpens.empty());
+
+    // Tap the second row to select Project-2: OPEN enabled, RESET dimmed.
+    f.tapProjectPane (juce::Point<int> (p.rowRect (1).getCentre().x, p.rowRect (1).getCentre().y));
+    CHECK (p.selectedProject() == "Project-2");
+    CHECK (p.actionEnabled (0));
+    CHECK_FALSE (p.actionEnabled (4));
+    f.tapProjectPane (p.actionCell (4).getCentre());
+    CHECK (f.mainListener.projectResets == 0);
+    CHECK (f.view.projectsOpen());
+
+    // OPEN acts on the selection and closes the overlay.
+    f.tapProjectPane (p.actionCell (0).getCentre());
+    REQUIRE (f.mainListener.projectOpens.size() == 1);
+    CHECK (f.mainListener.projectOpens[0] == "Project-2");
+    CHECK_FALSE (f.view.projectsOpen());
+
+    // NEW and CLOSE: NEW asks the shell; CLOSE closes with no callback.
+    f.openScreen();
+    f.tapProjectPane (p.newCell().getCentre());
+    CHECK (f.mainListener.projectCreates == 1);
+    f.openScreen();
+    f.tapProjectPane (p.closeCell().getCentre());
+    CHECK_FALSE (f.view.projectsOpen());
+}
+
+TEST_CASE ("story 35: the project overlay rename and delete gestures and the result cards route cleanly")
+{
+    ProjectViewFixture f;
+    f.openScreen();
+    auto& p = f.view.projects();
+    p.setProjects ({ "Project-1", "Project-2" }, "Project-1");
+
+    // RENAME on the open project: DONE with an empty name refuses in the row;
+    // DONE with a name asks the shell; CANCEL leaves it.
+    f.tapProjectPane (p.actionCell (1).getCentre());
+    REQUIRE (p.isRenaming());
+    p.renameEditor().setText ("", false);
+    f.tapProjectPane (p.renameDoneCell().getCentre());
+    CHECK (p.isRenaming());
+    CHECK (p.renameRefusal().isNotEmpty());
+    CHECK (f.mainListener.projectRenames.empty());
+    p.renameEditor().setText ("Sketch", false);
+    f.tapProjectPane (p.renameDoneCell().getCentre());
+    REQUIRE (f.mainListener.projectRenames.size() == 1);
+    CHECK (f.mainListener.projectRenames[0] == "Sketch");
+    CHECK_FALSE (p.isRenaming());
+    CHECK_FALSE (f.view.projectsOpen());
+
+    // DUPLICATE asks the shell; DEL opens the confirmation card and only DELETE
+    // asks the shell (CANCEL is inert).
+    f.openScreen();
+    f.tapProjectPane (p.actionCell (2).getCentre());
+    CHECK (f.mainListener.projectDuplicates == 1);
+    f.openScreen();
+    f.tapProjectPane (p.actionCell (3).getCentre());
+    REQUIRE (p.pendingDelete() == "Project-1");
+    f.tapProjectPane (p.deleteCancelCell().getCentre());
+    CHECK (p.pendingDelete().isEmpty());
+    CHECK (f.mainListener.projectDeletes.empty());
+    f.tapProjectPane (p.actionCell (3).getCentre());
+    REQUIRE (p.pendingDelete() == "Project-1");
+    f.tapProjectPane (p.deleteConfirmCell().getCentre());
+    REQUIRE (f.mainListener.projectDeletes.size() == 1);
+    CHECK (f.mainListener.projectDeletes[0] == "Project-1");
+    CHECK_FALSE (f.view.projectsOpen());
 }
 
 //==============================================================================
