@@ -170,6 +170,8 @@ Tap a note cell to select it. Drag a note cell up or down to move it to another 
 
 At the top of the Steps pane the settings row shows LEN with the pattern length in steps and SWING with the swing percentage. Drag either cell up or down and release to commit one command. The pattern length is 1 to 64 steps; swing is a 50 percent and upward shift of the off-beat sixteenths.
 
+Two stepper cells sit right of SWING: tap **-** or **+** to move the length through 4, 8, 16, 32 and 64 steps. Each tap is one undoable step. A stepper that cannot move further is dimmed.
+
 ## The record row: IN, Q, REPEAT, Q>NOW
 
 The record row mirrors the transport's Q drawer. It shows IN with the count-in bars (0 to 2), Q with the quantise strength (0 to 100 percent), the REPEAT toggle, and Q>NOW.
@@ -526,7 +528,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 
 ## Steps
 
-- Banks, settings **LEN** and **SWING**.
+- Banks, settings **LEN** and **SWING**, and the length steppers **-** and **+**.
 - Record row: **IN**, **Q**, **REPEAT**, **Q>NOW**, **PRESET**.
 - Editor: **VEL**, **PROB**, **RATCH**, **LEN**, **STEP**, **DEL**; values ON and OFF; **LEN FULL** for a natural length.
 - Preset chooser: **PRESETS**, **BACK**, **OVERWRITE**, **CANCEL**, **CLOSE**.

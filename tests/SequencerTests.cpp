@@ -2149,3 +2149,132 @@ TEST_CASE ("story 28.3: a refused note move names its reason; a successful move 
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, f.geometry.bankCell (1).toFloat().getCentre()));
     CHECK (f.sequencer.noteMoveRefusal().isEmpty());
 }
+
+//==============================================================================
+// Story 30 (W1): the pattern LEN stepper cells (- and +) right of SWING.
+//==============================================================================
+
+TEST_CASE ("story 30: the LEN steppers sit in the settings row inside the pane at 355, 401 and 748 px and are 44 px wide and tall")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (Seq::Geometry::lenStepperW == 44);
+    for (const int width : { 355, 401, 748 })
+    {
+        const int paneHeight = width == 748 ? 604 : 595;
+        const auto g = Seq::Geometry::compute (width, paneHeight, 16);
+        const auto minus = g.lengthMinusCell();
+        const auto plus = g.lengthPlusCell();
+        CHECK (minus.getWidth() == 44);
+        CHECK (minus.getHeight() == 44);
+        CHECK (plus.getWidth() == 44);
+        CHECK (plus.getHeight() == 44);
+        CHECK (minus.getHeight() == g.settingsRowH);
+        CHECK (plus.getHeight() == g.settingsRowH);
+        CHECK (minus.getY() == g.lengthCell().getY());
+        CHECK (plus.getY() == g.lengthCell().getY());
+        CHECK (minus.getX() >= g.swingCell().getRight());
+        CHECK (plus.getX() >= minus.getRight());
+        CHECK (plus.getRight() <= 6 + width - 12);
+        CHECK (minus.getBottom() <= paneHeight);
+        CHECK (plus.getBottom() <= paneHeight);
+        CHECK (g.lengthCell().getRight() <= minus.getX());
+        CHECK (g.swingCell().getRight() <= minus.getX());
+    }
+}
+
+TEST_CASE ("story 30: + and - walk the length ladder and issue one command per tap")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (gc::core::kPatternLengthLadder[0] == 4);
+    CHECK (gc::core::kPatternLengthLadder[4] == 64);
+    CHECK (Seq::ladderUp (4) == 8);
+    CHECK (Seq::ladderUp (8) == 16);
+    CHECK (Seq::ladderUp (16) == 32);
+    CHECK (Seq::ladderUp (32) == 64);
+    CHECK (Seq::ladderDown (64) == 32);
+    CHECK (Seq::ladderDown (32) == 16);
+    CHECK (Seq::ladderDown (16) == 8);
+    CHECK (Seq::ladderDown (8) == 4);
+
+    SequencerFixture f;
+    f.feedPattern (16, 50);
+    const auto plus = f.geometry.lengthPlusCell().toFloat().getCentre();
+    const auto minus = f.geometry.lengthMinusCell().toFloat().getCentre();
+    f.clickAt (plus);
+    REQUIRE (f.listener.lengths.size() == 1);
+    CHECK (f.listener.lengths[0] == 32);
+
+    f.feedPattern (32, 50);
+    f.clickAt (plus);
+    REQUIRE (f.listener.lengths.size() == 2);
+    CHECK (f.listener.lengths[1] == 64);
+
+    f.feedPattern (32, 50);
+    f.clickAt (minus);
+    REQUIRE (f.listener.lengths.size() == 3);
+    CHECK (f.listener.lengths[2] == 16);
+
+    f.feedPattern (16, 50);
+    f.clickAt (minus);
+    REQUIRE (f.listener.lengths.size() == 4);
+    CHECK (f.listener.lengths[3] == 8);
+
+    // The LEN cell itself still arms its drag; the steppers are separate cells.
+    f.feedPattern (16, 50);
+    f.mouseDownAt (f.geometry.lengthCell().toFloat().getCentre());
+    CHECK (f.sequencer.dragKind() == Seq::Drag::settingsLength);
+    CHECK (f.listener.lengths.size() == 4);
+}
+
+TEST_CASE ("story 30: + at 64 and - at 4 are inert and issue nothing")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (Seq::ladderUp (64) == 64);
+    CHECK (Seq::ladderDown (4) == 4);
+    CHECK (Seq::ladderDown (1) == 1);
+    CHECK (Seq::ladderUp (1) == 4);
+
+    SequencerFixture f;
+    f.feedPattern (64, 50);
+    f.clickAt (f.geometry.lengthPlusCell().toFloat().getCentre());
+    CHECK (f.listener.lengths.empty());
+
+    f.feedPattern (4, 50);
+    f.clickAt (f.geometry.lengthMinusCell().toFloat().getCentre());
+    CHECK (f.listener.lengths.empty());
+
+    f.feedPattern (1, 50);
+    f.clickAt (f.geometry.lengthMinusCell().toFloat().getCentre());
+    CHECK (f.listener.lengths.empty());
+
+    // The opposite stepper is still live at the bound.
+    f.feedPattern (64, 50);
+    f.clickAt (f.geometry.lengthMinusCell().toFloat().getCentre());
+    REQUIRE (f.listener.lengths.size() == 1);
+    CHECK (f.listener.lengths[0] == 32);
+
+    f.feedPattern (4, 50);
+    f.clickAt (f.geometry.lengthPlusCell().toFloat().getCentre());
+    REQUIRE (f.listener.lengths.size() == 2);
+    CHECK (f.listener.lengths[1] == 8);
+}
+
+TEST_CASE ("story 30: an odd length (17) steps to 32 and 16")
+{
+    using Seq = gc::ui::Sequencer;
+    CHECK (Seq::ladderUp (17) == 32);
+    CHECK (Seq::ladderDown (17) == 16);
+    CHECK (Seq::ladderUp (48) == 64);
+    CHECK (Seq::ladderDown (48) == 32);
+
+    SequencerFixture f;
+    f.feedPattern (17, 50);
+    f.clickAt (f.geometry.lengthPlusCell().toFloat().getCentre());
+    REQUIRE (f.listener.lengths.size() == 1);
+    CHECK (f.listener.lengths[0] == 32);
+
+    f.feedPattern (17, 50);
+    f.clickAt (f.geometry.lengthMinusCell().toFloat().getCentre());
+    REQUIRE (f.listener.lengths.size() == 2);
+    CHECK (f.listener.lengths[1] == 16);
+}

@@ -253,6 +253,9 @@ inline constexpr int kMinStepLengthPercent    = 1;
 inline constexpr int kMaxStepLengthPercent    = 100 * kMaxPatternLength;   // 6400 %
 inline constexpr int kDefaultStepLengthPercent = kStepLengthNatural;
 inline constexpr int kDefaultPatternLength   = 16;   // one bar of 4/4
+// Story 30: the Steps LEN steppers' ladder (blueprint D30-b). Ascending and
+// inside the legal 1..64 range; the display-only reach helper, not a new bound.
+inline constexpr int kPatternLengthLadder[5] = { 4, 8, 16, 32, 64 };
 // Story 9a: the beat header's grouping — the 16th slots per beat. The UI's ONE
 // beat/bar rule (the core's grid stays the scheduler's sixteenth math); pinned
 // so the default pattern is exactly one 4/4 bar.
@@ -287,6 +290,14 @@ static_assert (kStepLengthNatural < kMinStepLengthPercent && kMinStepLengthPerce
 static_assert (kMinPatternLength >= 1 && kMinPatternLength <= kDefaultPatternLength
                    && kDefaultPatternLength <= kMaxPatternLength,
                "the default pattern length sits inside 1..64");
+static_assert (kPatternLengthLadder[0] > 0
+                   && kPatternLengthLadder[0] < kPatternLengthLadder[1]
+                   && kPatternLengthLadder[1] < kPatternLengthLadder[2]
+                   && kPatternLengthLadder[2] < kPatternLengthLadder[3]
+                   && kPatternLengthLadder[3] < kPatternLengthLadder[4]
+                   && kPatternLengthLadder[4] <= kMaxPatternLength
+                   && kPatternLengthLadder[0] >= kMinPatternLength,
+               "the LEN stepper ladder ascends and lies inside 1..64");
 static_assert (kSixteenthsPerBeat > 0 && kSixteenthsPerBeat * kMetronomeBeatsPerBar == kDefaultPatternLength,
                "the default pattern is exactly one 4/4 bar of 16ths");
 static_assert (kMinSwingPercent == 50 && kMinSwingPercent <= kDefaultSwingPercent

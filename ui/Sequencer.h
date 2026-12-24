@@ -78,6 +78,12 @@ public:
     // preserved (a recorded 233 / 570 / 1796 no longer quantises on a no-travel
     // drag); only stepping to a different notch commits the axis' quantised value.
     [[nodiscard]] static int lengthAfterDrag (int lengthValue, int deltaPx) noexcept;
+    // Story 30: the pattern LEN steppers' ladder walk (blueprint D30-b). `up`
+    // returns the smallest ladder value greater than the current length (the
+    // length itself at 64); `down` the greatest ladder value less than it (the
+    // length itself at 4 or below). A result equal to the input is inert.
+    [[nodiscard]] static int ladderUp (int length) noexcept;
+    [[nodiscard]] static int ladderDown (int length) noexcept;
 
     // The running gesture kinds (the headless tests observe the armed drag).
     enum class Drag : int
@@ -458,6 +464,20 @@ public:
         [[nodiscard]] juce::Rectangle<int> swingCell() const
         {
             return { 6 + 120 + gap, bankRowH + gap, 120, settingsRowH };
+        }
+
+        // Story 30: the two pattern-length stepper cells right of SWING (44 px
+        // wide so the row fits at 355 px: - 254..298, + 302..346).
+        static constexpr int lenStepperW = 44;
+
+        [[nodiscard]] juce::Rectangle<int> lengthMinusCell() const
+        {
+            return { 250 + gap, bankRowH + gap, lenStepperW, settingsRowH };
+        }
+
+        [[nodiscard]] juce::Rectangle<int> lengthPlusCell() const
+        {
+            return { 250 + gap + lenStepperW + gap, bankRowH + gap, lenStepperW, settingsRowH };
         }
 
         // Story 10: the record/quantise row — four cells (count-in bars,

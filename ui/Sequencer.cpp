@@ -75,6 +75,25 @@ void Sequencer::paint (juce::Graphics& g)
         g.setFont (monoFont (14.0f));
         const int swingValue = drag == Drag::settingsSwing ? dragPreview : pattern.swing;
         g.drawText (juce::String::formatted ("SWING %d%%", swingValue), swingCell, juce::Justification::centred);
+
+        // Story 30: the pattern-length stepper cells (- and +). A stepper that
+        // cannot move further paints dimmed and issues nothing (the tempo
+        // drawer's bound rule).
+        const auto minusCell = geometry.lengthMinusCell();
+        const bool minusInert = ladderDown (pattern.length) == pattern.length;
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (minusCell);
+        g.setColour (juce::Colour (minusInert ? Pad::detailText : Pad::text));
+        g.setFont (monoFont (16.0f));
+        g.drawText ("-", minusCell, juce::Justification::centred);
+
+        const auto plusCell = geometry.lengthPlusCell();
+        const bool plusInert = ladderUp (pattern.length) == pattern.length;
+        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.fillRect (plusCell);
+        g.setColour (juce::Colour (plusInert ? Pad::detailText : Pad::text));
+        g.setFont (monoFont (16.0f));
+        g.drawText ("+", plusCell, juce::Justification::centred);
     }
 
     // ---- the record/quantise row (story 10, dual edit surfaces — the same
@@ -421,6 +440,23 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
             repaint();
             return;
         }
+
+    // Story 30: the pattern-length stepper cells (one command per tap; a tap
+    // that would not change the value issues nothing).
+    if (geometry.lengthMinusCell().contains (position))
+    {
+        const int next = ladderDown (pattern.length);
+        if (next != pattern.length)
+            listener.sequencerLengthSet (next);
+        return;
+    }
+    if (geometry.lengthPlusCell().contains (position))
+    {
+        const int next = ladderUp (pattern.length);
+        if (next != pattern.length)
+            listener.sequencerLengthSet (next);
+        return;
+    }
 
     // The settings row (armed drags).
     if (geometry.lengthCell().contains (position))
@@ -922,6 +958,23 @@ int Sequencer::lengthAfterDrag (int lengthValue, int deltaPx) noexcept
     if (quantised == startQuantised)
         return lengthValue;
     return quantised;
+}
+
+int Sequencer::ladderUp (int length) noexcept
+{
+    for (const int step : gc::core::kPatternLengthLadder)
+        if (step > length)
+            return step;
+    return length;
+}
+
+int Sequencer::ladderDown (int length) noexcept
+{
+    int result = length;
+    for (const int step : gc::core::kPatternLengthLadder)
+        if (step < length)
+            result = step;
+    return result;
 }
 
 //==============================================================================
