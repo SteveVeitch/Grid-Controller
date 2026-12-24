@@ -696,6 +696,39 @@ private:
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
     void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
+
+    // Story 26.4 (Epic 1 retro A11): the per-command-kind bodies of
+    // applyCommand, one private handler each - defined in EngineApply.cpp.
+    // applyCommand (Engine.cpp) keeps the switch dispatch, in the same order.
+    void applyTransportPlayCommand (EngineCommand& command);
+    void applyTransportStopCommand (EngineCommand& command);
+    void applyTransportLocateCommand (EngineCommand& command);
+    void applyMetronomeSetCommand (EngineCommand& command);
+    void applyPadMuteSetCommand (EngineCommand& command);
+    void applySetMuteGroupCommand (EngineCommand& command);
+    void applyRecordArmSetCommand (EngineCommand& command);
+    void applyNoteRepeatSetCommand (EngineCommand& command);
+    void applyPadHeldSetCommand (EngineCommand& command);
+    void applyMicCaptureGateSetCommand (EngineCommand& command);
+    void applyPlaybackOnlySetCommand (EngineCommand& command);
+    void applyStopHashVoicesCommand (EngineCommand& command);
+    void applyClipStateSetCommand (EngineCommand& command);
+    void applyCaptureArmSetCommand (EngineCommand& command);
+    void applyArrangementPlaySetCommand (EngineCommand& command);
+    void applyUndoDocCommand (EngineCommand& command);
+    void applyRedoDocCommand (EngineCommand& command);
+    void applyPadProgramPreviewSetCommand (EngineCommand& command);
+    void applyPadProgramPreviewClearCommand (EngineCommand& command);
+    void applyMixerPreviewSetCommand (EngineCommand& command);
+    void applyMixerPreviewClearCommand (EngineCommand& command);
+    void applyTrackMuteSetCommand (EngineCommand& command);
+    void applyTrackSoloSetCommand (EngineCommand& command);
+    void applyMixerSendPreviewSetCommand (EngineCommand& command);
+    void applyMixerSendPreviewClearCommand (EngineCommand& command);
+    void applyInsertPreviewSetCommand (EngineCommand& command);
+    void applyInsertPreviewClearCommand (EngineCommand& command);
+    void applyProjectResetCommand (EngineCommand& command);
+    void applyDocCommandCommand (EngineCommand& command);
     void rebuildStripsFromDoc();
     void rebuildProgramsFromDoc();
     // The engine thread's one derivation of a layer's precomputed playback data

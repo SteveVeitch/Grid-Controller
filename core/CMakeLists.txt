@@ -72,7 +72,9 @@ add_library (gc_core STATIC
     engine/TrackStreamer.h
     engine/TrackStreamer.cpp
     engine/Engine.h
-    engine/Engine.cpp)
+    engine/EngineInternal.h
+    engine/Engine.cpp
+    engine/EngineApply.cpp)
 
 # Consumers include core headers as "io/IAudioIoPort.h" / "Constants.h".
 target_include_directories (gc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
