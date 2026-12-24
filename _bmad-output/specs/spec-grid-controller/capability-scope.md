@@ -27,12 +27,14 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Dual-screen layout | Full workflow on 6.5" cover, denser layout on 8.0" inner, uninterrupted across fold | In |
 | Undo / redo | Multi-level, across edit and mixer operations | In |
 | Project recovery | Autosave plus crash recovery | In |
+| Projects | Several named projects: create, switch (outgoing autosaved), rename, duplicate, delete; launch reopens the last | In |
 | Project reset | Confirmed start-from-scratch reset: fresh empty project, history cleared, sample library kept | In |
 | FFT time-stretch | Repitch only | Deferred |
 | Stem separation | None | Deferred |
 | Plugin hosting | None — built-in instruments and effects only | Deferred |
 | DAW project interchange | WAV and stem export only | Deferred |
 | Pattern starting points (CAP-16) | One-tap genre/subgenre step presets: 13 one-bar skeletons by family and subgenre | In (shipped post-v1) |
+| Pattern file | One bank's step records, pattern length and swing saved and loaded as a portable JSON file (.gcpat); no tempo; pads by pad number | In (shipped post-v1) |
 | External controllers, MIDI I/O, sync | None; internal clock only, permanently | Out |
 | Multi-channel audio interface role | None | Out |
 | CV/gate, DIN MIDI, analogue I/O | None | Out |
@@ -45,6 +47,8 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 ## Post-v1 (shipped)
 
 **CAP-16 - Pattern starting points.** Shipped post-v1 in story 20 (done 2026-12-10; owner legs F139-F145 all P). One-tap step presets for the Steps pane: 13 deterministic one-bar skeletons across Drum & Bass (Liquid, Jungle, Neurofunk, Roller, Techstep, Halftime), House (Deep, Tech, Chicago), and Hardstyle (Euphoric, Rawstyle, Hardcore, Gabba). A preset writes the skeleton, the genre time feel, and the native tempo into the selected bank as one undoable command, replacing all of that bank's pattern records (drum and note-keyed alike), mapping roles from the assigned sample names and naming every unmatched role. The overwrite confirmation is asked only when the preset would change the bank; an already-matching preset is reported with no prompt, no command and no history entry. CAP-16 shipped in story 20 and stays outside the v1 success signal. Exclusions: no tempo or genre library beyond these 13 presets, no auto-arrangement, no melodic-zone presets, and no third-party sample or pattern content.
+
+**Pattern file (story 38-39, shipped post-v1).** A saved pattern is one bank's step records plus the pattern length and swing, stored as a portable UTF-8 JSON file (`.gcpat`, 256 KiB cap) that holds no tempo and maps steps by pad number. Loading it replaces the selected bank's records (drum and note-keyed alike) and sets length and swing in one undoable command, refused whole over the 512-record budget; the overwrite confirmation follows the preset rule (no prompt when the bank already matches). Files live in an app-scoped patterns folder and can be exported and imported through the platform pickers. CAP-16's exclusions are unchanged.
 
 ## What the ceiling costs
 
