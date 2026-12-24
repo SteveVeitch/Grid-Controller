@@ -54,6 +54,7 @@
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
+#include "ui/ShellOrchestration.h"
 #include "undo/DocCommands.h"
 #include "WasapiAudioPort.h"
 #include "WasapiCapturePort.h"
@@ -61,6 +62,8 @@
 
 namespace
 {
+using namespace gc::ui::shell;   // story 27: the shared shell orchestration
+
 class ConsolePlatformServices final : public gc::core::io::IPlatformServicesPort
 {
 public:
@@ -6710,7 +6713,7 @@ private:
                     state.lastTouchDeltaMs = (double) rt.lastTriggerDeltaSamples * 1000.0
                                                  / (double) session.currentRateHz();
                     if (rt.refusal.code != gc::core::engine::RefusalCode::none)
-                        state.refusalText = session.refusalTextFor (rt.refusal);
+                        state.refusalText = refusalTextFor (rt.refusal);
                     // Story 10 (AD-4/AD-24): the record/count-in phase readout
                     // and the count-in beat — RT telemetry.
                     state.capturePhase = (int) rt.capturePhase;
@@ -7065,48 +7068,6 @@ private:
     //==========================================================================
     // Helpers the timers and listeners share.
     //==========================================================================
-    // Story 9: the pattern mirror's slot lookup/clear (at most one record per
-    // (bank, pad, step) — the doc invariant the ONE validator and the commands
-    // maintain; the mirror obeys the same shape).
-    static const gc::core::project::PatternStep* findStep (const gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex)
-    {
-        for (const auto& step : pattern.steps)
-            if (step.bank == bank && step.pad == pad && step.step == stepIndex)
-                return &step;
-        return nullptr;
-    }
-
-    // Story 12: the NOTE-QUALIFIED lookup/clear (the note editor's and the
-    // NOTE-mode takes' record identity — a chord on one pad is several
-    // note-keyed records on the same slot).
-    static const gc::core::project::PatternStep* findNoteRecord (const gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex, int note)
-    {
-        for (const auto& step : pattern.steps)
-            if (step.bank == bank && step.pad == pad && step.step == stepIndex && step.note == note)
-                return &step;
-        return nullptr;
-    }
-
-    static void eraseNoteRecord (gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex, int note)
-    {
-        for (auto it = pattern.steps.begin(); it != pattern.steps.end(); ++it)
-            if (it->bank == bank && it->pad == pad && it->step == stepIndex && it->note == note)
-            {
-                pattern.steps.erase (it);
-                return;
-            }
-    }
-
-    static void eraseStep (gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex)
-    {
-        for (auto it = pattern.steps.begin(); it != pattern.steps.end(); ++it)
-            if (it->bank == bank && it->pad == pad && it->step == stepIndex)
-            {
-                pattern.steps.erase (it);
-                return;
-            }
-    }
-
     [[nodiscard]] int currentRateHz() const
     {
         if (audioPort == nullptr)
@@ -7258,49 +7219,6 @@ private:
         peaksFeedPad = selectedPadId;
         peaksFeedZone = zone;
         peaksFeedHash = zoneRecord.hashHex;
-    }
-
-    // The refusal readout the transport strip shows (the UI materialises the
-    // string from telemetry — never on RT). The code names the budget; the
-    // numbers carry the 64/32 story-7 pair for the voice budget, and the
-    // story-9 pair (attempted/capacity) for the sequencer window.
-    [[nodiscard]] juce::String refusalTextFor (const gc::core::engine::Refusal& refusal) const
-    {
-        switch (refusal.code)
-        {
-            case gc::core::engine::RefusalCode::voiceBudgetExhausted:
-                return juce::String::formatted ("voice budget: %d active of %d (pad at %d of %d) - hit refused",
-                                                (int) refusal.numberA, (int) gc::core::kMaxVoices,
-                                                (int) refusal.numberB, (int) gc::core::kMaxVoicesPerProgram);
-            case gc::core::engine::RefusalCode::hydrationFailed:
-                return juce::String ("hydration failed: ") + juce::String (refusal.detail);
-            case gc::core::engine::RefusalCode::ingressQueueFull:
-                return juce::String::formatted ("ingress ring full: %d dropped hits", (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::seqWindowOverflow:
-                return juce::String::formatted ("sequencer window overflow: %d events against %d capacity - refused",
-                                                (int) refusal.numberA, (int) refusal.numberB);
-            case gc::core::engine::RefusalCode::recordRingFull:
-                return juce::String::formatted ("record ring full: %d recorded hits dropped",
-                                                (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::repeatWindowOverflow:
-                return juce::String::formatted ("note-repeat window overflow: %d events against %d capacity - refused",
-                                                (int) refusal.numberA, (int) refusal.numberB);
-            case gc::core::engine::RefusalCode::commandRefused:
-            {
-                const juce::String detail (refusal.detail);
-                return detail.isNotEmpty() ? juce::String ("refused: ") + detail
-                                           : juce::String ("command refused");
-            }
-            case gc::core::engine::RefusalCode::performanceRefused:
-                return juce::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
-                                                (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::recordPairTableFull:
-                return juce::String::formatted ("record pairing table full: %d recorded press(es) unpaired (committed at natural length)",
-                                                (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::none:
-            default:
-                return {};
-        }
     }
 
     ConsolePlatformServices& services;

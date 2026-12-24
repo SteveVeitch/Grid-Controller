@@ -27,6 +27,8 @@ add_library (gc_ui STATIC
     ManualMarkup.cpp
     ManualPane.h
     ManualPane.cpp
+    ShellOrchestration.h
+    ShellOrchestration.cpp
     AssignPane.h)   # header-only (component + ListBoxModel inline)
 
 # Story 23: the user manual is authored once in docs/manual/ and generated at

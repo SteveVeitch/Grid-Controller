@@ -102,15 +102,23 @@ INTENTIONAL_DIFFERENCES = {
 
 # Maximum Windows-side line count of all identical method pairs. The ceiling
 # only ever goes down (story 27 lowers it as twins are extracted).
-RATCHET_MAX_IDENTICAL_LINES = 2365
+# Story 27-A: 2365 -> 2300 (findStep, findNoteRecord, eraseNoteRecord,
+# eraseStep, refusalTextFor moved to ui/ShellOrchestration).
+RATCHET_MAX_IDENTICAL_LINES = 2300
 
-# Methods that live in the shared ui/ tree (story 27) and must not be
-# re-defined in either shell.
-EXTRACTED_TO_UI = []
+# Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
+# not be re-defined in either shell. Story 27-A: 27-A support helpers.
+EXTRACTED_TO_UI = [
+    "findStep",
+    "findNoteRecord",
+    "eraseNoteRecord",
+    "eraseStep",
+    "refusalTextFor",
+]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as
 # broken (exit 2). Measured baseline 168; lowered with the ratchet when
-# extraction removes pairs.
+# extraction removes pairs. Story 27-A: 163 shared pairs.
 MIN_SHARED_PAIRS = 160
 
 

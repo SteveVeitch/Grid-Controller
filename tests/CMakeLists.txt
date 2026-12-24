@@ -52,7 +52,13 @@ add_executable (gc_ui_tests
     LibraryPaneTests.cpp
     MixerTests.cpp
     SessionTests.cpp
-    ManualTests.cpp)
+    ManualTests.cpp
+    ShellOrchestrationTests.cpp
+    "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"
+    "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
+
+target_include_directories (gc_ui_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}/shells/windows")
 
 target_link_libraries (gc_ui_tests
     PRIVATE

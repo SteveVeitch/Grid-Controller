@@ -72,6 +72,7 @@
 #include <functional>
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
+#include "ui/ShellOrchestration.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 
@@ -84,6 +85,8 @@ using gc::core::io::PortStatus;
 
 namespace
 {
+using namespace gc::ui::shell;   // story 27: the shared shell orchestration
+
 //==============================================================================
 // Story 4 consume smoke: the import path end to end on the device — a
 // synthesized source read through the read-only SAF adapter (the picker lands
@@ -4798,47 +4801,6 @@ private:
         mainView->stepsPane().setNoteEditorFeeds (rowIsMelodic, keyBase);
     }
 
-    // Story 9: the pattern mirror's slot lookup/clear (at most one record per
-    // (bank, pad, step) — the doc invariant the ONE validator and the commands
-    // maintain; the mirror obeys the same shape).
-    static const gc::core::project::PatternStep* findStep (const gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex)
-    {
-        for (const auto& step : pattern.steps)
-            if (step.bank == bank && step.pad == pad && step.step == stepIndex)
-                return &step;
-        return nullptr;
-    }
-
-    static void eraseStep (gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex)
-    {
-        for (auto it = pattern.steps.begin(); it != pattern.steps.end(); ++it)
-            if (it->bank == bank && it->pad == pad && it->step == stepIndex)
-            {
-                pattern.steps.erase (it);
-                return;
-            }
-    }
-
-    // Story 12: the NOTE-QUALIFIED lookup/clear (the record identity's
-    // fourth field - a chord on one pad is several note-keyed records).
-    static const gc::core::project::PatternStep* findNoteRecord (const gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex, int note)
-    {
-        for (const auto& step : pattern.steps)
-            if (step.bank == bank && step.pad == pad && step.step == stepIndex && step.note == note)
-                return &step;
-        return nullptr;
-    }
-
-    static void eraseNoteRecord (gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex, int note)
-    {
-        for (auto it = pattern.steps.begin(); it != pattern.steps.end(); ++it)
-            if (it->bank == bank && it->pad == pad && it->step == stepIndex && it->note == note)
-            {
-                pattern.steps.erase (it);
-                return;
-            }
-    }
-
     [[nodiscard]] std::vector<gc::ui::PadGrid::ProgramInfo> gridProgramVector() const
     {
         std::vector<gc::ui::PadGrid::ProgramInfo> out;
@@ -5043,7 +5005,7 @@ private:
                     state.lastTouchDeltaMs = (double) rt.lastTriggerDeltaSamples * 1000.0
                                                  / (double) session.currentRateHz();
                     if (rt.refusal.code != gc::core::engine::RefusalCode::none)
-                        state.refusalText = session.refusalTextFor (rt.refusal);
+                        state.refusalText = refusalTextFor (rt.refusal);
                     // Story 10 (AD-4/AD-24): the record/count-in phase readout
                     // and the count-in beat — RT telemetry.
                     state.capturePhase = (int) rt.capturePhase;
@@ -7031,47 +6993,6 @@ private:
         peaksFeedPad = selectedPadId;
         peaksFeedZone = zone;
         peaksFeedHash = zoneRecord.hashHex;
-    }
-
-    // The refusal readout the transport strip shows (the UI materialises the
-    // string from telemetry — never on RT).
-    [[nodiscard]] juce::String refusalTextFor (const gc::core::engine::Refusal& refusal) const
-    {
-        switch (refusal.code)
-        {
-            case gc::core::engine::RefusalCode::voiceBudgetExhausted:
-                return juce::String::formatted ("voice budget: %d active of %d (pad at %d of %d) - hit refused",
-                                                (int) refusal.numberA, (int) gc::core::kMaxVoices,
-                                                (int) refusal.numberB, (int) gc::core::kMaxVoicesPerProgram);
-            case gc::core::engine::RefusalCode::hydrationFailed:
-                return juce::String ("hydration failed: ") + juce::String (refusal.detail);
-            case gc::core::engine::RefusalCode::ingressQueueFull:
-                return juce::String::formatted ("ingress ring full: %d dropped hits", (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::seqWindowOverflow:
-                return juce::String::formatted ("sequencer window overflow: %d events against %d capacity - refused",
-                                                (int) refusal.numberA, (int) refusal.numberB);
-            case gc::core::engine::RefusalCode::recordRingFull:
-                return juce::String::formatted ("record ring full: %d recorded hits dropped",
-                                                (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::repeatWindowOverflow:
-                return juce::String::formatted ("note-repeat window overflow: %d events against %d capacity - refused",
-                                                (int) refusal.numberA, (int) refusal.numberB);
-            case gc::core::engine::RefusalCode::commandRefused:
-            {
-                const juce::String detail (refusal.detail);
-                return detail.isNotEmpty() ? juce::String ("refused: ") + detail
-                                           : juce::String ("command refused");
-            }
-            case gc::core::engine::RefusalCode::performanceRefused:
-                return juce::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
-                                                (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::recordPairTableFull:
-                return juce::String::formatted ("record pairing table full: %d recorded press(es) unpaired (committed at natural length)",
-                                                (int) refusal.numberA);
-            case gc::core::engine::RefusalCode::none:
-            default:
-                return {};
-        }
     }
 
     // Story 16a: the SAF import flow's homes (the Windows session's twin).
