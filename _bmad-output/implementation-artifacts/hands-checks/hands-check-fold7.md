@@ -436,3 +436,17 @@ Run by touch on the next Fold7 build; report one line per row (`F155 P - ...`). 
 - **F156** - Cover: the status line shows all five readouts on one row, the tempo cell and the six transport buttons are unchanged in size and position; fold and unfold during playback - the strip keeps its readouts and playback does not restart.
 - **F157** - Connect and disconnect a Bluetooth output: the output cell reads BT route, the output name reads BT: followed by the device name, and both return to the buffer and the wired device name on disconnect; the other readouts stay.
 - **F158** - W143 by touch on the cover: a refused note move names its reason in the transport strip's message slot for three seconds.
+
+## Epic 2 - Stories 29-39 (Fold7, 2026-12-24)
+
+Run by touch on the next Fold7 build; report one line per row (`F159 P - ...`). All nine rows are OPEN (not yet run).
+
+- **F159** - W144 by touch (short tap = undo, 350 ms hold = one redo; hint dimmed with nothing to redo).
+- **F160** - W145 on the cover: LEN `-` / `+` steppers walk 16, 32, 64 then `+` is dimmed; drag LEN 100 % to 6400 % in one swipe.
+- **F161** - W146 on the cover and unfolded: the amber grip is where the drag works; the lane scroll bar shows with the region card open and dragging the names moves the lanes.
+- **F162** - W147 on the cover and unfolded: a five-zone melodic program scrolls to the source card; no two cells overlap and every cell is at least 44 px on the cover.
+- **F163** - Story 33 release acceptance: three RELEASE runs of the plain acceptance leg at the story-33 build; record per track the underruns and the first/last underrun playhead. Target A1/A2 strict zero; if drops remain classify each by its first-underrun playhead (before the first region start = fill, at a region boundary = handoff, after a slow apply = the log names the op) and write the numbers to the ledger.
+- **F164** - W148 on the cover: PROJECTS, NEW, OPEN, RENAME, DUPLICATE, DEL with its confirmation; the relaunch reopens the last project; RESET from the project screen.
+- **F165** - W149: Steps at the cover's fit zoom shows the top-edge marks and the note bar.
+- **F166** - W150 on the cover: sample editor pinch zoom, the four steppers, the readout.
+- **F167** - W151 on the cover: SAVE FILE, LOAD FILE, the overwrite prompt, one undo; and the Android EXPORT / IMPORT cells through the platform pickers.

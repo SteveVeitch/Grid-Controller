@@ -482,6 +482,8 @@ confirmation on the cover).
 - **Hardening (post-v1 structural):** 25 (process gates - A12/A13, done), 26
   (god-file split - A11, done), 27 (shared shell orchestration - A10, done), 28
   in review (chrome honesty cells - A14; owner legs W140-W143, F155-F158 open)
+- **Epic 2:** stories 29-39 are Epic 2 (`epic-2.md`) - all implemented and gate-green,
+  status `review` (three-lens review gate and owner legs W144-W151 / F159-F167 open)
 - **Retro action items:** A1-A8, A10-A13 done; A9 recorded (owner confirmation
   open); A14 done (story 28 in review)
 - **In review:** none

@@ -576,3 +576,16 @@ Run on the next Windows build (this change adds the 24 px status line to the tra
 - **W141** - Make one edit (tap a step): the save word reads UNSAVED; within about 30 seconds of letting the app idle it reads AUTOSAVED (or SAVED after an explicit save). A refusal reason is readable in the message slot (for example a region whose cache was deleted shows its stream state/refusal).
 - **W142** - Resize the window to 355 and 401 px: the status line still shows all five readouts on one row, the tempo cell and the six buttons are unchanged in size and position, and no pane scrolls horizontally.
 - **W143** - Steps NOTE lane: drag a note onto an occupied key. The move is refused, the selection stays, and the reason shows in the transport strip's message slot for three seconds (and clears on the next tap or a successful move).
+
+## Epic 2 - Stories 29-39 (Windows, 2026-12-24)
+
+Run on the next Windows build; report one line per row (`W144 P - ...`). All eight rows are OPEN (not yet run).
+
+- **W144** - Undo / redo: make two edits, tap Undo twice, hold Undo: one step returns per hold; the hint is dimmed when there is nothing to redo.
+- **W145** - Steps at 355 px: the LEN `-` / `+` steppers walk 16, 32, 64, then `+` is dimmed; drag the step LEN from 100 % to 6400 % in one swipe.
+- **W146** - Arrange with eight tracks and a region selected: the amber grip is where the drag works; with the region card open the scroll bar shows and dragging the names moves the lanes.
+- **W147** - Program: a five-zone melodic program scrolls to the source card; at 355 px no two cells overlap and every cell is at least 44 px.
+- **W148** - Projects: PROJECTS, NEW, OPEN, RENAME, DUPLICATE, DEL with its confirmation; the relaunch reopens the last project; RESET from the project screen.
+- **W149** - Steps at the cover's fit zoom: the top-edge marks and the note bar are visible.
+- **W150** - Library editor: pinch zoom, the four steppers, the readout, at 355 and 748 px.
+- **W151** - Steps: SAVE FILE, LOAD FILE, the overwrite prompt, one undo.

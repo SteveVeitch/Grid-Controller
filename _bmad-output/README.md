@@ -8,7 +8,7 @@ point; each folder has a short `README.md` too.
 1. [`HANDOFF.md`](HANDOFF.md) — settled decisions, locked facts, owner residuals. **Read first.**
 2. [`specs/spec-grid-controller/SPEC.md`](specs/spec-grid-controller/SPEC.md) - the contract (15 v1 capabilities plus post-v1 CAP-16, shipped in story 20, constraints, success signal).
 3. [`planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md`](planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md) — the binding ADs.
-4. [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) — Epic 1, containing every story.
+4. [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) — Epic 1 (stories 1-28); [`planning-artifacts/epics/epic-2.md`](planning-artifacts/epics/epic-2.md) — Epic 2 (stories 29-39).
 5. [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml) — live story status.
 6. The story file you are working on, under [`specs/spec-grid-controller/stories/`](specs/spec-grid-controller/stories/).
 
@@ -19,21 +19,21 @@ point; each folder has a short `README.md` too.
 | [`HANDOFF.md`](HANDOFF.md) | Cross-session brief: locked decisions, build facts, per-story ledger | Update whenever a locked decision changes |
 | [`specs/spec-grid-controller/`](specs/spec-grid-controller/) | `SPEC.md`, `capability-scope.md`, `platform-targets.md`, `ui-framework.md`, `velocity-model.md`, `.memlog.md`, `stories.yaml`, `stories/` | `SPEC.md` is **derived** from `.memlog.md` — never hand-edit it |
 | [`planning-artifacts/architecture/`](planning-artifacts/architecture/) | Architecture spine + `.memlog.md` + reviewer-gate outputs | AD-1…AD-27 bind all code |
-| [`planning-artifacts/epics/`](planning-artifacts/epics/) | Epic 1 breakdown (all stories) | Human-facing epic view; status mirrors sprint tracking |
+| [`planning-artifacts/epics/`](planning-artifacts/epics/) | Epic 1 (stories 1-28) and Epic 2 (stories 29-39) breakdowns | Human-facing epic views; status mirrors sprint tracking |
 | [`implementation-artifacts/`](implementation-artifacts/) | `sprint-status.yaml`, `deferred-work.md`, `epic-1-context.md` | Status tracking + append-only deferred ledger |
 | [`ux/target-ui/`](ux/target-ui/) | Browser-viewable target-state mockup + screenshots | Reference only; `ui-framework.md` is the contract |
 | [`routines/logs/`](routines/logs/) | Session/run logs | Historical |
 
-## Story layout (Epic 1)
+## Story layout (Epic 1 and Epic 2)
 
-- **Epic definition:** [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md)
+- **Epic definitions:** [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) (stories 1-28) and [`planning-artifacts/epics/epic-2.md`](planning-artifacts/epics/epic-2.md) (stories 29-39)
 - **Machine registry:** [`specs/spec-grid-controller/stories.yaml`](specs/spec-grid-controller/stories.yaml)
 - **Story files:** [`specs/spec-grid-controller/stories/`](specs/spec-grid-controller/stories/) — one file per story, named `<id>-<slug>.md`
 - **Live status:** [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml)
 
-Story ids are project-wide and stable (`1`…`24`, plus `9a`, `16a` and `18a`
-inserted where they were raised), **not** epic-relative. All stories are in
-Epic 1.
+Story ids are project-wide and stable (`1`…`39`, plus `9a`, `16a` and `18a`
+inserted where they were raised), **not** epic-relative. Stories 1-28 are in
+Epic 1; stories 29-39 are in Epic 2.
 
 ## Rules
 
@@ -66,6 +66,15 @@ Epic 1.
 - **In progress:** story 24 (Epic 1 close-out — A8 spec reconciliation via the
   memlog and a re-derive, the A9 verification-gap record proposed for owner
   confirmation, ledger quick wins; owner legs W53, W137-W139, F153-F154 open).
+- **Epic 2 (implemented, status `review`, 2026-12-24):** stories 29-39
+  (redo by holding Undo; length steppers and beat-quantised LEN axis; Arrange
+  grip/scroll bar; Program editor viewport and compact rows; streamer fill
+  stability; several named projects + project browser; Steps display polish;
+  sample editor zoom/steppers; pattern file core + UI). Gate at `7b45dbd`:
+  core 404/567,163, UI 249/14,349, ctest 4/4, parity 1,794 (164 pairs / 132
+  identical / 32 documented), Android assembleDebug green, goldens unchanged,
+  container v12. Three-lens review gate NOT run; owner legs W144-W151 /
+  F159-F167 OPEN.
 - **Open:** nothing gating v1. Optional follow-ups, the post-v1 backlog and the
   A9 gaps (waivers proposed for owner confirmation; microphone take OPEN) live
   at the end of [`implementation-artifacts/deferred-work.md`](implementation-artifacts/deferred-work.md)

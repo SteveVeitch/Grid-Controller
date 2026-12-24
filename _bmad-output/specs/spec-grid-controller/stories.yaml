@@ -1,8 +1,9 @@
 # Canonical story registry for spec-grid-controller — derived from .memlog.md on 2026-11-26.
 # Stories run top to bottom. spec_checkpoint / done_checkpoint set by the owner.
-# Human-facing epic view: ../../planning-artifacts/epics/epic-1.md (Epic 1 holds every story).
+# Human-facing epic view: ../../planning-artifacts/epics/epic-1.md (stories 1-28)
+# and ../../planning-artifacts/epics/epic-2.md (stories 29-39).
 # Live status: ../../implementation-artifacts/sprint-status.yaml.
-# Story ids are project-wide and stable (1…19 plus 16a); they are NOT epic-relative.
+# Story ids are project-wide and stable (1-39 plus 16a/9a/18a); they are NOT epic-relative.
 - id: "1"
   title: Core/shell skeleton and first sound
   description: >-
@@ -445,3 +446,189 @@
     master must change in the same commit as the chrome (manual_source_check).
     Layout L1 is the blueprint's recommended default - confirm by touch on the
     cover (F155/F156).
+
+- id: "29"
+  title: "Redo control on the transport strip"
+  description: >-
+    Post-v1 Epic 2 W1 (ledger 396-398): redo has no UI surface and a seventh
+    transport button does not fit. Undo fires on release; a 350 ms hold on Undo
+    is one redo (kHoldGestureMs, the Session clip hold value). Engine telemetry
+    publishes undo/redo depth; the Undo cell paints the hint 'hold: Redo'
+    (dimmed when nothing to redo) and its label reads 'Redo' while a hold
+    fires. Manual + ui-framework section 3 updated; memlog 138. Owner legs
+    W144 / F159 open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 29.1-29.3) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/29-redo-control.md.
+
+- id: "30"
+  title: "Length drag reach: pattern LEN steppers and the step LEN axis"
+  description: >-
+    Post-v1 Epic 2 W1 (ledger 399-401, 569-571 residual a): two 44 px stepper
+    cells '-' and '+' right of SWING walk the pattern length ladder
+    {4, 8, 16, 32, 64} (inert and dimmed at the ends). The step LEN drag axis
+    goes whole-beat (400 %) above 1600 %, reaching 6400 % / natural in 424 px
+    instead of 712 px; same-notch values survive a no-travel drag. Manual +
+    ui-framework updated; memlog 139. Owner legs W145 / F160 open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 30.1-30.2) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/30-length-drag-reach.md.
+
+- id: "31"
+  title: "Arrange cover reach: scroll bar and resize grip"
+  description: >-
+    Post-v1 Epic 2 W3 (ledger 432-434, 591-593): the selected region's 8 px
+    amber resize grip is painted where it is hit, with hit priority selected
+    remove zone and grip -> raw rects -> widened rects and the remove zone live
+    whenever painted. A 4 px lane scroll bar (thumb >= 44 px) appears when lanes
+    overflow; cover-width header shows 'drag names to scroll'. Manual +
+    ui-framework section 3/5 item 13 updated; memlog 140. Owner legs W146 /
+    F161 open (F153 stays open).
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 31.1-31.2) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/31-arrange-cover-reach.md.
+
+- id: "32"
+  title: "Program editor cover layout and vertical viewport"
+  description: >-
+    Post-v1 Epic 2 W3 (ledger 449-451 residual closed): the Program editor is
+    hosted in a vertical-only juce::Viewport (the Mixer configuration, content
+    height ProgramEditor::contentHeight()). Finding F1 confirmed real; below
+    646 px each layer/zone is a compact three-line row with every cell at
+    least 44 x 44 px; expanded rows unchanged. Owner call Q-e recorded. Manual
+    + ui-framework section 3 and section 5 item 16; memlog 141-142. Owner legs
+    W147 / F162 open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 32.0-32.3) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/32-program-editor-cover-layout.md.
+
+- id: "33"
+  title: "Streamer fill stability (locate prefill, idle rewrite, underrun record)"
+  description: >-
+    Post-v1 Epic 2 W4 (core only, ledger 473-507 closure, 405-410 correction):
+    a transport op re-anchors streamers once; an idle track keeps its
+    ahead-fill; a locate prefills at its target (serviceStreamersAt, the one
+    AD-20 exception); telemetry carries first/last underrun playhead samples;
+    a doc apply over 50 ms logs its op. The retracted W4(a) region-start entry
+    is recorded with a locate-then-play subcase. D33-e counter not added. No
+    manual change; architecture memlog note; memlog 143. Owner leg F163 (three
+    release acceptance runs) + ARM64 engine_tests open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 33.1-33.4) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/33-streamer-fill-stability.md.
+
+- id: "34"
+  title: "Project store: several named projects (core + engine)"
+  description: >-
+    Post-v1 Epic 2 W2 (CAP-1 gap): projects/<name>.gcp with sibling autosave
+    and a registry (projects.json); names are file stems (1-32 chars). List,
+    create, switch (outgoing autosaved; one engine command projectOpen with the
+    reset teardown and resetGeneration), rename, duplicate, delete (open
+    project protected); launch reopens the last project; idempotent fail-soft
+    migration of the single legacy project. Container stays v12; [no-manual].
+    Spec memlog 144 + re-derive. Owner legs via story 35 (W148 / F164) open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 34.1-34.3) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/34-project-store-core.md.
+
+- id: "35"
+  title: "Project browser (UI and shells)"
+  description: >-
+    Post-v1 Epic 2 W2 (depends on 34): the Library band's RESET cell becomes
+    PROJECTS and RESET lives inside the full-pane project screen (MainView
+    overlay, not a tab): list, action row OPEN/RENAME/DUPLICATE/DEL/RESET,
+    rename row, DELETE PROJECT? card. RENAME/DUPLICATE only for the open
+    project. Shell glue in ui/ShellOrchestration; manual + ui-framework
+    sections 3/4/5 item 11; memlog 147. Owner call Q-d recorded; owner legs
+    W148 / F164 open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 35.1-35.3) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/35-project-browser.md.
+
+- id: "36"
+  title: "Steps grid display polish"
+  description: >-
+    Post-v1 Epic 2 W5: narrow Steps cells (under 26 px, at least 6 px) paint
+    3 px top-edge marks for a non-default probability (left), ratchet (middle)
+    and length (right, amber); a melodic slot holding note records paints a
+    3 px bottom-edge bar with its count when wide enough. Readouts only; no
+    control change. Manual + ui-framework section 3; memlog 146. Owner legs
+    W149 / F165 open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 36) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/36-steps-grid-display-polish.md.
+
+- id: "37"
+  title: "Sample editor: zoom, readouts and trim steppers"
+  description: >-
+    Post-v1 Epic 2 W5: Library sample editor gains pinch zoom and pan (story
+    9a rules, UI-transient), four 64 x 44 px steppers IN -/IN +/OUT -/OUT + at
+    10 ms, time-plus-frame readout, and a two-line button row below 560 px
+    (finding F4 confirmed real). Loop handles stay in the melodic zone source
+    card; ranged audition ledgered OPEN. Manual + ui-framework section 3;
+    memlog 149. Owner legs W150 / F166 open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 37.0-37.2) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/37-sample-editor-zoom-and-steppers.md.
+
+- id: "38"
+  title: "Pattern file: format and import command (core)"
+  description: >-
+    Post-v1 Epic 2 W5 (core only, [no-manual]): portable .gcpat UTF-8 JSON
+    pattern file (format grid-controller-pattern v1, 256 KiB cap, strict keys)
+    holding ONE bank's records plus pattern length and swing, not tempo, pads
+    mapped by pad number. ImportPatternCommand replaces the bank's records and
+    sets length/swing as one undoable all-or-nothing command (512-record
+    budget; factory now 32 ops). No container bump. Spec memlog 148 +
+    re-derive. Owner legs via story 39 (W151 / F167) open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 38.1-38.2) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/38-pattern-file-core.md.
+
+- id: "39"
+  title: "Pattern file: save and load (UI and shells)"
+  description: >-
+    Post-v1 Epic 2 W5 (depends on 38): SAVE FILE and LOAD FILE rows in the
+    preset chooser's first card; app-scoped patterns/<name>.gcpat store; name
+    row (default Pattern-1); OVERWRITE prompt only when the file differs
+    (already matching reported, no prompt/command); one undoable load; EXPORT
+    and IMPORT through the platform pickers (Android ACTION_CREATE_DOCUMENT
+    application/json + ACTION_OPEN_DOCUMENT via MainActivity/JNI). Manual +
+    ui-framework section 3; memlog 148. Owner call Q-g recorded; owner legs
+    W151 / F167 open.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
+    section 2 (story 39.1-39.3) and section 3. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/39-pattern-file-ui.md.
