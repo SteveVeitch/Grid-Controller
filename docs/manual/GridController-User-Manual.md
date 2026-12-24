@@ -419,7 +419,7 @@ The transport strip opens with a 24 px status line. It shows five readouts in on
 
 The output cell reads BT route in Bluetooth playback-only mode. Otherwise it reads buf followed by one device buffer in milliseconds, for example buf 80.0ms on a desktop output or buf 32.0ms on a phone output. That is one granted audio buffer, not the total delay from touch to sound.
 
-On wide screens the line below shows the position with milliseconds, the sample rate, and the output device name at the right: the device the app is playing to (for example Speakers), or BT: followed by the device name for a Bluetooth output, or output unknown when the output cannot be classified. That line also shows the touch latency, the record or count-in phase, and the message line where a refusal reason or a notice appears.
+On wide screens the line below shows the position with milliseconds, the sample rate, and the output device name at the right: the device the app is playing to (for example Speakers), or wired output when a wired route reports no device name, or BT: followed by the device name for a Bluetooth output, or output unknown when the output cannot be classified. That line also shows the touch latency, the record or count-in phase, and the message line where a refusal reason or a notice appears.
 
 On the cover screen only the status line shows these readouts; chapter 12 describes the cover layout.
 
@@ -467,7 +467,7 @@ Windows behaves the same way when its window is resized: the layout reflows and 
 
 ## The cover screen
 
-The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip shows its status line only: position, sample rate, voice count, the output cell and the save state in one row, with the tempo cell and the six transport buttons below it.
+The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
 
 ## Lock screen, calls and focus loss
 
