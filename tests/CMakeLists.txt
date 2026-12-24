@@ -19,6 +19,7 @@ add_executable (gc_core_tests
     ExportTests.cpp
     StepLengthTests.cpp
     StepPresetTests.cpp
+    PatternFileTests.cpp
     AcceptanceScenarioTests.cpp
     "${PROJECT_SOURCE_DIR}/shells/android/AcceptanceScenario.cpp"
     "${PROJECT_SOURCE_DIR}/shells/android/AcceptanceScenario.h"

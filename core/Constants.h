@@ -1026,4 +1026,24 @@ static_assert (kMaxProjectNameChars > 0 && kMaxProjectNameChars <= 64,
                "a project name's bound is positive and stays a sane file-stem length");
 static_assert (kProjectRegistryFormatVersion >= 1, "the registry format is versioned from 1");
 static_assert (kDefaultProjectStem[0] != '\0', "the default project stem is non-empty");
+
+//==============================================================================
+// Story 38 (Epic 2 W5): the portable pattern file (D38-a..D38-e) - one bank's
+// step records plus the pattern length and swing (never the tempo). ASCII JSON,
+// every key required, unknown keys refused, 256 KiB cap, suffix .gcpat.
+//==============================================================================
+inline constexpr int kPatternFileFormatVersion = 1;
+inline constexpr std::size_t kMaxPatternFileBytes = std::size_t { 256 } * 1024u;
+inline constexpr int kMaxPatternFileNameChars = 32;
+inline constexpr const char* kPatternFileSuffix = ".gcpat";
+inline constexpr int kMaxPatternFilePadRoleChars = 16;
+
+static_assert (kPatternFileFormatVersion >= 1, "the pattern file format is versioned from 1");
+static_assert (kMaxPatternFileBytes > 0 && kMaxPatternFileBytes <= kMaxContainerBytes,
+               "the pattern file cap is positive and nests under the container load guard");
+static_assert (kMaxPatternFileNameChars > 0 && kMaxPatternFileNameChars <= kMaxBankNameChars,
+               "a pattern name's bound is positive and stays inside the persisted name bounds");
+static_assert (kMaxPatternFilePadRoleChars > 0 && kMaxPatternFilePadRoleChars <= kMaxPatternFileNameChars,
+               "a pad role label's bound nests under the pattern name bound");
+static_assert (kPatternFileSuffix[0] == '.', "the pattern file suffix starts with a dot");
 } // namespace gc::core

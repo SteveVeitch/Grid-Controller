@@ -22,6 +22,8 @@ add_library (gc_core STATIC
     io/CaptureRecorder.cpp
     project/ProjectDoc.h
     project/PatternStepOrder.h
+    project/PatternFile.h
+    project/PatternFile.cpp
     project/AtomicFile.h
     project/GuardedDecode.h
     project/GuardedDecode.cpp
