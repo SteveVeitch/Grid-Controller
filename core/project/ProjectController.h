@@ -165,6 +165,17 @@ public:
     // store updates the registry.
     [[nodiscard]] io::PortStatus switchToPath (const juce::String& logicalPath);
 
+    // Story 34.3: the open-project management operations, under
+    // serializationMutex_. Rename writes the current state to the new path
+    // (stage+commit), moves the autosave and the lock to the new name and
+    // removes the old files; duplicate serialises the live doc + history to a
+    // new path with the source left open (registry active unchanged); delete
+    // refuses the open project (D34-e) and otherwise removes the project file,
+    // its autosave and a stale lock, updating the registry.
+    [[nodiscard]] io::PortStatus renameOpenProject (const juce::String& newName);
+    [[nodiscard]] io::PortStatus duplicateOpenProject (const juce::String& newName);
+    [[nodiscard]] io::PortStatus deleteProject (const juce::String& name);
+
     // AD-26: the app-scoped library index path and the blob store directory —
     // the two homes story 4's importer and the shells place their data (the
     // shell owns creating the directories; the file port has no mkdir). Static

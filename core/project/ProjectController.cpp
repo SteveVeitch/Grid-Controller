@@ -1000,6 +1000,301 @@ io::PortStatus ProjectController::switchToPath (const juce::String& logicalPath)
     return switchToPathLocked (logicalPath);
 }
 
+io::PortStatus ProjectController::renameOpenProject (const juce::String& newName)
+{
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
+    if (! isOpen_)
+    {
+        const juce::String reason = "rename refused: no project is open";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (readOnly_)
+    {
+        const juce::String reason = "rename refused: '" + projectPath_ + "' is open read-only";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    juce::String nameReason;
+    if (! isValidProjectName (newName, nameReason))
+    {
+        const juce::String reason = "rename refused: " + nameReason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    const juce::String oldPath = projectPath_;
+    const juce::String oldName = projectName_;
+    if (newName.equalsIgnoreCase (oldName))
+    {
+        const juce::String reason = "rename refused: the project is already named '" + oldName + "'";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    const juce::String newPath = projectPathFor (services_, newName);
+    const juce::String newAutosave = autosavePathFor (newPath);
+    std::vector<juce::String> existing;
+    if (auto s = listProjects (existing); ! s.ok)
+        return s;
+    bool taken = false;
+    for (const auto& other : existing)
+        if (other.equalsIgnoreCase (newName))
+        {
+            taken = true;
+            break;
+        }
+    bool newPathExists = false;
+    if (auto s = fs_.exists (newPath, newPathExists); ! s.ok)
+        return io::PortStatus::failure ("rename refused for '" + newPath + "': " + s.reason);
+    bool newAutosaveExists = false;
+    if (auto s = fs_.exists (newAutosave, newAutosaveExists); ! s.ok)
+        return io::PortStatus::failure ("rename refused for '" + newPath + "': " + s.reason);
+    if (taken || newPathExists || newAutosaveExists)
+    {
+        const juce::String reason = "rename refused: a project named '" + newName + "' already exists";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    // 1. Write the current state to the new path through the stage/commit pair.
+    const juce::String text = Container::serialise (doc_, &undo_);
+    const std::string bytes (text.toRawUTF8());
+    if (auto staged = stageAtomicWrite (fs_, newPath, bytes.data(), bytes.size()); ! staged.ok)
+    {
+        staged.reason = "rename refused: container save to '" + newPath + "': " + staged.reason;
+        log (io::LogSeverity::error, staged.reason);
+        return staged;
+    }
+    if (auto committed = commitStagedWrite (fs_, newPath); ! committed.ok)
+    {
+        committed.reason = "rename refused: container save to '" + newPath + "': " + committed.reason;
+        log (io::LogSeverity::error, committed.reason);
+        return committed;
+    }
+
+    // 2. Move the autosave to the new sibling name (when one exists).
+    const juce::String oldAutosave = autosavePathFor (oldPath);
+    bool oldAutosaveExists = false;
+    if (auto s = fs_.exists (oldAutosave, oldAutosaveExists); ! s.ok)
+    {
+        juce::ignoreUnused (fs_.remove (newPath));
+        const juce::String reason = "rename refused: could not check the autosave '" + oldAutosave + "': " + s.reason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    bool autosaveMoved = false;
+    if (oldAutosaveExists)
+    {
+        if (auto s = fs_.rename (oldAutosave, newAutosave); ! s.ok)
+        {
+            juce::ignoreUnused (fs_.remove (newPath));
+            const juce::String reason = "rename refused: could not move the autosave '" + oldAutosave + "': " + s.reason;
+            log (io::LogSeverity::error, reason);
+            return io::PortStatus::failure (reason);
+        }
+        autosaveMoved = true;
+    }
+
+    // 3. Move the lock: acquire the new lock, then release the old one.
+    const juce::String oldLockPath = lockPath_;
+    const io::FileHandle oldLockHandle = lockHandle_;
+    if (auto s = acquireLockFor (newPath); ! s.ok)
+    {
+        lockPath_ = oldLockPath;   // acquireLockFor changed lockPath_; the old lock is still held
+        if (autosaveMoved)
+            juce::ignoreUnused (fs_.rename (newAutosave, oldAutosave));
+        juce::ignoreUnused (fs_.remove (newPath));
+        const juce::String reason = "rename refused: could not lock '" + newPath + "': " + s.reason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    const juce::String newLockPath = lockPath_;
+    const io::FileHandle newLockHandle = lockHandle_;
+    lockPath_ = oldLockPath;
+    lockHandle_ = oldLockHandle;
+    releaseLock();
+    lockPath_ = newLockPath;
+    lockHandle_ = newLockHandle;
+
+    // 4. The project now lives at the new path: update the in-memory state and
+    //    the registry, then remove the old project file.
+    projectPath_ = newPath;
+    projectName_ = newName;
+    revisionAtLastWrite_ = undo_.revision();
+    lastWriteWasAutosave_ = false;
+    for (auto it = recentProjects_.begin(); it != recentProjects_.end();)
+    {
+        if (it->equalsIgnoreCase (oldName))
+            it = recentProjects_.erase (it);
+        else
+            ++it;
+    }
+    noteProjectUsed (newName);
+
+    bool oldExists = false;
+    if (auto s = fs_.exists (oldPath, oldExists); ! s.ok)
+    {
+        const juce::String reason = "rename refused: could not check the old project '" + oldPath + "': " + s.reason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (oldExists)
+    {
+        if (auto s = fs_.remove (oldPath); ! s.ok)
+        {
+            // The new project is live and locked; the old file remains beside
+            // it (both files exist) and the reason is reported.
+            const juce::String reason = "rename refused: the new project was written at '" + newPath
+                                            + "' but the old file '" + oldPath + "' could not be removed: " + s.reason;
+            log (io::LogSeverity::error, reason);
+            return io::PortStatus::failure (reason);
+        }
+    }
+
+    log (io::LogSeverity::info, "renamed the open project from '" + oldName + "' to '" + newName + "'");
+    return io::PortStatus::success();
+}
+
+io::PortStatus ProjectController::duplicateOpenProject (const juce::String& newName)
+{
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
+    if (! isOpen_)
+    {
+        const juce::String reason = "duplicate refused: no project is open";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    juce::String nameReason;
+    if (! isValidProjectName (newName, nameReason))
+    {
+        const juce::String reason = "duplicate refused: " + nameReason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (newName.equalsIgnoreCase (projectName_))
+    {
+        const juce::String reason = "duplicate refused: a project named '" + newName + "' already exists";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    const juce::String newPath = projectPathFor (services_, newName);
+    const juce::String newAutosave = autosavePathFor (newPath);
+    std::vector<juce::String> existing;
+    if (auto s = listProjects (existing); ! s.ok)
+        return s;
+    bool taken = false;
+    for (const auto& other : existing)
+        if (other.equalsIgnoreCase (newName))
+        {
+            taken = true;
+            break;
+        }
+    bool newPathExists = false;
+    if (auto s = fs_.exists (newPath, newPathExists); ! s.ok)
+        return io::PortStatus::failure ("duplicate refused for '" + newPath + "': " + s.reason);
+    bool newAutosaveExists = false;
+    if (auto s = fs_.exists (newAutosave, newAutosaveExists); ! s.ok)
+        return io::PortStatus::failure ("duplicate refused for '" + newPath + "': " + s.reason);
+    if (taken || newPathExists || newAutosaveExists)
+    {
+        const juce::String reason = "duplicate refused: a project named '" + newName + "' already exists";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    // Serialise the live doc and its undo history; the source stays open and
+    // the registry's active project does not change.
+    const juce::String text = Container::serialise (doc_, &undo_);
+    if (auto s = writeAtomically (fs_, newPath, text); ! s.ok)
+    {
+        const juce::String reason = "duplicate refused: container save to '" + newPath + "': " + s.reason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    log (io::LogSeverity::info, "duplicated the open project as '" + newName + "' at '" + newPath + "'");
+    return io::PortStatus::success();
+}
+
+io::PortStatus ProjectController::deleteProject (const juce::String& name)
+{
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
+
+    juce::String nameReason;
+    if (! isValidProjectName (name, nameReason))
+    {
+        const juce::String reason = "delete refused: " + nameReason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    // Resolve the stored project (canonical case when listed).
+    std::vector<juce::String> existing;
+    if (auto s = listProjects (existing); ! s.ok)
+        return s;
+    juce::String canonical;
+    for (const auto& other : existing)
+        if (other.equalsIgnoreCase (name))
+        {
+            canonical = other;
+            break;
+        }
+    if (canonical.isEmpty())
+    {
+        const juce::String reason = "delete refused: there is no project named '" + name + "'";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    // D34-e: the open project cannot be deleted.
+    if (isOpen_ && projectName_.equalsIgnoreCase (canonical))
+    {
+        const juce::String reason = "delete refused: '" + canonical + "' is the open project; open another project first";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    const juce::String path = projectPathFor (services_, canonical);
+    const juce::String autosave = autosavePathFor (path);
+    const juce::String lockFile = path + ".lock";
+
+    for (const auto& target : { path, autosave, lockFile })
+    {
+        bool exists = false;
+        if (auto s = fs_.exists (target, exists); ! s.ok)
+            return io::PortStatus::failure ("delete refused for '" + canonical + "': " + s.reason);
+        if (exists)
+            if (auto s = fs_.remove (target); ! s.ok)
+            {
+                const juce::String reason = "delete refused: '" + target + "' could not be removed: " + s.reason;
+                log (io::LogSeverity::error, reason);
+                return io::PortStatus::failure (reason);
+            }
+    }
+
+    // Update the registry: drop the name from recent and clear active when it
+    // was the deleted project.
+    if (! registryLoaded_)
+        loadRegistry();
+    for (auto it = recentProjects_.begin(); it != recentProjects_.end();)
+    {
+        if (it->equalsIgnoreCase (canonical))
+            it = recentProjects_.erase (it);
+        else
+            ++it;
+    }
+    if (activeProject_.equalsIgnoreCase (canonical))
+        activeProject_.clear();
+    juce::ignoreUnused (writeRegistry());
+
+    log (io::LogSeverity::info, "deleted project '" + canonical + "'");
+    return io::PortStatus::success();
+}
+
 io::PortStatus ProjectController::switchTo (const juce::String& name)
 {
     const std::lock_guard<std::mutex> lock (serializationMutex_);

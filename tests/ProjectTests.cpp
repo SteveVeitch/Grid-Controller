@@ -6594,3 +6594,215 @@ TEST_CASE ("story 34: the registry's active project follows the switch")
 
     dir.deleteRecursively();
 }
+
+TEST_CASE ("story 34: renameOpenProject moves the project, its autosave and its lock; the save state is unchanged")
+{
+    const auto dir = scratchDir ("story34-rename");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.createNamed ("Old").ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 144000)).ok);
+    REQUIRE (controller.save().ok);
+    CHECK (controller.saveState (controller.undo().revision()) == gc::core::project::ProjectController::SaveState::saved);
+    const auto docBefore = controller.doc();
+    const auto oldPath = gc::core::project::ProjectController::projectPathFor (services, "Old");
+    const auto newPath = gc::core::project::ProjectController::projectPathFor (services, "New_Name");
+
+    REQUIRE (controller.renameOpenProject ("New_Name").ok);
+    CHECK (controller.projectName() == "New_Name");
+    CHECK (controller.doc() == docBefore);
+    CHECK (controller.saveState (controller.undo().revision()) == gc::core::project::ProjectController::SaveState::saved);
+    CHECK_FALSE (controller.hasUnsavedChanges());
+    CHECK (fileExists (fs, newPath));
+    CHECK_FALSE (fileExists (fs, oldPath));
+    CHECK_FALSE (fileExists (fs, oldPath + ".lock"));
+    CHECK (fileExists (fs, newPath + ".lock"));
+    CHECK (controller.activeProjectName() == "New_Name");
+
+    std::vector<juce::String> names;
+    REQUIRE (controller.listProjects (names).ok);
+    REQUIRE (names.size() == 1);
+    CHECK (names[0] == "New_Name");
+
+    // Rename refusal cases leave the open project untouched.
+    CHECK_FALSE (controller.renameOpenProject ("New_Name").ok);
+    CHECK_FALSE (controller.renameOpenProject ("bad name").ok);
+    CHECK (controller.projectName() == "New_Name");
+
+    // The renamed project reopens with its doc.
+    REQUIRE (controller.close().ok);
+    gc::core::project::ProjectController reopened (fs, services);
+    REQUIRE (reopened.openOrRestore (newPath).ok);
+    CHECK (reopened.doc() == docBefore);
+    REQUIRE (reopened.close().ok);
+
+    // An existing autosave moves to the new sibling name too.
+    gc::core::project::ProjectController second (fs, services);
+    REQUIRE (second.createNamed ("WithAuto").ok);
+    REQUIRE (second.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 150000)).ok);
+    second.requestAutosave();
+    REQUIRE (second.tick (5).ok);
+    const auto oldAutoPath = gc::core::project::ProjectController::projectPathFor (services, "WithAuto");
+    const auto oldAutosave = second.autosavePathFor (oldAutoPath);
+    REQUIRE (fileExists (fs, oldAutosave));
+    REQUIRE (second.renameOpenProject ("Moved").ok);
+    const auto movedPath = gc::core::project::ProjectController::projectPathFor (services, "Moved");
+    const auto movedAutosave = second.autosavePathFor (movedPath);
+    CHECK_FALSE (fileExists (fs, oldAutosave));
+    CHECK (fileExists (fs, movedAutosave));
+    CHECK_FALSE (fileExists (fs, oldAutoPath));
+    REQUIRE (second.close().ok);
+
+    gc::core::project::ProjectController restored (fs, services);
+    REQUIRE (restored.openOrRestore (movedPath).ok);
+    CHECK (restored.doc().tempoMilliBpm == 150000);
+    REQUIRE (restored.close().ok);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: duplicateOpenProject equals the source byte for byte and leaves the source open")
+{
+    const auto dir = scratchDir ("story34-duplicate");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.createNamed ("Source").ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 144000)).ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
+    REQUIRE (controller.save().ok);
+
+    const auto sourcePath = gc::core::project::ProjectController::projectPathFor (services, "Source");
+    const auto copyPath = gc::core::project::ProjectController::projectPathFor (services, "Copy");
+    REQUIRE (controller.duplicateOpenProject ("Copy").ok);
+
+    CHECK (controller.isOpen());
+    CHECK (controller.projectName() == "Source");
+    CHECK (controller.activeProjectName() == "Source");
+    CHECK (fileExists (fs, copyPath));
+    CHECK (readFileBytes (fs, copyPath) == readFileBytes (fs, sourcePath));
+    CHECK_FALSE (fileExists (fs, copyPath + ".lock"));   // the copy is not open
+
+    std::vector<juce::String> names;
+    REQUIRE (controller.listProjects (names).ok);
+    REQUIRE (names.size() == 2);
+
+    // A duplicate of an existing name refuses.
+    const auto duplicateAgain = controller.duplicateOpenProject ("copy");
+    CHECK_FALSE (duplicateAgain.ok);
+    CHECK (duplicateAgain.reason.contains ("duplicate refused"));
+    CHECK_FALSE (controller.duplicateOpenProject ("Source").ok);
+
+    REQUIRE (controller.close().ok);
+    gc::core::project::ProjectController copy (fs, services);
+    REQUIRE (copy.openOrRestore (copyPath).ok);
+    CHECK (copy.doc().tempoMilliBpm == 144000);
+    CHECK (copy.doc().tracks.size() == 1);
+    REQUIRE (copy.close().ok);
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: deleteProject refuses the open project and removes a closed one")
+{
+    const auto dir = scratchDir ("story34-delete");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    {
+        gc::core::project::ProjectController other (fs, services);
+        REQUIRE (other.createNamed ("Gone").ok);
+        REQUIRE (other.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 144000)).ok);
+        REQUIRE (other.save().ok);
+        other.requestAutosave();
+        REQUIRE (other.tick (5).ok);
+        REQUIRE (other.close().ok);
+    }
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.createNamed ("Keep").ok);
+
+    const auto gonePath = gc::core::project::ProjectController::projectPathFor (services, "Gone");
+    const auto goneAutosave = controller.autosavePathFor (gonePath);
+    REQUIRE (fileExists (fs, gonePath));
+    REQUIRE (fileExists (fs, goneAutosave));
+    // A stale lock left by a crashed process is removed too.
+    REQUIRE (gc::testsupport::writeFileBytes (fs, gonePath + ".lock", "", 0));
+
+    // The open project cannot be deleted (D34-e).
+    const auto openRefused = controller.deleteProject ("Keep");
+    CHECK_FALSE (openRefused.ok);
+    CHECK (openRefused.reason.contains ("is the open project"));
+    CHECK (openRefused.reason.contains ("open another project first"));
+    CHECK (fileExists (fs, gc::core::project::ProjectController::projectPathFor (services, "Keep")));
+
+    // Invalid and unknown names refuse.
+    CHECK_FALSE (controller.deleteProject ("bad name").ok);
+    CHECK_FALSE (controller.deleteProject ("Missing").ok);
+
+    REQUIRE (controller.deleteProject ("gone").ok);   // case-insensitive resolution
+    CHECK_FALSE (fileExists (fs, gonePath));
+    CHECK_FALSE (fileExists (fs, goneAutosave));
+    CHECK_FALSE (fileExists (fs, gonePath + ".lock"));
+
+    std::vector<juce::String> names;
+    REQUIRE (controller.listProjects (names).ok);
+    REQUIRE (names.size() == 1);
+    CHECK (names[0] == "Keep");
+
+    // After closing, the last project can be deleted; active clears.
+    REQUIRE (controller.close().ok);
+    REQUIRE (controller.deleteProject ("Keep").ok);
+    REQUIRE (controller.listProjects (names).ok);
+    CHECK (names.empty());
+    CHECK (controller.activeProjectName().isEmpty());
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: a failed rename removal leaves both files and reports the reason")
+{
+    const auto dir = scratchDir ("story34-rename-fail");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter realFs;
+    InjectingFs failing (realFs);
+    gc::core::project::ProjectController controller (failing, services);
+    REQUIRE (controller.createNamed ("Old").ok);
+    const auto oldPath = gc::core::project::ProjectController::projectPathFor (services, "Old");
+    const auto newPath = gc::core::project::ProjectController::projectPathFor (services, "New");
+    failing.failRemovePath = oldPath;
+
+    const auto refused = controller.renameOpenProject ("New");
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("rename refused"));
+    CHECK (fileExists (realFs, oldPath));
+    CHECK (fileExists (realFs, newPath));
+    CHECK (fileExists (realFs, newPath + ".lock"));
+    CHECK_FALSE (fileExists (realFs, oldPath + ".lock"));
+
+    // The live project moved to the new path (still open and consistent).
+    CHECK (controller.isOpen());
+    CHECK (controller.projectName() == "New");
+    REQUIRE (controller.close().ok);
+
+    dir.deleteRecursively();
+}
