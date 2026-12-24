@@ -409,6 +409,22 @@ change. Blueprint:
 
 ---
 
+### Story 1.26: God-file split - DocCommands by domain and Engine::applyCommand handlers (post-v1)
+
+**Status:** done - **File:** [26-god-file-split.md](../../specs/spec-grid-controller/stories/26-god-file-split.md)
+
+Pure mechanical split of the two god-files the retro measured (A11):
+`DocCommands.h` into ten per-domain headers plus a table-driven persisted-history
+factory (`DocCommandFactory.h/.cpp`, 31 ops); `Engine::applyCommand`'s 29 cases
+into private handlers (`EngineApply.cpp`); one home each for the unit-range
+constants, `divFloor` (`MathOps.h`), the step comparator
+(`PatternStepOrder.h`) and the UI colour tokens. Zero behaviour change, goldens
+unchanged, every commit `[no-manual]`.
+
+**Acceptance criteria:** in the story file.
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -429,9 +445,9 @@ change. Blueprint:
 - **Done:** 1-23 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21, 22, 23)
 - **In progress:** 24 (Epic 1 close-out - docs/spec reconciliation, A9 record,
   ledger quick wins; owner legs W53, W137-W139, F153-F154 open)
-- **Hardening (post-v1 structural):** 25 (process gates - A12/A13, done),
-  26-28 next (A11 god-file split, A10 shared shell orchestration, A14 chrome
-  honesty cells)
+- **Hardening (post-v1 structural):** 25 (process gates - A12/A13, done), 26
+  (god-file split - A11, done), 27-28 next (A10 shared shell orchestration, A14
+  chrome honesty cells)
 - **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)

@@ -392,3 +392,20 @@
     home; ui-framework.md section 5 item 14 is the checklist entry; memlog 135
     carries the direction. The parity check polices what remains after story 27
     (A10) extracts the twins to ui/.
+
+- id: "26"
+  title: "God-file split: DocCommands by domain and Engine::applyCommand handlers"
+  description: >-
+    Post-v1 structural hardening (Epic 1 retro A11, F12/F13), pure mechanical:
+    DocCommands.h split into ten per-domain headers under core/undo/ with a
+    table-driven persisted-history factory (DocCommandFactory.h/.cpp, 31 ops);
+    Engine::applyCommand's 29 cases become private handlers in EngineApply.cpp;
+    kMinPersistedTempoMilliBpm to Constants.h; one divFloor (MathOps.h) and one
+    step comparator (PatternStepOrder.h); raw hex UI colours to PadUiColours
+    tokens. Zero behaviour change, goldens unchanged, [no-manual].
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/story-25-structural-hardening-blueprint.md
+    section 2 (story 26.1-26.5). Every body moves verbatim; a scope-aware break
+    walk is required for Engine::applyCommand (loop breaks stay break). Any
+    behaviour change is a stop condition.
