@@ -113,7 +113,7 @@ INTENTIONAL_DIFFERENCES = {
 # moved; ImportFeedGate is the guarded channel).
 # Story 27-F: 2072 -> 1873 (gridProgramVector, editorSummary, pushPatternToViews,
 # pushLibraryFeeds, completeArrangeFeed moved - the pane feeds).
-RATCHET_MAX_IDENTICAL_LINES = 1873
+RATCHET_MAX_IDENTICAL_LINES = 1854
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
@@ -141,13 +141,17 @@ EXTRACTED_TO_UI = [
     "pushPatternToViews",
     "pushLibraryFeeds",
     "completeArrangeFeed",
+    # story 28.2: the output-route classification handler (applyOutputRoute ->
+    # ui/ShellOrchestration serviceOutputRoute), extracted when it grew the
+    # route/name memory the chrome needs.
+    "applyOutputRoute",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as
 # broken (exit 2). Measured baseline 168; lowered with the ratchet when
 # extraction removes pairs. Story 27-A: 163, 27-B: 160, 27-C: 158, 27-E: 155,
-# 27-F: 150.
-MIN_SHARED_PAIRS = 150
+# 27-F: 150; story 28.2: 149.
+MIN_SHARED_PAIRS = 149
 
 
 # ---------------------------------------------------------------------------

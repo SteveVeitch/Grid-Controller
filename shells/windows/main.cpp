@@ -4930,30 +4930,6 @@ private:
             services.log (LogSeverity::error, "the library index could not be saved: " + status.reason);
     }
 
-    // Story 18 (AD-12/AD-21): route classification → the engine's playback-only
-    // gate. The shell reports; the engine owns the truth (never duplicated
-    // here). Identity polls send an identity command (no generation bump).
-    void applyOutputRoute (const gc::core::io::OutputRouteChange& change)
-    {
-        if (! change.changed)
-            return;
-        if (change.reason.isNotEmpty())
-            services.log (LogSeverity::info, change.reason);
-        // Story 18 (AD-21): an UNKNOWN classification is not evidence of a
-        // non-Bluetooth route - a failed query must never re-enable
-        // performance/mic while Bluetooth may still be the output. Keep the
-        // last KNOWN gate state (sticky); only a positive bluetooth/wired
-        // classification moves it.
-        if (change.route == gc::core::io::OutputRoute::unknown)
-            return;
-        if (engine != nullptr)
-        {
-            const bool playbackOnly = change.route == gc::core::io::OutputRoute::bluetooth;
-            if (auto status = engine->setPlaybackOnly (playbackOnly); ! status.ok)
-                services.log (LogSeverity::error, "output mode command refused: " + status.reason);
-        }
-    }
-
     void startMicCapture()
     {
         if (engine == nullptr)
@@ -6294,6 +6270,12 @@ private:
                     state.quantiseStrength = engineFrame.patternFeed.quantiseStrength;
                     state.playbackOnly = engineFrame.playbackOnly;   // story 18: the persistent warning's feed
                 }
+                // Story 28.2 (Epic 1 retro A14): the chrome honesty cells - the
+                // classified output route/name, the granted device buffer and the
+                // controller's save state (one shared feed).
+                fillStreamCells (state, session.mirrors.lastOutputRoute, session.mirrors.lastOutputRouteName,
+                                 session.audioPort != nullptr ? session.audioPort->currentInfo().bufferFrames : 0,
+                                 session.lastEngineDocRevision, session.controller.get());
                 if (session.assignNoticeTicks > 0 && --session.assignNoticeTicks == 0)
                     session.assignNoticeText.clear();
                 state.noticeText = session.assignNoticeText;
@@ -6461,7 +6443,8 @@ private:
                 if (reopenedNow || ++routePollCountdown >= 10)
                 {
                     routePollCountdown = 0;
-                    session.applyOutputRoute (session.outputRoute->pollOutputRoute());
+                    serviceOutputRoute (session.services, session.engine.get(), session.mirrors,
+                                     session.outputRoute->pollOutputRoute());
                 }
             }
 

@@ -22,6 +22,7 @@
 
 #include "Constants.h"
 #include "engine/Telemetry.h"
+#include "io/IOutputRouteSource.h"
 #include "io/IPlatformServicesPort.h"
 #include "project/PatternStepOrder.h"
 #include "project/ProjectController.h"
@@ -113,6 +114,10 @@ struct ShellMirrors
     // pad's full copy re-seeds through the gate-checked doc read.
     std::array<gc::core::engine::ProgramDigestRow, gc::core::kPadCount> programDigestMirror {};
     std::array<bool, gc::core::kPadCount> programMirrorStale {};
+    // Story 28.2 (Epic 1 retro A14): the last classified output route and its
+    // device name - the transport strip's output cell feed (serviceOutputRoute).
+    gc::core::io::OutputRoute lastOutputRoute = gc::core::io::OutputRoute::unknown;
+    juce::String lastOutputRouteName;
 };
 
 // Story 10 (AD-24): the mirror re-sync - the engine's pattern feed is the
@@ -327,4 +332,26 @@ void completeArrangeFeed (const gc::core::project::ProjectController* controller
                           std::int64_t selectedArrangeRegionId,
                           const juce::String& sessionHintText,
                           const ArrangeTimeline::Feed::ExportState& exportFeedState);
+
+// Story 28.2 (Epic 1 retro A14): copies the chrome honesty cells into the
+// transport state - the classified output route and device name (the shell's
+// last serviceOutputRoute result), the granted device buffer in frames and the
+// controller's save state (ProjectController::saveState, story 28.1). One home
+// so the two shells cannot drift on the cell feed.
+void fillStreamCells (MainView::TransportState& state,
+                      gc::core::io::OutputRoute route, const juce::String& routeName,
+                      int bufferFrames, std::int64_t docRevision,
+                      const gc::core::project::ProjectController* controller);
+
+// The output route's classification handler (the story-18 AD-12/AD-21 body
+// that used to be the identical applyOutputRoute twin in both shells; extracted
+// here in story 28.2 because it grew its route/name memory). Remembers the
+// route and name for the chrome, logs the classification reason on change,
+// keeps the last KNOWN gate state on an `unknown` result, and sends the
+// engine's playback-only target state (the shell reports; the engine owns the
+// truth). Identity polls send nothing.
+void serviceOutputRoute (gc::core::io::IPlatformServicesPort& services,
+                         gc::core::engine::Engine* engine,
+                         ShellMirrors& mirrors,
+                         const gc::core::io::OutputRouteChange& change);
 } // namespace gc::ui::shell

@@ -155,6 +155,14 @@ public:
         // timing warning (replacing the latency chip) and dims the record
         // affordance; the pad grid paints its performance-disabled outline.
         bool playbackOnly = false;
+        // Story 28.2 (Epic 1 retro A14): the chrome honesty cells - the
+        // classified output route (io::OutputRoute value) and its device name,
+        // the granted device buffer in frames and the controller's save state
+        // (project::SaveState value). Shell-fed; the view only formats them.
+        int outputRoute = 0;              // 0 unknown / 1 wired / 2 bluetooth
+        juce::String outputRouteName;
+        int bufferFrames = 0;             // 0 = no stream yet
+        int saveState = 0;                // 0 closed / 1 readOnly / 2 saved / 3 autosaved / 4 unsaved
     };
 
     MainView (PadGrid::Listener& padListener, ProgramEditor::Listener& editorListener,
@@ -218,7 +226,9 @@ public:
             && state.recordArmed == transport.recordArmed && state.noteRepeat == transport.noteRepeat
             && state.countInBars == transport.countInBars && state.quantiseStrength == transport.quantiseStrength
             && state.capturePhase == transport.capturePhase && state.countInBeat == transport.countInBeat
-            && state.playbackOnly == transport.playbackOnly)
+            && state.playbackOnly == transport.playbackOnly
+            && state.outputRoute == transport.outputRoute && state.outputRouteName == transport.outputRouteName
+            && state.bufferFrames == transport.bufferFrames && state.saveState == transport.saveState)
             return;
         const bool warningChanged = state.playbackOnly != transport.playbackOnly;
         transport = state;
@@ -260,6 +270,9 @@ public:
     // (the paint path reads exactly these).
     //==========================================================================
     [[nodiscard]] bool warningVisible() const noexcept { return transport.playbackOnly; }
+    // Story 28.2: the fed transport state read back for the headless tests
+    // (proves a new chrome field is stored, not skipped by the equality guard).
+    [[nodiscard]] const TransportState& transportStateForTests() const noexcept { return transport; }
     [[nodiscard]] bool latencyChipVisible() const noexcept { return ! transport.playbackOnly; }
     [[nodiscard]] bool recordButtonDimmed() const noexcept { return transport.playbackOnly; }
     [[nodiscard]] static const char* warningText() noexcept
@@ -271,7 +284,7 @@ public:
         if (! transport.playbackOnly)
             return {};
         return appBounds()
-            .withTrimmedBottom (tabBarH + transportH + (openDrawer != Drawer::none ? drawerH : 0))
+            .withTrimmedBottom (stripBlockHeight() + tabBarH + (openDrawer != Drawer::none ? drawerH : 0))
             .removeFromBottom (warningH);
     }
 
@@ -280,6 +293,19 @@ public:
     // visible 44 dp button that toggles the tempo drawer (the Q drawer's
     // sibling — mutually exclusive). Public readouts for the headless tests.
     //==========================================================================
+    // Story 28.2 (Epic 1 retro A14): the chrome honesty cells' ONE formatters -
+    // the exact painted strings (pinned by the headless tests). Pure static so
+    // both the paint and the tests read the same rule.
+    //   route:  0 unknown -> "output unknown"; 1 wired -> the device name or
+    //           "wired output"; 2 bluetooth -> "BT: <name>" or "BT route".
+    //   buffer: one granted device buffer in ms ("buf 80.0ms"); "buf --" with
+    //           no stream (it is ONE buffer, never a round-trip latency).
+    //   save:   0 closed -> "--"; 1 -> "READ ONLY"; 2 -> "SAVED";
+    //           3 -> "AUTOSAVED"; 4 -> "UNSAVED".
+    [[nodiscard]] static juce::String formatOutputRoute (int route, const juce::String& name);
+    [[nodiscard]] static juce::String formatBufferMs (int bufferFrames, double sampleRateHz);
+    [[nodiscard]] static juce::String formatSaveState (int saveState);
+
     [[nodiscard]] juce::Rectangle<int> tempoCellBounds() const;
     [[nodiscard]] juce::Rectangle<int> tempoDrawerCell (int index) const;
 
@@ -290,6 +316,7 @@ public:
     {
         juce::Rectangle<int> statusLine;
         juce::Rectangle<int> line1;
+        juce::Rectangle<int> outputCell;
         juce::Rectangle<int> line2;
         juce::Rectangle<int> noticeSlot;
     };
@@ -615,7 +642,7 @@ private:
         // open — a layout reflow only, nothing restarts) and the tab bar; the
         // transport sits above the tabs and never moves (the framework's
         // contract; the cover-screen placement is story 17's refinement).
-        auto pane = bounds.withTrimmedBottom (transportH + tabBarH + (openDrawer != Drawer::none ? drawerH : 0)
+        auto pane = bounds.withTrimmedBottom (stripBlockHeight() + tabBarH + (openDrawer != Drawer::none ? drawerH : 0)
                                               + (transport.playbackOnly ? warningH : 0));
 
         const bool widePerform = getWidth() >= minInspectorWidth;
@@ -687,7 +714,7 @@ private:
         // strip and the band itself. (MainView::mouseDown still blocks the
         // transport and tabs that stay visible below the band while open.)
         manualPane.setBounds (appBounds().withTrimmedBottom (transport.playbackOnly
-                                                                 ? warningH + transportH + tabBarH
+                                                                 ? warningH + stripBlockHeight() + tabBarH
                                                                  : 0));
     }
 
@@ -753,7 +780,7 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> drawerCellRect (int index) const
     {
-        const auto row = appBounds().withTrimmedBottom (tabBarH + transportH)
+        const auto row = appBounds().withTrimmedBottom (tabBarH + stripBlockHeight())
                              .removeFromBottom (drawerH)
                              .reduced (6, 2);
         const int cellW = juce::jmax (44, (row.getWidth() - (drawerCellsCount - 1) * 4) / drawerCellsCount);
@@ -794,7 +821,7 @@ private:
 
     [[nodiscard]] juce::Rectangle<int> tempoDrawerCellImpl (int index) const
     {
-        const auto row = appBounds().withTrimmedBottom (tabBarH + transportH)
+        const auto row = appBounds().withTrimmedBottom (tabBarH + stripBlockHeight())
                              .removeFromBottom (drawerH)
                              .reduced (6, 2);
         const int cellW = juce::jmax (44, (row.getWidth() - (tempoDrawerCellsCount - 1) * 4) / tempoDrawerCellsCount);
@@ -802,6 +829,11 @@ private:
     }
 
     static constexpr int transportH = 72;   // two data lines; the buttons clear 44 px
+    // Story 28.2 (Epic 1 retro A14, layout L1): a 24 px status line opens the
+    // transport stack at every width; the whole strip block is statusH +
+    // transportH (the buttons and tempo cell stay in the bottom 72 px row).
+    static constexpr int statusH = 24;
+    [[nodiscard]] static constexpr int stripBlockHeight() noexcept { return statusH + transportH; }
     static constexpr int tabBarH = 48;      // the seven tabs clear 44 dp
     static constexpr int drawerH = 48;      // the Q drawer's compact row (≥ 44 dp)
     static constexpr int warningH = 26;     // story 18: the persistent playback-only warning band

@@ -10,9 +10,11 @@ The app saves its work automatically. There is no Save button.
 
 The bottom of the screen has a fixed tab bar with seven tabs, always in this order: Perform, Steps, Mix, Program, Session, Arrange, Library. A tab swaps the whole pane above it. The tab bar never scrolls and never moves.
 
-Just above the tab bar is the transport strip. It is always visible: **Play**, **Stop**, **Rec**, **Q**, **Undo**, **Click**, the tempo cell, and the data readouts (position, sample rate, voice count, touch latency, output name, record phase).
+Just above the tab bar is the transport strip. It is always visible: a 24 px status line at its top, then **Play**, **Stop**, **Rec**, **Q**, **Undo**, **Click**, the tempo cell, and the data readouts (position, sample rate, output name, touch latency, record phase, and the message line).
 
-The position readout is minutes, seconds and milliseconds. The voice count reads active out of 64 voices. The latency readout shows the measured touch-to-audio delay, or **BT route** when Bluetooth playback-only mode is on.
+The status line runs the full width at every screen size and shows five readouts in one row, left to right: the position in minutes, seconds and tenths, the sample rate, the voice count (active out of 64), the output cell, and the save state. The output cell reads **BT route** when Bluetooth playback-only mode is on; otherwise it reads buf followed by one device buffer in milliseconds (for example buf 80.0ms). That number is one audio buffer, not the total delay through the device. The save state is one of SAVED, AUTOSAVED, UNSAVED or READ ONLY; chapter 2 explains each word.
+
+Below the status line, on wide screens, the data lines show the position with milliseconds, the sample rate, the output device name at the right, the touch latency, the record or count-in phase, and the message line where a refusal reason or a notice appears. The latency readout shows the measured touch-to-audio delay, or **BT route** when Bluetooth playback-only mode is on. On the cover screen only the status line is shown (see chapter 12).
 
 The top of the pane belongs to the tab you picked. Some panes also open cards, drawers or overlays over their own area: the clip editor, the region card, the export card, the preset chooser, the tag editor, and this manual.
 
@@ -83,6 +85,15 @@ Undo steps are one per gesture, not one per change inside a drag. A gesture that
 ## Save and autosave
 
 The app autosaves while you work: about every 30 seconds when no change is in flight. On launch it restores the most recent autosaved or saved project. Project reset, take recording and export briefly hold the autosave so a half-finished change is never written.
+
+The transport strip's status line shows the save state as one word:
+
+- SAVED: the project file holds everything; nothing is waiting to be written.
+- AUTOSAVED: your latest changes are in the autosave; they reach the project file at the next explicit save.
+- UNSAVED: there are changes made since the last save or autosave. They reach the autosave within about 30 seconds while the app is idle.
+- READ ONLY: the project is open for viewing only; nothing is written.
+
+UNSAVED and READ ONLY are shown in amber. A dash -- appears when no project is open.
 
 # 3. Perform
 
@@ -402,6 +413,18 @@ Tap **Click** to turn the metronome on or off. Click ticks every beat while the 
 
 The tempo cell sits at the left of the transport strip. On wider screens it reads the tempo followed by TEMPO; on the cover screen it shows the number. Tap it to open the tempo drawer with four cells: -10, -1, +1 and +10. Each tap nudges the tempo by that many beats per minute and is one undoable step. The tempo stays within 20 to 300 BPM. A cell at the limit is dimmed and does nothing.
 
+## The status line and the readouts
+
+The transport strip opens with a 24 px status line. It shows five readouts in one row: position (minutes, seconds and tenths), sample rate, voice count, the output cell, and the save state.
+
+The output cell reads BT route in Bluetooth playback-only mode. Otherwise it reads buf followed by one device buffer in milliseconds, for example buf 80.0ms on a desktop output or buf 32.0ms on a phone output. That is one granted audio buffer, not the total delay from touch to sound.
+
+On wide screens the line below shows the position with milliseconds, the sample rate, and the output device name at the right: the device the app is playing to (for example Speakers), or BT: followed by the device name for a Bluetooth output, or output unknown when the output cannot be classified. That line also shows the touch latency, the record or count-in phase, and the message line where a refusal reason or a notice appears.
+
+On the cover screen only the status line shows these readouts; chapter 12 describes the cover layout.
+
+The save state is the word SAVED, AUTOSAVED, UNSAVED or READ ONLY; chapter 2 explains each one.
+
 ## Undo
 
 Tap **Undo** to undo the last undoable step. Every command from a gesture, a drag, a tap toggle, a take commit, a clip edit or a region edit is a step. Non-undoable things are performance state only: pad mute, track mute and solo, the selected tab, the selected pad or step, and previews while a drag is still in flight.
@@ -426,7 +449,7 @@ Turn **REPEAT** on from the Q drawer or the Steps record row. While the transpor
 
 ## What changes
 
-When the audio output is a Bluetooth device, the app switches to playback-only mode. A full-width warning band appears above the transport strip reading **BLUETOOTH: PLAYBACK ONLY - TIMING UNRELIABLE**. The latency chip is replaced by **BT route**. The Perform pad grid shows a red outline, Rec is dimmed, and the manual overlay never covers the warning band.
+When the audio output is a Bluetooth device, the app switches to playback-only mode. A full-width warning band appears above the transport strip reading **BLUETOOTH: PLAYBACK ONLY - TIMING UNRELIABLE**. The latency chip is replaced by **BT route**, and the output name on the wide data line reads BT: followed by the Bluetooth device name. The Perform pad grid shows a red outline, Rec is dimmed, and the manual overlay never covers the warning band.
 
 In this mode the app refuses live performance input and microphone capture so a late Bluetooth hop cannot split a performance hit from its recorded timing. A pad tap that is refused shows a refusal message naming Bluetooth as the reason. Tapping Rec while in this mode is refused with the reason. Arm recordings and arrangement capture are refused too.
 
@@ -444,7 +467,7 @@ Windows behaves the same way when its window is resized: the layout reflows and 
 
 ## The cover screen
 
-The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. Text in cells shrinks slightly where needed so values stay readable.
+The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip shows its status line only: position, sample rate, voice count, the output cell and the save state in one row, with the tempo cell and the six transport buttons below it.
 
 ## Lock screen, calls and focus loss
 
@@ -488,7 +511,8 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 
 - **Play**, **Stop**, **Rec**, **Q**, **Undo**, **Click**: the six transport buttons.
 - **TEMPO**: the caption of the tempo cell on wide screens; the drawer holds -10, -1, +1 and +10.
-- Readouts: position, rate, voice count, touch latency (or BT route), Master, record phase (REC --, REC armed, REC count-in, REC capture), and the refusal or notice line.
+- Status line: position (mm:ss.t), sample rate, voice count (active/64), the output cell (BT route or buf followed by one device buffer in ms), and the save state (SAVED, AUTOSAVED, UNSAVED, READ ONLY).
+- Readouts on the wide strip: position, rate, output device name (or BT: name, or output unknown), touch latency (or BT route), record phase (REC --, REC armed, REC count-in, REC capture), and the refusal or notice line.
 
 ## Perform
 

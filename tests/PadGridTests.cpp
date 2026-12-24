@@ -1348,7 +1348,7 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
 
     // The drawer is closed: a tap INSIDE its (hidden) row's cells must not
     // issue a command — the cells only exist while the drawer is open.
-    const auto inCellClosed = view.getLocalBounds().withTrimmedBottom (48 + 72)
+    const auto inCellClosed = view.getLocalBounds().withTrimmedBottom (48 + 96)
                                   .removeFromBottom (48)
                                   .removeFromLeft (100);
     view.mouseDown (makeMouseEvent (view, inCellClosed.getCentre().toFloat(), 4000));
@@ -1358,7 +1358,7 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     view.mouseDown (makeMouseEvent (view, qCell.getCentre().toFloat(), 4001));   // open
     // The drawer's cells (the layout's own formula, mirrored): the row pinned
     // above the transport strip, cell i at row.x + i·(cellW + 4).
-    const auto drawerRow = view.getLocalBounds().withTrimmedBottom (48 + 72)
+    const auto drawerRow = view.getLocalBounds().withTrimmedBottom (48 + 96)
                                .removeFromBottom (48)
                                .reduced (6, 2);
     const int cellW = juce::jmax (44, (drawerRow.getWidth() - 3 * 4) / 4);
@@ -1609,7 +1609,7 @@ TEST_CASE ("the main view: the tempo drawer trims the pane by exactly one drawer
         view.resized();
 
         const auto strip = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72);
-        const auto paneBefore = view.getLocalBounds().withTrimmedBottom (48 + 72);
+        const auto paneBefore = view.getLocalBounds().withTrimmedBottom (48 + 96);
         view.mouseDown (makeMouseEvent (view, view.tempoCellBounds().getCentre().toFloat(), 5200 + width));
         REQUIRE (view.isTempoDrawerOpen());
 
@@ -1624,7 +1624,7 @@ TEST_CASE ("the main view: the tempo drawer trims the pane by exactly one drawer
 
         // The pane reflows by exactly one drawer row (48): the grid's bottom
         // moves up by that amount; the strip/tabs never move.
-        const auto paneAfter = view.getLocalBounds().withTrimmedBottom (48 + 72 + 48);
+        const auto paneAfter = view.getLocalBounds().withTrimmedBottom (48 + 96 + 48);
         CHECK (paneBefore.getHeight() - paneAfter.getHeight() == 48);
 
         // With playback-only on, the warning band takes its own 26 px and the
@@ -2399,7 +2399,7 @@ struct SafeAreaFixture
     // uses the SAME row formula — both are exposed via tempoDrawerCell()).
     [[nodiscard]] juce::Rectangle<int> drawerCellAt (int inset, int index) const
     {
-        const auto row = app (inset).withTrimmedBottom (48 + 72).removeFromBottom (48).reduced (6, 2);
+        const auto row = app (inset).withTrimmedBottom (48 + 96).removeFromBottom (48).reduced (6, 2);
         const int cellW = juce::jmax (44, (row.getWidth() - 3 * 4) / 4);
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
@@ -2533,7 +2533,7 @@ TEST_CASE ("the main view: inset 0 keeps the pre-inset layout exact")
 
         // The pane's grid occupies the full pre-inset area.
         const auto gridBounds = f.view.performGrid().getBounds();
-        CHECK (gridBounds.getBottom() <= size.y - 48 - 72);
+        CHECK (gridBounds.getBottom() <= size.y - 48 - 96);
         CHECK (gridBounds.getBottom() > 0);
     }
 }
@@ -2736,12 +2736,13 @@ TEST_CASE ("story 23: the manual overlay leaves the Bluetooth warning band uncov
     REQUIRE (f.view.warningVisible());
     // Story 23 honesty rule: the overlay stops above the warning band. The band
     // sits above the transport strip (warningBounds = appBounds minus the tab
-    // bar and the transport strip, its own 26 px at the bottom of that), so the
-    // overlay's bottom is the band's top: height - 48 - 72 - 26. The transport
+    // bar and the transport strip (96 = 24 status + 72 data), its own 26 px at
+    // the bottom of that), so the overlay's bottom is the band's top:
+    // height - 48 - 96 - 26. The transport
     // strip and tab bar stay visible below the band, and MainView::mouseDown's
     // guard keeps them inert while the manual is open.
-    CHECK (f.view.warningBounds().getBottom() == f.view.getHeight() - 48 - 72);
-    CHECK (f.view.warningBounds().getY() == f.view.getHeight() - 48 - 72 - 26);
+    CHECK (f.view.warningBounds().getBottom() == f.view.getHeight() - 48 - 96);
+    CHECK (f.view.warningBounds().getY() == f.view.getHeight() - 48 - 96 - 26);
     CHECK (f.view.manual().getBounds().getBottom() == f.view.warningBounds().getY());
     CHECK_FALSE (f.view.manual().getBounds().intersects (f.view.warningBounds()));
     CHECK (f.view.manual().getBounds().getY() == f.view.getLocalBounds().getY());
@@ -2825,24 +2826,108 @@ TEST_CASE ("story 28.0: transport data cells at 748 / 401 / 355 px")
     view.resized();
     {
         const auto cells = view.chromeCells();
-        // The pre-28.2 measurement: the notice/refusal slot has no width at
-        // 748 px (110 + 110 + 120 = 340 px handed out of a 332 px block).
+        // Story 28.2 (V1 fixed): the voices cell moved to the status line, so
+        // the notice/refusal slot has width again (it was 0 px at 748 before).
+        CHECK (cells.statusLine.getHeight() == 24);
+        CHECK (cells.statusLine.getWidth() == 748);
         CHECK (cells.line1.getHeight() > 0);
         CHECK (cells.line2.getHeight() > 0);
-        CHECK (cells.noticeSlot.getWidth() == 0);
+        CHECK (cells.noticeSlot.getWidth() > 0);
+        CHECK (cells.outputCell.getWidth() > 0);
+        // The status line sits in the strip block's top 24 px, above the 72 px
+        // row that holds the buttons and the tempo cell (tab bar 48 below).
+        CHECK (cells.statusLine.getY() == 900 - 48 - 96);
+        CHECK (cells.statusLine.getBottom() == 900 - 48 - 72);
+        CHECK_FALSE (cells.statusLine.intersects (view.tempoCellBounds()));
+        CHECK (cells.statusLine.getBottom() <= cells.line1.getY());
+        CHECK (cells.line2.getBottom() <= 900 - 48);
     }
     view.setBounds (0, 0, 401, 900);
     view.resized();
     {
         const auto cells = view.chromeCells();
+        CHECK (cells.statusLine.getHeight() == 24);
+        CHECK (cells.statusLine.getWidth() == 401);
         CHECK (cells.line1.isEmpty());
+        CHECK (cells.line2.isEmpty());
         CHECK (cells.noticeSlot.isEmpty());
     }
     view.setBounds (0, 0, 355, 900);
     view.resized();
     {
         const auto cells = view.chromeCells();
+        CHECK (cells.statusLine.getHeight() == 24);
+        CHECK (cells.statusLine.getWidth() == 355);
         CHECK (cells.line1.isEmpty());
+        CHECK (cells.line2.isEmpty());
         CHECK (cells.noticeSlot.isEmpty());
     }
+}
+
+//==============================================================================
+// Story 28.2 (Epic 1 retro A14): the chrome honesty cells' format strings and
+// the transport-state feed.
+//==============================================================================
+
+TEST_CASE ("story 28.2: the chrome formatters pin their exact strings")
+{
+    using gc::ui::MainView;
+    CHECK (MainView::formatOutputRoute (0, "") == "output unknown");
+    CHECK (MainView::formatOutputRoute (0, "Speakers") == "output unknown");
+    CHECK (MainView::formatOutputRoute (1, "") == "wired output");
+    CHECK (MainView::formatOutputRoute (1, "Speakers (Realtek(R) Audio)") == "Speakers (Realtek(R) Audio)");
+    CHECK (MainView::formatOutputRoute (2, "") == "BT route");
+    CHECK (MainView::formatOutputRoute (2, "WH-1000XM5") == "BT: WH-1000XM5");
+    CHECK (MainView::formatBufferMs (0, 48000.0) == "buf --");
+    CHECK (MainView::formatBufferMs (-4, 48000.0) == "buf --");
+    CHECK (MainView::formatBufferMs (3840, 48000.0) == "buf 80.0ms");
+    CHECK (MainView::formatBufferMs (1536, 48000.0) == "buf 32.0ms");
+    CHECK (MainView::formatBufferMs (1536, 44100.0) == "buf 34.8ms");
+    CHECK (MainView::formatSaveState (0) == "--");
+    CHECK (MainView::formatSaveState (1) == "READ ONLY");
+    CHECK (MainView::formatSaveState (2) == "SAVED");
+    CHECK (MainView::formatSaveState (3) == "AUTOSAVED");
+    CHECK (MainView::formatSaveState (4) == "UNSAVED");
+    CHECK (MainView::formatSaveState (99) == "--");
+}
+
+TEST_CASE ("story 28.2: setTransportState stores the new chrome cells and repaints on a cell-only change")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 748, 900);
+    view.resized();
+
+    gc::ui::MainView::TransportState state;
+    state.rateHz = 48000;
+    state.playheadSamples = 48000;
+    state.outputRoute = 1;
+    state.outputRouteName = "Speakers";
+    state.bufferFrames = 3840;
+    state.saveState = 2;
+    view.setTransportState (state);
+    CHECK (view.transportStateForTests().outputRoute == 1);
+    CHECK (view.transportStateForTests().outputRouteName == "Speakers");
+    CHECK (view.transportStateForTests().bufferFrames == 3840);
+    CHECK (view.transportStateForTests().saveState == 2);
+
+    // A change of ONLY a chrome cell is adopted (the equality guard compares
+    // the four new fields too).
+    auto changed = state;
+    changed.bufferFrames = 1536;
+    changed.saveState = 4;
+    changed.outputRoute = 2;
+    changed.outputRouteName = "WH-1000XM5";
+    view.setTransportState (changed);
+    CHECK (view.transportStateForTests().bufferFrames == 1536);
+    CHECK (view.transportStateForTests().saveState == 4);
+    CHECK (view.transportStateForTests().outputRoute == 2);
+    CHECK (view.transportStateForTests().outputRouteName == "WH-1000XM5");
 }

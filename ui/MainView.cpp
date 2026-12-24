@@ -34,25 +34,61 @@ juce::Rectangle<int> MainView::tempoDrawerCell (int index) const
 }
 
 //==============================================================================
-// Story 28.0: the transport strip's data-cell rects (the headless measurement
+// Story 28.2 (Epic 1 retro A14): the chrome honesty cells' ONE formatters -
+// the exact painted strings (pinned by the headless tests).
+//==============================================================================
+juce::String MainView::formatOutputRoute (int route, const juce::String& name)
+{
+    if (route == 2)   // io::OutputRoute::bluetooth
+        return name.isNotEmpty() ? juce::String ("BT: ") + name : juce::String ("BT route");
+    if (route == 1)   // io::OutputRoute::wired
+        return name.isNotEmpty() ? name : juce::String ("wired output");
+    return "output unknown";
+}
+
+juce::String MainView::formatBufferMs (int bufferFrames, double sampleRateHz)
+{
+    if (bufferFrames <= 0 || sampleRateHz <= 0.0)
+        return "buf --";
+    return juce::String::formatted ("buf %.1fms", (double) bufferFrames * 1000.0 / sampleRateHz);
+}
+
+juce::String MainView::formatSaveState (int saveState)
+{
+    switch (saveState)
+    {
+        case 1: return "READ ONLY";   // project::SaveState::readOnly
+        case 2: return "SAVED";       // saved
+        case 3: return "AUTOSAVED";   // autosaved
+        case 4: return "UNSAVED";     // unsaved
+        default: return "--";         // closed (no project open)
+    }
+}
+
+//==============================================================================
+// Story 28.0/28.2: the transport strip's cell rects (the headless measurement
 // seam; mirrors the paint computation exactly).
 //==============================================================================
 MainView::ChromeCells MainView::chromeCells() const
 {
     ChromeCells cells;
-    auto strip = appBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH);
+    auto stripBlock = appBounds().withTrimmedBottom (tabBarH).removeFromBottom (stripBlockHeight());
+    cells.statusLine = stripBlock.removeFromTop (statusH);
+    auto strip = stripBlock;   // the 72 px row
     auto data = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8);
     const bool tempoWide = getWidth() >= tempoWideMinWidth;
-    if (tempoWide)
-        data.removeFromLeft (tempoCellBoundsImpl().getRight() + 4 - strip.getX());
-    data = data.reduced (8, 0);
     if (! tempoWide)
-        return cells;   // the compact strip paints only mm:ss and the tempo cell (pre-28.2)
+        return cells;   // the compact strip paints the status line only
+    data.removeFromLeft (tempoCellBoundsImpl().getRight() + 4 - strip.getX());
+    data = data.reduced (8, 0);
 
     cells.line1 = data.removeFromTop (transportH / 2 - 4);
     cells.line2 = data;
+    auto l1 = cells.line1;
+    l1.removeFromLeft (110);   // position
+    l1.removeFromLeft (90);    // rate
+    cells.outputCell = l1;
     auto l2 = cells.line2;
-    l2.removeFromLeft (110);   // voices
     l2.removeFromLeft (110);   // latency
     l2.removeFromLeft (120);   // REC phase
     cells.noticeSlot = l2;
@@ -69,7 +105,7 @@ void MainView::paint (juce::Graphics& g)
     g.fillAll (juce::Colour (Pad::background));
 
     auto bounds = appBounds();
-    auto paneArea = bounds.withTrimmedBottom (transportH + tabBarH);
+    auto paneArea = bounds.withTrimmedBottom (stripBlockHeight() + tabBarH);
 
     // ---- the pane: every tab hosts its shared child (the Steps pane the
     // Sequencer child (story 9), the Library pane the LibraryPane child
@@ -109,9 +145,48 @@ void MainView::paint (juce::Graphics& g)
 
     // ---- the transport strip (telemetry only, AD-4) ----
     {
-        auto strip = bounds.withTrimmedBottom (tabBarH).removeFromBottom (transportH);
+        auto stripBlock = bounds.withTrimmedBottom (tabBarH).removeFromBottom (stripBlockHeight());
+        auto strip = stripBlock.withTrimmedTop (statusH);   // the 72 px row: buttons, tempo cell, data
         g.setColour (juce::Colour (Pad::paneBackground));
-        g.fillRect (strip);
+        g.fillRect (stripBlock);
+
+        // Story 28.2 (Epic 1 retro A14, layout L1): the 24 px status line -
+        // position, sample rate, voice count, the output cell and the save
+        // state, full width at every width. Data display only (no gesture).
+        {
+            auto row = stripBlock.removeFromTop (statusH).reduced (8, 0);
+            const double statusSeconds = (double) transport.playheadSamples / (double) juce::jmax (1, transport.rateHz);
+            const int statusWhole = (int) statusSeconds;
+            const int statusTenths = juce::jlimit (0, 9, (int) ((statusSeconds - (double) statusWhole) * 10.0));
+            const juce::String statusPosition (juce::String::formatted ("%02d:%02d.%d",
+                                                                         statusWhole / 60, statusWhole % 60, statusTenths));
+            const juce::String statusRate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
+            const juce::String statusVoices (juce::String (transport.activeVoices) + "/" + juce::String (transport.maxVoices));
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+            g.setColour (juce::Colour (Pad::text));
+            g.drawText (statusPosition, row.removeFromLeft (62), juce::Justification::centredLeft);
+            g.drawText (statusRate, row.removeFromLeft (62), juce::Justification::centredLeft);
+            g.drawText (statusVoices, row.removeFromLeft (44), juce::Justification::centredLeft);
+            // The output cell: BT route in playback-only mode, otherwise the
+            // granted device buffer in ms (ONE buffer, never a latency).
+            const bool statusBt = transport.playbackOnly;
+            g.setColour (juce::Colour (statusBt ? Pad::dangerRefusal : Pad::text));
+            g.drawText (statusBt ? juce::String ("BT route")
+                                 : formatBufferMs (transport.bufferFrames, (double) transport.rateHz),
+                        row.removeFromLeft (84), juce::Justification::centredLeft);
+            // The save state (the controller's word, right-aligned).
+            juce::uint32 saveColour = Pad::text;
+            switch (transport.saveState)
+            {
+                case 1: saveColour = Pad::tierActive; break;     // READ ONLY (amber: a state, not a refusal)
+                case 2: saveColour = Pad::text; break;           // SAVED
+                case 3: saveColour = Pad::detailText; break;     // AUTOSAVED
+                case 4: saveColour = Pad::tierActive; break;     // UNSAVED (amber: a state)
+                default: saveColour = Pad::detailText; break;    // "--" (closed)
+            }
+            g.setColour (juce::Colour (saveColour));
+            g.drawFittedText (formatSaveState (transport.saveState), row, juce::Justification::centredRight, 1, 0.7f);
+        }
 
         for (const auto button : { TransportButton::play, TransportButton::stop, TransportButton::record,
                                    TransportButton::quantise, TransportButton::undo, TransportButton::metronome })
@@ -192,58 +267,56 @@ void MainView::paint (juce::Graphics& g)
             }
         }
 
-        // The data cells (mono face): position, rate, voices, latency, output,
-        // the record/count-in phase readout — the honesty rules' chrome.
-        auto data = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8);
+        // The data cells (mono face): position, rate, output route (wide
+        // only), latency, the record/count-in phase readout and the message
+        // slot - the honesty rules' chrome. Story 28.2: the voice count moved
+        // to the status line, giving the message slot its width back (it was
+        // 0 px at 748 px before); the compact strip paints the status line
+        // only (no separate data lines).
         if (tempoWide)
+        {
+            auto data = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8);
             data.removeFromLeft (tempoCell.getRight() + 4 - strip.getX());
-        data = data.reduced (8, 0);
+            data = data.reduced (8, 0);
 
-        // The position: playhead SAMPLES over the stream rate — seconds =
-        // samples / rate (the playhead is samples, never ms).
-        const double seconds = (double) transport.playheadSamples / (double) juce::jmax (1, transport.rateHz);
-        const int wholeSeconds = (int) seconds;
-        const int minutes = wholeSeconds / 60;
-        const int secs = wholeSeconds % 60;
-        const int ms = (int) ((seconds - (double) wholeSeconds) * 1000.0);
-        juce::String position (juce::String::formatted ("%02d:%02d.%03d", minutes, secs, ms));
-        juce::String rate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
-        juce::String voices (juce::String (transport.activeVoices) + "/" + juce::String (transport.maxVoices) + " voices");
-        juce::String latency = transport.playbackOnly
-                                   ? juce::String ("BT route")
-                                   : transport.hasTouchDelta
-                                         ? juce::String::formatted ("touch %.1fms", transport.lastTouchDeltaMs)
-                                         : juce::String ("touch --");
-        const juce::String output = "Master";
-        // Story 10: the record/count-in phase readout (RT telemetry, mono).
-        juce::String phase ("REC --");
-        if (transport.capturePhase == (int) gc::core::engine::CapturePhase::countIn)
-            phase = transport.countInBeat > 0
-                        ? juce::String::formatted ("REC count-in %d", transport.countInBeat)
-                        : juce::String ("REC armed");
-        else if (transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing)
-            phase = "REC capture";
+            // The position: playhead SAMPLES over the stream rate — seconds =
+            // samples / rate (the playhead is samples, never ms).
+            const double seconds = (double) transport.playheadSamples / (double) juce::jmax (1, transport.rateHz);
+            const int wholeSeconds = (int) seconds;
+            const int minutes = wholeSeconds / 60;
+            const int secs = wholeSeconds % 60;
+            const int ms = (int) ((seconds - (double) wholeSeconds) * 1000.0);
+            juce::String position (juce::String::formatted ("%02d:%02d.%03d", minutes, secs, ms));
+            juce::String rate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
+            juce::String latency = transport.playbackOnly
+                                       ? juce::String ("BT route")
+                                       : transport.hasTouchDelta
+                                             ? juce::String::formatted ("touch %.1fms", transport.lastTouchDeltaMs)
+                                             : juce::String ("touch --");
+            // Story 28.2 (A14): the output route name replaces the hardcoded
+            // "Master" - the classified device the app is playing to.
+            const juce::String outputName = formatOutputRoute (transport.outputRoute, transport.outputRouteName);
+            // Story 10: the record/count-in phase readout (RT telemetry, mono).
+            juce::String phase ("REC --");
+            if (transport.capturePhase == (int) gc::core::engine::CapturePhase::countIn)
+                phase = transport.countInBeat > 0
+                            ? juce::String::formatted ("REC count-in %d", transport.countInBeat)
+                            : juce::String ("REC armed");
+            else if (transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing)
+                phase = "REC capture";
 
-        g.setColour (juce::Colour (Pad::text));
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
-        if (! tempoWide)
-        {
-            // Cover width: only the position fits beside the tempo cell and
-            // the buttons (mm:ss — the honest readout; the ms field clips).
-            auto top = strip.withTrimmedRight (6 * gc::core::kTransportStripButtonWidth + 8)
-                           .removeFromTop (transportH - 48)
-                           .reduced (4, 0);
-            g.drawText (juce::String::formatted ("%02d:%02d", minutes, secs), top, juce::Justification::centredLeft);
-        }
-        else
-        {
+            g.setColour (juce::Colour (Pad::text));
+            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
             auto line1 = data.removeFromTop (transportH / 2 - 4);
             auto line2 = data;
             g.drawText (position, line1.removeFromLeft (110), juce::Justification::centredLeft);
             g.drawText (rate, line1.removeFromLeft (90), juce::Justification::centredLeft);
-            g.drawText (output, line1, juce::Justification::centredRight);
+            g.setColour (juce::Colour (transport.playbackOnly ? Pad::dangerRefusal
+                                  : transport.outputRoute == 0 ? Pad::detailText
+                                                               : Pad::text));
+            g.drawFittedText (outputName, line1, juce::Justification::centredRight, 1, 0.7f);
 
-            g.drawText (voices, line2.removeFromLeft (110), juce::Justification::centredLeft);
+            g.setColour (juce::Colour (Pad::text));
             g.setColour (juce::Colour (transport.playbackOnly ? Pad::dangerRefusal : Pad::text));
             g.drawText (latency, line2.removeFromLeft (110), juce::Justification::centredLeft);
             g.setColour (juce::Colour (Pad::text));
@@ -256,8 +329,8 @@ void MainView::paint (juce::Graphics& g)
                 g.setColour (juce::Colour (Pad::tierActive));
             else
                 g.setColour (juce::Colour (Pad::dangerRefusal));
-            g.drawText (transport.noticeText.isNotEmpty() ? transport.noticeText : transport.refusalText,
-                        line2, juce::Justification::centredLeft);
+            g.drawFittedText (transport.noticeText.isNotEmpty() ? transport.noticeText : transport.refusalText,
+                              line2, juce::Justification::centredLeft, 1, 0.7f);
         }
     }
 
@@ -266,7 +339,7 @@ void MainView::paint (juce::Graphics& g)
     // exclusive). Numbers in the mono face.
     if (openDrawer != Drawer::none)
     {
-        auto drawer = bounds.withTrimmedBottom (tabBarH + transportH).removeFromBottom (drawerH);
+        auto drawer = bounds.withTrimmedBottom (tabBarH + stripBlockHeight()).removeFromBottom (drawerH);
         g.setColour (juce::Colour (Pad::rowStripe));
         g.fillRect (drawer);
 

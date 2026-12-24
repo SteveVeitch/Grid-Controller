@@ -666,4 +666,48 @@ void completeArrangeFeed (const gc::core::project::ProjectController* controller
     // Story 16: the Export card's shell-owned state rides the same feed.
     arrangeFeed.exportState = exportFeedState;
 }
+
+// Story 28.2 (Epic 1 retro A14): the chrome honesty cells' feed.
+void fillStreamCells (MainView::TransportState& state, gc::core::io::OutputRoute route,
+                      const juce::String& routeName, int bufferFrames, std::int64_t docRevision,
+                      const gc::core::project::ProjectController* controller)
+{
+    state.outputRoute = (int) route;
+    state.outputRouteName = routeName;
+    state.bufferFrames = bufferFrames;
+    state.saveState = controller != nullptr
+                          ? (int) controller->saveState (docRevision)
+                          : (int) gc::core::project::ProjectController::SaveState::closed;
+}
+
+// Story 28.2 (Epic 1 retro A14): the output route classification handler (the
+// story-18 AD-12/AD-21 body, extracted verbatim from both shells and given the
+// route/name memory the chrome needs).
+void serviceOutputRoute (gc::core::io::IPlatformServicesPort& services,
+                         gc::core::engine::Engine* engine,
+                         ShellMirrors& mirrors,
+                         const gc::core::io::OutputRouteChange& change)
+{
+    // Remember the last classified route and device name for the transport
+    // strip's output cell (story 28.2).
+    mirrors.lastOutputRoute = change.route;
+    mirrors.lastOutputRouteName = change.deviceName;
+    if (! change.changed)
+        return;
+    if (change.reason.isNotEmpty())
+        services.log (gc::core::io::LogSeverity::info, change.reason);
+    // Story 18 (AD-21): an UNKNOWN classification is not evidence of a
+    // non-Bluetooth route - a failed query must never re-enable
+    // performance/mic while Bluetooth may still be the output. Keep the
+    // last KNOWN gate state (sticky); only a positive bluetooth/wired
+    // classification moves it.
+    if (change.route == gc::core::io::OutputRoute::unknown)
+        return;
+    if (engine != nullptr)
+    {
+        const bool playbackOnly = change.route == gc::core::io::OutputRoute::bluetooth;
+        if (auto status = engine->setPlaybackOnly (playbackOnly); ! status.ok)
+            services.log (gc::core::io::LogSeverity::error, "output mode command refused: " + status.reason);
+    }
+}
 } // namespace gc::ui::shell
