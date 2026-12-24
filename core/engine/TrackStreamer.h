@@ -80,13 +80,14 @@ public:
     //==========================================================================
     // ENGINE THREAD (the 1 ms poll): fills the pool ahead of the RT cursor.
     // `rows`/`cachePaths` are the track's regions (parallel arrays); the fill
-    // picks the row covering each position as it advances. `playheadTransport`
-    // (the honest playhead — a locate's target while its application is
-    // pending) anchors the fill origin while the transport is stopped.
+    // picks the row covering each position as it advances. `originSample` is
+    // the fill origin passed explicitly by the caller: the steady-state pass
+    // passes max (rtCursor, playhead), and the locate prefill passes the
+    // command's target (story 33, D33-b).
     //==========================================================================
     void service (io::IFileAccessPort& fs,
                   const juce::String* cachePaths, const RegionRow* rows, int count,
-                  std::int64_t playheadTransport, int rateHz, int tempoMilliBpm);
+                  std::int64_t originSample, int rateHz, int tempoMilliBpm);
 
     // ENGINE THREAD: a transport op (play/stop/locate) re-anchors the reads —
     // a version bump so the RT switches with the defined seam, the fill

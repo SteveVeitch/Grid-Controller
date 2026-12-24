@@ -146,7 +146,7 @@ void TrackStreamer::writeFrames (const float* interleaved, std::int64_t startPos
 
 void TrackStreamer::service (io::IFileAccessPort& fs,
                              const juce::String* cachePaths, const RegionRow* rows, int count,
-                             std::int64_t playheadTransport, int rateHz, int tempoMilliBpm)
+                             std::int64_t originSample, int rateHz, int tempoMilliBpm)
 {
     const std::int64_t barFrames = Transport::barLengthSamples (rateHz, tempoMilliBpm);
     if (barFrames <= 0)
@@ -164,7 +164,7 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     // fill every pass; the walking transition re-activates its row within
     // the same pass, so the ahead fill survives region-to-region).
     const std::int64_t cursor = rtCursor_.load (std::memory_order_acquire);
-    std::int64_t origin = std::max (cursor, playheadTransport);
+    std::int64_t origin = originSample;
     // All of a track's rows share the revision's version (the engine's
     // derivation); the silence blocks carry it too, so crossing in and out of
     // a region is never an RT "edit" (no seam — the region start stays

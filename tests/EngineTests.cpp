@@ -8175,6 +8175,40 @@ TEST_CASE ("story 15: a real-length source in a 4-bar region at bar 17 plays onc
     }
     MESSAGE ("first mismatch at transport ", firstMismatch, " (region starts ", startFrame, ")");
     CHECK (firstMismatch < 0);
+
+    // Story 33 subcase (the owner's gesture): after that playback, stop,
+    // locate to bar 13 and play again — the region's frames still play once
+    // from its first sample, then silence (the locate prefills at its TARGET,
+    // not at the old RT cursor, so the stale blocks before bar 17 are gone).
+    REQUIRE (harness.engine->transportStop().ok);
+    harness.runEngine();
+    REQUIRE (harness.engine->transportLocate (pullStart).ok);
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();   // drains the locate command
+    harness.runEngine();   // drains the play command
+    std::int64_t replayMismatch = -1;
+    for (std::int64_t pos = pullStart; pos < stop && replayMismatch < 0; pos += kPullFrames)
+    {
+        const auto out = harness.pull (pos);
+        harness.runEngine();
+        for (int f = 0; f < kPullFrames; ++f)
+        {
+            const std::int64_t transport = pos + f;
+            if (transport >= stop)
+                continue;
+            const float left = out[(std::size_t) f * 2];
+            const std::int64_t sourceFrame = transport - startFrame;
+            const bool inside = sourceFrame >= 0 && sourceFrame < sourceFrames;
+            const float expected = inside ? cacheFrameValue (sourceFrame) * kPanFactor : 0.0f;
+            if (std::abs (left - expected) >= 1.0e-4f)
+            {
+                replayMismatch = transport;
+                break;
+            }
+        }
+    }
+    MESSAGE ("replay first mismatch at transport ", replayMismatch);
+    CHECK (replayMismatch < 0);
 }
 
 //==============================================================================
@@ -8970,4 +9004,68 @@ TEST_CASE ("story 33: an idle track's blocks are not rewritten between service c
     const int rewritesAfterReanchor = streamer.rewritesSinceReset();
     streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
     CHECK (streamer.rewritesSinceReset() == rewritesAfterReanchor);
+}
+
+TEST_CASE ("story 33: a backward locate during playback finds the target's first block already filled")
+{
+    EngineHarness harness;
+    const juce::String hashHex = juce::String::repeatedString ("a", 64);
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
+        gc::core::project::AssetRef { hashHex })).ok);
+    harness.addTrack (1, "Kick", 1000, 0);
+    // 480 BPM: one bar = 24,000 frames.
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
+    constexpr std::int64_t kBarFrames = 24000;
+    constexpr std::int64_t kTarget = kBarFrames;   // bar 1
+    const std::int64_t sourceFrames = 200000;
+    writeStreamCache (harness, hashHex, 48000, sourceFrames);
+
+    gc::core::project::AudioRegion region;
+    region.trackId = 1;
+    region.name = "Region 1";
+    region.hashHex = hashHex;
+    region.startBar = 0;
+    region.lengthBars = 8;
+    region.sourceLengthFrames = sourceFrames;
+    region.loop = 0;
+    REQUIRE (addRegion (harness, region));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+
+    // Play into bar 4 (the fill has rewritten the target's ring blocks with
+    // later positions by the time the locate arrives).
+    std::int64_t pos = 0;
+    for (; pos < 4 * kBarFrames; pos += kPullFrames)
+    {
+        juce::ignoreUnused (harness.pull (pos));
+        harness.runEngine();
+    }
+    EngineTelemetryFrame before;
+    REQUIRE (harness.readEngine (before));
+    REQUIRE (before.trackAudioFeed.trackCount >= 1);
+    const int underrunsBefore = before.trackAudioFeed.tracks[0].underruns;
+    CHECK (underrunsBefore == 0);
+
+    REQUIRE (harness.engine->transportLocate (kTarget).ok);
+    harness.runEngine();   // ONE engine pass: drains the locate + prefills at its target
+    EngineTelemetryFrame after;
+    REQUIRE (harness.readEngine (after));
+    CHECK (after.trackAudioFeed.tracks[0].underruns == underrunsBefore);
+
+    // The next buffer renders from the target: its first frames match the
+    // source at the target position.
+    const auto out = harness.pull (pos);
+    for (int f = 0; f < kPullFrames; ++f)
+    {
+        const std::int64_t transport = kTarget + f;
+        const float expected = transport < 8 * kBarFrames
+                                   ? cacheFrameValue (transport) * kPanFactor
+                                   : 0.0f;
+        CHECK (std::abs (out[(std::size_t) f * 2] - expected) < 1.0e-4f);
+    }
+    harness.runEngine();
+    EngineTelemetryFrame afterPull;
+    REQUIRE (harness.readEngine (afterPull));
+    CHECK (afterPull.trackAudioFeed.tracks[0].underruns == underrunsBefore);
 }

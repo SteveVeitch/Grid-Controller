@@ -109,14 +109,17 @@ void Engine::applyTransportLocateCommand (EngineCommand& command)
         // capture times.
         if (capturePending_ && ! captureWithPlay_ && lastStreamPosition_ < captureStartStream_)
             cancelCaptureSchedule();
+        RtTelemetryFrame anchorRt;
+        locateAnchorBaselineStream_ = rtTelemetry_.read (anchorRt) ? anchorRt.streamPosition : 0;
         locateAnchorPending_ = true;   // the schedule anchors use the target until the telemetry confirms
         locateEdgeArmed_ = true;   // story 14: the clip layer's locate edge (the pendings/walk re-anchor)
         desired_.opLocateSeq = command.sequence;
         desired_.locateTargetSamples = command.positionSamples;
         reanchorStreamers();   // story 15: the reads re-anchor at the located position (D5, sample-exact)
-        // Story 19: synchronous prefill at the locate target (see play).
+        // Story 33 (D33-b): the synchronous prefill anchors at the locate TARGET,
+        // not the old RT cursor (the RT applies the locate at the next boundary).
         refreshRegionRows();
-        serviceStreamers();
+        serviceStreamersAt (command.positionSamples);
         seqDirty_ = true;   // story 9: the feed re-scopes from the locate TARGET
         return;
 }

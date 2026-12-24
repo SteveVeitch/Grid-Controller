@@ -628,6 +628,8 @@ private:
     // re-anchor, and the per-track audio feed.
     void refreshRegionRows();
     void serviceStreamers();
+    void serviceStreamersAt (std::int64_t originSample);
+    void serviceStreamerPass (bool fixedOrigin, std::int64_t fixedOriginSample);
     void reanchorStreamers();
     void refreshTrackAudioFeed();
     // Story 16 (AD-16): the ONE buffer-render body shared by processAudio (the
@@ -831,6 +833,7 @@ private:
     // for the capture schedule's anchors. Cleared when the transport plays
     // off the target (the telemetry has caught up) or a stop re-freezes.
     bool locateAnchorPending_ = false;
+    std::int64_t locateAnchorBaselineStream_ = 0;   // story 33: the telemetry stream position at the locate command
 
     // ---- story-14 engine-thread clip/arrangement state (AD-24: engine state
     // — never persisted, never undoable) ----

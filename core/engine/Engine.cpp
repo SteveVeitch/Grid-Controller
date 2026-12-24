@@ -1482,6 +1482,7 @@ void Engine::updateCapturePhase()
         // locate target proves the telemetry has caught up (the locate
         // applied and the playhead moved).
         if (locateAnchorPending_ && rt.playing
+            && rt.streamPosition != locateAnchorBaselineStream_
             && rt.playheadSamples != std::max<std::int64_t> (0, desired_.locateTargetSamples))
             locateAnchorPending_ = false;
     }
@@ -2992,8 +2993,20 @@ void Engine::refreshRegionRows()
 // fills its preallocated ring ahead of the RT cursor from the canonical
 // caches through the file port. The honest playhead anchors the fill while
 // the transport is stopped (a locate's target while its application is
-// pending — the capture-schedule discipline).
+// pending — the capture-schedule discipline). Story 33 (D33-b): the steady
+// pass passes max (rtCursor, playhead) per streamer; the locate handler's
+// synchronous prefill passes the command's target explicitly.
 void Engine::serviceStreamers()
+{
+    serviceStreamerPass (/* fixedOrigin */ false, 0);
+}
+
+void Engine::serviceStreamersAt (std::int64_t originSample)
+{
+    serviceStreamerPass (/* fixedOrigin */ true, originSample);
+}
+
+void Engine::serviceStreamerPass (bool fixedOrigin, std::int64_t fixedOriginSample)
 {
     RtTelemetryFrame rt;
     const bool haveRt = rtTelemetry_.read (rt);
@@ -3006,9 +3019,20 @@ void Engine::serviceStreamers()
             lastMissingRegion_[strip] = 0;   // the latch clears with the retire (a re-add re-names)
             continue;
         }
+        // Story 33 (D33-b): while a locate's application is still pending
+        // (locateAnchorPending_), the effective playhead is the TARGET and the
+        // stale RT cursor belongs to the position about to be left — the
+        // steady pass anchors at the target too, so it never clobbers the
+        // synchronous target prefill before the RT jumps. Otherwise AD-20's
+        // "never behind the RT cursor" holds (max with the validated cursor).
+        const std::int64_t origin = fixedOrigin
+                                        ? fixedOriginSample
+                                        : (locateAnchorPending_
+                                               ? playhead
+                                               : std::max (streamers_[strip].rtCursor(), playhead));
         streamers_[strip].service (storeFs_,
                                    regionCachePaths_[strip], regionRows_[strip], regionRowCount_[strip],
-                                   playhead,
+                                   origin,
                                    desired_.streamRateHz, desired_.tempoMilliBpm);
         // D12: a missing cache is a NAMED refusal (once per region) — the track
         // stays silent with the stream state carrying it; never a silent gap.
