@@ -6449,3 +6449,148 @@ TEST_CASE ("story 34: createNamed writes the file at once and refuses an existin
 
     dir.deleteRecursively();
 }
+
+TEST_CASE ("story 34: switchTo autosaves the outgoing project, releases its lock and opens the target")
+{
+    const auto dir = scratchDir ("story34-switch");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto onePath = gc::core::project::ProjectController::projectPathFor (services, "One");
+    const auto twoPath = gc::core::project::ProjectController::projectPathFor (services, "Two");
+    {
+        gc::core::project::ProjectController other (fs, services);
+        REQUIRE (other.createNamed ("Two").ok);
+        REQUIRE (other.close().ok);
+    }
+
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.createNamed ("One").ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 144000)).ok);
+    const auto outAutosave = controller.autosavePathFor (onePath);
+
+    REQUIRE (controller.switchTo ("Two").ok);
+    CHECK (controller.isOpen());
+    CHECK (controller.projectName() == "Two");
+    CHECK (controller.doc() == ProjectDoc {});
+    // The outgoing project was saved as an autosave (not an explicit save):
+    // its project file is still the fresh default, its autosave carries the edit.
+    CHECK (fileExists (fs, outAutosave));
+    CHECK_FALSE (fileExists (fs, onePath + ".lock"));
+    CHECK (fileExists (fs, twoPath + ".lock"));
+    {
+        ProjectDoc onDisk;
+        juce::String reason;
+        REQUIRE (gc::core::project::Container::load (fs, onePath, onDisk, nullptr, reason).ok);
+        CHECK (onDisk.tempoMilliBpm == gc::core::kDefaultTempoMilliBpm);
+    }
+
+    // Switching back restores One's autosave (the honest AUTOSAVED state).
+    REQUIRE (controller.switchTo ("one").ok);   // case-insensitive resolution
+    CHECK (controller.projectName() == "One");
+    CHECK (controller.doc().tempoMilliBpm == 144000);
+    CHECK (controller.saveState (controller.undo().revision()) == gc::core::project::ProjectController::SaveState::autosaved);
+    CHECK_FALSE (fileExists (fs, twoPath + ".lock"));
+    CHECK (fileExists (fs, onePath + ".lock"));
+
+    // An unknown or invalid name refuses and leaves the current project open.
+    const auto unknown = controller.switchTo ("Missing");
+    CHECK_FALSE (unknown.ok);
+    CHECK (unknown.reason.contains ("no project named"));
+    CHECK (controller.isOpen());
+    CHECK (controller.projectName() == "One");
+    const auto invalid = controller.switchTo ("bad name");
+    CHECK_FALSE (invalid.ok);
+    CHECK (invalid.reason.contains ("switch refused"));
+    CHECK (controller.projectName() == "One");
+
+    REQUIRE (controller.close().ok);
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: a switch to a corrupt project re-opens the previous one and names the reason")
+{
+    const auto dir = scratchDir ("story34-switch-corrupt");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto threePath = gc::core::project::ProjectController::projectPathFor (services, "Three");
+    {
+        gc::core::project::ProjectController other (fs, services);
+        REQUIRE (other.createNamed ("Three").ok);
+        REQUIRE (other.close().ok);
+    }
+    REQUIRE (gc::testsupport::writeFileBytes (fs, threePath, "corrupt bytes", 13));
+
+    gc::core::project::ProjectController controller (fs, services);
+    REQUIRE (controller.createNamed ("One").ok);
+    REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 144000)).ok);
+    const auto docBefore = controller.doc();
+
+    const auto refused = controller.switchTo ("Three");
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("switch refused"));
+    CHECK (controller.isOpen());
+    CHECK (controller.projectName() == "One");
+    CHECK (controller.doc().tempoMilliBpm == 144000);   // restored from the outgoing autosave
+    CHECK (controller.doc().tempoMilliBpm == docBefore.tempoMilliBpm);
+    // The lock is back on the previous project.
+    CHECK (fileExists (fs, gc::core::project::ProjectController::projectPathFor (services, "One") + ".lock"));
+    CHECK_FALSE (fileExists (fs, threePath + ".lock"));
+
+    REQUIRE (controller.close().ok);
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("story 34: the registry's active project follows the switch")
+{
+    const auto dir = scratchDir ("story34-registry-switch");
+    LogRecorder services;
+    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    REQUIRE (projectsDir.createDirectory().wasOk());
+
+    gc::shell::windows::PlainFsAdapter fs;
+    {
+        gc::core::project::ProjectController other (fs, services);
+        REQUIRE (other.createNamed ("Two").ok);
+        REQUIRE (other.close().ok);
+    }
+
+    {
+        gc::core::project::ProjectController controller (fs, services);
+        REQUIRE (controller.createNamed ("One").ok);
+        CHECK (controller.activeProjectName() == "One");
+        REQUIRE (controller.switchTo ("Two").ok);
+        CHECK (controller.activeProjectName() == "Two");
+        REQUIRE (controller.close().ok);
+    }
+
+    // A fresh controller reads the persisted registry.
+    gc::core::project::ProjectController reader (fs, services);
+    CHECK (reader.activeProjectName() == "Two");
+    const auto registryPath = gc::core::project::ProjectController::registryPathFor (services);
+    const auto registryBytes = readFileBytes (fs, registryPath);
+    const juce::String text = juce::String::fromUTF8 (registryBytes.data(), (int) registryBytes.size());
+    const juce::var parsed = juce::JSON::parse (text);
+    const auto* object = parsed.getDynamicObject();
+    REQUIRE (object != nullptr);
+    CHECK ((int) object->getProperty ("format") == gc::core::kProjectRegistryFormatVersion);
+    CHECK (object->getProperty ("active").toString() == "Two");
+    const auto* recent = object->getProperty ("recent").getArray();
+    REQUIRE (recent != nullptr);
+    REQUIRE (recent->size() >= 2);
+    CHECK ((*recent)[0].toString() == "Two");
+    CHECK ((*recent)[1].toString() == "One");
+
+    dir.deleteRecursively();
+}

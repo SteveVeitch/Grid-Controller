@@ -103,6 +103,12 @@ public:
     // Refused visibly (telemetry) when the controller refuses (read-only / not
     // open). Not undoable.
     [[nodiscard]] io::PortStatus resetProject();
+    // Story 34 (D34-g): switch the open project to the logical path through
+    // ONE engine command (CommandKind::projectOpen). The controller switches
+    // first; on success the engine clears its performance/clip state, stops at
+    // bar 0, cuts voices and bumps resetGeneration; a refusal leaves everything
+    // untouched.
+    [[nodiscard]] io::PortStatus openProject (const juce::String& logicalPath);
     // Explicit target end-state, never a bare toggle (AD-22).
     [[nodiscard]] io::PortStatus setMetronome (bool enabled);
     // Story 13 (D4/AD-22/AD-24): track mute and solo are ENGINE state — the
@@ -559,6 +565,11 @@ private:
     void applyCommand (EngineCommand& command);
     // Story 22: the project reset's one implementation (engine thread only).
     void applyProjectReset (std::uint64_t sequence);
+    // Story 34: the project switch's one implementation (engine thread only).
+    void applyProjectOpen (std::uint64_t sequence, const juce::String& logicalPath);
+    // Story 34: the post-success swap teardown shared by reset and open (the
+    // controller has already replaced the project).
+    void clearStateForProjectSwap (std::uint64_t sequence);
     // Story 18 (AD-21): composes the published mic gate from the story-11
     // command target and the playback-only mode. Generation counts CHANGES of
     // the published value only.
@@ -730,6 +741,7 @@ private:
     void applyInsertPreviewSetCommand (EngineCommand& command);
     void applyInsertPreviewClearCommand (EngineCommand& command);
     void applyProjectResetCommand (EngineCommand& command);
+    void applyProjectOpenCommand (EngineCommand& command);
     void applyDocCommandCommand (EngineCommand& command);
     void rebuildStripsFromDoc();
     void rebuildProgramsFromDoc();

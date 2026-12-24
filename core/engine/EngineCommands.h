@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <memory>
 
+#include <juce_core/juce_core.h>
+
 #include "undo/UndoCommand.h"
 
 namespace gc::core::engine
@@ -112,6 +114,13 @@ enum class CommandKind : std::uint8_t
     // shells re-seed every mirror even when the doc revision lands on a value
     // they have already seen. Not undoable (a lifecycle transition, AD-10/24).
     projectReset,
+    // Story 34 (D34-g): switch the open project to another logical path. One
+    // command applied on the engine thread: the controller switches FIRST (it
+    // autosaves the outgoing project, releases its lock and restores the
+    // target); only on success does the engine clear its performance/clip
+    // state, stop at bar 0, cut voices and bump resetGeneration; a refusal
+    // leaves everything untouched. Not undoable (a lifecycle transition).
+    projectOpen,
     docCommand          // apply the carried project command on the engine thread
 };
 
@@ -157,6 +166,10 @@ struct EngineCommand
     // hex hash, in a fixed 65-byte slot — never a heap string on the RT side
     // (the same fixed-buffer discipline as the ingress NoteEvent).
     char hashHex[65] {};
+    // Story 34: projectOpen's target logical path. The command already carries
+    // a non-trivial payload (doc's unique_ptr), travels the SPSC channel by
+    // move and is handled on the engine thread only — never on the RT path.
+    juce::String projectPath;
     // docCommand payload (applied through the undo stack on the engine thread):
     std::unique_ptr<undo::UndoCommand> doc;
 };

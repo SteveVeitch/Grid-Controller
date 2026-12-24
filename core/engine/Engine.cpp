@@ -90,6 +90,16 @@ io::PortStatus Engine::resetProject()
     return pushCommand (std::move (command));
 }
 
+io::PortStatus Engine::openProject (const juce::String& logicalPath)
+{
+    // Story 34 (D34-g): one engine command switches the project; the engine
+    // thread calls the controller first and clears engine state on success.
+    EngineCommand command;
+    command.kind = CommandKind::projectOpen;
+    command.projectPath = logicalPath;
+    return pushCommand (std::move (command));
+}
+
 io::PortStatus Engine::setMetronome (bool enabled)
 {
     EngineCommand command;
@@ -739,6 +749,7 @@ void Engine::applyCommand (EngineCommand& command)
         case CommandKind::insertPreviewSet: applyInsertPreviewSetCommand (command); break;
         case CommandKind::insertPreviewClear: applyInsertPreviewClearCommand (command); break;
         case CommandKind::projectReset: applyProjectResetCommand (command); break;
+        case CommandKind::projectOpen: applyProjectOpenCommand (command); break;
         case CommandKind::docCommand: applyDocCommandCommand (command); break;
     }
 }
@@ -763,11 +774,45 @@ void Engine::applyProjectReset (std::uint64_t sequence)
         return;
     }
 
+    // 2..7. The shared swap teardown (step 2-7 of the story-22 reset, moved
+    // verbatim by story 34 so the project-open handler runs the same code).
+    clearStateForProjectSwap (sequence);
+
+    services_.log (io::LogSeverity::info,
+                   juce::String ("project reset: a fresh empty project is open (engine state cleared, generation ")
+                       + juce::String (desired_.resetGeneration) + ")");
+}
+
+void Engine::applyProjectOpen (std::uint64_t sequence, const juce::String& logicalPath)
+{
+    // Story 34 (D34-g): the switch runs the story-22 reset's teardown and
+    // verdict, in the A2 order: the fallible controller switch runs FIRST;
+    // every engine-state clear below happens only after it has succeeded, so a
+    // refusal leaves the pending take, the armed capture and the performance
+    // state untouched.
+    if (auto result = controller_.switchToPath (logicalPath); ! result.ok)
+    {
+        noteEngineRefusal (RefusalCode::commandRefused,
+                           "engine: project open refused: " + result.reason, result.reason.toRawUTF8());
+        return;
+    }
+
+    clearStateForProjectSwap (sequence);
+
+    const juce::String openedName = controller_.projectName();
+    juce::String message;
+    message << "project open: switched to '" << openedName
+            << "' (engine state cleared, generation " << juce::String ((int) desired_.resetGeneration) << ")";
+    services_.log (io::LogSeverity::info, message);
+}
+
+void Engine::clearStateForProjectSwap (std::uint64_t sequence)
+{
     // 2. Release the AD-17 holds and discard any in-flight takes (a captured
     //    take is NOT committed into the project being replaced; a mic capture
     //    on the shell side is the shell's to finalise into the kept library).
-    //    Only after the controller has replaced the doc: the holds release
-    //    against the fresh history.
+    //    Only after the controller has swapped the doc: the holds release
+    //    against the new history.
     if (capturePending_)
         cancelCaptureSchedule();
     clearTake();
@@ -818,7 +863,7 @@ void Engine::applyProjectReset (std::uint64_t sequence)
     desired_.locateTargetSamples = 0;
 
     // 7. Sequencer re-scope, the RT voice cut, the generation the shells re-seed
-    //    from, and the revision-notice invalidation: the reset lands the undo
+    //    from, and the revision-notice invalidation: the swap lands the undo
     //    revision at 0, which may equal lastRevision_ (a fresh project) — the
     //    notice must still run to rebuild every doc-derived structure.
     seqDirty_ = true;
@@ -826,10 +871,6 @@ void Engine::applyProjectReset (std::uint64_t sequence)
     desired_.voiceCutSeq = sequence;
     ++desired_.resetGeneration;
     lastRevision_ = controller_.undo().revision() - 1;
-
-    services_.log (io::LogSeverity::info,
-                   juce::String ("project reset: a fresh empty project is open (engine state cleared, generation ")
-                       + juce::String (desired_.resetGeneration) + ")");
     dirty_ = true;
 }
 

@@ -9222,3 +9222,125 @@ TEST_CASE ("story 29: the telemetry frame carries the undo and redo depth")
     CHECK (frame.undoDepth == 3);
     CHECK (frame.redoDepth == 0);
 }
+
+//==============================================================================
+// Story 34 (D34-g): switch projects through one engine command.
+//==============================================================================
+
+TEST_CASE ("story 34: a project switch clears engine state like a reset and bumps resetGeneration")
+{
+    EngineHarness harness;
+    harness.addTrack (1, "Kick");
+    // A second empty project on the same FS (created by a scratch controller).
+    {
+        gc::core::project::ProjectController other (harness.fs, harness.services);
+        REQUIRE (other.create ("switch-target.gcp").ok);
+        REQUIRE (other.save().ok);
+        REQUIRE (other.close().ok);
+    }
+    REQUIRE (harness.engine->setPadMute (5, true).ok);
+    REQUIRE (harness.engine->setMuteGroup (1, true).ok);
+    REQUIRE (harness.engine->setRecordArm (true).ok);
+    REQUIRE (harness.engine->setNoteRepeat (true).ok);
+    REQUIRE (harness.engine->setArrangementPlay (true).ok);
+
+    gc::core::project::PatternStep step;
+    step.bank = 0; step.pad = 0; step.step = 0; step.on = 1;
+    REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetStepCommand> (
+                 0, 0, 0, gc::core::undo::SetStepCommand::Slot {},
+                 gc::core::undo::SetStepCommand::Slot { true, step })).ok);
+    harness.runEngine();
+
+    EngineTelemetryFrame before;
+    REQUIRE (harness.readEngine (before));
+    const std::uint32_t generationBefore = before.resetGeneration;
+    CHECK (before.padMuteMask.test (5));
+    CHECK (before.muteGroupMask.test (1));
+    CHECK (before.patternFeed.stepCount == 1);
+
+    REQUIRE (harness.engine->openProject ("switch-target.gcp").ok);
+    harness.runEngine();
+
+    EngineTelemetryFrame after;
+    REQUIRE (harness.readEngine (after));
+    CHECK (after.resetGeneration == generationBefore + 1);
+    CHECK_FALSE (after.padMuteMask.test (5));
+    CHECK_FALSE (after.muteGroupMask.test (1));
+    CHECK_FALSE (after.recordArmed);
+    CHECK_FALSE (after.noteRepeatEnabled);
+    CHECK (after.patternFeed.stepCount == 0);
+    CHECK (after.tempoMilliBpm == gc::core::kDefaultTempoMilliBpm);
+    CHECK (after.trackFlags.count == 0);
+    CHECK (after.docRevision == 0);
+    CHECK_FALSE (after.arrangeFeed.arrangementPlay);
+    CHECK (after.sessionFeed.trackCount == 0);
+    // The controller switched to the target project's fresh default doc.
+    CHECK (harness.controller->doc() == gc::core::project::ProjectDoc {});
+    CHECK (harness.controller->undo().depth() == 0);
+    CHECK (harness.controller->projectName() == "switch-target");
+    CHECK (harness.services.hasLine ("project open: switched to 'switch-target'"));
+}
+
+TEST_CASE ("story 34: a refused switch leaves a pending take and the armed capture intact")
+{
+    gc::testsupport::MemoryFs fs;
+    LogRecorder services;
+    services.appData = "appdata";
+    auto controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
+    auto engine = std::make_unique<Engine> (*controller, fs, services);
+    REQUIRE (controller->create ("engine-refused-switch.gcp").ok);
+    engine->runEngineLoopOnce();
+    REQUIRE (gc::testsupport::writeFileBytes (fs, "corrupt-switch-target.gcp", "corrupt bytes", 13));
+
+    REQUIRE (engine->executeDocCommand (
+        std::make_unique<gc::core::undo::SetCountInBarsCommand> (gc::core::kDefaultCountInBars, 0)).ok);
+    engine->runEngineLoopOnce();
+    REQUIRE (engine->setRecordArm (true).ok);
+    REQUIRE (engine->transportPlay().ok);
+    engine->runEngineLoopOnce();
+    juce::AudioBuffer<float> buffer (2, kPullFrames);
+    engine->processAudio (buffer, 0);
+    engine->runEngineLoopOnce();
+    REQUIRE (engine->setPadMute (5, true).ok);
+    REQUIRE (engine->setCaptureArm (true).ok);
+    REQUIRE (engine->setArrangementPlay (true).ok);
+    engine->runEngineLoopOnce();
+
+    RtTelemetryFrame rtBefore;
+    EngineTelemetryFrame before;
+    REQUIRE (engine->readRtTelemetry (rtBefore));
+    REQUIRE (engine->readEngineTelemetry (before));
+    REQUIRE (rtBefore.capturePhase == gc::core::engine::CapturePhase::capturing);
+    REQUIRE (before.recordArmed);
+    REQUIRE (before.sessionFeed.captureArmed);
+    REQUIRE (before.arrangeFeed.arrangementPlay);
+    REQUIRE (before.padMuteMask.test (5));
+    const gc::core::project::ProjectDoc docBefore = controller->doc();
+    const int depthBefore = controller->undo().depth();
+
+    REQUIRE (engine->openProject ("corrupt-switch-target.gcp").ok);   // queued; the engine refuses
+    engine->runEngineLoopOnce();
+    engine->processAudio (buffer, kPullFrames);
+    engine->runEngineLoopOnce();
+
+    RtTelemetryFrame rt;
+    EngineTelemetryFrame after;
+    REQUIRE (engine->readRtTelemetry (rt));
+    REQUIRE (engine->readEngineTelemetry (after));
+    CHECK (after.refusal.code == gc::core::engine::RefusalCode::commandRefused);
+    CHECK (after.refusal.stamp > before.refusal.stamp);
+    CHECK (after.refusal.detail[0] != '\0');
+    CHECK (after.resetGeneration == before.resetGeneration);
+    CHECK (rt.capturePhase == gc::core::engine::CapturePhase::capturing);
+    CHECK (after.recordArmed);
+    CHECK (after.sessionFeed.captureArmed);
+    CHECK (after.arrangeFeed.arrangementPlay);
+    CHECK (after.padMuteMask.test (5));
+    CHECK (controller->isOpen());
+    CHECK (controller->projectName() == "engine-refused-switch");
+    CHECK (controller->doc() == docBefore);
+    CHECK (controller->undo().depth() == depthBefore);
+    const auto saveRefused = controller->save();
+    CHECK_FALSE (saveRefused.ok);
+    CHECK (saveRefused.reason.contains ("capture session is pending commit"));
+}

@@ -906,6 +906,11 @@ ProjectController::SaveState ProjectController::saveState (std::int64_t docRevis
 io::PortStatus ProjectController::close()
 {
     const std::lock_guard<std::mutex> lock (serializationMutex_);
+    return closeLocked();
+}
+
+io::PortStatus ProjectController::closeLocked()
+{
     if (! isOpen_)
         return io::PortStatus::success();
 
@@ -918,5 +923,132 @@ io::PortStatus ProjectController::close()
     relinkReport_ = {};
     autosavePending_ = false;
     return io::PortStatus::success();
+}
+
+io::PortStatus ProjectController::switchToPathLocked (const juce::String& logicalPath)
+{
+    if (! isOpen_)
+    {
+        const juce::String reason = "switch refused: no project is open";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (logicalPath.isEmpty())
+        return io::PortStatus::failure ("switch refused: the logical path is empty");
+
+    const juce::String previousPath = projectPath_;
+    if (logicalPath == previousPath)
+        return io::PortStatus::success();
+
+    // Refuse an unknown target before touching the outgoing project.
+    bool targetExists = false;
+    if (auto s = fs_.exists (logicalPath, targetExists); ! s.ok)
+        return io::PortStatus::failure ("switch refused for '" + logicalPath + "': " + s.reason);
+    const juce::String targetAutosave = autosavePathFor (logicalPath);
+    bool targetAutosaveExists = false;
+    if (auto s = fs_.exists (targetAutosave, targetAutosaveExists); ! s.ok)
+        return io::PortStatus::failure ("switch refused for '" + logicalPath + "': " + s.reason);
+    if (! targetExists && ! targetAutosaveExists)
+    {
+        const juce::String reason = "switch refused: the project '" + logicalPath + "' does not exist";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    // D34-d: the outgoing project is saved as an AUTOSAVE (never an explicit
+    // save), so the save state stays honest (AUTOSAVED on return).
+    if (! readOnly_ && hasUnsavedChanges())
+    {
+        if (auto s = saveTo (autosavePathFor (previousPath), "autosave"); ! s.ok)
+        {
+            const juce::String reason = "switch refused: could not autosave '" + previousPath + "': " + s.reason;
+            log (io::LogSeverity::error, reason);
+            return io::PortStatus::failure (reason);
+        }
+    }
+
+    juce::ignoreUnused (closeLocked());
+    if (auto s = openOrRestore (logicalPath); ! s.ok)
+    {
+        const juce::String reason = "switch refused: " + s.reason;
+        log (io::LogSeverity::error, reason);
+        // The user is never left with nothing open: re-open the previous
+        // project (openOrRestore restores its autosave when one was written).
+        if (auto reopened = openOrRestore (previousPath); ! reopened.ok)
+        {
+            const juce::String both = reason + "; re-opening '" + previousPath + "' also failed: " + reopened.reason;
+            log (io::LogSeverity::error, both);
+            return io::PortStatus::failure (both);
+        }
+        return io::PortStatus::failure (reason);
+    }
+
+    // The registry follows the switch when the target is a stored project.
+    const juce::String projectsDir = projectsDirectoryFor (services_);
+    const juce::String fileDir = juce::File (logicalPath).getParentDirectory().getFullPathName();
+    const juce::String fileName = juce::File (logicalPath).getFileName();
+    if (fileDir.equalsIgnoreCase (projectsDir) && fileName.endsWithIgnoreCase (kProjectFileSuffix))
+        noteProjectUsed (stemForProjectPath (logicalPath));
+
+    log (io::LogSeverity::info, "switched to project '" + projectName_ + "' at '" + logicalPath + "'");
+    return io::PortStatus::success();
+}
+
+io::PortStatus ProjectController::switchToPath (const juce::String& logicalPath)
+{
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
+    return switchToPathLocked (logicalPath);
+}
+
+io::PortStatus ProjectController::switchTo (const juce::String& name)
+{
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
+    if (! isOpen_)
+    {
+        const juce::String reason = "switch refused: no project is open";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    juce::String nameReason;
+    if (! isValidProjectName (name, nameReason))
+    {
+        const juce::String reason = "switch refused: " + nameReason;
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
+    // Resolve the stored project (canonical case when listed).
+    juce::String canonical = name;
+    std::vector<juce::String> existing;
+    if (auto s = listProjects (existing); ! s.ok)
+        return s;
+    bool listed = false;
+    for (const auto& other : existing)
+        if (other.equalsIgnoreCase (name))
+        {
+            canonical = other;
+            listed = true;
+            break;
+        }
+
+    const juce::String targetPath = projectPathFor (services_, canonical);
+    if (! listed)
+    {
+        bool exists = false;
+        if (auto s = fs_.exists (targetPath, exists); ! s.ok)
+            return io::PortStatus::failure ("switch refused for '" + canonical + "': " + s.reason);
+        bool autosaveExists = false;
+        if (auto s = fs_.exists (autosavePathFor (targetPath), autosaveExists); ! s.ok)
+            return io::PortStatus::failure ("switch refused for '" + canonical + "': " + s.reason);
+        if (! exists && ! autosaveExists)
+        {
+            const juce::String reason = "switch refused: there is no project named '" + name + "'";
+            log (io::LogSeverity::error, reason);
+            return io::PortStatus::failure (reason);
+        }
+    }
+
+    return switchToPathLocked (targetPath);
 }
 } // namespace gc::core::project

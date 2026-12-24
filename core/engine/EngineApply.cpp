@@ -801,6 +801,12 @@ void Engine::applyProjectResetCommand (EngineCommand& command)
         return;
 }
 
+void Engine::applyProjectOpenCommand (EngineCommand& command)
+{
+        applyProjectOpen (command.sequence, command.projectPath);
+        return;
+}
+
 void Engine::applyDocCommandCommand (EngineCommand& command)
 {
         if (command.doc == nullptr)

@@ -152,6 +152,19 @@ public:
     // registry active = name.
     [[nodiscard]] io::PortStatus createNamed (const juce::String& name);
 
+    // Story 34 (D34-d): switch the open project to a named project in the
+    // store, under serializationMutex_. The outgoing project is saved as an
+    // AUTOSAVE (never an explicit save) when writable with unsaved changes;
+    // its lock is released and the target opened with openOrRestore. On a
+    // failure the previous project is re-opened so the user is never left with
+    // nothing open, and the refusal is returned. The registry's active project
+    // follows the switch.
+    [[nodiscard]] io::PortStatus switchTo (const juce::String& name);
+    // The path form the engine's projectOpen handler calls (D34-g): the same
+    // switch body, without the name validation. A path inside the projects
+    // store updates the registry.
+    [[nodiscard]] io::PortStatus switchToPath (const juce::String& logicalPath);
+
     // AD-26: the app-scoped library index path and the blob store directory —
     // the two homes story 4's importer and the shells place their data (the
     // shell owns creating the directories; the file port has no mkdir). Static
@@ -166,6 +179,8 @@ public:
 
 private:
     [[nodiscard]] io::PortStatus loadFrom (const juce::String& logicalPath, bool acquireLock);
+    [[nodiscard]] io::PortStatus closeLocked();
+    [[nodiscard]] io::PortStatus switchToPathLocked (const juce::String& logicalPath);
     // Callers hold serializationMutex_.
     [[nodiscard]] io::PortStatus saveTo (const juce::String& logicalPath, const juce::String& what);
     [[nodiscard]] io::PortStatus acquireLockFor (const juce::String& projectLogicalPath);
