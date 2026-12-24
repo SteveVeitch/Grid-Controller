@@ -745,3 +745,37 @@ TEST_CASE ("story 22: the reset copy is ASCII-only and names what it clears and 
     CHECK (body.contains ("cannot be undone"));
     CHECK (body.contains ("sample library is kept"));
 }
+
+//==============================================================================
+// Story 37 phase 0 (spike): the computed finding F4 - the five fixed-width
+// editor button cells (88 + 88 + 72 + 88 + 88 = 424 px) in a row 16 px
+// narrower than the pane. Pinned before anything is designed around it.
+//==============================================================================
+
+TEST_CASE ("story 37 spike: the sample editor's button cells fit the pane at 355 / 401 / 748 px")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    for (const int width : { 355, 401, 748 })
+    {
+        editor.setSize (width, 700);
+        editor.setEntry (makeEntryFeed ("Take 1"));
+        INFO ("width = " << width);
+        const std::pair<const char*, juce::Rectangle<int>> cells[] = {
+            { "TRIM", editor.trimCell() },
+            { "NORMALISE", editor.normCell() },
+            { "BACK", editor.backCell() },
+            { "TRIG", editor.auditionCell() },
+            { "ASSIGN", editor.assignToggleCell() },
+        };
+        for (const auto& [name, cell] : cells)
+        {
+            INFO (name << " = [" << cell.getX() << "," << cell.getY() << " " << cell.getWidth() << "x"
+                       << cell.getHeight() << "]");
+            CHECK (cell.getWidth() >= 44);
+            CHECK (cell.getHeight() >= 44);
+            CHECK (cell.getX() >= 0);
+            CHECK (cell.getRight() <= width);
+        }
+    }
+}
