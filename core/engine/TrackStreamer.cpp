@@ -122,6 +122,7 @@ void TrackStreamer::beginBlock (std::int64_t blockStart)
     block.epoch.fetch_add (1, std::memory_order_acq_rel);   // odd: writing
     block.startPos = blockStart;
     block.version = fillVersion_;
+    ++rewritesSinceReset_;
 }
 
 void TrackStreamer::commitBlock (std::int64_t blockStart)
@@ -164,25 +165,6 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     // the same pass, so the ahead fill survives region-to-region).
     const std::int64_t cursor = rtCursor_.load (std::memory_order_acquire);
     std::int64_t origin = std::max (cursor, playheadTransport);
-    if (origin < lastOrigin_ || lastOrigin_ < 0 || ! activeRowValid_)
-    {
-        fillPos_ = origin;
-        activeRowValid_ = false;
-        state_ = StreamState::idle;
-        activeRegionId_ = 0;
-        producerGapOpen_ = false;
-    }
-    lastOrigin_ = origin;
-
-    // The lookahead cap: the ring is kStreamRingFrames deep, so a 2-bar
-    // lookahead at a very slow tempo must never exceed half the ring (the
-    // producer would otherwise lap the RT's unread frames). The fill horizon
-    // is the PLAY POSITION + lookahead — never fillPos_ + lookahead (the
-    // fill must stay bounded ahead of the RT cursor, never lap the ring).
-    const std::int64_t lookaheadFrames = std::min (kStreamLookaheadBars * barFrames,
-                                                   (std::int64_t) kStreamRingFrames / 2);
-    std::int64_t target = origin + lookaheadFrames;
-
     // All of a track's rows share the revision's version (the engine's
     // derivation); the silence blocks carry it too, so crossing in and out of
     // a region is never an RT "edit" (no seam — the region start stays
@@ -197,6 +179,41 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     // means the lanes that actually carry audio.
     const std::uint32_t trackVersion = count > 0 ? rows[0].version : 0u;
     hasRegions_ = count > 0;
+    // Story 33 (D33-a): the fill re-anchors exactly once per transport op
+    // (reanchorPending_), on a backward origin move, or on a bounds VERSION
+    // change (the AD-20 edit seam — re-issued from the validated cursor) —
+    // never merely because the walk currently has no active row (an idle track
+    // keeps its ahead-fill instead of rewriting every block on every pass).
+    const bool originReset = origin < lastOrigin_ || lastOrigin_ < 0 || reanchorPending_;
+    const bool versionChanged = lastOrigin_ >= 0 && trackVersion != lastTrackVersion_;
+    if (originReset || versionChanged)
+    {
+        reanchorPending_ = false;
+        fillPos_ = originReset ? origin : cursor;
+        activeRowValid_ = false;
+        state_ = StreamState::idle;
+        activeRegionId_ = 0;
+        producerGapOpen_ = false;
+        rewritesSinceReset_ = 0;
+        if (versionChanged)
+        {
+            // A bounds edit re-anchors the read cursor; the sliding source
+            // scratch must seek afresh.
+            scratchCount_ = 0;
+            scratchStartFrame_ = -1;
+        }
+    }
+    lastOrigin_ = origin;
+    lastTrackVersion_ = trackVersion;
+
+    // The lookahead cap: the ring is kStreamRingFrames deep, so a 2-bar
+    // lookahead at a very slow tempo must never exceed half the ring (the
+    // producer would otherwise lap the RT's unread frames). The fill horizon
+    // is the PLAY POSITION + lookahead — never fillPos_ + lookahead (the
+    // fill must stay bounded ahead of the RT cursor, never lap the ring).
+    const std::int64_t lookaheadFrames = std::min (kStreamLookaheadBars * barFrames,
+                                                   (std::int64_t) kStreamRingFrames / 2);
+    std::int64_t target = origin + lookaheadFrames;
 
     // The next row's start past the fill position (the silence runs never
     // overwrite a region's first frames — the runs are bounded by the region
@@ -471,13 +488,16 @@ void TrackStreamer::reanchor()
 {
     // A transport op (play/stop/locate): the reads re-anchor at the RT's
     // validated cursor with a fresh version — the RT does the seam at its
-    // next buffer boundary.
+    // next buffer boundary. Story 33 (D33-a): the reset happens exactly once,
+    // on the next service pass (the pending flag), so an idle track's fill is
+    // never rewritten on every pass.
     fillPos_ = std::max (rtCursor_.load (std::memory_order_acquire), fillPos_);
     ++fillVersion_;
     activeRowValid_ = false;   // the next service re-derives the reads
     producerGapOpen_ = false;
     state_ = StreamState::idle;
     activeRegionId_ = 0;
+    reanchorPending_ = true;
 }
 
 void TrackStreamer::retire (io::IFileAccessPort& fs)

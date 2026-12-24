@@ -8921,3 +8921,53 @@ TEST_CASE ("story 33: an underrun publishes its first and last playhead sample")
     CHECK (afterSecond.firstUnderrunSample == 60000);
     CHECK (afterSecond.lastUnderrunSample == 70000);
 }
+
+TEST_CASE ("story 33: an idle track's blocks are not rewritten between service calls")
+{
+    EngineHarness harness;
+    const juce::String cachePath = "story33-idle-cache.pcm";
+    std::vector<float> pcm (100 * 2, 0.1f);
+    REQUIRE (gc::core::project::writeAtomically (harness.fs, cachePath, pcm.data(),
+                                                 pcm.size() * sizeof (float)).ok);
+
+    gc::core::engine::TrackStreamer streamer (1);
+    const std::int64_t barFrames = gc::core::engine::Transport::barLengthSamples (48000, 120000);
+    gc::core::engine::TrackStreamer::RegionRow row;
+    row.regionId = 1;
+    row.trackId = 1;
+    row.startSample = 20 * barFrames;   // far ahead: the origin sits in authored silence
+    row.endSample = row.startSample + barFrames;
+    row.sourceLengthFrames = 100;
+    row.loop = 1;
+    row.version = 1u;
+    const juce::String paths[1] = { cachePath };
+
+    streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
+    CHECK (streamer.rewritesSinceReset() > 0);
+    std::vector<std::uint32_t> epochs;
+    epochs.reserve ((std::size_t) gc::core::engine::TrackStreamer::kStreamBlockCount);
+    for (int i = 0; i < gc::core::engine::TrackStreamer::kStreamBlockCount; ++i)
+    {
+        epochs.push_back (streamer.blockEpoch (i));
+        CHECK ((streamer.blockEpoch (i) % 2u) == 0u);
+    }
+
+    // Second pass with an unmoved cursor: no block is rewritten and every
+    // epoch stays exactly as it was.
+    const int rewritesAfterFirst = streamer.rewritesSinceReset();
+    streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
+    CHECK (streamer.rewritesSinceReset() == rewritesAfterFirst);
+    for (int i = 0; i < gc::core::engine::TrackStreamer::kStreamBlockCount; ++i)
+        CHECK (streamer.blockEpoch (i) == epochs[(std::size_t) i]);
+
+    // A transport op still re-anchors exactly once (the pending flag): the
+    // next service rewrites the fill (counter reset, then counted again), the
+    // one after it does not.
+    streamer.reanchor();
+    streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
+    CHECK (streamer.rewritesSinceReset() == rewritesAfterFirst);
+    CHECK (streamer.blockEpoch (0) == epochs[0] + 2u);
+    const int rewritesAfterReanchor = streamer.rewritesSinceReset();
+    streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
+    CHECK (streamer.rewritesSinceReset() == rewritesAfterReanchor);
+}

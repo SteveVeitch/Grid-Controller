@@ -111,6 +111,15 @@ public:
     // ENGINE THREAD: the RT cursor (the fill origin's validated bound).
     [[nodiscard]] std::int64_t rtCursor() const noexcept { return rtCursor_.load (std::memory_order_acquire); }
 
+    // Story 33 (D33-a / the idle-rewrite test): a block's epoch (odd = writing,
+    // even = stable) and how many blocks were rewritten since the last fill
+    // reset. Producer-side reads for the headless cases only.
+    [[nodiscard]] std::uint32_t blockEpoch (int blockIndex) const noexcept
+    {
+        return blocks_[(std::size_t) blockIndex].epoch.load (std::memory_order_acquire);
+    }
+    [[nodiscard]] int rewritesSinceReset() const noexcept { return rewritesSinceReset_; }
+
     static constexpr int kStreamBlockCount = kStreamRingFrames / kEngineSubBlockFrames;
 
 private:
@@ -152,6 +161,9 @@ private:
     // Producer-side fill state.
     std::int64_t lastOrigin_ = -1;      // the previous fill origin (a BACKWARD move re-anchors)
     std::int64_t fillPos_ = 0;          // the next transport position to produce
+    bool reanchorPending_ = false;      // story 33 (D33-a): a transport op re-anchors exactly once
+    std::uint32_t lastTrackVersion_ = 0; // story 33: the bounds version the fill currently serves
+    int rewritesSinceReset_ = 0;        // blocks begun since the last fill reset (the idle-rewrite test)
     std::uint32_t fillVersion_ = 0;     // the bounds version of the frames being produced
     RegionRow activeRow_ {};            // the row the current reads serve (invalid = none)
     bool activeRowValid_ = false;
