@@ -44,6 +44,9 @@ Epic 1.
 - **Deferred work:** append to [`implementation-artifacts/deferred-work.md`](implementation-artifacts/deferred-work.md)
   at the end. Never splice mid-file; never rewrite old entries.
 - **Story status:** update `sprint-status.yaml` when a story changes state.
+- **Review gate:** before any story is stamped `done` - including small, UI-only and post-v1 stories - run the three-lens review over the story's diff (blind, edge-case, verification-gap; the `bmad-review` lenses) and write its triage log into the story file's `## Review Triage Log` in the story-21 format (date, head, one bullet per finding with severity and disposition, then the gate re-run line). A story whose log reads "(none yet)" or "placeholder" is not `done` (process decision 2026-12-24, story 25, retro A12).
+- **Session log:** end every story's dev session with the `write-run-logs` skill so `_bmad-output/routines/logs/` holds one log per story (process decision 2026-12-24, story 25, retro A13).
+- **Shell twins:** new shell-adjacent logic goes into `ui/` by default; when a shell must change, its twin function must change with it. `scripts/shell_twin_parity.py` (ctest `shell_twin_parity_check`) fails on any same-signature pair whose bodies drifted without a reasoned allow-list entry, ratchets the remaining duplicated lines down, and records what has been extracted to `ui/` (story 25, retro A13).
 - **User-facing changes:** update the user manual master `docs/manual/GridController-User-Manual.md` in the SAME commit - every control, label, gesture, default, range, limit, confirmation, refusal, workflow or version the change touches. The generator fails on any ALL-CAPS `ui/` control label the manual does not document and `manual_source_check` guards generated drift; rules in `docs/manual/README.md`.
 
 ## Status at a glance (2026-12-24)

@@ -391,6 +391,24 @@ Blueprint: `_bmad-output/implementation-artifacts/epic-1-closeout-blueprint.md`.
 
 ---
 
+### Story 1.25: Process gates - three-lens review and shell-twin parity (post-v1)
+
+**Status:** in-progress - **File:** [25-process-gates.md](../../specs/spec-grid-controller/stories/25-process-gates.md)
+
+Restores the Epic 1 retrospective's two process gates (A12, A13): the
+three-lens review gate (blind, edge-case, verification-gap) before any story is
+stamped done, the per-story session log, and
+`scripts/shell_twin_parity.py` (ctest `shell_twin_parity_check`) - a repeatable
+pin that fails on a drifted shell twin like the A4-class defect, ratchets the
+duplicated shell lines down and records what moves into `ui/`. No code under
+`core/`, `ui/` or `shells/` changes; no container change; no user-facing
+change. Blueprint:
+`_bmad-output/implementation-artifacts/story-25-structural-hardening-blueprint.md`.
+
+**Acceptance criteria:** in the story file.
+
+---
+
 ## Sequencing & dependencies
 
 - Stories 1 and 2 establish build topology, ports, the Android shell and the
@@ -411,6 +429,9 @@ Blueprint: `_bmad-output/implementation-artifacts/epic-1-closeout-blueprint.md`.
 - **Done:** 1-23 (all stories: 1-18, 16a, 9a, 18a, 19, 20, 21, 22, 23)
 - **In progress:** 24 (Epic 1 close-out - docs/spec reconciliation, A9 record,
   ledger quick wins; owner legs W53, W137-W139, F153-F154 open)
+- **Hardening (post-v1 structural):** 25 (process gates - A12/A13, done),
+  26-28 next (A11 god-file split, A10 shared shell orchestration, A14 chrome
+  honesty cells)
 - **In review:** none
 - **Remaining:** none for v1 - v1 is complete as of 2026-12-13 (story 19
   owner-stamped; A1/A2 accepted as a ledgered startup underrun residue)

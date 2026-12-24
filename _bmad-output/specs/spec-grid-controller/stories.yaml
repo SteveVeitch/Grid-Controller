@@ -373,3 +373,22 @@
     gesture), AD-24 (UI-transient lane scroll and selection). SPEC.md and its
     companions change only via memlog append + bmad-spec re-derive. Blueprint:
     _bmad-output/implementation-artifacts/epic-1-closeout-blueprint.md.
+
+- id: "25"
+  title: "Process gates: three-lens review and shell-twin parity"
+  description: >-
+    Post-v1 structural hardening (Epic 1 retro A12, A13): restore the three-lens
+    review gate (blind, edge-case, verification-gap) before any story is stamped
+    done, the per-story session log, and a repeatable shell-twin parity check
+    (scripts/shell_twin_parity.py, ctest shell_twin_parity_check) that fails on
+    a drifted same-signature pair like the A4-class defect, ratchets the
+    duplicated shell lines down and records what moves into ui/. Process and
+    script only - no ui/, core/ or shells/ change, no container change, no
+    user-facing change.
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/story-25-structural-hardening-blueprint.md
+    sections 1 and 2 (story 25). _bmad-output/README.md Rules is the process
+    home; ui-framework.md section 5 item 14 is the checklist entry; memlog 135
+    carries the direction. The parity check polices what remains after story 27
+    (A10) extracts the twins to ui/.
