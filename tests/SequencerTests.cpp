@@ -2087,3 +2087,65 @@ TEST_CASE ("retro A7: a melodic note record's recorded length drags with its not
     CHECK (f.listener.edits[0].value == 300);
     CHECK (f.listener.edits[0].note == 60);
 }
+
+TEST_CASE ("story 28.3: a refused note move names its reason; a successful move or a selection change clears it")
+{
+    SequencerFixture f;
+    f.feedPattern();
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    const auto makeCell = [] (int note, int velocity)
+    {
+        gc::ui::Sequencer::StepCell cell;
+        cell.bank = 0;
+        cell.pad = 2;
+        cell.stepIndex = 4;
+        cell.on = 1;
+        cell.velocity = velocity;
+        cell.note = note;
+        return cell;
+    };
+    summary.steps.push_back (makeCell (60, 90));
+    summary.steps.push_back (makeCell (72, 50));
+    summary.steps.push_back (makeCell (64, 70));
+    f.sequencer.setPattern (summary);
+    f.sequencer.setNoteEditorFeeds (true, 60);
+
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    f.sequencer.scrollNoteAxisTo (f.geometry.noteCell (4, 60, 60, 0).getY() - f.geometry.noteTop
+                                      + gc::ui::Sequencer::Geometry::noteCellH
+                                      - f.geometry.noteH + 10);
+    const auto cell60 = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
+    f.mouseDownAt (cell60);
+    CHECK (f.sequencer.noteMoveRefusal().isEmpty());
+
+    // Drag up 32 px onto the occupied key 64: refused, the reason is visible.
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    CHECK (f.sequencer.selectedNote() == 60);
+    CHECK (f.sequencer.noteMoveRefusal() == "note move refused: note 64 already holds a note at step 5");
+
+    // A move to a free key (62) succeeds and clears the reason.
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
+    CHECK (f.sequencer.selectedNote() == 62);
+    CHECK (f.sequencer.noteMoveRefusal().isEmpty());
+
+    // Refuse again, then a grid tap (a selection change) clears it.
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    CHECK (f.sequencer.noteMoveRefusal().isNotEmpty());
+    f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
+    CHECK (f.sequencer.noteMoveRefusal().isEmpty());
+
+    // Refuse again, then a bank change clears it.
+    f.mouseDownAt (cell60);
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    CHECK (f.sequencer.noteMoveRefusal().isNotEmpty());
+    f.sequencer.mouseDown (makeMouseEvent (f.sequencer, f.geometry.bankCell (1).toFloat().getCentre()));
+    CHECK (f.sequencer.noteMoveRefusal().isEmpty());
+}

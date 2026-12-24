@@ -4634,6 +4634,8 @@ private:
                                  session.lastEngineDocRevision, session.controller.get());
                 if (session.assignNoticeTicks > 0 && --session.assignNoticeTicks == 0)
                     session.assignNoticeText.clear();
+                state.paneRefusalText = servicePaneRefusal (session.mainView->stepsPane(),
+                                                           session.paneRefusalTicks, session.paneRefusalText);
                 state.noticeText = session.assignNoticeText;
                 session.mainView->setTransportState (state);
 
@@ -5567,6 +5569,10 @@ private:
     // Story 20 follow-up: a short-lived friendly transport notice.
     juce::String assignNoticeText;
     int assignNoticeTicks = 0;
+    // Story 28.3 (Epic 1 retro A14): the Steps pane's refused-note-move
+    // message latch (three seconds, the assign notice's countdown).
+    int paneRefusalTicks = 0;
+    juce::String paneRefusalText;
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
     std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark

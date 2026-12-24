@@ -354,4 +354,10 @@ void serviceOutputRoute (gc::core::io::IPlatformServicesPort& services,
                          gc::core::engine::Engine* engine,
                          ShellMirrors& mirrors,
                          const gc::core::io::OutputRouteChange& change);
+
+// Story 28.3 (Epic 1 retro A14): latches the Steps pane's refused-note-move
+// reason into the transport strip's message slot for three seconds (30 ticks
+// at the 10 Hz tick - the assign notice's countdown). Returns the text to feed
+// into TransportState::paneRefusalText.
+juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, juce::String& refusalText);
 } // namespace gc::ui::shell

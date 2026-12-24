@@ -322,15 +322,18 @@ void MainView::paint (juce::Graphics& g)
             g.setColour (juce::Colour (Pad::text));
             g.drawText (phase, line2.removeFromLeft (120), juce::Justification::centredLeft);
             // The notice (friendly, accent) takes the slot while active; then
-            // the refusal readout (the visible reason — stale-but-honest until
-            // the next refusal replaces it, matching the story-6 telemetry
-            // honesty).
+            // a pane's refusal reason (story 28.3: the refused note move, shell
+            // latched for 3 s); then the engine refusal readout (the visible
+            // reason — stale-but-honest until the next refusal replaces it,
+            // matching the story-6 telemetry honesty).
+            const juce::String message = transport.noticeText.isNotEmpty() ? transport.noticeText
+                                        : transport.paneRefusalText.isNotEmpty() ? transport.paneRefusalText
+                                                                                 : transport.refusalText;
             if (transport.noticeText.isNotEmpty())
                 g.setColour (juce::Colour (Pad::tierActive));
             else
                 g.setColour (juce::Colour (Pad::dangerRefusal));
-            g.drawFittedText (transport.noticeText.isNotEmpty() ? transport.noticeText : transport.refusalText,
-                              line2, juce::Justification::centredLeft, 1, 0.7f);
+            g.drawFittedText (message, line2, juce::Justification::centredLeft, 1, 0.7f);
         }
     }
 

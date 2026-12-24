@@ -135,6 +135,10 @@ public:
         double lastTouchDeltaMs = 0.0;   // the measured capture-to-RT delta (AD-4)
         bool hasTouchDelta = false;
         juce::String refusalText;        // the materialised refusal reason (empty = none)
+    // Story 28.3 (Epic 1 retro A14): a pane's refusal reason (the Steps pane's
+    // refused note move), shell-latched for three seconds - shown in the
+    // message slot in the danger token when no notice is active.
+    juce::String paneRefusalText;
         // Story 20 follow-up: a short-lived friendly notice (e.g. an assign
         // that is already the pad's state). Rendered in the accent token in
         // place of the refusal while it is active; the shell expires it.
@@ -222,7 +226,7 @@ public:
             && state.metronome == transport.metronome && state.activeVoices == transport.activeVoices
             && state.maxVoices == transport.maxVoices && state.lastTouchDeltaMs == transport.lastTouchDeltaMs
             && state.hasTouchDelta == transport.hasTouchDelta && state.refusalText == transport.refusalText
-            && state.noticeText == transport.noticeText
+            && state.noticeText == transport.noticeText && state.paneRefusalText == transport.paneRefusalText
             && state.recordArmed == transport.recordArmed && state.noteRepeat == transport.noteRepeat
             && state.countInBars == transport.countInBars && state.quantiseStrength == transport.quantiseStrength
             && state.capturePhase == transport.capturePhase && state.countInBeat == transport.countInBeat

@@ -755,6 +755,11 @@ public:
     // Story 12: the note editor's observed state (the tests' pins).
     [[nodiscard]] bool rowIsMelodic() const noexcept { return rowMelodic; }
     [[nodiscard]] int selectedNote() const noexcept { return selectedNote_; }
+    // Story 28.3 (Epic 1 retro A14): the visible reason of a refused note move
+    // (empty when none). The shell latches it into the transport strip's
+    // message slot for three seconds; a successful move or a selection/bank
+    // change clears it.
+    [[nodiscard]] juce::String noteMoveRefusal() const { return noteMoveRefusal_; }
 
 private:
     // The step record for a slot in the mirror (nullptr: the slot is empty).
@@ -820,6 +825,7 @@ private:
     bool rowMelodic = false;
     int noteKeyBase = 0;              // the instrument's lowest mapped key
     int selectedNote_ = gc::core::kNoteUnset;   // the selected record's note (-1: a drum selection)
+    juce::String noteMoveRefusal_;    // story 28.3: the refused note move's visible reason
     int noteScrollY = 0;              // the note axis's scroll offset (vertical only)
     // Story 9a: the grid's zoom/window (UI-transient; never persisted, never
     // a command, never engine state). `zoom` is the raw clamped factor feeding

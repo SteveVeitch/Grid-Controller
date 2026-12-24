@@ -70,7 +70,7 @@ Both shells render from the shared `ui/` tree (AD-1). Each component below exist
 
 - Latency, sample rate, voice count and output route live in the chrome on every device.
 - The chrome's output cells are the classified route and its device name, the granted device buffer (`buf X.Xms` = `bufferFrames / sampleRate`, one buffer, never labelled or implied as a round-trip latency) and the save state (`SAVED` / `AUTOSAVED` / `UNSAVED` / `READ ONLY`, published by `ProjectController::saveState` — UI-framework decision 2026-12-24, story 28).
-- Budget refusals (voices, inserts, pool) name their reason — never a silent downgrade.
+- Budget refusals (voices, inserts, pool) name their reason — never a silent downgrade. A refused Steps note move names its reason in the transport strip's message line for three seconds (story 28.3).
 - Bluetooth output: persistent timing warning, performance + mic capture visibly disabled, restored on route switch without losing playback.
 - Autosave state is visible in the transport strip's status line (story 28; the app has no title chrome).
 - A destructive project action names what it clears and what it keeps before anything is issued (the RESET PROJECT confirmation, UI-framework decision 2026-12-15).

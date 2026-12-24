@@ -417,6 +417,7 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
         if (geometry.bankCell (b).contains (position))
         {
             bank = b;
+            noteMoveRefusal_.clear();
             repaint();
             return;
         }
@@ -500,6 +501,7 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
                 // record selection (a melodic row's earlier note-strip pick)
                 // must not keep the editor pointed at another record.
                 selectedNote_ = gc::core::kNoteUnset;
+                noteMoveRefusal_.clear();
                 if (findStep (bank, row, col) == nullptr)
                 {
                     // Story 9a: commit the empty-slot tap on RELEASE (a pinch
@@ -555,6 +557,7 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
                 {
                     selectedStep = record.stepIndex;
                     selectedNote_ = record.note;
+                    noteMoveRefusal_.clear();
                     dragTargetPad = selectedRow;
                     dragTargetStep = record.stepIndex;
                     dragTargetNote = record.note;
@@ -827,10 +830,21 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
                 // Story 24: follow the move only when the target key is free. An
                 // occupied key is refused by the shell (no command), so the
                 // selection stays on the source note.
+                // Story 28.3 (Epic 1 retro A14): a refusal names its reason in
+                // the transport strip's message slot (see noteMoveRefusal); a
+                // successful move or any selection/bank change clears it.
                 const bool targetFree = findNoteRecord (bank, dragTargetPad, dragTargetStep, value) == nullptr;
                 listener.sequencerNoteMoved (bank, dragTargetPad, dragTargetStep, dragTargetNote, value);
                 if (targetFree)
+                {
                     selectedNote_ = value;
+                    noteMoveRefusal_.clear();
+                }
+                else
+                {
+                    noteMoveRefusal_ = juce::String ("note move refused: note ") + juce::String (value)
+                                       + " already holds a note at step " + juce::String (dragTargetStep + 1);
+                }
             }
             break;
         case Drag::pan:

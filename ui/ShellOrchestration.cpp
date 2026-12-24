@@ -680,6 +680,21 @@ void fillStreamCells (MainView::TransportState& state, gc::core::io::OutputRoute
                           : (int) gc::core::project::ProjectController::SaveState::closed;
 }
 
+// Story 28.3 (Epic 1 retro A14): the pane refusal's three-second latch (the
+// transport strip's message slot).
+juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, juce::String& refusalText)
+{
+    const juce::String now = stepsPane.noteMoveRefusal();
+    if (now.isNotEmpty() && now != refusalText)
+    {
+        refusalText = now;
+        refusalTicks = 30;
+    }
+    if (refusalTicks > 0 && --refusalTicks == 0)
+        refusalText.clear();
+    return refusalText;
+}
+
 // Story 28.2 (Epic 1 retro A14): the output route classification handler (the
 // story-18 AD-12/AD-21 body, extracted verbatim from both shells and given the
 // route/name memory the chrome needs).

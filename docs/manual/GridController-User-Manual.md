@@ -164,7 +164,7 @@ Every gesture commits exactly one undoable step on release. An unchanged gesture
 
 For a melodic pad's row, a NOTE strip appears under the velocity lane: steps run left to right, and the vertical axis is the note number. Each recorded note is a cell showing its note number and filled to its velocity; the selected record has an amber outline.
 
-Tap a note cell to select it. Drag a note cell up or down to move it to another note; the commit is one undoable move. If the target key already holds a note at that step, the move is refused and the selection stays on the original note. Drag the empty strip vertically to scroll the note axis (it spans notes 0 to 127). The velocity lane follows the selected note when you drag it, and the step editor edits the selected note record, note-qualified.
+Tap a note cell to select it. Drag a note cell up or down to move it to another note; the commit is one undoable move. If the target key already holds a note at that step, the move is refused, the selection stays on the original note, and the transport strip's message line names the reason for three seconds. Drag the empty strip vertically to scroll the note axis (it spans notes 0 to 127). The velocity lane follows the selected note when you drag it, and the step editor edits the selected note record, note-qualified.
 
 ## Pattern settings: LEN and SWING
 
