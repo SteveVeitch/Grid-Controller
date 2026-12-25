@@ -1,0 +1,54 @@
+# Epic 3 pre-cutover behaviour fixtures (story 40)
+
+Recorded with the toolkit still linked, at commit `e944b89` (the last commit
+before Epic 3 starts), by `tests/tools/CaptureTool.cpp` (target
+`gc_capture_epic3`). These files are the **expected outputs** the Epic 3
+replacements (stories 42-46) must reproduce. They are committed data, not a
+ctest; the gate stays at 4/4.
+
+## Regenerate
+
+From the repository root (Windows, Release build), on story 40's commit or
+any later commit with the toolkit still linked (story 50 deletes the tool):
+
+```
+build-windows.bat
+build\tests\gc_capture_epic3.exe tests\fixtures\epic3
+```
+
+The capture tool is built from the still-linked toolkit. For a scratch
+worktree at `e944b89` (before the tool existed), copy
+`tests/tools/CaptureTool.cpp` and the `gc_capture_epic3` target block from
+`tests/CMakeLists.txt` into it and run the same command. Two consecutive runs
+into empty directories must give byte-identical files (AC3, verified). The
+tool does not delete files already present in the output directory:
+regenerate into an empty directory.
+
+Clean-room rule: every replacement is written from these fixtures and a
+behavioural description; no toolkit source or header is copied into the
+repository.
+
+## Sets
+
+| Folder | Contents | Used by |
+|---|---|---|
+| `text/formatting.tsv` | `key<TAB>value`: integer and double `String` text (default, 0/2/17 decimal places, scientific), `String::formatted` specifiers the project uses, `toHexString` of integers and bytes | story 42 |
+| `json/vars-one-line.json`, `json/vars-indented.json`, `json/scalars.tsv` | JSON writer bytes (one-line and indented) over nested objects, arrays, escapes, control characters and raw UTF-8; top-level scalar and array shapes | story 43 |
+| `json/container-pushes.json`, `json/container-pushes-indented.json`, `json/container-after-undo.json` | The v12 project container of a fixture project after five commands (tempo, capture tier, pattern length, swing, quantise) and after one undo (so both undo and redo history entries are recorded) | story 43 |
+| `sha256/digests.tsv` | SHA-256 hex digests: empty, short, NIST vectors, block-boundary lengths, 100000-byte pattern | story 44 |
+| `zip/archive.zip`, `zip/readback.tsv` | A stored + a deflated entry written by the current zip builder (fixed DOS-safe timestamp 1980-01-01), and the read-back metadata + content hashes | story 43 |
+| `xml/*.xpm`, `xml/parsed.txt` | The kit-pack program fixtures of `PackImporterTests` (alpha, beta, nested) plus an entities/comments fixture and a malformed one; for each: parse result, tree dump (tag, attributes in order, `getAllSubText`, text children) and `toString()` | story 43 |
+| `audio/*.bin` | Input bytes: WAV 16/24/32-bit integer, 32-bit float, 64-bit float and WAVE_FORMAT_EXTENSIBLE (24-bit); AIFF 16-bit (44.1 kHz mono, 48 kHz stereo, 80-bit sample-rate field); a two-frame MP3 | stories 43/44 |
+| `audio/*.decoded.f32`, `audio/*.resampled.f32`, `audio/manifest.tsv` | Decoded PCM (interleaved float32 little-endian, one 4-byte value per channel per frame), and the same PCM resampled to the other rate (44.1k <-> 48k) through the Catmull-Rom interpolator; `manifest.tsv` holds metadata (format, channels, rate, bits, samples) and SHA-256 of each PCM blob | story 44 |
+
+Notes:
+
+- The 64-bit float WAV is **refused** by the current guarded decode (the
+  toolkit's WAV reader accepts 8/16/24/32-bit only). `audio/manifest.tsv`
+  records the verbatim refusal text and no decoded PCM; the replacement must
+  refuse it the same way.
+- Audio inputs are committed with `git add -f` (the repository ignores audio
+  extensions by default). Their names are `.bin` because the decode probes by
+  content, not extension.
+- Raw PCM is stored as little-endian IEEE-754 float32; compare bit patterns.
+- `json/*.json` files end with one `\n` appended by the capture tool.

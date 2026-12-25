@@ -1,0 +1,5 @@
+# entries	2
+index	filename	uncompressedSize	isSymbolicLink	externalFileAttributes	fileTimeMs	contentBytes	sha256
+0	stored/note.txt	6250	0	0	315532800000	6250	2bfba7e4c71ee514410f59c2325661b77a469abb60e9773704e0820e1a46e98d
+1	deflated/note.txt	16915	0	0	315532800000	16915	dcc791220ae2adfd923b8a5edc7580d58958c31ca69ec0e150864720f9582934
+lookup	direct-name	found

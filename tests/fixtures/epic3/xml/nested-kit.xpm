@@ -1,0 +1,2 @@
+<?xml version="1.0"?>
+<MPCVObject><Program type="Drum"><ProgramName>Nested Kit</ProgramName><Instruments><Instrument number="1"><MuteGroup>0</MuteGroup><Polyphony>1</Polyphony><Layers><Layer number="1"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan><TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd><SampleName>Kick</SampleName></Layer></Layers></Instrument></Instruments></Program></MPCVObject>

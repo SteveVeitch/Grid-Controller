@@ -71,6 +71,14 @@ add_test (NAME gc_ui_tests COMMAND gc_ui_tests)
 # Story 23: the compiled manual is GENERATED from the master Markdown at build
 # time. This check fails if the committed master (or the generator) drifts from
 # the generated TU in the build tree — the same source the UI tests link.
+# Story 40 (Epic 3): the pre-cutover behaviour fixtures. An opt-in capture tool,
+# NOT a ctest: it regenerates tests/fixtures/epic3/ while the toolkit is still
+# linked. The committed fixtures are the record; the gate stays 4/4.
+add_executable (gc_capture_epic3 tools/CaptureTool.cpp)
+target_link_libraries (gc_capture_epic3
+    PRIVATE
+        gc_core)
+
 add_test (NAME manual_source_check
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/generate_manual.py"
             --source "${PROJECT_SOURCE_DIR}/docs/manual/GridController-User-Manual.md"

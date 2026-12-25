@@ -1,0 +1,232 @@
+String(int) from int8 -128	-128
+String(int) from int8 -1	-1
+String(int) from int8 0	0
+String(int) from int8 1	1
+String(int) from int8 127	127
+String(unsigned int) from uint8 0	0
+String(unsigned int) from uint8 1	1
+String(unsigned int) from uint8 127	127
+String(unsigned int) from uint8 128	128
+String(unsigned int) from uint8 255	255
+String(int) from int16 -32768	-32768
+String(int) from int16 -1	-1
+String(int) from int16 0	0
+String(int) from int16 1	1
+String(int) from int16 32767	32767
+String(unsigned int) from uint16 0	0
+String(unsigned int) from uint16 1	1
+String(unsigned int) from uint16 65535	65535
+String(int) from int32 -2147483648	-2147483648
+String(int64) from int32 -2147483648	-2147483648
+String(int) from int32 -1	-1
+String(int64) from int32 -1	-1
+String(int) from int32 0	0
+String(int64) from int32 0	0
+String(int) from int32 1	1
+String(int64) from int32 1	1
+String(int) from int32 2147483647	2147483647
+String(int64) from int32 2147483647	2147483647
+String(unsigned int) from uint32 0	0
+String(uint64) from uint32 0	0
+String(unsigned int) from uint32 1	1
+String(uint64) from uint32 1	1
+String(unsigned int) from uint32 2147483648	2147483648
+String(uint64) from uint32 2147483648	2147483648
+String(unsigned int) from uint32 4294967295	4294967295
+String(uint64) from uint32 4294967295	4294967295
+String(int64) -9223372036854775808	-9223372036854775808
+String(int64) -1000000000000	-1000000000000
+String(int64) -1	-1
+String(int64) 0	0
+String(int64) 1	1
+String(int64) 1000000000000	1000000000000
+String(int64) 9223372036854775807	9223372036854775807
+String(uint64) 0	0
+String(uint64) 1	1
+String(uint64) 1000000000000	1000000000000
+String(uint64) 18446744073709551615	18446744073709551615
+String(double) 0.0	0
+String(double,0) 0.0	0
+String(double,2) 0.0	0.00
+String(double,17) 0.0	0.00000000000000000
+String(double,2,true) 0.0	0.00e+00
+String(double) -0.0	-0
+String(double,0) -0.0	-0
+String(double,2) -0.0	-0.00
+String(double,17) -0.0	-0.00000000000000000
+String(double,2,true) -0.0	-0.00e+00
+String(double) 1.0	1
+String(double,0) 1.0	1
+String(double,2) 1.0	1.00
+String(double,17) 1.0	1.00000000000000000
+String(double,2,true) 1.0	1.00e+00
+String(double) -1.0	-1
+String(double,0) -1.0	-1
+String(double,2) -1.0	-1.00
+String(double,17) -1.0	-1.00000000000000000
+String(double,2,true) -1.0	-1.00e+00
+String(double) 0.5	0.5
+String(double,0) 0.5	0.5
+String(double,2) 0.5	0.50
+String(double,17) 0.5	0.50000000000000000
+String(double,2,true) 0.5	5.00e-01
+String(double) -0.5	-0.5
+String(double,0) -0.5	-0.5
+String(double,2) -0.5	-0.50
+String(double,17) -0.5	-0.50000000000000000
+String(double,2,true) -0.5	-5.00e-01
+String(double) 0.1	0.1
+String(double,0) 0.1	0.1
+String(double,2) 0.1	0.10
+String(double,17) 0.1	0.10000000000000001
+String(double,2,true) 0.1	1.00e-01
+String(double) -0.1	-0.1
+String(double,0) -0.1	-0.1
+String(double,2) -0.1	-0.10
+String(double,17) -0.1	-0.10000000000000001
+String(double,2,true) -0.1	-1.00e-01
+String(double) 1/3	0.333333
+String(double,0) 1/3	0.333333
+String(double,2) 1/3	0.33
+String(double,17) 1/3	0.33333333333333331
+String(double,2,true) 1/3	3.33e-01
+String(double) -2/3	-0.666667
+String(double,0) -2/3	-0.666667
+String(double,2) -2/3	-0.67
+String(double,17) -2/3	-0.66666666666666663
+String(double,2,true) -2/3	-6.67e-01
+String(double) pi	3.14159
+String(double,0) pi	3.14159
+String(double,2) pi	3.14
+String(double,17) pi	3.14159265358979312
+String(double,2,true) pi	3.14e+00
+String(double) 123456.789	123457
+String(double,0) 123456.789	123457
+String(double,2) 123456.789	123456.79
+String(double,17) 123456.789	123456.78900000000430737
+String(double,2,true) 123456.789	1.23e+05
+String(double) 1e-9	1e-09
+String(double,0) 1e-9	1e-09
+String(double,2) 1e-9	0.00
+String(double,17) 1e-9	0.00000000100000000
+String(double,2,true) 1e-9	1.00e-09
+String(double) 1e-30	1e-30
+String(double,0) 1e-30	1e-30
+String(double,2) 1e-30	0.00
+String(double,17) 1e-30	0.00000000000000000
+String(double,2,true) 1e-30	1.00e-30
+String(double) 1e-300	1e-300
+String(double,0) 1e-300	1e-300
+String(double,2) 1e-300	0.00
+String(double,17) 1e-300	0.00000000000000000
+String(double,2,true) 1e-300	1.00e-300
+String(double) 1e20	1e+20
+String(double,0) 1e20	1e+20
+String(double,2) 1e20	100000000000000000000.00
+String(double,17) 1e20	100000000000000000000.00000000000000000
+String(double,2,true) 1e20	1.00e+20
+String(double) 1e300	1e+300
+String(double,0) 1e300	1e+300
+String(double,2) 1e300	100000000000000005250476025520442024870446858110
+String(double,17) 1e300	100000000000000005250476025520442024870446858110
+String(double,2,true) 1e300	1.00e+300
+String(double) min-normal	2.22507e-308
+String(double,0) min-normal	2.22507e-308
+String(double,2) min-normal	0.00
+String(double,17) min-normal	0.00000000000000000
+String(double,2,true) min-normal	2.23e-308
+String(double) max-double	1.79769e+308
+String(double,0) max-double	1.79769e+308
+String(double,2) max-double	179769313486231570814527423731704356798070567525
+String(double,17) max-double	179769313486231570814527423731704356798070567525
+String(double,2,true) max-double	1.80e+308
+String(double) 0.1+0.2	0.3
+String(double,0) 0.1+0.2	0.3
+String(double,2) 0.1+0.2	0.30
+String(double,17) 0.1+0.2	0.30000000000000004
+String(double,2,true) 0.1+0.2	3.00e-01
+String(double) 0.30000000000000004	0.3
+String(double,0) 0.30000000000000004	0.3
+String(double,2) 0.30000000000000004	0.30
+String(double,17) 0.30000000000000004	0.30000000000000004
+String(double,2,true) 0.30000000000000004	3.00e-01
+String(double) 2^53+1	9.0072e+15
+String(double,0) 2^53+1	9.0072e+15
+String(double,2) 2^53+1	9007199254740992.00
+String(double,17) 2^53+1	9007199254740992.00000000000000000
+String(double,2,true) 2^53+1	9.01e+15
+String(double) 1000000.0	1e+06
+String(double,0) 1000000.0	1e+06
+String(double,2) 1000000.0	1000000.00
+String(double,17) 1000000.0	1000000.00000000000000000
+String(double,2,true) 1000000.0	1.00e+06
+String(double) 123456789012345.0	1.23457e+14
+String(double,0) 123456789012345.0	1.23457e+14
+String(double,2) 123456789012345.0	123456789012345.00
+String(double,17) 123456789012345.0	123456789012345.00000000000000000
+String(double,2,true) 123456789012345.0	1.23e+14
+String(double) -1.5e-7	-1.5e-07
+String(double,0) -1.5e-7	-1.5e-07
+String(double,2) -1.5e-7	-0.00
+String(double,17) -1.5e-7	-0.00000015000000000
+String(double,2,true) -1.5e-7	-1.50e-07
+String(double) 1.5e-7	1.5e-07
+String(double,0) 1.5e-7	1.5e-07
+String(double,2) 1.5e-7	0.00
+String(double,17) 1.5e-7	0.00000015000000000
+String(double,2,true) 1.5e-7	1.50e-07
+String(double) 2.5e-7	2.5e-07
+String(double,0) 2.5e-7	2.5e-07
+String(double,2) 2.5e-7	0.00
+String(double,17) 2.5e-7	0.00000025000000000
+String(double,2,true) 2.5e-7	2.50e-07
+String(double) float(0.1)	0.1
+String(double,0) float(0.1)	0.1
+String(double,2) float(0.1)	0.10
+String(double,17) float(0.1)	0.10000000149011612
+String(double,2,true) float(0.1)	1.00e-01
+String(double) float(1/3)	0.333333
+String(double,0) float(1/3)	0.333333
+String(double,2) float(1/3)	0.33
+String(double,17) float(1/3)	0.33333334326744080
+String(double,2,true) float(1/3)	3.33e-01
+formatted %03d 7	007
+formatted %03d -7	-07
+formatted %d -42	-42
+formatted %02d:%02d.%03d	01:02.009
+formatted %02d:%02d.%03d carry	59:59.999
+formatted %.1f 120.0	120.0
+formatted %.1fkHz 44.1	44.1kHz
+formatted %.1f BPM 120.0	120.0 BPM
+formatted %.2f 0.0	0.00
+formatted %.2f -0.005	-0.01
+formatted %.2f 2.675	2.67
+formatted %.3f 1.23456	1.235
+formatted %.10f 0.1	0.1000000000
+formatted %g 0.0001234	0.0001234
+formatted %g 120000.0	120000
+formatted %g 44100.0	44100
+formatted %g 0.00000441	4.41e-06
+formatted %lld big	9007199254740993
+formatted %lld negative	-9007199254740993
+formatted %x 255	ff
+formatted %X 255	FF
+formatted %08X 255	000000FF
+formatted %u max	4294967295
+formatted %5d 42	   42
+formatted %-5d 42	42   |
+formatted %+d 5	+5
+formatted percent 100%%	100%
+formatted percent %d%%	50%
+formatted %d.%03d BPM	120.500 BPM
+formatted %d / %d files	3 / 10 files
+formatted frames line	48000 frames @44100Hz 2ch - dropped 0
+toHexString(int64) 0	0
+toHexString(int64) 1	1
+toHexString(int64) -1	ffffffffffffffff
+toHexString(int64) 255	ff
+toHexString(int64) 9007199254740993	20000000000001
+toHexString(uint64) max	ffffffffffffffff
+toHexString(void*,8,1)	00 0f 10 ff de ad be ef
+toHexString(void*,8,2)	000f 10ff dead beef
+toHexString(void*,8,4)	000f10ff deadbeef

@@ -2,7 +2,7 @@
 title: 'Story 40 - Pre-cutover behaviour fixtures'
 type: 'refactor'
 created: '2026-12-25'
-status: 'backlog'
+status: 'review'
 route: 'dispatch'
 baseline_commit: e944b89
 review_loop_iteration: 0
@@ -75,6 +75,93 @@ toolkit stays linked and in use everywhere. `[no-manual]`.
   reachable at `e944b89`; a later story that finds a gap adds the fixture
   from a scratch worktree at that tag.
 
+## Implementation Notes
+
+- `tests/tools/CaptureTool.cpp` -> `gc_capture_epic3` (tests/CMakeLists.txt,
+  linked to gc_core only, NOT a ctest): takes one argument (output dir) and
+  writes every D40-b set from the current code paths.
+- `tests/fixtures/epic3/` (48 data files + README.md), committed:
+  - `text/formatting.tsv` - integer widths (int8..uint64, bounds), doubles
+    (default, 0/2/17 decimal places, scientific; incl. min-normal, max,
+    2^53+1, 0.1+0.2, float->double), `String::formatted` specifiers the
+    project uses (%d %03d %02d %lld %g %.1f %.2f %.3f %.10f %x %X %08X %u
+    %5d %-5d %+d %% ...), `toHexString` of int64/uint64 and of bytes
+    (groupSize 1/2/4).
+  - `json/vars-one-line.json`, `json/vars-indented.json` - one juce::var tree
+    (ints, bools, escapes, control chars, raw UTF-8, nested objects/arrays,
+    empty object/array, array of objects) through JSON::toString (true/false);
+    `json/scalars.tsv` - void, top-level array/int/string/bool shapes.
+  - `json/container-pushes.json`, `json/container-pushes-indented.json`,
+    `json/container-after-undo.json` - Container::serialise (v12) of a
+    ProjectDoc after five pushed commands (setTempo 120000->132000,
+    setCaptureTier 90->120, setPatternLength 16->32, setSwing 50->58,
+    setQuantiseStrength 100->75), then after one undo (redo side populated).
+  - `sha256/digests.tsv` - empty, abc, quick-brown-fox, NIST two-block and
+    million-a, lengths 55/56/63/64/65/119/120/127/128/129, 100000-byte
+    pattern, zeros-32, ones-100.
+  - `zip/archive.zip` - a stored (level 0) and a deflated (level 6) entry
+    written by ZipFile::Builder with a fixed DOS-safe time (1980-01-01Z);
+    `zip/readback.tsv` - entries, sizes, attrs, fileTimeMs, content bytes +
+    SHA-256, direct name lookup.
+  - `xml/*.xpm` + `xml/parsed.txt` - alpha/beta/nested kit-pack fixtures from
+    PackImporterTests, an entities/comments/CDATA fixture and a malformed one;
+    parse verdict, tree dump (tag, attributes in order, getAllSubText, text
+    children) and toString(). Only the malformed input fails to parse.
+  - `audio/*.bin` (inputs) + `*.decoded.f32` + `*.resampled.f32` +
+    `audio/manifest.tsv` - 96-frame synthetic signals: WAV 16/24/32-bit int,
+    32-bit float, 64-bit float, extensible 24-bit stereo; AIFF 16-bit
+    (44.1 kHz mono / 48 kHz stereo, 80-bit rate field); a 2-frame 44.1 kHz
+    mono MP3. Decoded PCM is interleaved little-endian float32; resampled
+    through juce::Interpolators::CatmullRom with
+    outLen = length * projectRate / srcRate and
+    speedRatio = srcRate / projectRate (the SamplePool / Importer formulas),
+    each channel one whole-buffer process call.
+- **Finding (recorded, not a defect):** the 64-bit float WAV is **refused**
+  by the current guarded decode - the toolkit's WAV reader accepts 8/16/24/32
+  bits only (hasValidFormat). `audio/manifest.tsv` records the verbatim
+  refusal text (`the decode stage refused the source (wav reader refused the
+  bytes; aiff reader refused the bytes; mp3 reader refused the bytes)`) and
+  writes no PCM for it; D40-b's "each decoded" cannot be met for that one
+  input, and story 44 must reproduce the refusal.
+- 64-bit float input, the MP3 and all other inputs were produced in-tool
+  (deterministic signal; no source file from the toolkit is copied). The MP3
+  bytes are the same minimal 2-frame construction LibraryTests uses.
+- `tests/fixtures/epic3/.gitattributes` (`* -text`): the root `* text=auto`
+  would otherwise rewrite fixture line endings on checkout and break the
+  byte-identical regenerative check.
+- Census (`rg -c -i juce`, files): core 61, ui 27, shells 38, tests 21 (up
+  from 20 - CaptureTool.cpp), CMakeLists 1. No `core/`, `ui/`, `shells/`
+  code changed; no manual change (behaviour unchanged).
+
+## Verification
+
+- `build-windows.bat test` with `CMAKE_BUILD_PARALLEL_LEVEL=2` (2026-12-25):
+  ctest 4/4 - `gc_core_tests` **407 cases / 567,199 assertions**,
+  `gc_ui_tests` **265 cases / 14,543 assertions**, `manual_source_check`
+  passed, `shell_twin_parity_check` passed. Goldens unchanged (tests green).
+- Reproducibility (AC3): two consecutive captures into separate empty
+  directories - 48/48 files byte-identical (SHA-256 compared).
+- Android: not touched (no Android build change); no device leg.
+- Hand-check legs: none opened by this story.
+
 ## Review Triage Log
 
-- (none yet)
+- 2026-12-25 three-lens review (blind, edge-case, verification-gap) over the
+  story-40 diff:
+  - **REV-1 (LOW) - fixed:** README said the fixtures regenerate "at
+    e944b89", but the capture tool is added by story 40; reworded - regenerate
+    from this story's commit, or copy CaptureTool.cpp + the CMake target into a
+    scratch worktree at e944b89.
+  - **REV-2 (LOW) - fixed:** the root `* text=auto` would rewrite fixture line
+    endings on checkout; added `tests/fixtures/epic3/.gitattributes` (`* -text`).
+  - **REV-3 (LOW) - recorded, not fixed:** the 64-bit float WAV is refused by
+    the current guarded decode (toolkit WAV reader supports 8/16/24/32 bits
+    only); the refusal is recorded verbatim in `audio/manifest.tsv` and D40-b's
+    "each decoded" is noted as unmet for that one input. Story 44 must
+    reproduce the refusal.
+  - **REV-4 (LOW) - documented:** the capture tool does not clear the output
+    directory; README now says to regenerate into an empty directory.
+- Gate re-run after the fixes (Windows, 2026-12-25, `build-windows.bat test`,
+  `CMAKE_BUILD_PARALLEL_LEVEL=2`): ctest 4/4 - core 407/567,199, UI
+  265/14,543, manual_source_check passed, shell_twin_parity_check passed;
+  goldens unchanged. Status review.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- a comment before the root -->
+<MPCVObject>
+  <Program type="Drum" name="A &amp; B &lt;c&gt; &quot;d&quot; &apos;e&apos;">
+    <ProgramName>Entities &#65;&#x42;C</ProgramName>
+    <!-- a comment inside -->
+    <Instrument number="1">
+      <SampleName><![CDATA[Raw <text> & stuff]]></SampleName>
+    </Instrument>
+  </Program>
+</MPCVObject>

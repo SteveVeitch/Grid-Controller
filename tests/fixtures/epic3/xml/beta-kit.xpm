@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<MPCVObject>
+  <Program type="Drum">
+    <ProgramName>Beta Kit With A Deliberately Overlong Program Name</ProgramName>
+    <Instrument number="17">
+      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>
+      <Layers>
+        <Layer number="1"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan><TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd><SampleName>Tom One</SampleName></Layer>
+      </Layers>
+    </Instrument>
+  </Program>
+</MPCVObject>

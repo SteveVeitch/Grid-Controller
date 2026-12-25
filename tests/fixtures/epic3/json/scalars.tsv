@@ -1,0 +1,7 @@
+toString(var(), true)	null
+toString(var(), false)	null
+toString(arrayRoot, true)	[1, "a", false]
+toString(arrayRoot, false)	[\r\n  1,\r\n  "a",\r\n  false\r\n]
+toString(int, true)	42
+toString(string, true)	"x"
+toString(bool, true)	true

@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<MPCVObject>
+  <Program type="Drum">
+    <ProgramName>Alpha Kit</ProgramName>
+    <Instrument number="1">
+      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>
+      <Layers>
+        <Layer number="1"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan><TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd><SampleName>Kick One</SampleName></Layer>
+        <Layer number="2"><Active>True</Active><Volume>0.800000</Volume><Pan>0.400000</Pan><TuneCoarse>2</TuneCoarse><TuneFine>12</TuneFine><VelStart>64</VelStart><VelEnd>127</VelEnd><SampleName>Snare One</SampleName></Layer>
+      </Layers>
+    </Instrument>
+    <Instrument number="2">
+      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony><SimultTarget1>5</SimultTarget1>
+      <Layers>
+        <Layer number="1"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan><TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd><SampleName>Snare One</SampleName></Layer>
+      </Layers>
+    </Instrument>
+    <Instrument number="3">
+      <MuteGroup>9</MuteGroup><Polyphony>1</Polyphony>
+      <Layers>
+        <Layer number="1"><Active>True</Active><Volume>1.000000</Volume><Pan>0.500000</Pan><TuneCoarse>0</TuneCoarse><TuneFine>0</TuneFine><VelStart>0</VelStart><VelEnd>127</VelEnd><SampleName>Kick One</SampleName></Layer>
+      </Layers>
+    </Instrument>
+  </Program>
+</MPCVObject>
