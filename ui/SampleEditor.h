@@ -125,6 +125,9 @@ public:
         bodyTapPending = false;
         showChooser = false;
         auditioning = false;
+        pinchGuard.reset();
+        handlePreviewActive = false;
+        pendingStepper = {};
         repaint();
     }
 
@@ -178,6 +181,7 @@ public:
     // Story 37 (D37-d): pure readout formatting - mm:ss.mmm from frames at
     // the entry's stored sample rate, and the full info line.
     [[nodiscard]] static juce::String formatFrames (std::int64_t frames, int sampleRate);
+    [[nodiscard]] static juce::String metaText (int channels, int sampleRate, std::int64_t lengthSamples);
     [[nodiscard]] juce::String infoLineText() const;
 
     //==========================================================================
@@ -278,14 +282,15 @@ public:
     // juce::Component
     //==========================================================================
     void paint (juce::Graphics& g) override;
-    void resized() override {}
+    void resized() override;
 
     void mouseDown (const juce::MouseEvent& event) override;
     void mouseDrag (const juce::MouseEvent& event) override;
     void mouseUp (const juce::MouseEvent& event) override;
-    // Story 37 (D37-b): pinch zoom on the waveform (the story-9a pattern —
+    // Story 37 (D37-b): pinch zoom on the waveform (the story-9a pattern -
     // the frame under the fingers stays under them).
     void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
+    void visibilityChanged() override;
 
 private:
     enum class Drag : int { none, in, out, pan };
@@ -302,6 +307,20 @@ private:
     [[nodiscard]] int bottomButtonsHeight() const { return buttonsWrapped() ? 108 : 56; }
     [[nodiscard]] double minVisibleSpan() const;
     [[nodiscard]] std::int64_t stepFrames() const;
+    void applyStepperIndex (int index);
+    void cancelArmedPreview()
+    {
+        if (handlePreviewActive)
+        {
+            inFrame = handlePreviewIn;
+            outFrame = handlePreviewOut;
+            handlePreviewActive = false;
+        }
+        dragging = Drag::none;
+        panStarted = false;
+        bodyTapPending = false;
+        pendingStepper = {};
+    }
 
     Listener& listener;
     EntryFeed entry;
@@ -325,6 +344,19 @@ private:
     // 2026-12-25 (F166 hands-check): a two-finger touch pinch cancels the armed
     // pointer gesture and swallows the pointer stream; the shell bridge's
     // mouseMagnify owns the zoom (see ui/MultiTouchGuard.h).
+    // Story 37 QA: a stepper commits on RELEASE inside its cell (a pinch or a
+    // drag starting on the cell changes nothing); a handle grab snapshots the
+    // pair so a pinch cancels the preview back to the prior trim range.
+    struct PendingStepper
+    {
+        bool valid = false;
+        int index = -1;
+        juce::Point<float> start;
+    };
+    PendingStepper pendingStepper {};
+    bool handlePreviewActive = false;
+    std::int64_t handlePreviewIn = 0;
+    std::int64_t handlePreviewOut = 0;
     MultiTouchGuard pinchGuard;
     bool showChooser = false;
     bool auditioning = false;      // the commanded overlay (loopback-1)

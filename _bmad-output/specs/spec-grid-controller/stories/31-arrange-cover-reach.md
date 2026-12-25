@@ -105,8 +105,29 @@ Epic 2 workstream W3. Ledger: `deferred-work.md:432-434` (opened) and
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Hands-check findings (Fold7 adb pass 2026-12-25): one MEDIUM (cover hint overprint) - fixed in `0ba3422`,
-  re-verified on device; gate after the fix: ctest 4/4, core 404/567,163, UI 253/14,386, goldens unchanged.
-- Owner device legs: F161 PASSED 2026-12-25; W146 OPEN.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (MEDIUM) - fixed:** on the narrow cover header the short hint discarded a shell hint/refusal
+    (feed.hint) and hid the capture readout even while capture was armed or capturing. Now feed.hint wins
+    the hint slot; ARMED/CAPTURING keeps the readout and drops the short hint; the short hint only replaces
+    the idle readout. Manual chapters 8 and 12 updated; SessionTests case added.
+  - **REV-2 (MEDIUM) - fixed:** the full header hint was chosen for widths 536..723 although its rect
+    (width-416) could not hold it even at the fitted scale (it clipped). The threshold is now width-416 <
+    308 (short hint below 724 px) and the fitted minimum scale 0.5 for the hint; the 748/401/355 expectations
+    are pinned. A mid-width pixel check is ledgered as a test gap.
+  - **REV-3 (LOW) - fixed:** the connector line between a selected region and its grip could draw a stray
+    1 px mark inside the block when the grip partially overlapped it; now drawn only for strictly outside
+    grips with clamped endpoints.
+  - **REV-4 (LOW) - rejected (design):** the selected region's remove zone is a 1..8 px cell on the raw
+    block and fires on press; D31-c freezes "the X is live whenever painted, no width condition" (the
+    story-17 reachability fix). Tiny-target residual ledgered from story 17 remains.
+  - **REV-5 (LOW) - accepted:** the 8 px amber grip is smaller than 44 dp and can take priority over a
+    neighbour's widened rect; D31-a/D31-b freeze the painted-where-hit 8 px cell and the three-pass order.
+  - **REV-6 (LOW) - accepted:** the 4 px lane scroll bar is an indicator; the track-name column is the scroll
+    handle (story 24/31 D31-d) and the thumb moves proportionally to content scroll by design. Residual ledgered.
+  - **REV-7 (LOW) - ledgered (verification gaps):** raw-rect-before-widened hit ordering, the connector pixel,
+    the thumb's amber-while-dragged colour and the short-hint paint guard are pinned by geometry/predicate
+    tests rather than pixel tests; no paint check for those four.
+  - Follow-up fix from the device pass (0ba3422 - cover hint overprinting the capture readout) recorded: already
+    fixed before this review; REV-1 refines it (capture state keeps priority).
+- Owner device legs: F161 PASSED 2026-12-25; F153 PASSED; W146 OPEN. Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

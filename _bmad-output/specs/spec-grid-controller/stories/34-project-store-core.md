@@ -108,7 +108,34 @@ Blueprint: `epic-2-blueprint.md` section 2 story 34. Container stays v12.
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Device legs are story 35's W148 / F164: **F164 PASSED** 2026-12-25 (adb-driven; migration, switch/relaunch,
-  rename, duplicate, delete after the `0ba3422` delete-card fix); **W148 OPEN**.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (HIGH) - fixed:** a refused legacy migration fell through to createNamed(Project-1) in the
+    freshly created projects folder, stranding the legacy project and making later migration skip it (the
+    list was non-empty). The shared projectLaunchOpen now continues on the legacy path when migration
+    refuses (D34-h), and migration is idempotent by the legacy files, not by the list. Test added.
+  - **REV-2 (HIGH) - fixed:** renameOpenProject moved an older autosave beside the new project file; the
+    next open preferred the stale autosave and lost edits made after the last autosave. Rename now writes the
+    current state to the new file, removes the old autosave after commit (never moves it), and a cleanup
+    failure is a warning, not a refusal after the rename applied. Tests updated + post-autosave edit case.
+  - **REV-3 (MEDIUM) - fixed:** a damaged/empty registry with existing projects created a fresh Project-N,
+    and an active name pointing at a missing/corrupt project refused launch. projectLaunchOpen falls back
+    through the stored projects (and opens the legacy path on migration refusal); loadRegistry validates
+    active/recent names so a path-like active string is ignored. Tests added.
+  - **REV-4 (MEDIUM) - fixed:** createNamed wrote the registry active entry before the engine verdict, so a
+    refused switch left an empty project as launch-active. Shell create passes makeRegistryActive=false; the
+    engine switch records the name on success; applyResetVerdict rolls back a refused created project.
+  - **REV-5 (MEDIUM) - fixed:** switchToPathLocked autosaved the outgoing project without the AD-17 gate;
+    the switch now refuses while a capture hold or a command is mid-application. rename/duplicate also check
+    quiescence before serialising (a data race on doc/undo during an engine command remains - ledgered).
+  - **REV-6 (MEDIUM) - fixed:** deleteProject removed the project file first, so a failed autosave removal
+    left an orphan autosave that blocked the name from createNamed. Removal order is now lock, autosave,
+    project file.
+  - **REV-7 (LOW) - ledgered:** the engine-thread doc mutation is not under serializationMutex_, so rename/
+    duplicate still race a doc command inside the gate check; routing them through an engine command is a
+    follow-up. Reserved Windows device names (CON, NUL, ...) are not rejected by isValidProjectName. A
+    corrupt-target switch still autosaves the outgoing project before falling back; double failure leaves the
+    controller closed. Each ledgered.
+  - **REV-8 (LOW) - ledgered:** shell glue tests remain thin (projectShellCreate/Open/Rename/Duplicate/Delete
+    bodies; projectLaunchOpen now has tests). ProjectPane list viewport event routing is not exercised.
+- Device legs are story 35's: F164 PASSED 2026-12-25; W148 OPEN. Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

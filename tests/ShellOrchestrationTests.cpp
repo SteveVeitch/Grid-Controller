@@ -1031,15 +1031,24 @@ TEST_CASE ("patternsDirectoryFor is the patterns folder inside the app data dire
     CHECK (shell::patternFilePathFor (services, "Pattern-1")
            == juce::File (dir).getChildFile ("Pattern-1.gcpat").getFullPathName());
 
-    // The refresh creates the directory and pushes the stored names sorted,
-    // ignoring anything that is not a .gcpat file.
+    // The refresh creates a missing directory; the listing is sorted and
+    // ignores anything that is not a valid .gcpat file.
     gc::shell::windows::PlainFsAdapter fs;
+    const auto freshDir = scratchDir ("story39-refresh-fresh").getChildFile ("patterns").getFullPathName();
+    gc::testsupport::LogRecorder freshServices;
+    freshServices.appData = juce::File (freshDir).getParentDirectory().getFullPathName();
+    shell::refreshPatternFiles (fs, freshServices, nullptr);
+    CHECK (juce::File (freshDir).exists());
+
     REQUIRE (juce::File (dir).createDirectory().wasOk());
     REQUIRE (juce::File (dir).getChildFile ("b-file.gcpat").replaceWithText ("{}"));
     REQUIRE (juce::File (dir).getChildFile ("A-file.gcpat").replaceWithText ("{}"));
     REQUIRE (juce::File (dir).getChildFile ("notes.txt").replaceWithText ("x"));
-    shell::refreshPatternFiles (fs, services, nullptr);
-    CHECK (juce::File (dir).exists());
+    REQUIRE (juce::File (dir).getChildFile ("bad name.gcpat").replaceWithText ("{}"));
+    const auto listed = shell::storedPatternNames (fs, services);
+    REQUIRE (listed.size() == 2);
+    CHECK (listed[0] == "A-file");
+    CHECK (listed[1] == "b-file");
 }
 
 TEST_CASE ("story 39: pattern files export from and import into the patterns store")
@@ -1087,4 +1096,134 @@ TEST_CASE ("story 39: pattern files export from and import into the patterns sto
     project::PatternFileData loaded;
     REQUIRE (project::PatternFile::readPatternFile (fs, stored, loaded, reason).ok);
     CHECK (loaded == other);
+
+    // QA: re-importing a file whose embedded name already exists is refused
+    // visibly and leaves the stored pattern untouched (never a silent overwrite).
+    const auto beforeBytes = juce::File (stored).loadFileAsString();
+    shell::patternShellImportFrom (nullptr, fs, source, fs, services);
+    CHECK (juce::File (stored).loadFileAsString() == beforeBytes);
+    CHECK (services.hasLine ("already exists"));
+
+    // QA: a corrupt stored file yields the -1 sentinel (no bogus "0 step(s)").
+    REQUIRE (juce::File (shell::patternFilePathFor (services, "Broken")).replaceWithText ("not json"));
+    CHECK (shell::patternShellStepCount (fs, services, "Broken") == -1);
+    CHECK (shell::patternShellStepCount (fs, services, "Missing") == -1);
+
+    // QA: the Windows/local export path is an atomic write (no temp left
+    // behind, the file parses back).
+    const auto atomicDest = dir.getChildFile ("atomic.gcpat").getFullPathName();
+    shell::patternShellExportTo (nullptr, fs, services, "Pattern-1", fs, atomicDest, true);
+    REQUIRE (juce::File (atomicDest).existsAsFile());
+    CHECK_FALSE (juce::File (atomicDest + ".tmp").exists());
+    project::PatternFileData atomicRound;
+    REQUIRE (project::PatternFile::readPatternFile (fs, atomicDest, atomicRound, reason).ok);
+    CHECK (atomicRound == data);
+}
+
+TEST_CASE ("story 34/35 QA: projectLaunchOpen composes migration, registry and fallbacks")
+{
+    // A first run with nothing stored creates the default named project.
+    {
+        const auto dir = scratchDir ("story35-launch-first");
+        gc::shell::windows::PlainFsAdapter fs;
+        gc::testsupport::LogRecorder services;
+        services.appData = dir.getFullPathName();
+        REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+        REQUIRE (juce::File (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+        project::ProjectController controller (fs, services);
+        const auto launch = shell::projectLaunchOpen (controller, services,
+                                                      dir.getChildFile ("ui-grid.gcp").getFullPathName());
+        REQUIRE (launch.ok);
+        CHECK (launch.createdNewProject);
+        CHECK (controller.isOpen());
+        CHECK (controller.projectName() == "Project-1");
+        CHECK (juce::File (launch.projectLogicalPath).existsAsFile());
+    }
+
+    // A damaged/missing active entry never creates a new project over a
+    // non-empty store: it falls back to a stored project.
+    {
+        const auto dir = scratchDir ("story35-launch-fallback");
+        gc::shell::windows::PlainFsAdapter fs;
+        gc::testsupport::LogRecorder services;
+        services.appData = dir.getFullPathName();
+        REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+        REQUIRE (juce::File (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+        {
+            project::ProjectController seed (fs, services);
+            REQUIRE (seed.createNamed ("Song-One").ok);
+            REQUIRE (seed.close().ok);
+        }
+        REQUIRE (juce::File (services.appData).getChildFile ("projects.json")
+                     .replaceWithText ("{\"format\":1,\"active\":\"Ghost\",\"recent\":[]}"));
+        project::ProjectController controller (fs, services);
+        const auto launch = shell::projectLaunchOpen (controller, services,
+                                                      dir.getChildFile ("ui-grid.gcp").getFullPathName());
+        REQUIRE (launch.ok);
+        CHECK_FALSE (launch.createdNewProject);
+        CHECK (controller.projectName() == "Song-One");
+        CHECK (controller.activeProjectName() == "Song-One");
+
+        // An active name with path characters is ignored by the registry load.
+        REQUIRE (juce::File (services.appData).getChildFile ("projects.json")
+                     .replaceWithText ("{\"format\":1,\"active\":\"../evil\",\"recent\":[]}"));
+        project::ProjectController reader (fs, services);
+        CHECK (reader.activeProjectName().isEmpty());
+    }
+
+    // D34-h: a refused legacy migration continues on the legacy path.
+    {
+        const auto dir = scratchDir ("story35-launch-legacy");
+        gc::shell::windows::PlainFsAdapter realFs;
+        gc::testsupport::LogRecorder services;
+        services.appData = dir.getFullPathName();
+        REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+        REQUIRE (juce::File (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+        const auto legacyPath = dir.getChildFile ("ui-grid.gcp").getFullPathName();
+        {
+            project::ProjectController legacy (realFs, services);
+            REQUIRE (legacy.create (legacyPath).ok);
+            REQUIRE (legacy.save().ok);
+            REQUIRE (legacy.close().ok);
+        }
+        // A conflicting target blocks the migration (it fails soft); the launch
+        // continues on the legacy path rather than stranding the old project.
+        REQUIRE (juce::File (project::ProjectController::projectPathFor (services, "Project-1"))
+                     .createDirectory().wasOk());
+        project::ProjectController controller (realFs, services);
+        const auto launch = shell::projectLaunchOpen (controller, services, legacyPath);
+        REQUIRE (launch.ok);
+        CHECK_FALSE (launch.createdNewProject);
+        CHECK (launch.projectLogicalPath == legacyPath);
+        CHECK (controller.projectName() == "ui-grid");
+        CHECK (juce::File (legacyPath).existsAsFile());
+    }
+}
+
+TEST_CASE ("story 37 QA: bucketPeaks aggregates the shell's peak feed into the editor's requested buckets")
+{
+    const std::vector<gc::ui::SampleEditor::Peak> four { { -0.5f, 0.25f }, { -0.2f, 0.75f }, { -0.1f, 0.4f }, { -0.9f, 0.1f } };
+    const auto identity = shell::bucketPeaks (four, 4);
+    REQUIRE (identity.size() == 4);
+    for (std::size_t i = 0; i < four.size(); ++i)
+    {
+        CHECK (identity[i].minV == four[i].minV);
+        CHECK (identity[i].maxV == four[i].maxV);
+    }
+
+    const auto halved = shell::bucketPeaks (four, 2);
+    REQUIRE (halved.size() == 2);
+    CHECK (halved[0].minV == -0.5f);
+    CHECK (halved[0].maxV == 0.75f);
+    CHECK (halved[1].minV == -0.9f);
+    CHECK (halved[1].maxV == 0.4f);
+
+    CHECK (shell::bucketPeaks (four, 0).empty());
+    CHECK (shell::bucketPeaks (std::vector<gc::ui::SampleEditor::Peak> {}, 4).empty());
+
+    const std::vector<gc::core::project::Importer::PeakBucket> importer { { -0.3f, 0.6f }, { -0.1f, 0.2f } };
+    const auto mapped = shell::bucketPeaks (importer, 1);
+    REQUIRE (mapped.size() == 1);
+    CHECK (mapped[0].minV == -0.3f);
+    CHECK (mapped[0].maxV == 0.6f);
 }

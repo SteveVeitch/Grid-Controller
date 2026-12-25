@@ -159,6 +159,12 @@ private:
     std::atomic<std::int64_t> firstUnderrunSample_ { 0 };
     std::atomic<std::int64_t> lastUnderrunSample_ { 0 };
 
+    // Story 33 QA: the ONE underrun count site (producer gap, RT gap and the
+    // RT torn-read fallback): counts, latches the first position and keeps the
+    // last at the furthest position seen (a producer gap ahead of the cursor
+    // never regresses when a later RT gap counts a lower timeline position).
+    void recordUnderrun (std::int64_t position) noexcept;
+
     // Producer-side fill state.
     std::int64_t lastOrigin_ = -1;      // the previous fill origin (a BACKWARD move re-anchors)
     std::int64_t fillPos_ = 0;          // the next transport position to produce

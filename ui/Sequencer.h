@@ -262,7 +262,7 @@ public:
         // Story 39: `saved` reports a pattern file written; patternName names
         // the file for load/save results; saving selects the "Not saved" word
         // for a refused save (otherwise a pattern refusal reads "Not loaded").
-        enum class Outcome : int { none = 0, applied, refused, unchanged, saved };
+        enum class Outcome : int { none = 0, applied, refused, unchanged, saved, exported };
         Outcome outcome = Outcome::none;
         int presetId = -1;
         int bank = 0;
@@ -667,6 +667,25 @@ public:
 
     // Story 12 (the note editor's feeds): the melodic truth and the mapping
     // base — UI-transient state (AD-24).
+    // Story 36: the per-row melodic truth of the selected bank (bit = row,
+    // fed by the shell's program mirror). Without a mask the selected row's
+    // truth stands for every row (the older single-feed behaviour).
+    void setMelodicRowMask (std::uint32_t mask)
+    {
+        if (melodicRowsMaskValid && mask == melodicRowsMask)
+            return;
+        melodicRowsMask = mask;
+        melodicRowsMaskValid = true;
+        repaint();
+    }
+
+    [[nodiscard]] bool rowIsMelodic (int row) const noexcept
+    {
+        if (melodicRowsMaskValid)
+            return (melodicRowsMask & (std::uint32_t { 1 } << (unsigned) juce::jlimit (0, 15, row))) != 0u;
+        return rowMelodic;
+    }
+
     void setNoteEditorFeeds (bool rowIsMelodic, int keyBaseIn)
     {
         const bool changed = rowMelodic != rowIsMelodic || noteKeyBase != keyBaseIn;
@@ -786,6 +805,7 @@ public:
     // Story 9a: the pinch gesture (JUCE synthesises it from two-finger touch on
     // Android and from a trackpad pinch on Windows).
     void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
+    void visibilityChanged() override;
 
     // The note axis's scroll target's observer (the tests' pin — the ONE
     // scroll path's clamp).
@@ -835,6 +855,8 @@ public:
     [[nodiscard]] juce::Rectangle<int> patternSaveDoneCell() const;
     [[nodiscard]] juce::Rectangle<int> patternSaveCancelCell() const;
     [[nodiscard]] juce::Rectangle<int> patternListRowCell (int index) const;
+    // The shared visible-list bottom for the LOAD FILE paint and hit test.
+    [[nodiscard]] int patternListLimit (bool withStatus) const;
     [[nodiscard]] juce::Rectangle<int> patternExportCell() const;
     [[nodiscard]] juce::Rectangle<int> patternImportCell() const;
 
@@ -987,6 +1009,17 @@ private:
         juce::Point<float> start;
     };
     PendingTap pendingTap {};
+    // Story 30 QA: a LEN stepper commits on RELEASE (like the grid tap), so a
+    // pinch or a drag starting on the cell changes nothing.
+    struct PendingStepper
+    {
+        bool valid = false;
+        int direction = 0;
+        juce::Point<float> start;
+    };
+    PendingStepper pendingStepper {};
+    std::uint32_t melodicRowsMask = 0;
+    bool melodicRowsMaskValid = false;
 
     // ---- the flags' one homes ----
     PatternSummary pattern {};

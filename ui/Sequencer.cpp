@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "project/PatternFile.h"
+
 namespace gc::ui
 {
 using Pad = PadUiColours;
@@ -10,17 +12,6 @@ namespace
 {
 using StepCell = gc::ui::Sequencer::StepCell;
 using PatternSummary = gc::ui::Sequencer::PatternSummary;
-
-// Story 36: the slot's note-keyed records (bounded by the pattern budget).
-bool stepHasNoteRecords (int bankIn, int padIn, int stepIn, const PatternSummary& pattern)
-{
-    const std::size_t bound = std::min<std::size_t> (pattern.steps.size(), gc::core::kMaxPatternSteps);
-    for (std::size_t i = 0; i < bound; ++i)
-        if (pattern.steps[i].bank == bankIn && pattern.steps[i].pad == padIn
-            && pattern.steps[i].stepIndex == stepIn && pattern.steps[i].note != gc::core::kNoteUnset)
-            return true;
-    return false;
-}
 
 int noteRecordCount (int bankIn, int padIn, int stepIn, const PatternSummary& pattern)
 {
@@ -86,8 +77,11 @@ void Sequencer::setupPatternNameField()
 
 void Sequencer::setPresetCardStage (PresetCard stage)
 {
+    const bool wasSaving = patternNameField.isVisible();
     presetCard = stage;
     const bool saving = stage == PresetCard::patternSave;
+    if (wasSaving && ! saving)
+        patternNameField.giveAwayKeyboardFocus();   // no lingering soft keyboard after DONE/CANCEL/OVERWRITE
     if (patternNameField.isVisible() != saving)
     {
         patternNameField.setVisible (saving);
@@ -273,11 +267,26 @@ void Sequencer::paint (juce::Graphics& g)
         {
             const auto cell = geometry.gridCell (row, col);
             // Story 36: the grid cell is the DRUM record; a melodic row's
-            // note-only slot paints the bottom bar instead.
+            // note-only slot paints the bottom bar instead. The melodic truth
+            // is PER ROW (the shell feeds the bank's mask), not the selected
+            // row's flag applied to every row.
             const auto* step = findDrumRecord (bank, row, col);
-            const auto marks = cellMarks (row, col);
-            const bool noteSlot = rowMelodic && step == nullptr
-                                  && stepHasNoteRecords (bank, row, col, pattern);
+            const bool melodicRow = rowIsMelodic (row);
+            int noteCount = 0;
+            if (step == nullptr && melodicRow)
+                noteCount = noteRecordCount (bank, row, col, pattern);
+            const bool noteSlot = melodicRow && step == nullptr && noteCount > 0;
+            CellMarks marks {};
+            if (step != nullptr)
+            {
+                marks.probability = step->probability != gc::core::kDefaultStepProbability;
+                marks.ratchet = step->ratchet != gc::core::kDefaultRatchet;
+                marks.length = step->length != gc::core::kStepLengthNatural;
+            }
+            else if (noteSlot)
+            {
+                marks.noteCount = noteCount;
+            }
             g.setColour (juce::Colour (step != nullptr && step->on != 0 ? Pad::padAssigned : Pad::padUnassigned));
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::buttonIdle));
@@ -341,7 +350,7 @@ void Sequencer::paint (juce::Graphics& g)
             }
 
             // The amber Accent (ui-framework §2) marks the UI-transient selection.
-            if ((step != nullptr || noteSlot) && row == selectedRow && col == selectedStep)
+            if (row == selectedRow && col == selectedStep)
             {
                 g.setColour (juce::Colour (Pad::tierActive));
                 g.drawRect (cell.toFloat().reduced (1.0f), 2.0f);
@@ -539,8 +548,10 @@ void Sequencer::paint (juce::Graphics& g)
 //==============================================================================
 void Sequencer::mouseDown (const juce::MouseEvent& event)
 {
-    // Story 9a: any new press invalidates a pending empty-slot tap.
+    // Story 9a: any new press invalidates a pending empty-slot tap (and the
+    // story-30 stepper's pending release).
     pendingTap.valid = false;
+    pendingStepper.valid = false;
     if (! event.mods.isLeftButtonDown())
         return;
     // 2026-12-25 (F166 hands-check): a second finger starts a pinch - cancel
@@ -550,6 +561,7 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     {
         drag = Drag::none;
         dragPreview = 0;
+        pendingStepper.valid = false;
         repaint();
         return;
     }
@@ -572,19 +584,18 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
         }
 
     // Story 30: the pattern-length stepper cells (one command per tap; a tap
-    // that would not change the value issues nothing).
+    // that would not change the value issues nothing). Story 30 QA: the
+    // command fires on RELEASE inside the cell (a pinch or drag cancels).
     if (geometry.lengthMinusCell().contains (position))
     {
-        const int next = ladderDown (pattern.length);
-        if (next != pattern.length)
-            listener.sequencerLengthSet (next);
+        if (ladderDown (pattern.length) != pattern.length)
+            pendingStepper = { true, -1, event.position };
         return;
     }
     if (geometry.lengthPlusCell().contains (position))
     {
-        const int next = ladderUp (pattern.length);
-        if (next != pattern.length)
-            listener.sequencerLengthSet (next);
+        if (ladderUp (pattern.length) != pattern.length)
+            pendingStepper = { true, 1, event.position };
         return;
     }
 
@@ -886,6 +897,7 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
     if (pinchGuard.pointerUp (event.source.getIndex()))
     {
         pendingTap.valid = false;
+        pendingStepper.valid = false;
         drag = Drag::none;
         dragPreview = 0;
         repaint();
@@ -893,6 +905,21 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
     }
     if (presetCard != PresetCard::closed)
         return;
+    // Story 30 QA: the LEN stepper fires on release inside the same cell and
+    // within the tap slop; a drag away or a pinch cancelled it on the way.
+    if (pendingStepper.valid)
+    {
+        const auto stepper = pendingStepper;
+        pendingStepper.valid = false;
+        const auto cell = stepper.direction < 0 ? geometry.lengthMinusCell() : geometry.lengthPlusCell();
+        if (cell.contains (event.position.toInt())
+            && event.position.getDistanceFrom (stepper.start) <= Geometry::tapSlopPx)
+        {
+            const int next = stepper.direction < 0 ? ladderDown (pattern.length) : ladderUp (pattern.length);
+            if (next != pattern.length)
+                listener.sequencerLengthSet (next);
+        }
+    }
     // Story 9a: the deferred empty-slot tap fires here, on release, and only
     // when the pointer stayed inside the slop.
     if (pendingTap.valid)
@@ -1179,11 +1206,30 @@ void Sequencer::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
 {
     // Story 9a: a pinch cancels a pending empty-slot tap (the first finger of
     // a pinch must never program a step). Story 20: the modal card ignores it.
+    // QA: a pinch also wins over an armed drag / stepper press (cancels it -
+    // the value commits nothing instead of landing at the pinch's end point).
     pendingTap.valid = false;
-    if (presetCard != PresetCard::closed || drag != Drag::none
-        || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+    if (presetCard != PresetCard::closed || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
         return;
+    pendingStepper.valid = false;
+    drag = Drag::none;
+    dragPreview = 0;
     applyZoomAt (event.position.getX(), zoom * scaleFactor);
+}
+
+void Sequencer::visibilityChanged()
+{
+    // A hidden pane never keeps a half-finished pointer gesture or pinch
+    // bookkeeping alive (a missed touch-up would otherwise swallow every
+    // later single-finger tap).
+    if (! isVisible())
+    {
+        pinchGuard.reset();
+        pendingTap.valid = false;
+        pendingStepper.valid = false;
+        drag = Drag::none;
+        dragPreview = 0;
+    }
 }
 
 void Sequencer::setZoomFactor (float newZoom)
@@ -1313,30 +1359,9 @@ juce::Rectangle<int> Sequencer::patternImportCell() const
 
 bool Sequencer::isValidPatternName (const juce::String& name, juce::String& outReason)
 {
-    outReason.clear();
-    if (name.isEmpty())
-    {
-        outReason = "enter a pattern name";
-        return false;
-    }
-    if (name.length() > gc::core::kMaxPatternFileNameChars)
-    {
-        outReason = "a pattern name is at most " + juce::String (gc::core::kMaxPatternFileNameChars)
-                    + " characters";
-        return false;
-    }
-    for (const auto ch : name)
-    {
-        const auto c = (juce::juce_wchar) ch;
-        const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-                             || c == '-' || c == '_';
-        if (! allowed)
-        {
-            outReason = "use letters, digits, '-' or '_' only";
-            return false;
-        }
-    }
-    return true;
+    // One rule with the core format (story 39): letters, digits, '-' or '_',
+    // 1..32 ASCII characters.
+    return gc::core::project::PatternFile::isValidPatternFileName (name, outReason);
 }
 
 juce::String Sequencer::nextDefaultPatternName (const juce::StringArray& existing)
@@ -1344,7 +1369,14 @@ juce::String Sequencer::nextDefaultPatternName (const juce::StringArray& existin
     for (int index = 1;; ++index)
     {
         const juce::String candidate = "Pattern-" + juce::String (index);
-        if (! existing.contains (candidate))
+        bool used = false;
+        for (const auto& other : existing)
+            if (other.equalsIgnoreCase (candidate))
+            {
+                used = true;
+                break;
+            }
+        if (! used)
             return candidate;
     }
 }
@@ -1392,10 +1424,15 @@ juce::String Sequencer::presetStatusText() const
         const auto* preset = gc::core::seq::stepPresetById (presetResult.presetId);
         return juce::String ("Applied ") + (preset != nullptr ? juce::String (preset->label) : juce::String ("preset"));
     }
+    if (presetResult.outcome == PresetResult::Outcome::exported)
+        return "Exported " + (presetResult.patternName.isNotEmpty() ? presetResult.patternName
+                                                                   : juce::String ("pattern"));
     if (presetResult.outcome == PresetResult::Outcome::refused)
     {
         if (presetResult.patternName.isNotEmpty())
             return presetResult.saving ? "Not saved" : "Not loaded";
+        if (presetResult.saving)
+            return "Not saved";
         return "Not applied";
     }
     if (presetResult.outcome == PresetResult::Outcome::unchanged)
@@ -1504,6 +1541,8 @@ void Sequencer::openPatternSave()
     patternNameField.setText (nextDefaultPatternName (patternFileNames), false);
     setPresetCardStage (PresetCard::patternSave);
     patternNameField.setBounds (patternNameFieldCell());
+    patternNameField.grabKeyboardFocus();
+    patternNameField.selectAll();
 }
 
 void Sequencer::commitPatternSave()
@@ -1519,11 +1558,21 @@ void Sequencer::commitPatternSave()
     }
     patternSaveRefusal_.clear();
     patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
-    if (patternFileNames.contains (name))
+    // Story 34/39: names are unique ignoring case - compare case-insensitively
+    // and reuse the canonical stored name so the overwrite lands on that one
+    // file (never a second case-variant file on Android).
+    juce::String existingName;
+    for (const auto& existing : patternFileNames)
+        if (existing.equalsIgnoreCase (name))
+        {
+            existingName = existing;
+            break;
+        }
+    if (existingName.isNotEmpty())
     {
         // Story 39 D39-c: an existing name is overwritten only after the
         // danger-token confirmation (the same OVERWRITE/CANCEL card).
-        pendingPatternName = name;
+        pendingPatternName = existingName;
         confirmKind = ConfirmKind::patternSaveOverwrite;
         confirmReturnCard = PresetCard::patternSave;
         setPresetCardStage (PresetCard::confirm);
@@ -1534,20 +1583,27 @@ void Sequencer::commitPatternSave()
 
 void Sequencer::emitPatternSave (const juce::String& name)
 {
-    listener.sequencerPatternSaveRequested (name);
+    // Clear BEFORE the synchronous listener: the shell pushes its result card
+    // (Saved / Not saved) inside the callback; clearing after wiped it.
+    presetResult = {};
     confirmKind = ConfirmKind::preset;
     setPresetCardStage (PresetCard::families);
-    presetResult = {};
+    listener.sequencerPatternSaveRequested (name);
     repaint();
 }
 
 void Sequencer::emitPatternLoad (const juce::String& name)
 {
-    listener.sequencerPatternLoadChosen (name);
+    presetResult = {};
     confirmKind = ConfirmKind::preset;
     setPresetCardStage (PresetCard::patternLoad);
-    presetResult = {};
+    listener.sequencerPatternLoadChosen (name);
     repaint();
+}
+
+int Sequencer::patternListLimit (bool withStatus) const
+{
+    return patternExportCell().getY() - (withStatus ? 52 : 56);
 }
 
 void Sequencer::handlePresetCardPress (juce::Point<int> position)
@@ -1616,6 +1672,17 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
         {
             if (selectedPatternName.isNotEmpty())
                 listener.sequencerPatternExportRequested (selectedPatternName);
+            else
+            {
+                // Never a silent no-op: the status block says why nothing left.
+                presetResult = {};
+                presetResult.outcome = PresetResult::Outcome::refused;
+                presetResult.presetId = -1;
+                presetResult.bank = getBank();
+                presetResult.saving = true;
+                presetResult.reason = "select a stored pattern to export first";
+                repaint();
+            }
             return;
         }
         if (patternImportCell().contains (position))
@@ -1623,7 +1690,7 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
             listener.sequencerPatternImportRequested();
             return;
         }
-        const int areaBottom = presetCardBounds().getY() + presetCardBounds().getHeight() - 52;
+        const int areaBottom = patternListLimit (presetResult.outcome != PresetResult::Outcome::none);
         for (int i = 0; i < patternFileNames.size(); ++i)
         {
             const auto row = patternListRowCell (i);
@@ -1643,11 +1710,21 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
                 }
                 else
                 {
-                    pendingPatternName = name;
-                    pendingPatternSteps = juce::jmax (0, listener.sequencerPatternStepCount (name));
-                    confirmKind = ConfirmKind::patternLoad;
-                    confirmReturnCard = PresetCard::patternLoad;
-                    setPresetCardStage (PresetCard::confirm);
+                    const int stepCount = listener.sequencerPatternStepCount (name);
+                    if (stepCount < 0)
+                    {
+                        // Unreadable/corrupt file: skip the bogus "0 step(s)"
+                        // prompt - the load path shows the read refusal instead.
+                        emitPatternLoad (name);
+                    }
+                    else
+                    {
+                        pendingPatternName = name;
+                        pendingPatternSteps = stepCount;
+                        confirmKind = ConfirmKind::patternLoad;
+                        confirmReturnCard = PresetCard::patternLoad;
+                        setPresetCardStage (PresetCard::confirm);
+                    }
                 }
                 repaint();
                 return;
@@ -1727,10 +1804,21 @@ void Sequencer::paintPresetStatusBlock (juce::Graphics& g, int x, int y, int wid
     juce::String second;
     if (presetResult.outcome == PresetResult::Outcome::refused
         || presetResult.outcome == PresetResult::Outcome::unchanged)
+    {
         second = presetResult.reason;
+        // The shell prefixes its refusal reason for the log ("pattern not
+        // saved: ..."): the card already says Not saved / Not loaded, so the
+        // second line carries the detail alone.
+        if (second.startsWith ("pattern not saved: "))
+            second = second.fromFirstOccurrenceOf ("pattern not saved: ", false, false);
+        else if (second.startsWith ("pattern not loaded: "))
+            second = second.fromFirstOccurrenceOf ("pattern not loaded: ", false, false);
+    }
     else if (presetResult.outcome == PresetResult::Outcome::saved)
         second = presetResult.reason.isNotEmpty() ? presetResult.reason
                                                   : juce::String (presetResult.stepCount) + " step(s) saved";
+    else if (presetResult.outcome == PresetResult::Outcome::exported)
+        second = presetResult.reason;
     else if (presetResult.outcome == PresetResult::Outcome::applied)
     {
         if (presetResult.patternName.isNotEmpty())
@@ -1838,7 +1926,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
         g.setFont (monoFont (15.0f));
         g.drawFittedText ("LOAD FILE", { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
                           juce::Justification::centred, 1, 0.8f);
-        const int listLimit = patternExportCell().getY() - 56;
+        const int listLimit = patternListLimit (presetResult.outcome != PresetResult::Outcome::none);
         for (int i = 0; i < patternFileNames.size(); ++i)
         {
             const auto row = patternListRowCell (i);

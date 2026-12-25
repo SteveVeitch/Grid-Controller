@@ -92,6 +92,17 @@ engine change.
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Owner device legs: F160 PASSED 2026-12-24; W145 OPEN.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (MEDIUM) - fixed:** the LEN -/+ steppers committed on mouseDown, so a pinch whose first finger
+    landed on a stepper (or a sliding touch) changed the pattern length before the gesture was recognised.
+    Both cells now record a pending press and commit on release inside the same cell within the tap slop;
+    mouseMagnify (pinch) and a drag away cancel it. Test added (press+drag emits nothing; tap emits one 32).
+  - **REV-2 (LOW) - accepted:** the stepper cells are not pixel-tested for their dimmed inert paint; the hit
+    rect and paint share geometry and the inert gate is tested through the listener. Ledgered.
+  - **REV-3 (LOW) - accepted:** the stepper cells use fixed x offsets (254..346) that fit the supported minimum
+    width 355 px; narrower windows clip the + cell (the cover is the minimum target). Ledgered.
+  - **REV-4 (LOW) - fixed:** manual chapter 4 keeps the stepper wording accurate (tap = one undoable step; a
+    pinch or drag on the cell changes nothing is now stated for the editor; chapter 15 badge wording updated
+    with story 36's).
+- Owner device legs: F160 PASSED 2026-12-24; W145 OPEN. Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

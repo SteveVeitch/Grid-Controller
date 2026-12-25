@@ -101,18 +101,19 @@ struct Refusal
     std::uint64_t stamp = 0;    // monotonic refusal counter — a new refusal is always visibly newer
     std::int64_t numberA = 0;
     std::int64_t numberB = 0;
-    char detail[65] {};         // fixed char slot (e.g. a 64-digit hash hex + NUL); never a heap string
+    char detail[193] {};        // fixed char slot (e.g. a 64-digit hash hex + NUL, or a refusal reason); never a heap string
 
     void setDetail (const char* text) noexcept
     {
         static_assert (std::is_trivially_copyable_v<Refusal>, "the seqlock copies Refusal by bytes");
-        for (int i = 0; i < 64; ++i)
+        constexpr int capacity = (int) sizeof (detail) - 1;
+        for (int i = 0; i < capacity; ++i)
         {
             detail[i] = text[i] != '\0' ? text[i] : '\0';
             if (text[i] == '\0')
                 return;
         }
-        detail[64] = '\0';
+        detail[capacity] = '\0';
     }
 };
 
@@ -512,6 +513,12 @@ struct RtTelemetryFrame
     std::int32_t activeVoices = 0;
     std::int32_t maxVoicesSeen = 0;         // the active/max pair (AD-5 budget visibility)
     std::uint32_t snapshotGeneration = 0;   // the generation the RT last rendered against (pool-reclaim input, AD-19)
+    // Story 33 QA: the locate sequence the RT has actually applied (the
+    // snapshot's opLocateSeq echo). The engine clears its locate-pending
+    // anchor on this echo, never on a merely changed stream position (a
+    // pre-locate buffer can complete with a new stream position while the
+    // transport still sits at the old place).
+    std::uint64_t appliedLocateSeq = 0;
     Refusal refusal;                        // RT-side refusals, or the latest engine-side one relayed
     // Story 6 (AD-24): pad PLAYING is RT telemetry — the mask of pads with an
     // active voice at the end of the last rendered buffer. Its one home.

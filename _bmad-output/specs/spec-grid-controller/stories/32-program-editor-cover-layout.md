@@ -104,9 +104,32 @@ unchanged.
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Hands-check findings (Fold7 adb pass 2026-12-25): one HIGH (compact content height cut off the source loop
-  strip) - fixed in `0ba3422`, re-verified on device; gate after the fix: ctest 4/4, core 404/567,163, UI
-  253/14,386, goldens unchanged.
-- Owner device legs: F162 PASSED 2026-12-25; W147 OPEN.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (HIGH) - fixed before the gate (0ba3422):** contentHeight used the expanded sharedRowH for the
+    compact shared card (40 px short): the source loop strip was unreachable at max scroll on the cover.
+    Fixed to the compact card height; the test pins contentHeight == sourceCard().getBottom() at 355/401.
+  - **REV-2 (MEDIUM) - fixed:** at the 646..657 px expanded widths the paramCell reduced(1,1) made value cells
+    42..43 px wide (below the 44 px floor the threshold claims). The horizontal inset is now kept only when
+    the cell is wider than 45 px (646 px gives exactly 44 px). Test added at 646 px.
+  - **REV-3 (MEDIUM) - fixed:** the shared AssignPane picker was sized to the full editor content, so after
+    scrolling a tall card its caption and CANCEL sat outside the viewport clip. MainView now passes the
+    viewport's visible area (ProgramViewport visibleAreaChanged hook) and ProgramEditor lays the picker out
+    in the visible intersection. Test gap ledgered (no MainView picker pixel test).
+  - **REV-4 (MEDIUM) - fixed:** drum rows reserved four row slots even for 1..3 layers, leaving hundreds of px
+    of blank space on the compact cover before + Add layer. addRow now lays out by the actual layer count
+    (like zones); test added for the one-layer compact card.
+  - **REV-5 (LOW) - fixed:** the narrow Perform branch called setBounds on the viewport-owned editor; removed
+    (fitProgramToViewport owns its size).
+  - **REV-6 (LOW) - fixed:** contentHeight now derives melodic height from one geometry authority
+    (sourceCard().getBottom()).
+  - **REV-7 (LOW) - accepted:** below 646 px the wide Perform inspector (~512 px editor) intentionally uses
+    compact three-line rows because the threshold is width-derived; manual chapter 12 updated to say "the
+    cover and any pane narrower than 646 px such as the Perform inspector".
+  - **REV-8 (LOW) - ledgered (verification gaps):** compact sharedCard cells' 44 px / non-overlap, the
+    compact threshold boundary (645/646), the wide Perform inspector sizing and the picker's visible bounds
+    have no headless case; the x2/expanded 748 rects and compact drum/zone rows are pinned.
+  - **REV-9 (LOW) - accepted (standing):** drawFittedText shrink-to-70% text fit is not measured headlessly
+    (the standing text-fit estimate gap).
+- Owner device legs: F162 PASSED 2026-12-25; W147 OPEN (re-check the picker at the cover after REV-3 and the
+  compact drum card after REV-4). Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

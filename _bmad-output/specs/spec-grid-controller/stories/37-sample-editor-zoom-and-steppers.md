@@ -118,9 +118,38 @@ mint semantics (AD-19) unchanged; container stays v12.
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Hands-check findings (Fold7 adb pass 2026-12-25): two MEDIUM (meta duration format mismatch - UB; search field
-  over the editor title) - fixed in `0ba3422`, re-verified on device; gate after the fix: ctest 4/4, core
-  404/567,163, UI 253/14,386, goldens unchanged.
-- Owner device legs: F166 PASSED 2026-12-25 except pinch (not injectable; headless-pinned); W150 OPEN.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (MEDIUM) - fixed:** a pinch whose first finger landed near a handle restored the drag state but
+    left inFrame/outFrame shifted by that first finger (the preview mutated them on press). A handle grab now
+    snapshots the pair and mouseMagnify / the second-finger guard restores it. Existing pinch test updated to
+    assert the pre-pinch handles (0 / 9600).
+  - **REV-2 (MEDIUM) - fixed:** the four steppers committed on mouseDown (a pinch first finger or a slide
+    changed the range). They now commit on release inside the same cell within the slop; a drag away or a
+    pinch cancels. Tests updated + press-drag-cancel case added.
+  - **REV-3 (MEDIUM) - fixed:** a tap in an open chooser's gaps fell through to the steppers/wave behind it.
+    An open chooser is now modal (return at the end). Test added.
+  - **REV-4 (MEDIUM) - fixed:** the title meta line could ellipsize at 355 px; it now uses drawFittedText
+    (0.65 min scale) through a metaText helper, pinned by a test ("1ch 48000Hz 0.20s").
+  - **REV-5 (MEDIUM) - fixed:** resized() never re-clamped a zoomed window after a fold/window resize, so
+    the 8 px/frame ceiling could be exceeded; resized re-clamps span and first frame. Test added.
+  - **REV-6 (LOW) - fixed:** mouseMagnify zoomed behind an open chooser and a malformed entry (length 0)
+    looped the per-pixel bucket scan; both guarded. MultiTouchGuard resets on setEntry / hidden pane.
+  - **REV-7 (LOW) - fixed:** bucketPeaks' aggregation, empty and Importer::PeakBucket overload paths had no
+    test; tests added.
+  - **REV-8 (LOW) - accepted/ledgered:** the 512-bucket whole-file peaks cap the visible zoom detail (D37-c;
+    a real 3-minute take's max zoom shows blocky buckets). Auditioning only the trimmed range stays the
+    ledgered non-goal. Stepper cells have no dimmed inert paint; pan slop is 3 px horizontal-only
+    (story-37 D37-b pinned); inverted handles from a drag are allowed and TRIM refuses naming the bounds
+    (pre-existing story-11 behaviour). Each ledgered.
+  - **REV-9 (LOW) - ledgered (verification gaps):** component-level two-pointer tests cannot create a
+    second JUCE MouseInputSource headlessly (the MultiTouchGuard pure test plus the device F135/F136/F166
+    confirmations cover it); press-acting buttons (TRIM/BACK/chooser cells) still act on first touch before
+    the guard sees a second finger - a residual pinch hazard ledgered.
+  - Follow-ups from the device pass (0ba3422 meta format and search-field overlay; c280f9a pinch bridge /
+    keep-screen-on) are recorded in the story Verification / hands-check file; this pass caches the screen
+    timeout (no Settings IPC on the touch path), keeps the app-work state statically across Activity
+    recreation, reuses the location array and gates the Android pinch bridge to the Steps tab / open sample
+    editor so a pinch elsewhere cannot inject a synthetic drag.
+- Owner device legs: F166 PASSED 2026-12-25 (pinch re-confirmed by owner on both displays 2026-12-25);
+  W150 OPEN (re-check the stepper release semantics and picker on the new build). Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

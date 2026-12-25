@@ -178,6 +178,15 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     // a region-less track in stateRow below — a "no drops on any lane" gate only
     // means the lanes that actually carry audio.
     const std::uint32_t trackVersion = count > 0 ? rows[0].version : 0u;
+    if ((count > 0) != hasRegions_)
+    {
+        // The underrun telemetry belongs to the region-carrying lifetime only:
+        // a lane that gains its first region starts clean (region-less fill
+        // lags are not drops) and a lane whose regions left reports nothing.
+        underruns_.store (0, std::memory_order_release);
+        firstUnderrunSample_.store (0, std::memory_order_release);
+        lastUnderrunSample_.store (0, std::memory_order_release);
+    }
     hasRegions_ = count > 0;
     // Story 33 (D33-a): the fill re-anchors exactly once per transport op
     // (reanchorPending_), on a backward origin move, or on a bounds VERSION
@@ -189,7 +198,11 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     if (originReset || versionChanged)
     {
         reanchorPending_ = false;
-        fillPos_ = originReset ? origin : cursor;
+        // Both resets anchor at the validated origin: in the steady pass that
+        // is max(cursor, playhead) and in the locate target pass it is the
+        // target - a version-only reset must not anchor at a stale cursor
+        // that sits ahead of a pending locate target.
+        fillPos_ = origin;
         activeRowValid_ = false;
         state_ = StreamState::idle;
         activeRegionId_ = 0;
@@ -214,6 +227,10 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
     const std::int64_t lookaheadFrames = std::min (kStreamLookaheadBars * barFrames,
                                                    (std::int64_t) kStreamRingFrames / 2);
     std::int64_t target = origin + lookaheadFrames;
+    // Round the horizon up to a whole sub-block: a partial final block must
+    // never be committed (the RT would serve its unwritten tail as valid
+    // audio). The extra frames stay far inside the ring's half-ring cap.
+    target = ((target + kEngineSubBlockFrames - 1) / kEngineSubBlockFrames) * kEngineSubBlockFrames;
 
     // The next row's start past the fill position (the silence runs never
     // overwrite a region's first frames — the runs are bounded by the region
@@ -428,9 +445,7 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
                 if (! producerGapOpen_)
                 {
                     producerGapOpen_ = true;
-                    if (underruns_.fetch_add (1, std::memory_order_acq_rel) == 0)
-                        firstUnderrunSample_.store (position, std::memory_order_relaxed);
-                    lastUnderrunSample_.store (position, std::memory_order_relaxed);
+                    recordUnderrun (position);
                 }
                 const float silence[kStreamChannels] = { 0.0f, 0.0f };
                 writeFrames (silence, position, 1);
@@ -510,6 +525,16 @@ void TrackStreamer::retire (io::IFileAccessPort& fs)
     missingRecheck_ = 0;
     state_ = StreamState::idle;
     activeRegionId_ = 0;
+    // Story 33 QA: a retired strip must not leak its underrun counts or
+    // positions into the next track that reuses the slot, and a later
+    // service starts from a fresh anchor.
+    lastOrigin_ = -1;
+    lastTrackVersion_ = 0;
+    reanchorPending_ = false;
+    hasRegions_ = false;
+    underruns_.store (0, std::memory_order_release);
+    firstUnderrunSample_.store (0, std::memory_order_release);
+    lastUnderrunSample_.store (0, std::memory_order_release);
 }
 
 //==============================================================================
@@ -541,9 +566,7 @@ void TrackStreamer::mixInto (int stripIndex, MixerGraph& mixer, std::int64_t tra
             if (! gapOpen_)
             {
                 gapOpen_ = true;
-                if (underruns_.fetch_add (1, std::memory_order_acq_rel) == 0)
-                    firstUnderrunSample_.store (position, std::memory_order_relaxed);
-                lastUnderrunSample_.store (position, std::memory_order_relaxed);
+                recordUnderrun (position);
             }
             const int run = (int) std::min<std::int64_t> (blockStart + kEngineSubBlockFrames - position,
                                                           (std::int64_t) (frames - done));
@@ -651,9 +674,7 @@ void TrackStreamer::mixInto (int stripIndex, MixerGraph& mixer, std::int64_t tra
             if (! gapOpen_)
             {
                 gapOpen_ = true;
-                if (underruns_.fetch_add (1, std::memory_order_acq_rel) == 0)
-                    firstUnderrunSample_.store (position, std::memory_order_relaxed);
-                lastUnderrunSample_.store (position, std::memory_order_relaxed);
+                recordUnderrun (position);
             }
         }
         position += run;
@@ -669,13 +690,29 @@ TrackAudioRow TrackStreamer::stateRow (std::int64_t playheadBar) const noexcept
     row.state = state_;
     row.activeRegionId = activeRegionId_;
     // A track with no audio regions streams nothing, so any fill lag is not a
-    // dropout — report zero (see service()). A track WITH regions reports the
-    // real counted starvation.
-    row.underruns = hasRegions_ ? underruns_.load (std::memory_order_acquire) : 0;
+    // dropout - report zero and no positions (see service()). A track WITH
+    // regions reports the real counted starvation.
+    if (hasRegions_)
+    {
+        row.underruns = underruns_.load (std::memory_order_acquire);
+        row.firstUnderrunSample = firstUnderrunSample_.load (std::memory_order_acquire);
+        row.lastUnderrunSample = lastUnderrunSample_.load (std::memory_order_acquire);
+    }
     row.playheadBar = playheadBar;
-    row.firstUnderrunSample = firstUnderrunSample_.load (std::memory_order_acquire);
-    row.lastUnderrunSample = lastUnderrunSample_.load (std::memory_order_acquire);
     return row;
+}
+
+void TrackStreamer::recordUnderrun (std::int64_t position) noexcept
+{
+    if (underruns_.fetch_add (1, std::memory_order_acq_rel) == 0)
+        firstUnderrunSample_.store (position, std::memory_order_release);
+    std::int64_t previous = lastUnderrunSample_.load (std::memory_order_relaxed);
+    while (position > previous
+           && ! lastUnderrunSample_.compare_exchange_weak (previous, position,
+                                                           std::memory_order_release,
+                                                           std::memory_order_relaxed))
+    {
+    }
 }
 
 } // namespace gc::core::engine

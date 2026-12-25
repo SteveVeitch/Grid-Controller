@@ -80,9 +80,8 @@ public:
         // engine target state).
         virtual void mainViewRecordSet (bool armed) = 0;
         virtual void mainViewUndoPressed() = 0;
-        // Story 29 (Epic 2 W1): a 350 ms hold on Undo is the one redo gesture
-        // (defaulted so existing recorders keep compiling).
-        virtual void mainViewRedoPressed() {}
+        // Story 29 (Epic 2 W1): a 350 ms hold on Undo is the one redo gesture.
+        virtual void mainViewRedoPressed() = 0;
         virtual void mainViewCountInSet (int bars) = 0;
         virtual void mainViewQuantiseStrengthSet (int strength) = 0;
         virtual void mainViewNoteRepeatSet (bool enabled) = 0;
@@ -217,6 +216,10 @@ public:
         programViewport.setSingleStepSizes (44, 44);
         programViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
         programEditor.onContentHeightChanged = [this] { fitProgramToViewport(); };
+        programViewport.onVisibleAreaChanged = [this]
+        {
+            programEditor.setVisibleArea (programViewport.getViewArea());
+        };
         programViewport.setVisible (false);
         addAndMakeVisible (sequencer);
         sequencer.setVisible (false);
@@ -325,7 +328,8 @@ public:
     [[nodiscard]] bool undoHoldPending() const noexcept { return undoPressArmed; }
     [[nodiscard]] bool undoHoldActive() const noexcept { return undoHoldFired; }
     [[nodiscard]] bool undoHintDimmed() const noexcept { return transport.redoDepth == 0; }
-    [[nodiscard]] bool undoLabelDimmed() const noexcept { return transport.undoDepth == 0; }
+    [[nodiscard]] bool undoLabelDimmed() const noexcept { return transport.undoDepth == 0 && ! undoHoldFired; }
+    [[nodiscard]] bool undoHoldTimerRunning() const noexcept { return isTimerRunning(); }
     void triggerUndoHold()
     {
         stopTimer();
@@ -677,6 +681,21 @@ public:
     // identical discipline).
     void mouseDrag (const juce::MouseEvent& event) override
     {
+        // Story 29 QA: a press-and-hold on Undo is cancelled as soon as the
+        // pointer leaves the cell or the press slop, so a finger roll cannot
+        // fire a redo the release would have cancelled.
+        if (undoPressArmed && ! undoHoldFired)
+        {
+            const bool insideCell = transportButtonCell (TransportButton::undo)
+                                        .contains (event.position.toInt());
+            const bool withinSlop = event.position.getDistanceFrom (undoPressStart) <= pressSlopPx;
+            if (! insideCell || ! withinSlop)
+            {
+                stopTimer();
+                undoPressArmed = false;
+                repaint();
+            }
+        }
         if (drawerDrag == DrawerDrag::none)
             return;
         const auto dy = drawerDragStart.getY() - event.position.getY();   // up increases
@@ -687,6 +706,17 @@ public:
             drawerPreview = juce::jlimit (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
                                           drawerDragStartValue + (int) (dy / 2.0f + 0.5f));
         repaint();
+    }
+
+    void visibilityChanged() override
+    {
+        // A hidden view must never keep an armed Undo hold timer alive.
+        if (! isVisible() && undoPressArmed)
+        {
+            stopTimer();
+            undoPressArmed = false;
+            undoHoldFired = false;
+        }
     }
 
     void mouseUp (const juce::MouseEvent& event) override
@@ -764,6 +794,10 @@ private:
                 break;
             programEditor.setSize (w, h);
         }
+        // The editor's visible portion (the viewport clip) positions its
+        // assign picker so its caption and CANCEL stay on screen when the
+        // content is scrolled (story 32 QA).
+        programEditor.setVisibleArea (programViewport.getViewArea());
     }
 
     void applyDensityForWidth()
@@ -804,8 +838,10 @@ private:
             }
             else
             {
-                programEditor.setBounds (pane);   // laid out while hidden (first show is positioned)
-                // The painted program peek occupies the pane's bottom 22 px —
+                // Laid out while hidden (the old path): the editor is owned by
+                // programViewport, so its size is always fitProgramToViewport()'s
+                // to set once the viewport has bounds - never setBounds here.
+                // The painted program peek occupies the pane's bottom 22 px -
                 // the parent paints it there and the grid stops above it, so
                 // the peek is actually visible (it paints the selected pad's
                 // reach hint; the cover-screen placement is story 17's).
@@ -1039,8 +1075,17 @@ private:
     Tab tabIndex = Tab::perform;   // UI-transient
 
     PadGrid padGrid;               // the Perform pane
+    struct ProgramViewport final : public juce::Viewport
+    {
+        std::function<void()> onVisibleAreaChanged;
+        void visibleAreaChanged (const juce::Rectangle<int>&) override
+        {
+            if (onVisibleAreaChanged != nullptr)
+                onVisibleAreaChanged();
+        }
+    };
     ProgramEditor programEditor;   // the Program pane (+ the wide inspector)
-    juce::Viewport programViewport;   // story 32: the Program pane's vertical-only host
+    ProgramViewport programViewport;   // story 32: the Program pane's vertical-only host
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
     Mixer mixer;                   // story 13: the Mix pane (CAP-12)
     juce::Viewport mixerViewport;  // story 17: the Mix pane's vertical-only host

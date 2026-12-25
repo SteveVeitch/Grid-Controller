@@ -192,13 +192,22 @@ void ProjectController::loadRegistry() const
 
     const juce::var active = object->getProperty ("active");
     if (active.isString())
-        activeProject_ = active.toString();
+    {
+        juce::String reason;
+        if (isValidProjectName (active.toString(), reason))
+            activeProject_ = active.toString();
+        else
+            log (io::LogSeverity::warning, "registry '" + path + "' carries an invalid active name; ignoring it");
+    }
 
     const juce::var recent = object->getProperty ("recent");
     if (auto* array = recent.getArray())
         for (const auto& item : *array)
-            if (item.isString() && item.toString().isNotEmpty())
+        {
+            juce::String reason;
+            if (item.isString() && isValidProjectName (item.toString(), reason))
                 recentProjects_.push_back (item.toString());
+        }
 }
 
 io::PortStatus ProjectController::writeRegistry()
@@ -249,12 +258,6 @@ io::PortStatus ProjectController::migrateLegacyProject (const juce::String& lega
 {
     const std::lock_guard<std::mutex> lock (serializationMutex_);
 
-    std::vector<juce::String> existing;
-    if (auto s = listProjects (existing); ! s.ok)
-        return s;
-    if (! existing.empty())
-        return io::PortStatus::success();   // already migrated (idempotent)
-
     bool projectExists = false;
     if (auto s = fs_.exists (legacyLogicalPath, projectExists); ! s.ok)
         return io::PortStatus::failure ("migration refused for '" + legacyLogicalPath + "': " + s.reason);
@@ -265,10 +268,23 @@ io::PortStatus ProjectController::migrateLegacyProject (const juce::String& lega
         return io::PortStatus::failure ("migration refused for '" + legacyLogicalPath + "': " + s.reason);
 
     if (! projectExists && ! autosaveExists)
-        return io::PortStatus::success();   // nothing to migrate
+        return io::PortStatus::success();   // nothing left to migrate (idempotent by the files, not the list)
 
     const juce::String targetPath = projectPathFor (services_, kDefaultProjectStem);
     const juce::String targetAutosave = autosavePathFor (targetPath);
+    bool targetExists = false;
+    if (auto s = fs_.exists (targetPath, targetExists); ! s.ok)
+        return io::PortStatus::failure ("migration refused for '" + legacyLogicalPath + "': " + s.reason);
+    bool targetAutosaveExists = false;
+    if (auto s = fs_.exists (targetAutosave, targetAutosaveExists); ! s.ok)
+        return io::PortStatus::failure ("migration refused for '" + legacyLogicalPath + "': " + s.reason);
+    if (targetExists || targetAutosaveExists)
+    {
+        const juce::String reason = "migration refused for '" + legacyLogicalPath
+                                    + "': the target '" + targetPath + "' already exists beside the legacy files";
+        log (io::LogSeverity::warning, reason);
+        return io::PortStatus::failure (reason);
+    }
 
     if (projectExists)
     {
@@ -395,7 +411,7 @@ io::PortStatus ProjectController::create (const juce::String& logicalPath)
     return io::PortStatus::success();
 }
 
-io::PortStatus ProjectController::createNamed (const juce::String& name)
+io::PortStatus ProjectController::createNamed (const juce::String& name, bool makeRegistryActive)
 {
     const std::lock_guard<std::mutex> lock (serializationMutex_);
     if (isOpen_)
@@ -478,9 +494,16 @@ io::PortStatus ProjectController::createNamed (const juce::String& name)
     revisionAtLastWrite_ = undo_.revision();
     lastWriteWasAutosave_ = false;
 
-    noteProjectUsed (name);
+    if (makeRegistryActive)
+        noteProjectUsed (name);
     log (io::LogSeverity::info, "created a new named project '" + name + "' at '" + path + "'");
     return io::PortStatus::success();
+}
+
+void ProjectController::rememberProjectUsed (const juce::String& name)
+{
+    const std::lock_guard<std::mutex> lock (serializationMutex_);
+    noteProjectUsed (name);
 }
 
 void ProjectController::resolveAssetsAndLog()
@@ -955,6 +978,17 @@ io::PortStatus ProjectController::switchToPathLocked (const juce::String& logica
         return io::PortStatus::failure (reason);
     }
 
+    if (! undo_.gate().isQuiescent())
+    {
+        const juce::String reason = undo_.gate().holdReason()
+                                                == undo::QuiescenceGate::HoldReason::capturePending
+                                        ? "switch refused: a capture session is pending commit "
+                                          "(the take must commit or be cancelled first - AD-17)"
+                                        : "switch refused: a command is mid-application (retry when quiescent)";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+
     // D34-d: the outgoing project is saved as an AUTOSAVE (never an explicit
     // save), so the save state stays honest (AUTOSAVED on return).
     if (! readOnly_ && hasUnsavedChanges())
@@ -1012,6 +1046,12 @@ io::PortStatus ProjectController::renameOpenProject (const juce::String& newName
     if (readOnly_)
     {
         const juce::String reason = "rename refused: '" + projectPath_ + "' is open read-only";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (! undo_.gate().isQuiescent())
+    {
+        const juce::String reason = "rename refused: a command is mid-application (retry when quiescent)";
         log (io::LogSeverity::error, reason);
         return io::PortStatus::failure (reason);
     }
@@ -1074,28 +1114,10 @@ io::PortStatus ProjectController::renameOpenProject (const juce::String& newName
         return committed;
     }
 
-    // 2. Move the autosave to the new sibling name (when one exists).
-    const juce::String oldAutosave = autosavePathFor (oldPath);
-    bool oldAutosaveExists = false;
-    if (auto s = fs_.exists (oldAutosave, oldAutosaveExists); ! s.ok)
-    {
-        juce::ignoreUnused (fs_.remove (newPath));
-        const juce::String reason = "rename refused: could not check the autosave '" + oldAutosave + "': " + s.reason;
-        log (io::LogSeverity::error, reason);
-        return io::PortStatus::failure (reason);
-    }
-    bool autosaveMoved = false;
-    if (oldAutosaveExists)
-    {
-        if (auto s = fs_.rename (oldAutosave, newAutosave); ! s.ok)
-        {
-            juce::ignoreUnused (fs_.remove (newPath));
-            const juce::String reason = "rename refused: could not move the autosave '" + oldAutosave + "': " + s.reason;
-            log (io::LogSeverity::error, reason);
-            return io::PortStatus::failure (reason);
-        }
-        autosaveMoved = true;
-    }
+    // 2. The superseded autosave is NOT moved: the new file now holds the
+    //    current state, so moving the older autosave beside it would make the
+    //    next open restore stale state (the autosave is preferred). It is
+    //    removed in step 4 once the new project is live.
 
     // 3. Move the lock: acquire the new lock, then release the old one.
     const juce::String oldLockPath = lockPath_;
@@ -1103,8 +1125,6 @@ io::PortStatus ProjectController::renameOpenProject (const juce::String& newName
     if (auto s = acquireLockFor (newPath); ! s.ok)
     {
         lockPath_ = oldLockPath;   // acquireLockFor changed lockPath_; the old lock is still held
-        if (autosaveMoved)
-            juce::ignoreUnused (fs_.rename (newAutosave, oldAutosave));
         juce::ignoreUnused (fs_.remove (newPath));
         const juce::String reason = "rename refused: could not lock '" + newPath + "': " + s.reason;
         log (io::LogSeverity::error, reason);
@@ -1133,24 +1153,24 @@ io::PortStatus ProjectController::renameOpenProject (const juce::String& newName
     }
     noteProjectUsed (newName);
 
-    bool oldExists = false;
-    if (auto s = fs_.exists (oldPath, oldExists); ! s.ok)
+    // 5. Best-effort cleanup of the superseded files: the rename IS applied
+    //    from step 4 on, so a leftover file is logged as a warning (and the
+    //    listing still shows it) but never reported as a refused rename.
+    const juce::String oldAutosave = autosavePathFor (oldPath);
+    for (const auto& stale : { oldAutosave, oldPath })
     {
-        const juce::String reason = "rename refused: could not check the old project '" + oldPath + "': " + s.reason;
-        log (io::LogSeverity::error, reason);
-        return io::PortStatus::failure (reason);
-    }
-    if (oldExists)
-    {
-        if (auto s = fs_.remove (oldPath); ! s.ok)
+        bool exists = false;
+        if (auto s = fs_.exists (stale, exists); ! s.ok)
         {
-            // The new project is live and locked; the old file remains beside
-            // it (both files exist) and the reason is reported.
-            const juce::String reason = "rename refused: the new project was written at '" + newPath
-                                            + "' but the old file '" + oldPath + "' could not be removed: " + s.reason;
-            log (io::LogSeverity::error, reason);
-            return io::PortStatus::failure (reason);
+            log (io::LogSeverity::warning,
+                 "rename cleanup: could not check the superseded '" + stale + "': " + s.reason);
+            continue;
         }
+        if (! exists)
+            continue;
+        if (auto s = fs_.remove (stale); ! s.ok)
+            log (io::LogSeverity::warning,
+                 "rename cleanup: the superseded '" + stale + "' could not be removed: " + s.reason);
     }
 
     log (io::LogSeverity::info, "renamed the open project from '" + oldName + "' to '" + newName + "'");
@@ -1163,6 +1183,12 @@ io::PortStatus ProjectController::duplicateOpenProject (const juce::String& newN
     if (! isOpen_)
     {
         const juce::String reason = "duplicate refused: no project is open";
+        log (io::LogSeverity::error, reason);
+        return io::PortStatus::failure (reason);
+    }
+    if (! undo_.gate().isQuiescent())
+    {
+        const juce::String reason = "duplicate refused: a command is mid-application (retry when quiescent)";
         log (io::LogSeverity::error, reason);
         return io::PortStatus::failure (reason);
     }
@@ -1262,7 +1288,10 @@ io::PortStatus ProjectController::deleteProject (const juce::String& name)
     const juce::String autosave = autosavePathFor (path);
     const juce::String lockFile = path + ".lock";
 
-    for (const auto& target : { path, autosave, lockFile })
+    // Remove the non-listing companions first so a partial failure leaves the
+    // project file (the listing truth) present; an orphan autosave would block
+    // the name from ever being reused.
+    for (const auto& target : { lockFile, autosave, path })
     {
         bool exists = false;
         if (auto s = fs_.exists (target, exists); ! s.ok)

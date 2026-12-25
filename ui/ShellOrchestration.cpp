@@ -6,6 +6,7 @@
 #include "engine/Transport.h"
 #include "io/CaptureRecorder.h"
 #include "io/IAudioCapturePort.h"
+#include "project/AtomicFile.h"
 #include "project/LibraryIndex.h"
 
 namespace gc::ui::shell
@@ -407,6 +408,96 @@ void refreshProjectList (const gc::core::project::ProjectController& controller,
     pane.setProjects (names, controller.projectName());
 }
 
+ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& controller,
+                                       gc::core::io::IPlatformServicesPort& services,
+                                       const juce::String& legacyLogicalPath)
+{
+    ProjectLaunchResult result;
+    auto fail = [&result] (const juce::String& reason)
+    {
+        result.ok = false;
+        result.reason = reason;
+        return result;
+    };
+
+    // 1. Migrate the pre-34 single project (idempotent). D34-h: a refused
+    // migration continues on the LEGACY path - it never falls through to a
+    // fresh empty project that would strand the user's work.
+    if (auto migrated = controller.migrateLegacyProject (legacyLogicalPath); ! migrated.ok)
+    {
+        services.log (gc::core::io::LogSeverity::warning,
+                      "legacy project migration refused: " + migrated.reason);
+        if (auto opened = controller.openOrRestore (legacyLogicalPath); opened.ok)
+        {
+            result.ok = true;
+            result.projectLogicalPath = legacyLogicalPath;
+            services.log (gc::core::io::LogSeverity::warning,
+                          "continuing on the legacy project path: '" + legacyLogicalPath + "'");
+            return result;
+        }
+        else
+        {
+            return fail ("legacy project migration refused (" + migrated.reason
+                         + ") and opening the legacy project also failed: " + opened.reason);
+        }
+    }
+
+    std::vector<juce::String> existing;
+    if (auto s = controller.listProjects (existing); ! s.ok)
+        return fail ("could not list the projects: " + s.reason);
+
+    // 2. The registry's active project.
+    const juce::String activeName = controller.activeProjectName();
+    if (activeName.isNotEmpty())
+    {
+        const auto path = gc::core::project::ProjectController::projectPathFor (services, activeName);
+        if (auto opened = controller.openOrRestore (path); opened.ok)
+        {
+            result.ok = true;
+            result.projectLogicalPath = path;
+            return result;
+        }
+        else
+        {
+            services.log (gc::core::io::LogSeverity::warning,
+                          "the active project '" + activeName + "' could not be opened (" + opened.reason
+                              + "); trying the stored projects");
+        }
+    }
+
+    // 3. Any stored project (a corrupt/missing active entry must never look
+    // like data loss, and a non-empty store must never be replaced by a new
+    // empty project on a damaged registry).
+    juce::String lastReason = "no stored project could be opened";
+    for (const auto& name : existing)
+    {
+        const auto path = gc::core::project::ProjectController::projectPathFor (services, name);
+        if (auto opened = controller.openOrRestore (path); opened.ok)
+        {
+            controller.rememberProjectUsed (name);
+            result.ok = true;
+            result.projectLogicalPath = path;
+            return result;
+        }
+        else
+        {
+            lastReason = "stored project '" + name + "' could not be opened: " + opened.reason;
+            services.log (gc::core::io::LogSeverity::warning, lastReason);
+        }
+    }
+    if (! existing.empty())
+        return fail (lastReason);
+
+    // 4. First run: create the default named project.
+    const juce::String name = gc::core::project::ProjectController::nextDefaultProjectName (existing);
+    if (auto created = controller.createNamed (name); ! created.ok)
+        return fail ("could not create the default project '" + name + "': " + created.reason);
+    result.ok = true;
+    result.createdNewProject = true;
+    result.projectLogicalPath = gc::core::project::ProjectController::projectPathFor (services, name);
+    return result;
+}
+
 LibraryPane::ImportFeed makeProjectFeed (const juce::String& title, const juce::String& line)
 {
     LibraryPane::ImportFeed feed;
@@ -501,7 +592,6 @@ void projectShellCreate (gc::core::project::ProjectController* controller,
                       "project create ignored: a project operation is already awaiting its verdict");
         return;
     }
-    const bool micTakeWasOpen = quiesceForProjectSwap (jobs, "the project was changed - the take was committed to the library");
     std::vector<juce::String> existing;
     if (auto status = controller->listProjects (existing); ! status.ok)
     {
@@ -510,13 +600,17 @@ void projectShellCreate (gc::core::project::ProjectController* controller,
     }
     const juce::String name = gc::core::project::ProjectController::nextDefaultProjectName (existing);
     {
+        // The new file is written WITHOUT touching the registry: only the
+        // engine's applied switch marks it active (a refused switch rolls the
+        // empty project back instead of leaving it as the launch-active one).
         gc::core::project::ProjectController creator (*fs, services);
-        if (auto status = creator.createNamed (name); ! status.ok)
+        if (auto status = creator.createNamed (name, false); ! status.ok)
         {
             showProjectResult (mainView, gate, false, status.reason);
             return;
         }
     }
+    const bool micTakeWasOpen = quiesceForProjectSwap (jobs, "the project was changed - the take was committed to the library");
     if (auto status = requestProjectOpen (*controller, *engine, services, pending, name, true,
                                           micTakeWasOpen && ! captureCommitFailed,
                                           lastSeenResetGeneration, lastRefusalStamp);
@@ -565,10 +659,17 @@ void projectShellRename (gc::core::project::ProjectController* controller,
                          gc::core::io::IPlatformServicesPort& services,
                          MainView* mainView,
                          ImportFeedGate& gate,
+                         const ResetVerdictPending& pending,
                          const juce::String& newName)
 {
     if (controller == nullptr)
         return;
+    if (pending.active)
+    {
+        showProjectResult (mainView, gate, false,
+                           "rename refused: a project operation is still awaiting its verdict");
+        return;
+    }
     if (! controller->isOpen())
     {
         showProjectResult (mainView, gate, false, "rename refused: no project is open");
@@ -608,10 +709,17 @@ void projectShellRename (gc::core::project::ProjectController* controller,
 void projectShellDuplicate (gc::core::project::ProjectController* controller,
                             gc::core::io::IPlatformServicesPort& services,
                             MainView* mainView,
-                            ImportFeedGate& gate)
+                            ImportFeedGate& gate,
+                            const ResetVerdictPending& pending)
 {
     if (controller == nullptr)
         return;
+    if (pending.active)
+    {
+        showProjectResult (mainView, gate, false,
+                           "duplicate refused: a project operation is still awaiting its verdict");
+        return;
+    }
     if (! controller->isOpen())
     {
         showProjectResult (mainView, gate, false, "duplicate refused: no project is open");
@@ -663,10 +771,17 @@ void projectShellDelete (gc::core::project::ProjectController* controller,
                          gc::core::io::IPlatformServicesPort& services,
                          MainView* mainView,
                          ImportFeedGate& gate,
+                         const ResetVerdictPending& pending,
                          const juce::String& name)
 {
     if (controller == nullptr || name.isEmpty())
         return;
+    if (pending.active)
+    {
+        showProjectResult (mainView, gate, false,
+                           "delete refused: a project operation is still awaiting its verdict");
+        return;
+    }
     if (controller->isOpen() && name.equalsIgnoreCase (controller->projectName()))
     {
         showProjectResult (mainView, gate, false,
@@ -690,7 +805,7 @@ void applyResetVerdict (ResetVerdictPending& pending,
                         bool& commandedNoteRepeat,
                         MainView* mainView,
                         ImportFeedGate& gate,
-                        const gc::core::project::ProjectController* controller,
+                        gc::core::project::ProjectController* controller,
                         const std::function<void (bool, const juce::String&)>& showResetResult,
                         gc::core::io::IPlatformServicesPort& services)
 {
@@ -743,6 +858,16 @@ void applyResetVerdict (ResetVerdictPending& pending,
                 detail = detail.fromFirstOccurrenceOf ("switch refused: ", false, false);
             if (detail.isEmpty())
                 detail = reason;
+            // A refused create is rolled back: the empty project file is
+            // removed so it never becomes the next launch's active project.
+            if (created && controller != nullptr)
+            {
+                if (auto removed = controller->deleteProject (projectName); ! removed.ok)
+                    services.log (gc::core::io::LogSeverity::warning,
+                                  "project create rollback refused for '" + projectName + "': " + removed.reason);
+                else if (mainView != nullptr)
+                    refreshProjectList (*controller, mainView->projects());
+            }
         }
         else
             detail = "no verdict from the engine within 3 s";
@@ -892,6 +1017,17 @@ void pushPatternToViews (MainView* mainView, const ShellMirrors& mirrors, bool c
         summary.steps.push_back ({ step.bank, step.pad, step.step, step.on, step.velocity,
                                    step.probability, step.ratchet, step.length, step.note });
     mainView->stepsPane().setPattern (summary);
+    std::uint32_t melodicRows = 0;
+    for (int rowPad = 0; rowPad < gc::core::kPadsPerBank; ++rowPad)
+    {
+        const int padId = mainView->stepsPane().getBank() * gc::core::kPadsPerBank + rowPad;
+        if (padId < 0 || padId >= (int) mirrors.programs.size())
+            continue;
+        const auto& program = mirrors.programs[(std::size_t) padId];
+        if (program.kind == gc::core::kPadProgramKindMelodic && ! program.zones.empty())
+            melodicRows |= (std::uint32_t { 1 } << (unsigned) rowPad);
+    }
+    mainView->stepsPane().setMelodicRowMask (melodicRows);
 
     // Story 12: the note editor's feeds - the selected row's melodic truth
     // and the instrument's chromatic base (the program mirror's feed).
@@ -1325,12 +1461,10 @@ juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& serv
         .getFullPathName();
 }
 
-void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
-                          gc::core::io::IPlatformServicesPort& services,
-                          MainView* mainView)
+juce::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
+                                      const gc::core::io::IPlatformServicesPort& services)
 {
     const juce::String directory = patternsDirectoryFor (services);
-    static_cast<void> (juce::File (directory).createDirectory());
     juce::StringArray names;
     std::vector<juce::String> entries;
     if (fs.enumerate (directory, entries).ok)
@@ -1344,10 +1478,24 @@ void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
             const juce::String path = juce::File (directory).getChildFile (entry).getFullPathName();
             if (! fs.entryType (path, type).ok || type != gc::core::io::EntryType::file)
                 continue;
-            names.add (entry.dropLastCharacters (suffix.length()));
+            const juce::String stem = entry.dropLastCharacters (suffix.length());
+            juce::String nameReason;
+            if (! Sequencer::isValidPatternName (stem, nameReason))
+                continue;
+            names.add (stem);
         }
     }
     names.sort (true);
+    return names;
+}
+
+void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
+                          gc::core::io::IPlatformServicesPort& services,
+                          MainView* mainView)
+{
+    const juce::String directory = patternsDirectoryFor (services);
+    static_cast<void> (juce::File (directory).createDirectory());
+    const auto names = storedPatternNames (fs, services);
     if (mainView != nullptr)
         mainView->stepsPane().setPatternFiles (names);
 }
@@ -1409,6 +1557,11 @@ void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
     if (engine == nullptr)
     {
         fail ("engine unavailable");
+        return;
+    }
+    if (pending.active)
+    {
+        fail ("a preset or pattern is still being applied - try again when the status line settles");
         return;
     }
     gc::core::project::PatternFileData file;
@@ -1493,13 +1646,14 @@ int patternShellStepCount (gc::core::io::IFileAccessPort& fs,
     juce::String reason;
     if (! gc::core::project::PatternFile::readPatternFile (
              fs, patternFilePathFor (services, name), file, reason).ok)
-        return 0;
+        return -1;   // unreadable: the UI skips the bogus "0 step(s)" prompt
     return (int) file.steps.size();
 }
 
 void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& storeFs,
                            gc::core::io::IPlatformServicesPort& services, const juce::String& name,
-                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath)
+                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath,
+                           bool atomicDestination)
 {
     const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
     auto fail = [&] (const juce::String& reason)
@@ -1518,11 +1672,18 @@ void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& st
         return;
     }
     const juce::String text = gc::core::project::PatternFile::serialisePatternFile (file);
-    if (auto status = writeTextDirect (destFs, destLogicalPath, text); ! status.ok)
+    const auto writeStatus = atomicDestination
+                                 ? gc::core::project::writeAtomically (destFs, destLogicalPath, text)
+                                 : writeTextDirect (destFs, destLogicalPath, text);
+    if (! writeStatus.ok)
     {
-        fail (status.reason);
+        fail (atomicDestination ? writeStatus.reason
+                                : juce::String ("could not write '") + destLogicalPath + "': " + writeStatus.reason);
         return;
     }
+    auto result = makePatternResult (Sequencer::PresetResult::Outcome::exported, name, bank,
+                                     "copied to " + juce::File (destLogicalPath).getFileName(), false);
+    pushPatternResult (mainView, result);
     services.log (gc::core::io::LogSeverity::info,
                   "pattern exported: '" + name + "' -> '" + destLogicalPath + "'");
 }
@@ -1555,6 +1716,26 @@ void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& 
         return;
     }
     static_cast<void> (juce::File (patternsDirectoryFor (services)).createDirectory());
+    // Story 39 QA: importing never destroys a stored pattern silently - a
+    // stored name (ignoring case) refuses visibly instead of overwriting.
+    {
+        std::vector<juce::String> stored;
+        bool exists = false;
+        const juce::String wanted = file.name + gc::core::kPatternFileSuffix;
+        if (storeFs.enumerate (patternsDirectoryFor (services), stored).ok)
+            for (const auto& entry : stored)
+                if (entry.equalsIgnoreCase (wanted))
+                {
+                    exists = true;
+                    break;
+                }
+        if (exists)
+        {
+            fail (file.name, "a stored pattern named '" + file.name
+                                 + "' already exists - rename it before importing");
+            return;
+        }
+    }
     if (auto status = gc::core::project::PatternFile::writePatternFile (
             storeFs, patternFilePathFor (services, file.name), file); ! status.ok)
     {

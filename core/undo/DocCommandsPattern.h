@@ -19,17 +19,17 @@
 namespace gc::core::undo
 {
 //==============================================================================
-// Story 9 (AD-10/AD-22/AD-24): the pattern's commands — steps, the velocity
+// Story 9 (AD-10/AD-22/AD-24): the pattern's commands - steps, the velocity
 // lane, pattern length and swing are PROJECT state (doc + container v5). Every
 // gesture is exactly ONE undoable command: an explicit target end-state, the
 // pre-state verified on apply, the exact inverse, and the persisted-range
 // rules through the ONE pattern validators (ProjectDoc.h's
-// isValidPatternStep/isValidPattern — the same rules the loader enforces, so a
+// isValidPatternStep/isValidPattern - the same rules the loader enforces, so a
 // command can never produce a doc this build's own loader refuses). An
 // identity edit is refused (the SetPadProgramCommand precedent).
 //
 // Story 12 (CAP-7): the command's record identity is (bank, pad, step, NOTE)
-// — a chord on one pad is several note-keyed records on the same slot, and a
+// - a chord on one pad is several note-keyed records on the same slot, and a
 // note-qualified command moves exactly one of them. A drum record's note is
 // the kNoteUnset sentinel. The canonical insertion order extends with the
 // note (step, bank, pad, note), so a removal's undo is state-identical.
@@ -38,7 +38,7 @@ class SetStepCommand final : public UndoCommand
 {
 public:
     // One step slot: present + the authored record, or absent (the slot is
-    // empty — no record persists for it).
+    // empty - no record persists for it).
     struct Slot
     {
         bool present = false;
@@ -52,13 +52,13 @@ public:
 
     // The factory constructor: the record identity's note. The before/after
     // records must carry the same note (the command moves ONE note-qualified
-    // record) — the apply verifies it.
+    // record) - the apply verifies it.
     SetStepCommand (int bankIn, int padIn, int stepIndexIn, int noteIn, Slot beforeSlotIn, Slot afterSlotIn)
         : bank (bankIn), pad (padIn), stepIndex (stepIndexIn), note (noteIn),
           before (std::move (beforeSlotIn)), after (std::move (afterSlotIn)) {}
 
     // The drum-path convenience form (the story-9 signature, unchanged call
-    // shape): the note is the kNoteUnset sentinel — the records must then
+    // shape): the note is the kNoteUnset sentinel - the records must then
     // carry the sentinel too (apply refuses a mismatch, so a drum command can
     // never move a note-keyed record).
     SetStepCommand (int bankIn, int padIn, int stepIndexIn, Slot beforeSlotIn, Slot afterSlotIn)
@@ -139,7 +139,7 @@ public:
         // Pre-state verification: the slot's NOTE-QUALIFIED record must match
         // the recorded one (both absent = the slot carries no record for this
         // note). A duplicate record for one note-qualified key is malformed
-        // too — the doc invariant is at most one record per (bank, pad, step,
+        // too - the doc invariant is at most one record per (bank, pad, step,
         // note) (the ONE validator maintains it; belt and braces here).
         int currentIndex = -1;
         int duplicateCount = 0;
@@ -181,7 +181,7 @@ public:
         }
 
         // The mutation: erase / replace / insert in the doc's canonical
-        // (step, bank, pad, note) order — a removal's undo is state-identical,
+        // (step, bank, pad, note) order - a removal's undo is state-identical,
         // not just entry-identical.
         if (currentPresent)
             steps.erase (steps.begin() + currentIndex);
@@ -350,7 +350,7 @@ private:
 };
 
 //==============================================================================
-// SetPatternLengthCommand / SetSwingCommand (AD-10): the pattern-shape pair —
+// SetPatternLengthCommand / SetSwingCommand (AD-10): the pattern-shape pair -
 // SetTempoCommand clones over the ONE persisted ranges (1..64 steps, 50..100
 // %). Neither command touches step records: a slot ≥ the new length is a
 // dormant record (the per-step rule validates the persisted slot range), so a
@@ -452,10 +452,10 @@ private:
 // ONE undoable command writes the preset's length, swing, native tempo and the
 // SELECTED bank's pattern records. It is deliberately not a chain of four
 // existing commands (that would be four history entries). The command carries
-// the exact before/after slice it mutates — an inverse diff, never a replay
-// log — and verifies the pre-state on apply: the doc's length/swing/tempo and
+// the exact before/after slice it mutates - an inverse diff, never a replay
+// log - and verifies the pre-state on apply: the doc's length/swing/tempo and
 // the target bank's records must still match. Owner decision 2026-12-14: the
-// bank's records include note-keyed (melodic) records — a preset resets the
+// bank's records include note-keyed (melodic) records - a preset resets the
 // WHOLE selected bank's pattern (its per-step LEN/offsets included), so stale
 // recorded melodic records cannot outlive the preset. Every other bank is
 // preserved by construction.
@@ -463,7 +463,7 @@ private:
 // Epic-1 retro A6 (F5): a state's records are bounded by the ONE per-step rule
 // (isValidPatternStep: the PERSISTED slot range 0..kMaxPatternLength-1), never
 // by the state's own length. Either state may hold DORMANT records (slot >= the
-// state's length — legal doc state): the before-state because the bank carried
+// state's length - legal doc state): the before-state because the bank carried
 // them, the after-state because the inverse restores them. The preset OUTPUT's
 // containment (step < preset.length) is the table's build gate, not this rule.
 //==============================================================================
@@ -613,7 +613,7 @@ public:
         return decodeBankSteps (object->getProperty ("steps"), out.bankSteps, outReason);
     }
 
-    // Story 38: the shared history-state step decoder/validator — the preset
+    // Story 38: the shared history-state step decoder/validator - the preset
     // record and the importPattern record use the same lenient step decode,
     // the ONE per-step validator and the duplicate check.
     static bool decodeBankSteps (const juce::var& stepsVar, std::vector<project::PatternStep>& outSteps,
@@ -636,7 +636,7 @@ public:
                 return false;
             // Epic-1 retro A6 (F5): records are bounded by the ONE per-step rule
             // (isValidPatternStep: the persisted slot range 0..kMaxPatternLength-1),
-            // never by the state's own length — a dormant record (step >= length)
+            // never by the state's own length - a dormant record (step >= length)
             // is legal doc state and must round-trip through history restore.
             for (const auto& prior : outSteps)
                 if (prior.pad == step.pad && prior.step == step.step && prior.note == step.note)
@@ -709,7 +709,7 @@ private:
 };
 
 //==============================================================================
-// Story 38 (D38-a..D38-e): the pattern file import — ONE undoable command,
+// Story 38 (D38-a..D38-e): the pattern file import - ONE undoable command,
 // modelled on ApplyStepPresetCommand: it replaces the target bank's records
 // (drum and note-keyed alike, the whole-bank rule) and sets the pattern length
 // and swing (never the tempo). All-or-nothing against the 512-record budget;

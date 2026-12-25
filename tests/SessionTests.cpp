@@ -1759,3 +1759,45 @@ TEST_CASE ("story 31: the cover short hint replaces the capture readout instead 
     CHECK (timeline.headerHintText().isEmpty());
     CHECK (timeline.headerCaptureReadoutVisible());
 }
+
+TEST_CASE ("story 31 QA: the narrow header keeps a shell hint and an armed/capturing readout")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    attachLaneRegion (feed, makeLaneRegion (1, 1));
+    feed.selectedRegionId = 1;
+    feed.hint = "session: a capture is still armed";
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    timeline.setSize (355, 595);
+    timeline.resized();
+    REQUIRE (timeline.geometry().lanesScrollable());
+    // A shell hint (refusal/status) wins over the short hint on the cover.
+    CHECK (timeline.headerHintText() == feed.hint);
+    CHECK_FALSE (timeline.headerCaptureReadoutVisible());
+
+    // Without a shell hint, an ARMED/CAPTURING state keeps the readout and
+    // drops the short hint (the capture state is the honest priority).
+    feed.hint.clear();
+    feed.captureArmed = true;
+    timeline.setFeed (feed);
+    timeline.resized();
+    CHECK (timeline.headerHintText().isEmpty());
+    CHECK (timeline.headerCaptureReadoutVisible());
+    feed.captureArmed = false;
+    feed.captureActive = true;
+    timeline.setFeed (feed);
+    timeline.resized();
+    CHECK (timeline.headerHintText().isEmpty());
+    CHECK (timeline.headerCaptureReadoutVisible());
+
+    // Idle: the short hint replaces the idle readout, as before.
+    feed.captureActive = false;
+    timeline.setFeed (feed);
+    timeline.resized();
+    CHECK (timeline.headerHintText() == "drag names to scroll");
+    CHECK_FALSE (timeline.headerCaptureReadoutVisible());
+}

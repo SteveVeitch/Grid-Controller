@@ -957,11 +957,18 @@ TEST_CASE ("story 37 follow-up: a pinch cancels an armed handle preview and zoom
     // preview (a handle drag previews only - TRIM is the one commit).
     editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY()), 1100), 4.0f);
     CHECK (editor.zoom().framesPerPx == doctest::Approx (fitFramesPerPx / 4.0).epsilon (1e-6));
+    // Story 37 QA: the preview is RESTORED to the pre-pinch range (the handle
+    // area tap never shifts the trim range), and the cancelled preview no
+    // longer follows a drag.
+    CHECK (editor.getInFrame() == 0);
+    CHECK (editor.getOutFrame() == 9600);
     const std::int64_t inAfterPinch = editor.getInFrame();
-
-    // The cancelled preview no longer follows a drag.
     editor.mouseDrag (makeMouseEvent (editor, juce::Point<float> ((float) (wave.getX() + wave.getWidth() / 2), (float) wave.getCentreY()), 1120));
     CHECK (editor.getInFrame() == inAfterPinch);
+
+    // The metadata readout format (QA: the hoisted metaText helper).
+    CHECK (gc::ui::SampleEditor::metaText (1, 48000, 9600) == "1ch 48000Hz 0.20s");
+    CHECK (gc::ui::SampleEditor::metaText (2, 44100, 0) == "2ch 44100Hz 0.00s");
 }
 
 TEST_CASE ("story 37: a drag on the waveform pans and commits nothing")
@@ -1082,7 +1089,15 @@ TEST_CASE ("story 37: the steppers move a handle by 10 ms and never past the oth
     feed.lengthSamples = 4410;
     other.setEntry (feed);
     other.mouseDown (makeMouseEvent (other, other.outMinusCell().getCentre().toFloat(), 2000));
+    other.mouseUp (makeMouseEvent (other, other.outMinusCell().getCentre().toFloat(), 2020));
     CHECK (other.getOutFrame() == 4410 - 441);
+
+    // QA: a stepper commits on RELEASE inside its cell - a pinch or drag
+    // starting on the cell changes nothing.
+    other.mouseDown (makeMouseEvent (other, other.inPlusCell().getCentre().toFloat(), 2100));
+    other.mouseDrag (makeMouseEvent (other, other.waveBounds().getCentre().toFloat(), 2120));
+    other.mouseUp (makeMouseEvent (other, other.waveBounds().getCentre().toFloat(), 2140));
+    CHECK (other.getInFrame() == 0);
 }
 
 TEST_CASE ("story 37: every editor cell is at least 44 px at 355 and 748 px")
@@ -1137,4 +1152,52 @@ TEST_CASE ("story 37: every editor cell is at least 44 px at 355 and 748 px")
             CHECK (editor.assignToggleCell().getY() == editor.trimCell().getY());
         }
     }
+}
+
+//==============================================================================
+// Epic 2 review-gate UI regressions (2026-12-25).
+//==============================================================================
+
+TEST_CASE ("story 37 QA: a tap in an open chooser gap is inert (nothing behind it moves)")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (355, 624);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    editor.mouseDown (makeMouseEvent (editor, editor.assignToggleCell().getCentre().toFloat(), 1000));
+    REQUIRE (editor.chooserOpen());
+    const std::int64_t inBefore = editor.getInFrame();
+    const std::int64_t outBefore = editor.getOutFrame();
+
+    // A gap between two pad cells (and just outside the chooser's cells but
+    // inside its pane) must not fall through to the steppers/wave behind it.
+    const auto a = editor.chooserPadCell (0, 0);
+    const auto b = editor.chooserPadCell (0, 1);
+    REQUIRE_FALSE (a.intersects (b));
+    const juce::Point<int> gap ((a.getRight() + b.getX()) / 2, a.getCentreY());
+    editor.mouseDown (makeMouseEvent (editor, gap.toFloat(), 1010));
+    editor.mouseUp (makeMouseEvent (editor, gap.toFloat(), 1020));
+    CHECK (listener.assigns.empty());
+    CHECK (editor.getInFrame() == inBefore);
+    CHECK (editor.getOutFrame() == outBefore);
+    CHECK (editor.chooserOpen());
+}
+
+TEST_CASE ("story 37 QA: a resize re-clamps the zoom window to the new minimum span")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (400, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    const auto wave = editor.waveBounds();
+    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) wave.getCentreX(),
+                                                                    (float) wave.getCentreY()), 1000), 100000.0f);
+    const auto tight = editor.zoom();
+    CHECK (tight.framesPerPx >= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame - 1e-9);
+    const double firstBefore = tight.firstFrame;
+    editor.setSize (800, 700);
+    editor.resized();
+    CHECK (editor.zoom().framesPerPx >= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame - 1e-9);
+    CHECK (editor.zoom().firstFrame >= 0.0);
+    CHECK (editor.zoom().firstFrame <= juce::jmax (0.0, firstBefore + 1e-6));
 }

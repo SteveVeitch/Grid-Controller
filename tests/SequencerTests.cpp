@@ -12,12 +12,13 @@
 #include <vector>
 
 #include "Constants.h"
+#include "ui/AssignPane.h"
 #include "ui/Sequencer.h"
 
 namespace
 {
 // Records what the component hands its shell — never calls the engine.
-struct RecordingSequencerListener final : public gc::ui::Sequencer::Listener
+struct RecordingSequencerListener : public gc::ui::Sequencer::Listener
 {
     struct Tap { int bank; int pad; int stepIndex; };
     struct Lane { int bank; int pad; int stepIndex; int velocity; };
@@ -1314,7 +1315,7 @@ TEST_CASE ("story 37 follow-up: the multi-touch guard swallows a two-finger pinc
     CHECK_FALSE (guard.active());
 }
 
-TEST_CASE ("the grid zoom: magnify is ignored while a value drag is armed")
+TEST_CASE ("the grid zoom: magnify cancels an armed value drag and zooms (pinch wins)")
 {
     SequencerFixture f;
     f.sequencer.setBounds (0, 0, 401, 667);
@@ -1323,9 +1324,13 @@ TEST_CASE ("the grid zoom: magnify is ignored while a value drag is armed")
     f.mouseDownAt (barCentre);
     CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::lane);
 
+    // A pinch cancels the armed drag (so the release commits nothing) and
+    // zooms the grid instead.
     f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, barCentre), 2.0f);
-    CHECK (f.sequencer.zoomFactor() == 1.0f);
-    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::lane);
+    CHECK (f.sequencer.zoomFactor() > 1.0f);
+    CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::none);
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, barCentre));
+    CHECK (f.listener.lanes.empty());
 }
 
 TEST_CASE ("the grid zoom: a pinch or a drag starting on an empty cell cancels the pending tap")
@@ -2681,4 +2686,130 @@ TEST_CASE ("story 39: the result feed renders Saved, Loaded, Already matches and
     refused.reason = "pattern not loaded: field 'format' is 'x'";
     f.sequencer.setPresetResult (refused);
     CHECK (f.sequencer.presetStatusText() == "Not loaded");
+}
+
+//==============================================================================
+// Epic 2 review-gate UI regressions (2026-12-25).
+//==============================================================================
+
+TEST_CASE ("story 36 QA: the narrow-cell marks and the per-row note bar are painted")
+{
+    SequencerFixture f;
+    f.sequencer.setBounds (0, 0, 355, 667);
+    gc::ui::Sequencer::PatternSummary summary;
+    summary.length = 16;
+    summary.swing = 50;
+    gc::ui::Sequencer::StepCell drum;
+    drum.bank = 0;
+    drum.pad = 0;
+    drum.stepIndex = 1;
+    drum.on = 1;
+    drum.velocity = 90;
+    drum.probability = 50;
+    drum.ratchet = 2;
+    drum.length = 200;
+    summary.steps.push_back (drum);
+    gc::ui::Sequencer::StepCell note;
+    note.bank = 0;
+    note.pad = 2;
+    note.stepIndex = 4;
+    note.on = 1;
+    note.velocity = 90;
+    note.note = 60;
+    summary.steps.push_back (note);
+    gc::ui::Sequencer::StepCell otherNote = note;
+    otherNote.pad = 3;
+    summary.steps.push_back (otherNote);
+    f.sequencer.setPattern (summary);
+    f.sequencer.setMelodicRowMask (1u << 2);   // only pad 2 is melodic
+
+    const auto g = f.sequencer.sequencerGeometry();
+    REQUIRE (g.colWidthPx < 26);
+    REQUIRE (g.colWidthPx >= 6);
+
+    juce::Image image (juce::Image::ARGB, 355, 667, true);
+    {
+        juce::Graphics graphics (image);
+        f.sequencer.paint (graphics);
+    }
+    const auto colourAt = [&image] (int x, int y) { return image.getPixelAt (x, y); };
+
+    const auto cell = g.gridCell (0, 1);
+    CHECK (colourAt (cell.getX() + 1, cell.getY() + 1) == juce::Colour (gc::ui::PadUiColours::tierActive));
+    CHECK (colourAt (cell.getX() + cell.getWidth() / 2, cell.getY() + 1)
+           == juce::Colour (gc::ui::PadUiColours::tierActive));
+    CHECK (colourAt (cell.getX() + (2 * cell.getWidth()) / 3 + 1, cell.getY() + 1)
+           == juce::Colour (gc::ui::PadUiColours::tierActive));
+
+    const auto melodicCell = g.gridCell (2, 4);
+    const auto otherCell = g.gridCell (3, 4);
+    CHECK (colourAt (melodicCell.getX() + 2, melodicCell.getBottom() - 2)
+           == juce::Colour (gc::ui::PadUiColours::text));
+    CHECK (colourAt (otherCell.getX() + 2, otherCell.getBottom() - 2)
+           != juce::Colour (gc::ui::PadUiColours::text));
+}
+
+TEST_CASE ("story 30 QA: the LEN stepper commits on release inside its cell")
+{
+    SequencerFixture f;
+    const auto plus = f.sequencer.sequencerGeometry().lengthPlusCell().toFloat().getCentre();
+    f.mouseDownAt (plus);
+    CHECK (f.listener.lengths.empty());
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, plus + juce::Point<float> (0.0f, 40.0f)));
+    f.mouseUpAt (plus + juce::Point<float> (0.0f, 40.0f));
+    CHECK (f.listener.lengths.empty());
+
+    f.clickAt (plus);
+    REQUIRE (f.listener.lengths.size() == 1);
+    CHECK (f.listener.lengths[0] == 32);
+}
+
+TEST_CASE ("story 39 QA: a synchronous shell result survives emitPatternSave and emitPatternLoad")
+{
+    struct SyncListener final : RecordingSequencerListener
+    {
+        gc::ui::Sequencer* sequencer = nullptr;
+        void sequencerPatternSaveRequested (const juce::String& name) override
+        {
+            gc::ui::Sequencer::PresetResult result;
+            result.outcome = gc::ui::Sequencer::PresetResult::Outcome::saved;
+            result.patternName = name;
+            result.stepCount = 3;
+            sequencer->setPresetResult (result);
+        }
+        void sequencerPatternLoadChosen (const juce::String& name) override
+        {
+            gc::ui::Sequencer::PresetResult result;
+            result.outcome = gc::ui::Sequencer::PresetResult::Outcome::unchanged;
+            result.patternName = name;
+            result.reason = "bank 0 already matches this pattern - no change";
+            sequencer->setPresetResult (result);
+        }
+    };
+    SyncListener listener;
+    gc::ui::Sequencer sequencer (listener);
+    listener.sequencer = &sequencer;
+    sequencer.setBounds (0, 0, 401, 667);
+    sequencer.setPatternFiles ({ "Pattern-1" });
+
+    const auto tap = [&sequencer] (const juce::Rectangle<int>& cell)
+    {
+        const auto p = cell.toFloat().getCentre();
+        sequencer.mouseDown (makeMouseEvent (sequencer, p));
+        sequencer.mouseUp (makeMouseEvent (sequencer, p));
+    };
+
+    // SAVE FILE -> name row -> DONE: the synchronous shell result stays.
+    tap (sequencer.sequencerGeometry().presetCell());
+    tap (sequencer.patternSaveRowCell());
+    tap (sequencer.patternSaveDoneCell());
+    CHECK (sequencer.presetStatusText().startsWith ("Saved"));
+    CHECK (sequencer.presetStatusText().contains ("Pattern-2"));
+
+    // LOAD FILE -> an already-matching row reports Already matches and keeps it.
+    tap (sequencer.patternLoadRowCell());
+    listener.patternAlreadyMatches = true;
+    tap (sequencer.patternListRowCell (0));
+    CHECK (sequencer.presetStatusText().startsWith ("Already matches"));
+    CHECK (sequencer.presetStatusText().contains ("Pattern-1"));
 }

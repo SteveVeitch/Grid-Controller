@@ -375,18 +375,36 @@ void projectShellRename (gc::core::project::ProjectController* controller,
                          gc::core::io::IPlatformServicesPort& services,
                          MainView* mainView,
                          ImportFeedGate& gate,
+                         const ResetVerdictPending& pending,
                          const juce::String& newName);
 
 void projectShellDuplicate (gc::core::project::ProjectController* controller,
                             gc::core::io::IPlatformServicesPort& services,
                             MainView* mainView,
-                            ImportFeedGate& gate);
+                            ImportFeedGate& gate,
+                            const ResetVerdictPending& pending);
 
 void projectShellDelete (gc::core::project::ProjectController* controller,
                          gc::core::io::IPlatformServicesPort& services,
                          MainView* mainView,
                          ImportFeedGate& gate,
+                         const ResetVerdictPending& pending,
                          const juce::String& name);
+
+// Story 34/35 QA: the launch/resume open composition (migration, registry
+// active lookup, stored-project fallback, first-run create) - one shared body
+// for both shells. D34-h: a refused migration continues on the legacy path.
+struct ProjectLaunchResult
+{
+    bool ok = false;
+    juce::String projectLogicalPath;
+    bool createdNewProject = false;
+    juce::String reason;
+};
+
+[[nodiscard]] ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& controller,
+                                                     gc::core::io::IPlatformServicesPort& services,
+                                                     const juce::String& legacyLogicalPath);
 
 // The full verdict side effects for the shared watcher (reset and project
 // open): refresh the project list and show the project card for an open, or
@@ -399,7 +417,7 @@ void applyResetVerdict (ResetVerdictPending& pending,
                         bool& commandedNoteRepeat,
                         MainView* mainView,
                         ImportFeedGate& gate,
-                        const gc::core::project::ProjectController* controller,
+                        gc::core::project::ProjectController* controller,
                         const std::function<void (bool, const juce::String&)>& showResetResult,
                         gc::core::io::IPlatformServicesPort& services);
 
@@ -531,6 +549,9 @@ juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, 
 // Story 39: creates the patterns directory (the projects store's precedent),
 // lists the stored .gcpat file names sorted and pushes them into the Steps
 // pane's chooser.
+[[nodiscard]] juce::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
+                                                    const gc::core::io::IPlatformServicesPort& services);
+
 void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
                           gc::core::io::IPlatformServicesPort& services,
                           MainView* mainView);
@@ -564,7 +585,8 @@ void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
 // always the shell's app-scoped port.
 void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& storeFs,
                            gc::core::io::IPlatformServicesPort& services, const juce::String& name,
-                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath);
+                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath,
+                           bool atomicDestination = false);
 
 void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& sourceFs,
                              const juce::String& sourceLogicalPath,

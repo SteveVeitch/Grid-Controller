@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <thread>
@@ -743,6 +744,8 @@ private:
     void applyProjectResetCommand (EngineCommand& command);
     void applyProjectOpenCommand (EngineCommand& command);
     void applyDocCommandCommand (EngineCommand& command);
+    // Story 33 D33-d: the slow-apply line, emitted after the revision rebuild.
+    void finishSlowApplyLog();
     void rebuildStripsFromDoc();
     void rebuildProgramsFromDoc();
     // The engine thread's one derivation of a layer's precomputed playback data
@@ -845,7 +848,10 @@ private:
     // for the capture schedule's anchors. Cleared when the transport plays
     // off the target (the telemetry has caught up) or a stop re-freezes.
     bool locateAnchorPending_ = false;
-    std::int64_t locateAnchorBaselineStream_ = 0;   // story 33: the telemetry stream position at the locate command
+    // Story 33 D33-d: the pending slow-apply measurement (engine thread only).
+    std::chrono::steady_clock::time_point slowApplyStart_ {};
+    juce::String slowApplyLabel_;
+    bool slowApplyPending_ = false;
 
     // ---- story-14 engine-thread clip/arrangement state (AD-24: engine state
     // — never persisted, never undoable) ----

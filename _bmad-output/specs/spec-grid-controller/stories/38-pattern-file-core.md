@@ -98,7 +98,17 @@ doc changes shape).
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Device legs are story 39's W151 / F167: **F167 PASSED** 2026-12-25 (adb-driven; save, already-matches,
-  overwrite prompt, one-undo load, Android EXPORT / IMPORT pickers); **W151 OPEN**.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (MEDIUM) - fixed:** writePatternFile accepted data its own parser refuses (bad name, out-of-range
+    step, duplicate (pad, step, note), >512 records); validatePatternFileData now gates the writer and the
+    parser shares the same name rule (1..32 letters/digits/-/_), the 512-record budget and the name check.
+    Tests added (writer refusals; parser refuses a bad name).
+  - **REV-2 (LOW) - fixed:** the pattern-name rule was duplicated in ui/Sequencer; it now delegates to the
+    core helper. ProjectController keeps its identical char loop with the same public error wording (shared
+    noun-neutral helper is a cosmetic follow-up).
+  - **REV-3 (LOW) - fixed:** non-ASCII em dashes in the new DocCommandsPattern comments and PatternFileTests
+    header were replaced with ASCII hyphens.
+  - **REV-4 (LOW) - fixed (comment):** padRoles is documented as informational metadata (it is not yet shown
+    in the overwrite confirmation); ledgered as a UX follow-up rather than removed from the v1 format.
+- Device legs are story 39's: F167 PASSED 2026-12-25; W151 OPEN. Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

@@ -649,6 +649,7 @@ bool Engine::runEngineLoopOnce()
     drainCommands();                                   // AD-22: at most once, by sequence
     if (noticeDocRevision())                           // revision-based change detection
         acted = true;
+    finishSlowApplyLog();                              // story 33 D33-d: measured through the revision rebuild
     if (drainHydrateRequests())                        // RT-asked hydration
         acted = true;
     // Story 10: the capture machinery — the phase readout follows the RT's
@@ -1519,12 +1520,11 @@ void Engine::updateCapturePhase()
     if (rtTelemetry_.read (rt))
     {
         lastStreamPosition_ = rt.streamPosition;
-        // The locate anchor's confirmation: the transport playing OFF the
-        // locate target proves the telemetry has caught up (the locate
-        // applied and the playhead moved).
-        if (locateAnchorPending_ && rt.playing
-            && rt.streamPosition != locateAnchorBaselineStream_
-            && rt.playheadSamples != std::max<std::int64_t> (0, desired_.locateTargetSamples))
+        // The locate anchor's confirmation (story 33 QA): only the RT echoing
+        // the applied locate sequence proves the telemetry has caught up. A
+        // frame from a buffer that completed before the RT latched the locate
+        // snapshot still carries the old sequence and must not clear the flag.
+        if (locateAnchorPending_ && rt.playing && rt.appliedLocateSeq == desired_.opLocateSeq)
             locateAnchorPending_ = false;
     }
 
@@ -3051,7 +3051,11 @@ void Engine::serviceStreamerPass (bool fixedOrigin, std::int64_t fixedOriginSamp
 {
     RtTelemetryFrame rt;
     const bool haveRt = rtTelemetry_.read (rt);
-    const std::int64_t playhead = haveRt ? rtEffectivePlayhead (rt) : 0;
+    const std::int64_t playhead = haveRt
+                                      ? rtEffectivePlayhead (rt)
+                                      : (locateAnchorPending_
+                                             ? std::max<std::int64_t> (0, desired_.locateTargetSamples)
+                                             : 0);
     for (int strip = 0; strip < kMaxTracks; ++strip)
     {
         if (strip >= desired_.stripCount)
@@ -4442,6 +4446,7 @@ void Engine::renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t sampleP
     frame.activeVoices = voices_.activeCount();
     frame.maxVoicesSeen = voices_.maxVoicesSeen();
     frame.snapshotGeneration = snapshot.generation;
+    frame.appliedLocateSeq = appliedLocateSeq_;
     if (snapshot.refusalStamp != relayedEngineRefusalStamp_)
     {
         // Relay on CHANGE of the engine's refusal stamp: RT's own refusal counter

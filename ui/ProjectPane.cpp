@@ -44,16 +44,17 @@ void ProjectPane::setProjects (const juce::StringArray& names, const juce::Strin
     active_ = active;
     bool keep = false;
     for (const auto& name : names_)
-        if (name == selected_)
+        if (name.equalsIgnoreCase (selected_))
         {
             keep = true;
+            selected_ = name;
             break;
         }
     if (! keep)
     {
         selected_ = juce::String();
         for (const auto& name : names_)
-            if (name == active_)
+            if (name.equalsIgnoreCase (active_))
             {
                 selected_ = name;
                 break;
@@ -65,7 +66,7 @@ void ProjectPane::setProjects (const juce::StringArray& names, const juce::Strin
     {
         bool present = false;
         for (const auto& name : names_)
-            if (name == pendingDelete_)
+            if (name.equalsIgnoreCase (pendingDelete_))
             {
                 present = true;
                 break;
@@ -89,13 +90,14 @@ bool ProjectPane::actionEnabled (int index) const
 {
     if (selected_.isEmpty())
         return false;
+    const bool isOpenProject = selected_.equalsIgnoreCase (active_);
     switch (index)
     {
-        case 0: return selected_ != active_;           // OPEN
-        case 1: return selected_ == active_;           // RENAME (open project)
-        case 2: return selected_ == active_;           // DUPLICATE (open project)
-        case 3: return true;                           // DEL
-        case 4: return selected_ == active_;           // RESET (open project only)
+        case 0: return ! isOpenProject;   // OPEN
+        case 1: return isOpenProject;     // RENAME (open project)
+        case 2: return isOpenProject;     // DUPLICATE (open project)
+        case 3: return ! isOpenProject;   // DEL (the open project cannot be deleted)
+        case 4: return isOpenProject;     // RESET (open project only)
         default: return false;
     }
 }
@@ -216,7 +218,7 @@ void ProjectPane::resized()
 
 bool ProjectPane::rowSelected (int index) const
 {
-    return index >= 0 && index < names_.size() && names_[index] == selected_;
+    return index >= 0 && index < names_.size() && names_[index].equalsIgnoreCase (selected_);
 }
 
 int ProjectPane::rowAt (int y) const
@@ -386,7 +388,7 @@ void ProjectPane::paintList (juce::Graphics& g)
     for (int i = 0; i < names_.size(); ++i)
     {
         auto row = juce::Rectangle<int> (0, i * listRowH, listContent.getWidth(), listRowH);
-        const bool isActive = names_[i] == active_;
+        const bool isActive = names_[i].equalsIgnoreCase (active_);
         const bool isSelected = rowSelected (i);
         g.setColour (juce::Colour (isActive ? Pad::rowStripe : Pad::paneBackground));
         g.fillRect (row);

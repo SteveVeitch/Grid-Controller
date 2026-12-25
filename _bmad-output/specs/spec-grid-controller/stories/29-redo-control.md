@@ -109,6 +109,28 @@ feature work beyond publishing availability; container stays v12.
 
 ## Review Triage Log
 
-- Three-lens review gate (blind, edge-case, verification-gap): NOT run yet.
-- Owner device legs: F159 PASSED 2026-12-24; W144 OPEN.
-- Status: `review` (implementation and tests green; no done stamp).
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff
+  (story clusters 5111574..7b45dbd plus the 0ba3422 / c280f9a follow-ups), head 7b45dbd..94abe2f + this pass's
+  fix commit:
+  - **REV-1 (MEDIUM) - fixed:** the Undo hold timer was never cancelled when the pointer slid off the cell
+    during the 350 ms (mouseDrag ignored it): a finger roll could fire a redo the release would have
+    cancelled. MainView::mouseDrag now cancels an armed hold outside the cell or the press slop; visibility
+    change and a new mouseDown cancel it too. Test added.
+  - **REV-2 (LOW) - fixed:** the undoLabelDimmed() seam returned undoDepth == 0 while paint also required
+    ! undoHoldFired; the seam now matches paint and paint reads the seam. Test asserts the seam during a hold.
+  - **REV-3 (LOW) - fixed:** the timer wiring had no test seam; undoHoldTimerRunning() added and pinned
+    (down starts it, drag-off/mouseUp stop it). The JUCE timer callback itself is still driven through the
+    triggerUndoHold seam (no message-loop harness - accepted).
+  - **REV-4 (LOW) - fixed:** mainViewRedoPressed was a defaulted no-op virtual; made pure virtual (both shells
+    and the test recorder already override it).
+  - **REV-5 (LOW) - fixed:** manual omitted the Redo label and the dimmed Undo/hint rules; chapters 2, 10, 15
+    updated.
+  - **REV-6 (LOW) - rejected (design):** a hold with an empty redo side is refused by the engine and logs a
+    warning; D29-c freezes that behaviour ("the dimmed hint already said so").
+  - **REV-7 (LOW) - accepted:** a release inside the cell that drifts more than 10 px is dropped as a tap; the
+    press slop is pinned by the story's own test and matches Sequencer::tapSlopPx.
+  - **REV-8 (LOW) - ledgered (verification gap):** the shells' fillHistoryCells / mainViewRedoPressed wiring is
+    compile-gated only; no shell harness exists (standing shell-glue gap).
+- Owner device legs: F159 PASSED 2026-12-24; W144 OPEN (also re-check the slide-off cancel on the new build);
+  status review (no done stamp).
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

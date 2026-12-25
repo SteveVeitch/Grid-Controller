@@ -116,9 +116,28 @@ Epic 2 workstream W2 (depends on story 34). Blueprint:
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Hands-check findings (Fold7 adb pass 2026-12-25): one HIGH (delete confirmation hidden under the list
-  viewport) - fixed in `0ba3422`, re-verified on device; gate after the fix: ctest 4/4, core 404/567,163, UI
-  253/14,386, goldens unchanged.
-- Owner device legs: F164 PASSED 2026-12-25; W148 OPEN.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (HIGH) - fixed before the gate (0ba3422):** the delete confirmation card was painted under the
+    list Viewport child (DEL looked dead; taps swallowed). The list viewport is hidden while the card is up
+    and reset on hide; tests added.
+  - **REV-2 (MEDIUM) - fixed:** DEL was enabled for the open project although deleteProject always refuses
+    it (dishonest destructive affordance). actionEnabled(3) is now false for the open project; tests updated
+    to select another project first.
+  - **REV-3 (MEDIUM) - fixed:** the project refusal detail was truncated to 18 chars through the 64-byte
+    Refusal detail slot; the slot is now 192 chars so the PROJECT REFUSED card carries the full reason.
+  - **REV-4 (MEDIUM) - fixed:** rename/duplicate/delete had no pending-swap guard (concurrent with an engine
+    switch). They now take the pending watcher and refuse with a visible card while a project operation is
+    still awaiting its verdict.
+  - **REV-5 (LOW) - fixed:** ProjectPane compared names case-sensitively while names are unique ignoring
+    case (active highlight/selection could disagree); comparisons are now equalsIgnoreCase.
+  - **REV-6 (LOW) - fixed:** the manual's ? cell reference (already fixed in 2e4b892) and the DEL wording
+    are updated (DEL dimmed for the open project).
+  - **REV-7 (LOW) - ledgered:** project shell session selections (selected clip/region cards) are not
+    cleared on a project open (the feeds re-seed, a stale numeric id can preselect a new project's item);
+    create/open still quiesce export/import before preconditions in the open path; refreshProjectList logs
+    nothing on a list failure. Each ledgered.
+  - **REV-8 (LOW) - ledgered (verification gaps):** the shell project operations and ProjectPane's
+    listMouseDown viewport event route have no headless cases.
+- Owner device legs: F164 PASSED 2026-12-25; W148 OPEN (re-check the DEL change and the longer refusal card).
+  Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

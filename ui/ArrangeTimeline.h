@@ -1297,8 +1297,22 @@ public:
     // scroll, otherwise nothing.
     [[nodiscard]] juce::String headerHintText() const
     {
-        if (getWidth() - 416 < 120)
-            return geometry().lanesScrollable() ? juce::String ("drag names to scroll") : juce::String();
+        // Story 31 QA: the full hint is ~90 characters; the story-24/31 hint
+        // rect is width - 416 (reduced 4) wide. The short hint takes over
+        // whenever that rect is too narrow for the full line even at the
+        // fitted scale (width < 724), and a shell hint/refusal always wins.
+        // On the narrow header the idle capture readout is replaced by the
+        // short hint - but an ARMED/CAPTURING state keeps the readout instead
+        // (the capture state must stay visible).
+        const bool narrow = geometry().width - 416 < 308;
+        if (narrow)
+        {
+            if (feed.hint.isNotEmpty())
+                return feed.hint;
+            if (geometry().lanesScrollable() && ! (feed.captureActive || feed.captureArmed))
+                return juce::String ("drag names to scroll");
+            return {};
+        }
         return feed.hint.isNotEmpty()
                    ? feed.hint
                    : juce::String ("tap a lane to place the selected clip | drag to move | drag the edge to resize | X removes");
@@ -1310,13 +1324,13 @@ public:
     [[nodiscard]] juce::Rectangle<int> headerHintRect() const
     {
         const auto g = geometry();
-        if (g.width - 416 < 120)
+        if (g.width - 416 < 308)
             return g.header().withTrimmedLeft (116).withTrimmedRight (116);
         return g.header().withTrimmedLeft (300).withTrimmedRight (116).reduced (4, 0);
     }
     [[nodiscard]] bool headerCaptureReadoutVisible() const
     {
-        return ! (geometry().width - 416 < 120 && headerHintText().isNotEmpty());
+        return ! (geometry().width - 416 < 308 && headerHintText().isNotEmpty());
     }
 
     // The span/region the gestures currently target (the tests' readout;

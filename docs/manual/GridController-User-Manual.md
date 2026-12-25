@@ -80,7 +80,7 @@ Trimming or normalising a library entry never edits it in place. It creates a ne
 
 Every change you make to project state is one undoable step: a step programmed, a value dragged, a pad muted or assigned, a clip captured, a region moved, a take committed, a preset applied, a project reset. Tap **Undo** on the transport strip to undo the last step.
 
-Undo steps are one per gesture, not one per change inside a drag. A gesture that changes nothing adds no step. The undo history is part of the project and survives save and reload. To redo a step you undid, press and hold **Undo** for about a third of a second. Each hold redoes one step. The hint under the Undo label is dimmed when there is nothing to redo.
+Undo steps are one per gesture, not one per change inside a drag. A gesture that changes nothing adds no step. The undo history is part of the project and survives save and reload. To redo a step you undid, press and hold **Undo** for about a third of a second. Each hold redoes one step. While a hold fires the button label reads **Redo**; the Undo label and the **hold: Redo** hint under it are dimmed when there is nothing to undo or redo respectively.
 
 ## Save and autosave
 
@@ -143,7 +143,7 @@ By default every step column fits the width, all the way to 64 steps. Pinch on t
 
 A tap on an empty grid cell programs a step with the defaults: the current tier's velocity, probability 100 percent, ratchet 1, length natural. The tap commits on release, and a pinch or drag starting on the cell programs nothing. Tap a filled cell to select its record for the editor below.
 
-A step with a probability, ratchet or length other than the default shows a letter badge at the top of its cell. When the cells are narrow, three small marks along the top of the cell stand for the same three things: probability at the left, ratchet in the middle, length at the right. On a melodic row, a cell that holds recorded notes shows a bar along its bottom edge; when the cell is wide enough the note count appears beside it as N followed by the count.
+A step with a probability, ratchet or length other than the default shows a letter badge with its value at the top of its cell (for example P50, R3, L200) once the cell is at least 26 px wide. When the cell is narrower, from 6 px to 25 px wide, three small amber marks along the top edge stand for the same three things: probability at the left, ratchet in the middle, length at the right. On a melodic row, a slot that holds recorded notes and no drum step shows a bar along its bottom edge; once the cell is at least 26 px wide the note count is drawn inside the cell above the bar at the right, as N followed by the count.
 
 ## The velocity lane
 
@@ -197,13 +197,13 @@ The first chooser card also has two rows for your own patterns: **SAVE FILE** an
 
 ## Saving and loading a pattern file
 
-Tap **PRESET**, then **SAVE FILE**, type a name and tap **DONE**. A name is 1 to 32 letters, digits, - or _; the default is Pattern-1, Pattern-2 and so on. **CANCEL** leaves the card without saving. If a stored pattern already has that name, an OVERWRITE confirmation asks before replacing it. A save is not a project change.
+Tap **PRESET**, then **SAVE FILE**, type a name and tap **DONE**. A name is 1 to 32 letters, digits, - or _; the default is Pattern-1, Pattern-2 and so on. **CANCEL** leaves the card without saving. If a stored pattern already has that name, ignoring case, an OVERWRITE confirmation asks before replacing it. A save is not a project change. The card reports Saved with the step count, or Not saved with the reason.
 
 The file holds the selected bank's steps and the pattern length and swing; it does not hold the tempo. The steps land on the same pad numbers they were saved on.
 
-Tap **LOAD FILE** to see the saved patterns, then tap one to load it into the selected bank. If the bank already equals the file, nothing changes and the card says Already matches; otherwise a confirmation asks before the bank's records are replaced. One load is one undoable step.
+Tap **LOAD FILE** to see the saved patterns, then tap one to load it into the selected bank. The card lists the stored files that fit above its result area. If the bank already equals the file, nothing changes and the card says Already matches; otherwise a confirmation asks before the bank's records are replaced. A file that cannot be read skips the confirmation and shows Not loaded with the reason instead. One load is one undoable step.
 
-In the list, **EXPORT** writes the selected file to a place you choose and **IMPORT** reads a pattern file from one.
+In the list, **EXPORT** writes the selected file to a place you choose and **IMPORT** reads a pattern file from one. Tap a stored name to select it; answering **CANCEL** on its overwrite confirmation leaves it selected so you can export it without loading it. With nothing selected EXPORT reports Not saved with the reason. A successful export reports Exported with the file name. On Windows the saved file gets the .gcpat suffix if you leave it off. IMPORT stores the picked file under the name written inside it; if a stored pattern already has that name, ignoring case, the import is refused and the stored file is kept.
 
 # 5. Program
 
@@ -237,7 +237,7 @@ A note is played by the first zone in document order whose key range contains th
 
 Tap **+ Add zone (up to 8)** to add a zone and the x on a row to remove it. Overlapping zones are legal; the first containing zone wins. A single-key zone is legal.
 
-With four or more zones the card scrolls; the shared filter, the envelope and the source card are below the zones.
+When the card is taller than the pane it scrolls vertically, with a scrollbar when the content overflows; the shared filter, the envelope and the source card are below the zones. On the cover that starts at three zones.
 
 ## The shared filter and envelope
 
@@ -359,7 +359,7 @@ If a lane ever ran out of audio while playing, it shows a count such as 3 DROP. 
 
 The **PLAY-ON** / **PLAY-OFF** cell in the header switches arrangement playback. With PLAY-ON, the clip spans on the timeline play: at each bar the arrangement's spans decide which clips are active, and the timeline's playhead moves with the transport. With PLAY-OFF, only the live pattern plays. When the playhead lands on a bar, including after a locate, that bar's spans take effect. Audio regions play whenever the transport plays, whatever the arrangement toggle says.
 
-The capture readout in the header shows CAP idle, ARMED or CAPTURING and counts any dropped capture events.
+The capture readout in the header shows CAP idle, ARMED or CAPTURING and counts any dropped capture events. On the cover, while the lanes scroll, the short hint replaces the idle readout; while capture is armed or capturing the readout stays visible and the short hint is not shown.
 
 ## The EXPORT card
 
@@ -371,7 +371,7 @@ The export renders from bar 0 to the end of the arrangement plus a two-bar tail.
 
 ## Search and tags
 
-The Library tab's top band has a search field, a **?** cell that opens this manual, **PROJECTS**, and **IMPORT**. Type in the search field to filter the rows by name or tag.
+The Library tab's top band has a search field, a **?** cell that opens this manual, **PROJECTS**, and **IMPORT**. Type in the search field to filter the rows by name or tag. The search field hides while the sample editor is open and returns when you close it.
 
 Below the band is a row of tag chips when any tags exist. Tap a chip to filter the rows to that tag; tap it again to clear the filter. On a library row the TAGS cell opens the tag editor: **TAGS:** shows the entry's name, the entry's tags each have an x to remove it, **ADD** adds the text in the field, **REMOVE ENTRY** removes the library entry (with a confirmation that names everything that references it), **DONE** saves the tags, and **CANCEL** leaves without saving.
 
@@ -395,7 +395,7 @@ Each row shows the entry's name, its rate and duration, the TAGS cell, the MIC c
 
 ## The sample editor: TRIM, NORMALISE, ASSIGN
 
-The editor shows the entry's waveform. Pinch the waveform to zoom in and drag it sideways to move along the sample; pinch out to see the whole entry again. Drag the in and out handles to choose the range to keep; the readout shows the frame numbers. Four cells under the waveform, **IN -**, **IN +**, **OUT -** and **OUT +**, move a handle by 10 milliseconds per tap. The readout shows each handle's time and frame and the length between them. **TRIM** commits the trim as a new library entry (unchanged when the range is the whole file). **NORMALISE** raises the entry to the fixed -1 dBFS target as a new library entry. Both mint a new entry; the original is kept, and **BACK** steps back through the entries you made this session. **TRIG** / **STOP** auditions the current entry.
+The editor shows the entry's name with its channel count, sample rate and duration in seconds, and its waveform. Pinch the waveform to zoom in and drag it sideways to move along the sample; pinch out to see the whole entry again. A pinch cancels an armed handle preview and restores the previous range. Drag the in and out handles to choose the range to keep; the readout shows the frame numbers. Four cells under the waveform, **IN -**, **IN +**, **OUT -** and **OUT +**, move a handle by 10 milliseconds per tap; each tap applies on release, and a pinch or drag starting on the cell changes nothing. The readout shows each handle's time and frame and the length between them. **TRIM** commits the trim as a new library entry (unchanged when the range is the whole file). **NORMALISE** raises the entry to the fixed -1 dBFS target as a new library entry. Both mint a new entry; the original is kept, and **BACK** steps back through the entries you made this session. **TRIG** / **STOP** auditions the current entry.
 
 **ASSIGN** opens the chooser: pick a bank cell (0 to 7) and a pad cell to assign this entry to that pad, or tap a track name to place it on that track as a region (see below). Tap ASSIGN again to close the chooser.
 
@@ -453,7 +453,7 @@ The save state is the word SAVED, AUTOSAVED, UNSAVED or READ ONLY; chapter 2 exp
 
 Tap **Undo** to undo the last undoable step. Every command from a gesture, a drag, a tap toggle, a take commit, a clip edit or a region edit is a step. Non-undoable things are performance state only: pad mute, track mute and solo, the selected tab, the selected pad or step, and previews while a drag is still in flight.
 
-Undo acts when you release the button. Press and hold it for about a third of a second to redo the last undone step instead; one hold is one redo. A new edit clears the redo steps.
+Undo acts when you release the button. Press and hold it for about a third of a second to redo the last undone step instead; one hold is one redo. While the hold fires the button label reads **Redo**; the Undo label is dimmed when there is nothing to undo, and the **hold: Redo** hint under it is dimmed when there is nothing to redo. Sliding off the button cancels an armed Undo or hold. A new edit clears the redo steps.
 
 ## Note repeat
 
@@ -493,13 +493,13 @@ Windows behaves the same way when its window is resized: the layout reflows and 
 
 ## The cover screen
 
-The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; on the cover each Program layer or zone is shown on three lines so that every cell stays at least 44 px; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. In Arrange, when the lanes scroll, the header shows a short hint, drag names to scroll, because the full hint does not fit. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
+The cover screen is about half the width of the unfolded display, so the app reflows to a compact layout. The seven tabs are always reachable and nothing scrolls sideways. The Mix tab switches to compact rows with a parameter card for editing effects; on the cover, and in any pane narrower than 646 px such as the Perform inspector at typical desktop widths, each Program layer or zone is shown on three lines so that every cell stays at least 44 px wide; the Steps grid still fits its columns; the Arrange timeline still fits all 256 bars. In Arrange, when the lanes scroll, the header shows a short hint, drag names to scroll, in place of the idle capture readout; while capture is armed or capturing the readout stays and the hint is dropped, and a shell hint or refusal takes the hint slot in either case. The full header hint is used only when it fits in the header band. Text in cells shrinks slightly where needed so values stay readable. On the cover the transport strip has no data lines: the status line is the only readout row (position, sample rate, voice count, the output cell and the save state), with the tempo cell and the six transport buttons below it.
 
 ## Lock screen, calls and focus loss
 
 Playback continues when the screen locks while the transport is playing; a media notification accompanies it. When another app takes audio focus, such as an incoming call, playback stops and the playhead stays where it was; it does not start again by itself after the interruption. Return to the app and tap Play to resume.
 
-While Grid Controller is open and you are using it, the screen stays on. The app holds the screen on while you are touching it, while the transport is playing, and while a microphone take is being captured; once the app has been left completely idle for longer than your screen-timeout setting, the device sleeps as usual. The app never changes the device's screen-timeout setting, so when the app is closed your normal screen timeout applies again.
+While Grid Controller is open and you are using it, the screen stays on. The app holds the screen on while you are touching it (until the longer of 30 seconds and your screen-timeout setting after the last touch), while the transport is playing, and while a microphone take is being captured. When none of those applies the window flag is dropped and the device sleeps by its normal screen-timeout setting. The app never changes the device's screen-timeout setting, so when the app is closed your normal screen timeout applies again.
 
 The Android system navigation bar or taskbar is never covered: the tab bar and transport strip sit above it, so every control stays reachable on both displays.
 
@@ -521,7 +521,7 @@ Tap **PROJECTS** in the Library top band to open the project screen. The list sh
 - **NEW** creates a project named Project-1, Project-2 and so on and opens it.
 - **RENAME** shows a name field in place of the button row; type a new name and tap **DONE** to apply it, or **CANCEL** to leave it. A name is 1 to 32 letters, digits, - or _; no two projects may share a name.
 - **DUPLICATE** saves a copy of the open project named with -2, -3 and so on.
-- **DEL** asks first in a confirmation that names the file and what it holds; **DELETE** removes the project file and its autosave, **CANCEL** leaves it. The sample library is kept. The open project must be opened away from before it can be deleted.
+- **DEL** asks first in a confirmation that names the file and what it holds; **DELETE** removes the project file and its autosave, **CANCEL** leaves it. The sample library is kept. DEL is dimmed for the open project; select another project to delete it.
 - **RESET** is chapter 14: select the open project and tap RESET.
 - **CLOSE** leaves the screen.
 
@@ -558,7 +558,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 ## Transport strip
 
 - **Play**, **Stop**, **Rec**, **Q**, **Undo**, **Click**: the six transport buttons.
-- **Undo** also redoes: press and hold it for one redo.
+- **Undo** also redoes: press and hold it for one redo. Its label reads **Redo** while the hold fires; the label is dimmed with nothing to undo and the **hold: Redo** hint under it is dimmed with nothing to redo.
 - **TEMPO**: the caption of the tempo cell on wide screens; the drawer holds -10, -1, +1 and +10.
 - Status line: position (mm:ss.t), sample rate, voice count (active/64), the output cell (BT route or buf followed by one device buffer in ms), and the save state (SAVED, AUTOSAVED, UNSAVED, READ ONLY).
 - Readouts on the wide strip: position, rate, output device name (or BT: name, or output unknown), touch latency (or BT route), record phase (REC --, REC armed, REC count-in, REC capture), and the refusal or notice line.
@@ -578,7 +578,7 @@ It keeps the sample library untouched: every sample, its name and its tags. Pad 
 - Preset chooser: **PRESETS**, **BACK**, **OVERWRITE**, **CANCEL**, **CLOSE**.
 - Pattern files: **SAVE FILE**, **LOAD FILE**, **DONE**, **CANCEL**, **EXPORT**, **IMPORT**.
 - Lane caption: **NOTE** and **VEL**.
-- Cell marks: badges P, R and L, or three top-edge marks when narrow; a bottom bar for notes.
+- Cell marks: badges with values such as P50, R3 and L200 at 26 px and wider, or three top-edge marks from 6 px to 25 px; a bottom bar for notes on a melodic row, with N and the count inside the cell above the bar at 26 px and wider.
 
 ## Program
 

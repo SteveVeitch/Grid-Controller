@@ -241,7 +241,7 @@ void MainView::paint (juce::Graphics& g)
                 // shows the hint (>= 48 px tall).
                 const bool showHint = cell.getHeight() >= 48;
                 auto labelArea = showHint ? cell.withTrimmedBottom (14) : cell;
-                const bool labelDim = transport.undoDepth == 0 && ! undoHoldFired;
+                const bool labelDim = undoLabelDimmed();
                 g.setColour (juce::Colour (labelDim ? Pad::detailText : Pad::text));
                 g.setFont (14.0f);
                 g.drawText (label, labelArea, juce::Justification::centred);

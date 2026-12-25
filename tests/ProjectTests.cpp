@@ -6863,7 +6863,11 @@ TEST_CASE ("story 34: renameOpenProject moves the project, its autosave and its 
     CHECK (reopened.doc() == docBefore);
     REQUIRE (reopened.close().ok);
 
-    // An existing autosave moves to the new sibling name too.
+    // A rename does NOT carry a superseded autosave to the new name (that
+    // stale autosave would win the next open's restore and lose edits made
+    // after the last autosave): the current state is written to the new file
+    // and the old autosave is removed. An edit after the last autosave must
+    // survive the rename.
     gc::core::project::ProjectController second (fs, services);
     REQUIRE (second.createNamed ("WithAuto").ok);
     REQUIRE (second.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 150000)).ok);
@@ -6872,17 +6876,18 @@ TEST_CASE ("story 34: renameOpenProject moves the project, its autosave and its 
     const auto oldAutoPath = gc::core::project::ProjectController::projectPathFor (services, "WithAuto");
     const auto oldAutosave = second.autosavePathFor (oldAutoPath);
     REQUIRE (fileExists (fs, oldAutosave));
+    REQUIRE (second.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (150000, 155000)).ok);   // newer than the autosave
     REQUIRE (second.renameOpenProject ("Moved").ok);
     const auto movedPath = gc::core::project::ProjectController::projectPathFor (services, "Moved");
     const auto movedAutosave = second.autosavePathFor (movedPath);
     CHECK_FALSE (fileExists (fs, oldAutosave));
-    CHECK (fileExists (fs, movedAutosave));
+    CHECK_FALSE (fileExists (fs, movedAutosave));
     CHECK_FALSE (fileExists (fs, oldAutoPath));
     REQUIRE (second.close().ok);
 
     gc::core::project::ProjectController restored (fs, services);
     REQUIRE (restored.openOrRestore (movedPath).ok);
-    CHECK (restored.doc().tempoMilliBpm == 150000);
+    CHECK (restored.doc().tempoMilliBpm == 155000);   // the post-autosave edit survived
     REQUIRE (restored.close().ok);
 
     dir.deleteRecursively();
@@ -6995,7 +7000,7 @@ TEST_CASE ("story 34: deleteProject refuses the open project and removes a close
     dir.deleteRecursively();
 }
 
-TEST_CASE ("story 34: a failed rename removal leaves both files and reports the reason")
+TEST_CASE ("story 34: a failed old-file cleanup after a rename is a warning, not a refusal")
 {
     const auto dir = scratchDir ("story34-rename-fail");
     LogRecorder services;
@@ -7012,9 +7017,9 @@ TEST_CASE ("story 34: a failed rename removal leaves both files and reports the 
     const auto newPath = gc::core::project::ProjectController::projectPathFor (services, "New");
     failing.failRemovePath = oldPath;
 
-    const auto refused = controller.renameOpenProject ("New");
-    CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains ("rename refused"));
+    const auto renamed = controller.renameOpenProject ("New");
+    CHECK (renamed.ok);   // the rename itself applied
+    CHECK (services.hasLine ("rename cleanup"));
     CHECK (fileExists (realFs, oldPath));
     CHECK (fileExists (realFs, newPath));
     CHECK (fileExists (realFs, newPath + ".lock"));

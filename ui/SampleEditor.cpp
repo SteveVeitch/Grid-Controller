@@ -27,12 +27,11 @@ void SampleEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (Pad::detailText));
     // Story 37 follow-up (cover hands-check): the duration was passed to %ds as
     // a double (format mismatch - the readout showed garbage like
-    // "-224799036s"). Format it as seconds with two decimals.
-    const double durationSeconds = entry.lengthSamples > 0 && entry.sampleRate > 0
-                                       ? (double) entry.lengthSamples / (double) entry.sampleRate : 0.0;
-    g.drawText (juce::String::formatted ("%dch %dHz %.2fs", entry.channels, entry.sampleRate, durationSeconds),
-                titleBounds().removeFromRight (titleBounds().getWidth() / 3),
-                juce::Justification::centredRight);
+    // "-224799036s"). Format it as seconds with two decimals and shrink-to-fit
+    // so the duration survives at the 355 px cover width.
+    g.drawFittedText (metaText (entry.channels, entry.sampleRate, entry.lengthSamples),
+                      titleBounds().removeFromRight (titleBounds().getWidth() / 3),
+                      juce::Justification::centredRight, 1, 0.65f);
 
     // The waveform: one min/max column per pixel from the visible window's
     // buckets (story 37 D37-b/D37-c); the trimmed-out regions veil. The
@@ -41,7 +40,7 @@ void SampleEditor::paint (juce::Graphics& g)
     const auto wave = waveBounds();
     g.setColour (juce::Colour (Pad::rowStripe));
     g.fillRect (wave);
-    if (! entry.peaks.empty() && wave.getWidth() > 0)
+    if (! entry.peaks.empty() && wave.getWidth() > 0 && entry.lengthSamples > 0)
     {
         const int buckets = (int) entry.peaks.size();
         const double total = (double) entry.lengthSamples;
@@ -243,6 +242,13 @@ std::int64_t SampleEditor::frameAtX (int x) const
     return (std::int64_t) (first + ratio * span + 0.5);
 }
 
+juce::String SampleEditor::metaText (int channels, int sampleRate, std::int64_t lengthSamples)
+{
+    const double durationSeconds = lengthSamples > 0 && sampleRate > 0
+                                       ? (double) lengthSamples / (double) sampleRate : 0.0;
+    return juce::String::formatted ("%dch %dHz %.2fs", channels, sampleRate, durationSeconds);
+}
+
 int SampleEditor::xAtFrame (std::int64_t frame) const
 {
     const auto wave = waveBounds();
@@ -256,19 +262,55 @@ int SampleEditor::xAtFrame (std::int64_t frame) const
     return wave.getX() + (int) (((double) frame - first) * (double) wave.getWidth() / span);
 }
 
+void SampleEditor::resized()
+{
+    // Story 37 QA: a resize (fold/unfold/window change) re-clamps the zoomed
+    // window to the new width's minimum span and bounds, so the 8 px/frame
+    // ceiling and the frame mapping stay valid.
+    if (zoomSpan > 0.0 && entry.lengthSamples > 0)
+    {
+        zoomSpan = juce::jlimit (minVisibleSpan(), (double) entry.lengthSamples, zoomSpan);
+        zoomFirst = juce::jlimit (0.0, juce::jmax (0.0, (double) entry.lengthSamples - zoomSpan), zoomFirst);
+    }
+}
+
+void SampleEditor::visibilityChanged()
+{
+    if (! isVisible())
+    {
+        pinchGuard.reset();
+        cancelArmedPreview();
+    }
+}
+
+void SampleEditor::applyStepperIndex (int index)
+{
+    const std::int64_t step = stepFrames();
+    if (step <= 0 || entry.lengthSamples <= 0)
+        return;
+    switch (index)
+    {
+        case 0: inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame - step); break;
+        case 1: inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame + step); break;
+        case 2: outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame - step); break;
+        case 3: outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame + step); break;
+        default: break;
+    }
+    repaint();
+}
+
 void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
 {
     if (! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
         return;
     const auto wave = waveBounds();
-    if (wave.getWidth() <= 0 || entry.lengthSamples <= 0)
+    if (wave.getWidth() <= 0 || entry.lengthSamples <= 0 || showChooser)
         return;
     // 2026-12-25 (F166 hands-check): a pinch wins over an armed handle preview
     // or pan candidate (a handle drag previews only - TRIM is the one commit),
     // so the zoom applies even when the first finger landed near a handle.
-    bodyTapPending = false;
-    panStarted = false;
-    dragging = Drag::none;
+    // Story 37 QA: the preview is RESTORED, not left shifted by the first finger.
+    cancelArmedPreview();
     const double total = (double) entry.lengthSamples;
     const double oldSpan = zoomSpan > 0.0 ? zoomSpan : total;
     const double oldFirst = zoomSpan > 0.0 ? zoomFirst : 0.0;
@@ -311,12 +353,11 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
     // shell's pinch bridge) owns the zoom.
     if (pinchGuard.pointerDown (event.source.getIndex()))
     {
-        dragging = Drag::none;
-        panStarted = false;
-        bodyTapPending = false;
+        cancelArmedPreview();
         repaint();
         return;
     }
+    pendingStepper = {};
     const auto position = event.position.toInt();
     refusal.clear();
 
@@ -344,38 +385,20 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
                 listener.editorAssignChosen (chooserBank, pad);   // ONE assign request per pad tap
                 return;
             }
+        return;   // the open chooser is modal: a gap tap never reaches the controls behind it
     }
 
-    // Story 37 (D37-d): the four trim steppers — they move a handle by 10 ms
+    // Story 37 (D37-d): the four trim steppers - they move a handle by 10 ms
     // (rounded to whole frames at the entry's stored rate) and never commit:
     // they never pass the other handle or the ends. TRIM stays the one commit.
-    {
-        const auto applyStep = [&] (bool movesIn, std::int64_t direction)
+    // QA: the move happens on RELEASE inside the same cell (a pinch or drag
+    // starting on the cell never changes the handles).
+    for (int index = 0; index < 4; ++index)
+        if (stepperCell (index).contains (position))
         {
-            const std::int64_t step = stepFrames();
-            if (step <= 0 || entry.lengthSamples <= 0)
-                return;
-            if (movesIn)
-            {
-                if (direction < 0)
-                    inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame - step);
-                else
-                    inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame + step);
-            }
-            else
-            {
-                if (direction < 0)
-                    outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame - step);
-                else
-                    outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame + step);
-            }
-            repaint();
-        };
-        if (inMinusCell().contains (position))  { applyStep (true, -1);  return; }
-        if (inPlusCell().contains (position))   { applyStep (true, 1);   return; }
-        if (outMinusCell().contains (position)) { applyStep (false, -1); return; }
-        if (outPlusCell().contains (position))  { applyStep (false, 1);  return; }
-    }
+            pendingStepper = { true, index, event.position };
+            return;
+        }
 
     // The button row.
     if (trimCell().contains (position))
@@ -434,6 +457,9 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
         if (juce::jmin (dIn, dOut) <= kHandleGrabPx)
         {
             dragging = dIn <= dOut ? Drag::in : Drag::out;
+            handlePreviewIn = inFrame;
+            handlePreviewOut = outFrame;
+            handlePreviewActive = true;
             const std::int64_t frame = frameAtX (position.x);
             if (dragging == Drag::in)
                 inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
@@ -443,6 +469,7 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
         }
         else
         {
+            handlePreviewActive = false;
             dragging = Drag::pan;
             panDownX = position.x;
             panLastX = position.x;
@@ -455,7 +482,13 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
 void SampleEditor::mouseDrag (const juce::MouseEvent& event)
 {
     if (pinchGuard.pointerDrag (event.source.getIndex()))
+    {
+        cancelArmedPreview();
         return;
+    }
+    if (pendingStepper.valid
+        && event.position.getDistanceFrom (pendingStepper.start) > 10.0f)
+        pendingStepper = {};
     if (dragging == Drag::none)
         return;
     if (dragging == Drag::pan)
@@ -494,11 +527,17 @@ void SampleEditor::mouseUp (const juce::MouseEvent& event)
 {
     if (pinchGuard.pointerUp (event.source.getIndex()))
     {
-        dragging = Drag::none;
-        panStarted = false;
-        bodyTapPending = false;
+        cancelArmedPreview();
         repaint();
         return;
+    }
+    if (pendingStepper.valid)
+    {
+        const auto stepper = pendingStepper;
+        pendingStepper = {};
+        if (stepper.index >= 0 && stepperCell (stepper.index).contains (event.position.toInt())
+            && event.position.getDistanceFrom (stepper.start) <= 10.0f)
+            applyStepperIndex (stepper.index);
     }
     // A body tap (below the pan slop) grabs the nearest handle: the tap
     // previews only; TRIM stays the one commit.
@@ -515,6 +554,7 @@ void SampleEditor::mouseUp (const juce::MouseEvent& event)
             outFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
     }
     dragging = Drag::none;   // the preview ends; the TRIM tap is the only commit
+    handlePreviewActive = false;
     panStarted = false;
     bodyTapPending = false;
     repaint();

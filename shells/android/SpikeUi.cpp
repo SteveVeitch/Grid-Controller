@@ -1531,29 +1531,14 @@ public:
                 return false;
             }
             const juce::String legacyPath = juce::File (appData).getChildFile ("grid-ui.gcp").getFullPathName();
-            if (auto migrated = controller->migrateLegacyProject (legacyPath); ! migrated.ok)
-                services.log (LogSeverity::warning, "pad grid: legacy project migration refused: " + migrated.reason);
-            juce::String activeName = controller->activeProjectName();
-            createdNewProject = activeName.isEmpty();
-            if (createdNewProject)
+            const auto launch = projectLaunchOpen (*controller, services, legacyPath);
+            if (! launch.ok)
             {
-                std::vector<juce::String> existing;
-                if (auto s = controller->listProjects (existing); ! s.ok)
-                {
-                    services.log (LogSeverity::error, "pad grid: could not list the projects: " + s.reason);
-                    return false;
-                }
-                activeName = gc::core::project::ProjectController::nextDefaultProjectName (existing);
-            }
-            const auto openedProject = createdNewProject
-                                           ? controller->createNamed (activeName)
-                                           : controller->openOrRestore (gc::core::project::ProjectController::projectPathFor (services, activeName));
-            if (! openedProject.ok)
-            {
-                services.log (LogSeverity::error, "pad grid: could not open the project: " + openedProject.reason);
+                services.log (LogSeverity::error, "pad grid: could not open the project: " + launch.reason);
                 return false;
             }
-            projectPath = gc::core::project::ProjectController::projectPathFor (services, activeName);
+            createdNewProject = launch.createdNewProject;
+            projectPath = launch.projectLogicalPath;
         }
         else
         {
@@ -3267,15 +3252,15 @@ private:
     }
     void projectRenameRequested (const juce::String& newName) override
     {
-        projectShellRename (controller.get(), services, mainView, importFeedGate, newName);
+        projectShellRename (controller.get(), services, mainView, importFeedGate, resetPending, newName);
     }
     void projectDuplicateRequested() override
     {
-        projectShellDuplicate (controller.get(), services, mainView, importFeedGate);
+        projectShellDuplicate (controller.get(), services, mainView, importFeedGate, resetPending);
     }
     void projectDeleteRequested (const juce::String& name) override
     {
-        projectShellDelete (controller.get(), services, mainView, importFeedGate, name);
+        projectShellDelete (controller.get(), services, mainView, importFeedGate, resetPending, name);
     }
     void projectResetRequested() override
     {
@@ -3500,7 +3485,14 @@ public:
     void onPinchGesture (float focusXPhysical, float focusYPhysical, juce::int64 timeMs, float scaleFactor)
     {
         auto* peer = mainWindow != nullptr ? mainWindow->getPeer() : nullptr;
-        if (peer == nullptr || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+        if (peer == nullptr || mainView == nullptr || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+            return;
+        // Only the surfaces that actually zoom (the Steps grid and the open
+        // sample editor) receive the pinch; forwarding it elsewhere would
+        // inject a synthetic focal-point drag into an unrelated pane.
+        const auto tab = mainView->getTab();
+        const bool sampleEditorOpen = tab == gc::ui::MainView::Tab::library && mainView->library().editorIsOpen();
+        if (! (tab == gc::ui::MainView::Tab::steps || sampleEditorOpen))
             return;
         const auto logical = juce::detail::ScalingHelpers::convertPhysicalScreenPointToLogical (
             juce::Point<float> (focusXPhysical, focusYPhysical));
@@ -6161,7 +6153,18 @@ public:
             auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
             if (auto status = adapter->bind ("pattern/export.gcpat", juce::URL (uri)); ! status.ok)
             {
-                services.log (LogSeverity::warning, "pattern not saved: " + status.reason);
+                const juce::String text = "pattern not saved: " + status.reason;
+                services.log (LogSeverity::warning, text);
+                if (mainView != nullptr)
+                {
+                    gc::ui::Sequencer::PresetResult result;
+                    result.outcome = gc::ui::Sequencer::PresetResult::Outcome::refused;
+                    result.presetId = -1;
+                    result.patternName = patternExportName_;
+                    result.reason = text;
+                    result.saving = true;
+                    mainView->stepsPane().setPresetResult (result);
+                }
                 return;
             }
             patternShellExportTo (mainView, fs, services, patternExportName_, *adapter, "pattern/export.gcpat");

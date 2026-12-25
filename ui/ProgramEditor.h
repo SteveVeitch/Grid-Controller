@@ -275,7 +275,10 @@ public:
             for (int i = 0; i < column; ++i)
                 cell.translate (paramCellW + 2, 0);
             cell.setWidth (paramCellW);
-            return cell.reduced (1, 1);
+            // At the compact threshold (646 px) the cell is exactly 44 px wide:
+            // keep that width so the expanded minimum clears the 44 px target
+            // (the wider rects keep the story-32 spike's reduced shape).
+            return cell.reduced (paramCellW >= 46 ? 1 : 0, 1);
         }
 
         [[nodiscard]] juce::Rectangle<int> chokeCell (int layer) const
@@ -314,7 +317,11 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> addRow() const
         {
-            const int top = headerH + gap + gc::core::kMaxLayersPerPad * (rowHeight() + gap);
+            // Lay the drum rows out by the ACTUAL layer count (the same rule
+            // the zones took in story 19): reserving four slots put the add
+            // row, the band strip and the chips below hundreds of px of blank
+            // space in the compact three-line layout.
+            const int top = headerH + gap + layerCount * (rowHeight() + gap);
             return { 6, top, width - 12, addRowH };
         }
 
@@ -641,19 +648,19 @@ public:
     // vertical viewport sizes to. Melodic: the zone rows, add row, key strip,
     // shared card and source card (362 / 526 / 608 / 690 for 1 / 3 / 4 / 5
     // zones); drum: the mute-activity row's bottom.
+    // Story 32 QA: the host viewport's visible area in the editor's own
+    // coordinates; the shared picker is sized to this visible rectangle so its
+    // caption and CANCEL stay on screen when the card is scrolled.
+    void setVisibleArea (juce::Rectangle<int> areaInEditor)
+    {
+        pickerVisibleArea = areaInEditor;
+        layoutPicker();
+    }
+
     [[nodiscard]] int contentHeight() const
     {
         if (isMelodic())
-            return Geometry::headerH + Geometry::gap
-                   + geometry.zoneCount * (geometry.rowHeight() + Geometry::gap)
-                   + Geometry::addRowH + Geometry::gap
-                   + (geometry.zoneCount * Geometry::keyRowH + Geometry::keyAxisH) + Geometry::gap
-                   // The shared card is two 44 px lines when compact (the same
-                   // height sharedCard() actually lays out) - story 32 follow-up:
-                   // using the expanded sharedRowH here left the bottom 40 dp of
-                   // the content unreachable on the cover (source loop strip).
-                   + (geometry.compact ? (2 * Geometry::rowCompactH + Geometry::gap) : Geometry::sharedRowH) + Geometry::gap
-                   + (Geometry::sourceWaveH + Geometry::gap + Geometry::sourceLoopH);
+            return geometry.sourceCard().getBottom();   // one geometry authority (no duplicated formula)
         return juce::jmax (1, geometry.muteActivityRow().getBottom());
     }
 
@@ -1564,7 +1571,20 @@ private:
     std::vector<float> waveform;
     std::int64_t waveDomainLength = 0;
 
+    void layoutPicker()
+    {
+        auto area = getLocalBounds();
+        if (! pickerVisibleArea.isEmpty())
+        {
+            const auto clipped = area.getIntersection (pickerVisibleArea);
+            if (! clipped.isEmpty())
+                area = clipped;
+        }
+        picker.setBounds (area);
+    }
+
     AssignPane picker;   // the shared library row model, reused as the add-layer chooser
+    juce::Rectangle<int> pickerVisibleArea {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProgramEditor)
 };

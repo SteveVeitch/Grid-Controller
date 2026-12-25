@@ -196,7 +196,38 @@ Spec changes follow this order:
 
 ## Next step
 
-### RESUME HERE - 2026-12-25 (latest): Epic 2 Fold7 hands-check pass + fixes
+### RESUME HERE - 2026-12-25 (latest): Epic 2 three-lens review gate RUN + fixes; stories still review
+
+- **Review gate (2026-12-25, autonomous pass at `94abe2f`):** the mandatory three-lens review gate (blind,
+  edge-case, verification-gap) ran over the Epic 2 diff (stories 29-39 `5111574..7b45dbd` plus `0ba3422` /
+  `c280f9a`) in seven clusters, 21 reviewer subagents. Triage logs written into every story file
+  (`29..39` `## Review Triage Log`); residuals appended to `deferred-work.md`; run log
+  `routines/logs/epic-2-review-gate-2026-12-25.md`. Real defects fixed (see the story logs + run log for the
+  full list): Undo hold cancels on drag-off/hide + seam cleanup (29); LEN steppers release-commit (30);
+  Arrange short-hint threshold/shell-hint/capture-readout priority + connector (31); Program 44 px cells at
+  646, viewport-sized picker, addRow actual count, contentHeight authority (32); locate pending via
+  `appliedLocateSeq` echo, locate-target fallback, version re-anchor at origin, block-aligned fill horizon,
+  region-less/retired underrun telemetry + monotonic last, slow-apply log post-rebuild (33); registry
+  validation, migration by files, `projectLaunchOpen` legacy/stored fallbacks, rename no stale-autosave
+  move, cleanup warning, delete order, quiescence checks, create without pre-verdict active + rollback,
+  192-char refusal detail, DEL disabled for open project, case-insensitive pane, pending guard (34/35);
+  per-row melodic note-bar mask + pixel tests + selection outline (36); handle preview restore on pinch,
+  stepper release-commit, modal chooser, fitted meta text, resized zoom clamp, bucketPeaks tests (37);
+  writer validation + shared name rule + 512 cap (38); synchronous result fix, list limit, case-insensitive
+  names, import refusal, -1 step count, exported result/no-selection refusal, atomic Windows export,
+  focus, pending guard, prefix strip (39); Android pinch surface gate, cached screen-timeout, static
+  app-work state, picker MIME/filter; manual chapters 2/4/5/8/9/10/12/13/15 + ui-framework updated.
+- **Gate after fixes (Windows, `build-windows.bat test`, `CMAKE_BUILD_PARALLEL_LEVEL=2`):** ctest 4/4 -
+  `gc_core_tests` **407 cases / 567,199 assertions**, `gc_ui_tests` **265 cases / 14,543 assertions**,
+  `manual_source_check` passed, `shell_twin_parity_check` passed (164 pairs, 132 identical = 1,794 lines,
+  32 documented differences). Goldens unchanged. `build-fold7.bat assembleDebug` green; **the release APK
+  on `RFCY71NTX8Y` predates the review fixes** (rebuild/reinstall owed for device checks).
+- **DONE STAMPS: none.** Every Epic 2 story 29-39 stays `review`: the gate is now satisfied but the owner
+  legs are open - **Windows W144-W151 all OPEN**, story 33 ARM64 `engine_tests` re-run OPEN, device
+  re-checks of the review fixes on a rebuilt release APK, F156 physical hinge, F157 (no BT), F158,
+  F25-F30; owner calls Q-d/Q-e/Q-f/Q-g; story 28/24 pre-existing legs; A9 confirmation.
+
+### RESUME HERE - 2026-12-25: Epic 2 Fold7 hands-check pass + fixes
 
 - **Fold7 pass (adb-driven touch + screencaps, release APK, `RFCY71NTX8Y`, 2026-12-24/25):** F159/F160 owner-confirmed P 2026-12-24; **F163 P** (3 release acceptance runs: A1-A4 PASS, 0 underruns each run); F161/F162/F164/F166/F167/F165/F155/F156/F153/F154 P; F157 blocked (no BT), F158 not driven (headless-pinned). Full table + evidence in `hands-check-fold7.md` ("Fold7 results - Epic 2 / stories 28 rows" block). **Four device defects found and FIXED in `0ba3422`** (Windows gate after: ctest 4/4, `gc_core_tests` 404 / 567,163, `gc_ui_tests` 253 / 14,386, goldens unchanged; release APK rebuilt + installed; fixes re-verified on device):
   1. `ProgramEditor::contentHeight()` missed the compact shared-card height -> the bottom 40 dp (source LOOP strip) was unreachable at cover width (story 32).

@@ -101,15 +101,36 @@ public class MainActivity extends Activity
     private boolean keepScreenOnApplied = false;
     private boolean appWorkActive = false;
     private long lastTouchActivityMs = 0L;
+    // Story 37 follow-up QA: the screen-timeout read is cached (refreshed on
+    // resume and by the 500 ms poll) - never a Settings IPC on the touch path.
+    private long cachedScreenOffTimeoutMs = 30000L;
+    private final int[] decorLocation = new int[2];
+    // Story 37 follow-up QA: the work state survives an Activity recreation
+    // (stored statically and applied in onResume) so the flag is never lost.
+    private static volatile boolean pendingAppWorkActive = false;
     private final Handler keepScreenHandler = new Handler (Looper.getMainLooper());
     private final Runnable keepScreenPoll = new Runnable()
     {
         @Override public void run()
         {
+            refreshScreenOffTimeout();
             updateKeepScreenOn();
             keepScreenHandler.postDelayed (this, 500);
         }
     };
+
+    private void refreshScreenOffTimeout()
+    {
+        try
+        {
+            cachedScreenOffTimeoutMs = Settings.System.getInt (getContentResolver(),
+                                                               Settings.System.SCREEN_OFF_TIMEOUT, 30000);
+        }
+        catch (Exception e)
+        {
+            // keep the last known value
+        }
+    }
 
     //==========================================================================
     // Pinch bridge (2026-12-25, F166 hands-check). JUCE 9.0.6's Android peer
@@ -141,14 +162,7 @@ public class MainActivity extends Activity
 
     private long screenOffTimeoutMs()
     {
-        try
-        {
-            return Settings.System.getInt (getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, 30000);
-        }
-        catch (Exception e)
-        {
-            return 30000;
-        }
+        return cachedScreenOffTimeoutMs > 0L ? cachedScreenOffTimeoutMs : 30000L;
     }
 
     private void updateKeepScreenOn()
@@ -172,6 +186,7 @@ public class MainActivity extends Activity
     @SuppressWarnings ("unused")
     public static void setAppWorkActive (boolean active)
     {
+        pendingAppWorkActive = active;
         final MainActivity activity = currentActivity instanceof MainActivity
                                           ? (MainActivity) currentActivity : null;
         if (activity == null || activity.appWorkActive == active)
@@ -256,11 +271,10 @@ public class MainActivity extends Activity
                 final float factor = detector.getScaleFactor();
                 if (Float.isFinite (factor) && factor > 0.0f)
                 {
-                    final int[] location = new int[2];
                     if (getWindow() != null && getWindow().getDecorView() != null)
-                        getWindow().getDecorView().getLocationOnScreen (location);
-                    onPinchGesture (detector.getFocusX() + location[0],
-                                    detector.getFocusY() + location[1],
+                        getWindow().getDecorView().getLocationOnScreen (decorLocation);
+                    onPinchGesture (detector.getFocusX() + decorLocation[0],
+                                    detector.getFocusY() + decorLocation[1],
                                     pinchEventTimeMs, factor);
                 }
                 return true;
@@ -305,6 +319,8 @@ public class MainActivity extends Activity
 
         // 2026-12-25: keep-screen-on (window flag only, see the fields above).
         keepScreenForeground = true;
+        appWorkActive = pendingAppWorkActive;
+        refreshScreenOffTimeout();
         lastTouchActivityMs = SystemClock.uptimeMillis();
         keepScreenHandler.removeCallbacks (keepScreenPoll);
         keepScreenHandler.post (keepScreenPoll);
@@ -755,7 +771,10 @@ public class MainActivity extends Activity
         }
         final Intent intent = new Intent (Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory (Intent.CATEGORY_OPENABLE);
-        intent.setType ("application/json");
+        // Pattern files are JSON text but not a MIME type the providers know:
+        // application/octet-stream keeps the .gcpat title intact (application/
+        // json made some providers append .json to it).
+        intent.setType ("application/octet-stream");
         intent.putExtra (Intent.EXTRA_TITLE, suggestedName);
         try
         {
@@ -779,9 +798,12 @@ public class MainActivity extends Activity
         }
         final Intent intent = new Intent (Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory (Intent.CATEGORY_OPENABLE);
+        // Pattern files arrive from providers with varied types (including
+        // text/plain): accept any file and let the strict parser refuse
+        // anything that is not a pattern file, visibly.
         intent.setType ("*/*");
         intent.putExtra (Intent.EXTRA_MIME_TYPES,
-                         new String[] { "application/json", "application/octet-stream" });
+                         new String[] { "application/json", "application/octet-stream", "text/plain" });
         try
         {
             activity.startActivityForResult (intent, SAF_PATTERN_OPEN_REQUEST_CODE);

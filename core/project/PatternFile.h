@@ -15,7 +15,7 @@ namespace gc::core::project
 // plus the pattern length and swing (never the tempo: tempo is a transport
 // setting shared by every bank). ASCII JSON, every key required, unknown keys
 // refused, 256 KiB cap. Records map by pad index; padRoles holds the pad's
-// role at save time as information for the confirmation only (not a remap).
+// role at save time as informational metadata (not a remap, not yet shown).
 
 struct PatternFileStep
 {
@@ -49,6 +49,15 @@ class PatternFile final
 {
 public:
     static constexpr const char* kFormatName = "grid-controller-pattern";
+
+    // The ONE pattern-file / project name rule (story 34 / 39): 1..32 ASCII
+    // letters, digits, '-' or '_'. No path separators, no spaces, no whitespace.
+    [[nodiscard]] static bool isValidPatternFileName (const juce::String& name, juce::String& outReason);
+
+    // The strict data rule shared by the writer and the parser: name rule,
+    // range fields, non-ASCII / over-long roles, the 512-record budget, valid
+    // step ranges and unique (pad, step, note).
+    [[nodiscard]] static bool validatePatternFileData (const PatternFileData& data, juce::String& outReason);
 
     // The file JSON:
     // { "format": "grid-controller-pattern", "format_version": 1,

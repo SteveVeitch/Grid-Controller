@@ -126,6 +126,43 @@ stays v12.
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Owner legs: F163 PASSED 2026-12-25; ARM64 `engine_tests` re-run OPEN.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (HIGH) - fixed:** the locate anchor pending flag cleared on a merely changed streamPosition /
+    changed playhead, which a pre-locate buffer could satisfy; the following steady pass could anchor at the
+    stale old playhead and rewrite the target prefill (a backward locate of about a bar aliased the ring).
+    RtTelemetryFrame now echoes appliedLocateSeq and the engine clears pending only when the RT echoes the
+    applied locate sequence. Test pins the echo (the timing race itself is not reproducible headlessly -
+    ledgered).
+  - **REV-2 (MEDIUM) - fixed:** serviceStreamerPass used playhead 0 when the telemetry read failed while a
+    locate was pending (overwriting the target prefill); it now falls back to the locate target.
+  - **REV-3 (MEDIUM) - fixed:** a version-only re-anchor used the RT cursor instead of the validated origin;
+    a stale cursor ahead of a located target skipped the refill. Both reset branches now anchor at origin.
+    Count-in-path test gap ledgered.
+  - **REV-4 (MEDIUM) - fixed:** the fill horizon was not block-aligned, so a partially filled final block was
+    committed stable (the RT served its unwritten tail without counting a gap). The horizon now rounds up to
+    a whole sub-block; no unwritten tail (the stall test's 48,128 first-drop position is unchanged).
+  - **REV-5 (MEDIUM) - fixed:** first/last underrun telemetry was published on region-less lanes while the
+    count was gated to 0, and retire() leaked counts/positions into a reused strip. stateRow gates both
+    fields by hasRegions_; a region transition and retire clear the counters; last is kept monotonic with a
+    CAS max. Test added (region-less lane reports zero; retire clears a used strip).
+  - **REV-6 (MEDIUM) - fixed:** the slow-apply log measured only undo().push, truncated to whole ms (so
+    50.9 ms was not logged), logged refused commands, and built the label for every command. It now measures
+    push + the noticeDocRevision rebuild (finishSlowApplyLog in runEngineLoopOnce), compares in
+    microseconds (>= threshold), logs only applied commands and builds the label once. Test gap ledgered.
+  - **REV-7 (LOW) - accepted (frozen):** the target prefill can be read mid-write by the one in-flight
+    pre-jump sub-block - D33-b explicitly trades this for the certain gap after a locate.
+  - **REV-8 (LOW) - accepted:** a total producer stall counts underruns on lanes whose region has not
+    started (the stall test expects one per lane); D12 applies to a serving producer, and the test measures
+    producer starvation. Ledgered note.
+  - **REV-9 (LOW) - accepted:** producer read-failure positions are the timeline fill position ahead of the
+    cursor (the audible gap's timeline position) and a failure at sample 0 still reads as "none" under the
+    D33-c 0-when-none contract. Ledgered.
+  - **REV-10 (LOW) - accepted/ledgered:** reanchor()'s fillVersion_ bump is overwritten by the row/track
+    version, so an edit still seams while a transport re-anchor is a hard cut; the header comment overstates
+    a seam. Ledgered.
+  - **REV-11 (LOW) - ledgered:** the new first/last underrun fields are not consumed by the acceptance
+    harness (F163 recorded zero underruns); reading them in the harness log is a follow-up. Producer/torn-read
+    position sites and the idle version-change branch have no direct case.
+- Owner legs: F163 PASSED 2026-12-25 (3 release runs, 0 underruns); ARM64 engine_tests re-run OPEN (the new
+  echo/telemetry assertions should be run on device). Status review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

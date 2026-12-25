@@ -1,4 +1,4 @@
-// Story 38 core tests (Epic 2 W5): the portable pattern file format — strict
+// Story 38 core tests (Epic 2 W5): the portable pattern file format - strict
 // ASCII JSON round trip, table-driven refusals naming the field, duplicate
 // (pad, step, note), non-ASCII refusal, the size cap and an empty step list.
 // No audio device, no shell, no platform code.
@@ -43,7 +43,7 @@ project::PatternFileStep makeStep (int pad, int step, int note = gc::core::kNote
 project::PatternFileData makeData()
 {
     project::PatternFileData data;
-    data.name = "Pattern 1";
+    data.name = "Pattern-1";
     data.length = 32;
     data.swing = 58;
     for (int i = 0; i < 16; ++i)
@@ -227,7 +227,7 @@ TEST_CASE ("story 38: non-ASCII bytes refuse")
 {
     const auto base = makeData();
     const juce::String asciiText = project::PatternFile::serialisePatternFile (base);
-    const juce::String nonAscii = asciiText.replace ("\"Pattern 1\"",
+    const juce::String nonAscii = asciiText.replace ("\"Pattern-1\"",
                                                      "\"" + juce::String::fromUTF8 ("Caf\xC3\xA9") + "\"");
 
     project::PatternFileData parsed;
@@ -316,4 +316,48 @@ TEST_CASE ("story 38: an empty step list is a valid file")
     REQUIRE (project::PatternFile::parsePatternFile (text, parsed, reason));
     CHECK (parsed.steps.empty());
     CHECK (parsed == data);
+}
+
+TEST_CASE ("story 38 QA: the writer refuses data the parser would refuse (one strict rule)")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = scratchDir ("writer-validation");
+    const auto file = dir.getChildFile ("out.gcpat").getFullPathName();
+
+    auto refused = [&] (const project::PatternFileData& bad, const char* expected)
+    {
+        const auto status = project::PatternFile::writePatternFile (fs, file, bad);
+        INFO (expected);
+        CHECK_FALSE (status.ok);
+        CHECK (status.reason.contains (expected));
+        CHECK_FALSE (juce::File (file).existsAsFile());
+    };
+
+    auto badName = makeData();
+    badName.name = "bad name";
+    refused (badName, "name");
+    auto emptyName = makeData();
+    emptyName.name = "";
+    refused (emptyName, "name");
+    auto badLength = makeData();
+    badLength.length = 0;
+    refused (badLength, "length");
+    auto badStep = makeData();
+    badStep.steps[0].velocity = 0;
+    refused (badStep, "step 0");
+    auto duplicate = makeData();
+    duplicate.steps.push_back (duplicate.steps[0]);
+    refused (duplicate, "duplicate");
+    auto tooMany = makeData();
+    tooMany.steps.clear();
+    for (int i = 0; i < gc::core::kMaxPatternSteps + 1; ++i)
+        tooMany.steps.push_back (makeStep (0, i % gc::core::kMaxPatternLength, i / gc::core::kMaxPatternLength));
+    refused (tooMany, "budget");
+
+    // The strict parser applies the same name rule.
+    auto badNameText = project::PatternFile::serialisePatternFile (badName);
+    project::PatternFileData parsed;
+    juce::String reason;
+    CHECK_FALSE (project::PatternFile::parsePatternFile (badNameText, parsed, reason));
+    CHECK (reason.contains ("name"));
 }

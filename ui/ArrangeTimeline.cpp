@@ -47,7 +47,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             if (hintText.isNotEmpty())
             {
                 const auto hintRect = headerHintRect();
-                g.drawFittedText (hintText, hintRect, juce::Justification::centredRight, 1, 0.7f);
+                g.drawFittedText (hintText, hintRect, juce::Justification::centredRight, 1, 0.5f);
             }
         }
 
@@ -179,11 +179,15 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                 const auto grip = geo.regionGrip (blockRect, t);
                 g.setColour (juce::Colour (Pad::tierActive));
                 g.fillRect (grip);
-                if (! blockRect.contains (grip))
+                const bool gripRight = grip.getX() >= blockRect.getRight();
+                const bool gripLeft = grip.getRight() <= blockRect.getX();
+                if (gripRight || gripLeft)
                 {
+                    // Strictly outside only: a partly overlapping grip is not
+                    // joined by a stray 1 px mark inside the block.
                     const int lineY = blockRect.getCentreY();
-                    const int x1 = grip.getX() >= blockRect.getRight() ? blockRect.getRight() : grip.getRight();
-                    const int x2 = grip.getX() >= blockRect.getRight() ? grip.getX() : blockRect.getX();
+                    const int x1 = gripRight ? blockRect.getRight() : grip.getRight();
+                    const int x2 = gripRight ? grip.getX() : blockRect.getX();
                     g.fillRect (x1, lineY, juce::jmax (1, x2 - x1), 1);
                 }
             }

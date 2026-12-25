@@ -24,8 +24,9 @@ void ProgramEditor::resized()
         onContentHeightChanged();
 
     // The shared picker's territory while shown (laid out even while hidden, so
-    // its first show is already positioned and sized).
-    picker.setBounds (bounds);
+    // its first show is already positioned and sized): the visible viewport
+    // portion when the host reports one.
+    layoutPicker();
 }
 
 //==============================================================================

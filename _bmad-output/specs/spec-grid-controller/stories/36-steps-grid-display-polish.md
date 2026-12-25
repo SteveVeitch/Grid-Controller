@@ -85,6 +85,26 @@ container stays v12.
 
 ## Review Triage Log
 
-- Three-lens review gate: NOT run yet.
-- Owner device legs: F165 PASSED 2026-12-25 (note bar headless-only); W149 OPEN.
-- Status: `review`.
+- 2026-12-25 three-lens review gate (blind, edge-case, verification-gap) over the Epic 2 diff:
+  - **REV-1 (MEDIUM) - fixed:** the note bar used the selected row's melodic truth for EVERY grid row
+    (selecting a drum row hid every melodic row's note bar; selecting a melodic row painted bars on rows with
+    stale note records). ShellOrchestration now feeds a per-bank 16-bit melodic row mask and Sequencer paints
+    the bar per row. Pixel test added (bar on the masked row only).
+  - **REV-2 (LOW) - fixed:** after DEL or a cancelled empty tap the selected slot's amber outline vanished
+    because the outline required a record; the selected slot is outlined unconditionally again.
+  - **REV-3 (LOW) - fixed:** the per-cell paint path rescanned all steps twice for every cell (even empty
+    cells) and called stepHasNoteRecords + noteRecordCount for the same slot; paint now scans once per
+    needed slot. (cellMarks seam retained for tests.)
+  - **REV-4 (LOW) - rejected (frozen):** D36-a sets the narrow-mark floor at 6 px; at 64 steps the cover's
+    cells are 4..5 px wide so marks are absent there (the 26 px badge threshold is likewise frozen). Manual
+    now states the 6..25 px window explicitly; a 64-step cover mark is an owner call if wanted. Ledgered.
+  - **REV-5 (LOW) - ledgered:** a drum row holding only stale note-keyed records paints empty yet blocks
+    the empty-slot tap (findStep finds the hidden record); pre-existing edge from kind switches - ledgered.
+  - **REV-6 (LOW) - fixed (manual):** chapters 4 and 15 now describe the real badge strings (P50/R3/L200),
+    the 26 px badge threshold, the 6 px mark floor, the bottom bar and the count inside the cell (N-count)
+    on note-only melodic slots.
+  - **REV-7 (LOW) - fixed (tests):** pixel tests added for the narrow marks and the per-row note bar (the
+    earlier tests only read cellMarks).
+- Owner device legs: F165 PASSED 2026-12-25 (note bar headless-only, now pixel-pinned); W149 OPEN. Status
+  review.
+- Gate re-run after the fixes (Windows, 2026-12-25, build-windows.bat test, CMAKE_BUILD_PARALLEL_LEVEL=2): ctest 4/4 - gc_core_tests 407 cases / 567,199 assertions, gc_ui_tests 265 cases / 14,543 assertions, manual_source_check passed, shell_twin_parity_check passed (164 pairs, 132 identical = 1,794 lines, 32 documented differences); goldens affb3e0eddf2a747 / 0x87a86aeb5a008909 / 0x1e4528859f1d50fa unchanged; Android assembleDebug green.

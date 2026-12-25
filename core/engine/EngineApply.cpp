@@ -110,8 +110,8 @@ void Engine::applyTransportLocateCommand (EngineCommand& command)
         if (capturePending_ && ! captureWithPlay_ && lastStreamPosition_ < captureStartStream_)
             cancelCaptureSchedule();
         RtTelemetryFrame anchorRt;
-        locateAnchorBaselineStream_ = rtTelemetry_.read (anchorRt) ? anchorRt.streamPosition : 0;
-        locateAnchorPending_ = true;   // the schedule anchors use the target until the telemetry confirms
+        juce::ignoreUnused (anchorRt);
+        locateAnchorPending_ = true;   // the schedule anchors use the target until the RT echoes the applied locate
         locateEdgeArmed_ = true;   // story 14: the clip layer's locate edge (the pendings/walk re-anchor)
         desired_.opLocateSeq = command.sequence;
         desired_.locateTargetSamples = command.positionSamples;
@@ -814,22 +814,38 @@ void Engine::applyDocCommandCommand (EngineCommand& command)
             noteEngineRefusal (RefusalCode::commandRefused, "engine: a doc command arrived carrying no command object");
             return;
         }
-        // Story 33 (D33-d): time the one command apply; a single apply above
-        // the threshold logs its op label and duration (no behaviour change).
+        // Story 33 (D33-d): time the whole apply (the push AND the revision
+        // rebuild that follows in runEngineLoopOnce); the log line is emitted
+        // once the rebuild has finished (finishSlowApplyLog) so a slow
+        // rebuild is measured too, and a refused command is never logged as a
+        // slow apply.
         const juce::String opLabel = command.doc->label() + " (" + command.doc->op() + ")";
         const auto applyStart = std::chrono::steady_clock::now();
         // The QuiescenceGate discipline inside push is unchanged; the engine
         // thread is the single doc mutator while it runs.
         if (auto result = controller_.undo().push (std::move (command.doc)); ! result.ok)
+        {
             noteEngineRefusal (RefusalCode::commandRefused, "engine: doc command refused: " + result.reason);
-        const auto applyMs = std::chrono::duration_cast<std::chrono::milliseconds> (
-                                 std::chrono::steady_clock::now() - applyStart)
-                                 .count();
-        if (applyMs > gc::core::kSlowApplyLogMs)
-            services_.log (io::LogSeverity::info,
-                           "engine: slow doc command apply " + opLabel + " took "
-                               + juce::String ((juce::int64) applyMs) + " ms (threshold "
-                               + juce::String (gc::core::kSlowApplyLogMs) + " ms)");
+            return;
+        }
+        slowApplyStart_ = applyStart;
+        slowApplyLabel_ = opLabel;
+        slowApplyPending_ = true;
         return;   // the revision notice rebuilds the strips and the tempo
+}
+
+void Engine::finishSlowApplyLog()
+{
+    if (! slowApplyPending_)
+        return;
+    slowApplyPending_ = false;
+    const auto elapsed = std::chrono::steady_clock::now() - slowApplyStart_;
+    if (elapsed < std::chrono::milliseconds (gc::core::kSlowApplyLogMs))
+        return;
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds> (elapsed).count();
+    services_.log (io::LogSeverity::info,
+                   "engine: slow doc command apply " + slowApplyLabel_ + " took "
+                       + juce::String ((juce::int64) elapsedMs) + " ms (threshold "
+                       + juce::String (gc::core::kSlowApplyLogMs) + " ms)");
 }
 } // namespace gc::core::engine

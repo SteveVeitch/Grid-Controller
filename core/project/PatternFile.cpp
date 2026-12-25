@@ -91,6 +91,101 @@ bool parseStep (const juce::var& value, int index, PatternFileStep& out, juce::S
 }
 } // namespace
 
+bool PatternFile::isValidPatternFileName (const juce::String& name, juce::String& outReason)
+{
+    outReason.clear();
+    if (name.isEmpty())
+    {
+        outReason = "the pattern name is empty (use 1 to " + juce::String (gc::core::kMaxPatternFileNameChars)
+                    + " characters: letters, digits, '-' or '_')";
+        return false;
+    }
+    if (name.length() > gc::core::kMaxPatternFileNameChars)
+    {
+        outReason = "the pattern name is longer than "
+                    + juce::String (gc::core::kMaxPatternFileNameChars) + " characters";
+        return false;
+    }
+    for (const auto ch : name)
+    {
+        const auto c = (juce::juce_wchar) ch;
+        const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                             || c == '-' || c == '_';
+        if (! allowed)
+        {
+            outReason = "the pattern name contains '" + juce::String::charToString (c)
+                        + "' (only letters, digits, '-' and '_' are allowed)";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool PatternFile::validatePatternFileData (const PatternFileData& data, juce::String& outReason)
+{
+    outReason.clear();
+    if (! isValidPatternFileName (data.name, outReason))
+    {
+        outReason = "field 'name' is not valid: " + outReason;
+        return false;
+    }
+    if (data.length < gc::core::kMinPatternLength || data.length > gc::core::kMaxPatternLength)
+    {
+        outReason = juce::String ("field 'length' ") + juce::String (data.length) + " is outside "
+                    + juce::String (gc::core::kMinPatternLength) + ".."
+                    + juce::String (gc::core::kMaxPatternLength);
+        return false;
+    }
+    if (data.swing < gc::core::kMinSwingPercent || data.swing > gc::core::kMaxSwingPercent)
+    {
+        outReason = juce::String ("field 'swing' ") + juce::String (data.swing) + " is outside "
+                    + juce::String (gc::core::kMinSwingPercent) + ".."
+                    + juce::String (gc::core::kMaxSwingPercent);
+        return false;
+    }
+    for (int i = 0; i < 16; ++i)
+    {
+        const auto& role = data.padRoles[i];
+        if (role.length() > gc::core::kMaxPatternFilePadRoleChars)
+        {
+            outReason = juce::String ("pad_roles entry ") + juce::String (i) + " is too long";
+            return false;
+        }
+        for (const auto ch : role)
+            if ((juce::juce_wchar) ch > 0x7F)
+            {
+                outReason = juce::String ("pad_roles entry ") + juce::String (i) + " contains a non-ASCII byte";
+                return false;
+            }
+    }
+    if (data.steps.size() > (std::size_t) gc::core::kMaxPatternSteps)
+    {
+        outReason = juce::String ("the pattern carries ") + juce::String ((int) data.steps.size())
+                    + " step records (the budget is " + juce::String ((int) gc::core::kMaxPatternSteps) + ")";
+        return false;
+    }
+    for (std::size_t i = 0; i < data.steps.size(); ++i)
+    {
+        const auto& step = data.steps[i];
+        juce::String rangeReason;
+        if (! isValidPatternStep (step.toPatternStep (0), rangeReason))
+        {
+            outReason = juce::String ("step ") + juce::String ((int) i) + ": " + rangeReason;
+            return false;
+        }
+        for (std::size_t prior = 0; prior < i; ++prior)
+            if (data.steps[prior].pad == step.pad && data.steps[prior].step == step.step
+                && data.steps[prior].note == step.note)
+            {
+                outReason = juce::String ("duplicate (pad, step, note) ") + juce::String (step.pad) + "/"
+                            + juce::String (step.step) + "/" + juce::String (step.note) + " at step "
+                            + juce::String ((int) i);
+                return false;
+            }
+    }
+    return true;
+}
+
 PatternStep PatternFileStep::toPatternStep (int bank) const
 {
     PatternStep out;
@@ -194,10 +289,10 @@ bool PatternFile::parsePatternFile (const juce::String& text,
     PatternFileData data;
     if (! requireString (object, "name", data.name, outReason))
         return false;
-    if (data.name.length() > gc::core::kMaxPatternFileNameChars)
+    juce::String nameReason;
+    if (! isValidPatternFileName (data.name, nameReason))
     {
-        outReason = juce::String ("field 'name' is ") + juce::String (data.name.length())
-                        + " characters, above " + juce::String (gc::core::kMaxPatternFileNameChars);
+        outReason = "field 'name': " + nameReason;
         return false;
     }
 
@@ -262,6 +357,13 @@ bool PatternFile::parsePatternFile (const juce::String& text,
         return false;
     }
     const auto* stepsArray = stepsVar.getArray();
+    if (stepsArray->size() > (int) gc::core::kMaxPatternSteps)
+    {
+        outReason = juce::String ("field 'steps' carries ") + juce::String (stepsArray->size())
+                    + " records, above the " + juce::String ((int) gc::core::kMaxPatternSteps)
+                    + "-record budget";
+        return false;
+    }
     data.steps.clear();
     data.steps.reserve ((std::size_t) stepsArray->size());
     for (int i = 0; i < stepsArray->size(); ++i)
@@ -288,6 +390,9 @@ io::PortStatus PatternFile::writePatternFile (io::IFileAccessPort& fs,
                                               const juce::String& logicalPath,
                                               const PatternFileData& data)
 {
+    juce::String dataReason;
+    if (! validatePatternFileData (data, dataReason))
+        return io::PortStatus::failure ("pattern file refused: " + dataReason);
     const juce::String text = serialisePatternFile (data);
     const std::size_t bytes = (std::size_t) text.getNumBytesAsUTF8();
     if (bytes > gc::core::kMaxPatternFileBytes)

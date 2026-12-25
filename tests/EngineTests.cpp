@@ -9344,3 +9344,64 @@ TEST_CASE ("story 34: a refused switch leaves a pending take and the armed captu
     CHECK_FALSE (saveRefused.ok);
     CHECK (saveRefused.reason.contains ("capture session is pending commit"));
 }
+
+//==============================================================================
+// Epic 2 review-gate core regressions (2026-12-25).
+//==============================================================================
+
+TEST_CASE ("story 33 QA: a region-less lane reports zero underrun telemetry and retire clears a used strip")
+{
+    EngineHarness harness;
+    gc::core::engine::TrackStreamer streamer (1);
+    const juce::String paths[1] = { "qa-cache.pcm" };
+    streamer.service (harness.fs, paths, nullptr, 0, 0, 48000, 120000);
+    gc::core::engine::MixerGraph mixer;
+    streamer.mixInto (0, mixer, 1234, kPullFrames);
+    auto row = streamer.stateRow (0);
+    CHECK (row.underruns == 0);
+    CHECK (row.firstUnderrunSample == 0);
+    CHECK (row.lastUnderrunSample == 0);
+
+    // A region lane counts a gap at a known position; retire clears it so a
+    // reused strip starts clean.
+    std::vector<float> pcm (100 * 2, 0.1f);
+    REQUIRE (gc::core::project::writeAtomically (harness.fs, paths[0], pcm.data(),
+                                                 pcm.size() * sizeof (float)).ok);
+    gc::core::engine::TrackStreamer::RegionRow region;
+    region.regionId = 1;
+    region.trackId = 1;
+    region.startSample = 0;
+    region.endSample = 480000;
+    region.sourceLengthFrames = 100;
+    region.loop = 1;
+    region.version = 1u;
+    streamer.service (harness.fs, paths, &region, 1, 0, 48000, 120000);
+    streamer.mixInto (0, mixer, 0, kPullFrames);       // a stable read closes any prior gap edge
+    streamer.mixInto (0, mixer, 60000, kPullFrames);
+    row = streamer.stateRow (0);
+    CHECK (row.underruns == 1);
+    CHECK (row.firstUnderrunSample == 60000);
+    CHECK (row.lastUnderrunSample == 60000);
+    streamer.retire (harness.fs);
+    row = streamer.stateRow (0);
+    CHECK (row.underruns == 0);
+    CHECK (row.firstUnderrunSample == 0);
+    CHECK (row.lastUnderrunSample == 0);
+}
+
+TEST_CASE ("story 33 QA: the RT telemetry echoes the applied locate sequence")
+{
+    EngineHarness harness;
+    harness.addTrack (1, "Click", 1000, 0);
+    harness.runEngine();
+    REQUIRE (harness.engine->transportPlay().ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (0));
+    harness.runEngine();
+    REQUIRE (harness.engine->transportLocate (0).ok);
+    harness.runEngine();
+    juce::ignoreUnused (harness.pull (kPullFrames));
+    RtTelemetryFrame rt;
+    REQUIRE (harness.readRt (rt));
+    CHECK (rt.appliedLocateSeq > 0);
+}

@@ -2800,9 +2800,17 @@ TEST_CASE ("story 35: every project cell is at least 44 px at 355 and 748 px")
         f.tapProjectPane (p.renameCancelCell().getCentre());
         CHECK_FALSE (p.isRenaming());
 
-        // Delete card cells clear 44 dp and are not adjacent to the DEL cell.
+        // QA: the open project cannot be deleted (DEL is inert for it); select
+        // the other project first. Delete card cells clear 44 dp and are not
+        // adjacent to the DEL cell.
+        CHECK_FALSE (p.actionEnabled (3));
         f.tapProjectPane (p.actionCell (3).getCentre());
-        REQUIRE (p.pendingDelete() == "Project-1");
+        CHECK (p.pendingDelete().isEmpty());
+        f.tapProjectPane (p.rowRect (1).getCentre());
+        REQUIRE (p.selectedProject() == "Project-2");
+        CHECK (p.actionEnabled (3));
+        f.tapProjectPane (p.actionCell (3).getCentre());
+        REQUIRE (p.pendingDelete() == "Project-2");
         for (const auto& cell : { p.deleteConfirmCell(), p.deleteCancelCell() })
         {
             CHECK (cell.getWidth() >= 44);
@@ -2874,22 +2882,24 @@ TEST_CASE ("story 35: the project overlay rename and delete gestures and the res
     CHECK_FALSE (p.isRenaming());
     CHECK_FALSE (f.view.projectsOpen());
 
-    // DUPLICATE asks the shell; DEL opens the confirmation card and only DELETE
-    // asks the shell (CANCEL is inert).
+    // DUPLICATE asks the shell; DEL opens the confirmation card for a
+    // non-open project and only DELETE asks the shell (CANCEL is inert).
     f.openScreen();
     f.tapProjectPane (p.actionCell (2).getCentre());
     CHECK (f.mainListener.projectDuplicates == 1);
     f.openScreen();
+    f.tapProjectPane (p.rowRect (1).getCentre());
+    REQUIRE (p.selectedProject() == "Project-2");
     f.tapProjectPane (p.actionCell (3).getCentre());
-    REQUIRE (p.pendingDelete() == "Project-1");
+    REQUIRE (p.pendingDelete() == "Project-2");
     f.tapProjectPane (p.deleteCancelCell().getCentre());
     CHECK (p.pendingDelete().isEmpty());
     CHECK (f.mainListener.projectDeletes.empty());
     f.tapProjectPane (p.actionCell (3).getCentre());
-    REQUIRE (p.pendingDelete() == "Project-1");
+    REQUIRE (p.pendingDelete() == "Project-2");
     f.tapProjectPane (p.deleteConfirmCell().getCentre());
     REQUIRE (f.mainListener.projectDeletes.size() == 1);
-    CHECK (f.mainListener.projectDeletes[0] == "Project-1");
+    CHECK (f.mainListener.projectDeletes[0] == "Project-2");
     CHECK_FALSE (f.view.projectsOpen());
 }
 
@@ -2900,11 +2910,13 @@ TEST_CASE ("story 35: the delete confirmation hides the list viewport so the car
     auto& p = f.view.projects();
     p.setProjects ({ "Project-1", "Project-2" }, "Project-1");
     REQUIRE (p.listViewportVisible());
+    f.tapProjectPane (p.rowRect (1).getCentre());
+    REQUIRE (p.selectedProject() == "Project-2");
 
     // DEL: the card is pending and the list viewport (a child painted over the
     // pane's card) is hidden.
     f.tapProjectPane (p.actionCell (3).getCentre());
-    REQUIRE (p.pendingDelete() == "Project-1");
+    REQUIRE (p.pendingDelete() == "Project-2");
     CHECK_FALSE (p.listViewportVisible());
 
     // CANCEL restores the list and asks nothing.
@@ -2922,8 +2934,9 @@ TEST_CASE ("story 35: the delete confirmation hides the list viewport so the car
     // Hiding the overlay resets a pending confirmation.
     f.openScreen();
     p.setProjects ({ "Project-1", "Project-2" }, "Project-1");
+    f.tapProjectPane (p.rowRect (1).getCentre());
     f.tapProjectPane (p.actionCell (3).getCentre());
-    REQUIRE (p.pendingDelete() == "Project-1");
+    REQUIRE (p.pendingDelete() == "Project-2");
     p.setVisible (false);   // hiding the overlay (MainView::closeProjects) resets the pending state
     CHECK (p.pendingDelete().isEmpty());
     CHECK (p.listViewportVisible());
@@ -3651,4 +3664,77 @@ TEST_CASE ("story 32: the compact drum card scrolls at 401 x 595 and its mute ch
     CHECK (visibleH + scrollMax >= geometry.muteChip (8).getBottom());
     CHECK (view.editor().getHeight() == contentH);
     CHECK (view.editor().getWidth() == 393 - 44);
+}
+
+//==============================================================================
+// Epic 2 review-gate regressions (2026-12-25).
+//==============================================================================
+
+TEST_CASE ("story 29 QA: dragging off the Undo cell cancels the hold, and the timer seam is real")
+{
+    ShellListener mainListener;
+    EditorRecorder editorListener;
+    RecordingListener gridListener;
+    StepsListenerRecorder stepsListener;
+    MixerListenerRecorder mixerListener;
+    SessionListenerStub sessionListener;
+    ArrangeListenerStub arrangeListener;
+    gc::ui::MainView view (gridListener, editorListener, stepsListener, mainListener, mixerListener,
+                           sessionListener, arrangeListener);
+    view.setBounds (0, 0, 748, 900);
+    view.resized();
+
+    const int buttonW = gc::core::kTransportStripButtonWidth;
+    auto strip = view.getLocalBounds().withTrimmedBottom (48).removeFromBottom (72);
+    auto cells = strip.removeFromRight (6 * buttonW + 8);
+    const auto undoCell = cells.removeFromLeft (5 * buttonW).removeFromRight (buttonW).reduced (2, 4);
+
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 100));
+    CHECK (view.undoHoldTimerRunning());
+    CHECK (view.undoHoldPending());
+
+    // Slide off the cell: the armed hold cancels even before the timer fires.
+    view.mouseDrag (makeMouseEvent (view, juce::Point<float> ((float) undoCell.getX() - 30.0f,
+                                                              (float) undoCell.getCentreY()), 120));
+    CHECK_FALSE (view.undoHoldPending());
+    CHECK_FALSE (view.undoHoldTimerRunning());
+    view.triggerUndoHold();
+    CHECK (mainListener.redos == 0);
+    view.mouseUp (makeMouseEvent (view, undoCell.getCentre().toFloat(), 600));
+    CHECK (mainListener.undos == 0);
+
+    // The label seam follows the paint rule: while the hold fires the label is
+    // 'Redo' and never dimmed, even with an empty undo stack.
+    view.mouseDown (makeMouseEvent (view, undoCell.getCentre().toFloat(), 700));
+    view.triggerUndoHold();
+    CHECK (view.undoHoldActive());
+    CHECK_FALSE (view.undoLabelDimmed());
+    view.mouseUp (makeMouseEvent (view, undoCell.getCentre().toFloat(), 1100));
+    CHECK (view.undoLabelDimmed());
+    CHECK_FALSE (view.undoHoldTimerRunning());
+}
+
+TEST_CASE ("story 32 QA: the 646 px expanded threshold keeps 44 px value cells, and drum rows lay out by the actual layer count")
+{
+    EditorRecorder listener;
+    gc::ui::ProgramEditor editor { listener };
+    editor.setBounds (0, 0, 646, 604);
+    editor.setProgram (makePadSummary (4));
+    editor.resized();
+    const auto& at646 = editor.editorGeometry();
+    CHECK_FALSE (at646.compact);
+    const auto row = editor.layerCellRects (0);
+    for (int p = 0; p < 10; ++p)
+        CHECK (row.value[p].getWidth() >= 44);
+
+    // Compact one-layer drum pad: the add row sits right under the single row
+    // (no three reserved blank row slots).
+    editor.setBounds (0, 0, 355, 595);
+    editor.setProgram (makePadSummary (1));
+    editor.resized();
+    const auto& compact = editor.editorGeometry();
+    REQUIRE (compact.compact);
+    CHECK (compact.addRow().getY()
+           == compact.header().getHeight() + compact.gap + 1 * (compact.rowHeight() + compact.gap));
+    CHECK (editor.contentHeight() == compact.muteActivityRow().getBottom());
 }

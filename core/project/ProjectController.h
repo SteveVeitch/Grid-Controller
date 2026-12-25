@@ -150,7 +150,11 @@ public:
     // Story 34 (D34-f): create a named project in the store, written at once
     // (fresh container via stage+commit), then the in-memory default state;
     // registry active = name.
-    [[nodiscard]] io::PortStatus createNamed (const juce::String& name);
+    [[nodiscard]] io::PortStatus createNamed (const juce::String& name, bool makeRegistryActive = true);
+
+    // Story 34: remember a project as registry active/recent (the launch
+    // fallback and any shell-side open path use this one entry point).
+    void rememberProjectUsed (const juce::String& name);
 
     // Story 34 (D34-d): switch the open project to a named project in the
     // store, under serializationMutex_. The outgoing project is saved as an

@@ -2679,29 +2679,14 @@ public:
         // default on a first run.
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
         const juce::String legacyPath = juce::File (services.appDataDirectory()).getChildFile ("ui-grid.gcp").getFullPathName();
-        if (auto migrated = controller->migrateLegacyProject (legacyPath); ! migrated.ok)
-            services.log (LogSeverity::warning, "ui: legacy project migration refused: " + migrated.reason);
-        juce::String activeName = controller->activeProjectName();
-        const bool createdNewProject = activeName.isEmpty();
-        if (createdNewProject)
+        const auto launch = projectLaunchOpen (*controller, services, legacyPath);
+        if (! launch.ok)
         {
-            std::vector<juce::String> existing;
-            if (auto s = controller->listProjects (existing); ! s.ok)
-            {
-                services.log (LogSeverity::error, "ui: could not list the projects: " + s.reason);
-                return false;
-            }
-            activeName = gc::core::project::ProjectController::nextDefaultProjectName (existing);
-        }
-        const auto opened = createdNewProject
-                                ? controller->createNamed (activeName)
-                                : controller->openOrRestore (gc::core::project::ProjectController::projectPathFor (services, activeName));
-        if (! opened.ok)
-        {
-            services.log (LogSeverity::error, "ui: could not open the project: " + opened.reason);
+            services.log (LogSeverity::error, "ui: could not open the project: " + launch.reason);
             return false;
         }
-        projectPath = gc::core::project::ProjectController::projectPathFor (services, activeName);
+        const bool createdNewProject = launch.createdNewProject;
+        projectPath = launch.projectLogicalPath;
 
         // Seed the rendered program copies from the doc BEFORE the engine
         // starts (story 7): once the engine thread runs it is the single doc
@@ -3656,7 +3641,10 @@ private:
             const auto chosen = chooser.getResult();
             if (chosen == juce::File())
                 return;
-            patternShellExportTo (mainView, fs, services, name, fs, chosen.getFullPathName());
+            auto destination = chosen;
+            if (! destination.getFileName().endsWithIgnoreCase (gc::core::kPatternFileSuffix))
+                destination = destination.getSiblingFile (destination.getFileName() + gc::core::kPatternFileSuffix);
+            patternShellExportTo (mainView, fs, services, name, fs, destination.getFullPathName(), true);
         });
     }
 
@@ -3664,7 +3652,7 @@ private:
     {
         patternOpenChooser_ = std::make_unique<juce::FileChooser> (
             "Import pattern file", juce::File::getSpecialLocation (juce::File::userHomeDirectory),
-            "*.gcpat", true);
+            "*.gcpat;*.gcpat.json", true);
         const int flags = juce::FileBrowserComponent::openMode
                           | juce::FileBrowserComponent::canSelectFiles;
         patternOpenChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
@@ -4231,15 +4219,15 @@ private:
     }
     void projectRenameRequested (const juce::String& newName) override
     {
-        projectShellRename (controller.get(), services, mainView, importFeedGate, newName);
+        projectShellRename (controller.get(), services, mainView, importFeedGate, resetPending, newName);
     }
     void projectDuplicateRequested() override
     {
-        projectShellDuplicate (controller.get(), services, mainView, importFeedGate);
+        projectShellDuplicate (controller.get(), services, mainView, importFeedGate, resetPending);
     }
     void projectDeleteRequested (const juce::String& name) override
     {
-        projectShellDelete (controller.get(), services, mainView, importFeedGate, name);
+        projectShellDelete (controller.get(), services, mainView, importFeedGate, resetPending, name);
     }
     void projectResetRequested() override
     {
