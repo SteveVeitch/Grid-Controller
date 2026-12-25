@@ -105,7 +105,7 @@ companions:
 
 - **Binds:** the Windows-test-bed-to-APK workflow
 - **Prevents:** forked core build logic between platforms; unbuildable device builds from the same source
-- **Rule:** CMake drives the core and the Windows shell; Gradle + CMake drives the Android shell; both consume the same core sources with no forked core build logic. The APK is signed with a self-managed key and installed by adb — personal use, no store.
+- **Rule:** CMake drives the core and the Windows shell; Gradle + CMake drives the Android shell; both consume the same core sources with no forked core build logic. The APK is signed with a self-managed key and installed by adb or shared as an APK - no store.
 
 ### AD-15 — Step semantics have one authority, with render-scoped seeds
 
@@ -198,11 +198,16 @@ companions:
 | Name | Version |
 | --- | --- |
 | C++ | C++20 |
-| JUCE | 9.0.6 (AGPLv3 — personal, non-distributed project) |
-| Windows toolchain | MSVC (VS 2022); WASAPI exclusive via JUCE |
+| Licence rule | permissive only - MIT / BSD / zlib / Apache-2.0 / public domain; AGPL/GPL inadmissible (owner decision 2026-12-25) |
+| UI and core toolkit | own code (`ui/fw/`, `core/base/`, `core/project/audio/`); JUCE 9.0.6 (AGPLv3) being removed - Epic 3, stories 40-50 |
+| doctest | 2.4.12 (MIT) |
+| minimp3 | pinned in story 44 (CC0-1.0 / public domain) |
+| miniz | pinned in story 43 (MIT) |
+| stb_truetype | pinned in story 45 (public domain or MIT-0) |
+| Windows toolchain | MSVC (VS 2022); WASAPI exclusive via the own port |
 | Android toolchain | NDK r30 (LTS), AGP 8.13.2 / Gradle 9.5.1 (corrected from 8.13 — see memlog); 16 KB-aligned (default from r28+, never assume 4 KB `PAGE_SIZE`) |
 | Android API | compile/target 37, minSdk 36 [ASSUMPTION — device baseline corrected to Android 17 / One UI 9.0 by owner] |
-| Build | CMake ≥ 3.22 (JUCE floor), 3.28+ pinned for Windows long-path Ninja; Gradle + CMake (Android shell) |
+| Build | CMake ≥ 3.28 pinned for Windows long-path Ninja; Gradle + CMake (Android shell) |
 
 ## Structural Seed
 
@@ -267,5 +272,5 @@ grid-controller/
 - **Background-analysis worker design** (waveform peaks, normalisation analysis) — must respect AD-3 and AD-27 (chunked, yieldable, preemptible); design deferred to build.
 - **UI toolkit internals** (layout system, theming, pane choreography) — deferred pending the on-device JUCE-UI spike; **gate: both fold-state layout stories wait on the spike's outcome before starting**. Edge-to-edge inset handling is part of this spike (targetSdk 37 enforces it).
 - **Velocity-capture experiments** (contact-area, accelerometer, repeated-tap) — deferred by the spec; not architecture scope now.
-- **CI pipeline and device farm** — none needed for personal use; revisit if a second machine or more devices appear.
+- **CI pipeline and device farm** - none needed for the single-owner workflow; revisit if a second machine or more devices appear.
 - **Import decoder robustness** — JUCE's built-in MP3 decoder is patent-free and cross-platform but not fully standards-compliant; import decodes defensively (bounded, off-RT, reject with visible reason). Windows Media Foundation as fallback via the file port if needed — verify at the first build spike.

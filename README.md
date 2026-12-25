@@ -205,4 +205,4 @@ The push guard `.githooks/pre-push` (enable once per clone: `git config core.hoo
 
 Project scaffolding is BMAD. `.agents/` holds generated skill renders and is not committed — regenerate it with the BMAD installer after cloning. OpenCode configuration lives in `.opencode/`.
 
-This is a personal, non-distributed project; JUCE 9.0.6 is used here under AGPLv3.
+This project is shared under a permissive licence; every dependency must be MIT / BSD / zlib / Apache-2.0 / public domain. JUCE 9.0.6 (AGPLv3) is being removed (Epic 3, stories 40-50); `THIRD-PARTY-NOTICES.md` lands at cutover (story 50).
