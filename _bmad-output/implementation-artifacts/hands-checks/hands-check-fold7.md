@@ -283,11 +283,14 @@ Run by touch on the next Fold7 build; report one line per row (`F135 P - ...`).
 - **F135** - **P 2026-12-10** (owner, by touch). Open Steps at length 16 and 64
   on the cover: beat numbers, brighter bar starts, the bar separator and the
   `x1.0` readout are legible and inside the pane. Pinch over the grid: the focal
-  column holds, pinch out returns to fit.
+  column holds, pinch out returns to fit. **Re-confirmed P 2026-12-25** (owner,
+  by touch, build with the Android pinch bridge: "pinch to zoom works fine on
+  both" - unfolded and cover).
 - **F136** - **P 2026-12-10** (owner, by touch). A pinch whose first finger lands
   on an EMPTY step cell must not program that step (the tap commits on release
   and a magnify cancels it); a plain tap on an empty cell still programs exactly
-  one step. Report any accidental programming as a defect.
+  one step. Report any accidental programming as a defect. **Re-confirmed P
+  2026-12-25** (owner, by touch, pinch-bridge build, unfolded and cover).
 - **F137** - **P 2026-12-10** (owner, by touch). Zoom in and pan by dragging the
   beat header: whole-column pan, clamped, no undo entry, no programmed step; the
   note strip still scrolls vertically on a melodic row.

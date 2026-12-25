@@ -183,6 +183,7 @@ the same peer path Windows uses); `ui/MultiTouchGuard.h` keeps the raw two-finge
 pointer stream from committing a tap/drag (Sequencer and SampleEditor). Verified
 on the Fold7 with a temporary UiAutomation two-finger injector (uninstalled
 afterwards) on bank B2: pinch-out x1.7 -> x1.0, pinch-in x1.0 -> x1.7 (the
-ceiling at length 16 = 72 px column), no step programmed. The F135/F136 owner
-rows (recorded P by touch 2026-12-10) therefore need a re-confirm by touch on
-the new build; the focal anchoring and zoom clamp code paths are unchanged.
+ceiling at length 16 = 72 px column), no step programmed. **Owner re-confirmed
+F135/F136 by touch on the pinch-bridge build 2026-12-25 (unfolded and cover:
+"pinch to zoom works fine on both").** The focal anchoring and zoom clamp code
+paths are unchanged.
