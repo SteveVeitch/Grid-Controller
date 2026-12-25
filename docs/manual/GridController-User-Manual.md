@@ -499,6 +499,8 @@ The cover screen is about half the width of the unfolded display, so the app ref
 
 Playback continues when the screen locks while the transport is playing; a media notification accompanies it. When another app takes audio focus, such as an incoming call, playback stops and the playhead stays where it was; it does not start again by itself after the interruption. Return to the app and tap Play to resume.
 
+While Grid Controller is open and you are using it, the screen stays on. The app holds the screen on while you are touching it, while the transport is playing, and while a microphone take is being captured; once the app has been left completely idle for longer than your screen-timeout setting, the device sleeps as usual. The app never changes the device's screen-timeout setting, so when the app is closed your normal screen timeout applies again.
+
 The Android system navigation bar or taskbar is never covered: the tab bar and transport strip sit above it, so every control stays reachable on both displays.
 
 # 13. Files, backup and export

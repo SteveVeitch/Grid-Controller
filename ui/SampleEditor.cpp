@@ -260,12 +260,14 @@ void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFacto
 {
     if (! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
         return;
-    if (dragging == Drag::in || dragging == Drag::out)
-        return;
     const auto wave = waveBounds();
     if (wave.getWidth() <= 0 || entry.lengthSamples <= 0)
         return;
+    // 2026-12-25 (F166 hands-check): a pinch wins over an armed handle preview
+    // or pan candidate (a handle drag previews only - TRIM is the one commit),
+    // so the zoom applies even when the first finger landed near a handle.
     bodyTapPending = false;
+    panStarted = false;
     dragging = Drag::none;
     const double total = (double) entry.lengthSamples;
     const double oldSpan = zoomSpan > 0.0 ? zoomSpan : total;
@@ -303,6 +305,18 @@ void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFacto
 //==============================================================================
 void SampleEditor::mouseDown (const juce::MouseEvent& event)
 {
+    // 2026-12-25 (F166 hands-check): a second finger starts a pinch - cancel
+    // whatever the first finger armed (a pan candidate or a handle preview) and
+    // ignore every pointer event until all fingers are up; mouseMagnify (the
+    // shell's pinch bridge) owns the zoom.
+    if (pinchGuard.pointerDown (event.source.getIndex()))
+    {
+        dragging = Drag::none;
+        panStarted = false;
+        bodyTapPending = false;
+        repaint();
+        return;
+    }
     const auto position = event.position.toInt();
     refusal.clear();
 
@@ -440,6 +454,8 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
 
 void SampleEditor::mouseDrag (const juce::MouseEvent& event)
 {
+    if (pinchGuard.pointerDrag (event.source.getIndex()))
+        return;
     if (dragging == Drag::none)
         return;
     if (dragging == Drag::pan)
@@ -474,8 +490,16 @@ void SampleEditor::mouseDrag (const juce::MouseEvent& event)
     repaint();
 }
 
-void SampleEditor::mouseUp (const juce::MouseEvent&)
+void SampleEditor::mouseUp (const juce::MouseEvent& event)
 {
+    if (pinchGuard.pointerUp (event.source.getIndex()))
+    {
+        dragging = Drag::none;
+        panStarted = false;
+        bodyTapPending = false;
+        repaint();
+        return;
+    }
     // A body tap (below the pan slop) grabs the nearest handle: the tap
     // previews only; TRIM stays the one commit.
     if (dragging == Drag::pan && ! panStarted && bodyTapPending && entry.lengthSamples > 0)

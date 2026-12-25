@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Constants.h"
+#include "ui/MultiTouchGuard.h"
 #include "ui/AssignPane.h"   // PadUiColours — the shared tokens (§2)
 
 namespace gc::ui
@@ -321,6 +322,10 @@ private:
     int panLastX = 0;
     bool panStarted = false;
     bool bodyTapPending = false;
+    // 2026-12-25 (F166 hands-check): a two-finger touch pinch cancels the armed
+    // pointer gesture and swallows the pointer stream; the shell bridge's
+    // mouseMagnify owns the zoom (see ui/MultiTouchGuard.h).
+    MultiTouchGuard pinchGuard;
     bool showChooser = false;
     bool auditioning = false;      // the commanded overlay (loopback-1)
     int chooserBank = 0;

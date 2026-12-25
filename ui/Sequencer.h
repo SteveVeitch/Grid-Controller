@@ -8,6 +8,7 @@
 
 #include "Constants.h"
 #include "ui/AssignPane.h"
+#include "ui/MultiTouchGuard.h"
 #include "seq/Sequencer.h"
 #include "seq/StepPresets.h"
 
@@ -928,6 +929,10 @@ private:
     int selectedRow = 0;     // the grid row (the pad within the selected bank)
     int selectedStep = 0;    // the selected 16th slot
     Drag drag = Drag::none;
+    // 2026-12-25 (F166 hands-check): a two-finger touch pinch cancels the armed
+    // pointer gesture and swallows the pointer stream; the shell bridge's
+    // mouseMagnify owns the zoom (see ui/MultiTouchGuard.h).
+    MultiTouchGuard pinchGuard;
     juce::Point<float> dragStart;
     int dragStartValue = 0;
     int dragPreview = 0;

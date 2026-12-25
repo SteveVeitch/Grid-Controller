@@ -1291,6 +1291,29 @@ TEST_CASE ("the grid zoom: a length change and a resize re-clamp the window")
     CHECK (f.sequencer.visibleColumns() == 8);
 }
 
+TEST_CASE ("story 37 follow-up: the multi-touch guard swallows a two-finger pinch and its releases")
+{
+    gc::ui::MultiTouchGuard guard;
+    CHECK_FALSE (guard.pointerDown (7));        // the first finger is a normal gesture
+    CHECK (guard.pointerCount() == 1);
+    CHECK (guard.pointerDown (9));              // the second finger starts a pinch
+    CHECK (guard.active());
+    CHECK (guard.pointerDrag (7));              // both fingers' drags are swallowed
+    CHECK (guard.pointerDrag (9));
+    CHECK (guard.pointerUp (9));                // the first lift is swallowed; the tail stays a pinch
+    CHECK (guard.active());
+    CHECK (guard.pointerDrag (7));
+    CHECK (guard.pointerUp (7));                // the last lift is swallowed and ends the pinch
+    CHECK_FALSE (guard.active());
+    CHECK (guard.pointerCount() == 0);
+
+    // The next single-pointer gesture passes through normally.
+    CHECK_FALSE (guard.pointerDown (7));
+    CHECK_FALSE (guard.pointerDrag (7));
+    CHECK_FALSE (guard.pointerUp (7));
+    CHECK_FALSE (guard.active());
+}
+
 TEST_CASE ("the grid zoom: magnify is ignored while a value drag is armed")
 {
     SequencerFixture f;

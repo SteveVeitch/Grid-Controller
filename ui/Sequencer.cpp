@@ -543,6 +543,16 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     pendingTap.valid = false;
     if (! event.mods.isLeftButtonDown())
         return;
+    // 2026-12-25 (F166 hands-check): a second finger starts a pinch - cancel
+    // whatever the first finger armed and ignore the pointer stream until all
+    // fingers are up; mouseMagnify (the shell's pinch bridge) owns the zoom.
+    if (pinchGuard.pointerDown (event.source.getIndex()))
+    {
+        drag = Drag::none;
+        dragPreview = 0;
+        repaint();
+        return;
+    }
     if (presetCard != PresetCard::closed)
     {
         handlePresetCardPress (event.position.toInt());
@@ -782,6 +792,8 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
 
 void Sequencer::mouseDrag (const juce::MouseEvent& event)
 {
+    if (pinchGuard.pointerDrag (event.source.getIndex()))
+        return;
     if (presetCard != PresetCard::closed)
         return;
     // Story 9a: a press on an empty slot only becomes a tap if the pointer
@@ -871,6 +883,14 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
 
 void Sequencer::mouseUp (const juce::MouseEvent& event)
 {
+    if (pinchGuard.pointerUp (event.source.getIndex()))
+    {
+        pendingTap.valid = false;
+        drag = Drag::none;
+        dragPreview = 0;
+        repaint();
+        return;
+    }
     if (presetCard != PresetCard::closed)
         return;
     // Story 9a: the deferred empty-slot tap fires here, on release, and only

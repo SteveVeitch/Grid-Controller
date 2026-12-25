@@ -20,9 +20,14 @@ import android.provider.OpenableColumns;
 import android.database.Cursor;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.view.WindowMetrics;
 
 import java.util.ArrayList;
@@ -81,6 +86,99 @@ public class MainActivity extends Activity
     private AudioManager audioManager = null;
     private AudioFocusRequest focusRequest = null;
     private boolean hasAudioFocus = false;
+
+    //==========================================================================
+    // Keep-screen-on (owner request 2026-12-25). While Grid Controller is in
+    // the foreground and not completely idle, hold FLAG_KEEP_SCREEN_ON on this
+    // window so the OS screen timeout never cuts a session short; drop the flag
+    // when the app has had no touch and no active work (transport playing or a
+    // mic capture running) for longer than the user's own screen-timeout
+    // setting. The flag lives only on this window and the system timeout
+    // setting is never modified, so closing the app reverts to it.
+    //==========================================================================
+    private static final long keepScreenMinIdleGraceMs = 30_000L;
+    private boolean keepScreenForeground = false;
+    private boolean keepScreenOnApplied = false;
+    private boolean appWorkActive = false;
+    private long lastTouchActivityMs = 0L;
+    private final Handler keepScreenHandler = new Handler (Looper.getMainLooper());
+    private final Runnable keepScreenPoll = new Runnable()
+    {
+        @Override public void run()
+        {
+            updateKeepScreenOn();
+            keepScreenHandler.postDelayed (this, 500);
+        }
+    };
+
+    //==========================================================================
+    // Pinch bridge (2026-12-25, F166 hands-check). JUCE 9.0.6's Android peer
+    // never calls ComponentPeer::handleMagnifyGesture, so the shared
+    // Component::mouseMagnify handlers (the Steps grid zoom, the sample editor
+    // waveform zoom) never fire from a touch pinch. A ScaleGestureDetector over
+    // every window touch forwards the incremental scale and the focal point to
+    // the C++ side, which hands it to the same peer magnify path the Windows
+    // peer uses.
+    //==========================================================================
+    private ScaleGestureDetector pinchDetector = null;
+    private long pinchEventTimeMs = 0L;
+
+    @Override
+    public boolean dispatchTouchEvent (MotionEvent ev)
+    {
+        if (ev != null)
+        {
+            lastTouchActivityMs = SystemClock.uptimeMillis();
+            updateKeepScreenOn();
+            if (pinchDetector != null)
+            {
+                pinchEventTimeMs = ev.getEventTime();
+                pinchDetector.onTouchEvent (ev);
+            }
+        }
+        return super.dispatchTouchEvent (ev);
+    }
+
+    private long screenOffTimeoutMs()
+    {
+        try
+        {
+            return Settings.System.getInt (getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, 30000);
+        }
+        catch (Exception e)
+        {
+            return 30000;
+        }
+    }
+
+    private void updateKeepScreenOn()
+    {
+        final long now = SystemClock.uptimeMillis();
+        final long idleGrace = Math.max (keepScreenMinIdleGraceMs, screenOffTimeoutMs());
+        final boolean recentlyTouched = lastTouchActivityMs > 0L && (now - lastTouchActivityMs) < idleGrace;
+        final boolean want = keepScreenForeground && (appWorkActive || recentlyTouched);
+        if (want == keepScreenOnApplied || getWindow() == null)
+            return;
+        keepScreenOnApplied = want;
+        if (want)
+            getWindow().addFlags (WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else
+            getWindow().clearFlags (WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Log.i (TAG, "keep screen on: " + (want ? "on" : "off")
+                    + (want && appWorkActive ? " (transport/capture active)" : "")
+                    + " - window flag only; the system screen timeout is untouched");
+    }
+
+    @SuppressWarnings ("unused")
+    public static void setAppWorkActive (boolean active)
+    {
+        final MainActivity activity = currentActivity instanceof MainActivity
+                                          ? (MainActivity) currentActivity : null;
+        if (activity == null || activity.appWorkActive == active)
+            return;
+        activity.appWorkActive = active;
+        activity.updateKeepScreenOn();
+    }
 
     @Override
     protected void onCreate (Bundle savedInstanceState)
@@ -149,6 +247,27 @@ public class MainActivity extends Activity
         // Story 17 (D3): a cold share-sheet launch. The C++ side queues the
         // URIs until its session exists (JUCE initialises on resume).
         handleShareIntent (getIntent());
+
+        // 2026-12-25: the pinch bridge (see the pinchDetector comment above).
+        pinchDetector = new ScaleGestureDetector (this, new ScaleGestureDetector.SimpleOnScaleGestureListener()
+        {
+            @Override public boolean onScale (ScaleGestureDetector detector)
+            {
+                final float factor = detector.getScaleFactor();
+                if (Float.isFinite (factor) && factor > 0.0f)
+                {
+                    final int[] location = new int[2];
+                    if (getWindow() != null && getWindow().getDecorView() != null)
+                        getWindow().getDecorView().getLocationOnScreen (location);
+                    onPinchGesture (detector.getFocusX() + location[0],
+                                    detector.getFocusY() + location[1],
+                                    pinchEventTimeMs, factor);
+                }
+                return true;
+            }
+        });
+        pinchDetector.setQuickScaleEnabled (false);
+        pinchDetector.setStylusScaleEnabled (false);
     }
 
     @Override
@@ -183,6 +302,12 @@ public class MainActivity extends Activity
         reportSafeAreaInsets();
         safeAreaHandler.removeCallbacks (safeAreaPoll);
         safeAreaHandler.postDelayed (safeAreaPoll, 500);
+
+        // 2026-12-25: keep-screen-on (window flag only, see the fields above).
+        keepScreenForeground = true;
+        lastTouchActivityMs = SystemClock.uptimeMillis();
+        keepScreenHandler.removeCallbacks (keepScreenPoll);
+        keepScreenHandler.post (keepScreenPoll);
     }
 
     @Override
@@ -190,6 +315,9 @@ public class MainActivity extends Activity
     {
         Log.i (TAG, "activity lifecycle: onPause");
         safeAreaHandler.removeCallbacks (safeAreaPoll);
+        keepScreenForeground = false;
+        keepScreenHandler.removeCallbacks (keepScreenPoll);
+        updateKeepScreenOn();
         super.onPause();
     }
 
@@ -402,6 +530,7 @@ public class MainActivity extends Activity
     private static native void onSafeAreaInsetsChanged (int bottomPx, float density);
     private static native void onAudioFocusLost (int kind);
     private static native void onSharedReceived (String[] uris, String[] displayNames);
+    private static native void onPinchGesture (float focusX, float focusY, long timeMs, float scaleFactor);
 
     //==============================================================================
     // Story 11 (CAP-3): the mic permission's runtime request + result logging.

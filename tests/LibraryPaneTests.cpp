@@ -941,6 +941,29 @@ TEST_CASE ("story 37: a pinch-out returns to fit and never zooms out past it")
     CHECK (editor.zoom().framesPerPx == doctest::Approx (fitFramesPerPx));
 }
 
+TEST_CASE ("story 37 follow-up: a pinch cancels an armed handle preview and zooms")
+{
+    EditorListener listener;
+    gc::ui::SampleEditor editor (listener);
+    editor.setSize (800, 700);
+    editor.setEntry (makeEntryFeed ("Take 1"));
+    const auto wave = editor.waveBounds();
+    const double fitFramesPerPx = 9600.0 / (double) wave.getWidth();
+
+    // Press near the IN handle: the handle preview is armed.
+    editor.mouseDown (makeMouseEvent (editor, juce::Point<float> ((float) (wave.getX() + 4), (float) wave.getCentreY()), 1000));
+
+    // 2026-12-25 (F166 hands-check): a pinch still zooms and cancels the armed
+    // preview (a handle drag previews only - TRIM is the one commit).
+    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY()), 1100), 4.0f);
+    CHECK (editor.zoom().framesPerPx == doctest::Approx (fitFramesPerPx / 4.0).epsilon (1e-6));
+    const std::int64_t inAfterPinch = editor.getInFrame();
+
+    // The cancelled preview no longer follows a drag.
+    editor.mouseDrag (makeMouseEvent (editor, juce::Point<float> ((float) (wave.getX() + wave.getWidth() / 2), (float) wave.getCentreY()), 1120));
+    CHECK (editor.getInFrame() == inAfterPinch);
+}
+
 TEST_CASE ("story 37: a drag on the waveform pans and commits nothing")
 {
     EditorListener listener;

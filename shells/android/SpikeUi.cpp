@@ -28,6 +28,7 @@
 // outlives the Activity/Window, so configuration changes re-attach without
 // touching the stream).
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_gui_basics/detail/juce_ScalingHelpers.h>
 #include <jni.h>
 
 #include <algorithm>
@@ -3488,6 +3489,25 @@ public:
         displaySettleTimer.startTimer (150);   // single-shot (the callback stops it)
     }
 
+    //==========================================================================
+    // 2026-12-25 (F166 hands-check): the pinch bridge. JUCE 9.0.6's Android peer
+    // never calls ComponentPeer::handleMagnifyGesture, so Component::mouseMagnify
+    // never fires from a touch pinch (the Windows/macOS peers do call it).
+    // MainActivity's ScaleGestureDetector forwards the incremental scale and the
+    // physical screen focal point; deliver it through the SAME peer path the
+    // Windows peer uses so the shared mouseMagnify handlers (the Steps grid zoom
+    // and the sample editor waveform zoom) work unchanged.
+    void onPinchGesture (float focusXPhysical, float focusYPhysical, juce::int64 timeMs, float scaleFactor)
+    {
+        auto* peer = mainWindow != nullptr ? mainWindow->getPeer() : nullptr;
+        if (peer == nullptr || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+            return;
+        const auto logical = juce::detail::ScalingHelpers::convertPhysicalScreenPointToLogical (
+            juce::Point<float> (focusXPhysical, focusYPhysical));
+        const auto local = peer->globalToLocal (logical);
+        peer->handleMagnifyGesture (juce::MouseInputSource::InputSourceType::touch, local, timeMs, scaleFactor);
+    }
+
     // The OS's reserved bottom area (2026-12-05): the One UI navigation bar /
     // unfolded taskbar overlays an edge-to-edge window, so the whole strip
     // layout moves above it (the shared MainView owns the geometry; Windows
@@ -4660,6 +4680,19 @@ private:
                 // overlay).
                 session.updatePlaybackForegroundState (hasRt && rt.playing);
 
+                // 2026-12-25: keep-screen-on work signal (MainActivity holds
+                // FLAG_KEEP_SCREEN_ON while the transport plays or a mic capture
+                // runs, in addition to recent touches - the app's own window
+                // flag; the system screen-timeout setting is never touched).
+                const bool appWorkActive = (hasRt && rt.playing)
+                                           || session.recorder.state()
+                                                  == gc::core::io::CaptureRecorder::State::capturing;
+                if (appWorkActive != session.lastAppWorkActive)
+                {
+                    session.lastAppWorkActive = appWorkActive;
+                    session.setAppWorkActiveOnActivity (appWorkActive);
+                }
+
                 // Story 10 (AD-24): the mirror re-sync — on a doc-revision
                 // change the shells' pattern/count-in/strength/tier mirrors
                 // re-sync from the engine's pattern feed (the undo op moves
@@ -5619,6 +5652,9 @@ private:
     int safeAreaBottomLogical_ = 0;   // the OS's reserved bottom area (logical px)
     float lastDisplayDensity_ = 0.0f;
     bool playbackForeground_ = false;
+    // 2026-12-25: the Activity's keep-screen-on work signal (transport playing /
+    // mic capture running) - sent only on change.
+    bool lastAppWorkActive = false;
 
     // Story 12: the source card's peaks-feed cache (the selected zone's
     // identity - the entry is immutable, so the cache is exact).
@@ -6300,6 +6336,21 @@ private:
         env->DeleteLocalRef (cls);
     }
 
+    // 2026-12-25: the keep-screen-on work signal (MainActivity.setAppWorkActive).
+    static void setAppWorkActiveOnActivity (bool active)
+    {
+        JNIEnv* env = juce::getEnv();
+        if (env == nullptr)
+            return;
+        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
+        if (cls == nullptr)
+            return;
+        jmethodID mid = env->GetStaticMethodID (cls, "setAppWorkActive", "(Z)V");
+        if (mid != nullptr)
+            env->CallStaticVoidMethod (cls, mid, (jboolean) (active ? JNI_TRUE : JNI_FALSE));
+        env->DeleteLocalRef (cls);
+    }
+
     // Story 39.2: the pattern-file picker bridges (ACTION_CREATE_DOCUMENT with
     // mime application/json and ACTION_OPEN_DOCUMENT through MainActivity).
     static void launchSafCreatePatternDocumentOnActivity (const juce::String& suggestedName)
@@ -6786,6 +6837,21 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onAudioFocusLost (JNIEnv* /*env*
         if (gc::shell::android::livePadSession_ != nullptr)
             gc::shell::android::livePadSession_->onAudioFocusLost ((int) kind);
     });
+}
+
+//==============================================================================
+// 2026-12-25 (F166 hands-check): the pinch bridge. Called from the Activity's
+// dispatchTouchEvent (UI thread = the JUCE message thread on Android) so the
+// magnify reaches the component BEFORE the same touch event's pointer stream -
+// the shared mouseMagnify handlers then cancel the armed tap/drag and zoom.
+//==============================================================================
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_onPinchGesture (JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                jfloat focusX, jfloat focusY,
+                                                                jlong timeMs, jfloat scaleFactor)
+{
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->onPinchGesture (focusX, focusY, (juce::int64) timeMs, scaleFactor);
 }
 
 //==============================================================================
