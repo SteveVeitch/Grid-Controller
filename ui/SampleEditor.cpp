@@ -25,9 +25,12 @@ void SampleEditor::paint (juce::Graphics& g)
 
     g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
     g.setColour (juce::Colour (Pad::detailText));
-    g.drawText (juce::String::formatted ("%dch %gHz %ds", entry.channels, (double) entry.sampleRate,
-                                         entry.lengthSamples > 0 && entry.sampleRate > 0
-                                             ? (double) entry.lengthSamples / (double) entry.sampleRate : 0.0),
+    // Story 37 follow-up (cover hands-check): the duration was passed to %ds as
+    // a double (format mismatch - the readout showed garbage like
+    // "-224799036s"). Format it as seconds with two decimals.
+    const double durationSeconds = entry.lengthSamples > 0 && entry.sampleRate > 0
+                                       ? (double) entry.lengthSamples / (double) entry.sampleRate : 0.0;
+    g.drawText (juce::String::formatted ("%dch %dHz %.2fs", entry.channels, entry.sampleRate, durationSeconds),
                 titleBounds().removeFromRight (titleBounds().getWidth() / 3),
                 juce::Justification::centredRight);
 

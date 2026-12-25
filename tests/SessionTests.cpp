@@ -1724,3 +1724,38 @@ TEST_CASE ("story 31: the cover header shows the short hint and the wide header 
     REQUIRE_FALSE (timeline.geometry().lanesScrollable());
     CHECK (timeline.headerHintText().isEmpty());
 }
+
+TEST_CASE ("story 31: the cover short hint replaces the capture readout instead of overprinting it")
+{
+    ArrangeListenerRecorder recorder;
+    gc::ui::ArrangeTimeline timeline (recorder);
+    timeline.setSize (748, 604);
+    auto feed = eightTrackArrangeFeed();
+    attachLaneRegion (feed, makeLaneRegion (1, 1));
+    feed.selectedRegionId = 1;
+    timeline.setFeed (feed);
+    timeline.resized();
+
+    // Wide: the capture readout and the full hint are both painted.
+    CHECK (timeline.headerCaptureReadoutVisible());
+    CHECK (timeline.headerHintRect().getX() >= 300);
+    CHECK (timeline.headerHintRect().getRight() <= 748 - 116);
+
+    // Cover: the short hint replaces the capture readout and its rect stays
+    // between the play toggle and the EXPORT toggle.
+    timeline.setSize (355, 595);
+    timeline.resized();
+    REQUIRE (timeline.geometry().lanesScrollable());
+    CHECK (timeline.headerHintText() == "drag names to scroll");
+    CHECK_FALSE (timeline.headerCaptureReadoutVisible());
+    CHECK (timeline.headerHintRect().getX() >= timeline.geometry().playToggle().getRight());
+    CHECK (timeline.headerHintRect().getRight() <= timeline.geometry().exportToggle().getX());
+
+    // Cover with nothing to scroll: the capture readout shows, no hint.
+    feed.selectedRegionId = 0;
+    timeline.setFeed (feed);
+    timeline.resized();
+    REQUIRE_FALSE (timeline.geometry().lanesScrollable());
+    CHECK (timeline.headerHintText().isEmpty());
+    CHECK (timeline.headerCaptureReadoutVisible());
+}

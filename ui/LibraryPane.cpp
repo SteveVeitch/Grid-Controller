@@ -125,6 +125,7 @@ void LibraryPane::editorBackRequested()
         currentEditorHash_ = juce::String();
         editorVisible_ = false;
         editor.setVisible (false);
+        searchField.setVisible (true);   // story 37 follow-up: the editor's title band owns the top row
         editor.setEntry (SampleEditor::EntryFeed {});
         repaint();
         return;
@@ -148,6 +149,7 @@ void LibraryPane::applyEditorFeed (const SampleEditor::EntryFeed& feed)
             currentEditorHash_ = juce::String();
             backStack_.clear();
             editor.setVisible (false);
+            searchField.setVisible (true);
             repaint();
         }
         return;
@@ -162,6 +164,10 @@ void LibraryPane::applyEditorFeed (const SampleEditor::EntryFeed& feed)
         currentEditorHash_ = feed.hashHex;
         editorVisible_ = true;
         editor.setVisible (true);
+        // Story 37 follow-up (cover hands-check): the full-pane editor paints
+        // its own title/meta row at the top; the search field would sit on top
+        // of it (it is a sibling added after the editor).
+        searchField.setVisible (false);
     }
 
     editor.setEntry (feed);

@@ -50,6 +50,10 @@ public:
     [[nodiscard]] const juce::String& selectedProject() const { return selected_; }
     [[nodiscard]] bool isRenaming() const noexcept { return renaming_; }
     [[nodiscard]] const juce::String& pendingDelete() const { return pendingDelete_; }
+    // Story 35 follow-up (cover hands-check): the delete confirmation card is
+    // painted by the pane; the list Viewport child is hidden while it is up so
+    // the card is visible and its cells receive the taps.
+    [[nodiscard]] bool listViewportVisible() const noexcept { return listViewport.isVisible(); }
     [[nodiscard]] const juce::String& renameRefusal() const { return renameRefusal_; }
 
     // Queryable cell availability (D35-c; RENAME/DUPLICATE act on the open
@@ -104,6 +108,7 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent& event) override;
+    void visibilityChanged() override;
 
 private:
     struct ListContent final : public juce::Component
@@ -120,6 +125,7 @@ private:
     void selectRow (int index);
     void commitRename();
     void cancelRename();
+    void setPendingDelete (const juce::String& name);
     void layoutList();
     [[nodiscard]] bool rowSelected (int index) const;
 

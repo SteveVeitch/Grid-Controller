@@ -31,8 +31,14 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
         juce::String capture = feed.captureActive ? "CAPTURING"
                                                     : feed.captureArmed ? "ARMED" : "CAP idle";
-        g.setColour (juce::Colour (feed.captureActive ? Pad::rtTeal : Pad::detailText));
-        g.drawText (capture, readout, juce::Justification::centredLeft);
+        // Story 31 follow-up (cover hands-check): at narrow widths the short
+        // hint and the capture readout share the same header band and would
+        // overprint - the hint replaces the readout while the lanes scroll.
+        if (headerCaptureReadoutVisible())
+        {
+            g.setColour (juce::Colour (feed.captureActive ? Pad::rtTeal : Pad::detailText));
+            g.drawText (capture, readout, juce::Justification::centredLeft);
+        }
 
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (12.0f);
@@ -40,9 +46,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             const auto hintText = headerHintText();
             if (hintText.isNotEmpty())
             {
-                const auto hintRect = geo.width - 416 < 120
-                                          ? geo.header().withTrimmedLeft (116).withTrimmedRight (116)
-                                          : geo.header().withTrimmedLeft (300).withTrimmedRight (116).reduced (4, 0);
+                const auto hintRect = headerHintRect();
                 g.drawFittedText (hintText, hintRect, juce::Justification::centredRight, 1, 0.7f);
             }
         }

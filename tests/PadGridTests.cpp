@@ -2893,6 +2893,42 @@ TEST_CASE ("story 35: the project overlay rename and delete gestures and the res
     CHECK_FALSE (f.view.projectsOpen());
 }
 
+TEST_CASE ("story 35: the delete confirmation hides the list viewport so the card and its cells are reachable")
+{
+    ProjectViewFixture f;
+    f.openScreen();
+    auto& p = f.view.projects();
+    p.setProjects ({ "Project-1", "Project-2" }, "Project-1");
+    REQUIRE (p.listViewportVisible());
+
+    // DEL: the card is pending and the list viewport (a child painted over the
+    // pane's card) is hidden.
+    f.tapProjectPane (p.actionCell (3).getCentre());
+    REQUIRE (p.pendingDelete() == "Project-1");
+    CHECK_FALSE (p.listViewportVisible());
+
+    // CANCEL restores the list and asks nothing.
+    f.tapProjectPane (p.deleteCancelCell().getCentre());
+    CHECK (p.pendingDelete().isEmpty());
+    CHECK (p.listViewportVisible());
+    CHECK (f.mainListener.projectDeletes.empty());
+
+    // Confirm asks the shell once and restores the list.
+    f.tapProjectPane (p.actionCell (3).getCentre());
+    f.tapProjectPane (p.deleteConfirmCell().getCentre());
+    CHECK (f.mainListener.projectDeletes.size() == 1);
+    CHECK (p.listViewportVisible());
+
+    // Hiding the overlay resets a pending confirmation.
+    f.openScreen();
+    p.setProjects ({ "Project-1", "Project-2" }, "Project-1");
+    f.tapProjectPane (p.actionCell (3).getCentre());
+    REQUIRE (p.pendingDelete() == "Project-1");
+    p.setVisible (false);   // hiding the overlay (MainView::closeProjects) resets the pending state
+    CHECK (p.pendingDelete().isEmpty());
+    CHECK (p.listViewportVisible());
+}
+
 //==============================================================================
 // Story 23: the Library ? cell opens the shared manual overlay over the pane,
 // transport strip and tab bar. MainView::Listener is deliberately unchanged:
@@ -3467,6 +3503,23 @@ TEST_CASE ("story 32: with five zones the source loop strip is reachable by scro
     CHECK (view.editor().getHeight() == contentH);
     // The 44 px scrollbar is subtracted from the editor's width.
     CHECK (view.editor().getWidth() == 740 - 44);
+}
+
+TEST_CASE ("story 32: at cover width the compact contentHeight reaches the source loop strip")
+{
+    for (const int width : { 355, 401 })
+    {
+        MelodicFixture melodic;
+        melodic.editor.setBounds (0, 0, width, 595);
+        melodic.feed (5);
+        REQUIRE (melodic.editor.editorGeometry().compact);
+        const auto g = melodic.editor.editorGeometry();
+        // The compact shared card is two 44 px lines (not the expanded 52 px
+        // row): contentHeight must equal the laid-out card's bottom so the
+        // source loop strip is reachable at max scroll.
+        CHECK (melodic.editor.contentHeight() == g.sourceCard().getBottom());
+        CHECK (melodic.editor.contentHeight() >= g.sourceLoopStrip().getBottom());
+    }
 }
 
 TEST_CASE ("story 32: the drum card at four layers does not scroll at 748 x 604")

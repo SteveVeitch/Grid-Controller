@@ -395,6 +395,35 @@ TEST_CASE ("the pane's back stack: a mint's re-feed pushes; BACK re-points at th
     CHECK_FALSE (pane.editorIsOpen());
 }
 
+TEST_CASE ("story 37: the search field hides while the sample editor is open")
+{
+    PaneListener listener;
+    gc::ui::LibraryPane pane (listener);
+    pane.setSize (800, 900);
+    pane.setEntries ({ makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600) });
+    pane.resized();
+    CHECK (pane.searchEditor().isVisible());
+
+    // The editor paints its own title/meta row at the top: the search field
+    // (a sibling added after the editor) must hide while it is open.
+    pane.setEditorEntry (makeEntryFeed ("Take 1"));
+    REQUIRE (pane.editorIsOpen());
+    CHECK_FALSE (pane.searchEditor().isVisible());
+
+    // Closing (the stack's bottom BACK) restores the search field.
+    pane.sampleEditor().mouseDown (makeMouseEvent (pane.sampleEditor(), pane.sampleEditor().backCell().getCentre().toFloat(), 1200));
+    CHECK_FALSE (pane.editorIsOpen());
+    CHECK (pane.searchEditor().isVisible());
+
+    // A closed feed also restores it.
+    pane.setEditorEntry (makeEntryFeed ("Take 1"));
+    REQUIRE (pane.editorIsOpen());
+    CHECK_FALSE (pane.searchEditor().isVisible());
+    pane.setEditorEntry (gc::ui::SampleEditor::EntryFeed {});
+    CHECK_FALSE (pane.editorIsOpen());
+    CHECK (pane.searchEditor().isVisible());
+}
+
 //==============================================================================
 // The audition overlay's ONE home: the row's toggle re-appears in the
 // editor's toggle on feed (the pane pushes; a setEntry alone must not reset

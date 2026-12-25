@@ -648,7 +648,11 @@ public:
                    + geometry.zoneCount * (geometry.rowHeight() + Geometry::gap)
                    + Geometry::addRowH + Geometry::gap
                    + (geometry.zoneCount * Geometry::keyRowH + Geometry::keyAxisH) + Geometry::gap
-                   + Geometry::sharedRowH + Geometry::gap
+                   // The shared card is two 44 px lines when compact (the same
+                   // height sharedCard() actually lays out) - story 32 follow-up:
+                   // using the expanded sharedRowH here left the bottom 40 dp of
+                   // the content unreachable on the cover (source loop strip).
+                   + (geometry.compact ? (2 * Geometry::rowCompactH + Geometry::gap) : Geometry::sharedRowH) + Geometry::gap
                    + (Geometry::sourceWaveH + Geometry::gap + Geometry::sourceLoopH);
         return juce::jmax (1, geometry.muteActivityRow().getBottom());
     }

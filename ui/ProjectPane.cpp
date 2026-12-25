@@ -71,7 +71,10 @@ void ProjectPane::setProjects (const juce::StringArray& names, const juce::Strin
                 break;
             }
         if (! present)
+        {
             pendingDelete_ = juce::String();
+            listViewport.setVisible (true);
+        }
     }
     if (renaming_)
     {
@@ -262,6 +265,27 @@ void ProjectPane::cancelRename()
     repaint();
 }
 
+void ProjectPane::setPendingDelete (const juce::String& name)
+{
+    pendingDelete_ = name;
+    // Story 35 follow-up (cover hands-check): the confirmation card is painted
+    // by the pane, so the list Viewport child would cover it and swallow its
+    // taps. Hide the list while the card is up; restore it when the card goes.
+    listViewport.setVisible (pendingDelete_.isEmpty());
+    repaint();
+}
+
+void ProjectPane::visibilityChanged()
+{
+    if (! isVisible())
+    {
+        if (renaming_)
+            cancelRename();
+        if (pendingDelete_.isNotEmpty())
+            setPendingDelete ({});
+    }
+}
+
 void ProjectPane::mouseDown (const juce::MouseEvent& event)
 {
     if (! event.mods.isLeftButtonDown())
@@ -288,15 +312,13 @@ void ProjectPane::mouseDown (const juce::MouseEvent& event)
         if (deleteConfirmCell().contains (position))
         {
             const juce::String name = pendingDelete_;
-            pendingDelete_.clear();
+            setPendingDelete ({});
             listener.projectDeleteRequested (name);
-            repaint();
             return;
         }
         if (deleteCancelCell().contains (position))
         {
-            pendingDelete_.clear();
-            repaint();
+            setPendingDelete ({});
             return;
         }
         return;
@@ -335,8 +357,7 @@ void ProjectPane::mouseDown (const juce::MouseEvent& event)
                     return;
                 case 2: listener.projectDuplicateRequested(); return;
                 case 3:
-                    pendingDelete_ = selected_;
-                    repaint();
+                    setPendingDelete (selected_);
                     return;
                 case 4: listener.projectResetRequested(); return;
                 default: return;

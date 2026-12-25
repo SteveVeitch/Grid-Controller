@@ -1304,6 +1304,21 @@ public:
                    : juce::String ("tap a lane to place the selected clip | drag to move | drag the edge to resize | X removes");
     }
 
+    // Story 31 follow-up (cover hands-check): the hint's paint rect and whether
+    // the capture readout is painted (hidden while the narrow short hint shows,
+    // so the two never overprint in the shared header band).
+    [[nodiscard]] juce::Rectangle<int> headerHintRect() const
+    {
+        const auto g = geometry();
+        if (g.width - 416 < 120)
+            return g.header().withTrimmedLeft (116).withTrimmedRight (116);
+        return g.header().withTrimmedLeft (300).withTrimmedRight (116).reduced (4, 0);
+    }
+    [[nodiscard]] bool headerCaptureReadoutVisible() const
+    {
+        return ! (geometry().width - 416 < 120 && headerHintText().isNotEmpty());
+    }
+
     // The span/region the gestures currently target (the tests' readout;
     // null = none).
     [[nodiscard]] const gc::core::project::ArrangementSpan* draggedSpan() const { return dragActive ? &dragSpan : nullptr; }
