@@ -100,8 +100,19 @@ mint semantics (AD-19) unchanged; container stays v12.
   on device and FIXED (`0ba3422`)**: (a) the meta line's duration was passed to `%ds` as a double (garbage
   `-224799036s`; now `%.2fs` -> `2ch 44100Hz 0.51s`); (b) the Library search field drew on top of the editor's
   title/meta - it is now hidden while the editor is open (regression: LibraryPaneTests "story 37: the search
-  field hides while the sample editor is open"). Pinch zoom is not injectable with plain `adb input` (single
-  pointer); the zoom/pan behaviour is pinned headlessly (LibraryPaneTests) and still wants a two-finger human check.
+  field hides while the sample editor is open").
+- **Follow-up (owner report 2026-12-25) - pinch zoom FIXED (commit follows `0ba3422`):** the owner reported the
+  two-finger pinch did not zoom the sample editor. Root cause: JUCE 9.0.6's Android peer never calls
+  `ComponentPeer::handleMagnifyGesture` (only the Windows/macOS peers do), so `mouseMagnify` never fired on
+  Android. Fix: `MainActivity` runs a `ScaleGestureDetector` over every window touch and forwards the
+  incremental scale + focal point over JNI (`onPinchGesture`); `PadSession::onPinchGesture` delivers it through
+  `peer->handleMagnifyGesture` (the same peer path the Windows peer uses); the shared `ui/MultiTouchGuard.h`
+  keeps the raw two-finger pointer stream from starting a drag/handle preview/tap commit (SampleEditor and
+  Sequencer), and the sample editor's `mouseMagnify` cancels an armed handle preview. Verified on the Fold7
+  with a temporary UiAutomation two-finger injector (uninstalled afterwards): sample editor pinch zoomed the
+  waveform; Steps on bank B2 zoomed `x1.7` -> `x1.0` -> `x1.7` with no step programmed. Same root cause
+  affected story 9a's Steps pinch (F135/F136 recorded P by touch 2026-12-10 - re-confirm by touch).
+  Headless: SequencerTests MultiTouchGuard case; LibraryPaneTests "a pinch cancels an armed handle preview".
 - Owner leg **W150** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 

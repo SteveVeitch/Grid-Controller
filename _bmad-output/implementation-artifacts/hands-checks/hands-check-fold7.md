@@ -496,3 +496,36 @@ resized to 48 bars) - a clean `run` leg rebuilds it; the projects store holds `P
 throwaway; `Pattern-1` saved under `patterns/`, and `Download/Pattern-1.gcpat.json` on the SD card); a 5 s
 mic take `Take 5` was committed during the capture-card coordinate check; the Library index has that one
 newly captured entry.
+
+### Follow-up rows - owner report 2026-12-25 (pinch + screen timeout)
+
+**F166 pinch - owner report: "two-finger pinch on the sample editor doesn't appear to work". ROOT CAUSE + FIX
+(commit carries the bridge; see below).** JUCE 9.0.6's Android peer never calls
+`ComponentPeer::handleMagnifyGesture` (only the Windows/macOS peers do), so `Component::mouseMagnify` never
+fired from a touch pinch on Android - neither the sample editor waveform zoom nor the Steps grid zoom
+(story 9a, F135/F136) could be reached by touch on the Fold7. Fix: `MainActivity` runs a
+`ScaleGestureDetector` over every window touch (`dispatchTouchEvent`) and forwards the incremental scale +
+physical focal point over JNI; `PadSession::onPinchGesture` delivers it through
+`peer->handleMagnifyGesture` (the same peer path the Windows peer uses). A shared `ui/MultiTouchGuard.h` keeps
+the raw two-finger pointer stream from starting a drag/handle preview/tap commit, so `mouseMagnify` alone owns
+the pinch; the sample editor's `mouseMagnify` now also cancels an armed handle preview (handle drags preview
+only - TRIM is the one commit). Verified on the Fold7 with a temporary UiAutomation two-finger injector
+(`uk.steveveitch.gcinject`, uninstalled afterwards): sample editor pinch zoomed the waveform (visible window
+moved in ~4x); Steps on **B2** (its configured pattern): pinch-out `x1.7` -> `x1.0`, pinch-in `x1.0` -> `x1.7`
+(1.7 is the ceiling at length 16: 72 px max column width), pattern cells visible and no step programmed by the
+pinch. Headless: `SequencerTests` (MultiTouchGuard two-finger test) and `LibraryPaneTests` (pinch cancels an
+armed handle preview). **NOTE:** the story-9a owner rows F135/F136 recorded pinch as P by touch on 2026-12-10 -
+with this root cause the Steps pinch could not have zoomed on that build; please re-confirm F135/F136 by touch
+on the new build (the focal-column hold and pinch-out are unchanged code, now reachable).
+
+**Keep-screen-on (owner request 2026-12-25).** While Grid Controller is in the foreground the window holds
+`FLAG_KEEP_SCREEN_ON` while there has been a touch within `max(30 s, SCREEN_OFF_TIMEOUT)` or while the
+transport is playing / a mic capture is running; the flag is dropped once the app has been completely idle so
+the device sleeps as usual. The system screen-timeout setting is never modified - the flag lives only on the
+app window, so closing the app reverts to the system setting. Log lines: `keep screen on: on/off - window flag
+only; the system screen timeout is untouched` (+ `(transport/capture active)`). Verified on the Fold7: on at
+launch/touch, off after the idle grace, on again on touch. **Screen-timeout incident (own up):** the 2026-12-25
+test pass had set `settings put system screen_off_timeout 1800000` and then ran `settings delete system
+screen_off_timeout`, which wiped the owner's configured value and left the device on its 15 s fallback
+(`mScreenOffTimeoutSetting=15000`). Restored to `60000` ms; the owner should set their preferred value in
+Settings (the app no longer touches the setting).

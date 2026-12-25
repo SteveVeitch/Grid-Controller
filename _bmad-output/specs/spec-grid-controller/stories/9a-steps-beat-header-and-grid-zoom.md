@@ -169,3 +169,20 @@ NOT part of this story; it is parked as story 20 (backlog).
   nothing; header drag pans with no undo entry; the zoomed playhead follows; the
   note axis still scrolls vertically; the editor row remains reachable on the
   cover and at 355/401 px.
+
+## Addendum - pinch root cause and bridge (2026-12-25)
+
+The owner report on the sample editor pinch (F166) exposed a JUCE 9.0.6 Android
+gap that also affected this story's Steps pinch: JUCE's Android peer never calls
+`ComponentPeer::handleMagnifyGesture` (only the Windows/macOS peers do), so
+`Sequencer::mouseMagnify` could not fire from a touch pinch on the Fold7. Fix
+(shell + shared ui/): `MainActivity` runs a `ScaleGestureDetector` over every
+window touch and forwards the incremental scale + focal point over JNI
+(`onPinchGesture` -> `PadSession::onPinchGesture` -> `peer->handleMagnifyGesture`,
+the same peer path Windows uses); `ui/MultiTouchGuard.h` keeps the raw two-finger
+pointer stream from committing a tap/drag (Sequencer and SampleEditor). Verified
+on the Fold7 with a temporary UiAutomation two-finger injector (uninstalled
+afterwards) on bank B2: pinch-out x1.7 -> x1.0, pinch-in x1.0 -> x1.7 (the
+ceiling at length 16 = 72 px column), no step programmed. The F135/F136 owner
+rows (recorded P by touch 2026-12-10) therefore need a re-confirm by touch on
+the new build; the focal anchoring and zoom clamp code paths are unchanged.
