@@ -500,7 +500,9 @@ other than "keep the confirmation".
 - 40 before 42, 43, 44 (the fixtures are the truth those stories check).
 - 41 before 47 (not before 45 or 46: the framework's unit tests need no device).
 
-### 4.3 Owner calls (recorded, not answered)
+### 4.3 Owner calls (answered 2026-12-25)
+
+Answers: **Q-h** keep the confirmation (manual line 254 sentence fixed in its own story after Epic 3, story 51); **Q-i** MIT (`Copyright (c) 2026 Steve Veitch`); **Q-j** keep the current Windows text face; **Q-k** as described (tap caret, double-tap word).
 
 - **Q-h (stories 48, 49).** The manual says removing a track asks no
   confirmation; the app has asked one since story 16a. Keep the confirmation

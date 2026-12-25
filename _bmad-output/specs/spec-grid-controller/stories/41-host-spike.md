@@ -47,6 +47,8 @@ on-device spike. `[no-manual]`; no production UI changes.
   recreate (home, then return), and that the back button behaves as it does
   today.
 
+- **Q-j (answered 2026-12-25):** keep the Windows text face the current toolkit selects; record which face and file that is at the spike.
+
 ## Scope
 
 - New `shells/windows/Win32Host.cpp`, `shells/windows/Win32Host.h`.

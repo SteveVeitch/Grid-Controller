@@ -46,6 +46,8 @@ Epic 3 phase P4 (blueprint section 1.5). Depends on story 47. `[no-manual]`.
 - **D48-e:** mouse and `WM_POINTER` touch, `WM_CHAR` text (UTF-16 pairs
   joined), navigation keys; timers and posted work on the UI thread.
 
+- **Q-h (answered 2026-12-25):** the remove-track confirmation stays (same wording); the manual sentence at line 254 is corrected in its own story (51) after Epic 3.
+
 ## Scope (file by file)
 
 - New `shells/windows/Win32Host.{h,cpp}`, `Win32Pickers.{h,cpp}`,

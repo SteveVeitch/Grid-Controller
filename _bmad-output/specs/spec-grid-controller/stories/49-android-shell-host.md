@@ -49,6 +49,8 @@ in a separate worktree from story 48). `[no-manual]`.
   SAF intents (`ACTION_OPEN_DOCUMENT` multiple, `ACTION_OPEN_DOCUMENT_TREE`,
   `ACTION_CREATE_DOCUMENT`) and the existing result bridges.
 
+- **Q-h (answered 2026-12-25):** the remove-track confirmation stays (same wording); the manual sentence at line 254 is corrected in its own story (51) after Epic 3.
+
 ## Scope (file by file)
 
 - `shells/android/app/src/main/java/uk/steveveitch/gridcontroller/MainActivity.java`

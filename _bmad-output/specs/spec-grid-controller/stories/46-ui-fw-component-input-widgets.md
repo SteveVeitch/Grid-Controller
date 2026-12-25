@@ -50,6 +50,8 @@ Built beside the old toolkit; no pane uses it yet. `[no-manual]`.
   `systemFont`), the normalised entry points listed in blueprint 1.3.
 - **D46-f:** no `ListBox`: story 47 turns `AssignPane` into a painted list.
 
+- **Q-k (answered 2026-12-25):** touch text editing as described - a tap places the caret, a double tap selects the word.
+
 ## Scope (file by file)
 
 - New `ui/fw/Component.{h,cpp}`, `MouseEvent.h`, `Timer.{h,cpp}`,

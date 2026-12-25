@@ -43,8 +43,8 @@ Epic 3 phase P4 (blueprint section 2). Depends on stories 48 and 49.
   section 3 wording and a `bmad-spec` re-derive; `README.md` lines 16, 97,
   99, 208; `epic-1.md` and `epic-2.md` keep their historical mentions and
   each gain one line pointing at `epic-3.md`.
-- **D50-d:** `LICENSE` changes from GNU GPL v3 to the licence the owner
-  names in Q-i (default MIT, with the owner's name and year). New
+- **D50-d:** `LICENSE` changes from GNU GPL v3 to MIT - Q-i answered 2026-12-25,
+  copyright line `Copyright (c) 2026 Steve Veitch`. New
   `THIRD-PARTY-NOTICES.md` lists doctest, minimp3, miniz and stb_truetype
   with their licences and versions.
 - **D50-e:** the story-40 capture tool is deleted; the fixtures stay.
@@ -85,8 +85,7 @@ Epic 3 phase P4 (blueprint section 2). Depends on stories 48 and 49.
 
 ## Risks
 
-- Owner call Q-i unanswered: the `LICENSE` edit waits for the answer; the
-  rest of the story does not.
+- Q-i answered 2026-12-25 (MIT, `Copyright (c) 2026 Steve Veitch`): no blocker.
 
 ## Review Triage Log
 
