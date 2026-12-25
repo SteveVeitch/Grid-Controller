@@ -196,7 +196,17 @@ Spec changes follow this order:
 
 ## Next step
 
-### RESUME HERE - 2026-12-24 (latest): Epic 2 (stories 29-39) implemented, verified, in review
+### RESUME HERE - 2026-12-25 (latest): Epic 2 Fold7 hands-check pass + fixes
+
+- **Fold7 pass (adb-driven touch + screencaps, release APK, `RFCY71NTX8Y`, 2026-12-24/25):** F159/F160 owner-confirmed P 2026-12-24; **F163 P** (3 release acceptance runs: A1-A4 PASS, 0 underruns each run); F161/F162/F164/F166/F167/F165/F155/F156/F153/F154 P; F157 blocked (no BT), F158 not driven (headless-pinned). Full table + evidence in `hands-check-fold7.md` ("Fold7 results - Epic 2 / stories 28 rows" block). **Four device defects found and FIXED in `0ba3422`** (Windows gate after: ctest 4/4, `gc_core_tests` 404 / 567,163, `gc_ui_tests` 253 / 14,386, goldens unchanged; release APK rebuilt + installed; fixes re-verified on device):
+  1. `ProgramEditor::contentHeight()` missed the compact shared-card height -> the bottom 40 dp (source LOOP strip) was unreachable at cover width (story 32).
+  2. Arrange cover short hint overprinted the `CAP idle` readout (story 31) - the hint now replaces the readout while the lanes scroll.
+  3. `ProjectPane` delete confirmation was painted under the list `Viewport` child (story 35) - DEL looked dead and the hidden modal swallowed every tap until force-stop; the list viewport is hidden while the card is up.
+  4. `SampleEditor` meta duration passed a double to `%ds` (garbage `-224799036s` -> `%.2fs`) and the Library search field painted over the editor title/meta (story 37/11) - the search field is hidden while the editor is open.
+- **STILL OPEN (Epic 2):** Windows twin legs **W144-W151**; the physical hinge fold during playback (F156), a two-finger pinch on the sample editor (F166), F157 (no BT), F158; F25-F30; the three-lens review gate (mandatory before any `done` stamp). Stories 29-39 stay `review`. Device side effects of the pass: the acceptance project edited by touch (a `run` leg rebuilds it), projects store holds Project-1 + Test-A, `patterns/Pattern-1.gcpat` + `Download/Pattern-1.gcpat.json`, one 5 s mic take (Take 5) committed into the library; the screen-timeout override deleted and stayon cleared.
+- Device notes: the physical Fold7 screen went to sleep mid-pass once (the app paused; UI stale for taps after resume - a device sleep artifact, force-stop/relaunch recovered); a plain `adb input tap` cannot pinch (use the headless zoom cases or a two-finger human check).
+
+### RESUME HERE - 2026-12-24: Epic 2 (stories 29-39) implemented, verified, in review
 
 - **QA verdict (2026-12-24 QA pass at 2e4b892):** all 11 stories **PASS** acceptance verification (code read, not just tests) and stay `review` - the three-lens review gate has NOT been run and the owner device legs are OPEN, so nothing is stamped done. Two manual wording defects found and FIXED in `docs/manual/GridController-User-Manual.md` (commit `2e4b892`): ch. 1 pointed the manual's `?` cell at `**RESET**`, which story 35 renamed to `**PROJECTS**` in the band; ch. 12 stated the cover Arrange header always shows the short hint, but `ui/ArrangeTimeline.h` `headerHintText` paints `drag names to scroll` only when the lanes scroll. No code defects found. Bookkeeping sane: stories.yaml (ids 29-39) and sprint-status.yaml (`epic-2: in-progress`, `2-29`..`2-39` all `review`) parse clean; story files 29-39 + epic-2.md present; SPEC.md/capability-scope.md carry both new capability meanings (named projects; pattern file); ui-framework sections 3/5 match the code; deferred-work.md appended only (+36 lines); hands-check rows W144-W151 / F159-F167 appended OPEN.
 - **Done (27 commits `5111574..7b45dbd`, blueprint `implementation-artifacts/epic-2-blueprint.md`):**

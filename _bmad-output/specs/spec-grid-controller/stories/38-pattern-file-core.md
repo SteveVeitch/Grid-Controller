@@ -99,5 +99,6 @@ doc changes shape).
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Device legs are story 39's W151 / F167: OPEN.
+- Device legs are story 39's W151 / F167: **F167 PASSED** 2026-12-25 (adb-driven; save, already-matches,
+  overwrite prompt, one-undo load, Android EXPORT / IMPORT pickers); **W151 OPEN**.
 - Status: `review`.

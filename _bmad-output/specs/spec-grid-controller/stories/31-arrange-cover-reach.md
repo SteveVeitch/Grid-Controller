@@ -94,12 +94,19 @@ Epic 2 workstream W3. Ledger: `deferred-work.md:432-434` (opened) and
   pairs, 132 identical = 1,794 Windows lines, 32 documented differences).
 - Goldens unchanged: `affb3e0eddf2a747`, `0x87a86aeb5a008909`,
   `0x1e4528859f1d50fa`. Android `assembleDebug` green; no device run.
-- Owner legs OPEN: **W146** (Windows), **F161** (Fold7, cover and unfolded).
-  **F153** remains open from story 24.
+- Owner leg **F161** (Fold7, cover and unfolded): **P** 2026-12-25 (adb-driven touch on the release build) -
+  grip painted where it is hit, drag resized 42 -> 48 bars, `X` live, lane scroll bar + name-column scroll, tap
+  on a name cell places nothing; cover short hint verified clean. **Defect found on device and FIXED (`0ba3422`)**:
+  the cover short hint overprinted the `CAP idle` readout - the hint now replaces the readout while the lanes
+  scroll (regression: SessionTests "story 31: the cover short hint replaces the capture readout...").
+- Owner leg **F153** (story 24): **P** 2026-12-25 (same pass).
+- Owner leg **W146** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner device legs W146 / F161 (and F153): OPEN.
+- Hands-check findings (Fold7 adb pass 2026-12-25): one MEDIUM (cover hint overprint) - fixed in `0ba3422`,
+  re-verified on device; gate after the fix: ctest 4/4, core 404/567,163, UI 253/14,386, goldens unchanged.
+- Owner device legs: F161 PASSED 2026-12-25; W146 OPEN.
 - Status: `review`.

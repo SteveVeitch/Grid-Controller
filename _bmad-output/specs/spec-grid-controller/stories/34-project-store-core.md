@@ -109,5 +109,6 @@ Blueprint: `epic-2-blueprint.md` section 2 story 34. Container stays v12.
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Device legs are story 35's W148 / F164: OPEN.
+- Device legs are story 35's W148 / F164: **F164 PASSED** 2026-12-25 (adb-driven; migration, switch/relaunch,
+  rename, duplicate, delete after the `0ba3422` delete-card fix); **W148 OPEN**.
 - Status: `review`.

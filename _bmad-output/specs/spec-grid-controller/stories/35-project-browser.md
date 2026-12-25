@@ -103,12 +103,22 @@ Epic 2 workstream W2 (depends on story 34). Blueprint:
 - Goldens unchanged: `affb3e0eddf2a747`, `0x87a86aeb5a008909`,
   `0x1e4528859f1d50fa`. Android `assembleDebug` green; no device run.
 - Verification gap: the shell glue (migration at launch, project operations
-  forwarding, quiesce preamble) is compile-gated only.
-- Owner legs OPEN: **W148** (Windows), **F164** (Fold7, cover).
+  forwarding, quiesce preamble) is compile-gated only (the device pass below exercises it by touch).
+- Owner leg **F164** (Fold7, cover): **P** 2026-12-25 (adb-driven touch on the release build) - NEW, RENAME,
+  DUPLICATE, OPEN/RESET availability, launch migration (`migrated ... 'Project-1'`) and relaunch reopening the
+  active project all verified. **Defect found on device and FIXED (`0ba3422`)**: the `DELETE PROJECT?` card was
+  painted behind the list `Viewport` child - DEL appeared to do nothing and the invisible modal swallowed every
+  later tap until a force-stop. The list viewport is now hidden while the card is up (and reset on hide);
+  re-verified: the card renders, CANCEL restores the list, DELETE deletes (`deleted project 'Test-A-2'`).
+  Regression: PadGridTests "story 35: the delete confirmation hides the list viewport...".
+- Owner leg **W148** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner device legs W148 / F164: OPEN.
+- Hands-check findings (Fold7 adb pass 2026-12-25): one HIGH (delete confirmation hidden under the list
+  viewport) - fixed in `0ba3422`, re-verified on device; gate after the fix: ctest 4/4, core 404/567,163, UI
+  253/14,386, goldens unchanged.
+- Owner device legs: F164 PASSED 2026-12-25; W148 OPEN.
 - Status: `review`.

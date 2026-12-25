@@ -76,11 +76,15 @@ container stays v12.
   pairs, 132 identical = 1,794 Windows lines, 32 documented differences).
 - Goldens unchanged: `affb3e0eddf2a747`, `0x87a86aeb5a008909`,
   `0x1e4528859f1d50fa`. Android `assembleDebug` green; no device run.
-- Owner legs OPEN: **W149** (Windows), **F165** (Fold7).
+- Owner leg **F165** (Fold7): **P** 2026-12-25 (adb-driven touch on the release build) - a step with PROB 82 /
+  RATCH 3 read `90 P82 R3` unfolded; at the cover fit zoom the unselected narrow cell painted the amber top-edge
+  mark over the left two-thirds (probability + ratchet), none in the right third (length default). The melodic
+  note bar was not driven by touch in this pass (pinned headlessly in SequencerTests).
+- Owner leg **W149** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner device legs W149 / F165: OPEN.
+- Owner device legs: F165 PASSED 2026-12-25 (note bar headless-only); W149 OPEN.
 - Status: `review`.

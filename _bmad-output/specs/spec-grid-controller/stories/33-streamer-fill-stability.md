@@ -114,18 +114,18 @@ stays v12.
   `0x1e4528859f1d50fa` (no render-path change).
 - Android `assembleDebug` green; ARM64 `engine_tests` re-run on the Fold7 is an
   OPEN owner leg, and no device release run has happened yet.
-- **Owner leg F163 OPEN:** three RELEASE runs of the plain acceptance leg at
-  the story-33 build; record per track underruns and first/last underrun
-  playhead. Target A1/A2 strict zero; classify any remaining drop by its
-  first-underrun playhead (before the first region start = fill, at a boundary
-  = handoff, after a slow apply = the log names the op). Whatever remains is
-  written to `deferred-work.md` with the numbers; the acceptance claim is not
-  amended in this story.
+- **Owner leg F163: PASSED 2026-12-25** (release APK on the Fold7 `RFCY71NTX8Y`) - three RELEASE runs of the
+  plain acceptance leg (`--es acceptance_leg run`): every run `A1 PASS` (continuous 0 -> 120 s, **0 underruns**,
+  8/8 strips sounded), `A2 PASS` (voices 10/64, 0 underruns, tempo 100.000 BPM, rate 48000 Hz), `A3 PASS` (8/8
+  gestures), `A4 PASS` (undo/redo); no `acceptance: underruns track` lines on any run (the harness logs peak +
+  firstAtPlayhead only when non-zero, so no drop positions were published - there were no drops). Strict-zero
+  target met. A follow-up `verify` reported restore FAIL only because the pass had edited the acceptance project
+  by touch in between (not a defect).
+- ARM64 `engine_tests` re-run on the Fold7: OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner legs F163 (release acceptance runs) and the ARM64 `engine_tests`
-  re-run: OPEN.
+- Owner legs: F163 PASSED 2026-12-25; ARM64 `engine_tests` re-run OPEN.
 - Status: `review`.

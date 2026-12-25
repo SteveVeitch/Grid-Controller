@@ -93,11 +93,20 @@ unchanged.
   pairs, 132 identical = 1,794 Windows lines, 32 documented differences).
 - Goldens unchanged: `affb3e0eddf2a747`, `0x87a86aeb5a008909`,
   `0x1e4528859f1d50fa`. Android `assembleDebug` green; no device run.
-- Owner legs OPEN: **W147** (Windows), **F162** (Fold7, cover and unfolded).
+- Owner leg **F162** (Fold7, cover and unfolded): **P** 2026-12-25 (adb-driven touch on the release build) -
+  5-zone melodic program, compact three-line rows, no overlapping cells, scroll bar. **Defect found on device and
+  FIXED (`0ba3422`)**: `contentHeight()` used the expanded `sharedRowH` (52) for the compact shared card (92), so
+  the bottom 40 dp (the source LOOP strip) was unreachable at max scroll - now compact-aware and re-verified on
+  device (regression: PadGridTests "story 32: at cover width the compact contentHeight reaches the source loop
+  strip").
+- Owner leg **W147** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner device legs W147 / F162: OPEN.
+- Hands-check findings (Fold7 adb pass 2026-12-25): one HIGH (compact content height cut off the source loop
+  strip) - fixed in `0ba3422`, re-verified on device; gate after the fix: ctest 4/4, core 404/567,163, UI
+  253/14,386, goldens unchanged.
+- Owner device legs: F162 PASSED 2026-12-25; W147 OPEN.
 - Status: `review`.

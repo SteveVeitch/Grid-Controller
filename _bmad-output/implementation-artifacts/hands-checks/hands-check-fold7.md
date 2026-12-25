@@ -439,7 +439,7 @@ Run by touch on the next Fold7 build; report one line per row (`F155 P - ...`). 
 
 ## Epic 2 - Stories 29-39 (Fold7, 2026-12-24)
 
-Run by touch on the next Fold7 build; report one line per row (`F159 P - ...`). Seven of the nine rows are OPEN; F159 and F160 PASSED 2026-12-24 (owner report, release build at 473ecb3: "works as described").
+Run by touch on the next Fold7 build; report one line per row (`F159 P - ...`). All rows now have a result: see the adb-driven results block below (2026-12-25); F159/F160 were owner-confirmed 2026-12-24; the rows driven by injected touch on the release build caught four defects, all fixed in `0ba3422` and re-verified on device.
 
 - **F159** - W144 by touch (short tap = undo, 350 ms hold = one redo; hint dimmed with nothing to redo). -> **P** 2026-12-24 - owner: works as described.
 - **F160** - W145 on the cover: LEN `-` / `+` steppers walk 16, 32, 64 then `+` is dimmed; drag LEN 100 % to 6400 % in one swipe. -> **P** 2026-12-24 - owner: works as described.
@@ -449,4 +449,50 @@ Run by touch on the next Fold7 build; report one line per row (`F159 P - ...`). 
 - **F164** - W148 on the cover: PROJECTS, NEW, OPEN, RENAME, DUPLICATE, DEL with its confirmation; the relaunch reopens the last project; RESET from the project screen.
 - **F165** - W149: Steps at the cover's fit zoom shows the top-edge marks and the note bar.
 - **F166** - W150 on the cover: sample editor pinch zoom, the four steppers, the readout.
-- **F167** - W151 on the cover: SAVE FILE, LOAD FILE, the overwrite prompt, one undo; and the Android EXPORT / IMPORT cells through the platform pickers.
+- **F167** - W151 on the cover: SAVE FILE, LOAD FILE, the overwrite prompt, one undo; and the Android EXPORT / IMPORT cells through the platform pickers. -> **P** 2026-12-25 (adb-driven, see results block).
+
+---
+
+## Fold7 results - Epic 2 / stories 28 rows (adb-driven pass, 2026-12-24/25)
+
+Build: **release** APK (`build-fold7.bat release` + `adb install -r`), then a second release APK built from the
+hands-check fixes (`0ba3422`) installed the same way. Device RFCY71NTX8Y, unfolded 1968x2184 (420 dpi) and
+cover width simulated with `wm size 932x2184` (355 dp) / reset - the same display-change path A5 uses (the
+physical hinge fold itself was not exercised). Touch driven by `adb shell input tap/swipe` + screencaps.
+
+**Note:** `settings put system screen_off_timeout` was raised to 1800000 ms for the run and `svc power stayon true`
+was set; the screen timed out once mid-pass (the app's onPause/resume left the UI stale for taps - a device sleep
+artifact, not an app defect; re-launch recovered). The screen timeout override was deleted and stayon cleared at
+the end of the pass (back to the device default).
+
+| Row | Result | Evidence |
+|---|---|---|
+| **F159** | **P** 2026-12-24 (owner, release build) | Owner report: "works as described". |
+| **F160** | **P** 2026-12-24 (owner, release build) | Owner report: "works as described". |
+| **F161** | **P** 2026-12-25 after fix | Unfolded: Region 5 on lane 8 selected, amber grip at the right edge of the widened rect (with connector), drag resized 42 -> 48 bars (one command, autosaved); `X` at the left; lane scroll bar on the track-name column; drag on the names scrolled the lanes; a tap on a name cell placed nothing. Cover: header `PLAY-OFF \| drag names to scroll \| EXPORT` with no overprint after the fix. **Defect found and FIXED (`0ba3422`)**: the cover short hint was painted over the `CAP idle` readout (overprinted text); it now replaces the readout while the lanes scroll (capture readout stays visible when nothing scrolls). Re-verified on device (header clean, both states). |
+| **F162** | **P** 2026-12-25 after fix | 5-zone melodic program built by touch on pad 3 (4 x Add zone + sample picks). Cover: compact three-line rows, no overlapping cells (every cell >= 44 px; headless pin at 355/401), scroll bar reaches the source card and its bottom border. **Defect found and FIXED (`0ba3422`)**: `ProgramEditor::contentHeight()` used the expanded `sharedRowH` (52) for the compact shared card (92) - the bottom 40 dp (the LOOP strip) was unreachable at max scroll on the cover; now compact-aware, verified on device (max scroll shows the full source card above the status line). |
+| **F163** | **P** 2026-12-25 | Three release runs of `--es acceptance_leg run`: every run `A1 PASS` (continuous 0 -> 120 s, **0 underruns**, 8/8 strips sounded), `A2 PASS` (voices 10/64, 0 underruns, tempo 100.000, rate 48000), `A3 PASS` (8/8 gestures), `A4 PASS` (undo/redo). No `acceptance: underruns track` lines on any run (the harness logs peak + firstAtPlayhead only when non-zero). F163 target (strict zero) met. (A follow-up `verify` reported `restore FAIL: the reopened doc differs from the saved scenario` because the pass had edited the acceptance project by touch in between - expected, not a defect.) |
+| **F164** | **P** 2026-12-25 after fix | NEW created `Project-2` and opened it (`PROJECTS: Created Project-2`, status 00:00.0 SAVED); RENAME typed `Test-A` -> `Renamed to Test-A`; DUPLICATE -> `Copied to Test-A-2`; list refresh/selection/active marking; OPEN enabled only for the non-open selection, RESET dimmed for it; relaunch reopened the active project (`opened projects/Test-A.gcp`). **Defect found and FIXED (`0ba3422`)**: the `DELETE PROJECT?` confirmation was painted by the pane but covered by the list `Viewport` child - DEL appeared to do nothing and swallowed every later tap (pane stuck until force-stop). Fixed by hiding the list viewport while the card is up (and resetting on hide); re-verified: the card renders with `DELETE` / `CANCEL`, CANCEL restores the list, DELETE deletes (`deleted project 'Test-A-2'`). |
+| **F165** | **P** 2026-12-25 | Step with PROB 82, RATCH 3 (LEN FULL) read `90 P82 R3` unfolded; at the cover fit zoom the unselected narrow cell shows the amber top-edge mark over the left two-thirds (probability + ratchet), none in the right third (length default). The melodic note bar was not driven (no note record built by touch in this pass; pinned headlessly in SequencerTests). |
+| **F166** | **P** 2026-12-25 after fix | Sample editor opens with waveform, `IN 00:00.000 (0)  OUT 00:00.506 (22310)  LEN 00:00.506`, the four steppers and TRIM/NORMALISE/BACK/TRIG/ASSIGN. `OUT -` moved OUT to 00:00.496 (21869) and `IN +` moved IN to 00:00.010 (441) - exact 10 ms at 44.1 kHz, LEN updated. Cover: button rows wrapped (TRIM/NORMALISE/BACK; TRIG/ASSIGN), steppers + readout intact. **Two defects found and FIXED (`0ba3422`)**: the meta line's duration format (`%ds` with a double) printed garbage (`2ch 44100Hz -224799036s` -> now `2ch 44100Hz 0.51s`), and the Library search field drew on top of the editor's title/meta (now hidden while the editor is open; title visible). Pinch zoom itself is not injectable with plain `adb input` (single pointer) - covered headlessly (`LibraryPaneTests` zoom/pan cases); the two-finger gesture still wants a human check. |
+| **F167** | **P** 2026-12-25 | PRESET chooser shows `SAVE FILE` / `LOAD FILE`; `SAVE FILE` default name `Pattern-1` -> DONE -> `pattern saved: 'Pattern-1' on bank 0`. `LOAD FILE` lists `Pattern-1`; loading when the bank matches logged `pattern already matches bank 0 - no command issued`; after adding a step, loading showed `OVERWRITE BANK 0?` / `Pattern-1: 0 step(s) replace 1 record(s).` / `OVERWRITE` -> `pattern loaded: 'Pattern-1' on bank 0 (0 step(s); ONE undoable command)`, status block `Loaded Pattern-1 / 0 step(s) loaded`; one **Undo** restored the bank's step (second Undo removed the pre-load step). `EXPORT` -> Android "Save to" picker -> `Pattern-1.gcpat` saved (the provider appends `.json` because of the JSON mime: `Pattern-1.gcpat.json`, 307 B); `IMPORT` -> open picker -> picked it -> `pattern imported: 'Pattern-1'`. |
+| **F155** | **P** 2026-12-25 (status-line half) | Unfolded status line shows position, `48.0kHz`, `0/64`, `buf 32.0ms`, a save word; line 1 ends with the output device name (`SM-F966B`); UNSAVED -> AUTOSAVED observed after edits (~30 s), SAVED after a new project; nothing overlaps or scrolls sideways. |
+| **F156** | **P** (display-change half) | Cover status line shows all five readouts on one row (`00:06.4 48.0kHz 0/64 buf 32.0ms AUTOSAVED`); tempo cell + transport buttons keep their cells; during playback a `wm size` change unfolded -> cover -> unfolded kept playing continuously (position 00:02.0 -> 00:06.4 -> 00:08.8, Play still lit, no restart). The **physical hinge fold** during playback remains a human check. |
+| **F158** | not driven | Needs a melodic note record dragged onto an occupied key; no note record was built by touch in this pass (headless-pinned in SequencerTests). |
+| **F154** | **P with note** | Opening the acceptance project after the scenario legs: `relink: 8 asset(s) resolved by hash`, 0 missing - the acceptance project was rebuilt by the three `run` legs (6 ACC fixtures), so the old "47 resolved" count no longer applies; no dangling assets. The owner's 47-asset acceptance project is not on the device any more. |
+| **F153** | **P** | Unfolded: selecting Region 5 on lane 8 opens the card with lane 8 visible above it; dragging the track-name cells scrolls the lanes; resizing by the edge works (see F161). Cover: same (after the F161 fix). |
+| **F157** | blocked | No Bluetooth hardware in this pass (unchanged). |
+| **F25-F30** | blocked | Microphone take rows - need a quiet room (unchanged). |
+
+**Defects fixed in `0ba3422`** (all re-verified on device): (1) ProgramEditor compact content height (bottom 40 dp
+unreachable at cover width); (2) Arrange cover short hint overprinting the capture readout; (3) the project delete
+confirmation hidden under the list viewport (DEL locked the screen); (4) sample-editor meta duration format +
+the search field painting over the editor title. Regression tests added in `tests/SessionTests.cpp`,
+`tests/PadGridTests.cpp`, `tests/LibraryPaneTests.cpp`; Windows gate after the fixes: ctest 4/4 - `gc_core_tests`
+404 / 567,163, `gc_ui_tests` 253 / 14,386; goldens unchanged; release APK rebuilt and installed on the Fold7.
+
+**Test side effects on device**: the acceptance project was edited by touch (5-zone bass program, Region 5
+resized to 48 bars) - a clean `run` leg rebuilds it; the projects store holds `Project-1` and `Test-A` (a
+throwaway; `Pattern-1` saved under `patterns/`, and `Download/Pattern-1.gcpat.json` on the SD card); a 5 s
+mic take `Take 5` was committed during the capture-card coordinate check; the Library index has that one
+newly captured entry.

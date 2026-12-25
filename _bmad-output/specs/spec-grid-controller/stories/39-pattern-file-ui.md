@@ -109,14 +109,20 @@ section 2 story 39. Container stays v12.
   ratchet 1,794).
 - Goldens unchanged: `affb3e0eddf2a747`, `0x87a86aeb5a008909`,
   `0x1e4528859f1d50fa`. Android `assembleDebug` green; no device run.
-- Verification gap: the shell glue and the Android picker bridge are
-  compile-gated only (no device run).
-- Owner legs OPEN: **W151** (Windows), **F167** (Fold7, cover, including the
-  Android `EXPORT` / `IMPORT` cells).
+- Verification gap: the shell glue and the Android picker bridge were compile-gated at story time; the device
+  pass below exercises them by touch.
+- Owner leg **F167** (Fold7, cover, including the Android `EXPORT` / `IMPORT` cells): **P** 2026-12-25
+  (adb-driven touch on the release build) - `SAVE FILE` (default `Pattern-1`) -> `pattern saved`; `LOAD FILE`
+  list; already-matches -> `pattern already matches bank 0 - no command issued`; overwrite prompt
+  `OVERWRITE BANK 0?` / `Pattern-1: 0 step(s) replace 1 record(s).` -> `pattern loaded ... ONE undoable command`,
+  status `Loaded Pattern-1`; one Undo restored the bank; `EXPORT` via the system "Save to" picker wrote
+  `Pattern-1.gcpat` (the provider appends `.json` for the JSON mime: `Pattern-1.gcpat.json`, 307 B); `IMPORT`
+  via the open picker logged `pattern imported: 'Pattern-1'`.
+- Owner leg **W151** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner device legs W151 / F167: OPEN.
+- Owner device legs: F167 PASSED 2026-12-25; W151 OPEN.
 - Status: `review`.

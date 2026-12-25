@@ -148,8 +148,11 @@ case.
   cell widths, not measured glyph widths (the standing text-fit estimate gap);
   `setTransportState` repaint is pinned by state adoption, not a paint count;
   the shells' tick wiring is compile-gated only (no device run).
-- Owner legs OPEN: W140-W143 (Windows) and F155-F158 (Fold7), including the
-  layout L1 confirmation on the cover.
+- Owner legs (adb-driven Fold7 pass 2026-12-25, release build): **F155 P** (status-line half - readouts,
+  `SM-F966B` output name, UNSAVED -> AUTOSAVED / SAVED, no overlap), **F156 P** (display-change half - cover
+  status line on one row, playback continuous 00:02.0 -> 00:06.4 -> 00:08.8 across `wm size` changes; the
+  physical hinge fold is still a human check), **F157** blocked (no Bluetooth hardware), **F158** not driven
+  (needs a melodic note record dragged onto an occupied key; headless-pinned). **W140-W143** (Windows) OPEN.
 
 ## Review Triage Log
 

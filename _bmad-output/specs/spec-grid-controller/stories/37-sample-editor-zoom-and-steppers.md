@@ -94,11 +94,22 @@ mint semantics (AD-19) unchanged; container stays v12.
   pairs, 132 identical = 1,794 Windows lines, 32 documented differences).
 - Goldens unchanged: `affb3e0eddf2a747`, `0x87a86aeb5a008909`,
   `0x1e4528859f1d50fa`. Android `assembleDebug` green; no device run.
-- Owner legs OPEN: **W150** (Windows), **F166** (Fold7, cover).
+- Owner leg **F166** (Fold7, cover): **P** 2026-12-25 (adb-driven touch on the release build) - the editor
+  opened with waveform, `IN/OUT/LEN` readout, the four steppers (each tap = exactly 10 ms at 44.1 kHz:
+  `OUT -` 22310 -> 21869, `IN +` 0 -> 441, LEN updated) and the wrapped cover button rows. **Two defects found
+  on device and FIXED (`0ba3422`)**: (a) the meta line's duration was passed to `%ds` as a double (garbage
+  `-224799036s`; now `%.2fs` -> `2ch 44100Hz 0.51s`); (b) the Library search field drew on top of the editor's
+  title/meta - it is now hidden while the editor is open (regression: LibraryPaneTests "story 37: the search
+  field hides while the sample editor is open"). Pinch zoom is not injectable with plain `adb input` (single
+  pointer); the zoom/pan behaviour is pinned headlessly (LibraryPaneTests) and still wants a two-finger human check.
+- Owner leg **W150** (Windows): OPEN.
 - Three-lens review gate NOT yet run; story not stamped done.
 
 ## Review Triage Log
 
 - Three-lens review gate: NOT run yet.
-- Owner device legs W150 / F166: OPEN.
+- Hands-check findings (Fold7 adb pass 2026-12-25): two MEDIUM (meta duration format mismatch - UB; search field
+  over the editor title) - fixed in `0ba3422`, re-verified on device; gate after the fix: ctest 4/4, core
+  404/567,163, UI 253/14,386, goldens unchanged.
+- Owner device legs: F166 PASSED 2026-12-25 except pinch (not injectable; headless-pinned); W150 OPEN.
 - Status: `review`.
