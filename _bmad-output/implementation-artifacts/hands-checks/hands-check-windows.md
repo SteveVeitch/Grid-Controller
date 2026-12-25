@@ -589,3 +589,21 @@ Run on the next Windows build; report one line per row (`W144 P - ...`). All eig
 - **W149** - Steps at the cover's fit zoom: the top-edge marks and the note bar are visible.
 - **W150** - Library editor: pinch zoom, the four steppers, the readout, at 355 and 748 px.
 - **W151** - Steps: SAVE FILE, LOAD FILE, the overwrite prompt, one undo.
+
+## Epic 3 - JUCE exit (Windows, 2026-12-25)
+
+Run on the next Windows build; report one line per row (`W152 P - ...`). All four rows are OPEN (not yet run).
+
+- **W152** - (story 41) The host-spike card on Windows: it draws, the mouse
+  drives the drag out of its box and back, the keyboard enters text into
+  the field, the window resizes; record the client size and frame time.
+- **W153** - (story 48) The full shell after the Windows cutover: every
+  tab, the transport, a pad hit, a Step edit with undo and redo-by-hold,
+  the sample import picker (files and a pack), the mix export picker, the
+  stems folder picker, SAVE FILE / LOAD FILE / EXPORT / IMPORT, removing a
+  track (the card's Cancel and Remove), the three vertical scrollbars with
+  the wheel.
+- **W154** - (story 47) Text and layout parity with the pre-cutover build at
+  1180 x 900, 748, 401 and 355 px wide: no clipped or squeezed label on
+  any tab; every control inside its rect and at least 44 px.
+- **W155** - (story 50) A fresh clone builds from an empty build directory

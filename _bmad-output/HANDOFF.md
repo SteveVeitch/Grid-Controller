@@ -8,7 +8,7 @@ Read this first when starting a new session on this project. It exists so a fres
 
 ## Project
 
-"Grid Controller" - a personal, standalone, touch-only music production app for a Samsung Galaxy Z Fold7 (12 GB / 512 GB), built and validated on Windows 11 (x64) and installed as an APK. Personal use only: no distribution, no accounts, no store.
+"Grid Controller" - a standalone, touch-only music production app for a Samsung Galaxy Z Fold7 (12 GB / 512 GB), built and validated on Windows 11 (x64) and installed as an APK. **Sharing unlocked 2026-12-25** (owner decision): the app may be shared - source and/or binaries - with no copyleft obligation on project code. No accounts, no store.
 
 - **Repo:** https://github.com/SteveVeitch/Grid-Controller (private)
 - **Working copy:** `C:\Users\steve\Documents\Grid Controller`
@@ -16,8 +16,10 @@ Read this first when starting a new session on this project. It exists so a fres
 - **Device fact:** the acceptance Fold7 (`RFCY71NTX8Y`) runs Android 17 (API 37) / One UI 9.0 - the spec's "Android 16, One UI 8" was the shipping baseline.
 - **Locked identity (never change):** app id `uk.steveveitch.gridcontroller`; signing keystore `shells/android/keystore/grid-controller.jks`, committed, password `grid-controller`, alias `grid-controller`. Changing either forces uninstall+reinstall and app-scoped data loss.
 
-## Current status (2026-12-25, HEAD `c7c3415`)
+## Current status (2026-12-25, HEAD `e944b89`)
 
+- **Sharing is unlocked (owner decision, 2026-12-25).** The earlier "personal use only: no distribution" scope is superseded: the app may be shared (source and/or binaries), no accounts, no store. SPEC.md re-derived from spec memlog 155 (events 156-157); the permissive-dependency rule (MIT/BSD/zlib/Apache-2.0/public domain only) is a SPEC constraint. `HANDOFF.md` locked decisions updated.
+- **Epic 3 - JUCE exit - is the active workstream (stories 40+).** JUCE (AGPLv3 / commercial EULA) is no longer an admissible dependency and is being removed completely: plan/blueprint in progress (`_bmad-output/implementation-artifacts/epic-3-blueprint.md`, epic view `_bmad-output/planning-artifacts/epics/epic-3.md`). Measured JUCE surface: `core/` 28,391 lines / ~2,524 refs (`juce_core`, `juce_audio_basics`, `juce_audio_formats`, `juce_cryptography`); `ui/` 16,941 lines / 2,176 refs (`juce_gui_basics` only); `shells/windows` 8,640 lines / 552 refs; `shells/android` 10,040 lines C++ + `MainActivity.java` 911 + `PlaybackService.java` 99; `tests/` 31,215 lines / 1,628 refs. Audio I/O (WASAPI, AAudio) and the engine are already JUCE-free and golden-pinned.
 - **Epic 1 is complete** (`epic-1: done`). Stories 1-23 and 25-27 are `done` (1-20 plus 9a, 16a, 18a; post-v1 20, 21, 22, 23, 25, 26, 27). v1 shipped 2026-12-13 (story 19 owner-stamped) and release v1.0.1 was staged 2026-12-21. The Epic 1 retrospective (`epic-1-retro-2026-12-21.md`, verdict `accepted-with-open-items`) is done and its action items A1-A14 are all implemented/recorded.
 - **Two Epic 1 stories are not `done`:**
   - **24 (Epic 1 close-out) `in-progress`** - code, A8 spec reconciliation and the A9 record are done; owner legs W53 / W137-W139, F25-F30 and the A9 waiver confirmation are open.
@@ -31,6 +33,7 @@ Read this first when starting a new session on this project. It exists so a fres
 
 ## Next step (resume here)
 
+0. **Epic 3 (JUCE exit, stories 40+) is the active workstream** - execute the Epic 3 blueprint (`_bmad-output/implementation-artifacts/epic-3-blueprint.md`) story by story. Sharing is unlocked and SPEC/`HANDOFF` already say so. Everything below is the pre-existing backlog, still live.
 1. **Rebuild/reinstall the release APK** on the Fold7 and re-check the review-gate fixes on device.
 2. **Epic 2 owner legs (all open unless noted):**
    - Windows twin legs **W144-W151** - none run.
@@ -40,7 +43,7 @@ Read this first when starting a new session on this project. It exists so a fres
 4. **Story 24 legs:** W53, W137-W139 OPEN; F153/F154 P; F25-F30 OPEN.
 5. **Owner calls (defaults implemented, each decision its own story if changed):** Q-a (touch-to-output round-trip measurement or unmeasured permanent?), Q-b (re-scope CAP-4's 16-touch clause to a counted ten-touch run?), Q-c (tick ui-framework section 5 boxes / close item-12 nit?), Q-d (RESET placement - PROJECTS in the band, RESET inside the project screen), Q-e (expanded Program value cells 24 px), Q-f (streamer ring doubling if F163 still shows drops), Q-g (pattern file one bank / no tempo). Also **A9 waivers confirmation** (proposed in the story-24 record; only F25-F30 and the 3-minute live capture remain OPEN, the rest proposed waived).
 6. **Done stamps** for stories 29-39 (and 24, 28) once owner legs close; the review gate is already recorded in each story file's `## Review Triage Log`. Story 23's older W136/F152 rows were never recorded and name the pre-story-35 band (`RESET`); treat them as stale/superseded by F155.
-7. Next free ids: story **40+**; hands-check rows **W152+ / F168+**; spec memlog **155+**; architecture memlog **62+**.
+7. Next free ids: story **40+** (Epic 3 JUCE exit); hands-check rows **W152+ / F168+**; spec memlog **158+**; architecture memlog **62+** (check `.memlog.md` tail - the Epic-3 planning step appends its decision).
 
 ## Locked decisions - do not reopen
 
@@ -51,6 +54,7 @@ Read this first when starting a new session on this project. It exists so a fres
 - **Velocity is authored, not sensed.** Three capture tiers (Soft 50 / Medium 90 / Hard 120) plus a per-step and per-note velocity lane. Contact-area sensing, accelerometer tap detection and repeated-tap cycling are deferred experiments.
 - **Bluetooth is playback-review only (CAP-15).** Sole output, persistent timing warning, performance and mic recording disabled while active. Split output and Bluetooth for performance or recording monitoring are permanent non-goals.
 - **No third-party product or brand names** anywhere in the spec artifacts, and no reference to any commercial instrument. Independent implementation: no trade dress, no patented input techniques.
+- **Sharing unlocked (2026-12-25, owner decision).** Supersedes the earlier "personal use only: no distribution". The app may be shared (source and/or binaries) with no copyleft obligation on project code; accounts and a store stay out of scope. Every dependency must permit free sharing (permissive licences - MIT / BSD / zlib / Apache-2.0; public domain) and must be recorded in the architecture spine stack table. **JUCE (AGPLv3 / commercial EULA) is no longer an admissible dependency and is being removed completely (Epic 3, stories 40+).** AGPL/GPL dependencies are inadmissible from here on.
 
 ## Rules that bind every change
 
@@ -68,7 +72,7 @@ Read this first when starting a new session on this project. It exists so a fres
 
 ## Implementation invariants worth knowing before editing code
 
-- **Architecture:** one platform-neutral C++20 core (JUCE 9.0.6, AGPLv3) behind ports; shells implement audio I/O, file access, lifecycle and UI-shell entry only; RT thread is allocation-free and snapshot-exchanged; every mutable state item has one owner (AD-24). Read `ARCHITECTURE-SPINE.md` (AD-1..AD-27) before core/engine work.
+- **Architecture:** one platform-neutral C++20 core behind ports; shells implement audio I/O, file access, lifecycle and UI-shell entry only; RT thread is allocation-free and snapshot-exchanged; every mutable state item has one owner (AD-24). Read `ARCHITECTURE-SPINE.md` (AD-1..AD-27) before core/engine work. **Dependency rule (2026-12-25): permissive licences only (MIT / BSD / zlib / Apache-2.0 / public domain); AGPL/GPL inadmissible. JUCE 9.0.6 (AGPLv3) is being removed completely - Epic 3, stories 40+; until cutover, do not add new JUCE API surface.**
 - **Golden pins:** deterministic engine golden `affb3e0eddf2a747` and export goldens `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz) must stay bit-identical across targets; re-pin only with a recorded justification. RT renders in fixed 256-frame sub-blocks.
 - **Doc path:** container `format_version` 12; every doc mutation is an undoable command in `core/undo/` (per-domain headers + `DocCommandFactory`), applied on the engine thread (single doc mutator) via `Engine::executeDocCommand`; loader and commands share one validator per record; clips id-ascending / spans `(startBar, clipId, endBar)`-ascending; region ids max+1.
 - **Performance ingress** rides the AD-23 lock-free note-ingress ring (`triggerSample` / `triggerPadNote`), never the doc-command channel; engine state changes are AD-22 target-state commands (`padMuteSet`, `setPlaybackOnly`, etc.). Audition previews must keep `IngressSource::audition` (silently refused on Bluetooth otherwise). Mic gate is composed once in `refreshMicGate()` (`micCaptureRequested && !playbackOnly`).
@@ -91,7 +95,7 @@ Read this first when starting a new session on this project. It exists so a fres
 | Deferred work (append-only ledger) | `_bmad-output/implementation-artifacts/deferred-work.md` |
 | Hands-check lists (rows W### / F###) | `_bmad-output/implementation-artifacts/hands-checks/` |
 | Epic 1 retro | `_bmad-output/implementation-artifacts/epic-1-retro-2026-12-21.md` |
-| Blueprints | `_bmad-output/implementation-artifacts/epic-2-blueprint.md`, `story-25-structural-hardening-blueprint.md` |
+| Blueprints | `_bmad-output/implementation-artifacts/epic-2-blueprint.md`, `epic-3-blueprint.md` (JUCE exit), `story-25-structural-hardening-blueprint.md` |
 | Run/session logs | `_bmad-output/routines/logs/` |
 | Spec: `SPEC.md`, `capability-scope.md`, `platform-targets.md`, `velocity-model.md`, `ui-framework.md`, `.memlog.md` | `_bmad-output/specs/spec-grid-controller/` |
 | Architecture: `ARCHITECTURE-SPINE.md`, `.memlog.md`, `reviews/` | `_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/` |

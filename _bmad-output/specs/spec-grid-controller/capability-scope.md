@@ -42,7 +42,7 @@ The Fold7 sets the ceiling. Every limit below is what the phone can hold with he
 | Cloud, accounts, marketplace | None — offline only | Out |
 | Bluetooth output | Playback review only: sole output, timing warning, performance and mic recording disabled | In, limited |
 | Split output (speakers plus Bluetooth cue) | None | Out |
-| Distribution to other users | None | Out |
+| Distribution to other users | Permitted: source and/or binaries may be shared; no store, no accounts | In |
 
 ## Post-v1 (shipped)
 

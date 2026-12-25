@@ -8,7 +8,7 @@ point; each folder has a short `README.md` too.
 1. [`HANDOFF.md`](HANDOFF.md) — settled decisions, locked facts, owner residuals. **Read first.**
 2. [`specs/spec-grid-controller/SPEC.md`](specs/spec-grid-controller/SPEC.md) - the contract (15 v1 capabilities plus post-v1 CAP-16, shipped in story 20, constraints, success signal).
 3. [`planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md`](planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md) — the binding ADs.
-4. [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) — Epic 1 (stories 1-28); [`planning-artifacts/epics/epic-2.md`](planning-artifacts/epics/epic-2.md) — Epic 2 (stories 29-39).
+4. [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) - Epic 1 (stories 1-28); [`planning-artifacts/epics/epic-2.md`](planning-artifacts/epics/epic-2.md) - Epic 2 (stories 29-39); [`planning-artifacts/epics/epic-3.md`](planning-artifacts/epics/epic-3.md) - Epic 3 (stories 40-50, JUCE exit).
 5. [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml) — live story status.
 6. The story file you are working on, under [`specs/spec-grid-controller/stories/`](specs/spec-grid-controller/stories/).
 
@@ -24,9 +24,9 @@ point; each folder has a short `README.md` too.
 | [`ux/target-ui/`](ux/target-ui/) | Browser-viewable target-state mockup + screenshots | Reference only; `ui-framework.md` is the contract |
 | [`routines/logs/`](routines/logs/) | Session/run logs | Historical |
 
-## Story layout (Epic 1 and Epic 2)
+## Story layout (Epic 1, Epic 2 and Epic 3)
 
-- **Epic definitions:** [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) (stories 1-28) and [`planning-artifacts/epics/epic-2.md`](planning-artifacts/epics/epic-2.md) (stories 29-39)
+- **Epic definitions:** [`planning-artifacts/epics/epic-1.md`](planning-artifacts/epics/epic-1.md) (stories 1-28), [`planning-artifacts/epics/epic-2.md`](planning-artifacts/epics/epic-2.md) (stories 29-39) and [`planning-artifacts/epics/epic-3.md`](planning-artifacts/epics/epic-3.md) (stories 40-50, the JUCE exit; blueprint `implementation-artifacts/epic-3-blueprint.md`)
 - **Machine registry:** [`specs/spec-grid-controller/stories.yaml`](specs/spec-grid-controller/stories.yaml)
 - **Story files:** [`specs/spec-grid-controller/stories/`](specs/spec-grid-controller/stories/) — one file per story, named `<id>-<slug>.md`
 - **Live status:** [`implementation-artifacts/sprint-status.yaml`](implementation-artifacts/sprint-status.yaml)
@@ -49,7 +49,15 @@ Epic 1; stories 29-39 are in Epic 2.
 - **Shell twins:** new shell-adjacent logic goes into `ui/` by default; when a shell must change, its twin function must change with it. `scripts/shell_twin_parity.py` (ctest `shell_twin_parity_check`) fails on any same-signature pair whose bodies drifted without a reasoned allow-list entry, ratchets the remaining duplicated lines down, and records what has been extracted to `ui/` (story 25, retro A13).
 - **User-facing changes:** update the user manual master `docs/manual/GridController-User-Manual.md` in the SAME commit - every control, label, gesture, default, range, limit, confirmation, refusal, workflow or version the change touches. The generator fails on any ALL-CAPS `ui/` control label the manual does not document and `manual_source_check` guards generated drift; rules in `docs/manual/README.md`.
 
-## Status at a glance (2026-12-24)
+## Status at a glance (2026-12-25)
+
+- **Epic 3 - JUCE exit (planned 2026-12-25, backlog):** stories 40-50 remove
+  JUCE completely (`epic-3.md`, blueprint `implementation-artifacts/epic-3-blueprint.md`):
+  own Win32 host + own software canvas + `stb_truetype`, own `core/base/`
+  (String, var/JSON, XML, zip via miniz, WAV/AIFF + MP3 via minimp3, SHA-256,
+  resampler). Sharing is unlocked (SPEC re-derived, memlog 155-157); every
+  dependency permissive (MIT/BSD/zlib/Apache-2.0/PD). Owner legs W152-W155 /
+  F168-F171 OPEN; owner calls Q-h..Q-k open.
 
 - **Done:** every story — 1-20 plus 9a, 16a, 18a and the post-v1 stories 21
   (recorded note length, container v12, stamped done 2026-12-14), 22 (reset

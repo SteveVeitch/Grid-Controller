@@ -532,3 +532,23 @@ test pass had set `settings put system screen_off_timeout 1800000` and then ran 
 screen_off_timeout`, which wiped the owner's configured value and left the device on its 15 s fallback
 (`mScreenOffTimeoutSetting=15000`). Restored to `60000` ms; the owner should set their preferred value in
 Settings (the app no longer touches the setting).
+
+## Epic 3 - JUCE exit (Fold7, 2026-12-25)
+
+All four rows are OPEN (not yet run).
+
+- **F168** - (story 41) The host-spike card on the Fold7: sixteen fingers
+  as sixteen taps; a pinch zooms; the soft keyboard shows, commits and
+  hides; fold and unfold with the card alive (the physical hinge fold);
+  home and return (the surface is recreated); keep-screen-on still holds;
+  the back button does what it does today. Record the frame time.
+- **F169** - (story 49) The full shell after the Android cutover, by touch
+  on the cover and unfolded: every tab; the search, tag, pattern-name,
+  project-rename and track-name fields with the soft keyboard; the
+  IMPORT, export-folder and pattern pickers; a shared file arriving from
+  another app; a microphone take.
+- **F170** - (story 47) Text and layout parity at 748 and on the cover: no
+  clipped or squeezed label on any tab; the Program, manual and Projects
+  scrollbars drag; the Steps and sample-editor pinches; fold during
+  playback (the F156 physical-hinge check re-run).
+- **F171** - (story 50) Release acceptance on the final build: three

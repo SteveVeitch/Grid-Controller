@@ -15,7 +15,7 @@ sources: []
 
 Producing music away from a studio currently means carrying a dedicated hardware instrument or a laptop. Neither is necessary: the phone in a pocket already carries enough compute to sample, sequence, arrange, mix, and export. This is a **vision to realize** for a single owner — a personal instrument that behaves like a standalone production workstation, bounded deliberately by what the Fold7 can do. It is built and validated on a Windows 11 desktop, then installed on the phone as an APK.
 
-It is a personal tool: not a product, not distributed, no accounts, no store. It is an independent implementation built from first principles. It deliberately avoids reproducing any commercial device's name, visual identity, control-surface design, or patented expressive-input techniques, and it bundles no third-party sample content.
+It is a standalone tool with no accounts and no store, which may be shared and distributed as source and/or binaries. Every dependency is permissively licensed. It is an independent implementation built from first principles. It deliberately avoids reproducing any commercial device's name, visual identity, control-surface design, or patented expressive-input techniques, and it bundles no third-party sample content.
 
 ## Capabilities
 
@@ -89,6 +89,7 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 - Android must survive audio focus loss, phone calls, notifications, screen-off, and fold/unfold without losing transport state.
 - Independent implementation only: no third-party product names, trademarks, trade dress, control-surface designs, or bundled sample content, and no use of patented expressive-pad input techniques.
 - Touch targets are ≥ 44 dp, and the pad grid stays playable with 16 simultaneous touches on an 8" screen; a dense hardware-style button array is not a design target.
+- Every dependency must permit free sharing: MIT, BSD, zlib, Apache-2.0 or public domain only. AGPL/GPL dependencies are not allowed; JUCE is being removed completely.
 
 ## Non-goals
 
@@ -102,8 +103,7 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 - Cloud sync, collaboration, accounts, and a content marketplace.
 - Simultaneous split output (speakers plus a Bluetooth cue), Bluetooth for live performance or recording monitoring, and Bluetooth LE Audio or Auracast.
 - macOS, iOS, Linux, and Android devices other than the Fold7 as supported targets.
-- A distributable Windows build; Windows 11 serves as the test bed only.
-- Distribution to other users in any form.
+- Windows 11 as a supported product target: it serves as the development and test bed; the shared source and its builds may be shared, but it is not a target.
 
 ## Success signal
 
@@ -112,7 +112,7 @@ It is a personal tool: not a product, not distributed, no accounts, no store. It
 ## Assumptions
 
 - "Grid Controller" is a provisional name taken from the workspace directory; no branding decision has been made.
-- Single owner, personal use. No distribution, accounts, store, or sharing features.
+- Single owner, personal use; sharing is allowed (source and/or binaries). No accounts, no store.
 - Windows 11 x64 is a development and test environment only; the deliverable is an Android APK for the Fold7. ARM64 native is not required.
 - The target device is the 12 GB / 512 GB Fold7; 16 GB-only features are not assumed.
 - The Fold7 is the only Android device that must pass acceptance; other Android hardware is best-effort.

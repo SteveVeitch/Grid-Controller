@@ -1,9 +1,9 @@
 # Canonical story registry for spec-grid-controller — derived from .memlog.md on 2026-11-26.
 # Stories run top to bottom. spec_checkpoint / done_checkpoint set by the owner.
-# Human-facing epic view: ../../planning-artifacts/epics/epic-1.md (stories 1-28)
-# and ../../planning-artifacts/epics/epic-2.md (stories 29-39).
+# Human-facing epic views: ../../planning-artifacts/epics/epic-1.md (stories 1-28),
+# ../../planning-artifacts/epics/epic-2.md (stories 29-39) and epic-3.md (stories 40-50).
 # Live status: ../../implementation-artifacts/sprint-status.yaml.
-# Story ids are project-wide and stable (1-39 plus 16a/9a/18a); they are NOT epic-relative.
+# Story ids are project-wide and stable (1-50 plus 16a/9a/18a); they are NOT epic-relative.
 - id: "1"
   title: Core/shell skeleton and first sound
   description: >-
@@ -632,3 +632,172 @@
     Blueprint: _bmad-output/implementation-artifacts/epic-2-blueprint.md
     section 2 (story 39.1-39.3) and section 3. Story file:
     _bmad-output/specs/spec-grid-controller/stories/39-pattern-file-ui.md.
+
+- id: "40"
+  title: Pre-cutover behaviour fixtures
+  description: >-
+    Epic 3 P1 (JUCE exit): with the old toolkit still linked, record the
+    outputs the replacements must reproduce - text-formatting vectors, JSON
+    bytes, SHA-256, zip and XML parses, WAV/AIFF/MP3 decode and resampled
+    PCM - as committed fixtures under tests/fixtures/epic3/. Core and test
+    only; no behaviour change; [no-manual].
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    sections 0.3, 1.4 and 2 (story 40). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/40-precutover-fixtures.md.
+
+- id: "41"
+  title: Host spike - Win32 and Android windows, canvas, touch, pinch and text entry
+  description: >-
+    Epic 3 P1: a throwaway test card through ui/fw/Root and one backend per
+    shell (Win32 window; the Fold7 Activity with a SurfaceView). Measures
+    frame pacing and touch dispatch; proves sixteen-touch, the pinch
+    bridge, the soft keyboard, the fold and display move, keep-screen-on
+    and the Windows coordinate space. Its device leg F168 gates story 47.
+    No production UI change; [no-manual].
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    sections 1.1-1.3 and 2 (story 41). Precedent: the story-2 on-device
+    spike. Story file:
+    _bmad-output/specs/spec-grid-controller/stories/41-host-spike.md.
+
+- id: "42"
+  title: core/base - String and the value types
+  description: >-
+    Epic 3 P2: gc::String, Array, StringArray, Path, Time, AudioBuffer and
+    the math helpers in core/base/, moved in by scripted token change
+    across core, ui, shells and tests. Text formatting proven against the
+    story-40 vectors. The toolkit stays linked for the types stories 43-44
+    replace. Goldens unchanged; [no-manual].
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    section 1.4 and 2 (story 42). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/42-core-base-string.md.
+
+- id: "43"
+  title: core/base - var, JSON, XML and zip
+  description: >-
+    Epic 3 P2: gc::var, DynamicObject and Json (a writer byte-identical on
+    the fixture corpus; a parser that refuses, never repairs), an own
+    bounded XML parser for kit-pack program files, and a zip reader and
+    writer over miniz (MIT). v12 projects and .gcpat files load unchanged;
+    [no-manual].
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    section 1.4 and 2 (story 43). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/43-core-var-json-xml-zip.md.
+
+- id: "44"
+  title: core/project/audio - WAV, AIFF and MP3 decode, SHA-256 and the resampler
+  description: >-
+    Epic 3 P2: own WAV and AIFF readers and minimp3 (CC0) behind the
+    unchanged GuardedDecode guards, an own SHA-256 (same digest) and an own
+    Catmull-Rom resampler (bit-identical on the fixtures). gc_core stops
+    linking the toolkit. Goldens unchanged; [no-manual].
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    section 1.4, finding F2 and 2 (story 44). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/44-core-audio-decode-hash-resampler.md.
+
+- id: "45"
+  title: ui/fw part 1 - canvas and text
+  description: >-
+    Epic 3 P3: Colour, Rect, Point, Justification, Font, Graphics, Image,
+    a software canvas and a glyph cache in ui/fw/, text through
+    stb_truetype (public domain or MIT-0) over OS-resolved font files.
+    Built and unit-tested beside the old toolkit; no pane uses it yet;
+    [no-manual].
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    section 1.2 and 2 (story 45). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/45-ui-fw-canvas-text.md.
+
+- id: "46"
+  title: ui/fw part 2 - component tree, input and widgets
+  description: >-
+    Epic 3 P3: Component, MouseEvent, Timer, TextEditor, Viewport and the
+    shared ui/fw/Root with a five-method per-shell Backend. The delivery
+    rules the panes rely on (capture per pointer, out-of-bounds up,
+    dispatch-time stamp, UI-thread timers and posted work) are pinned by
+    unit tests. [no-manual].
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    sections 1.2-1.3 and 2 (story 46). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/46-ui-fw-component-input-widgets.md.
+
+- id: "47"
+  title: ui/ migration to ui/fw
+  description: >-
+    Epic 3 P3: the 27 shared pane files move to the ui/fw types by scripted
+    token change plus hand edits; AssignPane becomes a painted list; the
+    pixel tests run on gc::Image. Same controls, labels and gestures; text
+    is drawn by the new rasteriser. A temporary bridge hosts the tree in
+    the old windows until stories 48 and 49. Manual untouched;
+    [no-manual]. Owner legs W154, F170.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    sections 1.2 and 2 (story 47). Do not start before F168 is recorded.
+    Story file:
+    _bmad-output/specs/spec-grid-controller/stories/47-ui-migration.md.
+
+- id: "48"
+  title: Windows shell host, pickers and the confirm card
+  description: >-
+    Epic 3 P4: a Win32 host and message loop, COM file dialogs behind a
+    shared gc::ui::PlatformPickers interface, keyboard text entry, timers,
+    PlainFsAdapter on std::filesystem, and the shared remove-track
+    confirmation card (same wording). The Windows build links no toolkit.
+    [no-manual]. Owner leg W153.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    section 1.5 and 2 (story 48). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/48-windows-shell-host.md.
+
+- id: "49"
+  title: Android shell host and SAF bridge
+  description: >-
+    Epic 3 P4: GcSurfaceView with the text input connection, frame and
+    poll bridges, a SafBridge replacing the toolkit document classes, the
+    same twelve native methods, our own library load and manifest. The
+    Android build links no toolkit. App id and keystore unchanged.
+    [no-manual]. Owner legs F169, F170.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    section 1.5 and 2 (story 49). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/49-android-shell-host.md.
+
+- id: "50"
+  title: Cutover - delete the toolkit, fix the records and the licence
+  description: >-
+    Epic 3 P4: delete the toolkit fetch, modules, defines and script
+    mentions; add the no_juce_check ctest; update README, the
+    ARCHITECTURE-SPINE stack table and AD wording, the ui-framework wording
+    (memlog + re-derive); replace the GPL v3 LICENSE with the owner's
+    permissive choice (Q-i, default MIT); add THIRD-PARTY-NOTICES.md.
+    [no-manual]. Owner legs W155, F171.
+  spec_checkpoint: false
+  done_checkpoint: false
+  invoke_dev_with: >-
+    Blueprint: _bmad-output/implementation-artifacts/epic-3-blueprint.md
+    section 2 and 4.3 (story 50). Story file:
+    _bmad-output/specs/spec-grid-controller/stories/50-cutover.md.

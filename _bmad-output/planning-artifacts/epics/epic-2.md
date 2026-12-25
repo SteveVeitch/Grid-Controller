@@ -242,5 +242,7 @@ bridge). Owner call Q-g recorded (one bank, no tempo). Workstream W5.
   24 px), Q-f (streamer ring doubling if drops remain), Q-g (pattern file one
   bank / no tempo), plus earlier Q-a/Q-b/Q-c and the A9 confirmation.
 
+- **Stories 40-50 are Epic 3** ([`epic-3.md`](epic-3.md)) - the JUCE exit (sharing unlocked 2026-12-25; blueprint `../../implementation-artifacts/epic-3-blueprint.md`).
+
 The authoritative live status is
 [`sprint-status.yaml`](../../implementation-artifacts/sprint-status.yaml).
