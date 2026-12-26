@@ -73,7 +73,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         for (int bar = 0; bar < gc::core::kMaxArrangementBars; bar += 16)
         {
             const int x = geo.barToX (bar);
-            const juce::Rectangle<int> label (x, geo.ruler().getY(), gc::maxOf (16, geo.barWidth() * 16), geo.rulerH);
+            const gc::Rect<int> label (x, geo.ruler().getY(), gc::maxOf (16, geo.barWidth() * 16), geo.rulerH);
             g.drawText (toolkitText (gc::String (bar)), label, juce::Justification::centredLeft);
         }
     }

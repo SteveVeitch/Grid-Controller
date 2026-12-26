@@ -183,7 +183,7 @@ void ProgramEditor::paint (juce::Graphics& g)
             const int high = program.layers[(std::size_t) layer].values[Param::bandHigh];
             const int lowX = geometry.velocityToX (layer, low);
             const int highX = geometry.velocityToX (layer, high);
-            const auto bandRect = juce::Rectangle<int> (lowX, row.getY(), gc::maxOf (1, highX - lowX), row.getHeight());
+            const auto bandRect = gc::Rect<int> (lowX, row.getY(), gc::maxOf (1, highX - lowX), row.getHeight());
             g.setColour (juce::Colour (Pad::buttonActive));
             g.fillRect (bandRect);
             g.setColour (juce::Colour (Pad::text));
@@ -344,7 +344,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
             const int high = program.zones[(std::size_t) zone].values[Param::zoneKeyHigh];
             const int lowX = geometry.keyToX (low);
             const int highX = geometry.keyToX (high);
-            const auto keyRect = juce::Rectangle<int> (lowX, row.getY(), gc::maxOf (1, highX - lowX), row.getHeight());
+            const auto keyRect = gc::Rect<int> (lowX, row.getY(), gc::maxOf (1, highX - lowX), row.getHeight());
             g.setColour (juce::Colour (zone == selectedZone ? Pad::tierActive : Pad::buttonActive));
             g.fillRect (keyRect);
             g.setColour (juce::Colour (Pad::text));
@@ -436,7 +436,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
                 const int endX = geometry.loopToX (loopEnd, waveDomainLength);
                 const bool dragIn = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopStart;
                 const bool dragOut = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopEnd;
-                auto region = juce::Rectangle<int> (startX, loopStrip.getY(), gc::maxOf (1, endX - startX), loopStrip.getHeight());
+                auto region = gc::Rect<int> (startX, loopStrip.getY(), gc::maxOf (1, endX - startX), loopStrip.getHeight());
                 g.setColour (juce::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x40));
                 g.fillRect (region);
                 g.setColour (juce::Colour (Pad::tierActive));
@@ -444,9 +444,9 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
                 g.drawVerticalLine (endX, (float) loopStrip.getY(), (float) loopStrip.getBottom());
                 g.setColour (juce::Colour (dragIn ? Pad::buttonActive : Pad::text));
                 g.setFont (10.0f);
-                g.drawText (toolkitText ("in"), juce::Rectangle<int> (startX - 8, loopStrip.getY(), 16, 12), juce::Justification::centred);
+                g.drawText (toolkitText ("in"), gc::Rect<int> (startX - 8, loopStrip.getY(), 16, 12), juce::Justification::centred);
                 g.setColour (juce::Colour (dragOut ? Pad::buttonActive : Pad::text));
-                g.drawText (toolkitText ("out"), juce::Rectangle<int> (endX - 10, loopStrip.getBottom() - 12, 20, 12), juce::Justification::centred);
+                g.drawText (toolkitText ("out"), gc::Rect<int> (endX - 10, loopStrip.getBottom() - 12, 20, 12), juce::Justification::centred);
             }
             else
             {

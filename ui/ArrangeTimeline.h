@@ -201,23 +201,23 @@ public:
         //======================================================================
         // Geometry (the tests drive the gestures by position; ≥ 44 dp rows).
         //======================================================================
-        [[nodiscard]] juce::Rectangle<int> nameRow() const { return getLocalBounds().removeFromTop (rowH()).reduced (8, 0); }
+        [[nodiscard]] gc::Rect<int> nameRow() const { return getLocalBounds().removeFromTop (rowH()).reduced (8, 0); }
         // Story 17 (DG1): the START row — a bar-precise stepper, so a 1-bar
         // region at bar 200 is movable by touch even though the 256-bar
         // overview renders it 1 px wide.
-        [[nodiscard]] juce::Rectangle<int> startRow() const { return getLocalBounds().withTrimmedTop (rowH()).removeFromTop (rowH()).reduced (8, 0); }
-        [[nodiscard]] juce::Rectangle<int> startMinus() const { return startRow().removeFromLeft (48); }
-        [[nodiscard]] juce::Rectangle<int> startPlus() const { return startRow().removeFromRight (48); }
-        [[nodiscard]] juce::Rectangle<int> lengthRow() const { return getLocalBounds().withTrimmedTop (2 * rowH()).removeFromTop (rowH()).reduced (8, 0); }
-        [[nodiscard]] juce::Rectangle<int> lengthMinus() const { return lengthRow().removeFromLeft (48); }
-        [[nodiscard]] juce::Rectangle<int> lengthPlus() const { return lengthRow().removeFromRight (48); }
-        [[nodiscard]] juce::Rectangle<int> waveStrip() const
+        [[nodiscard]] gc::Rect<int> startRow() const { return getLocalBounds().withTrimmedTop (rowH()).removeFromTop (rowH()).reduced (8, 0); }
+        [[nodiscard]] gc::Rect<int> startMinus() const { return startRow().removeFromLeft (48); }
+        [[nodiscard]] gc::Rect<int> startPlus() const { return startRow().removeFromRight (48); }
+        [[nodiscard]] gc::Rect<int> lengthRow() const { return getLocalBounds().withTrimmedTop (2 * rowH()).removeFromTop (rowH()).reduced (8, 0); }
+        [[nodiscard]] gc::Rect<int> lengthMinus() const { return lengthRow().removeFromLeft (48); }
+        [[nodiscard]] gc::Rect<int> lengthPlus() const { return lengthRow().removeFromRight (48); }
+        [[nodiscard]] gc::Rect<int> waveStrip() const
         {
             return getLocalBounds().withTrimmedTop (3 * rowH()).removeFromTop (waveH()).reduced (8, 6);
         }
         // The fade strip: the REGION's outer edges (D8) — its own row, the
         // fade handles live at their linear positions inside it.
-        [[nodiscard]] juce::Rectangle<int> fadeStrip() const
+        [[nodiscard]] gc::Rect<int> fadeStrip() const
         {
             return getLocalBounds().withTrimmedTop (3 * rowH() + waveH()).removeFromTop (48).reduced (8, 6);
         }
@@ -226,7 +226,7 @@ public:
         // form cast the ratio first (`(int) ratio * width`), so every grip
         // snapped to an edge: a 68 % trim-out drew at the strip's left edge and
         // vanished under the trim-in grip.
-        [[nodiscard]] static int ratioToX (const juce::Rectangle<int>& strip, double ratio)
+        [[nodiscard]] static int ratioToX (const gc::Rect<int>& strip, double ratio)
         {
             return visibleHandleX (strip, strip.getX()
                                               + (int) (gc::clamp (0.0, 1.0, ratio) * (double) strip.getWidth()));
@@ -248,7 +248,7 @@ public:
         // which is ONE PAST the last pixel - the 2 px grip was clipped away and the
         // owner could not see the trim-out (or a zero fade-out) grip at all. Keep
         // every drawn grip inside the strip.
-        [[nodiscard]] static int visibleHandleX (const juce::Rectangle<int>& strip, int x)
+        [[nodiscard]] static int visibleHandleX (const gc::Rect<int>& strip, int x)
         {
             return gc::clamp (strip.getX(), strip.getX() + gc::maxOf (1, strip.getWidth()) - 1, x);
         }
@@ -278,25 +278,25 @@ public:
             return visibleHandleX (strip, strip.getRight()
                                               - (int) (gc::clamp (0.0, 1.0, ratio) * (double) strip.getWidth()));
         }
-        [[nodiscard]] juce::Rectangle<int> trimHandleCell (int x) const
+        [[nodiscard]] gc::Rect<int> trimHandleCell (int x) const
         {
             return { x - 22, waveStrip().getY(), 44, waveStrip().getHeight() };
         }
-        [[nodiscard]] juce::Rectangle<int> fadeHandleCell (int x) const
+        [[nodiscard]] gc::Rect<int> fadeHandleCell (int x) const
         {
             return { x - 22, fadeStrip().getY(), 44, fadeStrip().getHeight() };
         }
-        [[nodiscard]] juce::Rectangle<int> bottomRow() const
+        [[nodiscard]] gc::Rect<int> bottomRow() const
         {
             // The loop/remove row: the 44 dp cell height (the reduced insets
             // keep the cells at exactly the card row's height).
             return getLocalBounds().removeFromBottom (rowH()).reduced (8, 0);
         }
-        [[nodiscard]] juce::Rectangle<int> loopCell() const { return bottomRow().removeFromLeft (110).reduced (2, 2); }
-        [[nodiscard]] juce::Rectangle<int> removeCell() const { return bottomRow().removeFromRight (110).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> loopCell() const { return bottomRow().removeFromLeft (110).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> removeCell() const { return bottomRow().removeFromRight (110).reduced (2, 2); }
         // Story 17: the card's CLOSE affordance (UI-transient; the pane owns
         // the selection, so the card asks it to clear).
-        [[nodiscard]] juce::Rectangle<int> closeCell() const
+        [[nodiscard]] gc::Rect<int> closeCell() const
         {
             auto row = bottomRow();
             return row.withSizeKeepingCentre (110, row.getHeight()).reduced (2, 2);
@@ -641,16 +641,16 @@ public:
 
         static constexpr int rowH = 48;
 
-        [[nodiscard]] juce::Rectangle<int> row (int index) const
+        [[nodiscard]] gc::Rect<int> row (int index) const
         {
             return getLocalBounds().withTrimmedTop (index * rowH).removeFromTop (rowH).reduced (8, 0);
         }
-        [[nodiscard]] juce::Rectangle<int> removeCell() const { return row (0).removeFromLeft (110).reduced (2, 2); }
-        [[nodiscard]] juce::Rectangle<int> closeCell() const { return row (0).removeFromRight (110).reduced (2, 2); }
-        [[nodiscard]] juce::Rectangle<int> startMinus() const { return row (1).removeFromLeft (48).reduced (2, 2); }
-        [[nodiscard]] juce::Rectangle<int> startPlus() const { return row (1).removeFromRight (48).reduced (2, 2); }
-        [[nodiscard]] juce::Rectangle<int> lengthMinus() const { return row (2).removeFromLeft (48).reduced (2, 2); }
-        [[nodiscard]] juce::Rectangle<int> lengthPlus() const { return row (2).removeFromRight (48).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> removeCell() const { return row (0).removeFromLeft (110).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> closeCell() const { return row (0).removeFromRight (110).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> startMinus() const { return row (1).removeFromLeft (48).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> startPlus() const { return row (1).removeFromRight (48).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> lengthMinus() const { return row (2).removeFromLeft (48).reduced (2, 2); }
+        [[nodiscard]] gc::Rect<int> lengthPlus() const { return row (2).removeFromRight (48).reduced (2, 2); }
 
         void paint (juce::Graphics& g) override
         {
@@ -780,36 +780,36 @@ public:
         static constexpr int rowH = 48;
         static constexpr int cellW = 120;
 
-        [[nodiscard]] juce::Rectangle<int> row (int index) const
+        [[nodiscard]] gc::Rect<int> row (int index) const
         {
             return getLocalBounds().withTrimmedTop (index * rowH).removeFromTop (rowH).reduced (8, 0);
         }
-        [[nodiscard]] juce::Rectangle<int> cell (int rowIndex, int column) const
+        [[nodiscard]] gc::Rect<int> cell (int rowIndex, int column) const
         {
             auto r = row (rowIndex).withTrimmedLeft (100);
             r.removeFromLeft (column * (cellW + 6));
             return r.removeFromLeft (cellW).reduced (2, 2);
         }
-        [[nodiscard]] juce::Rectangle<int> formatRow() const { return row (0); }
-        [[nodiscard]] juce::Rectangle<int> mixCell() const { return cell (0, 0); }
-        [[nodiscard]] juce::Rectangle<int> stemsCell() const { return cell (0, 1); }
-        [[nodiscard]] juce::Rectangle<int> depthRow() const { return row (1); }
-        [[nodiscard]] juce::Rectangle<int> depth16Cell() const { return cell (1, 0); }
-        [[nodiscard]] juce::Rectangle<int> depth24Cell() const { return cell (1, 1); }
-        [[nodiscard]] juce::Rectangle<int> rateRow() const { return row (2); }
-        [[nodiscard]] juce::Rectangle<int> rate44Cell() const { return cell (2, 0); }
-        [[nodiscard]] juce::Rectangle<int> rate48Cell() const { return cell (2, 1); }
-        [[nodiscard]] juce::Rectangle<int> actionRow() const { return row (3); }
-        [[nodiscard]] juce::Rectangle<int> exportCell() const
+        [[nodiscard]] gc::Rect<int> formatRow() const { return row (0); }
+        [[nodiscard]] gc::Rect<int> mixCell() const { return cell (0, 0); }
+        [[nodiscard]] gc::Rect<int> stemsCell() const { return cell (0, 1); }
+        [[nodiscard]] gc::Rect<int> depthRow() const { return row (1); }
+        [[nodiscard]] gc::Rect<int> depth16Cell() const { return cell (1, 0); }
+        [[nodiscard]] gc::Rect<int> depth24Cell() const { return cell (1, 1); }
+        [[nodiscard]] gc::Rect<int> rateRow() const { return row (2); }
+        [[nodiscard]] gc::Rect<int> rate44Cell() const { return cell (2, 0); }
+        [[nodiscard]] gc::Rect<int> rate48Cell() const { return cell (2, 1); }
+        [[nodiscard]] gc::Rect<int> actionRow() const { return row (3); }
+        [[nodiscard]] gc::Rect<int> exportCell() const
         {
             return actionRow().withTrimmedLeft (100).removeFromLeft (150).reduced (2, 2);
         }
-        [[nodiscard]] juce::Rectangle<int> cancelCell() const { return exportCell(); }
-        [[nodiscard]] juce::Rectangle<int> closeCell() const
+        [[nodiscard]] gc::Rect<int> cancelCell() const { return exportCell(); }
+        [[nodiscard]] gc::Rect<int> closeCell() const
         {
             return actionRow().removeFromRight (110).reduced (2, 2);
         }
-        [[nodiscard]] juce::Rectangle<int> messageRow() const { return row (4); }
+        [[nodiscard]] gc::Rect<int> messageRow() const { return row (4); }
 
         //======================================================================
         void paint (juce::Graphics& g) override
@@ -819,7 +819,7 @@ public:
             g.setColour (juce::Colour (Pad::detailText));
             g.drawRect (getLocalBounds(), 1);
 
-            const auto chip = [&] (juce::Rectangle<int> rect, const gc::String& text, bool active,
+            const auto chip = [&] (gc::Rect<int> rect, const gc::String& text, bool active,
                                    std::uint32_t activeColour)
             {
                 g.setColour (juce::Colour (active ? activeColour : Pad::buttonIdle));
@@ -829,7 +829,7 @@ public:
                                                           juce::Font::plain)));
                 g.drawText (toolkitText (text), rect, juce::Justification::centred);
             };
-            const auto label = [&] (juce::Rectangle<int> rect, const gc::String& text)
+            const auto label = [&] (gc::Rect<int> rect, const gc::String& text)
             {
                 g.setColour (juce::Colour (Pad::detailText));
                 g.setFont (12.0f);
@@ -1146,7 +1146,7 @@ public:
         // and scroll vertically inside it; the track-name column is the handle.
         static constexpr int laneStackTop() { return headerH + rulerH; }
         [[nodiscard]] int laneStackHeight() const { return trackCount * laneH; }
-        [[nodiscard]] juce::Rectangle<int> laneViewport() const
+        [[nodiscard]] gc::Rect<int> laneViewport() const
         {
             return { 0, laneStackTop(), width,
                      gc::maxOf (0, (overlayTop > 0 ? overlayTop : height) - laneStackTop()) };
@@ -1161,12 +1161,12 @@ public:
         // name column with a thumb at least 44 px tall; it exists only when
         // the lane stack is taller than the lane viewport.
         [[nodiscard]] bool lanesScrollable() const { return maxLaneScroll() > 0; }
-        [[nodiscard]] juce::Rectangle<int> laneScrollTrack() const
+        [[nodiscard]] gc::Rect<int> laneScrollTrack() const
         {
             const auto viewport = laneViewport();
             return { nameW - 4, viewport.getY(), 4, viewport.getHeight() };
         }
-        [[nodiscard]] juce::Rectangle<int> laneScrollThumb() const
+        [[nodiscard]] gc::Rect<int> laneScrollThumb() const
         {
             const auto viewport = laneViewport();
             const int stackH = gc::maxOf (1, laneStackHeight());
@@ -1178,37 +1178,37 @@ public:
             return { nameW - 4, y, 4, thumbH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> header() const { return { 0, 0, width, headerH }; }
-        [[nodiscard]] juce::Rectangle<int> playToggle() const
+        [[nodiscard]] gc::Rect<int> header() const { return { 0, 0, width, headerH }; }
+        [[nodiscard]] gc::Rect<int> playToggle() const
         {
             return header().removeFromLeft (110).reduced (2, 4);
         }
         // Story 16: the Export card's header toggle (>= 44 dp; the header row).
         static constexpr int exportToggleW = 110;
-        [[nodiscard]] juce::Rectangle<int> exportToggle() const
+        [[nodiscard]] gc::Rect<int> exportToggle() const
         {
             return header().removeFromRight (exportToggleW).reduced (2, 0);
         }
-        [[nodiscard]] juce::Rectangle<int> ruler() const
+        [[nodiscard]] gc::Rect<int> ruler() const
         {
             return { nameW, headerH, gc::maxOf (1, width - nameW), rulerH };
         }
         // The visible lanes (story 24: the lane viewport scrolls vertically
         // above an open card; the geometry lays out all 8 and the paint clips).
         [[nodiscard]] int laneCount() const { return trackCount; }
-        [[nodiscard]] juce::Rectangle<int> lane (int index) const
+        [[nodiscard]] gc::Rect<int> lane (int index) const
         {
             return { 0, laneY (index), width, laneH };
         }
-        [[nodiscard]] juce::Rectangle<int> laneName (int index) const
+        [[nodiscard]] gc::Rect<int> laneName (int index) const
         {
             return lane (index).removeFromLeft (nameW).reduced (2, 4);
         }
-        [[nodiscard]] juce::Rectangle<int> laneStreamChip (int index) const
+        [[nodiscard]] gc::Rect<int> laneStreamChip (int index) const
         {
             return laneName (index).removeFromRight (streamChipW).reduced (1, 8);
         }
-        [[nodiscard]] juce::Rectangle<int> laneBody (int index) const
+        [[nodiscard]] gc::Rect<int> laneBody (int index) const
         {
             return { nameW, laneY (index),
                      gc::maxOf (1, width - nameW), laneH };
@@ -1221,19 +1221,19 @@ public:
         {
             return gc::clamp (0, gc::core::kMaxArrangementBars - 1, (x - nameW) / barWidth());
         }
-        [[nodiscard]] juce::Rectangle<int> spanRect (int trackIndex, int startBar, int endBar) const
+        [[nodiscard]] gc::Rect<int> spanRect (int trackIndex, int startBar, int endBar) const
         {
             return { barToX (startBar), lane (trackIndex).getY() + 2,
                      gc::maxOf (1, (endBar - startBar) * barWidth()), laneH - 4 };
         }
-        [[nodiscard]] juce::Rectangle<int> regionRect (int trackIndex, int startBar, int lengthBars) const
+        [[nodiscard]] gc::Rect<int> regionRect (int trackIndex, int startBar, int lengthBars) const
         {
             return { barToX (startBar), lane (trackIndex).getY() + 2,
                      gc::maxOf (1, lengthBars * barWidth()), laneH - 4 };
         }
         // A hit rect widened to the minimum touch width, clamped to the lane
         // body (one hit test for spans and regions — story 17 DG1).
-        [[nodiscard]] juce::Rectangle<int> hitRect (juce::Rectangle<int> rect, int laneIndex) const
+        [[nodiscard]] gc::Rect<int> hitRect (gc::Rect<int> rect, int laneIndex) const
         {
             const auto body = laneBody (laneIndex);
             const int centre = rect.getCentreX();
@@ -1244,26 +1244,26 @@ public:
         }
         // Story 31 (D31-a): the selected region's resize grip is the right
         // edgeDragPx of its widened hit rect - painted where it is hit.
-        [[nodiscard]] juce::Rectangle<int> regionGrip (juce::Rectangle<int> rawRect, int laneIndex) const
+        [[nodiscard]] gc::Rect<int> regionGrip (gc::Rect<int> rawRect, int laneIndex) const
         {
             return hitRect (rawRect, laneIndex).removeFromRight (edgeDragPx);
         }
         // The region card overlays the lane area's bottom (the editor-card
         // precedent; it never scrolls horizontally). Story 17 adds the START
         // row (six 48 dp rows + the waveform strip).
-        [[nodiscard]] juce::Rectangle<int> cardRect() const
+        [[nodiscard]] gc::Rect<int> cardRect() const
         {
             constexpr int cardH = 6 * cardRowH + cardWaveH;
             return { 8, gc::maxOf (8, height - cardH - 8), gc::maxOf (336, width - 16), cardH };
         }
         // Story 17: the span card (three 48 dp rows) overlays the same area.
-        [[nodiscard]] juce::Rectangle<int> spanCardRect() const
+        [[nodiscard]] gc::Rect<int> spanCardRect() const
         {
             constexpr int cardH = 3 * SpanCard::rowH;
             return { 8, gc::maxOf (8, height - cardH - 8), gc::maxOf (336, width - 16), cardH };
         }
         // Story 16: the Export card overlays the same lane area (5 rows).
-        [[nodiscard]] juce::Rectangle<int> exportCardRect() const
+        [[nodiscard]] gc::Rect<int> exportCardRect() const
         {
             constexpr int cardH = 5 * ExportCard::rowH;
             return { 8, gc::maxOf (8, height - cardH - 8), gc::maxOf (320, width - 16), cardH };
@@ -1325,7 +1325,7 @@ public:
     // Story 31 follow-up (cover hands-check): the hint's paint rect and whether
     // the capture readout is painted (hidden while the narrow short hint shows,
     // so the two never overprint in the shared header band).
-    [[nodiscard]] juce::Rectangle<int> headerHintRect() const
+    [[nodiscard]] gc::Rect<int> headerHintRect() const
     {
         const auto g = geometry();
         if (g.width - 416 < 308)

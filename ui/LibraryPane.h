@@ -278,14 +278,14 @@ public:
     // Geometry (public so the headless tests can assert the 44 dp floor and
     // drive the gestures by position).
     //==========================================================================
-    [[nodiscard]] juce::Rectangle<int> searchCell() const
+    [[nodiscard]] gc::Rect<int> searchCell() const
     {
         // The top band minus the import control; the field itself clears 44 dp.
         return getLocalBounds().removeFromTop (52).removeFromLeft (bandWidthForSearch()).reduced (8, 4);
     }
     // Story 16a (D1): the import control's cell (the platform picker's tap) —
     // 76 px wide in the top band, clearing the ≥ 44 dp touch target.
-    [[nodiscard]] juce::Rectangle<int> importCell() const
+    [[nodiscard]] gc::Rect<int> importCell() const
     {
         return getLocalBounds().removeFromTop (52).removeFromRight (76).reduced (4, 4);
     }
@@ -293,36 +293,36 @@ public:
     // left of IMPORT (was RESET, same rect: 72 x 44 after the insets). A tap
     // opens the shared project browser overlay; RESET now lives on that
     // screen and reuses the story-22 confirmation (showResetConfirm).
-    [[nodiscard]] juce::Rectangle<int> projectsCell() const
+    [[nodiscard]] gc::Rect<int> projectsCell() const
     {
         return getLocalBounds().removeFromTop (52).withTrimmedRight (76).removeFromRight (80).reduced (4, 4);
     }
     // Story 23: the user manual's entry cell - the 56 px band immediately LEFT
     // of PROJECTS (48 x 44 after the insets; no new row, nothing scrolls).
-    [[nodiscard]] juce::Rectangle<int> manualCell() const
+    [[nodiscard]] gc::Rect<int> manualCell() const
     {
         return getLocalBounds().removeFromTop (52).withTrimmedRight (156).removeFromRight (56).reduced (4, 4);
     }
     [[nodiscard]] static const char* manualCellText() { return "?"; }
-    [[nodiscard]] juce::Rectangle<int> captureCard() const
+    [[nodiscard]] gc::Rect<int> captureCard() const
     {
         return getLocalBounds().withTrimmedTop (52 + tagChipsHeight()).removeFromTop (captureCardHeight()).reduced (8, 2);
     }
     [[nodiscard]] static int captureCardHeight() { return 84; }
-    [[nodiscard]] juce::Rectangle<int> recordCell() const
+    [[nodiscard]] gc::Rect<int> recordCell() const
     {
         return captureCard().removeFromLeft (72).reduced (4, 4);   // the capture card's 84-high band: the 76-high cell clears 44 dp
     }
     // The tag-chips filter row (story 16a, D7): visible only when the index
     // carries distinct tags; each chip clears 44 dp.
     [[nodiscard]] int tagChipsHeight() const { return distinctTags_.isEmpty() ? 0 : 48; }   // 48 - the 2+2 inset = the 44 dp floor
-    [[nodiscard]] juce::Rectangle<int> tagChipsRow() const
+    [[nodiscard]] gc::Rect<int> tagChipsRow() const
     {
         if (tagChipsHeight() == 0)
             return {};
         return getLocalBounds().withTrimmedTop (52).removeFromTop (tagChipsHeight()).reduced (8, 2);
     }
-    [[nodiscard]] juce::Rectangle<int> tagChipCell (int chip) const
+    [[nodiscard]] gc::Rect<int> tagChipCell (int chip) const
     {
         const auto row = tagChipsRow();
         const int w = gc::clamp (56, 140, chipWidths.empty() ? 80 : (chip < (int) chipWidths.size() ? chipWidths[(std::size_t) chip] : 80));
@@ -334,81 +334,81 @@ public:
         }
         return strip.removeFromLeft (w);
     }
-    [[nodiscard]] juce::Rectangle<int> rowsArea() const
+    [[nodiscard]] gc::Rect<int> rowsArea() const
     {
         return getLocalBounds().withTrimmedTop (52 + tagChipsHeight() + captureCardHeight() + 4);
     }
     [[nodiscard]] int rowHeight() const { return 56; }
-    [[nodiscard]] juce::Rectangle<int> rowRect (int row) const
+    [[nodiscard]] gc::Rect<int> rowRect (int row) const
     {
         const auto area = rowsArea().reduced (8, 0);
         return { area.getX(), area.getY() + row * rowHeight() - scrollOffset_, area.getWidth(), rowHeight() };
     }
-    [[nodiscard]] juce::Rectangle<int> rowAuditionCell (int row) const
+    [[nodiscard]] gc::Rect<int> rowAuditionCell (int row) const
     {
         return rowRect (row).removeFromLeft (56).reduced (4, 4);
     }
     // Story 16a (D7): the row's TAGS cell (the entry's tag editor's tap) —
     // left of the recorded-source chip, clearing the 44 dp target.
-    [[nodiscard]] juce::Rectangle<int> rowTagCell (int row) const
+    [[nodiscard]] gc::Rect<int> rowTagCell (int row) const
     {
         return rowRect (row).removeFromRight (112).removeFromLeft (52).reduced (2, 4);
     }
-    [[nodiscard]] juce::Rectangle<int> rowOriginChip (int row) const
+    [[nodiscard]] gc::Rect<int> rowOriginChip (int row) const
     {
         return rowRect (row).removeFromRight (56).reduced (4, 8);
     }
     // The import card (the busy/error/summary overlay inside the rows area).
-    [[nodiscard]] juce::Rectangle<int> importCard() const
+    [[nodiscard]] gc::Rect<int> importCard() const
     {
         const auto area = rowsArea();
         return { area.getX() + 8, area.getY() + 4, area.getWidth() - 16, gc::minOf (220, area.getHeight() - 8) };
     }
-    [[nodiscard]] juce::Rectangle<int> importCloseCell() const
+    [[nodiscard]] gc::Rect<int> importCloseCell() const
     {
         return importCard().removeFromBottom (52).removeFromLeft (96).reduced (4, 4);
     }
 
     // The tag editor overlay's geometry (the tests assert the 44 dp floor).
-    [[nodiscard]] juce::Rectangle<int> overlayArea() const { return getLocalBounds().reduced (12); }
-    [[nodiscard]] juce::Rectangle<int> overlayTagRow (int index) const
+    [[nodiscard]] gc::Rect<int> overlayArea() const { return getLocalBounds().reduced (12); }
+    [[nodiscard]] gc::Rect<int> overlayTagRow (int index) const
     {
         return overlayArea().withTrimmedTop (48)
                    .withTrimmedBottom (52)
                    .removeFromTop (52 + index * 52)
                    .removeFromBottom (52);
     }
-    [[nodiscard]] juce::Rectangle<int> overlayTagRemoveCell (int index) const
+    [[nodiscard]] gc::Rect<int> overlayTagRemoveCell (int index) const
     {
         return overlayTagRow (index).removeFromRight (56).reduced (4, 4);
     }
-    [[nodiscard]] juce::Rectangle<int> overlayAddCell() const
+    [[nodiscard]] gc::Rect<int> overlayAddCell() const
     {
         return overlayArea().withTrimmedTop (48).removeFromTop (52).removeFromLeft (88).reduced (4, 4);   // 52 - 8 = 44 dp
     }
-    [[nodiscard]] juce::Rectangle<int> overlayTagAddFieldCell() const
+    [[nodiscard]] gc::Rect<int> overlayTagAddFieldCell() const
     {
         return overlayArea().withTrimmedTop (48).removeFromTop (52).withTrimmedLeft (92).reduced (4, 4);
     }
-    [[nodiscard]] juce::Rectangle<int> overlayRemoveEntryCell() const
+    [[nodiscard]] gc::Rect<int> overlayRemoveEntryCell() const
     {
         return overlayArea().removeFromBottom (52).removeFromLeft (140).reduced (4, 4);   // 52 - 8 = 44 dp
     }
-    [[nodiscard]] juce::Rectangle<int> overlayDoneCell() const
+    [[nodiscard]] gc::Rect<int> overlayDoneCell() const
     {
         return overlayArea().removeFromBottom (52).removeFromRight (96).reduced (4, 4);
     }
     // The confirmation overlays' cells (the removal cascade and the import
     // overwrite confirmation — one CONFIRM + one CANCEL pair each).
-    [[nodiscard]] juce::Rectangle<int> overlayConfirmTextCell() const
+    [[nodiscard]] gc::Rect<int> overlayConfirmTextCell() const
     {
         return overlayArea().withTrimmedBottom (52);
     }
-    [[nodiscard]] juce::Rectangle<int> overlayConfirmCell() const
+    [[nodiscard]] gc::Rect<int> overlayConfirmCell() const
     {
         return overlayArea().removeFromBottom (52).removeFromLeft (140).reduced (4, 4);   // 52 - 8 = 44 dp
     }
-    [[nodiscard]] juce::Rectangle<int> overlayCancelCell() const
+    [[nodiscard]] gc::Rect<int> overlayCancelCell() const
     {
         return overlayArea().removeFromBottom (52).removeFromRight (140).reduced (4, 4);
     }

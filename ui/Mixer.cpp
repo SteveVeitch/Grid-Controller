@@ -198,7 +198,7 @@ void Mixer::paint (juce::Graphics& g)
                                       return gc::core::kEffectNone;
                                   }();
 
-        auto paintCell = [&] (juce::Rectangle<int> cell, const gc::String& text, bool active)
+        auto paintCell = [&] (gc::Rect<int> cell, const gc::String& text, bool active)
         {
             g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);

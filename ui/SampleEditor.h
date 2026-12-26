@@ -191,29 +191,29 @@ public:
     // Geometry (public so the headless tests can assert the 44 dp floor and
     // drive the gestures by position without mirroring the formulas).
     //==========================================================================
-    [[nodiscard]] juce::Rectangle<int> titleBounds() const
+    [[nodiscard]] gc::Rect<int> titleBounds() const
     {
         return getLocalBounds().removeFromTop (26).reduced (8, 0);
     }
-    [[nodiscard]] juce::Rectangle<int> waveBounds() const
+    [[nodiscard]] gc::Rect<int> waveBounds() const
     {
         return getLocalBounds().withTrimmedTop (30).removeFromTop (gc::maxOf (80, getHeight() / 3)).reduced (8, 2);
     }
-    [[nodiscard]] juce::Rectangle<int> infoBounds() const
+    [[nodiscard]] gc::Rect<int> infoBounds() const
     {
         return getLocalBounds().withTrimmedTop (30 + gc::maxOf (80, getHeight() / 3) + 2).removeFromTop (20).reduced (8, 0);
     }
     [[nodiscard]] bool buttonsWrapped() const noexcept { return getWidth() < 560; }
-    [[nodiscard]] juce::Rectangle<int> buttonRowBounds() const
+    [[nodiscard]] gc::Rect<int> buttonRowBounds() const
     {
         return getLocalBounds().removeFromBottom (bottomButtonsHeight()).reduced (8, 4).removeFromTop (48);
     }
-    [[nodiscard]] juce::Rectangle<int> buttonRow2Bounds() const
+    [[nodiscard]] gc::Rect<int> buttonRow2Bounds() const
     {
         const auto row = buttonRowBounds();
         return row.withY (row.getBottom() + 4);
     }
-    [[nodiscard]] juce::Rectangle<int> chooserBounds() const
+    [[nodiscard]] gc::Rect<int> chooserBounds() const
     {
         // Above the button row when open: the track row (story 15) + the bank
         // row + the 4x4 grid.
@@ -223,53 +223,53 @@ public:
     }
     // Story 37 (D37-d): the four stepper cells in a 44 px row under the info
     // readout (IN -, IN +, OUT -, OUT +; 64 px wide each).
-    [[nodiscard]] juce::Rectangle<int> stepperRowBounds() const
+    [[nodiscard]] gc::Rect<int> stepperRowBounds() const
     {
         const int top = infoBounds().getBottom() + 2;
         return { 8, top, gc::maxOf (0, getWidth() - 16), 44 };
     }
-    [[nodiscard]] juce::Rectangle<int> stepperCell (int index) const
+    [[nodiscard]] gc::Rect<int> stepperCell (int index) const
     {
         const auto row = stepperRowBounds();
         return { row.getX() + index * (64 + 4), row.getY(), 64, row.getHeight() };
     }
-    [[nodiscard]] juce::Rectangle<int> inMinusCell() const { return stepperCell (0); }
-    [[nodiscard]] juce::Rectangle<int> inPlusCell() const { return stepperCell (1); }
-    [[nodiscard]] juce::Rectangle<int> outMinusCell() const { return stepperCell (2); }
-    [[nodiscard]] juce::Rectangle<int> outPlusCell() const { return stepperCell (3); }
-    [[nodiscard]] juce::Rectangle<int> trimCell() const    { return buttonRowBounds().removeFromLeft (88).reduced (2, 2); }
-    [[nodiscard]] juce::Rectangle<int> normCell() const    { return buttonRowBounds().withTrimmedLeft (88).removeFromLeft (88).reduced (2, 2); }
-    [[nodiscard]] juce::Rectangle<int> backCell() const    { return buttonRowBounds().withTrimmedLeft (176).removeFromLeft (72).reduced (2, 2); }
-    [[nodiscard]] juce::Rectangle<int> auditionCell() const
+    [[nodiscard]] gc::Rect<int> inMinusCell() const { return stepperCell (0); }
+    [[nodiscard]] gc::Rect<int> inPlusCell() const { return stepperCell (1); }
+    [[nodiscard]] gc::Rect<int> outMinusCell() const { return stepperCell (2); }
+    [[nodiscard]] gc::Rect<int> outPlusCell() const { return stepperCell (3); }
+    [[nodiscard]] gc::Rect<int> trimCell() const    { return buttonRowBounds().removeFromLeft (88).reduced (2, 2); }
+    [[nodiscard]] gc::Rect<int> normCell() const    { return buttonRowBounds().withTrimmedLeft (88).removeFromLeft (88).reduced (2, 2); }
+    [[nodiscard]] gc::Rect<int> backCell() const    { return buttonRowBounds().withTrimmedLeft (176).removeFromLeft (72).reduced (2, 2); }
+    [[nodiscard]] gc::Rect<int> auditionCell() const
     {
         return buttonsWrapped() ? buttonRow2Bounds().removeFromLeft (88).reduced (2, 2)
                                 : buttonRowBounds().withTrimmedLeft (248).removeFromLeft (88).reduced (2, 2);
     }
-    [[nodiscard]] juce::Rectangle<int> assignToggleCell() const
+    [[nodiscard]] gc::Rect<int> assignToggleCell() const
     {
         return buttonsWrapped() ? buttonRow2Bounds().withTrimmedLeft (88).removeFromLeft (88).reduced (2, 2)
                                 : buttonRowBounds().withTrimmedLeft (336).removeFromLeft (88).reduced (2, 2);
     }
     // Story 15 (D9): the chooser's track row — the 8 doc tracks (every cell
     // clears 44 dp).
-    [[nodiscard]] juce::Rectangle<int> chooserTrackRow() const
+    [[nodiscard]] gc::Rect<int> chooserTrackRow() const
     {
         return chooserBounds().removeFromTop (44);
     }
-    [[nodiscard]] juce::Rectangle<int> chooserTrackCell (int index) const
+    [[nodiscard]] gc::Rect<int> chooserTrackCell (int index) const
     {
         const auto row = chooserTrackRow();
         const int count = gc::maxOf (1, (int) chooserTrackIds.size());
         const int cellW = gc::maxOf (44, (row.getWidth() - (count - 1) * 4) / count);
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
-    [[nodiscard]] juce::Rectangle<int> chooserBankCell (int bank) const
+    [[nodiscard]] gc::Rect<int> chooserBankCell (int bank) const
     {
         const auto row = chooserBounds().withTrimmedTop (48).removeFromTop (44);
         const int cellW = gc::maxOf (44, (row.getWidth() - 7 * 4) / gc::core::kPadBanks);
         return { row.getX() + bank * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
-    [[nodiscard]] juce::Rectangle<int> chooserPadCell (int bank, int pad) const
+    [[nodiscard]] gc::Rect<int> chooserPadCell (int bank, int pad) const
     {
         gc::ignoreUnused (bank);   // the grid shows the chooser's selected bank only
         // The compact 4x4 grid below the bank row; every cell clears 44 dp.

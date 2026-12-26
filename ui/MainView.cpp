@@ -26,12 +26,12 @@ void MainView::resized()
 // The tempo control's public readouts (the headless tests' seams — the same
 // geometry the paint and the gestures use).
 //==============================================================================
-juce::Rectangle<int> MainView::tempoCellBounds() const
+gc::Rect<int> MainView::tempoCellBounds() const
 {
     return tempoCellBoundsImpl();
 }
 
-juce::Rectangle<int> MainView::tempoDrawerCell (int index) const
+gc::Rect<int> MainView::tempoDrawerCell (int index) const
 {
     return tempoDrawerCellImpl (index);
 }
@@ -375,7 +375,7 @@ void MainView::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::rowStripe));
         g.fillRect (drawer);
 
-        auto paintCell = [&] (const juce::Rectangle<int>& cell, const gc::String& text,
+        auto paintCell = [&] (const gc::Rect<int>& cell, const gc::String& text,
                               std::uint32_t fill, std::uint32_t textColour)
         {
             g.setColour (juce::Colour (fill));

@@ -156,27 +156,27 @@ void ManualPane::openChapter (int index)
     repaint();
 }
 
-juce::Rectangle<int> ManualPane::closeCell() const
+gc::Rect<int> ManualPane::closeCell() const
 {
     return getLocalBounds().removeFromTop (headerH).removeFromRight (96).reduced (4, 4);
 }
 
-juce::Rectangle<int> ManualPane::contentsCell() const
+gc::Rect<int> ManualPane::contentsCell() const
 {
     return getLocalBounds().removeFromTop (headerH).removeFromLeft (104).reduced (4, 4);
 }
 
-juce::Rectangle<int> ManualPane::viewportBounds() const
+gc::Rect<int> ManualPane::viewportBounds() const
 {
     return getLocalBounds().withTrimmedTop (headerH);
 }
 
-juce::Rectangle<int> ManualPane::contentsRow (int index) const
+gc::Rect<int> ManualPane::contentsRow (int index) const
 {
     if (index < 0 || index >= chapterCount())
         return {};
     const auto vp = viewportBounds();
-    const juce::Rectangle<int> area (vp.getX(), vp.getY() + 4 + index * contentsRowH - scrollY, vp.getWidth(), contentsRowH);
+    const gc::Rect<int> area (vp.getX(), vp.getY() + 4 + index * contentsRowH - scrollY, vp.getWidth(), contentsRowH);
     return area.reduced (8, 4);
 }
 
@@ -496,7 +496,7 @@ void ManualPane::paint (juce::Graphics& g)
         // ---- the 44 px scrollbar (painted when the body overflows) ----
         if (canScrollVertically())
         {
-            const juce::Rectangle<int> track (getWidth() - scrollBarW, vp.getY(), scrollBarW, vp.getHeight());
+            const gc::Rect<int> track (getWidth() - scrollBarW, vp.getY(), scrollBarW, vp.getHeight());
             g.setColour (juce::Colour (Pad::rowStripe));
             g.fillRect (track);
 

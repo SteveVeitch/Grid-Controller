@@ -125,7 +125,7 @@ public:
     }
 
 private:
-    [[nodiscard]] juce::Rectangle<int> getCaptionBounds() const
+    [[nodiscard]] gc::Rect<int> getCaptionBounds() const
     {
         return getLocalBounds().removeFromTop (24).reduced (8, 0);
     }
@@ -149,11 +149,11 @@ private:
 
         g.setColour (juce::Colour (PadUiColours::text));
         g.setFont (18.0f);
-        g.drawText (toolkitText (entry.name), juce::Rectangle<int> (8, 0, width - 16, height / 2), juce::Justification::centredLeft);
+        g.drawText (toolkitText (entry.name), gc::Rect<int> (8, 0, width - 16, height / 2), juce::Justification::centredLeft);
 
         g.setFont (12.0f);
         g.setColour (juce::Colour (PadUiColours::detailText));
-        g.drawText (toolkitText (entry.hashHex), juce::Rectangle<int> (8, height / 2, width - 16, height / 2),
+        g.drawText (toolkitText (entry.hashHex), gc::Rect<int> (8, height / 2, width - 16, height / 2),
                     juce::Justification::centredLeft);
     }
 

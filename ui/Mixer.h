@@ -139,64 +139,64 @@ public:
         int width = expandedMinWidth;
 
         // The header's add cell (the leftmost 44+ dp) and remove cells per row.
-        [[nodiscard]] juce::Rectangle<int> header() const { return { 0, 0, width, headerH }; }
-        [[nodiscard]] juce::Rectangle<int> addCell() const { return header().removeFromLeft (cellW).reduced (2, 0); }
+        [[nodiscard]] gc::Rect<int> header() const { return { 0, 0, width, headerH }; }
+        [[nodiscard]] gc::Rect<int> addCell() const { return header().removeFromLeft (cellW).reduced (2, 0); }
 
-        [[nodiscard]] juce::Rectangle<int> strip (int index) const
+        [[nodiscard]] gc::Rect<int> strip (int index) const
         {
             const int h = compact ? compactRowH : stripH;
             return { 0, headerH + index * h, width, h };
         }
 
         // ---- compact rows (three lines) ----
-        [[nodiscard]] juce::Rectangle<int> compactLine (int index, int line) const
+        [[nodiscard]] gc::Rect<int> compactLine (int index, int line) const
         {
             return strip (index).withTrimmedTop (line * compactLineH).removeFromTop (compactLineH);
         }
 
-        [[nodiscard]] juce::Rectangle<int> removeCell (int index) const
+        [[nodiscard]] gc::Rect<int> removeCell (int index) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW).reduced (2, 0);
             return { 2, compactLine (index, 0).getY(), compactLineH, compactLineH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> nameCell (int index) const
+        [[nodiscard]] gc::Rect<int> nameCell (int index) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * 7).removeFromRight (cellW * 4).reduced (2, 0);
             return { 52, compactLine (index, 0).getY(), gc::maxOf (44, width - 208), compactLineH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> muteCell (int index) const
+        [[nodiscard]] gc::Rect<int> muteCell (int index) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * 2).removeFromRight (cellW).reduced (2, 0);
             return { width - 152, compactLine (index, 0).getY(), minCellW - cgap, compactLineH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> soloCell (int index) const
+        [[nodiscard]] gc::Rect<int> soloCell (int index) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * 3).removeFromRight (cellW).reduced (2, 0);
             return { width - 100, compactLine (index, 0).getY(), minCellW - cgap, compactLineH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> levelCell (int index) const
+        [[nodiscard]] gc::Rect<int> levelCell (int index) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * 8).removeFromRight (cellW).reduced (2, 0);
             return { 2, compactLine (index, 1).getY(), gc::maxOf (44, width - 260), compactLineH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> panCell (int index) const
+        [[nodiscard]] gc::Rect<int> panCell (int index) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * 9).removeFromRight (cellW).reduced (2, 0);
             return { width - 256, compactLine (index, 1).getY(), minCellW - cgap, compactLineH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> sendCell (int index, int bus) const
+        [[nodiscard]] gc::Rect<int> sendCell (int index, int bus) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * (10 + bus + 1)).removeFromRight (cellW).reduced (2, 0);
@@ -207,7 +207,7 @@ public:
         // The insert type cells: slot order IS the chain order (AD-5's Never
         // list: no insert reordering). Expanded: after the sends; compact: the
         // third line's four equal cells.
-        [[nodiscard]] juce::Rectangle<int> insertCell (int index, int slot) const
+        [[nodiscard]] gc::Rect<int> insertCell (int index, int slot) const
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * (14 + slot + 1)).removeFromRight (cellW).reduced (2, 0);
@@ -217,7 +217,7 @@ public:
 
         // The expanded strip's insert parameter editors: one 4-cell param row
         // under the strip's upper half.
-        [[nodiscard]] juce::Rectangle<int> insertParamCell (int index, int slot, int param) const
+        [[nodiscard]] gc::Rect<int> insertParamCell (int index, int slot, int param) const
         {
             const auto upper = strip (index).withTrimmedBottom (stripH / 2);
             return upper.withTrimmedTop (stripH / 2 - rowH)
@@ -226,7 +226,7 @@ public:
                         .reduced (2, 0);
         }
 
-        [[nodiscard]] juce::Rectangle<int> routingCell (int index) const
+        [[nodiscard]] gc::Rect<int> routingCell (int index) const
         {
             // The routing row: the pad count routed to this track (a tap
             // routes the first pad whose Out differs to THIS track — the same
@@ -239,47 +239,47 @@ public:
                                 .removeFromRight (cellW * 2).reduced (2, 0);
         }
 
-        [[nodiscard]] juce::Rectangle<int> master() const
+        [[nodiscard]] gc::Rect<int> master() const
         {
             const int y = headerH + trackCount * (compact ? compactRowH : stripH);
             return { 0, y, width, masterH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> masterLevelCell() const
+        [[nodiscard]] gc::Rect<int> masterLevelCell() const
         {
             if (compact)
                 return { 2, master().getY(), gc::maxOf (44, width - 104), masterH };
             return master().removeFromLeft (cellW).reduced (2, 0);
         }
 
-        [[nodiscard]] juce::Rectangle<int> masterInsertCell (int slot) const
+        [[nodiscard]] gc::Rect<int> masterInsertCell (int slot) const
         {
             if (compact)
                 return { width - (slot == 0 ? 100 : 48), master().getY(), minCellW - cgap, compactLineH };
             return master().removeFromLeft (cellW * (3 + slot + 1)).removeFromRight (cellW).reduced (2, 0);
         }
 
-        [[nodiscard]] juce::Rectangle<int> sendsCard() const
+        [[nodiscard]] gc::Rect<int> sendsCard() const
         {
             return master().translated (0, master().getHeight() + 4).removeFromTop (sendsCardH);
         }
 
         // ---- the compact insert parameter card (story 17 DG1: insert
         // editing was unreachable on the cover before) ----
-        [[nodiscard]] juce::Rectangle<int> insertCard() const
+        [[nodiscard]] gc::Rect<int> insertCard() const
         {
             return { 0, totalHeight(), width, insertCardH };
         }
-        [[nodiscard]] juce::Rectangle<int> insertTrackPrev() const { return { 2, insertCard().getY(), minCellW, 44 }; }
-        [[nodiscard]] juce::Rectangle<int> insertTrackNext() const { return { 2 + minCellW + cgap, insertCard().getY(), minCellW, 44 }; }
-        [[nodiscard]] juce::Rectangle<int> insertSlotPrev() const { return { 2 + 2 * (minCellW + cgap), insertCard().getY(), minCellW, 44 }; }
-        [[nodiscard]] juce::Rectangle<int> insertSlotNext() const { return { 2 + 3 * (minCellW + cgap), insertCard().getY(), minCellW, 44 }; }
-        [[nodiscard]] juce::Rectangle<int> insertTypeCell() const
+        [[nodiscard]] gc::Rect<int> insertTrackPrev() const { return { 2, insertCard().getY(), minCellW, 44 }; }
+        [[nodiscard]] gc::Rect<int> insertTrackNext() const { return { 2 + minCellW + cgap, insertCard().getY(), minCellW, 44 }; }
+        [[nodiscard]] gc::Rect<int> insertSlotPrev() const { return { 2 + 2 * (minCellW + cgap), insertCard().getY(), minCellW, 44 }; }
+        [[nodiscard]] gc::Rect<int> insertSlotNext() const { return { 2 + 3 * (minCellW + cgap), insertCard().getY(), minCellW, 44 }; }
+        [[nodiscard]] gc::Rect<int> insertTypeCell() const
         {
             const int x = 2 + 4 * (minCellW + cgap);
             return { x, insertCard().getY(), gc::maxOf (44, width - x), 44 };
         }
-        [[nodiscard]] juce::Rectangle<int> insertCardParamCell (int param) const
+        [[nodiscard]] gc::Rect<int> insertCardParamCell (int param) const
         {
             const int w = gc::maxOf (44, (width - 3 * cgap) / 4);
             return { param * (w + cgap), insertCard().getY() + 44, w, 44 };

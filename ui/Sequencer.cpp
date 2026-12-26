@@ -390,14 +390,14 @@ void Sequencer::paint (juce::Graphics& g)
         {
             g.setColour (juce::Colour (step->on != 0 ? Pad::text : Pad::detailText));
             g.setFont (monoFont (11.0f));
-            const juce::Rectangle<int> label (bar.getX(), bar.getY(), bar.getWidth(), 14);
+            const gc::Rect<int> label (bar.getX(), bar.getY(), bar.getWidth(), 14);
             g.drawText (toolkitText (gc::String (velocity)), label.reduced (2, 0), juce::Justification::centred);
         }
     }
     g.restoreState();
     g.setColour (juce::Colour (Pad::detailText));
     g.setFont (11.0f);
-    const juce::Rectangle<int> velLabel (6, geometry.laneTop, Geometry::nameCellW, geometry.laneH);
+    const gc::Rect<int> velLabel (6, geometry.laneTop, Geometry::nameCellW, geometry.laneH);
     g.drawText (toolkitText ("VEL"), velLabel, juce::Justification::centred);
 
     // ---- Story 9a: the bar separators (every 4 beats; drawn after the grid
@@ -479,7 +479,7 @@ void Sequencer::paint (juce::Graphics& g)
     // is exactly story 10's).
     if (rowMelodic)
     {
-        auto strip = juce::Rectangle<int> (6, geometry.noteTop, getWidth() - 12, geometry.noteH);
+        auto strip = gc::Rect<int> (6, geometry.noteTop, getWidth() - 12, geometry.noteH);
         g.saveState();
         g.reduceClipRegion (strip);   // the axis scrolls within the strip (vertical only)
         g.setColour (juce::Colour (Pad::background));
@@ -525,7 +525,7 @@ void Sequencer::paint (juce::Graphics& g)
 
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (monoFont (11.0f));
-        g.drawText (toolkitText ("NOTE"), juce::Rectangle<int> (6, geometry.noteTop, Geometry::nameCellW, geometry.noteH),
+        g.drawText (toolkitText ("NOTE"), gc::Rect<int> (6, geometry.noteTop, Geometry::nameCellW, geometry.noteH),
                     juce::Justification::centred);
     }
 
@@ -727,7 +727,7 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     // commits ONE note-qualified command on release).
     if (rowMelodic)
     {
-        auto strip = juce::Rectangle<int> (6, geometry.noteTop, getWidth() - 12, geometry.noteH);
+        auto strip = gc::Rect<int> (6, geometry.noteTop, getWidth() - 12, geometry.noteH);
         if (strip.contains (position))
         {
             for (const auto& record : pattern.steps)
@@ -1254,18 +1254,18 @@ void Sequencer::panColumns (int firstColIn)
 // LibraryPane overlay precedent). The component renders the shell's feeds and
 // hands exactly one gesture over; it never reads the library or builds steps.
 //==============================================================================
-juce::Rectangle<int> Sequencer::presetCardBounds() const
+gc::Rect<int> Sequencer::presetCardBounds() const
 {
     return getLocalBounds().reduced (8);
 }
 
-juce::Rectangle<int> Sequencer::presetFamilyCell (int index) const
+gc::Rect<int> Sequencer::presetFamilyCell (int index) const
 {
     const auto area = presetCardBounds();
     return { area.getX(), area.getY() + 52 + index * 52, area.getWidth(), 52 };
 }
 
-juce::Rectangle<int> Sequencer::presetChipCell (int index) const
+gc::Rect<int> Sequencer::presetChipCell (int index) const
 {
     const auto area = presetCardBounds();
     const int perRow = area.getWidth() < 620 ? 3 : 6;
@@ -1273,25 +1273,25 @@ juce::Rectangle<int> Sequencer::presetChipCell (int index) const
     return { area.getX() + (index % perRow) * (w + 4), area.getY() + 52 + (index / perRow) * 56, w, 52 };
 }
 
-juce::Rectangle<int> Sequencer::presetBackCell() const
+gc::Rect<int> Sequencer::presetBackCell() const
 {
     const auto area = presetCardBounds();
     return { area.getX(), area.getY(), 96, 52 };
 }
 
-juce::Rectangle<int> Sequencer::presetCloseCell() const
+gc::Rect<int> Sequencer::presetCloseCell() const
 {
     const auto area = presetCardBounds();
     return { area.getRight() - 96, area.getY(), 96, 52 };
 }
 
-juce::Rectangle<int> Sequencer::presetConfirmCell() const
+gc::Rect<int> Sequencer::presetConfirmCell() const
 {
     const auto area = presetCardBounds();
     return { area.getX(), area.getBottom() - 52, 140, 52 };
 }
 
-juce::Rectangle<int> Sequencer::presetCancelCell() const
+gc::Rect<int> Sequencer::presetCancelCell() const
 {
     const auto area = presetCardBounds();
     return { area.getRight() - 140, area.getBottom() - 52, 140, 52 };
@@ -1301,24 +1301,24 @@ juce::Rectangle<int> Sequencer::presetCancelCell() const
 // rows in the first card (44 px high, the touch floor); the save card's name
 // row holds the text field and DONE/CANCEL; the load card lists stored names
 // with EXPORT/IMPORT in its bottom row.
-juce::Rectangle<int> Sequencer::patternSaveRowCell() const
+gc::Rect<int> Sequencer::patternSaveRowCell() const
 {
     const auto area = presetCardBounds();
     const int y = area.getY() + 52 + gc::core::seq::kStepPresetFamilyCount * 52 + 8;
     return { area.getX() + 8, y, area.getWidth() - 16, 44 };
 }
 
-juce::Rectangle<int> Sequencer::patternLoadRowCell() const
+gc::Rect<int> Sequencer::patternLoadRowCell() const
 {
     auto row = patternSaveRowCell();
     row.setY (row.getBottom() + 4);
     return row;
 }
 
-juce::Rectangle<int> Sequencer::patternNameFieldCell() const
+gc::Rect<int> Sequencer::patternNameFieldCell() const
 {
     const auto area = presetCardBounds();
-    auto inner = juce::Rectangle<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
+    auto inner = gc::Rect<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
     inner.removeFromRight (72);
     inner.removeFromRight (4);
     inner.removeFromRight (72);
@@ -1326,34 +1326,34 @@ juce::Rectangle<int> Sequencer::patternNameFieldCell() const
     return inner;
 }
 
-juce::Rectangle<int> Sequencer::patternSaveDoneCell() const
+gc::Rect<int> Sequencer::patternSaveDoneCell() const
 {
     const auto area = presetCardBounds();
-    const auto row = juce::Rectangle<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
+    const auto row = gc::Rect<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
     return { row.getRight() - 72 - 4 - 72, row.getY(), 72, row.getHeight() };
 }
 
-juce::Rectangle<int> Sequencer::patternSaveCancelCell() const
+gc::Rect<int> Sequencer::patternSaveCancelCell() const
 {
     const auto area = presetCardBounds();
-    const auto row = juce::Rectangle<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
+    const auto row = gc::Rect<int> { area.getX(), area.getY() + 52, area.getWidth(), 52 }.reduced (4);
     return { row.getRight() - 72, row.getY(), 72, row.getHeight() };
 }
 
-juce::Rectangle<int> Sequencer::patternListRowCell (int index) const
+gc::Rect<int> Sequencer::patternListRowCell (int index) const
 {
     const auto area = presetCardBounds();
     return { area.getX() + 8, area.getY() + 52 + 4 + index * 48, area.getWidth() - 16, 44 };
 }
 
-juce::Rectangle<int> Sequencer::patternExportCell() const
+gc::Rect<int> Sequencer::patternExportCell() const
 {
     const auto area = presetCardBounds();
-    const auto row = juce::Rectangle<int> { area.getX() + 8, area.getBottom() - 48, area.getWidth() - 16, 44 };
+    const auto row = gc::Rect<int> { area.getX() + 8, area.getBottom() - 48, area.getWidth() - 16, 44 };
     return row.withWidth ((row.getWidth() - 4) / 2);
 }
 
-juce::Rectangle<int> Sequencer::patternImportCell() const
+gc::Rect<int> Sequencer::patternImportCell() const
 {
     auto cell = patternExportCell();
     cell.setX (cell.getRight() + 4);
@@ -1850,7 +1850,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     g.setColour (juce::Colour (Pad::detailText));
     g.drawRect (area, 2);
 
-    auto drawCell = [&] (juce::Rectangle<int> cell, const gc::String& text, bool active)
+    auto drawCell = [&] (gc::Rect<int> cell, const gc::String& text, bool active)
     {
         g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (cell.reduced (2));

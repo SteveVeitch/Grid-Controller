@@ -459,36 +459,36 @@ public:
 
         [[nodiscard]] int colWidth() const { return colWidthPx; }
 
-        [[nodiscard]] juce::Rectangle<int> gridBounds() const
+        [[nodiscard]] gc::Rect<int> gridBounds() const
         {
             return { gridLeft(), gridTop, gc::maxOf (0, width - 12 - nameCellW),
                      gc::core::kPadsPerBank * rowHeight (height) };
         }
 
-        [[nodiscard]] juce::Rectangle<int> laneBounds() const
+        [[nodiscard]] gc::Rect<int> laneBounds() const
         {
             return { gridLeft(), laneTop, gc::maxOf (0, width - 12 - nameCellW), laneH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> columnsBounds() const
+        [[nodiscard]] gc::Rect<int> columnsBounds() const
         {
             return { gridLeft(), beatTop, gc::maxOf (0, width - 12 - nameCellW),
                      laneTop + laneH - beatTop };
         }
 
-        [[nodiscard]] juce::Rectangle<int> beatHeaderBounds() const
+        [[nodiscard]] gc::Rect<int> beatHeaderBounds() const
         {
             return { 6, beatTop, gc::maxOf (0, width - 12), beatHeaderH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> zoomReadoutCell() const
+        [[nodiscard]] gc::Rect<int> zoomReadoutCell() const
         {
             return { 6, beatTop, nameCellW, beatHeaderH };
         }
 
         // The beat group's label cell (a beat boundary's column through the
         // next beat boundary, clipped into the grid's width and the window).
-        [[nodiscard]] juce::Rectangle<int> beatGroupCell (int col) const
+        [[nodiscard]] gc::Rect<int> beatGroupCell (int col) const
         {
             const int gridRight = gridLeft() + gc::maxOf (0, width - 12 - nameCellW);
             const int left = gc::maxOf (gridLeft(), columnLeft (col));
@@ -497,18 +497,18 @@ public:
             return { left, beatTop, gc::maxOf (0, right - left), beatHeaderH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> bankCell (int bank) const
+        [[nodiscard]] gc::Rect<int> bankCell (int bank) const
         {
             const int cellW = gc::minOf (72, (width - 12 - (gc::core::kPadBanks - 1) * gap) / gc::core::kPadBanks);
             return { 6 + bank * (cellW + gap), 0, cellW, bankRowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> lengthCell() const
+        [[nodiscard]] gc::Rect<int> lengthCell() const
         {
             return { 6, bankRowH + gap, 120, settingsRowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> swingCell() const
+        [[nodiscard]] gc::Rect<int> swingCell() const
         {
             return { 6 + 120 + gap, bankRowH + gap, 120, settingsRowH };
         }
@@ -517,12 +517,12 @@ public:
         // wide so the row fits at 355 px: - 254..298, + 302..346).
         static constexpr int lenStepperW = 44;
 
-        [[nodiscard]] juce::Rectangle<int> lengthMinusCell() const
+        [[nodiscard]] gc::Rect<int> lengthMinusCell() const
         {
             return { 250 + gap, bankRowH + gap, lenStepperW, settingsRowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> lengthPlusCell() const
+        [[nodiscard]] gc::Rect<int> lengthPlusCell() const
         {
             return { 250 + gap + lenStepperW + gap, bankRowH + gap, lenStepperW, settingsRowH };
         }
@@ -530,36 +530,36 @@ public:
         // Story 10: the record/quantise row — four cells (count-in bars,
         // quantise strength, note-repeat toggle, quantise-now), each clearing
         // the 44 dp band (the row's height) and the 44 dp width floor.
-        [[nodiscard]] juce::Rectangle<int> recordCell (int index) const
+        [[nodiscard]] gc::Rect<int> recordCell (int index) const
         {
             const int cellW = gc::maxOf (44, (width - 12 - (recordCells - 1) * gap) / recordCells);
             return { 6 + index * (cellW + gap), recordTop, cellW, settingsRowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> countInCell() const { return recordCell (0); }
-        [[nodiscard]] juce::Rectangle<int> strengthCell() const { return recordCell (1); }
-        [[nodiscard]] juce::Rectangle<int> repeatCell() const { return recordCell (2); }
-        [[nodiscard]] juce::Rectangle<int> quantiseNowCell() const { return recordCell (3); }
-        [[nodiscard]] juce::Rectangle<int> presetCell() const { return recordCell (recordPresetIndex); }
+        [[nodiscard]] gc::Rect<int> countInCell() const { return recordCell (0); }
+        [[nodiscard]] gc::Rect<int> strengthCell() const { return recordCell (1); }
+        [[nodiscard]] gc::Rect<int> repeatCell() const { return recordCell (2); }
+        [[nodiscard]] gc::Rect<int> quantiseNowCell() const { return recordCell (3); }
+        [[nodiscard]] gc::Rect<int> presetCell() const { return recordCell (recordPresetIndex); }
 
-        [[nodiscard]] juce::Rectangle<int> gridCell (int row, int col) const
+        [[nodiscard]] gc::Rect<int> gridCell (int row, int col) const
         {
             const int rowH = rowHeight (height);
             return { columnLeft (col), gridTop + row * rowH, colWidthPx, rowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> rowLabel (int row) const
+        [[nodiscard]] gc::Rect<int> rowLabel (int row) const
         {
             const int rowH = rowHeight (height);
             return { 6, gridTop + row * rowH, nameCellW, rowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> laneBar (int col) const
+        [[nodiscard]] gc::Rect<int> laneBar (int col) const
         {
             return { columnLeft (col), laneTop, colWidthPx, laneH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> editorCell (int index) const
+        [[nodiscard]] gc::Rect<int> editorCell (int index) const
         {
             const int cellW = gc::maxOf (44, (width - 12 - (editorCells - 1) * gap) / editorCells);
             return { 6 + index * (cellW + gap), editorTop, cellW, editorRowH };
@@ -571,7 +571,7 @@ public:
         // authored BELOW the mapped base (a raised keyBase re-mapped under
         // it) clamps into the axis — visible and selectable, never a lost
         // record.
-        [[nodiscard]] juce::Rectangle<int> noteCell (int step, int note, int keyBase, int scrollY) const
+        [[nodiscard]] gc::Rect<int> noteCell (int step, int note, int keyBase, int scrollY) const
         {
             const int mappedRows = gc::maxOf (1, gc::core::kMaxNote - keyBase + 1);   // the mapped range's rows
             const int rowsFromTop = gc::clamp (0, mappedRows - 1, mappedRows - 1 - (note - keyBase));   // the highest note on top; below-base clamps in
@@ -579,7 +579,7 @@ public:
             return { columnLeft (step), y, colWidthPx, noteCellH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> noteLabel() const
+        [[nodiscard]] gc::Rect<int> noteLabel() const
         {
             return { 6, noteTop, nameCellW, noteH };
         }
@@ -837,13 +837,13 @@ public:
     // Story 20: the confirm card's summary line — the BUILT step count (roles
     // the bank actually maps), never the preset's raw stepCount.
     [[nodiscard]] gc::String presetConfirmSummaryText() const;
-    [[nodiscard]] juce::Rectangle<int> presetCardBounds() const;
-    [[nodiscard]] juce::Rectangle<int> presetFamilyCell (int index) const;
-    [[nodiscard]] juce::Rectangle<int> presetChipCell (int index) const;
-    [[nodiscard]] juce::Rectangle<int> presetBackCell() const;
-    [[nodiscard]] juce::Rectangle<int> presetCloseCell() const;
-    [[nodiscard]] juce::Rectangle<int> presetConfirmCell() const;
-    [[nodiscard]] juce::Rectangle<int> presetCancelCell() const;
+    [[nodiscard]] gc::Rect<int> presetCardBounds() const;
+    [[nodiscard]] gc::Rect<int> presetFamilyCell (int index) const;
+    [[nodiscard]] gc::Rect<int> presetChipCell (int index) const;
+    [[nodiscard]] gc::Rect<int> presetBackCell() const;
+    [[nodiscard]] gc::Rect<int> presetCloseCell() const;
+    [[nodiscard]] gc::Rect<int> presetConfirmCell() const;
+    [[nodiscard]] gc::Rect<int> presetCancelCell() const;
 
     // Story 39: the pattern-file cards' observed state and cells (the
     // headless tests' pins; the shells need none of these).
@@ -852,16 +852,16 @@ public:
     [[nodiscard]] gc::String patternSaveRefusal() const { return patternSaveRefusal_; }
     [[nodiscard]] gc::String selectedPattern() const { return selectedPatternName; }
     [[nodiscard]] gc::String patternConfirmSummaryText() const;
-    [[nodiscard]] juce::Rectangle<int> patternSaveRowCell() const;
-    [[nodiscard]] juce::Rectangle<int> patternLoadRowCell() const;
-    [[nodiscard]] juce::Rectangle<int> patternNameFieldCell() const;
-    [[nodiscard]] juce::Rectangle<int> patternSaveDoneCell() const;
-    [[nodiscard]] juce::Rectangle<int> patternSaveCancelCell() const;
-    [[nodiscard]] juce::Rectangle<int> patternListRowCell (int index) const;
+    [[nodiscard]] gc::Rect<int> patternSaveRowCell() const;
+    [[nodiscard]] gc::Rect<int> patternLoadRowCell() const;
+    [[nodiscard]] gc::Rect<int> patternNameFieldCell() const;
+    [[nodiscard]] gc::Rect<int> patternSaveDoneCell() const;
+    [[nodiscard]] gc::Rect<int> patternSaveCancelCell() const;
+    [[nodiscard]] gc::Rect<int> patternListRowCell (int index) const;
     // The shared visible-list bottom for the LOAD FILE paint and hit test.
     [[nodiscard]] int patternListLimit (bool withStatus) const;
-    [[nodiscard]] juce::Rectangle<int> patternExportCell() const;
-    [[nodiscard]] juce::Rectangle<int> patternImportCell() const;
+    [[nodiscard]] gc::Rect<int> patternExportCell() const;
+    [[nodiscard]] gc::Rect<int> patternImportCell() const;
 
     //==========================================================================
     // UI-transient state the headless tests observe (the PadGrid precedent).

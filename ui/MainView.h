@@ -346,7 +346,7 @@ public:
     {
         return "BLUETOOTH: PLAYBACK ONLY - TIMING UNRELIABLE";
     }
-    [[nodiscard]] juce::Rectangle<int> warningBounds() const
+    [[nodiscard]] gc::Rect<int> warningBounds() const
     {
         if (! transport.playbackOnly)
             return {};
@@ -373,19 +373,19 @@ public:
     [[nodiscard]] static gc::String formatBufferMs (int bufferFrames, double sampleRateHz);
     [[nodiscard]] static gc::String formatSaveState (int saveState);
 
-    [[nodiscard]] juce::Rectangle<int> tempoCellBounds() const;
-    [[nodiscard]] juce::Rectangle<int> tempoDrawerCell (int index) const;
+    [[nodiscard]] gc::Rect<int> tempoCellBounds() const;
+    [[nodiscard]] gc::Rect<int> tempoDrawerCell (int index) const;
 
     // Story 28.0 (Epic 1 retro A14): the transport strip's data-cell rects -
     // the headless measurement seam (the paint path reads exactly these). The
     // status line is the story-28.2 24 px band (empty before it lands).
     struct ChromeCells
     {
-        juce::Rectangle<int> statusLine;
-        juce::Rectangle<int> line1;
-        juce::Rectangle<int> outputCell;
-        juce::Rectangle<int> line2;
-        juce::Rectangle<int> noticeSlot;
+        gc::Rect<int> statusLine;
+        gc::Rect<int> line1;
+        gc::Rect<int> outputCell;
+        gc::Rect<int> line2;
+        gc::Rect<int> noticeSlot;
     };
     [[nodiscard]] ChromeCells chromeCells() const;
     [[nodiscard]] bool isTempoDrawerOpen() const noexcept { return openDrawer == Drawer::tempo; }
@@ -763,7 +763,7 @@ private:
     // reserved bottom area (the Android taskbar / navigation bar; 0 on
     // Windows). Everything below (tab bar, transport, drawers, panes) uses
     // this, so the 44 dp tab targets are never under the system overlay.
-    [[nodiscard]] juce::Rectangle<int> appBounds() const
+    [[nodiscard]] gc::Rect<int> appBounds() const
     {
         return getLocalBounds().withTrimmedBottom (safeAreaBottom);
     }
@@ -958,14 +958,14 @@ private:
         repaint();
     }
 
-    [[nodiscard]] juce::Rectangle<int> tabCell (int index) const
+    [[nodiscard]] gc::Rect<int> tabCell (int index) const
     {
         auto bar = appBounds().removeFromBottom (tabBarH);
         const int cellW = bar.getWidth() / tabCount;
         return bar.removeFromLeft (cellW * (index + 1)).removeFromRight (cellW).reduced (1, 1);
     }
 
-    [[nodiscard]] juce::Rectangle<int> transportButtonCell (TransportButton button) const
+    [[nodiscard]] gc::Rect<int> transportButtonCell (TransportButton button) const
     {
         // Story 10: six buttons (play, stop, record, Q, undo, click) at the
         // shared button-width constant — every cell clears the 44 dp touch
@@ -994,7 +994,7 @@ private:
     // every cell clears the 44 dp touch target.
     static constexpr int drawerCellsCount = 4;
 
-    [[nodiscard]] juce::Rectangle<int> drawerCellRect (int index) const
+    [[nodiscard]] gc::Rect<int> drawerCellRect (int index) const
     {
         const auto row = appBounds().withTrimmedBottom (tabBarH + stripBlockHeight())
                              .removeFromBottom (drawerH)
@@ -1003,10 +1003,10 @@ private:
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
 
-    [[nodiscard]] juce::Rectangle<int> drawerCountInCell() const { return drawerCellRect (0); }
-    [[nodiscard]] juce::Rectangle<int> drawerStrengthCell() const { return drawerCellRect (1); }
-    [[nodiscard]] juce::Rectangle<int> drawerRepeatCell() const { return drawerCellRect (2); }
-    [[nodiscard]] juce::Rectangle<int> drawerQuantiseNowCell() const { return drawerCellRect (3); }
+    [[nodiscard]] gc::Rect<int> drawerCountInCell() const { return drawerCellRect (0); }
+    [[nodiscard]] gc::Rect<int> drawerStrengthCell() const { return drawerCellRect (1); }
+    [[nodiscard]] gc::Rect<int> drawerRepeatCell() const { return drawerCellRect (2); }
+    [[nodiscard]] gc::Rect<int> drawerQuantiseNowCell() const { return drawerCellRect (3); }
 
     void armDrawerDrag (DrawerDrag kind, juce::Point<float> position, int startValue)
     {
@@ -1025,7 +1025,7 @@ private:
     static constexpr int tempoCellW = 96;
     static constexpr int tempoDrawerCellsCount = 4;
 
-    [[nodiscard]] juce::Rectangle<int> tempoCellBoundsImpl() const
+    [[nodiscard]] gc::Rect<int> tempoCellBoundsImpl() const
     {
         const auto strip = appBounds().withTrimmedBottom (tabBarH).removeFromBottom (transportH);
         if (getWidth() >= tempoWideMinWidth)
@@ -1035,7 +1035,7 @@ private:
         return { strip.getX() + 4, strip.getBottom() - 44, w, 44 };
     }
 
-    [[nodiscard]] juce::Rectangle<int> tempoDrawerCellImpl (int index) const
+    [[nodiscard]] gc::Rect<int> tempoDrawerCellImpl (int index) const
     {
         const auto row = appBounds().withTrimmedBottom (tabBarH + stripBlockHeight())
                              .removeFromBottom (drawerH)
@@ -1081,7 +1081,7 @@ private:
     struct ProgramViewport final : public juce::Viewport
     {
         std::function<void()> onVisibleAreaChanged;
-        void visibleAreaChanged (const juce::Rectangle<int>&) override
+        void visibleAreaChanged (const gc::Rect<int>&) override
         {
             if (onVisibleAreaChanged != nullptr)
                 onVisibleAreaChanged();

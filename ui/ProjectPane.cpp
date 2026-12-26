@@ -106,29 +106,29 @@ bool ProjectPane::actionEnabled (int index) const
     }
 }
 
-juce::Rectangle<int> ProjectPane::header() const
+gc::Rect<int> ProjectPane::header() const
 {
     return getLocalBounds().removeFromTop (headerH);
 }
 
-juce::Rectangle<int> ProjectPane::closeCell() const
+gc::Rect<int> ProjectPane::closeCell() const
 {
     return header().removeFromRight (72).reduced (4, 4);
 }
 
-juce::Rectangle<int> ProjectPane::newCell() const
+gc::Rect<int> ProjectPane::newCell() const
 {
     auto h = header();
     h.removeFromRight (72);
     return h.removeFromRight (72).reduced (4, 4);
 }
 
-juce::Rectangle<int> ProjectPane::actionRow() const
+gc::Rect<int> ProjectPane::actionRow() const
 {
     return getLocalBounds().withTrimmedTop (headerH).removeFromTop (rowH);
 }
 
-juce::Rectangle<int> ProjectPane::actionCell (int index) const
+gc::Rect<int> ProjectPane::actionCell (int index) const
 {
     auto row = actionRow().reduced (4, 4);
     const int gap = 4;
@@ -137,17 +137,17 @@ juce::Rectangle<int> ProjectPane::actionCell (int index) const
     return { row.getX() + index * (cellW + gap), row.getY(), cellW, row.getHeight() };
 }
 
-juce::Rectangle<int> ProjectPane::listArea() const
+gc::Rect<int> ProjectPane::listArea() const
 {
     return getLocalBounds().withTrimmedTop (headerH + rowH);
 }
 
-juce::Rectangle<int> ProjectPane::listViewportBounds() const
+gc::Rect<int> ProjectPane::listViewportBounds() const
 {
     return listArea().reduced (4, 4);
 }
 
-juce::Rectangle<int> ProjectPane::rowRect (int index) const
+gc::Rect<int> ProjectPane::rowRect (int index) const
 {
     const auto area = listViewportBounds();
     const int scroll = listViewport.isVisible() ? listViewport.getViewPositionY() : 0;
@@ -156,12 +156,12 @@ juce::Rectangle<int> ProjectPane::rowRect (int index) const
              listRowH };
 }
 
-juce::Rectangle<int> ProjectPane::renameRow() const
+gc::Rect<int> ProjectPane::renameRow() const
 {
     return actionRow();
 }
 
-juce::Rectangle<int> ProjectPane::renameFieldCell() const
+gc::Rect<int> ProjectPane::renameFieldCell() const
 {
     auto row = renameRow().reduced (4, 4);
     row.removeFromRight (72);
@@ -169,19 +169,19 @@ juce::Rectangle<int> ProjectPane::renameFieldCell() const
     return row;
 }
 
-juce::Rectangle<int> ProjectPane::renameDoneCell() const
+gc::Rect<int> ProjectPane::renameDoneCell() const
 {
     auto row = renameRow().reduced (4, 4);
     row.removeFromRight (72);
     return row.removeFromRight (72);
 }
 
-juce::Rectangle<int> ProjectPane::renameCancelCell() const
+gc::Rect<int> ProjectPane::renameCancelCell() const
 {
     return renameRow().reduced (4, 4).removeFromRight (72);
 }
 
-juce::Rectangle<int> ProjectPane::deleteCardBounds() const
+gc::Rect<int> ProjectPane::deleteCardBounds() const
 {
     auto area = listArea().reduced (8, 8);
     if (area.getHeight() < 220)
@@ -189,13 +189,13 @@ juce::Rectangle<int> ProjectPane::deleteCardBounds() const
     return area;
 }
 
-juce::Rectangle<int> ProjectPane::deleteConfirmCell() const
+gc::Rect<int> ProjectPane::deleteConfirmCell() const
 {
     auto bottom = deleteCardBounds().removeFromBottom (rowH).reduced (4, 4);
     return bottom.removeFromLeft (96);
 }
 
-juce::Rectangle<int> ProjectPane::deleteCancelCell() const
+gc::Rect<int> ProjectPane::deleteCancelCell() const
 {
     auto bottom = deleteCardBounds().removeFromBottom (rowH).reduced (4, 4);
     return bottom.removeFromRight (96);
@@ -391,7 +391,7 @@ void ProjectPane::paintList (juce::Graphics& g)
     g.fillAll (juce::Colour (Pad::paneBackground));
     for (int i = 0; i < names_.size(); ++i)
     {
-        auto row = juce::Rectangle<int> (0, i * listRowH, listContent.getWidth(), listRowH);
+        auto row = gc::Rect<int> (0, i * listRowH, listContent.getWidth(), listRowH);
         const bool isActive = names_[i].equalsIgnoreCase (active_);
         const bool isSelected = rowSelected (i);
         g.setColour (juce::Colour (isActive ? Pad::rowStripe : Pad::paneBackground));
@@ -404,7 +404,7 @@ void ProjectPane::paintList (juce::Graphics& g)
         if (isSelected)
         {
             g.setColour (juce::Colour (Pad::tierActive));
-            g.drawRect (juce::Rectangle<int> (0, i * listRowH, listContent.getWidth(), listRowH), 2);
+            g.drawRect (gc::Rect<int> (0, i * listRowH, listContent.getWidth(), listRowH), 2);
         }
         g.setColour (juce::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (15.0f, isActive ? juce::Font::bold : juce::Font::plain)));

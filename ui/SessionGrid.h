@@ -118,12 +118,12 @@ public:
         int width = 0;
         int height = 0;
 
-        [[nodiscard]] juce::Rectangle<int> header() const { return { 0, 0, width, headerH }; }
-        [[nodiscard]] juce::Rectangle<int> captureChip() const
+        [[nodiscard]] gc::Rect<int> header() const { return { 0, 0, width, headerH }; }
+        [[nodiscard]] gc::Rect<int> captureChip() const
         {
             return header().removeFromLeft (100).reduced (2, 4);
         }
-        [[nodiscard]] juce::Rectangle<int> row (int index) const
+        [[nodiscard]] gc::Rect<int> row (int index) const
         {
             return { 0, headerH + index * rowH, width, rowH };
         }
@@ -137,11 +137,11 @@ public:
             const int remaining = width - nameW() - 8;
             return gc::maxOf (minSlotW, (remaining - (6 - 1) * slotGap) / 6);
         }
-        [[nodiscard]] juce::Rectangle<int> nameCell (int index) const
+        [[nodiscard]] gc::Rect<int> nameCell (int index) const
         {
             return row (index).removeFromLeft (nameW()).reduced (2, 4);
         }
-        [[nodiscard]] juce::Rectangle<int> slotCell (int trackIndex, int slotIndex) const
+        [[nodiscard]] gc::Rect<int> slotCell (int trackIndex, int slotIndex) const
         {
             auto r = row (trackIndex);
             r.removeFromLeft (nameW() + 4);
@@ -216,12 +216,12 @@ public:
 
     // The editor card's cells (the tests' readout — the same geometry the
     // paint and the gestures use).
-    [[nodiscard]] juce::Rectangle<int> editorRemoveCellForTests() const { return editorRemoveCell(); }
-    [[nodiscard]] juce::Rectangle<int> editorFollowCellForTests() const { return editorFollowCell(); }
-    [[nodiscard]] juce::Rectangle<int> editorLoadCellForTests() const { return editorLoadCell(); }
-    [[nodiscard]] juce::Rectangle<int> editorLengthCellForTests() const { return editorLengthCell(); }
-    [[nodiscard]] juce::Rectangle<int> editorCloseCellForTests() const { return editorCloseCell(); }
-    [[nodiscard]] juce::Rectangle<int> editorNameCellForTests() const { return editorNameCell(); }
+    [[nodiscard]] gc::Rect<int> editorRemoveCellForTests() const { return editorRemoveCell(); }
+    [[nodiscard]] gc::Rect<int> editorFollowCellForTests() const { return editorFollowCell(); }
+    [[nodiscard]] gc::Rect<int> editorLoadCellForTests() const { return editorLoadCell(); }
+    [[nodiscard]] gc::Rect<int> editorLengthCellForTests() const { return editorLengthCell(); }
+    [[nodiscard]] gc::Rect<int> editorCloseCellForTests() const { return editorCloseCell(); }
+    [[nodiscard]] gc::Rect<int> editorNameCellForTests() const { return editorNameCell(); }
 
     //==========================================================================
     // juce::Component
@@ -471,7 +471,7 @@ private:
         nameEditor.setBounds (editorNameCell());
     }
 
-    [[nodiscard]] juce::Rectangle<int> editorCardBounds() const
+    [[nodiscard]] gc::Rect<int> editorCardBounds() const
     {
         const auto g = geometry();
         const int cardW = gc::minOf (320, g.width - 16);
@@ -480,7 +480,7 @@ private:
         const int y = gc::clamp (8, gc::maxOf (8, g.height - cardH - 8), g.height - cardH - 8);
         return { x, y, cardW, cardH };
     }
-    [[nodiscard]] juce::Rectangle<int> editorNameCell() const
+    [[nodiscard]] gc::Rect<int> editorNameCell() const
     {
         // S1 (hands-check 2026-12-05): the name field leaves the top-right
         // 44 px to the CLOSE cell - the two used to overlap and the child
@@ -488,36 +488,36 @@ private:
         return editorCardBounds().removeFromTop (44).withTrimmedLeft (120)
             .withTrimmedRight (44).reduced (4, 6);
     }
-    [[nodiscard]] juce::Rectangle<int> editorLengthCell() const
+    [[nodiscard]] gc::Rect<int> editorLengthCell() const
     {
         auto body = editorCardBounds().withTrimmedTop (48);
         return body.removeFromTop (40).removeFromLeft (100).reduced (4, 4);
     }
-    [[nodiscard]] juce::Rectangle<int> editorFollowCell() const
+    [[nodiscard]] gc::Rect<int> editorFollowCell() const
     {
         auto body = editorCardBounds().withTrimmedTop (48);
         body.removeFromTop (40);
         return body.removeFromTop (40).removeFromLeft (140).reduced (4, 4);
     }
-    [[nodiscard]] juce::Rectangle<int> editorLoadCell() const
+    [[nodiscard]] gc::Rect<int> editorLoadCell() const
     {
         auto body = editorCardBounds().withTrimmedTop (128);
         return body.removeFromTop (40).removeFromLeft (130).reduced (4, 4);
     }
-    [[nodiscard]] juce::Rectangle<int> editorRemoveCell() const
+    [[nodiscard]] gc::Rect<int> editorRemoveCell() const
     {
         auto body = editorCardBounds().withTrimmedTop (128);
         body.removeFromTop (40);
         body.removeFromLeft (130);
         return body.removeFromTop (40).removeFromLeft (100).reduced (4, 4);
     }
-    [[nodiscard]] juce::Rectangle<int> editorCloseCell() const
+    [[nodiscard]] gc::Rect<int> editorCloseCell() const
     {
         // S1: the HIT cell is the full 44 x 44 touch target (the paint inset
         // is editorClosePaintCell()) - never under the name field.
         return editorCardBounds().removeFromTop (44).removeFromRight (44);
     }
-    [[nodiscard]] juce::Rectangle<int> editorClosePaintCell() const
+    [[nodiscard]] gc::Rect<int> editorClosePaintCell() const
     {
         return editorCloseCell().reduced (4, 6);
     }

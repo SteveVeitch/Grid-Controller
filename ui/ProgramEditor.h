@@ -220,32 +220,32 @@ public:
         }
 
         // One 44 px line inside a compact row area (line 0..2).
-        [[nodiscard]] juce::Rectangle<int> rowLine (const juce::Rectangle<int>& area, int line) const
+        [[nodiscard]] gc::Rect<int> rowLine (const gc::Rect<int>& area, int line) const
         {
             return { area.getX(), area.getY() + line * (rowCompactH + gap), area.getWidth(), rowCompactH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> header() const
+        [[nodiscard]] gc::Rect<int> header() const
         {
             return { 6, 0, width - 12, headerH };
         }
 
         // The kind chip (left of the Out chip): the DRUM/MELODIC truth and the
         // one explicit conversion gesture (story 12's authoring gap).
-        [[nodiscard]] juce::Rectangle<int> kindCell() const
+        [[nodiscard]] gc::Rect<int> kindCell() const
         {
             auto h = header();
             h.removeFromRight (110);   // the Out chip
             return h.removeFromRight (96).reduced (4, 6);
         }
 
-        [[nodiscard]] juce::Rectangle<int> rowArea (int layer) const
+        [[nodiscard]] gc::Rect<int> rowArea (int layer) const
         {
             const int top = headerH + gap + layer * (rowHeight() + gap);
             return { 6, top, width - 12, rowHeight() };
         }
 
-        [[nodiscard]] juce::Rectangle<int> nameCell (int layer) const
+        [[nodiscard]] gc::Rect<int> nameCell (int layer) const
         {
             if (compact)
             {
@@ -259,7 +259,7 @@ public:
         // The ten value cells: level..resonance across the row's upper half,
         // attack..release across the lower half (6 + 4 columns). Compact: the
         // upper six on line two, the lower four on line three.
-        [[nodiscard]] juce::Rectangle<int> paramCell (int layer, int param) const
+        [[nodiscard]] gc::Rect<int> paramCell (int layer, int param) const
         {
             const bool upper = param <= (int) resonance;
             const int column = upper ? param : param - (int) attack;
@@ -283,7 +283,7 @@ public:
             return cell.reduced (paramCellW >= 46 ? 1 : 0, 1);
         }
 
-        [[nodiscard]] juce::Rectangle<int> chokeCell (int layer) const
+        [[nodiscard]] gc::Rect<int> chokeCell (int layer) const
         {
             if (compact)
             {
@@ -294,7 +294,7 @@ public:
             return row.removeFromRight (rightCellsW).removeFromLeft (60).reduced (2, 2);
         }
 
-        [[nodiscard]] juce::Rectangle<int> muteCell (int layer) const
+        [[nodiscard]] gc::Rect<int> muteCell (int layer) const
         {
             if (compact)
             {
@@ -307,7 +307,7 @@ public:
             return row.removeFromRight (rightCellsW).removeFromLeft (124).removeFromRight (60).reduced (2, 2);
         }
 
-        [[nodiscard]] juce::Rectangle<int> removeCell (int layer) const
+        [[nodiscard]] gc::Rect<int> removeCell (int layer) const
         {
             if (compact)
             {
@@ -317,7 +317,7 @@ public:
             return rowArea (layer).removeFromRight (56).reduced (4, 4);
         }
 
-        [[nodiscard]] juce::Rectangle<int> addRow() const
+        [[nodiscard]] gc::Rect<int> addRow() const
         {
             // Lay the drum rows out by the ACTUAL layer count (the same rule
             // the zones took in story 19): reserving four slots put the add
@@ -327,7 +327,7 @@ public:
             return { 6, top, width - 12, addRowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> bandStrip() const
+        [[nodiscard]] gc::Rect<int> bandStrip() const
         {
             const int top = addRow().getBottom() + gap;
             return { 6, top, width - 12, layerCount * bandRowH + bandAxisH };
@@ -336,7 +336,7 @@ public:
         // One band row: the strip area minus the axis, split per layer. Trim
         // past the earlier rows FIRST, then take this layer's row — the other
         // order takes the top row and trims it empty for every layer after 0.
-        [[nodiscard]] juce::Rectangle<int> bandRow (int layer) const
+        [[nodiscard]] gc::Rect<int> bandRow (int layer) const
         {
             auto strip = bandStrip();
             return strip.removeFromTop (layerCount * bandRowH)
@@ -364,14 +364,14 @@ public:
                                  1 + (int) (fraction * 126.0f + 0.5f));
         }
 
-        [[nodiscard]] juce::Rectangle<int> muteActivityRow() const
+        [[nodiscard]] gc::Rect<int> muteActivityRow() const
         {
             const int top = bandStrip().getBottom() + gap;
             return { 6, top, width - 12, muteRowH };
         }
 
         // The 8 ACTIVITY chips, equal width, ≥ 44 px tall.
-        [[nodiscard]] juce::Rectangle<int> muteChip (int group) const
+        [[nodiscard]] gc::Rect<int> muteChip (int group) const
         {
             auto row = muteActivityRow();
             const int chipW = gc::maxOf (44, (row.getWidth() - (gc::core::kMuteGroups - 1) * gap) / gc::core::kMuteGroups);
@@ -390,13 +390,13 @@ public:
         // KEY-ZONE strip (the 0..127 key axis), the shared filter/env card
         // and the source card (waveform + loop handles).
         //======================================================================
-        [[nodiscard]] juce::Rectangle<int> zoneRowArea (int zone) const
+        [[nodiscard]] gc::Rect<int> zoneRowArea (int zone) const
         {
             const int top = headerH + gap + zone * (rowHeight() + gap);
             return { 6, top, width - 12, rowHeight() };
         }
 
-        [[nodiscard]] juce::Rectangle<int> zoneNameCell (int zone) const
+        [[nodiscard]] gc::Rect<int> zoneNameCell (int zone) const
         {
             if (compact)
             {
@@ -409,7 +409,7 @@ public:
         // The seven zone cells: keyLow/keyHigh, bandLow/bandHigh (the upper
         // half), tune + the loop pair (the lower half). Compact: the four
         // key/band cells on line two, tune + the loop pair on line three.
-        [[nodiscard]] juce::Rectangle<int> zoneValueCell (int zone, int param) const
+        [[nodiscard]] gc::Rect<int> zoneValueCell (int zone, int param) const
         {
             const bool upper = param <= (int) zoneBandHigh;
             const int column = upper ? param - (int) zoneKeyLow : param - (int) zoneTune;
@@ -432,7 +432,7 @@ public:
             return cell.reduced (1, 1);
         }
 
-        [[nodiscard]] juce::Rectangle<int> zoneRemoveCell (int zone) const
+        [[nodiscard]] gc::Rect<int> zoneRemoveCell (int zone) const
         {
             if (compact)
             {
@@ -442,7 +442,7 @@ public:
             return zoneRowArea (zone).removeFromRight (56).reduced (4, 4);
         }
 
-        [[nodiscard]] juce::Rectangle<int> zoneAddRow() const
+        [[nodiscard]] gc::Rect<int> zoneAddRow() const
         {
             // Story 19 hands-check (2026-12-11): lay the rows out by the ACTUAL
             // zone count, not the 8-row reservation. Reserving the maximum put
@@ -456,13 +456,13 @@ public:
             return { 6, top, width - 12, addRowH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> keyStrip() const
+        [[nodiscard]] gc::Rect<int> keyStrip() const
         {
             const int top = zoneAddRow().getBottom() + gap;
             return { 6, top, width - 12, zoneCount * keyRowH + keyAxisH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> keyRow (int zone) const
+        [[nodiscard]] gc::Rect<int> keyRow (int zone) const
         {
             auto strip = keyStrip();
             return strip.removeFromTop (zoneCount * keyRowH)
@@ -487,7 +487,7 @@ public:
                                  (int) ((float) fraction * 127.0f + 0.5f));
         }
 
-        [[nodiscard]] juce::Rectangle<int> sharedCard() const
+        [[nodiscard]] gc::Rect<int> sharedCard() const
         {
             const int top = keyStrip().getBottom() + gap;
             return { 6, top, width - 12, compact ? (2 * rowCompactH + gap) : sharedRowH };
@@ -495,7 +495,7 @@ public:
 
         // The seven shared cells across the card (FLT/CUT/RES upper,
         // ATK/DEC/SUS/REL lower). Compact: two lines of four 44 px cells.
-        [[nodiscard]] juce::Rectangle<int> sharedCell (int param) const
+        [[nodiscard]] gc::Rect<int> sharedCell (int param) const
         {
             const bool upper = param <= (int) sharedRes;
             const int column = upper ? param - (int) sharedFilter : param - (int) sharedAttack;
@@ -515,18 +515,18 @@ public:
             return cell.reduced (1, 1);
         }
 
-        [[nodiscard]] juce::Rectangle<int> sourceCard() const
+        [[nodiscard]] gc::Rect<int> sourceCard() const
         {
             const int top = sharedCard().getBottom() + gap;
             return { 6, top, width - 12, sourceWaveH + gap + sourceLoopH };
         }
 
-        [[nodiscard]] juce::Rectangle<int> sourceWave() const
+        [[nodiscard]] gc::Rect<int> sourceWave() const
         {
             return sourceCard().removeFromTop (sourceWaveH);
         }
 
-        [[nodiscard]] juce::Rectangle<int> sourceLoopStrip() const
+        [[nodiscard]] gc::Rect<int> sourceLoopStrip() const
         {
             return sourceCard().removeFromBottom (sourceLoopH);
         }
@@ -653,7 +653,7 @@ public:
     // Story 32 QA: the host viewport's visible area in the editor's own
     // coordinates; the shared picker is sized to this visible rectangle so its
     // caption and CANCEL stay on screen when the card is scrolled.
-    void setVisibleArea (juce::Rectangle<int> areaInEditor)
+    void setVisibleArea (gc::Rect<int> areaInEditor)
     {
         pickerVisibleArea = areaInEditor;
         layoutPicker();
@@ -674,8 +674,8 @@ public:
     // the paint and hit-test paths use (the headless measurement seam).
     struct CellRects
     {
-        juce::Rectangle<int> name, choke, mute, remove;
-        juce::Rectangle<int> value[10];
+        gc::Rect<int> name, choke, mute, remove;
+        gc::Rect<int> value[10];
     };
     [[nodiscard]] CellRects layerCellRects (int layer) const
     {
@@ -1586,7 +1586,7 @@ private:
     }
 
     AssignPane picker;   // the shared library row model, reused as the add-layer chooser
-    juce::Rectangle<int> pickerVisibleArea {};
+    gc::Rect<int> pickerVisibleArea {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProgramEditor)
 };

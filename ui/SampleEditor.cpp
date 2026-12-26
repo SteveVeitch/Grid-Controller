@@ -81,7 +81,7 @@ void SampleEditor::paint (juce::Graphics& g)
             auto top = midY - hi * halfH;
             auto bottom = midY - lo * halfH;
             g.setColour (juce::Colour (outside ? Pad::buttonIdle : Pad::detailText));
-            g.fillRect (juce::Rectangle<float> ((float) (wave.getX() + px), top, 1.0f,
+            g.fillRect (gc::Rect<float> ((float) (wave.getX() + px), top, 1.0f,
                                                 gc::maxOf (1.0f, bottom - top)));
         }
         // The in/out handles (the §2 amber; the dragged one brightens). A
@@ -105,7 +105,7 @@ void SampleEditor::paint (juce::Graphics& g)
     g.drawFittedText (toolkitText (infoLineText()), infoBounds(), juce::Justification::centredLeft, 1, 0.6f);
 
     // Story 37 (D37-d): the four trim steppers in their own 44 px row.
-    const auto paintStepper = [&] (const juce::Rectangle<int>& cell, const char* label)
+    const auto paintStepper = [&] (const gc::Rect<int>& cell, const char* label)
     {
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (cell);
@@ -119,7 +119,7 @@ void SampleEditor::paint (juce::Graphics& g)
     paintStepper (outPlusCell(), "OUT +");
 
     // The buttons.
-    const auto paintButton = [&] (const juce::Rectangle<int>& cell, const char* label, std::uint32_t fill)
+    const auto paintButton = [&] (const gc::Rect<int>& cell, const char* label, std::uint32_t fill)
     {
         g.setColour (juce::Colour (fill));
         g.fillRect (cell);

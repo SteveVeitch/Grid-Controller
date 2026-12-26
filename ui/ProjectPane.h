@@ -90,21 +90,21 @@ public:
     static constexpr int actionCount = 5;
     static constexpr int scrollBarW = 44;
 
-    [[nodiscard]] juce::Rectangle<int> header() const;
-    [[nodiscard]] juce::Rectangle<int> newCell() const;
-    [[nodiscard]] juce::Rectangle<int> closeCell() const;
-    [[nodiscard]] juce::Rectangle<int> actionRow() const;
-    [[nodiscard]] juce::Rectangle<int> actionCell (int index) const;
-    [[nodiscard]] juce::Rectangle<int> listArea() const;
-    [[nodiscard]] juce::Rectangle<int> listViewportBounds() const;
-    [[nodiscard]] juce::Rectangle<int> rowRect (int index) const;
-    [[nodiscard]] juce::Rectangle<int> renameRow() const;
-    [[nodiscard]] juce::Rectangle<int> renameFieldCell() const;
-    [[nodiscard]] juce::Rectangle<int> renameDoneCell() const;
-    [[nodiscard]] juce::Rectangle<int> renameCancelCell() const;
-    [[nodiscard]] juce::Rectangle<int> deleteCardBounds() const;
-    [[nodiscard]] juce::Rectangle<int> deleteConfirmCell() const;
-    [[nodiscard]] juce::Rectangle<int> deleteCancelCell() const;
+    [[nodiscard]] gc::Rect<int> header() const;
+    [[nodiscard]] gc::Rect<int> newCell() const;
+    [[nodiscard]] gc::Rect<int> closeCell() const;
+    [[nodiscard]] gc::Rect<int> actionRow() const;
+    [[nodiscard]] gc::Rect<int> actionCell (int index) const;
+    [[nodiscard]] gc::Rect<int> listArea() const;
+    [[nodiscard]] gc::Rect<int> listViewportBounds() const;
+    [[nodiscard]] gc::Rect<int> rowRect (int index) const;
+    [[nodiscard]] gc::Rect<int> renameRow() const;
+    [[nodiscard]] gc::Rect<int> renameFieldCell() const;
+    [[nodiscard]] gc::Rect<int> renameDoneCell() const;
+    [[nodiscard]] gc::Rect<int> renameCancelCell() const;
+    [[nodiscard]] gc::Rect<int> deleteCardBounds() const;
+    [[nodiscard]] gc::Rect<int> deleteConfirmCell() const;
+    [[nodiscard]] gc::Rect<int> deleteCancelCell() const;
     [[nodiscard]] juce::TextEditor& renameEditor() noexcept { return renameField; }
 
     void paint (juce::Graphics& g) override;

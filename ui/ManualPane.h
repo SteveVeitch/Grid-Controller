@@ -53,10 +53,10 @@ public:
     static constexpr int contentsRowH = 52;
     static constexpr int scrollBarW = 44;
 
-    [[nodiscard]] juce::Rectangle<int> closeCell() const;
-    [[nodiscard]] juce::Rectangle<int> contentsCell() const;
-    [[nodiscard]] juce::Rectangle<int> viewportBounds() const;
-    [[nodiscard]] juce::Rectangle<int> contentsRow (int index) const;
+    [[nodiscard]] gc::Rect<int> closeCell() const;
+    [[nodiscard]] gc::Rect<int> contentsCell() const;
+    [[nodiscard]] gc::Rect<int> viewportBounds() const;
+    [[nodiscard]] gc::Rect<int> contentsRow (int index) const;
     [[nodiscard]] int bodyHeight() const;
     [[nodiscard]] bool canScrollVertically() const;
     [[nodiscard]] bool canScrollHorizontally() const noexcept { return false; }

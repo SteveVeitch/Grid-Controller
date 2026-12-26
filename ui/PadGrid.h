@@ -698,10 +698,10 @@ private:
     std::array<gc::String, gc::core::kPadBanks> bankNames_ {};
 
     // Geometry, computed once per resize (paint and hit-testing share it).
-    juce::Rectangle<int> modeCells[4] {};   // story 12: the ModeRow's four segments
-    juce::Rectangle<int> bankCells[gc::core::kPadBanks] {};
-    juce::Rectangle<int> tierCells[3] {};
-    juce::Rectangle<int> padCells[gc::core::kPadsPerBank] {};
+    gc::Rect<int> modeCells[4] {};   // story 12: the ModeRow's four segments
+    gc::Rect<int> bankCells[gc::core::kPadBanks] {};
+    gc::Rect<int> tierCells[3] {};
+    gc::Rect<int> padCells[gc::core::kPadsPerBank] {};
 
     AssignPane assignPane;
 
