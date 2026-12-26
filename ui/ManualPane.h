@@ -98,13 +98,13 @@ private:
     void clampScroll();
     void scrollBy (int delta);
     [[nodiscard]] int maxScroll() const;
-    [[nodiscard]] int contentsChosenRow (juce::Point<int> position) const;
+    [[nodiscard]] int contentsChosenRow (gc::Point<int> position) const;
 
     Listener& listener;
     int chapterIndex = -1;   // UI-transient: -1 = the contents list
     int scrollY = 0;
     bool scrollDrag = false;
-    juce::Point<float> dragStart;
+    gc::Point<float> dragStart;
     int dragStartScroll = 0;
     int layoutWidth = -1;
     int layoutChapter = -2;

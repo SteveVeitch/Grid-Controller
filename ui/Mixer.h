@@ -424,7 +424,7 @@ private:
     int dragParam = 0;
     int dragTarget = 0;      // 0 = track, 1 = master (the insert cells' owner)
     int dragType = gc::core::kEffectNone;   // the dragged insert's type (the parameter row's ranges)
-    juce::Point<float> dragStart;
+    gc::Point<float> dragStart;
     int dragStartValue = 0;
     int dragPreview = 0;
     int tapTrackIndex = -1;

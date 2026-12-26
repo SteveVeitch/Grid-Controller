@@ -1069,7 +1069,7 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
     repaint();
 }
 
-bool Sequencer::armDrag (Drag kind, juce::Point<float> position, int startValue)
+bool Sequencer::armDrag (Drag kind, gc::Point<float> position, int startValue)
 {
     drag = kind;
     dragStart = position;
@@ -1610,7 +1610,7 @@ int Sequencer::patternListLimit (bool withStatus) const
     return patternExportCell().getY() - (withStatus ? 52 : 56);
 }
 
-void Sequencer::handlePresetCardPress (juce::Point<int> position)
+void Sequencer::handlePresetCardPress (gc::Point<int> position)
 {
     if (presetCloseCell().contains (position))
     {

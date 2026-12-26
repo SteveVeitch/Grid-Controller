@@ -564,7 +564,7 @@ void ManualPane::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-int ManualPane::contentsChosenRow (juce::Point<int> position) const
+int ManualPane::contentsChosenRow (gc::Point<int> position) const
 {
     if (chapterIndex >= 0 || ! viewportBounds().contains (position))
         return -1;

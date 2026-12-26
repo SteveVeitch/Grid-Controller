@@ -1795,7 +1795,7 @@ private:
         return span;
     }
 
-    [[nodiscard]] int laneAt (juce::Point<int> position) const
+    [[nodiscard]] int laneAt (gc::Point<int> position) const
     {
         const auto g = geometry();
         if (! g.laneViewport().contains (position))

@@ -354,7 +354,7 @@ private:
     {
         bool valid = false;
         int index = -1;
-        juce::Point<float> start;
+        gc::Point<float> start;
     };
     PendingStepper pendingStepper {};
     bool handlePreviewActive = false;

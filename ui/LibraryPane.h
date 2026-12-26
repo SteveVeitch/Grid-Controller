@@ -521,7 +521,7 @@ private:
     // The scroll gesture (touch lists): a drag on the rows area scrolls; a tap
     // (below the move threshold) opens the row.
     bool scrollDragging_ = false;
-    juce::Point<float> scrollDragStart_;
+    gc::Point<float> scrollDragStart_;
     int scrollDragStartOffset_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LibraryPane)

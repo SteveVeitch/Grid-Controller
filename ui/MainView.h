@@ -1008,7 +1008,7 @@ private:
     [[nodiscard]] gc::Rect<int> drawerRepeatCell() const { return drawerCellRect (2); }
     [[nodiscard]] gc::Rect<int> drawerQuantiseNowCell() const { return drawerCellRect (3); }
 
-    void armDrawerDrag (DrawerDrag kind, juce::Point<float> position, int startValue)
+    void armDrawerDrag (DrawerDrag kind, gc::Point<float> position, int startValue)
     {
         drawerDrag = kind;
         drawerDragStart = position;
@@ -1065,14 +1065,14 @@ private:
     // Story 29: the Undo press-and-hold state (see mouseDown/mouseUp/timerCallback).
     bool undoPressArmed = false;
     bool undoHoldFired = false;
-    juce::Point<float> undoPressStart;
+    gc::Point<float> undoPressStart;
     bool commandedMetro = false;        // the metronome's commanded overlay (loopback-1)
     bool commandedRecordArm = false;    // story 10: the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // story 10: the note-repeat toggle's commanded overlay (loopback-1)
     Drawer openDrawer = Drawer::none;    // UI-transient: which strip drawer is open
     int safeAreaBottom = 0;              // the OS's reserved bottom area (Android); 0 elsewhere
     DrawerDrag drawerDrag = DrawerDrag::none;
-    juce::Point<float> drawerDragStart;
+    gc::Point<float> drawerDragStart;
     int drawerDragStartValue = 0;
     int drawerPreview = 0;
     Tab tabIndex = Tab::perform;   // UI-transient

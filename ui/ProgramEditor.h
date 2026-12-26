@@ -955,7 +955,7 @@ public:
     // here): routes the gesture kind's commit/cancel/audition and clears the
     // live-drag state exactly once.
     void endDrag (GestureKind kind, int layer, Param param, int value, bool moved, bool inverted,
-                  const juce::Point<int>& downPosition)
+                  const gc::Point<int>& downPosition)
     {
         dragging = false;
         dragKind = GestureKind::none;
@@ -1072,7 +1072,7 @@ public:
 
 private:
     // Which band row the position is in (−1: outside the rows area).
-    [[nodiscard]] int bandLayerAt (const juce::Point<int>& position) const
+    [[nodiscard]] int bandLayerAt (const gc::Point<int>& position) const
     {
         auto strip = geometry.bandStrip();
         auto rows = strip.removeFromTop ((int) program.layers.size() * Geometry::bandRowH);
@@ -1084,7 +1084,7 @@ private:
 
     // The live gesture's kind (the drag param disambiguates the band edges;
     // the kind routes the release).
-    void beginValueGesture (int layer, const juce::Point<int>& position)
+    void beginValueGesture (int layer, const gc::Point<int>& position)
     {
         dragging = true;
         dragKind = GestureKind::value;
@@ -1106,7 +1106,7 @@ private:
         dragValue = dragStartValue;
     }
 
-    void beginBandGesture (int layer, const juce::Point<int>& position)
+    void beginBandGesture (int layer, const gc::Point<int>& position)
     {
         // Edge grab: within edgeGrabPx of the row's low/high edge the drag
         // edits that edge; elsewhere the gesture is a candidate audition.
@@ -1139,7 +1139,7 @@ private:
         dragStartValue = dragValue;
     }
 
-    void beginMembershipGesture (int layer, Param param, int direction, const juce::Point<int>& position)
+    void beginMembershipGesture (int layer, Param param, int direction, const gc::Point<int>& position)
     {
         // The membership selector: the persisted 0..8 value cycles (+direction,
         // wrapping past 8 to 0 = none), previewed immediately so the RT
@@ -1226,7 +1226,7 @@ private:
 
     // Which parameter cell sits under the position (the name cell maps to
     // paramCount — nothing draggable).
-    [[nodiscard]] Param paramAt (int layer, const juce::Point<int>& position) const
+    [[nodiscard]] Param paramAt (int layer, const gc::Point<int>& position) const
     {
         for (int p = 0; p < (int) paramCount; ++p)
             if (geometry.paramCell (layer, p).contains (position))
@@ -1234,7 +1234,7 @@ private:
         return paramCount;
     }
 
-    void auditionBand (int layer, const juce::Point<int>& position)
+    void auditionBand (int layer, const gc::Point<int>& position)
     {
         if (layer < 0 || layer >= (int) program.layers.size())
             return;
@@ -1333,7 +1333,7 @@ private:
     // and gestures are untouched (a melodic summary routes here, a drum one
     // to the original surface).
     //==========================================================================
-    void mouseDownMelodic (const juce::Point<int>& position)
+    void mouseDownMelodic (const gc::Point<int>& position)
     {
         // The add-zone row (the shared picker, the add-zone flag armed).
         if (geometry.zoneAddRow().contains (position) && (int) program.zones.size() < gc::core::kMaxInstrumentZones)
@@ -1429,7 +1429,7 @@ private:
 
     // Which zone cell sits under the position (the name cell maps to
     // paramCount — nothing draggable).
-    [[nodiscard]] Param zoneParamAt (int zone, const juce::Point<int>& position) const
+    [[nodiscard]] Param zoneParamAt (int zone, const gc::Point<int>& position) const
     {
         for (int p = (int) zoneKeyLow; p <= (int) zoneLoopEnd; ++p)
             if (geometry.zoneValueCell (zone, p).contains (position))
@@ -1437,7 +1437,7 @@ private:
         return paramCount;
     }
 
-    void beginZoneValueGesture (int zone, const juce::Point<int>& position)
+    void beginZoneValueGesture (int zone, const gc::Point<int>& position)
     {
         dragging = true;
         dragKind = GestureKind::value;
@@ -1457,7 +1457,7 @@ private:
         dragValue = dragStartValue;
     }
 
-    void beginSharedGesture (Param param, const juce::Point<int>& position)
+    void beginSharedGesture (Param param, const gc::Point<int>& position)
     {
         dragging = true;
         dragKind = GestureKind::value;
@@ -1471,7 +1471,7 @@ private:
         dragValue = dragStartValue;
     }
 
-    void beginKeyGesture (int zone, const juce::Point<int>& position)
+    void beginKeyGesture (int zone, const gc::Point<int>& position)
     {
         // Edge grab (the band strip's mechanism): within edgeGrabPx of the
         // zone's keyLow/keyHigh edge the drag edits that edge; elsewhere the
@@ -1504,7 +1504,7 @@ private:
         dragStartValue = dragValue;
     }
 
-    void beginLoopGesture (const juce::Point<int>& position)
+    void beginLoopGesture (const gc::Point<int>& position)
     {
         // The handle grab: within edgeGrabPx of the loopStart/loopEnd handle
         // the drag edits that handle (the SELECTED zone's loop — the card
@@ -1563,7 +1563,7 @@ private:
     int dragValue = 0;
     bool dragMoved = false;
     bool dragInverted = false;
-    juce::Point<int> downPosition_ {};
+    gc::Point<int> downPosition_ {};
 
     // Story 12: the melodic card's UI-transient state — the selected zone
     // row (the source card's feed follows), the add-zone picker's armed flag

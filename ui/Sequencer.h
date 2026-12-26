@@ -924,7 +924,7 @@ private:
 
     // Starts a drag gesture if the position sits on its cell; returns true
     // when armed.
-    bool armDrag (Drag kind, juce::Point<float> position, int startValue);
+    bool armDrag (Drag kind, gc::Point<float> position, int startValue);
 
     // Story 9a: the ONE geometry path (recompute from the raw zoom + the
     // requested first column; returns true when the layout changed).
@@ -934,7 +934,7 @@ private:
     void applyZoomAt (float focalX, float newZoom);
 
     // Story 20: the modal chooser's one press handler and its emit.
-    void handlePresetCardPress (juce::Point<int> position);
+    void handlePresetCardPress (gc::Point<int> position);
     void emitPendingPreset();
     void paintPresetCard (juce::Graphics& g) const;
     // Story 39: the chooser's stage/confirm helpers (the one place the name
@@ -958,7 +958,7 @@ private:
     // pointer gesture and swallows the pointer stream; the shell bridge's
     // mouseMagnify owns the zoom (see ui/MultiTouchGuard.h).
     MultiTouchGuard pinchGuard;
-    juce::Point<float> dragStart;
+    gc::Point<float> dragStart;
     int dragStartValue = 0;
     int dragPreview = 0;
     int dragTargetPad = 0;
@@ -1009,7 +1009,7 @@ private:
         int bank = 0;
         int row = 0;
         int step = 0;
-        juce::Point<float> start;
+        gc::Point<float> start;
     };
     PendingTap pendingTap {};
     // Story 30 QA: a LEN stepper commits on RELEASE (like the grid tap), so a
@@ -1018,7 +1018,7 @@ private:
     {
         bool valid = false;
         int direction = 0;
-        juce::Point<float> start;
+        gc::Point<float> start;
     };
     PendingStepper pendingStepper {};
     std::uint32_t melodicRowsMask = 0;
