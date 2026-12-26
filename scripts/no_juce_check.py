@@ -142,10 +142,24 @@ def self_test():
             failures.append(f"expected one hit in ui/Hit.cpp:1, got {hits}")
 
         (root / "CMakeLists.txt").write_text("find_package(Juce)\n", encoding="ascii")
+        (root / "build-test.bat").write_text("rem legacy juce build\n", encoding="ascii")
         _, hits = run_check(root, script)
         paths = sorted(hit[0] for hit in hits)
-        if paths != ["CMakeLists.txt", "ui/Hit.cpp"]:
-            failures.append(f"expected CMakeLists.txt + ui/Hit.cpp hits, got {paths}")
+        if paths != ["CMakeLists.txt", "build-test.bat", "ui/Hit.cpp"]:
+            failures.append(f"expected CMakeLists.txt + build-test.bat + ui/Hit.cpp hits, got {paths}")
+
+        # Generated / pruned directories are never scanned (local build trees).
+        for ignored in ("build", "build-asan", "cmake-build-debug", "out", "dist",
+                        ".cxx", "__pycache__", "node_modules"):
+            directory = root / ignored
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "Generated.cpp").write_text("// legacy JUCE mention\n", encoding="ascii")
+        (root / "core" / "build").mkdir(exist_ok=True)
+        (root / "core" / "build" / "Nested.cpp").write_text("// legacy JUCE mention\n", encoding="ascii")
+        _, hits = run_check(root, script)
+        paths = sorted(hit[0] for hit in hits)
+        if paths != ["CMakeLists.txt", "build-test.bat", "ui/Hit.cpp"]:
+            failures.append(f"pruned directories leaked into the scan: {paths}")
 
     if failures:
         for failure in failures:
