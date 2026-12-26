@@ -1,4 +1,5 @@
 #include "WasapiOutputRouteSource.h"
+#include "base/String.h"
 
 namespace gc::shell::windows
 {

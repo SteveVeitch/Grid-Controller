@@ -59,6 +59,11 @@
 #include "WasapiAudioPort.h"
 #include "WasapiCapturePort.h"
 #include "WasapiOutputRouteSource.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Time.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -79,9 +84,8 @@ public:
     {
         if (appDataOverride.isNotEmpty())
             return appDataOverride;
-        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                   .getChildFile ("GridController")
-                   .getFullPathName();
+        return gc::toolkitFullPath (juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                   .getChildFile ("GridController"));
     }
 
     // The console smokes must never write the owner's app-scoped data (the
@@ -157,8 +161,8 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     // real use — which for a console smoke is the private temp data directory
     // the caller installs (never the UI shell's real one; see the services'
     // override). Directory setup is shell-owned (the file port has no mkdir — AD-11).
-    if (! juce::File (services.appDataDirectory()).createDirectory().wasOk()
-        || ! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    if (! gc::toolkitFile (services.appDataDirectory()).createDirectory().wasOk()
+        || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
     {
         services.log (LogSeverity::error, "smoke: could not create the app-scoped data directories");
         return false;
@@ -172,7 +176,7 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
         services.log (LogSeverity::error, "smoke: could not create the smoke directory");
         return false;
     }
-    const gc::String projectPath = smokeDir.getChildFile ("grid-controller-smoke.gcp").getFullPathName();
+    const gc::String projectPath = gc::toolkitFullPath (smokeDir.getChildFile ("grid-controller-smoke.gcp"));
 
     //==========================================================================
     // Story 4: import -> search -> asset command -> save/reopen -> audition.
@@ -183,8 +187,8 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
     const auto sampleA = smokeDir.getChildFile ("sample-a.wav");
     const auto sampleB = smokeDir.getChildFile ("renamed-copy.wav");
-    if (! gc::core::project::writeAtomically (fs, sampleA.getFullPathName(), wavBytes.data(), wavBytes.size()).ok
-        || ! gc::core::project::writeAtomically (fs, sampleB.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleA), wavBytes.data(), wavBytes.size()).ok
+        || ! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleB), wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (LogSeverity::error, "smoke: could not write the synthesized sample sources");
         return false;
@@ -193,18 +197,18 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     gc::core::project::LibraryIndex index;
     gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
     gc::core::project::Importer::Result imported;
-    if (! importer.import (sampleA.getFullPathName(), "smoke kick one-shot", index, imported).ok)
+    if (! importer.import (gc::toolkitFullPath (sampleA), "smoke kick one-shot", index, imported).ok)
     {
         services.log (LogSeverity::error, "smoke: the import was refused");
         return false;
     }
-    services.log (LogSeverity::info, "smoke: imported '" + sampleA.getFileName() + "' as " + imported.hashHex
+    services.log (LogSeverity::info, "smoke: imported '" + gc::fromToolkitText (sampleA.getFileName()) + "' as " + imported.hashHex
                                          + " (" + imported.meta.format + ", " + gc::String (imported.meta.sampleRate)
                                          + " Hz, " + gc::String (imported.meta.channels) + " ch, "
                                          + gc::String (imported.meta.lengthSamples) + " samples)");
 
     gc::core::project::Importer::Result reImported;
-    if (! importer.import (sampleB.getFullPathName(), "smoke kick renamed", index, reImported).ok
+    if (! importer.import (gc::toolkitFullPath (sampleB), "smoke kick renamed", index, reImported).ok
         || reImported.hashHex != imported.hashHex || ! reImported.alreadyInStore || ! reImported.alreadyInIndex)
     {
         services.log (LogSeverity::error, "smoke: the re-import through another path was not idempotent");
@@ -336,7 +340,7 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
 
     // 6. process-death restore: edit, autosave, then "die" before any explicit
     //    save; the relaunched controller restores the last autosave.
-    const gc::String restorePath = smokeDir.getChildFile ("grid-controller-smoke-restore.gcp").getFullPathName();
+    const gc::String restorePath = gc::toolkitFullPath (smokeDir.getChildFile ("grid-controller-smoke-restore.gcp"));
     {
         gc::core::project::ProjectController dying (fs, services);
         if (! dying.create (restorePath).ok)
@@ -392,7 +396,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     using namespace gc::core::undo;
     gc::shell::windows::PlainFsAdapter fs;
 
-    if (! juce::File (ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    if (! gc::toolkitFile (ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: could not create the store directory");
         return false;
@@ -409,7 +413,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
 
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
     const auto sampleFile = smokeDir.getChildFile ("export-source.wav");
-    if (! writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+    if (! writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: could not write the synthesized source");
         return false;
@@ -418,14 +422,14 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     LibraryIndex index;
     Importer importer (fs, fs, ProjectController::libraryStoreDirectoryFor (services));
     Importer::Result imported;
-    if (auto status = importer.import (sampleFile.getFullPathName(), "export smoke one-shot", index, imported); ! status.ok)
+    if (auto status = importer.import (gc::toolkitFullPath (sampleFile), "export smoke one-shot", index, imported); ! status.ok)
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: the import failed: " + status.reason);
         return false;
     }
 
     ProjectController controller (fs, services);
-    if (! controller.create (smokeDir.getChildFile ("export-project.gcp").getFullPathName()).ok)
+    if (! controller.create (gc::toolkitFullPath (smokeDir.getChildFile ("export-project.gcp"))).ok)
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: the project refused to create");
         return false;
@@ -485,7 +489,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     };
 
     // ---- the mix (24-bit, 48 kHz) ----
-    const auto mixPath = smokeDir.getChildFile ("mix.wav").getFullPathName();
+    const auto mixPath = gc::toolkitFullPath (smokeDir.getChildFile ("mix.wav"));
     gc::core::mixdown::ExportRequest mixRequest;
     {
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
@@ -495,7 +499,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
             return false;
         }
     }
-    const auto mixBytesSize = juce::File (mixPath).getSize();
+    const auto mixBytesSize = gc::toolkitFile (mixPath).getSize();
     const int totalBars = 1 + (int) gc::core::kExportTailBars;
     const std::int64_t expectedFrames = (std::int64_t) totalBars
                                         * gc::core::engine::Transport::barLengthSamples ((int) gc::core::kDefaultSampleRateHz,
@@ -525,7 +529,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     stemRequest.sampleRateHz = gc::core::kExportRate44100;
     {
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
-        if (! exporter.begin (stemRequest, {}, stemsDir.getFullPathName()).ok || ! runToEnd (exporter))
+        if (! exporter.begin (stemRequest, {}, gc::toolkitFullPath (stemsDir)).ok || ! runToEnd (exporter))
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: the stems export failed: " + exporter.result().reason);
             return false;
@@ -540,7 +544,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     services.log (gc::core::io::LogSeverity::info, "export smoke: the stems landed (one track, 16-bit/44.1 kHz)");
 
     // ---- cancel removes the partial file ----
-    const auto cancelPath = smokeDir.getChildFile ("cancel.wav").getFullPathName();
+    const auto cancelPath = gc::toolkitFullPath (smokeDir.getChildFile ("cancel.wav"));
     {
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
         if (! exporter.begin (mixRequest, cancelPath, {}).ok)
@@ -548,7 +552,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
         gc::core::mixdown::ExportProgress progress;
         gc::ignoreUnused (exporter.renderChunk (gc::core::kExportChunkFrames, progress));
         exporter.cancel();
-        if (juce::File (cancelPath).existsAsFile())
+        if (gc::toolkitFile (cancelPath).existsAsFile())
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: cancel left the partial file behind");
             return false;
@@ -558,11 +562,11 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
 
     // ---- the named refusals ----
     ProjectController empty (fs, services);
-    if (! empty.create (smokeDir.getChildFile ("empty-project.gcp").getFullPathName()).ok)
+    if (! empty.create (gc::toolkitFullPath (smokeDir.getChildFile ("empty-project.gcp"))).ok)
         return false;
     {
         gc::core::mixdown::MixdownExporter exporter (empty, fs, services);
-        const auto status = exporter.begin (mixRequest, smokeDir.getChildFile ("nothing.wav").getFullPathName(), {});
+        const auto status = exporter.begin (mixRequest, gc::toolkitFullPath (smokeDir.getChildFile ("nothing.wav")), {});
         if (status.ok || ! status.reason.contains ("nothing arranged"))
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: the empty arrangement was not refused");
@@ -573,7 +577,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
         gc::core::mixdown::ExportRequest bad;
         bad.bitDepth = 32;
-        const auto status = exporter.begin (bad, smokeDir.getChildFile ("bad.wav").getFullPathName(), {});
+        const auto status = exporter.begin (bad, gc::toolkitFullPath (smokeDir.getChildFile ("bad.wav")), {});
         if (status.ok || ! status.reason.contains ("16 or 24"))
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: the bad format was not refused");
@@ -592,7 +596,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     using namespace gc::core::undo;
     gc::shell::windows::PlainFsAdapter fs;
 
-    if (! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    if (! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
     {
         services.log (LogSeverity::error, "pack smoke: could not create the store directory");
         return false;
@@ -624,25 +628,25 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     for (int length : { 4800, 5400, 6000, 6600, 7200 })
         wavBytes.push_back (makeWavBytes (1, (int) kDefaultSampleRateHz, (int) length));
     for (std::size_t w = 0; w < wavNames.size(); ++w)
-        if (! writeAtomically (fs, packDir.getChildFile (wavNames[(int) w]).getFullPathName(), wavBytes[w].data(), (int) wavBytes[w].size()).ok)
+        if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile (gc::toolkitText (wavNames[(int) w]))), wavBytes[w].data(), (int) wavBytes[w].size()).ok)
         {
             services.log (LogSeverity::error, "pack smoke: could not write the pack's samples");
             return false;
         }
-    if (! writeAtomically (fs, previewsDir.getChildFile ("Preview One.WAV").getFullPathName(),
+    if (! writeAtomically (fs, gc::toolkitFullPath (previewsDir.getChildFile ("Preview One.WAV")),
                            wavBytes[0].data(), wavBytes[0].size()).ok)
     {
         services.log (LogSeverity::error, "pack smoke: could not write the preview");
         return false;
     }
-    if (! writeAtomically (fs, packDir.getChildFile ("Alpha Kit.mpcpattern").getFullPathName(),
+    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Alpha Kit.mpcpattern")),
                            "pattern").ok)
     {
         services.log (LogSeverity::error, "pack smoke: could not write the pattern file");
         return false;
     }
 
-    if (! writeAtomically (fs, packDir.getChildFile ("Expansion.xml").getFullPathName(),
+    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Expansion.xml")),
                            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                            "<expansion version=\"2.0.0.0\"><identifier>com.smoke.pack</identifier>"
                            "<title>Smoke Pack</title><type>drum</type></expansion>").ok)
@@ -650,7 +654,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         services.log (LogSeverity::error, "pack smoke: could not write Expansion.xml");
         return false;
     }
-    if (! writeAtomically (fs, packDir.getChildFile ("Cache.json").getFullPathName(),
+    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Cache.json")),
                            "{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\", \"Beta Kit.xpm\" ], "
                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\", \"Hat One.WAV\", "
                            "\"Clap One.WAV\", \"Tom One.WAV\" ] } }").ok)
@@ -658,7 +662,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         services.log (LogSeverity::error, "pack smoke: could not write Cache.json");
         return false;
     }
-    if (! writeAtomically (fs, packDir.getChildFile ("TagsCache.json").getFullPathName(),
+    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("TagsCache.json")),
                            "{ \"value0\": { \"items\": ["
                            "{ \"type\": 0, \"name\": \"Kick One\", \"fileName\": \"Kick One.WAV\","
                            "  \"tags\": { \"value0\": [], \"value1\": [], \"value2\": [],"
@@ -674,7 +678,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     // Kit Alpha: instruments 1..3 on bank 0 (pads 0..2, two layers on pad 0),
     // TuneFine + SimultTarget + an out-of-range MuteGroup — the stated counts.
-    if (! writeAtomically (fs, packDir.getChildFile ("Alpha Kit.xpm").getFullPathName(),
+    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Alpha Kit.xpm")),
                            "<?xml version=\"1.0\"?>\n"
                            "<MPCVObject>\n  <Program type=\"Drum\">\n    <ProgramName>Alpha Kit</ProgramName>\n"
                            "    <Instrument number=\"1\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
@@ -712,7 +716,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     // Kit Beta: a >32-char ProgramName (the truncation is stated) and its ONLY
     // populated instrument on slot 17 — the >16 spill onto a consecutive bank.
-    if (! writeAtomically (fs, packDir.getChildFile ("Beta Kit.xpm").getFullPathName(),
+    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Beta Kit.xpm")),
                            "<?xml version=\"1.0\"?>\n"
                            "<MPCVObject>\n  <Program type=\"Drum\">\n"
                            "    <ProgramName>Beta Kit With A Deliberately Overlong Program Name</ProgramName>\n"
@@ -736,7 +740,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    if (! pack.analyze (packDir.getFullPathName(), analysis, reason).ok)
+    if (! pack.analyze (gc::toolkitFullPath (packDir), analysis, reason).ok)
     {
         services.log (LogSeverity::error, "pack smoke: the loose analysis was refused: " + reason);
         return false;
@@ -940,7 +944,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
             builder.addFile (packDir.getChildFile ("Beta Kit.xpm"), 0, "Beta Kit.xpm");
             builder.addFile (packDir.getChildFile ("Alpha Kit.mpcpattern"), 0, "Alpha Kit.mpcpattern");
             for (const auto& name : wavNames)
-                builder.addFile (packDir.getChildFile (name), 0, name);
+                builder.addFile (packDir.getChildFile (gc::toolkitText (name)), 0, gc::toolkitText (name));
             
             double progress = 0.0;
             out.flush();
@@ -952,7 +956,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         }
 
         PackImporter::Analysis xpaAnalysis;
-        if (! pack.analyze (xpaFile.getFullPathName(), xpaAnalysis, reason).ok)
+        if (! pack.analyze (gc::toolkitFullPath (xpaFile), xpaAnalysis, reason).ok)
         {
             services.log (LogSeverity::error, "pack smoke: the .xpa analysis was refused: " + reason);
             return false;
@@ -989,12 +993,12 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
             packDir.getChildFile (name).copyFileTo (brokenPack.getChildFile (name));
         // The broken pack's own cache lists ONLY the Alpha program (the copy
         // exercise never depends on the inventory).
-        gc::ignoreUnused (writeAtomically (fs, brokenPack.getChildFile ("Cache.json").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (brokenPack.getChildFile ("Cache.json")),
                                              gc::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\" ], "
                                                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\" ] } }")));
-        if (! writeAtomically (fs, brokenPack.getChildFile ("Kick One.WAV").getFullPathName(),
+        if (! writeAtomically (fs, gc::toolkitFullPath (brokenPack.getChildFile ("Kick One.WAV")),
                                wavBytes[0].data(), wavBytes[0].size()).ok
-            || ! writeAtomically (fs, brokenPack.getChildFile ("Snare One.WAV").getFullPathName(),
+            || ! writeAtomically (fs, gc::toolkitFullPath (brokenPack.getChildFile ("Snare One.WAV")),
                                   "not a wav", 9).ok)
         {
             services.log (LogSeverity::error, "pack smoke: could not write the broken pack's samples");
@@ -1002,7 +1006,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         }
         LibraryIndex brokenIndex;
         PackImporter::Analysis brokenAnalysis;
-        if (! pack.analyze (brokenPack.getFullPathName(), brokenAnalysis, reason).ok)
+        if (! pack.analyze (gc::toolkitFullPath (brokenPack), brokenAnalysis, reason).ok)
         {
             services.log (LogSeverity::error, "pack smoke: the broken-pack analysis was refused: " + reason);
             return false;
@@ -1035,7 +1039,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     // ---- the container's v11 codec + the v10 migration ----
     {
-        const auto v11Path = smokeDir.getChildFile ("bank-names.gcp").getFullPathName();
+        const auto v11Path = gc::toolkitFullPath (smokeDir.getChildFile ("bank-names.gcp"));
         if (! Container::save (fs, v11Path, doc, nullptr).ok)
         {
             services.log (LogSeverity::error, "pack smoke: the v11 save was refused");
@@ -1074,7 +1078,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
             }
             fileText = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
         }
-        const auto parsed = juce::JSON::parse (fileText);
+        const auto parsed = juce::JSON::parse (gc::toolkitText (fileText));
         auto* object = parsed.getDynamicObject();
         if (object == nullptr)
         {
@@ -1150,10 +1154,10 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
                               .getChildFile ("GridControllerStory5EngineSmoke");
     smokeDir.deleteRecursively();
     if (! smokeDir.createDirectory().wasOk()
-        || ! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk()
+        || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk()
         // Story 15: the stream cache directory — the shell owns directory
         // creation (the file port has no mkdir, the blob-store precedent).
-        || ! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
+        || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
                  .getChildFile (gc::core::project::Importer::kStreamCacheDirName)
                  .createDirectory().wasOk())
     {
@@ -1165,7 +1169,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     // are committed to the repo).
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
     const auto sampleFile = smokeDir.getChildFile ("engine-sample.wav");
-    if (! gc::core::project::writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (LogSeverity::error, "engine smoke: could not write the synthesized sample source");
         return false;
@@ -1174,13 +1178,13 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     gc::core::project::LibraryIndex index;
     gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
     gc::core::project::Importer::Result imported;
-    if (! importer.import (sampleFile.getFullPathName(), "engine smoke one-shot", index, imported).ok)
+    if (! importer.import (gc::toolkitFullPath (sampleFile), "engine smoke one-shot", index, imported).ok)
     {
         services.log (LogSeverity::error, "engine smoke: the import was refused");
         return false;
     }
 
-    const auto projectPath = smokeDir.getChildFile ("engine-smoke.gcp").getFullPathName();
+    const auto projectPath = gc::toolkitFullPath (smokeDir.getChildFile ("engine-smoke.gcp"));
     gc::core::project::ProjectController controller (fs, services);
     if (! controller.create (projectPath).ok)
         return false;
@@ -2520,7 +2524,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
 
         // The save/reload: the region's fields persist and the bar grid
         // re-derives the SAME start sample on the fresh doc.
-        const auto savedPath = smokeDir.getChildFile ("engine-smoke-story15.gcp").getFullPathName();
+        const auto savedPath = gc::toolkitFullPath (smokeDir.getChildFile ("engine-smoke-story15.gcp"));
         if (! gc::core::project::Container::save (fs, savedPath, controller.doc(), nullptr).ok)
             return fail15 ("the story-15 leg's save was refused");
         gc::core::project::ProjectDoc reloaded;
@@ -2603,9 +2607,9 @@ public:
     bool setup()
     {
         // Directory setup is shell-owned (the file port has no mkdir — AD-11).
-        if (! juce::File (services.appDataDirectory()).createDirectory().wasOk()
-            || ! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk()
-            || ! juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk())
+        if (! gc::toolkitFile (services.appDataDirectory()).createDirectory().wasOk()
+            || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk()
+            || ! gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk())
         {
             services.log (LogSeverity::error, "ui: could not create the app-scoped data directories");
             return false;
@@ -2613,7 +2617,7 @@ public:
         // Story 15 (D3): the stream cache directory — the shell owns directory
         // creation (the blob-store precedent); a missing stream dir would
         // refuse every mint naming it.
-        if (! juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
+        if (! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
                   .getChildFile (gc::core::project::Importer::kStreamCacheDirName)
                   .createDirectory().wasOk())
         {
@@ -2655,14 +2659,14 @@ public:
             smokeDir.createDirectory();
             const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
             const auto sampleFile = smokeDir.getChildFile ("ui-default.wav");
-            if (! gc::core::project::writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+            if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
             {
                 services.log (LogSeverity::error, "ui: could not write the default sample source");
                 return false;
             }
             gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
             gc::core::project::Importer::Result imported;
-            if (! importer.import (sampleFile.getFullPathName(), "ui default one-shot", index, imported).ok
+            if (! importer.import (gc::toolkitFullPath (sampleFile), "ui default one-shot", index, imported).ok
                 || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
             {
                 services.log (LogSeverity::error, "ui: the default import was refused");
@@ -2678,7 +2682,7 @@ public:
         // once; launch opens the registry's active project or creates the
         // default on a first run.
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
-        const gc::String legacyPath = juce::File (services.appDataDirectory()).getChildFile ("ui-grid.gcp").getFullPathName();
+        const gc::String legacyPath = gc::toolkitFullPath (gc::toolkitFile (services.appDataDirectory()).getChildFile ("ui-grid.gcp"));
         const auto launch = projectLaunchOpen (*controller, services, legacyPath);
         if (! launch.ok)
         {
@@ -3630,7 +3634,7 @@ private:
     void sequencerPatternExportRequested (const gc::String& name) override
     {
         const auto initial = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
-                                 .getChildFile (name + gc::core::kPatternFileSuffix);
+                                 .getChildFile (gc::toolkitText (name + gc::core::kPatternFileSuffix));
         patternSaveChooser_ = std::make_unique<juce::FileChooser> ("Export pattern file", initial,
                                                                    "*.gcpat", true);
         const int flags = juce::FileBrowserComponent::saveMode
@@ -3639,12 +3643,12 @@ private:
         patternSaveChooser_->launchAsync (flags, [this, name] (const juce::FileChooser& chooser)
         {
             const auto chosen = chooser.getResult();
-            if (chosen == juce::File())
+            if (chosen == gc::toolkitFile ())
                 return;
             auto destination = chosen;
             if (! destination.getFileName().endsWithIgnoreCase (gc::core::kPatternFileSuffix))
                 destination = destination.getSiblingFile (destination.getFileName() + gc::core::kPatternFileSuffix);
-            patternShellExportTo (mainView, fs, services, name, fs, destination.getFullPathName(), true);
+            patternShellExportTo (mainView, fs, services, name, fs, gc::toolkitFullPath (destination), true);
         });
     }
 
@@ -3658,9 +3662,9 @@ private:
         patternOpenChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
         {
             const auto chosen = chooser.getResult();
-            if (chosen == juce::File())
+            if (chosen == gc::toolkitFile ())
                 return;
-            patternShellImportFrom (mainView, fs, chosen.getFullPathName(), fs, services);
+            patternShellImportFrom (mainView, fs, gc::toolkitFullPath (chosen), fs, services);
         });
     }
 
@@ -4113,7 +4117,7 @@ private:
             gc::StringArray picks;
             for (const auto& url : chooser.getURLResults())
                 if (url.isLocalFile())
-                    picks.add (url.getLocalFile().getFullPathName());
+                    picks.add (gc::toolkitFullPath (url.getLocalFile()));
             if (picks.isEmpty())
                 return;
             beginImport (picks);
@@ -4703,7 +4707,7 @@ private:
             });
             if (importAbort_.load())
                 break;
-            const auto name = juce::File (picks[i]).getFileNameWithoutExtension();
+            const gc::String name = gc::fromToolkitText (gc::toolkitFile (picks[i]).getFileNameWithoutExtension());
             gc::core::project::Importer::Result imported;
             const auto status = importer.import (picks[i], name, scratch, imported);
             if (status.ok)
@@ -5433,7 +5437,7 @@ private:
         auto options = juce::MessageBoxOptions()
                            .withIconType (juce::MessageBoxIconType::QuestionIcon)
                            .withTitle ("Remove track")
-                           .withMessage (text)
+                           .withMessage (gc::toolkitText (text))
                            .withButton ("Remove", 1)
                            .withButton ("Cancel", 0);
         juce::AlertWindow::showAsync (options, [this, trackId] (int result) {
@@ -5833,12 +5837,12 @@ private:
         exportChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
         {
             const auto chosen = chooser.getResult();
-            if (chosen == juce::File())
+            if (chosen == gc::toolkitFile ())
                 return;
             if (exportStems_)
-                startExport (chosen.getFullPathName(), chosen.getFullPathName());
+                startExport (gc::toolkitFullPath (chosen), gc::toolkitFullPath (chosen));
             else
-                startExport (chosen.getFullPathName(), {});
+                startExport (gc::toolkitFullPath (chosen), {});
         });
     }
 
@@ -6855,7 +6859,7 @@ int main (int argc, char* argv[])
                                       .getChildFile ("GridControllerConsoleSmokeData");
         smokeDataDir.deleteRecursively();
         smokeDataDir.createDirectory();
-        services.setAppDataDirectoryOverride (smokeDataDir.getFullPathName());
+        services.setAppDataDirectoryOverride (gc::toolkitFullPath (smokeDataDir));
 
         services.log (gc::core::io::LogSeverity::info,
                       "grid-controller windows test bed - story 14 (engine core, sequencer, pad ingress, drum programs, "

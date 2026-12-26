@@ -1,6 +1,8 @@
 #include "SafWriteAdapter.h"
 
 #include <limits>
+#include "base/String.h"
+#include "base/Math.h"
 
 namespace gc::shell::android
 {

@@ -9,6 +9,7 @@
 
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
+#include "base/String.h"
 
 namespace gc::shell::android
 {

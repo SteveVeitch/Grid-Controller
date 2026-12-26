@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include "io/IPlatformServicesPort.h"
+#include "base/String.h"
 
 namespace gc::shell::android
 {

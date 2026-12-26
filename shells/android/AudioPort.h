@@ -12,6 +12,8 @@
 #include "Constants.h"
 #include "io/IAudioIoPort.h"
 #include "io/IPlatformServicesPort.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
 
 namespace gc::shell::android
 {

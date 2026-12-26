@@ -20,6 +20,7 @@ public:
     String() = default;
     String (const char* utf8);
     String (const char* utf8, int byteLength);
+    String (const wchar_t* wide);
     String (const std::string& utf8) : utf8_ (utf8) {}
     String (std::string_view utf8) : utf8_ (utf8) {}
 

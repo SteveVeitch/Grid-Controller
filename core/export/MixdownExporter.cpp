@@ -105,7 +105,15 @@ gc::String MixdownExporter::stemFileNameFor (int index, const gc::String& trackN
     gc::String safe;
     for (const auto character : trackName)
     {
-        if (juce::CharacterFunctions::isLetterOrDigit (character) || character == ' ' || character == '-'
+        const auto letterOrDigit = [character]()
+        {
+#if defined (_WIN32)
+            return juce::CharacterFunctions::isLetterOrDigit (static_cast<std::uint32_t> (character));
+#else
+            return juce::CharacterFunctions::isLetterOrDigit (static_cast<wchar_t> (character));
+#endif
+        }();
+        if (letterOrDigit || character == ' ' || character == '-'
             || character == '_')
             safe += gc::String::charToString (character);
         else

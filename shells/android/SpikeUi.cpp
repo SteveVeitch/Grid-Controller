@@ -83,6 +83,11 @@
 #include "ui/ShellOrchestration.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Time.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::shell::android
 {
@@ -153,19 +158,19 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     gc::shell::android::AppFsAdapter fs;
 
     const gc::String appData = services.appDataDirectory();
-    const gc::String projectPath = juce::File (appData).getChildFile ("story3-smoke.gcp").getFullPathName();
+    const gc::String projectPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story3-smoke.gcp"));
     // The smoke's OWN index path: this smoke runs at every Android launch, and
     // saving its one-entry scratch index to the production
     // libraryIndexPathFor(...) wiped the real library index (names) each time —
     // pack imports then relinked as missing and preset role matching found
     // nothing. A private path keeps the smoke hermetic.
-    const gc::String smokeIndexPath = juce::File (appData).getChildFile ("story3-smoke-index.json").getFullPathName();
+    const gc::String smokeIndexPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story3-smoke-index.json"));
     const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
 
     services.log (LogSeverity::info, "story4 smoke: import and audition smoke at " + projectPath);
 
     // The blob store is shell-owned directory setup (the file port has no mkdir).
-    if (! juce::File (storeDirectory).createDirectory().wasOk())
+    if (! gc::toolkitFile (storeDirectory).createDirectory().wasOk())
     {
         services.log (LogSeverity::error, "story4 smoke: could not create the library store directory");
         return;
@@ -197,8 +202,8 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     // adapter (the store side stays app-scoped through AppFsAdapter) — the same
     // importer both shells use, AD-9.
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
-    const auto sampleFile = juce::File (appData).getChildFile ("smoke-sample.wav");
-    if (! gc::core::project::writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+    const auto sampleFile = gc::toolkitFile (appData).getChildFile ("smoke-sample.wav");
+    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (LogSeverity::error, "story4 smoke: could not write the synthesized sample source");
         return;
@@ -208,7 +213,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     gc::core::project::LibraryIndex index;
     gc::core::project::Importer importer (safSource, fs, storeDirectory);
     gc::core::project::Importer::Result imported;
-    if (auto s = importer.import (sampleFile.getFullPathName(), "smoke kick one-shot", index, imported); ! s.ok)
+    if (auto s = importer.import (gc::toolkitFullPath (sampleFile), "smoke kick one-shot", index, imported); ! s.ok)
     {
         services.log (LogSeverity::error, "story4 smoke: the SAF import was refused: " + s.reason);
         return;
@@ -233,19 +238,19 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     // enumeration) run from the Library pane's IMPORT control.
     //============================================================================
     {
-        const auto packDir = juce::File (appData).getChildFile ("story16a-pack");
+        const auto packDir = gc::toolkitFile (appData).getChildFile ("story16a-pack");
         packDir.deleteRecursively();
         packDir.createDirectory();
         gc::shell::android::AppFsAdapter packFs;
         const auto packBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 4800);
         const auto snareBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 5400);
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Expansion.xml").getFullPathName(),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Expansion.xml")),
                                              gc::String ("<expansion><identifier>com.story16a</identifier>"
                                                            "<title>Story16a Pack</title></expansion>")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Cache.json").getFullPathName(),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Cache.json")),
                                              gc::String ("{ \"value0\": { \"programs\": [ \"Kit A.xpm\", \"Kit B.xpm\" ], "
                                                            "\"samples\": [ \"Kick.WAV\", \"Snare.WAV\", \"Tom.WAV\" ] } }")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kit A.xpm").getFullPathName(),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Kit A.xpm")),
                                              gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Kit A</ProgramName>"
                                                            "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                            "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -256,7 +261,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                                                            "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
                                                            "<SampleName>Snare</SampleName></Layer></Layers></Instrument>"
                                                            "</Program></MPCVObject>")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kit B.xpm").getFullPathName(),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Kit B.xpm")),
                                              gc::String ("<MPCVObject><Program type=\"Drum\">"
                                                            "<ProgramName>Kit B With An Overlong Program Name</ProgramName>"
                                                            "<Instrument number=\"17\"><MuteGroup>0</MuteGroup><Layers>"
@@ -264,9 +269,9 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                                                            "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
                                                            "<SampleName>Tom</SampleName></Layer></Layers></Instrument>"
                                                            "</Program></MPCVObject>")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kick.WAV").getFullPathName(), packBytes.data(), packBytes.size()));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Snare.WAV").getFullPathName(), snareBytes.data(), snareBytes.size()));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Tom.WAV").getFullPathName(), packBytes.data(), packBytes.size()));
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Kick.WAV")), packBytes.data(), packBytes.size()));
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Snare.WAV")), snareBytes.data(), snareBytes.size()));
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Tom.WAV")), packBytes.data(), packBytes.size()));
 
         auto treeDoc = juce::AndroidDocument::fromFile (packDir);
         gc::shell::android::SafTreeAdapter safTree (treeDoc);
@@ -338,7 +343,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     // this leg proves the Android shell's write path and the exact container).
     //============================================================================
     {
-        const auto exportProject = juce::File (appData).getChildFile ("story16-export.gcp").getFullPathName();
+        const auto exportProject = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story16-export.gcp"));
         gc::ignoreUnused (fs.remove (exportProject));
         gc::ignoreUnused (fs.remove (exportProject + ".lock"));
         gc::ignoreUnused (fs.remove (gc::core::project::ProjectController::autosavePathFor (services, exportProject)));
@@ -392,7 +397,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             return;
         }
 
-        const auto outPath = juce::File (appData).getChildFile ("story16-export.wav").getFullPathName();
+        const auto outPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story16-export.wav"));
         gc::ignoreUnused (fs.remove (outPath));
         gc::core::mixdown::ExportRequest request;
         request.bitDepth = gc::core::kExportBitDepth16;
@@ -417,10 +422,10 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                              * (std::int64_t) gc::core::kExportRate44100)
                             / (std::int64_t) gc::core::kDefaultSampleRateHz;
         const auto expectedSize = 44 + frames * 4;
-        if ((std::int64_t) juce::File (outPath).getSize() != expectedSize)
+        if ((std::int64_t) gc::toolkitFile (outPath).getSize() != expectedSize)
         {
             services.log (LogSeverity::error, "story16 smoke: the exported file is "
-                                                  + gc::String ((std::int64_t) juce::File (outPath).getSize())
+                                                  + gc::String ((std::int64_t) gc::toolkitFile (outPath).getSize())
                                                   + " bytes, expected " + gc::String ((std::int64_t) expectedSize));
             return;
         }
@@ -1461,10 +1466,10 @@ public:
     {
         const gc::String appData = services.appDataDirectory();
         const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-        if (! juce::File (storeDirectory).createDirectory().wasOk()
+        if (! gc::toolkitFile (storeDirectory).createDirectory().wasOk()
             // Story 15: the stream cache directory — the shell owns directory
             // creation (the file port has no mkdir, the blob-store precedent).
-            || ! juce::File (storeDirectory).getChildFile (gc::core::project::Importer::kStreamCacheDirName)
+            || ! gc::toolkitFile (storeDirectory).getChildFile (gc::core::project::Importer::kStreamCacheDirName)
                        .createDirectory().wasOk())
         {
             services.log (LogSeverity::error, "pad grid: could not create the library store directories");
@@ -1504,8 +1509,8 @@ public:
         if (indexWasEmpty && acceptanceMode == acceptanceOff)
         {
             const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
-            const auto sampleFile = juce::File (appData).getChildFile ("grid-ui-default.wav");
-            if (! gc::core::project::writeAtomically (fs, sampleFile.getFullPathName(), wavBytes.data(), wavBytes.size()).ok)
+            const auto sampleFile = gc::toolkitFile (appData).getChildFile ("grid-ui-default.wav");
+            if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
             {
                 services.log (LogSeverity::error, "pad grid: could not write the default sample source");
                 return false;
@@ -1513,7 +1518,7 @@ public:
             gc::shell::android::SafReadAdapter safSource (juce::AndroidDocument::fromFile (sampleFile));
             gc::core::project::Importer importer (safSource, fs, storeDirectory);
             gc::core::project::Importer::Result imported;
-            if (! importer.import (sampleFile.getFullPathName(), "grid default one-shot", index, imported).ok
+            if (! importer.import (gc::toolkitFullPath (sampleFile), "grid default one-shot", index, imported).ok
                 || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
             {
                 services.log (LogSeverity::error, "pad grid: the default import was refused");
@@ -1532,12 +1537,12 @@ public:
             // store as Project-1 once; launch opens the registry's active
             // project or creates the default on a first run. The acceptance
             // harness keeps its own grid-acceptance.gcp path below.
-            if (! juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk())
+            if (! gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk())
             {
                 services.log (LogSeverity::error, "pad grid: could not create the projects directory");
                 return false;
             }
-            const gc::String legacyPath = juce::File (appData).getChildFile ("grid-ui.gcp").getFullPathName();
+            const gc::String legacyPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("grid-ui.gcp"));
             const auto launch = projectLaunchOpen (*controller, services, legacyPath);
             if (! launch.ok)
             {
@@ -1549,7 +1554,7 @@ public:
         }
         else
         {
-            projectPath = juce::File (appData).getChildFile ("grid-acceptance.gcp").getFullPathName();
+            projectPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("grid-acceptance.gcp"));
             if (acceptanceMode == acceptanceRun)
             {
                 // A clean build each run: clear the acceptance project and its
@@ -1901,7 +1906,7 @@ private:
         auto options = juce::MessageBoxOptions()
                            .withIconType (juce::MessageBoxIconType::QuestionIcon)
                            .withTitle ("Remove track")
-                           .withMessage (text)
+                           .withMessage (gc::toolkitText (text))
                            .withButton ("Remove", 1)
                            .withButton ("Cancel", 0);
         juce::AlertWindow::showAsync (options, [this, trackId] (int result) {
@@ -1946,7 +1951,7 @@ private:
     {
     public:
         explicit MainWindow (gc::ui::MainView* view)
-            : DocumentWindow (gc::String (JUCE_APPLICATION_NAME_STRING),
+            : DocumentWindow (gc::toolkitText (JUCE_APPLICATION_NAME_STRING),
                               juce::Desktop::getInstance().getDefaultLookAndFeel()
                                                           .findColour (backgroundColourId),
                               allButtons)
@@ -3542,7 +3547,7 @@ public:
         if (auto* primary = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
             services.log (LogSeverity::info,
                           "display settle: JUCE display id=" + gc::String (primary->isMain ? "main" : "secondary")
-                              + " bounds=" + primary->userBounds.toString()
+                              + " bounds=" + gc::fromToolkitText (primary->userBounds.toString())
                               + " scale=" + gc::String (primary->scale, 2));
         const auto before = mainWindow->getBounds();
         const int styleFlags = peer->getStyleFlags();
@@ -3560,8 +3565,8 @@ public:
 
         services.log (LogSeverity::info,
                       "display settle: window re-attached (flags=" + gc::String (styleFlags)
-                          + " bounds before=" + before.toString()
-                          + " after=" + mainWindow->getBounds().toString() + ")");
+                          + " bounds before=" + gc::fromToolkitText (before.toString())
+                          + " after=" + gc::fromToolkitText (mainWindow->getBounds().toString()) + ")");
         if (mainView != nullptr)
             mainView->resized();
     }
@@ -3619,7 +3624,7 @@ public:
             // The SAF tree pick: the pack folder (the riskiest glue — if the
             // Fold7's child enumeration proves unreliable, the owner's
             // fallback is the .xpa single-document pick, stated in the pane).
-            auto treeDoc = juce::AndroidDocument::fromTree (juce::URL (treeUri[0]));
+            auto treeDoc = juce::AndroidDocument::fromTree (juce::URL (gc::toolkitText (treeUri[0])));
             if (! treeDoc.hasValue())
             {
                 failImportFeed ("the SAF tree pick could not be opened (the tree stage)");
@@ -3657,7 +3662,7 @@ public:
             bool isArchive = uri.fromLastOccurrenceOf (".", false, true).equalsIgnoreCase ("xpa");
             if (! isArchive)
             {
-                auto probe = juce::AndroidDocument::fromDocument (juce::URL (uri));
+                auto probe = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (uri)));
                 if (probe.hasValue() && probe.getInfo().getName().endsWithIgnoreCase (".xpa"))
                     isArchive = true;
             }
@@ -3675,7 +3680,7 @@ public:
             // A mixed .xpa + loose selection: the .xpa pick wins; the loose
             // picks are stated in the summary (never silently dropped).
             ignoredLoosePicks_ = looseUris.size();
-            auto archiveDoc = juce::AndroidDocument::fromDocument (juce::URL (archiveUri));
+            auto archiveDoc = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (archiveUri)));
             if (! archiveDoc.hasValue())
             {
                 failImportFeed ("the .xpa document could not be opened (the archive stage)");
@@ -3693,7 +3698,7 @@ public:
             // suffix, else a `<saf-pick>.xpa` placeholder — never a
             // non-suffixed "<saf .xpa>", which would refuse as "neither a pack
             // folder nor an .xpa archive".
-            const auto archiveName = archiveDoc.getInfo().getName();
+            const gc::String archiveName = fromToolkitText (archiveDoc.getInfo().getName());
             const gc::String archiveLogical = archiveName.endsWithIgnoreCase (".xpa")
                                                     ? archiveName
                                                     : gc::String ("<saf-pick>.xpa");
@@ -3727,7 +3732,7 @@ public:
             });
             if (importAbort_.load())
                 break;
-            auto doc = juce::AndroidDocument::fromDocument (juce::URL (looseUris[i]));
+            auto doc = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (looseUris[i])));
             if (! doc.hasValue())
             {
                 results.emplace_back (gc::String(), "document", gc::core::project::LibraryIndex::FormatMeta {},
@@ -3736,8 +3741,9 @@ public:
             }
             auto docFs = std::make_unique<gc::shell::android::SafReadAdapter> (doc);
             gc::core::project::Importer docImporter (*docFs, *appStoreFs, storeDirectory);
-            const auto name = doc.getInfo().getName().isNotEmpty()
-                                  ? doc.getInfo().getName().upToLastOccurrenceOf (".", false, false)
+            const auto docName = doc.getInfo().getName();
+            const gc::String name = docName.isNotEmpty()
+                                  ? fromToolkitText (docName.upToLastOccurrenceOf (".", false, false))
                                   : gc::String ("SAF document ") + gc::String (i + 1);
             gc::core::project::Importer::Result imported;
             const auto status = docImporter.import ("<saf document: " + name + ">", name, scratch, imported);
@@ -5095,8 +5101,8 @@ private:
         {
             const auto& fixture = kFixtures[(std::size_t) i];
             const auto wav = makeFixtureWavBytes (fixture);
-            const auto file = juce::File (appData).getChildFile (gc::String ("acc-") + fixture.name + ".wav");
-            if (! gc::core::project::writeAtomically (fs, file.getFullPathName(), wav.data(), wav.size()).ok)
+            const auto file = gc::toolkitFile (appData).getChildFile (gc::toolkitText (gc::String ("acc-") + fixture.name + ".wav"));
+            if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), wav.data(), wav.size()).ok)
             {
                 acceptanceBuildFailed_ = true;
                 services.log (LogSeverity::error, gc::String ("acceptance: build FAIL: could not write fixture ") + fixture.name);
@@ -5105,7 +5111,7 @@ private:
             gc::shell::android::SafReadAdapter saf (juce::AndroidDocument::fromFile (file));
             gc::core::project::Importer importer (saf, fs, storeDirectory);
             gc::core::project::Importer::Result imported;
-            if (! importer.import (file.getFullPathName(), gc::String ("ACC ") + fixture.name, index, imported).ok)
+            if (! importer.import (gc::toolkitFullPath (file), gc::String ("ACC ") + fixture.name, index, imported).ok)
             {
                 acceptanceBuildFailed_ = true;
                 services.log (LogSeverity::error, gc::String ("acceptance: build FAIL: the import of ") + fixture.name + " was refused");
@@ -6158,7 +6164,7 @@ public:
         if (create)
         {
             auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
-            if (auto status = adapter->bind ("pattern/export.gcpat", juce::URL (uri)); ! status.ok)
+            if (auto status = adapter->bind ("pattern/export.gcpat", juce::URL (gc::toolkitText (uri))); ! status.ok)
             {
                 const gc::String text = "pattern not saved: " + status.reason;
                 services.log (LogSeverity::warning, text);
@@ -6177,7 +6183,7 @@ public:
             patternShellExportTo (mainView, fs, services, patternExportName_, *adapter, "pattern/export.gcpat");
             return;
         }
-        auto document = juce::AndroidDocument::fromDocument (juce::URL (uri));
+        auto document = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (uri)));
         gc::shell::android::SafReadAdapter source (document);
         patternShellImportFrom (mainView, source, "pattern/import.gcpat", fs, services);
     }
@@ -6186,7 +6192,7 @@ private:
     void startMixExport (const gc::String& uri)
     {
         auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
-        if (auto status = adapter->bind ("export/mix.wav", juce::URL (uri)); ! status.ok)
+        if (auto status = adapter->bind ("export/mix.wav", juce::URL (gc::toolkitText (uri))); ! status.ok)
         {
             exportMessage_ = status.reason;
             exportDone_ = true;
@@ -6219,8 +6225,8 @@ private:
                 services.log (LogSeverity::warning, exportMessage_);
                 return;
             }
-            const auto logical = juce::File ("export/stems").getChildFile (name).getFullPathName();
-            if (auto status = adapter->bind (logical, juce::URL (childUri)); ! status.ok)
+            const auto logical = gc::toolkitFullPath (gc::toolkitFile ("export/stems").getChildFile (gc::toolkitText (name)));
+            if (auto status = adapter->bind (logical, juce::URL (gc::toolkitText (childUri))); ! status.ok)
             {
                 exportMessage_ = status.reason;
                 exportDone_ = true;
@@ -6610,11 +6616,11 @@ gc::StringArray pendingSharedNames_;
 class SpikeApplication final : public juce::JUCEApplication
 {
 public:
-    const gc::String getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
-    const gc::String getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
+    const gc::ToolkitString getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
+    const gc::ToolkitString getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override             { return true; }
 
-    void initialise (const gc::String& commandLine) override
+    void initialise (const gc::ToolkitString& commandLine) override
     {
         gc::ignoreUnused (commandLine);
 
@@ -6680,7 +6686,7 @@ public:
         quit();
     }
 
-    void anotherInstanceStarted (const gc::String& commandLine) override
+    void anotherInstanceStarted (const gc::ToolkitString& commandLine) override
     {
         gc::ignoreUnused (commandLine);
     }

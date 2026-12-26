@@ -35,6 +35,9 @@
 #include "AppFsAdapter.h"
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
+#include "base/String.h"
+#include "base/Time.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -115,7 +118,7 @@ int main()
     setvbuf (stdout, nullptr, _IONBF, 0);
 
     const gc::String root = "/data/local/tmp/gc-appfs-tests-" + gc::String ((std::int64_t) gc::Time::currentTimeMillis());
-    const juce::File rootDir (root);
+    const juce::File rootDir (gc::toolkitText (root));
     if (! rootDir.createDirectory().wasOk())
     {
         std::printf ("FAIL workspace: could not create %s\n", root.toRawUTF8());
@@ -128,11 +131,11 @@ int main()
     {
         const auto file = rootDir.getChildFile ("roundtrip.bin");
         const char payload[] = "appfs round trip bytes";
-        const bool written = writeFixture (file.getFullPathName(), payload, sizeof (payload) - 1);
+        const bool written = writeFixture (gc::toolkitFullPath (file), payload, sizeof (payload) - 1);
 
         gc::shell::android::AppFsAdapter reader;
         gc::String readReason;
-        const auto readBack = written ? readFileBytes (reader, file.getFullPathName(), readReason) : std::vector<char>();
+        const auto readBack = written ? readFileBytes (reader, gc::toolkitFullPath (file), readReason) : std::vector<char>();
         leg (written && readReason.isEmpty() && readBack.size() == sizeof (payload) - 1
                  && std::memcmp (readBack.data(), payload, readBack.size()) == 0,
              "write-read round trip", readReason);
@@ -143,11 +146,11 @@ int main()
     // JNI MediaScanner refresh — app-context only; see the header note.)
     {
         const auto file = rootDir.getChildFile ("flush.bin");
-        writeFixture (file.getFullPathName(), "x", 1);
+        writeFixture (gc::toolkitFullPath (file), "x", 1);
 
         gc::shell::android::AppFsAdapter fs;
         FileHandle readHandle = kInvalidFileHandle;
-        const bool opened = fs.open (file.getFullPathName(), FileAccessMode::read, readHandle).ok;
+        const bool opened = fs.open (gc::toolkitFullPath (file), FileAccessMode::read, readHandle).ok;
         const bool readFlush = opened && fs.flush (readHandle).ok;
         const bool readClosed = fs.close (readHandle).ok;
         const auto refused = fs.flush (kInvalidFileHandle);
@@ -159,23 +162,23 @@ int main()
         const auto fileA = rootDir.getChildFile ("rename-a.bin");
         const auto fileB = rootDir.getChildFile ("rename-b.bin");
         const auto fileC = rootDir.getChildFile ("rename-c.bin");
-        writeFixture (fileA.getFullPathName(), "aaa", 3);
-        writeFixture (fileB.getFullPathName(), "bbb", 3);
+        writeFixture (gc::toolkitFullPath (fileA), "aaa", 3);
+        writeFixture (gc::toolkitFullPath (fileB), "bbb", 3);
 
         gc::shell::android::AppFsAdapter fs;
-        const bool plain = fs.rename (fileA.getFullPathName(), fileC.getFullPathName()).ok;
-        const bool aGone = ! fileExists (fs, fileA.getFullPathName());
+        const bool plain = fs.rename (gc::toolkitFullPath (fileA), gc::toolkitFullPath (fileC)).ok;
+        const bool aGone = ! fileExists (fs, gc::toolkitFullPath (fileA));
         gc::String cReason, bReason;
-        const bool cHasA = readFileBytes (fs, fileC.getFullPathName(), cReason).size() == 3 && cReason.isEmpty();
+        const bool cHasA = readFileBytes (fs, gc::toolkitFullPath (fileC), cReason).size() == 3 && cReason.isEmpty();
 
-        const bool replace = fs.rename (fileC.getFullPathName(), fileB.getFullPathName()).ok;
-        const bool cGone = ! fileExists (fs, fileC.getFullPathName());
-        const auto bBytes = readFileBytes (fs, fileB.getFullPathName(), bReason);
+        const bool replace = fs.rename (gc::toolkitFullPath (fileC), gc::toolkitFullPath (fileB)).ok;
+        const bool cGone = ! fileExists (fs, gc::toolkitFullPath (fileC));
+        const auto bBytes = readFileBytes (fs, gc::toolkitFullPath (fileB), bReason);
         const bool bHasC = bReason.isEmpty() && bBytes.size() == 3 && bBytes[0] == 'a';
 
         // The rename must be a single atomic replace, never delete-then-move;
         // a missing source refuses visibly (POSIX semantics preserved).
-        const bool missingRefused = ! fs.rename (fileA.getFullPathName(), fileB.getFullPathName()).ok;
+        const bool missingRefused = ! fs.rename (gc::toolkitFullPath (fileA), gc::toolkitFullPath (fileB)).ok;
 
         leg (plain && aGone && cHasA && replace && cGone && bHasC && missingRefused,
              "rename atomic replace", cReason + " " + bReason);
@@ -187,21 +190,21 @@ int main()
         gc::shell::android::AppFsAdapter instanceA;
 
         FileHandle handleA = kInvalidFileHandle;
-        const bool acquired = instanceA.openExclusiveCreate (lockFile.getFullPathName(), handleA).ok && handleA != kInvalidFileHandle;
+        const bool acquired = instanceA.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleA).ok && handleA != kInvalidFileHandle;
 
         gc::shell::android::AppFsAdapter instanceB;
         FileHandle handleB = kInvalidFileHandle;
-        const auto refused = instanceB.openExclusiveCreate (lockFile.getFullPathName(), handleB);
+        const auto refused = instanceB.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleB);
         const bool liveRefused = ! refused.ok && refused.reason.contains ("locked by another instance") && handleB == kInvalidFileHandle;
 
-        const bool released = instanceA.close (handleA).ok && instanceA.remove (lockFile.getFullPathName()).ok;
-        const bool reacquired = instanceB.openExclusiveCreate (lockFile.getFullPathName(), handleB).ok;
+        const bool released = instanceA.close (handleA).ok && instanceA.remove (gc::toolkitFullPath (lockFile)).ok;
+        const bool reacquired = instanceB.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleB).ok;
         const bool closedB = instanceB.close (handleB).ok; // leaves the lock file in place (the stale shape)
 
         // Stale takeover: the file exists but no live process holds the flock.
         gc::shell::android::AppFsAdapter instanceC;
         FileHandle handleC = kInvalidFileHandle;
-        const bool takeover = instanceC.openExclusiveCreate (lockFile.getFullPathName(), handleC).ok;
+        const bool takeover = instanceC.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleC).ok;
         const bool closedC = instanceC.close (handleC).ok;
 
         leg (acquired && liveRefused && released && reacquired && closedB && takeover && closedC,
@@ -211,11 +214,11 @@ int main()
     // Remove: existing removes; missing refuses visibly.
     {
         const auto file = rootDir.getChildFile ("remove-me.bin");
-        writeFixture (file.getFullPathName(), "x", 1);
+        writeFixture (gc::toolkitFullPath (file), "x", 1);
 
         gc::shell::android::AppFsAdapter fs;
-        const bool removed = fs.remove (file.getFullPathName()).ok && ! fileExists (fs, file.getFullPathName());
-        const auto refused = fs.remove (file.getFullPathName());
+        const bool removed = fs.remove (gc::toolkitFullPath (file)).ok && ! fileExists (fs, gc::toolkitFullPath (file));
+        const auto refused = fs.remove (gc::toolkitFullPath (file));
         leg (removed && ! refused.ok && refused.reason.contains ("remove-me.bin"), "remove", refused.reason);
     }
 

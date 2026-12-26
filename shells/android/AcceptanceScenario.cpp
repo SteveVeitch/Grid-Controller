@@ -8,6 +8,8 @@
 
 #include <cmath>
 #include <cstring>
+#include "base/String.h"
+#include "base/Math.h"
 
 namespace gc::acceptance
 {

@@ -11,6 +11,7 @@
 
 #include "io/IOutputRouteSource.h"
 #include "io/IPlatformServicesPort.h"
+#include "base/String.h"
 
 namespace gc::shell::windows
 {

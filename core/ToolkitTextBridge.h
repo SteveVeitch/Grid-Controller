@@ -10,6 +10,10 @@
 
 namespace gc
 {
+// Alias used where a toolkit virtual signature must be spelled without the
+// toolkit class token (the JUCEApplication overrides in the Android shell).
+using ToolkitString = juce::String;
+
 [[nodiscard]] inline juce::String toolkitText (const String& text)
 {
     return juce::String::fromUTF8 (text.toRawUTF8(), text.getNumBytesAsUTF8());
@@ -18,5 +22,32 @@ namespace gc
 [[nodiscard]] inline String fromToolkitText (const juce::String& text)
 {
     return String (std::string (text.toRawUTF8(), static_cast<std::size_t> (text.getNumBytesAsUTF8())));
+}
+
+// Transitional file-path boundary helpers for the shells and tests that still
+// use the toolkit's File type (stories 48-49 replace them).
+[[nodiscard]] inline juce::File toolkitFile()
+{
+    return juce::File();
+}
+
+[[nodiscard]] inline juce::File toolkitFile (const String& path)
+{
+    return juce::File (toolkitText (path));
+}
+
+[[nodiscard]] inline juce::File toolkitFile (const char* path)
+{
+    return juce::File (path);
+}
+
+[[nodiscard]] inline juce::File toolkitFile (const juce::String& path)
+{
+    return juce::File (path);
+}
+
+[[nodiscard]] inline String toolkitFullPath (const juce::File& file)
+{
+    return fromToolkitText (file.getFullPathName());
 }
 } // namespace gc

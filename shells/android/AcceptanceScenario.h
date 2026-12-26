@@ -29,6 +29,7 @@
 #include "engine/Telemetry.h"
 #include "project/ProjectDoc.h"
 #include "undo/DocCommands.h"
+#include "base/String.h"
 
 namespace gc::acceptance
 {

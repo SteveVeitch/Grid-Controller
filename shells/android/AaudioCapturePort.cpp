@@ -1,4 +1,7 @@
 #include "AaudioCapturePort.h"
+#include "base/String.h"
+#include "base/Time.h"
+#include "base/Math.h"
 
 namespace gc::shell::android
 {

@@ -9,6 +9,9 @@
 #include <cstdio>
 #include <limits>
 #include <map>
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::shell::android
 {
@@ -48,7 +51,7 @@ PortStatus AppFsAdapter::open (const gc::String& logicalPath, FileAccessMode mod
         if (logicalPath.isEmpty())
             return PortStatus::failure ("open failed: logical path is empty");
 
-        const juce::File file (logicalPath);
+        const juce::File file (toolkitText (logicalPath));
         OpenFile entry;
 
         if (mode == FileAccessMode::read)
@@ -172,7 +175,7 @@ PortStatus AppFsAdapter::close (FileHandle handle)
             it->second.writer->flush(); // flushes the stream buffer + fsync; sets status on failure
             if (! it->second.writer->getStatus().wasOk())
                 flushStatus = PortStatus::failure ("close failed: final flush lost bytes: "
-                                                   + it->second.writer->getStatus().getErrorMessage());
+                                                   + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
         }
 
         if (it->second.lockFd >= 0)
@@ -199,7 +202,7 @@ PortStatus AppFsAdapter::enumerate (const gc::String& logicalDirectory, std::vec
     outEntryNames.clear();
     try
     {
-        const juce::File dir (logicalDirectory);
+        const juce::File dir (toolkitText (logicalDirectory));
         if (! dir.isDirectory())
             return PortStatus::failure ("enumerate failed: '" + logicalDirectory + "' is not a directory");
 
@@ -207,7 +210,7 @@ PortStatus AppFsAdapter::enumerate (const gc::String& logicalDirectory, std::vec
         dir.findChildFiles (entries, juce::File::findFilesAndDirectories | juce::File::ignoreHiddenFiles, false);
         outEntryNames.reserve ((std::size_t) entries.size());
         for (const auto& entry : entries)
-            outEntryNames.push_back (entry.getFileName());
+            outEntryNames.push_back (fromToolkitText (entry.getFileName()));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -236,7 +239,7 @@ PortStatus AppFsAdapter::flush (FileHandle handle)
 
         it->second.writer->flush(); // sets status when the flush fails (real status)
         if (! it->second.writer->getStatus().wasOk())
-            return PortStatus::failure ("flush failed: " + it->second.writer->getStatus().getErrorMessage());
+            return PortStatus::failure ("flush failed: " + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -256,7 +259,7 @@ PortStatus AppFsAdapter::exists (const gc::String& logicalPath, bool& outExists)
     {
         if (logicalPath.isEmpty())
             return PortStatus::failure ("exists failed: logical path is empty");
-        outExists = juce::File (logicalPath).exists(); // file or directory
+        outExists = toolkitFile (logicalPath).exists(); // file or directory
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -277,7 +280,7 @@ PortStatus AppFsAdapter::entryType (const gc::String& logicalPath, gc::core::io:
         if (logicalPath.isEmpty())
             return PortStatus::failure ("entryType failed: logical path is empty");
 
-        const juce::File file (logicalPath);
+        const juce::File file (toolkitText (logicalPath));
         if (file.isDirectory())
             outType = gc::core::io::EntryType::directory;
         else if (file.existsAsFile())

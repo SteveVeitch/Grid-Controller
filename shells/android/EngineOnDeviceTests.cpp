@@ -33,6 +33,9 @@
 #include "io/IPlatformServicesPort.h"
 #include "project/ProjectController.h"
 #include "undo/DocCommands.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -83,9 +86,9 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
 
     gc::testsupport::MemoryFs fs;
     const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
-    const auto hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const auto hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
     const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
                                               wavBytes.data(), wavBytes.size()).ok)
     {
         leg (false, "pad legs: fixture write", "the blob fixture could not be written");
@@ -214,9 +217,9 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
 
     gc::testsupport::MemoryFs fs;
     const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
-    const auto hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const auto hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
     const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
                                               wavBytes.data(), wavBytes.size()).ok)
     {
         leg (false, "program legs: fixture write", "the blob fixture could not be written");

@@ -6,6 +6,9 @@
 #include "PlainFsAdapter.h"
 
 #include <windows.h>
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
+#include "base/Math.h"
 
 namespace gc::shell::windows
 {
@@ -27,7 +30,7 @@ gc::String win32Error (const gc::String& what, const gc::String& path, DWORD err
                                           systemText, 255, nullptr);
     gc::String message;
     if (written > 0)
-        message = gc::String (juce::CharPointer_UTF32 ((const juce::CharPointer_UTF32::CharType*) systemText)).trim();
+        message = fromToolkitText (juce::String (juce::CharPointer_UTF32 ((const juce::CharPointer_UTF32::CharType*) systemText))).trim();
 
     return what + " failed for '" + path + "' (Win32 error " + gc::String ((int) error)
              + (message.isNotEmpty() ? ": " + message : "") + ")";
@@ -56,7 +59,7 @@ PortStatus PlainFsAdapter::open (const gc::String& logicalPath, FileAccessMode m
         if (logicalPath.isEmpty())
             return PortStatus::failure ("open failed: logical path is empty");
 
-        const juce::File file (logicalPath);
+        const juce::File file (toolkitText (logicalPath));
         OpenFile entry;
 
         if (mode == FileAccessMode::read)
@@ -180,7 +183,7 @@ PortStatus PlainFsAdapter::close (FileHandle handle)
             it->second.writer->flush(); // flushes the stream buffer + FlushFileBuffers; sets status on failure
             if (! it->second.writer->getStatus().wasOk())
                 flushStatus = PortStatus::failure ("close failed: final flush lost bytes: "
-                                                   + it->second.writer->getStatus().getErrorMessage());
+                                                   + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
         }
 
         if (it->second.exclusiveOsHandle != nullptr)
@@ -204,7 +207,7 @@ PortStatus PlainFsAdapter::enumerate (const gc::String& logicalDirectory, std::v
     outEntryNames.clear();
     try
     {
-        const juce::File dir (logicalDirectory);
+        const juce::File dir (toolkitText (logicalDirectory));
         if (! dir.isDirectory())
             return PortStatus::failure ("enumerate failed: '" + logicalDirectory + "' is not a directory");
 
@@ -212,7 +215,7 @@ PortStatus PlainFsAdapter::enumerate (const gc::String& logicalDirectory, std::v
         dir.findChildFiles (entries, juce::File::findFilesAndDirectories | juce::File::ignoreHiddenFiles, false);
         outEntryNames.reserve ((std::size_t) entries.size());
         for (const auto& entry : entries)
-            outEntryNames.push_back (entry.getFileName());
+            outEntryNames.push_back (fromToolkitText (entry.getFileName()));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -241,7 +244,7 @@ PortStatus PlainFsAdapter::flush (FileHandle handle)
 
         it->second.writer->flush(); // sets status on FlushFileBuffers failure (real status, not a silent success)
         if (! it->second.writer->getStatus().wasOk())
-            return PortStatus::failure ("flush failed: " + it->second.writer->getStatus().getErrorMessage());
+            return PortStatus::failure ("flush failed: " + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -261,7 +264,7 @@ PortStatus PlainFsAdapter::exists (const gc::String& logicalPath, bool& outExist
     {
         if (logicalPath.isEmpty())
             return PortStatus::failure ("exists failed: logical path is empty");
-        outExists = juce::File (logicalPath).exists(); // file or directory
+        outExists = toolkitFile (logicalPath).exists(); // file or directory
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -282,7 +285,7 @@ PortStatus PlainFsAdapter::entryType (const gc::String& logicalPath, gc::core::i
         if (logicalPath.isEmpty())
             return PortStatus::failure ("entryType failed: logical path is empty");
 
-        const juce::File file (logicalPath);
+        const juce::File file (toolkitText (logicalPath));
         if (file.isDirectory())
             outType = gc::core::io::EntryType::directory;
         else if (file.existsAsFile())
@@ -334,7 +337,7 @@ PortStatus PlainFsAdapter::remove (const gc::String& logicalPath)
         if (logicalPath.isEmpty())
             return PortStatus::failure ("remove failed: logical path is empty");
 
-        const juce::File file (logicalPath);
+        const juce::File file (toolkitText (logicalPath));
         if (! file.exists())
             return PortStatus::failure ("remove failed: '" + logicalPath + "' does not exist");
         if (! file.deleteFile())

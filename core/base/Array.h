@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <utility>
 #include <vector>
+#include "base/Math.h"
 
 namespace gc
 {
@@ -55,7 +56,7 @@ public:
     void removeRange (int startIndex, int numberToRemove)
     {
         const int start = startIndex < 0 ? 0 : (startIndex > size() ? size() : startIndex);
-        const int count = numberToRemove < 0 ? 0 : std::min (numberToRemove, size() - start);
+        const int count = numberToRemove < 0 ? 0 : gc::minOf (numberToRemove, size() - start);
         if (count > 0)
         {
             items_.erase (items_.begin() + start, items_.begin() + start + count);

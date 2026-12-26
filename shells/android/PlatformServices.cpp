@@ -1,6 +1,8 @@
 #include "PlatformServices.h"
 
 #include <android/log.h>
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::shell::android
 {
@@ -16,6 +18,6 @@ void AndroidPlatformServices::log (LogSeverity severity, const gc::String& messa
 
 gc::String AndroidPlatformServices::appDataDirectory() const
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getFullPathName();
+    return fromToolkitText (juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getFullPathName());
 }
 } // namespace gc::shell::android

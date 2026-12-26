@@ -181,19 +181,6 @@ namespace
         return true;
     }
 
-    int codePointLengthOfBytes (const char* text, int byteLength)
-    {
-        int count = 0;
-        const char* p = text;
-        const char* end = text + byteLength;
-        while (p < end)
-        {
-            char32_t cp = 0;
-            p += decodeNext (p, end, cp);
-            ++count;
-        }
-        return count;
-    }
 
     std::string repeatText (const std::string& text, int times)
     {
@@ -228,6 +215,35 @@ String::String (const char* utf8, int byteLength)
     if (utf8 != nullptr && byteLength > 0)
     {
         utf8_.assign (utf8, static_cast<std::size_t> (byteLength));
+    }
+}
+
+String::String (const wchar_t* wide)
+{
+    if (wide == nullptr)
+    {
+        return;
+    }
+    if (sizeof (wchar_t) == 2)
+    {
+        // UTF-16 input (Windows wchar_t): join surrogate pairs.
+        const auto* p = reinterpret_cast<const unsigned short*> (wide);
+        while (*p != 0)
+        {
+            std::uint32_t cp = *p++;
+            if (cp >= 0xd800u && cp <= 0xdbffu && *p >= 0xdc00u && *p <= 0xdfffu)
+            {
+                cp = 0x10000u + ((cp - 0xd800u) << 10) + (*p++ - 0xdc00u);
+            }
+            appendCodePoint (utf8_, static_cast<char32_t> (cp));
+        }
+    }
+    else
+    {
+        for (const wchar_t* p = wide; *p != 0; ++p)
+        {
+            appendCodePoint (utf8_, static_cast<char32_t> (*p));
+        }
     }
 }
 

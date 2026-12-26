@@ -1,6 +1,10 @@
 #include "WasapiAudioPort.h"
 
 #include <functiondiscoverykeys_devpkey.h>
+#include "base/String.h"
+#include "base/Time.h"
+#include "base/AudioBuffer.h"
+#include "base/Math.h"
 
 namespace gc::shell::windows
 {

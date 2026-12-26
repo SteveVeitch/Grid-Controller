@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#include "base/Math.h"
 
 namespace gc
 {
@@ -71,8 +72,8 @@ public:
 
         if (keepExistingContent && oldChannels > 0 && oldSamples > 0 && nc > 0 && ns > 0)
         {
-            const int copyChannels = std::min (oldChannels, nc);
-            const int copySamples = std::min (oldSamples, ns);
+            const int copyChannels = gc::minOf (oldChannels, nc);
+            const int copySamples = gc::minOf (oldSamples, ns);
             for (int ch = 0; ch < copyChannels; ++ch)
             {
                 const Type* src = storage_.data() + static_cast<std::size_t> (ch) * static_cast<std::size_t> (oldSamples);
@@ -115,7 +116,7 @@ public:
             return;
         }
         const int start = clampIndex (startSample, samples_);
-        const int count = std::min (numSamples, samples_ - start);
+        const int count = gc::minOf (numSamples, samples_ - start);
         if (count <= 0)
         {
             return;
@@ -207,7 +208,7 @@ public:
             return;
         }
         const int start = clampIndex (destStartSample, samples_);
-        const int count = std::min (numSamples, samples_ - start);
+        const int count = gc::minOf (numSamples, samples_ - start);
         if (count <= 0)
         {
             return;
@@ -228,7 +229,7 @@ public:
         }
         const int sourceStart = clampIndex (sourceStartSample, source.samples_);
         const int available = source.samples_ - sourceStart;
-        const int count = std::min (numSamples, available);
+        const int count = gc::minOf (numSamples, available);
         if (count <= 0)
         {
             return;
@@ -246,7 +247,7 @@ public:
         }
         const int sourceSamples = source.getNumSamples();
         const int sourceStart = clampIndex (sourceStartSample, sourceSamples);
-        const int count = std::min (numSamples, sourceSamples - sourceStart);
+        const int count = gc::minOf (numSamples, sourceSamples - sourceStart);
         if (count <= 0)
         {
             return;
@@ -269,7 +270,7 @@ public:
             return Type {};
         }
         const int start = clampIndex (startSample, samples_);
-        const int count = std::min (numSamples, samples_ - start);
+        const int count = gc::minOf (numSamples, samples_ - start);
         if (count <= 0)
         {
             return Type {};

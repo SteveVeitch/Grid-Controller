@@ -1,6 +1,9 @@
 #include "SafTreeAdapter.h"
 
 #include <limits>
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::shell::android
 {
@@ -41,7 +44,7 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc:
 
     // Exact child-name match first (the enumeration's own names).
     for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
-        if (child.hasValue() && child.getInfo().getName() == relative)
+        if (child.hasValue() && fromToolkitText (child.getInfo().getName()) == relative)
             return child;
 
     // One nesting level: "<dir>/<name>" (exact).
@@ -56,10 +59,10 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc:
                 {
                     if (! child.hasValue() || ! child.getInfo().isDirectory())
                         continue;
-                    if (child.getInfo().getName() != dirName)
+                    if (fromToolkitText (child.getInfo().getName()) != dirName)
                         continue;
                     for (const auto& grandChild : juce::AndroidDocumentIterator::makeNonRecursive (child))
-                        if (grandChild.hasValue() && grandChild.getInfo().getName() == fileName)
+                        if (grandChild.hasValue() && fromToolkitText (grandChild.getInfo().getName()) == fileName)
                             return grandChild;
                 }
         }
@@ -72,7 +75,7 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc:
     const gc::String lastSegment = lastSlash >= 0 ? relative.substring (lastSlash + 1) : relative;
     if (lastSegment.isNotEmpty())
         for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
-            if (child.hasValue() && child.getInfo().getName() == lastSegment)
+            if (child.hasValue() && fromToolkitText (child.getInfo().getName()) == lastSegment)
                 return child;
     if (lastSlash > 0)
     {
@@ -83,10 +86,10 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc:
             {
                 if (! child.hasValue() || ! child.getInfo().isDirectory())
                     continue;
-                if (child.getInfo().getName() != parentSegment)
+                if (fromToolkitText (child.getInfo().getName()) != parentSegment)
                     continue;
                 for (const auto& grandChild : juce::AndroidDocumentIterator::makeNonRecursive (child))
-                    if (grandChild.hasValue() && grandChild.getInfo().getName() == lastSegment)
+                    if (grandChild.hasValue() && fromToolkitText (grandChild.getInfo().getName()) == lastSegment)
                         return grandChild;
             }
     }
@@ -172,7 +175,7 @@ PortStatus SafTreeAdapter::enumerate (const gc::String& logicalDirectory, std::v
     // the children (the open() path resolves one nesting level too).
     for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree_))
         if (child.hasValue())
-            outEntryNames.push_back (child.getInfo().getName());
+            outEntryNames.push_back (fromToolkitText (child.getInfo().getName()));
     gc::ignoreUnused (logicalDirectory);
     return PortStatus::success();
 }
