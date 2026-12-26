@@ -1,7 +1,5 @@
 #pragma once
 
-#include <juce_audio_basics/juce_audio_basics.h>
-#include <juce_core/juce_core.h>
 
 #include <atomic>
 #include <cstdint>
@@ -10,6 +8,8 @@
 #include "IAudioIoPort.h"
 #include "IFileAccessPort.h"
 #include "PortStatus.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
 
 namespace gc::core::io
 {

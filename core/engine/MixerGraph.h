@@ -1,12 +1,12 @@
 #pragma once
 
-#include <juce_audio_basics/juce_audio_basics.h>
 
 #include <memory>
 
 #include "Constants.h"
 #include "dsp/Effects.h"
 #include "engine/EngineSnapshot.h"
+#include "base/AudioBuffer.h"
 
 namespace gc::core::engine
 {

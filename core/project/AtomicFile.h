@@ -8,6 +8,8 @@
 #include "Constants.h"
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
+#include "base/String.h"
+#include "base/Math.h"
 
 namespace gc::core::project
 {

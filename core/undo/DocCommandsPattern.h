@@ -13,6 +13,7 @@
 #include "project/PatternFile.h"
 #include "project/PatternStepOrder.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
 
 // Pattern commands: steps, the velocity lane, note moves, length, swing, presets and pattern import.
 

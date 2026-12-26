@@ -1,6 +1,5 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
 
 #include <cstdint>
 #include <vector>
@@ -8,6 +7,7 @@
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
 #include "project/ProjectDoc.h"
+#include "base/String.h"
 
 namespace gc::core::project
 {

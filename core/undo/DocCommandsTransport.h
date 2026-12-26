@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "undo/UndoCommand.h"
+#include "base/String.h"
 
 // Transport commands: tempo (story 3) and the capture tier (story 8).
 

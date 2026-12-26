@@ -6,6 +6,9 @@
 #include <cmath>
 
 #include "Constants.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
+#include "base/Math.h"
 
 namespace gc::core::io
 {

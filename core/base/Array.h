@@ -114,6 +114,7 @@ public:
     bool isEmpty() const noexcept { return items_.empty(); }
 
     void clear() { items_.clear(); }
+    void clearQuick() { items_.clear(); }
     void reserve (int capacity) { items_.reserve (static_cast<std::size_t> (capacity > 0 ? capacity : 0)); }
 
     void swapWith (Array& other) noexcept { items_.swap (other.items_); }

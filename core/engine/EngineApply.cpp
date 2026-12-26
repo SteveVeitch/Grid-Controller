@@ -4,6 +4,8 @@
 
 #include "engine/EngineInternal.h"
 #include "undo/DocCommands.h"
+#include "base/String.h"
+#include "base/Math.h"
 
 namespace gc::core::engine
 {

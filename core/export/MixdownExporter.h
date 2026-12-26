@@ -4,7 +4,6 @@
 #include <memory>
 #include <vector>
 
-#include <juce_core/juce_core.h>
 
 #include "Constants.h"
 #include "engine/Engine.h"
@@ -14,6 +13,8 @@
 #include "io/PortStatus.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
 
 namespace gc::core::mixdown
 {

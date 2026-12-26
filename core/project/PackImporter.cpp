@@ -9,6 +9,11 @@
 
 #include "Constants.h"
 #include "io/PortStatus.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Path.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::core::project
 {
@@ -37,7 +42,7 @@ int clampCounted (int value, int low, int high, std::vector<PackImporter::Unsupp
 gc::String childText (const juce::XmlElement& scope, const char* name, const gc::String& fallback)
 {
     const auto* element = scope.getChildByName (name);
-    return element != nullptr ? element->getAllSubText().trim() : fallback;
+    return element != nullptr ? fromToolkitText (element->getAllSubText().trim()) : fallback;
 }
 
 double doubleField (const juce::XmlElement& scope, const char* name, double fallback)
@@ -120,7 +125,7 @@ gc::StringArray tagsOfItem (const juce::DynamicObject* tagsObject)
             continue;
         for (const auto& tagVar : *slotTags)
         {
-            const auto tag = tagVar.toString().trim();
+            const auto tag = fromToolkitText (tagVar.toString().trim());
             if (tag.isNotEmpty() && ! tags.contains (tag, true))
                 tags.add (tag);
         }
@@ -235,7 +240,7 @@ io::PortStatus PackImporter::parseProgramBytes (const gc::String& programName,
     outKit = Kit {};
 
     const gc::String programText = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto xml = juce::XmlDocument::parse (programText);
+    const auto xml = juce::XmlDocument::parse (toolkitText (programText));
     const juce::XmlElement* programElement = nullptr;
     if (xml != nullptr)
     {
@@ -411,7 +416,7 @@ io::PortStatus PackImporter::parseProgramBytes (const gc::String& programName,
 void PackImporter::parseTagsCacheBytes (const std::vector<char>& bytes,
                                         std::map<gc::String, gc::StringArray>& outTags)
 {
-    const auto parsed = juce::JSON::parse (gc::String::fromUTF8 (bytes.data(), (int) bytes.size()));
+    const auto parsed = juce::JSON::parse (toolkitText (gc::String::fromUTF8 (bytes.data(), (int) bytes.size())));
     const auto* root = parsed.getDynamicObject();
     if (root == nullptr)
         return;
@@ -428,7 +433,7 @@ void PackImporter::parseTagsCacheBytes (const std::vector<char>& bytes,
             const auto* item = itemVar.getDynamicObject();
             if (item == nullptr)
                 continue;
-            const gc::String fileName = item->getProperty ("fileName").toString();
+            const gc::String fileName = fromToolkitText (item->getProperty ("fileName").toString());
             if (fileName.isEmpty())
                 continue;
             const auto tags = tagsOfItem (item->getProperty ("tags").getDynamicObject());
@@ -585,7 +590,7 @@ io::PortStatus PackImporter::analyzeFolder (const gc::String& rootLogicalPath, A
             outReason = "pack analysis of '" + packRoot + "': the expansion manifest is missing: " + reason;
             return io::PortStatus::failure (outReason);
         }
-        const auto xml = juce::XmlDocument::parse (gc::String::fromUTF8 (bytes.data(), (int) bytes.size()));
+        const auto xml = juce::XmlDocument::parse (toolkitText (gc::String::fromUTF8 (bytes.data(), (int) bytes.size())));
         if (xml == nullptr || xml->getTagName() != "expansion")
         {
             outReason = "pack analysis of '" + packRoot + "': Expansion.xml is not a readable expansion manifest";
@@ -603,7 +608,7 @@ io::PortStatus PackImporter::analyzeFolder (const gc::String& rootLogicalPath, A
         gc::String reason;
         if (readFileThroughPort (joinedEntryPath (packRoot, "Cache.json"), bytes, reason).ok)
         {
-            const auto parsed = juce::JSON::parse (gc::String::fromUTF8 (bytes.data(), (int) bytes.size()));
+            const auto parsed = juce::JSON::parse (toolkitText (gc::String::fromUTF8 (bytes.data(), (int) bytes.size())));
             const auto* root = parsed.getDynamicObject();
             if (root != nullptr)
                 for (const auto& property : root->getProperties())
@@ -616,16 +621,16 @@ io::PortStatus PackImporter::analyzeFolder (const gc::String& rootLogicalPath, A
                         {
                             programs.clear();
                             for (const auto& programVar : *programList)
-                                if (isProgramExtension (programVar.toString().toLowerCase()))
-                                    programs.add (programVar.toString());
+                                if (isProgramExtension (fromToolkitText (programVar.toString().toLowerCase())))
+                                    programs.add (fromToolkitText (programVar.toString()));
                         }
                     if (const auto* sampleList = block->getProperty ("samples").getArray())
                         if (sampleList->size() > 0)
                         {
                             samples.clear();
                             for (const auto& sampleVar : *sampleList)
-                                if (isAudioExtension (sampleVar.toString().toLowerCase()))
-                                    samples.add (sampleVar.toString());
+                                if (isAudioExtension (fromToolkitText (sampleVar.toString().toLowerCase())))
+                                    samples.add (fromToolkitText (sampleVar.toString()));
                         }
                     break;   // the first cache block owns the inventory
                 }
@@ -701,10 +706,10 @@ io::PortStatus PackImporter::analyzeArchive (const gc::String& logicalPath, Anal
         const auto* entry = zip.getEntry (i);
         if (entry == nullptr || entry->filename.endsWithChar ('/'))
             continue;
-        if (insidePreviews (entry->filename) || isPreviewsSegment (bareNameOf (entry->filename)))
+        if (insidePreviews (fromToolkitText (entry->filename)) || isPreviewsSegment (bareNameOf (fromToolkitText (entry->filename))))
             continue;   // [Previews] is skipped by enumeration (D2)
-        const gc::String bare = bareNameOf (entry->filename);
-        const gc::String lower = entry->filename.toLowerCase();
+        const gc::String bare = bareNameOf (fromToolkitText (entry->filename));
+        const gc::String lower = fromToolkitText (entry->filename.toLowerCase());
         if (isProgramExtension (lower))
             programs.addIfNotAlreadyThere (bare);
         else if (isAudioExtension (lower))
@@ -739,7 +744,7 @@ io::PortStatus PackImporter::analyzeArchive (const gc::String& logicalPath, Anal
             const auto* entry = zip.getEntry (i);
             if (entry == nullptr)
                 continue;
-            if (! bareNameOf (entry->filename).equalsIgnoreCase (bareName))
+            if (! bareNameOf (fromToolkitText (entry->filename)).equalsIgnoreCase (bareName))
                 continue;
             auto entryStream = std::unique_ptr<juce::InputStream> (zip.createStreamForEntry (i));
             if (entryStream == nullptr)
@@ -773,7 +778,7 @@ io::PortStatus PackImporter::analyzeArchive (const gc::String& logicalPath, Anal
                             + " (a kit pack needs its expansion manifest)";
             return io::PortStatus::failure (outReason);
         }
-        const auto xml = juce::XmlDocument::parse (gc::String::fromUTF8 (bytes.data(), (int) bytes.size()));
+        const auto xml = juce::XmlDocument::parse (toolkitText (gc::String::fromUTF8 (bytes.data(), (int) bytes.size())));
         if (xml == nullptr || xml->getTagName() != "expansion")
         {
             outReason = "pack analysis of '" + logicalPath
@@ -790,7 +795,7 @@ io::PortStatus PackImporter::analyzeArchive (const gc::String& logicalPath, Anal
         gc::String entryReason;
         if (readEntryByName ("Cache.json", bytes, entryReason))
         {
-            const auto parsed = juce::JSON::parse (gc::String::fromUTF8 (bytes.data(), (int) bytes.size()));
+            const auto parsed = juce::JSON::parse (toolkitText (gc::String::fromUTF8 (bytes.data(), (int) bytes.size())));
             const auto* root = parsed.getDynamicObject();
             if (root != nullptr)
                 for (const auto& property : root->getProperties())
@@ -803,16 +808,16 @@ io::PortStatus PackImporter::analyzeArchive (const gc::String& logicalPath, Anal
                         {
                             programs.clear();
                             for (const auto& programVar : *programList)
-                                if (isProgramExtension (programVar.toString().toLowerCase()))
-                                    programs.addIfNotAlreadyThere (bareNameOf (programVar.toString()));
+                                if (isProgramExtension (fromToolkitText (programVar.toString().toLowerCase())))
+                                    programs.addIfNotAlreadyThere (bareNameOf (fromToolkitText (programVar.toString())));
                         }
                     if (const auto* sampleList = block->getProperty ("samples").getArray())
                         if (sampleList->size() > 0)
                         {
                             samples.clear();
                             for (const auto& sampleVar : *sampleList)
-                                if (isAudioExtension (sampleVar.toString().toLowerCase()))
-                                    samples.addIfNotAlreadyThere (bareNameOf (sampleVar.toString()));
+                                if (isAudioExtension (fromToolkitText (sampleVar.toString().toLowerCase())))
+                                    samples.addIfNotAlreadyThere (bareNameOf (fromToolkitText (sampleVar.toString())));
                         }
                     break;
                 }
@@ -922,7 +927,7 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
                 const auto* entry = zip.getEntry (i);
                 if (entry == nullptr)
                     continue;
-                if (! bareNameOf (entry->filename).equalsIgnoreCase (bareName))
+                if (! bareNameOf (fromToolkitText (entry->filename)).equalsIgnoreCase (bareName))
                     continue;
                 auto entryStream = std::unique_ptr<juce::InputStream> (zip.createStreamForEntry (i));
                 if (entryStream == nullptr)

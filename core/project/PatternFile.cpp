@@ -6,6 +6,8 @@
 #include "Constants.h"
 #include "project/AtomicFile.h"
 #include "project/PatternStepOrder.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::core::project
 {
@@ -18,7 +20,7 @@ bool hasUnknownKey (const juce::DynamicObject* object,
 {
     for (const auto& property : object->getProperties())
     {
-        const gc::String name = property.name.toString();
+        const gc::String name = fromToolkitText (property.name.toString());
         bool known = false;
         for (const auto* candidate : allowed)
             if (name == candidate)
@@ -49,7 +51,7 @@ bool requireString (const juce::DynamicObject* object, const char* name,
         outReason = gc::String ("field '") + name + "' is not a string";
         return false;
     }
-    out = value.toString();
+    out = fromToolkitText (value.toString());
     return true;
 }
 
@@ -108,7 +110,7 @@ bool PatternFile::isValidPatternFileName (const gc::String& name, gc::String& ou
     }
     for (const auto ch : name)
     {
-        const auto c = (juce::char32_t) ch;
+        const auto c = (char32_t) ch;
         const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
                              || c == '-' || c == '_';
         if (! allowed)
@@ -152,7 +154,7 @@ bool PatternFile::validatePatternFileData (const PatternFileData& data, gc::Stri
             return false;
         }
         for (const auto ch : role)
-            if ((juce::char32_t) ch > 0x7F)
+            if ((char32_t) ch > 0x7F)
             {
                 outReason = gc::String ("pad_roles entry ") + gc::String (i) + " contains a non-ASCII byte";
                 return false;
@@ -207,13 +209,13 @@ gc::String PatternFile::serialisePatternFile (const PatternFileData& data)
     auto* object = new juce::DynamicObject();
     object->setProperty ("format", kFormatName);
     object->setProperty ("format_version", gc::core::kPatternFileFormatVersion);
-    object->setProperty ("name", data.name);
+    object->setProperty ("name", toolkitText (data.name));
     object->setProperty ("length", data.length);
     object->setProperty ("swing", data.swing);
 
     juce::Array<juce::var> roles;
     for (int i = 0; i < 16; ++i)
-        roles.add (data.padRoles[i]);
+        roles.add (toolkitText (data.padRoles[i]));
     object->setProperty ("pad_roles", roles);
 
     juce::Array<juce::var> steps;
@@ -233,7 +235,7 @@ gc::String PatternFile::serialisePatternFile (const PatternFileData& data)
     }
     object->setProperty ("steps", steps);
 
-    return juce::JSON::toString (juce::var (object), false);
+    return fromToolkitText (juce::JSON::toString (juce::var (object), false));
 }
 
 bool PatternFile::parsePatternFile (const gc::String& text,
@@ -255,7 +257,7 @@ bool PatternFile::parsePatternFile (const gc::String& text,
             return false;
         }
 
-    const juce::var parsed = juce::JSON::parse (text);
+    const juce::var parsed = juce::JSON::parse (toolkitText (text));
     const auto* object = parsed.getDynamicObject();
     if (object == nullptr)
     {
@@ -335,7 +337,7 @@ bool PatternFile::parsePatternFile (const gc::String& text,
             outReason = gc::String ("pad_roles entry ") + gc::String (i) + " is not a string";
             return false;
         }
-        data.padRoles[i] = roleVar.toString();
+        data.padRoles[i] = fromToolkitText (roleVar.toString());
         if (data.padRoles[i].length() > gc::core::kMaxPatternFilePadRoleChars)
         {
             outReason = gc::String ("pad_roles entry ") + gc::String (i) + " is "

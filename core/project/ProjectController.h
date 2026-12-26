@@ -1,6 +1,5 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
 
 #include <atomic>
 #include <cstdint>
@@ -14,6 +13,7 @@
 #include "project/LibraryIndex.h"
 #include "project/ProjectDoc.h"
 #include "undo/UndoStack.h"
+#include "base/String.h"
 
 namespace gc::core::project
 {

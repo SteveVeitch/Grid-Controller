@@ -8,6 +8,9 @@
 
 #include "engine/EngineInternal.h"
 #include "io/ThreadRoles.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
+#include "base/Math.h"
 
 namespace gc::core::engine
 {

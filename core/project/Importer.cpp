@@ -1,3 +1,4 @@
+#include "ToolkitTextBridge.h"
 #include "project/Importer.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -12,6 +13,10 @@
 #include "project/AtomicFile.h"
 #include "project/GuardedDecode.h"
 #include "project/ProjectDoc.h" // detail::isHexString
+#include "base/String.h"
+#include "base/Path.h"
+#include "base/AudioBuffer.h"
+#include "base/Math.h"
 
 namespace gc::core::project
 {
@@ -150,7 +155,7 @@ io::PortStatus Importer::importBytes (const gc::String& sourceDescription,
 
     // AD-9: the hash is computed only here, over the raw source bytes, in the
     // one canonical form: lowercase hex (64 digits, matching the doc codec).
-    const gc::String hashHex = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
+    const gc::String hashHex = fromToolkitText (juce::SHA256 (bytes.data(), bytes.size()).toHexString());
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure ("import of '" + sourceDescription + "': the digest did not produce a 64-digit hex hash");
 
@@ -291,7 +296,7 @@ io::PortStatus Importer::importCapturedAudio (const float* const* planar, std::i
 
     // Stage 2 — the hash, over the CORE-PRODUCED container, evaluated BEFORE
     // any trim/normalise (AD-9). The one canonical form: lowercase hex.
-    const gc::String hashHex = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
+    const gc::String hashHex = fromToolkitText (juce::SHA256 (bytes.data(), bytes.size()).toHexString());
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure ("capture commit: the digest did not produce a 64-digit hex hash");
 
@@ -388,7 +393,7 @@ io::PortStatus Importer::commitMint (const std::vector<char>& containerBytes, co
                                      const gc::String& what, LibraryIndex& index, Result& outResult)
 {
     // AD-9: the hash over the mint's own container, computed only here.
-    const gc::String hashHex = juce::SHA256 (containerBytes.data(), containerBytes.size()).toHexString();
+    const gc::String hashHex = fromToolkitText (juce::SHA256 (containerBytes.data(), containerBytes.size()).toHexString());
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure (what + ": the digest did not produce a 64-digit hex hash");
 

@@ -4,6 +4,8 @@
 #include <cstring>
 
 #include "Constants.h"
+#include "base/String.h"
+#include "base/Math.h"
 
 namespace gc::core::engine
 {

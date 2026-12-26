@@ -4,12 +4,12 @@
 #include <cstdint>
 #include <memory>
 
-#include <juce_core/juce_core.h>
 
 #include "Constants.h"
 #include "engine/Telemetry.h"
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
+#include "base/String.h"
 
 namespace gc::core::engine
 {

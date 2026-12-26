@@ -38,6 +38,10 @@ public:
         }
     }
 
+    static StringArray fromTokens (const String& stringToTokenise, const String& breakCharacters,
+                                   const String& quoteCharacters);
+    static StringArray fromLines (const String& stringToBreakUp);
+
     void addTokens (const String& text)
     {
         const int len = text.length();
@@ -194,6 +198,9 @@ public:
     int size() const noexcept { return static_cast<int> (items_.size()); }
     int length() const noexcept { return size(); }
     bool isEmpty() const noexcept { return items_.empty(); }
+
+    bool operator== (const StringArray& other) const { return items_ == other.items_; }
+    bool operator!= (const StringArray& other) const { return ! (*this == other); }
     void clear() { items_.clear(); }
     void swapWith (StringArray& other) noexcept { items_.swap (other.items_); }
 

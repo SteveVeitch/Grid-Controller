@@ -11,6 +11,8 @@
 
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 // Region commands: add/set/remove over the audio regions (story 15).
 
@@ -63,7 +65,7 @@ public:
         auto* object = new juce::DynamicObject();
         object->setProperty ("region", project::regionToVar (region));
         if (addedAssetHex.isNotEmpty())
-            object->setProperty ("addedAsset", addedAssetHex);
+            object->setProperty ("addedAsset", toolkitText (addedAssetHex));
         return juce::var (object);
     }
 
@@ -203,7 +205,7 @@ public:
         auto* object = new juce::DynamicObject();
         object->setProperty ("region", project::regionToVar (region));
         if (removeAssetHex.isNotEmpty())
-            object->setProperty ("removeAsset", removeAssetHex);
+            object->setProperty ("removeAsset", toolkitText (removeAssetHex));
         return juce::var (object);
     }
 

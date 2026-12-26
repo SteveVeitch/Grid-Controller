@@ -1,6 +1,7 @@
 #include "engine/MixerGraph.h"
 
 #include <cstring>
+#include "base/AudioBuffer.h"
 
 namespace gc::core::engine
 {

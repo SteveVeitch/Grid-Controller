@@ -6,6 +6,8 @@
 #include "project/AtomicFile.h"
 #include "project/LibraryIndex.h"
 #include "undo/UndoStack.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::core::project
 {
@@ -20,7 +22,7 @@ gc::String Container::serialise (const ProjectDoc& doc, const undo::UndoStack* u
     }
 
     // UTF-8 JSON, single line: the one serializer output (AD-9).
-    return juce::JSON::toString (root, true);
+    return fromToolkitText (juce::JSON::toString (root, true));
 }
 
 io::PortStatus Container::save (io::IFileAccessPort& fs,
@@ -59,7 +61,7 @@ io::PortStatus Container::load (io::IFileAccessPort& fs,
         return io::PortStatus::failure (outReason);
     }
 
-    const juce::var root = juce::JSON::parse (jsonText);
+    const juce::var root = juce::JSON::parse (toolkitText (jsonText));
     auto* object = root.getDynamicObject();
     if (object == nullptr)
     {

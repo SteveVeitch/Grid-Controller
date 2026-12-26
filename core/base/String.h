@@ -104,8 +104,8 @@ public:
                                  bool ignoreCase) const;
 
     // --- editing ---------------------------------------------------------
-    String& replace (const String& search, const String& replacement, bool ignoreCase = false);
-    String& replaceCharacter (char32_t characterToReplace, char32_t characterToInsert);
+    String replace (const String& search, const String& replacement, bool ignoreCase = false) const;
+    String replaceCharacter (char32_t characterToReplace, char32_t characterToInsert) const;
     String& append (const String& other);
     String& append (const char* utf8, int numBytes);
     String& append (const char* utf8);

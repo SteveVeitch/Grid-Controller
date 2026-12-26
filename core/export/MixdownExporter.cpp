@@ -5,6 +5,9 @@
 #include <cstdint>
 
 #include "engine/Transport.h"
+#include "base/String.h"
+#include "base/Path.h"
+#include "base/Math.h"
 
 namespace gc::core::mixdown
 {

@@ -7,6 +7,7 @@
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
 #include "project/ProjectDoc.h"
+#include "base/String.h"
 
 namespace gc::core::undo
 {

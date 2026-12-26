@@ -7,7 +7,6 @@
 // the persisted-history factory makeCommandPairFromRecord (its per-op records
 // live in DocCommandFactory.h/.cpp since story 26.3).
 
-#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <array>

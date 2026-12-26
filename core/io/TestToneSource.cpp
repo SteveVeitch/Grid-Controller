@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <numbers>
+#include "base/AudioBuffer.h"
 
 namespace gc::core::io
 {

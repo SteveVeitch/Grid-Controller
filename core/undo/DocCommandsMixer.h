@@ -11,6 +11,7 @@
 
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
 
 // Mixer commands: track level/pan, inserts (track and master), sends and the master level.
 

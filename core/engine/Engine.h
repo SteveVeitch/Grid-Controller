@@ -6,8 +6,6 @@
 #include <memory>
 #include <thread>
 
-#include <juce_audio_basics/juce_audio_basics.h>
-#include <juce_core/juce_core.h>
 
 #include "Constants.h"
 #include "engine/EngineCommands.h"
@@ -26,6 +24,8 @@
 #include "project/Importer.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
 
 namespace gc::core::engine
 {

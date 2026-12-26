@@ -11,6 +11,8 @@
 
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 // Program command: SetPadProgramCommand (the pad program editor's one command, routing included).
 
@@ -97,7 +99,7 @@ public:
         // the runtime forward added them.
         juce::Array<juce::var> added;
         for (const auto& hash : removeAssetsIfAdded)
-            added.add (hash);
+            added.add (toolkitText (hash));
         object->setProperty ("addedAssets", added);
         return juce::var (object);
     }

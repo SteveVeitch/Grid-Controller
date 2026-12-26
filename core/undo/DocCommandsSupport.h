@@ -1,6 +1,5 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +11,7 @@
 #include "undo/UndoCommand.h"
 #include "project/ProjectDoc.h"
 #include "undo/UndoCommand.h"
+#include "base/String.h"
 
 // The shared pieces every domain header uses: the lenient history-record
 // version, the canonical insertion helpers for clips/spans/regions, the region

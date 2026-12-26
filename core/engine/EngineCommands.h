@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <memory>
 
-#include <juce_core/juce_core.h>
 
 #include "undo/UndoCommand.h"
+#include "base/String.h"
 
 namespace gc::core::engine
 {

@@ -6,6 +6,7 @@
 #include "engine/EngineSnapshot.h"
 #include "engine/MixerGraph.h"
 #include "engine/Telemetry.h"
+#include "base/Math.h"
 
 namespace gc::core::engine
 {

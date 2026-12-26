@@ -1,12 +1,12 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "PortStatus.h"
+#include "base/String.h"
 
 namespace gc::core::io
 {

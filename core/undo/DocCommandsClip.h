@@ -11,6 +11,7 @@
 
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
 
 // Clip and arrangement commands: clips, the load gesture, the arrangement capture and spans.
 

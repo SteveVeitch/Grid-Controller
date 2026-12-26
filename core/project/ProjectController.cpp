@@ -4,6 +4,10 @@
 #include "project/AtomicFile.h"
 
 #include <algorithm>
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
+#include "base/Path.h"
+#include "base/Math.h"
 
 namespace gc::core::project
 {
@@ -90,7 +94,7 @@ bool ProjectController::isValidProjectName (const gc::String& name, gc::String& 
     }
     for (const auto ch : name)
     {
-        const auto c = (juce::char32_t) ch;
+        const auto c = (char32_t) ch;
         const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
         if (! allowed)
         {
@@ -175,7 +179,7 @@ void ProjectController::loadRegistry() const
         return;
     }
 
-    const juce::var parsed = juce::JSON::parse (text);
+    const juce::var parsed = juce::JSON::parse (toolkitText (text));
     const auto* object = parsed.getDynamicObject();
     if (object == nullptr)
     {
@@ -194,8 +198,9 @@ void ProjectController::loadRegistry() const
     if (active.isString())
     {
         gc::String reason;
-        if (isValidProjectName (active.toString(), reason))
-            activeProject_ = active.toString();
+        const gc::String activeName = fromToolkitText (active.toString());
+        if (isValidProjectName (activeName, reason))
+            activeProject_ = activeName;
         else
             log (io::LogSeverity::warning, "registry '" + path + "' carries an invalid active name; ignoring it");
     }
@@ -205,8 +210,12 @@ void ProjectController::loadRegistry() const
         for (const auto& item : *array)
         {
             gc::String reason;
-            if (item.isString() && isValidProjectName (item.toString(), reason))
-                recentProjects_.push_back (item.toString());
+            if (item.isString())
+            {
+                const gc::String name = fromToolkitText (item.toString());
+                if (isValidProjectName (name, reason))
+                    recentProjects_.push_back (name);
+            }
         }
 }
 
@@ -214,14 +223,14 @@ io::PortStatus ProjectController::writeRegistry()
 {
     juce::DynamicObject::Ptr object = new juce::DynamicObject();
     object->setProperty ("format", (int) kProjectRegistryFormatVersion);
-    object->setProperty ("active", activeProject_);
+    object->setProperty ("active", toolkitText (activeProject_));
     juce::Array<juce::var> recent;
     for (const auto& name : recentProjects_)
-        recent.add (name);
+        recent.add (toolkitText (name));
     object->setProperty ("recent", recent);
 
     const gc::String path = registryPathFor (services_);
-    const gc::String text = juce::JSON::toString (juce::var (object.get()), false);
+    const gc::String text = fromToolkitText (juce::JSON::toString (juce::var (object.get()), false));
     if (auto s = writeAtomically (fs_, path, text); ! s.ok)
     {
         log (io::LogSeverity::warning, "registry '" + path + "' could not be written: " + s.reason);

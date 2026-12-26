@@ -11,6 +11,7 @@
 
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
 
 // Track commands: the add/remove pair (with the D7 routing and clip/span/region cascades).
 

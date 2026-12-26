@@ -5,6 +5,10 @@
 #include "io/PortStatus.h"
 #include "project/AtomicFile.h"
 #include "project/ProjectDoc.h" // detail::isHexString / varToInt — the doc codec's validation helpers
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
+#include "base/StringArray.h"
+#include "base/Math.h"
 
 namespace gc::core::project
 {
@@ -40,7 +44,7 @@ gc::StringArray tagsFromVar (const juce::var& tagsVar)
     gc::StringArray tags;
     if (tagsVar.isArray())
         for (const auto& tagVar : *tagsVar.getArray())
-            tags.add (tagVar.toString());
+            tags.add (fromToolkitText (tagVar.toString()));
     return tags;
 }
 
@@ -59,7 +63,7 @@ LibraryIndex::FormatMeta metaFromVar (const juce::var& metaVar, bool& outHasMeta
     if (! anyField)
         return meta;
 
-    parsed.format = metaObject->getProperty ("format").toString();
+    parsed.format = fromToolkitText (metaObject->getProperty ("format").toString());
     std::int64_t length = 0;
     int rate = 0, channels = 0, bits = 0;
     if (detail::varToInt (metaObject->getProperty ("sample_rate"), rate)
@@ -87,7 +91,7 @@ LibraryIndex::FormatMeta metaFromVar (const juce::var& metaVar, bool& outHasMeta
 juce::var metaToVar (const LibraryIndex::FormatMeta& meta)
 {
     auto* metaObject = new juce::DynamicObject();
-    metaObject->setProperty ("format", meta.format);
+    metaObject->setProperty ("format", toolkitText (meta.format));
     metaObject->setProperty ("sample_rate", meta.sampleRate);
     metaObject->setProperty ("channels", meta.channels);
     metaObject->setProperty ("bits", meta.bits);
@@ -246,12 +250,12 @@ io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const gc::String& lo
     {
         gc::ignoreUnused (hash);
         auto* entryObject = new juce::DynamicObject();
-        entryObject->setProperty ("hash", entry.hashHex);
-        entryObject->setProperty ("name", entry.name);
+        entryObject->setProperty ("hash", toolkitText (entry.hashHex));
+        entryObject->setProperty ("name", toolkitText (entry.name));
 
         juce::Array<juce::var> tags;
         for (const auto& tag : entry.tags)
-            tags.add (tag);
+            tags.add (toolkitText (tag));
         entryObject->setProperty ("tags", tags);
 
         // A v1-migrated entry carries no metadata: the key is omitted, so the
@@ -261,12 +265,12 @@ io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const gc::String& lo
             entryObject->setProperty ("meta", metaToVar (entry.meta));
 
         // v3 (story 11): the recorded-origin marking — every entry carries it.
-        entryObject->setProperty ("origin", entry.origin);
+        entryObject->setProperty ("origin", toolkitText (entry.origin));
         entries.add (juce::var (entryObject));
     }
     object->setProperty ("entries", entries);
 
-    const gc::String jsonText = juce::JSON::toString (juce::var (object), true);
+    const gc::String jsonText = fromToolkitText (juce::JSON::toString (juce::var (object), true));
     auto status = writeAtomically (fs, logicalPath, jsonText);
     if (! status.ok)
         status.reason = "library index save to '" + logicalPath + "': " + status.reason;
@@ -284,7 +288,7 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const gc::String& lo
     gc::String jsonText;
     if (auto s = readAllUtf8 (fs, logicalPath, jsonText); ! s.ok)
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': " + s.reason);
-    const juce::var root = juce::JSON::parse (jsonText);
+    const juce::var root = juce::JSON::parse (toolkitText (jsonText));
     auto* object = root.getDynamicObject();
     if (object == nullptr)
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': the file is not a JSON object");
@@ -309,8 +313,8 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const gc::String& lo
     {
         auto* entryObject = entryVar.getDynamicObject();
         Entry entry;
-        entry.hashHex = entryObject != nullptr ? entryObject->getProperty ("hash").toString() : gc::String();
-        entry.name = entryObject != nullptr ? entryObject->getProperty ("name").toString() : gc::String();
+        entry.hashHex = entryObject != nullptr ? fromToolkitText (entryObject->getProperty ("hash").toString()) : gc::String();
+        entry.name = entryObject != nullptr ? fromToolkitText (entryObject->getProperty ("name").toString()) : gc::String();
         if (! detail::isHexString (entry.hashHex))
             return io::PortStatus::failure ("library index load from '" + logicalPath + "': an entry has an empty or non-hex hash");
 
@@ -325,7 +329,7 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const gc::String& lo
         }
         else
         {
-            entry.origin = entryObject != nullptr ? entryObject->getProperty ("origin").toString() : gc::String();
+            entry.origin = entryObject != nullptr ? fromToolkitText (entryObject->getProperty ("origin").toString()) : gc::String();
             if (entry.origin != gc::String (kOriginImport) && entry.origin != gc::String (kOriginCapture))
                 return io::PortStatus::failure ("library index load from '" + logicalPath
                                                     + "': an entry's origin field is missing or not one of '"

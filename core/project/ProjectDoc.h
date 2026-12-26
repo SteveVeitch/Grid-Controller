@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include "ToolkitTextBridge.h"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "Constants.h"
+#include "base/String.h"
 
 namespace gc::core::project
 {
@@ -856,7 +858,7 @@ inline bool isContentHash64 (const gc::String& s)
 {
     auto* object = new juce::DynamicObject();
     object->setProperty ("id", (std::int64_t) track.id);
-    object->setProperty ("name", track.name);
+    object->setProperty ("name", toolkitText (track.name));
     object->setProperty ("level", track.level);
     object->setProperty ("pan", track.pan);
 
@@ -896,7 +898,7 @@ inline bool isContentHash64 (const gc::String& s)
         return false;
     outTrack.id = id;
 
-    outTrack.name = object->getProperty ("name").toString();
+    outTrack.name = fromToolkitText (object->getProperty ("name").toString());
 
     if (! detail::requireInt (object, "level", outTrack.level, outReason))
         return false;
@@ -987,14 +989,14 @@ inline bool isContentHash64 (const gc::String& s)
 [[nodiscard]] inline juce::var assetToVar (const AssetRef& asset)
 {
     auto* assetObject = new juce::DynamicObject();
-    assetObject->setProperty ("hash", asset.hashHex);
+    assetObject->setProperty ("hash", toolkitText (asset.hashHex));
     return juce::var (assetObject);
 }
 
 [[nodiscard]] inline bool assetFromVar (const juce::var& v, AssetRef& outAsset, gc::String& outReason)
 {
     auto* object = v.getDynamicObject();
-    outAsset.hashHex = object != nullptr ? object->getProperty ("hash").toString() : gc::String();
+    outAsset.hashHex = object != nullptr ? fromToolkitText (object->getProperty ("hash").toString()) : gc::String();
     if (! detail::isHexString (outAsset.hashHex))
     {
         outReason = "asset record has an empty or non-hex hash (assets are hex content hashes, never paths)";
@@ -1027,7 +1029,7 @@ inline bool isContentHash64 (const gc::String& s)
 [[nodiscard]] inline juce::var zoneToVar (const InstrumentZone& zone)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("hash", zone.hashHex);
+    object->setProperty ("hash", toolkitText (zone.hashHex));
     object->setProperty ("keyLow", zone.keyLow);
     object->setProperty ("keyHigh", zone.keyHigh);
     object->setProperty ("bandLow", zone.bandLow);
@@ -1060,7 +1062,7 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "zone record lacks an integer field (" + outReason + ")";
         return false;
     }
-    outZone.hashHex = object->getProperty ("hash").toString().toLowerCase();
+    outZone.hashHex = fromToolkitText (object->getProperty ("hash").toString()).toLowerCase();
     if (! detail::isContentHash64 (outZone.hashHex))
     {
         outReason = "zone record has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";
@@ -1072,7 +1074,7 @@ inline bool isContentHash64 (const gc::String& s)
 [[nodiscard]] inline juce::var layerToVar (const PadLayer& layer)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("hash", layer.hashHex);
+    object->setProperty ("hash", toolkitText (layer.hashHex));
     object->setProperty ("level", layer.level);
     object->setProperty ("pan", layer.pan);
     object->setProperty ("tune", layer.tune);
@@ -1119,7 +1121,7 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "layer record lacks an integer field (" + outReason + ")";
         return false;
     }
-    outLayer.hashHex = object->getProperty ("hash").toString().toLowerCase();
+    outLayer.hashHex = fromToolkitText (object->getProperty ("hash").toString()).toLowerCase();
     if (! detail::isContentHash64 (outLayer.hashHex))
     {
         outReason = "layer record has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";
@@ -2468,7 +2470,7 @@ inline bool isContentHash64 (const gc::String& s)
     auto* object = new juce::DynamicObject();
     object->setProperty ("id", (std::int64_t) clip.id);
     object->setProperty ("trackId", (std::int64_t) clip.trackId);
-    object->setProperty ("name", clip.name);
+    object->setProperty ("name", toolkitText (clip.name));
     object->setProperty ("lengthBars", clip.lengthBars);
     object->setProperty ("follow", clip.follow);
     juce::Array<juce::var> pads;
@@ -2516,7 +2518,7 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "the clip record requires the 'name' key (a dropped key is malformed, never defaulted)";
         return false;
     }
-    outClip.name = object->getProperty ("name").toString();
+    outClip.name = fromToolkitText (object->getProperty ("name").toString());
     outClip.pads.clear();
     const auto padsVar = object->getProperty ("pads");
     if (! padsVar.isArray())
@@ -2600,8 +2602,8 @@ inline bool isContentHash64 (const gc::String& s)
     auto* object = new juce::DynamicObject();
     object->setProperty ("id", (std::int64_t) region.id);
     object->setProperty ("trackId", (std::int64_t) region.trackId);
-    object->setProperty ("name", region.name);
-    object->setProperty ("hash", region.hashHex);
+    object->setProperty ("name", toolkitText (region.name));
+    object->setProperty ("hash", toolkitText (region.hashHex));
     object->setProperty ("startBar", region.startBar);
     object->setProperty ("lengthBars", region.lengthBars);
     object->setProperty ("sourceOffsetFrames", (std::int64_t) region.sourceOffsetFrames);
@@ -2650,8 +2652,8 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "the region record requires the 'name' and 'hash' keys (a dropped key is malformed, never defaulted)";
         return false;
     }
-    outRegion.name = object->getProperty ("name").toString();
-    outRegion.hashHex = object->getProperty ("hash").toString().toLowerCase();
+    outRegion.name = fromToolkitText (object->getProperty ("name").toString());
+    outRegion.hashHex = fromToolkitText (object->getProperty ("hash").toString()).toLowerCase();
     if (! isValidRegion (outRegion, outReason, knownTrackIds, knownTrackIdCount))
         return false;
     return true;
@@ -2683,7 +2685,7 @@ inline bool isContentHash64 (const gc::String& s)
 {
     juce::Array<juce::var> namesArray;
     for (const auto& name : names)
-        namesArray.add (name);
+        namesArray.add (toolkitText (name));
     return juce::var (namesArray);
 }
 
@@ -2709,7 +2711,7 @@ inline bool isContentHash64 (const gc::String& s)
     const auto* namesArray = v.getArray();
     for (int b = 0; b < gc::core::kPadBanks; ++b)
     {
-        outNames[(std::size_t) b] = (*namesArray)[b].toString();
+        outNames[(std::size_t) b] = fromToolkitText ((*namesArray)[b].toString());
         if (! isValidBankName (outNames[(std::size_t) b], outReason))
         {
             outReason = gc::String ("bank ") + gc::String (b) + ": " + outReason;
@@ -2749,7 +2751,7 @@ inline bool isContentHash64 (const gc::String& s)
     for (const auto& asset : doc.assets)
     {
         auto* assetObject = new juce::DynamicObject();
-        assetObject->setProperty ("hash", asset.hashHex);
+        assetObject->setProperty ("hash", toolkitText (asset.hashHex));
         assets.add (juce::var (assetObject));
     }
     object->setProperty ("assets", assets);
@@ -2942,7 +2944,7 @@ inline bool isContentHash64 (const gc::String& s)
     {
         auto* assetObject = assetVar.getDynamicObject();
         AssetRef asset;
-        asset.hashHex = assetObject != nullptr ? assetObject->getProperty ("hash").toString() : gc::String();
+        asset.hashHex = assetObject != nullptr ? fromToolkitText (assetObject->getProperty ("hash").toString()) : gc::String();
 
         const bool allHex = detail::isHexString (asset.hashHex);
         if (! allHex)
@@ -3001,7 +3003,7 @@ inline bool isContentHash64 (const gc::String& s)
                                     + "/0.." + gc::String (gc::core::kPadsPerBank - 1);
                     return false;
                 }
-                const auto hash = padObject->getProperty ("hash").toString().toLowerCase();
+                const auto hash = fromToolkitText (padObject->getProperty ("hash").toString()).toLowerCase();
                 if (! detail::isContentHash64 (hash))
                 {
                     outReason = "legacy pad entry has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";

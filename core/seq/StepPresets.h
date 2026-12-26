@@ -20,10 +20,10 @@
 #include <cstdint>
 #include <vector>
 
-#include <juce_core/juce_core.h>
 
 #include "Constants.h"
 #include "project/ProjectDoc.h"
+#include "base/String.h"
 
 namespace gc::core::seq
 {

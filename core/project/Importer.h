@@ -11,6 +11,7 @@
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
 #include "project/LibraryIndex.h"
+#include "base/String.h"
 
 namespace gc::core::project
 {

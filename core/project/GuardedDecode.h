@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "io/PortStatus.h"
+#include "base/String.h"
 
 namespace juce { class AudioFormatReader; }
 

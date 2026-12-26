@@ -13,6 +13,7 @@
 #include "MathOps.h"
 #include "undo/DocCommandsPattern.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
 
 // Record/quantise commands: count-in bars, quantise strength, the take commit and quantise.
 

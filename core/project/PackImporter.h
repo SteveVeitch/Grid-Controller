@@ -1,6 +1,5 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
 
 #include <cstddef>
 #include <functional>
@@ -14,6 +13,8 @@
 #include "project/Importer.h"
 #include "project/LibraryIndex.h"
 #include "project/ProjectDoc.h"
+#include "base/String.h"
+#include "base/StringArray.h"
 
 namespace gc::core::project
 {

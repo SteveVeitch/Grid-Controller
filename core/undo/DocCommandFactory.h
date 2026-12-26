@@ -12,6 +12,7 @@
 
 #include "undo/DocCommandsSupport.h"
 #include "undo/UndoCommand.h"
+#include "base/String.h"
 
 namespace gc::core::undo
 {

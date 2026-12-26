@@ -1,6 +1,7 @@
 #pragma once
 
 #include "IAudioIoPort.h"
+#include "base/AudioBuffer.h"
 
 namespace gc::core::io
 {

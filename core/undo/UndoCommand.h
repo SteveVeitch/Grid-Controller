@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "project/ProjectDoc.h"
+#include "base/String.h"
 
 namespace gc::core::undo
 {

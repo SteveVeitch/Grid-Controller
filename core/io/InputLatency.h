@@ -1,9 +1,9 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
 
 #include <cmath>
 #include <cstdint>
+#include "base/Time.h"
 
 namespace gc::core::io
 {

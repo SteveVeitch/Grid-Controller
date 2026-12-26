@@ -11,6 +11,8 @@
 
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 // Library commands: the asset add/remove pair (with the layer cascade) and the kit-pack import.
 
@@ -503,7 +505,7 @@ public:
         auto* object = new juce::DynamicObject();
         juce::Array<juce::var> assetArray;
         for (const auto& asset : assets)
-            assetArray.add (asset.hashHex);
+            assetArray.add (toolkitText (asset.hashHex));
         object->setProperty ("assets", assetArray);
         // The assets the FORWARD added on its own apply (the remove-if-added
         // fact — the factory's inverse reads it). Written only once the
@@ -513,7 +515,7 @@ public:
         {
             juce::Array<juce::var> addedArray;
             for (const auto& hash : addedAssetsIfForward)
-                addedArray.add (hash);
+                addedArray.add (toolkitText (hash));
             object->setProperty ("addedAssets", addedArray);
         }
         juce::Array<juce::var> slotArray;

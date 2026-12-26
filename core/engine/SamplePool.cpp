@@ -9,6 +9,10 @@
 #include "Constants.h"
 #include "engine/EngineSnapshot.h"
 #include "project/GuardedDecode.h"
+#include "base/String.h"
+#include "base/Path.h"
+#include "base/AudioBuffer.h"
+#include "base/Math.h"
 
 namespace gc::core::engine
 {

@@ -1,8 +1,8 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
 
 #include <utility>
+#include "base/String.h"
 
 namespace gc::core::io
 {

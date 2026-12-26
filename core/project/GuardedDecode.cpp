@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include "Constants.h"
+#include "base/String.h"
 
 namespace gc::core::project
 {

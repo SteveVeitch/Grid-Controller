@@ -12,6 +12,8 @@
 #include "undo/DocCommands.h"
 #include "undo/QuiescenceGate.h"
 #include "undo/UndoCommand.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::core::undo
 {
@@ -207,7 +209,7 @@ private:
     [[nodiscard]] static juce::var entryToVar (const Entry& entry)
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("op", entry.forward->op());
+        object->setProperty ("op", toolkitText (entry.forward->op()));
         object->setProperty ("record", entry.forward->record());
         return juce::var (object);
     }
@@ -215,7 +217,7 @@ private:
     [[nodiscard]] static bool entryFromVar (const juce::var& entryVar, Entry& outEntry, gc::String& outReason)
     {
         auto* object = entryVar.getDynamicObject();
-        const gc::String op = object != nullptr ? object->getProperty ("op").toString() : gc::String();
+        const gc::String op = object != nullptr ? fromToolkitText (object->getProperty ("op").toString()) : gc::String();
         if (op.isEmpty())
         {
             outReason = "a history entry has no op tag";

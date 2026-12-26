@@ -3,6 +3,7 @@
 #include "project/PatternStepOrder.h"
 
 #include <algorithm>
+#include "base/String.h"
 
 namespace gc::core::seq
 {

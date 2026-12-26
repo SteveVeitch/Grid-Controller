@@ -1,6 +1,9 @@
 #include "undo/DocCommandFactory.h"
 
 #include "undo/DocCommands.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
+#include "base/Math.h"
 
 namespace gc::core::undo::detail
 {
@@ -592,7 +595,7 @@ namespace gc::core::undo::detail
             // inverse removes one asset while a pad still references
             // another — the assignment⇔asset invariant would break on the
             // first undo. Refused, naming both.
-            const auto hash = padObject->getProperty ("hash").toString().toLowerCase();
+            const auto hash = fromToolkitText (padObject->getProperty ("hash").toString()).toLowerCase();
             if (hash != asset.hashHex)
             {
                 outReason = gc::String ("the asset record's pad entry (bank ") + gc::String (bank)
@@ -690,7 +693,7 @@ namespace gc::core::undo::detail
     if (auto* addedArray = addedVar.getArray())
         for (const auto& hashVar : *addedArray)
         {
-            const auto hash = hashVar.toString().toLowerCase();
+            const auto hash = fromToolkitText (hashVar.toString()).toLowerCase();
             if (! project::detail::isContentHash64 (hash))
             {
                 outReason = "the setPadProgram record's addedAssets entry is not a 64-digit lowercase hex content hash";
@@ -1167,7 +1170,7 @@ namespace gc::core::undo::detail
     }
     for (const auto& hashVar : *assetsVar.getArray())
     {
-        const auto hash = hashVar.toString().toLowerCase();
+        const auto hash = fromToolkitText (hashVar.toString()).toLowerCase();
         if (! project::detail::isContentHash64 (hash))
         {
             outReason = "the importPadKit record's assets entry is not a 64-digit lowercase hex content hash";
@@ -1192,7 +1195,7 @@ namespace gc::core::undo::detail
         }
         for (const auto& hashVar : *addedVar.getArray())
         {
-            const auto hash = hashVar.toString().toLowerCase();
+            const auto hash = fromToolkitText (hashVar.toString()).toLowerCase();
             if (! project::detail::isContentHash64 (hash))
             {
                 outReason = "the importPadKit record's addedAssets entry is not a 64-digit lowercase hex content hash";
@@ -1314,8 +1317,8 @@ namespace gc::core::undo::detail
                         + gc::String (gc::core::kPadsPerBank - 1);
         return false;
     }
-    const auto beforeHash = object->getProperty ("before").toString().toLowerCase();
-    const auto afterHash = object->getProperty ("after").toString().toLowerCase();
+    const auto beforeHash = fromToolkitText (object->getProperty ("before").toString()).toLowerCase();
+    const auto afterHash = fromToolkitText (object->getProperty ("after").toString()).toLowerCase();
     if (! (beforeHash.isEmpty() || project::detail::isContentHash64 (beforeHash))
         || ! (afterHash.isEmpty() || project::detail::isContentHash64 (afterHash)))
     {
@@ -1592,7 +1595,7 @@ namespace gc::core::undo::detail
         return false;
     }
     const auto addedVar = object->getProperty (op == "addRegion" ? "addedAsset" : "removeAsset");
-    const gc::String addedHash = addedVar.isVoid() ? gc::String() : addedVar.toString().toLowerCase();
+    const gc::String addedHash = addedVar.isVoid() ? gc::String() : fromToolkitText (addedVar.toString()).toLowerCase();
     if (addedHash.isNotEmpty() && ! project::detail::isContentHash64 (addedHash))
     {
         outReason = gc::String (op) + " record carries an added-asset hash that is not a 64-digit lowercase hex content hash";

@@ -575,7 +575,7 @@ String String::upToLastOccurrenceOf (const String& substringToFind, bool include
 // Editing
 //==============================================================================
 
-String& String::replace (const String& search, const String& replacement, bool ignoreCase)
+String String::replace (const String& search, const String& replacement, bool ignoreCase) const
 {
     if (search.isEmpty())
     {
@@ -599,11 +599,10 @@ String& String::replace (const String& search, const String& replacement, bool i
         out.append (replacement.utf8_);
         position = found + needle.size();
     }
-    utf8_ = std::move (out);
-    return *this;
+    return String (out);
 }
 
-String& String::replaceCharacter (char32_t characterToReplace, char32_t characterToInsert)
+String String::replaceCharacter (char32_t characterToReplace, char32_t characterToInsert) const
 {
     std::string out;
     out.reserve (utf8_.size());
@@ -615,8 +614,7 @@ String& String::replaceCharacter (char32_t characterToReplace, char32_t characte
         p += decodeNext (p, end, cp);
         appendCodePoint (out, cp == characterToReplace ? characterToInsert : cp);
     }
-    utf8_ = std::move (out);
-    return *this;
+    return String (out);
 }
 
 String& String::append (const String& other)
