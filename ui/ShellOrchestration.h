@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -610,4 +611,30 @@ void servicePresetResult (PresetApplyPending& pending, std::int64_t docRevision,
                           const gc::core::engine::Refusal& refusal, ShellMirrors& mirrors,
                           MainView* mainView, const SampleNameLookup& names, int selectedPadId,
                           bool commandedNoteRepeat, gc::core::io::IPlatformServicesPort& services);
+
+//==============================================================================
+// Section 27-I (story 48, D48-c): the shared remove-track confirmation body
+// (blueprint 1.5). The wording is the wording the toolkit dialogs used; the
+// card is the shared ui/ConfirmCard overlay owned by MainView. Both shells
+// call these; nothing here holds state.
+//==============================================================================
+[[nodiscard]] const char* removeTrackConfirmKey();
+
+// "Remove track <id>? No pads are routed to it." / "...Pads routed to it
+// fall back to Master: bank <b> pad <p>, ...." - built from the shell's
+// program mirror exactly as the dialogs built it.
+[[nodiscard]] gc::String removeTrackPromptText (const ShellMirrors& mirrors, std::int64_t trackId);
+
+// The one undoable command: the doc row from the shell's tracks mirror (or a
+// default Track when the mirror does not carry it, as the shells did).
+[[nodiscard]] std::unique_ptr<gc::core::undo::RemoveTrackCommand>
+removeTrackCommandFor (const ShellMirrors& mirrors, std::int64_t trackId);
+
+// Opens the shared confirmation card on the view for this track.
+void requestRemoveTrackConfirm (MainView& mainView, const ShellMirrors& mirrors, std::int64_t trackId);
+
+// The card's answer: a confirmation issues exactly ONE RemoveTrackCommand on
+// the engine's doc-command channel; a cancel commits nothing.
+void resolveRemoveTrackConfirm (gc::core::engine::Engine* engine, const ShellMirrors& mirrors,
+                                std::int64_t trackId, bool confirmed);
 } // namespace gc::ui::shell

@@ -1888,4 +1888,60 @@ void servicePresetResult (PresetApplyPending& pending, std::int64_t docRevision,
                             : gc::String ("preset apply timed out (no doc revision, no refusal)"));
 }
 
+//==============================================================================
+// Section 27-I (story 48, D48-c): the shared remove-track confirmation body.
+//==============================================================================
+
+const char* removeTrackConfirmKey()
+{
+    return "remove-track";
+}
+
+gc::String removeTrackPromptText (const ShellMirrors& mirrors, std::int64_t trackId)
+{
+    gc::StringArray routed;
+    for (int padId = 0; padId < gc::core::kPadCount; ++padId)
+        if (mirrors.programs[(std::size_t) padId].outputTrackId == trackId
+            && ! mirrors.programs[(std::size_t) padId].layers.empty())
+            routed.add (gc::String ("bank ") + gc::String (padId / gc::core::kPadsPerBank)
+                            + " pad " + gc::String (padId % gc::core::kPadsPerBank));
+    gc::String text = "Remove track " + gc::String ((std::int64_t) trackId) + "? ";
+    text << (routed.isEmpty() ? gc::String ("No pads are routed to it.")
+                              : gc::String ("Pads routed to it fall back to Master: ")
+                                    + routed.joinIntoString (", ") + ".");
+    return text;
+}
+
+std::unique_ptr<gc::core::undo::RemoveTrackCommand>
+removeTrackCommandFor (const ShellMirrors& mirrors, std::int64_t trackId)
+{
+    gc::core::project::Track track {};
+    for (const auto& candidate : mirrors.tracksMirror)
+        if (candidate.id == trackId)
+        {
+            track = candidate;
+            break;
+        }
+    return std::make_unique<gc::core::undo::RemoveTrackCommand> (track);
+}
+
+void requestRemoveTrackConfirm (MainView& mainView, const ShellMirrors& mirrors, std::int64_t trackId)
+{
+    MainView::ConfirmRequest request;
+    request.key = removeTrackConfirmKey();
+    request.title = "Remove track";
+    request.message = removeTrackPromptText (mirrors, trackId);
+    request.confirmLabel = "Remove";
+    request.cancelLabel = "Cancel";
+    mainView.openConfirm (request);
+}
+
+void resolveRemoveTrackConfirm (gc::core::engine::Engine* engine, const ShellMirrors& mirrors,
+                                std::int64_t trackId, bool confirmed)
+{
+    if (! confirmed || engine == nullptr)
+        return;
+    gc::ignoreUnused (engine->executeDocCommand (removeTrackCommandFor (mirrors, trackId)));
+}
+
 } // namespace gc::ui::shell

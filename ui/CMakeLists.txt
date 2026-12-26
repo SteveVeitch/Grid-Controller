@@ -70,7 +70,10 @@ add_library (gc_ui STATIC
     ProjectPane.cpp
     ShellOrchestration.h
     ShellOrchestration.cpp
-    AssignPane.h)   # header-only (component + ListBoxModel inline)
+    AssignPane.h
+    ConfirmCard.h
+    ConfirmCard.cpp
+    PlatformPickers.h)   # header-only interfaces (story 48)
 
 # Story 23: the user manual is authored once in docs/manual/ and generated at
 # build time into compiled content (embedded in gc_ui for both shells - no

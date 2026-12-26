@@ -6,6 +6,7 @@
 #include "engine/Telemetry.h"
 #include "ui/ArrangeTimeline.h"
 #include "ui/LibraryPane.h"
+#include "ui/ConfirmCard.h"
 #include "ui/ManualPane.h"
 #include "ui/Mixer.h"
 #include "ui/PadGrid.h"
@@ -49,6 +50,7 @@ class MainView final : public gc::Component
                       , private LibraryPane::Listener
                       , private ManualPane::Listener
                       , private ProjectPane::Listener
+                      , private ConfirmCard::Listener
                       , private gc::Timer
 {
 public:
@@ -137,6 +139,9 @@ public:
         virtual void projectDuplicateRequested() {}
         virtual void projectDeleteRequested (const gc::String&) {}
         virtual void projectResetRequested() {}
+        // Story 48 (D48-c): the shared confirmation card's outcome. The key
+        // names which confirmation; the shell decides what it issues.
+        virtual void mainViewConfirmChosen (const gc::String&, bool) {}
     };
 
     // The transport strip's feed — everything comes from telemetry (AD-4),
@@ -204,7 +209,8 @@ public:
           sessionGrid (sessionListener),
           arrangeTimeline (arrangeListener),
           projectPane (*this),
-          manualPane (*this)
+          manualPane (*this),
+          confirmCard (*this)
     {
         setOpaque (true);
         compactDensity = compact;
@@ -252,6 +258,9 @@ public:
         // manual (last-but-one; hidden until the Library PROJECTS cell opens).
         addChildComponent (projectPane);
         addChildComponent (manualPane);
+        // Story 48: the confirmation card is the topmost overlay (a modal
+        // prompt over everything, hidden until a shell asks for one).
+        addChildComponent (confirmCard);
     }
 
     //==========================================================================
@@ -515,6 +524,34 @@ public:
     [[nodiscard]] bool projectsOpen() const noexcept { return projectPane.isVisible(); }
     [[nodiscard]] ProjectPane& projects() noexcept { return projectPane; }
 
+    // Story 48 (D48-c): the shared confirmation card (the shell opens it
+    // through ShellOrchestration and answers mainViewConfirmChosen).
+    struct ConfirmRequest
+    {
+        gc::String key;
+        gc::String title;
+        gc::String message;
+        gc::String confirmLabel;
+        gc::String cancelLabel;
+    };
+    void openConfirm (const ConfirmRequest& request)
+    {
+        openDrawer = Drawer::none;
+        drawerDrag = DrawerDrag::none;
+        if (manualPane.isVisible())
+            closeManual();
+        if (projectPane.isVisible())
+            closeProjects();
+        openConfirmKey_ = request.key;
+        layoutPanes();
+        confirmCard.showCard (request.title, request.message, request.confirmLabel, request.cancelLabel);
+        repaint();
+    }
+    [[nodiscard]] bool confirmOpen() const noexcept { return confirmCard.isVisible(); }
+    [[nodiscard]] const gc::String& openConfirmKey() const noexcept { return openConfirmKey_; }
+    [[nodiscard]] gc::Rect<int> confirmCardBounds() const { return confirmCard.getBounds(); }
+    [[nodiscard]] const ConfirmCard& confirmCardView() const noexcept { return confirmCard; }
+
     //==========================================================================
     // gc::Component
     //==========================================================================
@@ -529,7 +566,7 @@ public:
         // the overlay child receives the taps itself (topmost child), and this
         // guard is the second lock so nothing beneath ever fires. Story 35:
         // the same lock for the project browser overlay.
-        if (manualPane.isVisible() || projectPane.isVisible())
+        if (manualPane.isVisible() || projectPane.isVisible() || confirmCard.isVisible())
             return;
         const auto position = event.position.toInt();
 
@@ -905,6 +942,11 @@ private:
         projectPane.setBounds (appBounds().withTrimmedBottom (transport.playbackOnly
                                                                   ? warningH + stripBlockHeight() + tabBarH
                                                                   : 0));
+        // Story 48: the confirmation card covers the same area (the pane, the
+        // strip and the tabs; never the playback-only warning band).
+        confirmCard.setBounds (appBounds().withTrimmedBottom (transport.playbackOnly
+                                                                  ? warningH + stripBlockHeight() + tabBarH
+                                                                  : 0));
     }
 
     // Story 23: the manual overlay's open/close. Opening closes any strip
@@ -956,6 +998,18 @@ private:
             return;
         projectPane.setVisible (false);
         repaint();
+    }
+
+    // Story 48: the confirmation card's outcome hides the card and forwards
+    // the key and the decision to the shell (nothing is issued here, AD-24).
+    void confirmCardChosen (bool confirmed) override
+    {
+        const gc::String key = openConfirmKey_;
+        openConfirmKey_ = {};
+        confirmCard.hideCard();
+        repaint();
+        if (key.isNotEmpty())
+            listener.mainViewConfirmChosen (key, confirmed);
     }
 
     [[nodiscard]] gc::Rect<int> tabCell (int index) const
@@ -1089,6 +1143,8 @@ private:
     ArrangeTimeline arrangeTimeline;   // story 14: the Arrange pane (CAP-10's capture/playback)
     ProjectPane projectPane;       // story 35: the project browser overlay (last-but-one; manual stays topmost)
     ManualPane manualPane;         // story 23: the user manual overlay (topmost child)
+    ConfirmCard confirmCard;       // story 48: the shared confirmation card (topmost overlay)
+    gc::String openConfirmKey_;    // story 48: which confirmation is showing
 
     GC_DECLARE_NON_COPYABLE (MainView)
 };
