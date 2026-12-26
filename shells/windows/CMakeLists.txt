@@ -17,6 +17,7 @@ target_link_libraries (grid-controller-windows
     PRIVATE
         gc_core
         gc_ui    # the shared pad grid + assignment pane (story 6, --ui mode)
+        juce::juce_audio_basics   # the WASAPI port headers (story 44: no longer transitive from gc_core)
         ole32    # COM: CoInitializeEx, CoCreateInstance, PropVariantClear
         winmm)   # timeBeginPeriod for stable RT-pump wait granularity
 

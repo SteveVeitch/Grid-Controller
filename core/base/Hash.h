@@ -26,7 +26,7 @@ public:
 
 private:
     void transform (const std::uint8_t* block) noexcept;
-    [[nodiscard]] void finalise (std::uint32_t out[8]) const noexcept;
+    void finalise (std::uint32_t out[8]) const noexcept;
 
     std::uint32_t state_[8] {
         0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,

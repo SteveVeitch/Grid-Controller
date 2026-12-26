@@ -1,14 +1,12 @@
 #include "engine/SamplePool.h"
 
-#include <juce_audio_basics/juce_audio_basics.h>
-#include <juce_audio_formats/juce_audio_formats.h>
-
 #include <algorithm>
 #include <cstring>
 
 #include "Constants.h"
 #include "engine/EngineSnapshot.h"
 #include "project/GuardedDecode.h"
+#include "project/Resampler.h"
 #include "base/String.h"
 #include "base/Path.h"
 #include "base/AudioBuffer.h"
@@ -259,9 +257,9 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const gc::Stri
     }
     else
     {
-        // One deterministic resample to the project rate (juce_audio_basics
-        // Catmull-Rom — pure arithmetic, no lookup tables, AD-7), one
-        // interpolator per channel as the module requires.
+        // One deterministic resample to the project rate (own Catmull-Rom
+        // resampler - pure arithmetic, no lookup tables, AD-7), one resampler
+        // per channel.
         gc::AudioBuffer<float> decoded (guarded.channels, (int) srcLength);
         std::int64_t done = 0;
         while (done < srcLength)
@@ -281,7 +279,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const gc::Stri
         const double speedRatio = (double) srcRate / (double) projectRateHz;   // input samples per output sample
         for (int ch = 0; ch < guarded.channels; ++ch)
         {
-            juce::Interpolators::CatmullRom interpolator;
+            gc::CatmullRomResampler interpolator;
             interpolator.process (speedRatio, decoded.getReadPointer (ch), storage.get() + (std::size_t) ch * (std::size_t) outLen, (int) outLen);
         }
     }

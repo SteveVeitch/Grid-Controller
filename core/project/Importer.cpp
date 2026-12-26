@@ -1,8 +1,4 @@
-#include "ToolkitTextBridge.h"
 #include "project/Importer.h"
-
-#include <juce_audio_formats/juce_audio_formats.h>
-#include <juce_cryptography/juce_cryptography.h>
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +9,8 @@
 #include "project/AtomicFile.h"
 #include "project/GuardedDecode.h"
 #include "project/ProjectDoc.h" // detail::isHexString
+#include "project/Resampler.h"
+#include "base/Hash.h"
 #include "base/String.h"
 #include "base/Path.h"
 #include "base/AudioBuffer.h"
@@ -80,10 +78,10 @@ gc::String Importer::blobPathFor (const gc::String& hashHex) const
 
 io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& outMeta) const
 {
-    // Bounded defensive decode (spine Deferred: JUCE's built-in MP3 decoder is
-    // patent-free but not fully standards-compliant — reject defensively with a
-    // visible reason). The reader validates well-formedness; the chunked walk
-    // proves the file decodes to its claimed length; the PCM is discarded.
+    // Bounded defensive decode (spine Deferred: the MP3 decoder is not fully
+    // standards-compliant - reject defensively with a visible reason). The
+    // reader validates well-formedness; the chunked walk proves the file
+    // decodes to its claimed length; the PCM is discarded.
     // Story 5: the guards themselves (probe order, channel cap, length budget,
     // truncation guard, rate check) are extracted into GuardedDecode so the
     // engine's pool hydration reuses the identical machinery — the extraction is
@@ -155,7 +153,7 @@ io::PortStatus Importer::importBytes (const gc::String& sourceDescription,
 
     // AD-9: the hash is computed only here, over the raw source bytes, in the
     // one canonical form: lowercase hex (64 digits, matching the doc codec).
-    const gc::String hashHex = fromToolkitText (juce::SHA256 (bytes.data(), bytes.size()).toHexString());
+    const gc::String hashHex = gc::SHA256 (bytes.data(), bytes.size()).toHexString();
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure ("import of '" + sourceDescription + "': the digest did not produce a 64-digit hex hash");
 
@@ -296,7 +294,7 @@ io::PortStatus Importer::importCapturedAudio (const float* const* planar, std::i
 
     // Stage 2 — the hash, over the CORE-PRODUCED container, evaluated BEFORE
     // any trim/normalise (AD-9). The one canonical form: lowercase hex.
-    const gc::String hashHex = fromToolkitText (juce::SHA256 (bytes.data(), bytes.size()).toHexString());
+    const gc::String hashHex = gc::SHA256 (bytes.data(), bytes.size()).toHexString();
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure ("capture commit: the digest did not produce a 64-digit hex hash");
 
@@ -393,7 +391,7 @@ io::PortStatus Importer::commitMint (const std::vector<char>& containerBytes, co
                                      const gc::String& what, LibraryIndex& index, Result& outResult)
 {
     // AD-9: the hash over the mint's own container, computed only here.
-    const gc::String hashHex = fromToolkitText (juce::SHA256 (containerBytes.data(), containerBytes.size()).toHexString());
+    const gc::String hashHex = gc::SHA256 (containerBytes.data(), containerBytes.size()).toHexString();
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure (what + ": the digest did not produce a 64-digit hex hash");
 
@@ -731,7 +729,7 @@ io::PortStatus Importer::mintStreamCache (const gc::String& hashHexIn, int proje
         std::vector<std::unique_ptr<float[]>> inBuf ((std::size_t) srcChannels);
         for (int ch = 0; ch < srcChannels; ++ch)
             inBuf[(std::size_t) ch].reset (new float [(std::size_t) kDecodeWindow + 8]);
-        std::vector<juce::Interpolators::CatmullRom> interpolators ((std::size_t) srcChannels);
+        std::vector<gc::CatmullRomResampler> interpolators ((std::size_t) srcChannels);
         std::vector<std::int64_t> channelConsumed ((std::size_t) srcChannels, 0);   // global source frames each interpolator consumed
         // The decode's source position and the sliding buffers' span:
         // bufStart = the global source frame of inBuf[ch][0]; bufCount = the

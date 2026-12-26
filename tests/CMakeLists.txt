@@ -37,6 +37,8 @@ target_compile_definitions (gc_core_tests PRIVATE
 target_link_libraries (gc_core_tests
     PRIVATE
         gc_core
+        gc_toolkit_bridge
+        juce::juce_core
         doctest::doctest)
 
 add_test (NAME gc_core_tests COMMAND gc_core_tests)
@@ -81,7 +83,12 @@ add_test (NAME gc_ui_tests COMMAND gc_ui_tests)
 add_executable (gc_capture_epic3 tools/CaptureTool.cpp)
 target_link_libraries (gc_capture_epic3
     PRIVATE
-        gc_core)
+        gc_core
+        gc_toolkit_bridge
+        juce::juce_core
+        juce::juce_audio_basics
+        juce::juce_audio_formats
+        juce::juce_cryptography)
 
 add_test (NAME manual_source_check
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/generate_manual.py"

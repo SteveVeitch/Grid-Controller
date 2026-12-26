@@ -56,13 +56,21 @@ add_custom_command (
 target_sources (gc_ui PRIVATE "${gc_manual_cpp}")
 
 # The ui headers include core headers as "Constants.h" / "engine/Telemetry.h",
-# and the shells include this tree as "ui/PadGrid.h" — the repo root is the
+# and the shells include this tree as "ui/PadGrid.h" - the repo root is the
 # include root (gc_core publishes the same root).
 target_include_directories (gc_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
+# Story 44 (Epic 3): gc_core links no toolkit module; the transitional
+# ToolkitTextBridge.h now lives at the repository root and the ui/, shells/ and
+# test trees keep including it by name until stories 48-49 delete the last
+# toolkit-typed consumer.
+add_library (gc_toolkit_bridge INTERFACE)
+target_include_directories (gc_toolkit_bridge INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 target_link_libraries (gc_ui
     PUBLIC
         gc_core
+        gc_toolkit_bridge
         juce::juce_gui_basics)   # the only GUI module the shared tree needs
 
 # Story 41 (Epic 3 P1): the throwaway host-spike card through ui/fw/Root.

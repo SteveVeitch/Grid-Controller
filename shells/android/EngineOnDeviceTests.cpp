@@ -35,6 +35,7 @@
 #include "undo/DocCommands.h"
 #include "base/String.h"
 #include "base/AudioBuffer.h"
+#include "base/Hash.h"
 #include "ToolkitTextBridge.h"
 
 namespace
@@ -86,7 +87,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
 
     gc::testsupport::MemoryFs fs;
     const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
-    const auto hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
+    const auto hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
     if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
                                               wavBytes.data(), wavBytes.size()).ok)
@@ -217,7 +218,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
 
     gc::testsupport::MemoryFs fs;
     const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
-    const auto hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
+    const auto hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
     if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
                                               wavBytes.data(), wavBytes.size()).ok)

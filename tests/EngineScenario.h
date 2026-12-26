@@ -19,8 +19,6 @@
 #include <map>
 #include <vector>
 
-#include <juce_cryptography/juce_cryptography.h>
-
 #include "Constants.h"
 #include "engine/Engine.h"
 #include "engine/EngineSnapshot.h"
@@ -34,6 +32,7 @@
 #include "undo/DocCommands.h"
 #include "base/String.h"
 #include "base/AudioBuffer.h"
+#include "base/Hash.h"
 #include "base/Math.h"
 #include "ToolkitTextBridge.h"
 
@@ -285,7 +284,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
 
     MemoryFs fs;
     const auto wavBytes = makeScenarioWavBytes();
-    const gc::String hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
+    const gc::String hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const gc::String storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
     if (! gc::core::project::writeAtomically (fs, toolkitFullPath (toolkitFile (storeDirectory).getChildFile (gc::toolkitText (toolkitText (hashHex)))),
                                               wavBytes.data(), wavBytes.size()).ok)
@@ -454,7 +453,7 @@ inline ExportScenarioResult runExportScenario (gc::core::io::IPlatformServicesPo
     ExportScenarioResult result;
     MemoryFs fs;
     const auto wavBytes = makeScenarioWavBytes();
-    const gc::String hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
+    const gc::String hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
     if (! gc::core::project::writeAtomically (fs, toolkitFullPath (toolkitFile (storeDirectory).getChildFile (gc::toolkitText (toolkitText (hashHex)))),
                                               wavBytes.data(), wavBytes.size()).ok)

@@ -68,7 +68,7 @@ public:
     // bounded blob read, the shared guarded decode (project/GuardedDecode.h —
     // every guard intact), the pool-budget gate with the numbers BEFORE any
     // allocation, and one deterministic resample to `projectRateHz` when the
-    // source rate differs (JUCE Catmull-Rom, fixed constants — AD-6/AD-7).
+    // source rate differs (own Catmull-Rom resampler, fixed constants - AD-6/AD-7).
     // The conversion rule's ONE home is Importer.h's mintStreamCache comment
     // (story 15): speedRatio = srcRate / projectRate, outLen FLOORED as
     // srcLength * projectRate / srcRate, per-channel Catmull-Rom — this call

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -85,7 +83,7 @@ public:
 
     // Imports one source file: chunked read to EOF through the port, SHA-256
     // over the raw bytes (lowercase hex, canonicalHash is defined once here),
-    // bounded defensive decode (JUCE WAV/AIFF/MP3 readers) validating
+    // bounded defensive decode (the own WAV/AIFF/MP3 readers) validating
     // well-formedness and extracting metadata, atomic byte-identical blob to
     // <storeDirectory>/<hash>, registration in the index (name updated, tags
     // preserved). Idempotent: identical bytes re-imported through any path land
@@ -169,9 +167,9 @@ public:
     // THE rate-conversion rule (the ONE home, shared with SamplePool::hydrate):
     // speedRatio = srcRate / projectRate (input samples per output sample);
     // outLen = srcLength * projectRate / srcRate, FLOORED (so the interpolator's
-    // input request always fits the decoded source); per channel, the
-    // juce_audio_basics Catmull-Rom interpolator (pure arithmetic, no lookup
-    // tables — AD-7), one interpolator per channel as the module requires. A
+    // input request always fits the decoded source); per channel, the own
+    // Catmull-Rom interpolator (gc::CatmullRomResampler - pure arithmetic, no
+    // lookup tables - AD-7), one interpolator per channel. A
     // source already at the project rate decodes directly (no conversion). The
     // mint walks the decode in bounded windows so peak RAM is bounded by the
     // SOURCE FILE, never the decoded length.

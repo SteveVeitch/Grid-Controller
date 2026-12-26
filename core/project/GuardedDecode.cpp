@@ -1,42 +1,41 @@
 #include "project/GuardedDecode.h"
 
-#include <juce_audio_formats/juce_audio_formats.h>
+#include <cstddef>
 
 #include "Constants.h"
 #include "base/String.h"
+#include "project/audio/AiffReader.h"
+#include "project/audio/Mp3Reader.h"
+#include "project/audio/WavReader.h"
 
 namespace gc::core::project
 {
-GuardedReader::~GuardedReader() = default;
-GuardedReader::GuardedReader (GuardedReader&&) noexcept = default;
-GuardedReader& GuardedReader::operator= (GuardedReader&&) noexcept = default;
-
-// A fresh memory stream per probe: a failed reader may have consumed or
-// overread the stream, so the attempts must not share one. (The same contract
-// the importer and the audition source already apply.)
 namespace
 {
-std::unique_ptr<juce::AudioFormatReader> probe (juce::AudioFormat& format, const std::vector<char>& bytes)
+using ReaderFactory = std::unique_ptr<gc::AudioReader> (*) (const char*, std::size_t);
+
+struct Attempt
 {
-    auto stream = std::make_unique<juce::MemoryInputStream> (bytes.data(), bytes.size(), false);
-    return std::unique_ptr<juce::AudioFormatReader> (format.createReaderFor (stream.release(), true));
-}
+    const char* name;
+    ReaderFactory make;
+};
+
+// The pinned probe order: wav, aiff, mp3. Each factory parses the byte span
+// freshly (the readers are stateless across attempts).
+constexpr Attempt kAttempts[] {
+    { "wav", &gc::makeWavReader },
+    { "aiff", &gc::makeAiffReader },
+    { "mp3", &gc::makeMp3Reader },
+};
 } // namespace
 
 io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t maxDecodedSamples,
                                   GuardedReader& out, gc::String& outReason)
 {
-    juce::WavAudioFormat wav;
-    juce::AiffAudioFormat aiff;
-    juce::MP3AudioFormat mp3;
-
-    struct Attempt { const char* name; juce::AudioFormat* format; };
-    const Attempt attempts[] { { "wav", &wav }, { "aiff", &aiff }, { "mp3", &mp3 } };
-
     gc::String probeReasons;
-    for (const auto& attempt : attempts)
+    for (const auto& attempt : kAttempts)
     {
-        auto reader = probe (*attempt.format, bytes);
+        std::unique_ptr<gc::AudioReader> reader = attempt.make (bytes.data(), bytes.size());
         if (reader != nullptr)
         {
             const std::int64_t length = reader->lengthInSamples;
@@ -68,16 +67,16 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
                 outReason = "the decode stage refused the source: non-positive sample rate";
                 return io::PortStatus::failure (outReason);
             }
-            // Truncation guard: JUCE's PCM readers zero-fill reads past the end of
-            // a truncated stream instead of failing, so a headered-but-truncated
-            // file would decode "successfully" to its claimed length with a silent
-            // tail. For the uncompressed containers (WAV/AIFF) the payload size is
-            // fully determined by the header — a file whose bytes cannot contain
-            // the claimed payload is truncated and refused here. MP3 is exempt:
-            // its lengthInSamples is derived from the frames actually present in
-            // the byte stream (not a header claim), so there is nothing to
-            // compare — and its reader reports decoded-output bits (16), not
-            // container payload bits.
+            // Truncation guard: PCM readers zero-fill reads past the end of a
+            // truncated stream instead of failing, so a headered-but-truncated
+            // file would decode "successfully" to its claimed length with a
+            // silent tail. For the uncompressed containers (WAV/AIFF) the payload
+            // size is fully determined by the header — a file whose bytes cannot
+            // contain the claimed payload is truncated and refused here. MP3 is
+            // exempt: its lengthInSamples is derived from the frames actually
+            // present in the byte stream (not a header claim), so there is
+            // nothing to compare — and its reader reports decoded-output bits
+            // (32), not container payload bits.
             if (gc::String (attempt.name) != "mp3")
             {
                 const std::int64_t bytesPerFrame = (std::int64_t) reader->numChannels
@@ -94,8 +93,7 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
                 }
             }
 
-            // Fill the metadata BEFORE the reader moves into `out` — reading
-            // through a moved-from unique_ptr would be a null dereference.
+            // Fill the metadata BEFORE the reader moves into `out`.
             out.formatName = attempt.name;
             out.channels = (int) reader->numChannels;
             out.lengthSamples = length;

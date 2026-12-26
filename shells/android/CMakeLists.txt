@@ -107,6 +107,7 @@ add_executable (appfs_adapter_tests
 
 target_link_libraries (appfs_adapter_tests PRIVATE
     gc_core
+    gc_toolkit_bridge
     juce::juce_core)
 
 # Story 5: the on-device engine subset (AD-7 cross-platform determinism golden +
@@ -122,6 +123,7 @@ target_include_directories (engine_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../.
 
 target_link_libraries (engine_tests PRIVATE
     gc_core
+    gc_toolkit_bridge
     juce::juce_core)
 
 # JUCE module sources are compiled INTO every consuming target (INTERFACE
@@ -148,6 +150,7 @@ target_link_libraries (grid_controller_android PRIVATE
     gc_core
     gc_ui                   # the shared pad grid (story 6) — replaces the spike content
     juce::juce_gui_basics   # the UI tree's module
+    juce::juce_audio_basics # the audio port headers (story 44: no longer transitive from gc_core)
     aaudio)                 # the hand-written audio adapter (no juce_audio_devices)
 
 if (GC_HOST_SPIKE)

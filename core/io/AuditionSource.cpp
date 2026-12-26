@@ -1,7 +1,5 @@
 #include "io/AuditionSource.h"
 
-#include <juce_audio_formats/juce_audio_formats.h>
-
 #include <algorithm>
 #include <cmath>
 
@@ -9,22 +7,13 @@
 #include "base/String.h"
 #include "base/AudioBuffer.h"
 #include "base/Math.h"
+#include "project/audio/AiffReader.h"
+#include "project/audio/AudioReader.h"
+#include "project/audio/Mp3Reader.h"
+#include "project/audio/WavReader.h"
 
 namespace gc::core::io
 {
-namespace
-{
-// A fresh memory stream per probe: a failed reader may have consumed or
-// overread the stream, so the attempts must not share one. (The same decode
-// contract as the importer's validation pass — import validates and discards;
-// audition validates and keeps the PCM.)
-std::unique_ptr<juce::AudioFormatReader> probe (juce::AudioFormat& format, const std::vector<char>& bytes)
-{
-    auto stream = std::make_unique<juce::MemoryInputStream> (bytes.data(), bytes.size(), false);
-    return std::unique_ptr<juce::AudioFormatReader> (format.createReaderFor (stream.release(), true));
-}
-} // namespace
-
 void AuditionSource::stop()
 {
     playing_.store (false, std::memory_order_release);
@@ -93,17 +82,23 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const gc::String& bl
     if (bytes.empty())
         return PortStatus::failure ("audition of '" + blobLogicalPath + "': refused: the blob is empty");
 
-    juce::WavAudioFormat wav;
-    juce::AiffAudioFormat aiff;
-    juce::MP3AudioFormat mp3;
-    struct Attempt { const char* name; juce::AudioFormat* format; bool compressed; };
-    const Attempt attempts[] { { "wav", &wav, false }, { "aiff", &aiff, false }, { "mp3", &mp3, true } };
+    struct Attempt
+    {
+        const char* name;
+        bool compressed;
+        std::unique_ptr<gc::AudioReader> (*make) (const char*, std::size_t);
+    };
+    const Attempt attempts[] {
+        { "wav", false, &gc::makeWavReader },
+        { "aiff", false, &gc::makeAiffReader },
+        { "mp3", true, &gc::makeMp3Reader },
+    };
 
-    std::unique_ptr<juce::AudioFormatReader> reader;
+    std::unique_ptr<gc::AudioReader> reader;
     const Attempt* matched = nullptr;
     for (const auto& attempt : attempts)
     {
-        reader = probe (*attempt.format, bytes);
+        reader = attempt.make (bytes.data(), bytes.size());
         if (reader != nullptr)
         {
             matched = &attempt;
@@ -128,8 +123,8 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const gc::String& bl
                                         + gc::String (gc::core::kMaxImportChannels)
                                         + " (the app is mono/stereo end to end)");
 
-    // Truncation guard mirroring the importer's (MP3 exempt — its length comes
-    // from the frames actually present, not a header claim): JUCE's PCM readers
+    // Truncation guard mirroring the importer's (MP3 exempt - its length comes
+    // from the frames actually present, not a header claim): PCM readers
     // zero-fill reads past the end of a truncated stream instead of failing, so
     // the claimed payload is checked against the bytes actually present.
     if (! matched->compressed)

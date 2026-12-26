@@ -1,11 +1,10 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
 #include <cstddef>
 #include <string>
 
 #include "Constants.h"
+#include "base/Utf8.h"
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
 #include "base/String.h"
@@ -146,7 +145,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
     if (auto s = fs.close (handle); ! s.ok)
         return io::PortStatus::failure ("close failed: " + s.reason);
 
-    if (! juce::CharPointer_UTF8::isValidString (bytes.data(), (int) bytes.size()))
+    if (! gc::isValidUtf8 (bytes.data(), bytes.size()))
         return io::PortStatus::failure ("'" + logicalPath + "' is not valid UTF-8 (never silently substituted)");
 
     outText = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());

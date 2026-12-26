@@ -1,14 +1,16 @@
 # gc_core - the single platform-neutral core target (AD-1 / AD-14).
 #
-# Headless JUCE modules only: no juce_audio_devices, no GUI, and no platform path
-# APIs or WASAPI headers inside core/ - platform code lives only in the shells.
+# Story 44 (Epic 3): the core links no toolkit module. Core code is the
+# project's own C++20 (core/base/, core/project/, engine, dsp, seq, undo) plus
+# the two vendored permissive libraries (miniz, minimp3) and algorithm code.
+
+
 
 get_filename_component (gc_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
 add_library (gc_core STATIC
     Constants.h
     MathOps.h
-    ToolkitTextBridge.h
     base/String.h
     base/String.cpp
     base/Array.h
@@ -140,21 +142,9 @@ else()
     target_compile_options (gc_core PRIVATE "-isystem${gc_repo_root}/third_party/minimp3")
 endif()
 
-# Epic 3 / stories 42-43: core/base/ is the project's own basic types (String,
-# Array, StringArray, var/DynamicObject, Json, Path, Time, AudioBuffer, Math) and
-# core/project/ carries the own XML parser and the miniz zip reader/writer. The
-# toolkit stays linked only for the types story 44 replaces (audio readers,
-# SHA256, audio format types); ToolkitTextBridge.h is the one transitional
-# conversion point and is deleted with the last of them.
-# juce_core + juce_audio_basics are the only JUCE modules the core may use.
-# Story 4 adds juce_audio_formats (the bounded defensive import/audition decode —
-# headless, juce_core/juce_audio_basics-only deps) and juce_cryptography (the
-# AD-9 SHA-256 content hash); still no juce_audio_devices, no GUI, and no
-# platform path APIs inside core/ — platform code lives only in the shells.
-target_link_libraries (gc_core
-    PUBLIC
-        juce::juce_core
-        juce::juce_audio_basics
-        juce::juce_audio_formats
-        juce::juce_cryptography
-        juce::juce_recommended_config_flags)
+# Epic 3 / stories 42-44: the core is the project's own code - core/base/
+# (String, Array, StringArray, var/DynamicObject, Json, Path, Time, AudioBuffer,
+# Math, SHA256, Utf8), the own XML and zip (miniz) code, the own WAV/AIFF/MP3
+# readers (minimp3), the own Catmull-Rom resampler, engine, dsp, seq and undo.
+# No toolkit module is linked here; no platform path APIs live inside core/ -
+# platform code lives only in the shells.

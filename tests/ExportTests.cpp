@@ -30,6 +30,7 @@
 #include "undo/DocCommands.h"
 #include "base/String.h"
 #include "base/AudioBuffer.h"
+#include "base/Hash.h"
 #include "base/Math.h"
 #include "ToolkitTextBridge.h"
 
@@ -76,7 +77,7 @@ struct ExportFixture
     {
         services.appData = "/appdata";
         const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
-        hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString()).toLowerCase();
+        hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
         const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
         if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
                                                   wavBytes.data(), wavBytes.size()).ok)

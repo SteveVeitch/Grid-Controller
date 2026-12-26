@@ -1,15 +1,12 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 #include "io/PortStatus.h"
 #include "base/String.h"
-
-namespace juce { class AudioFormatReader; }
+#include "project/audio/AudioReader.h"
 
 namespace gc::core::project
 {
@@ -21,35 +18,39 @@ namespace gc::core::project
 // The extraction is behaviour-preserving for the importer: it validated and
 // discarded the PCM; the pool validates and keeps it.
 //
+// Story 44 (Epic 3): the readers behind this are the project's own WAV / AIFF
+// readers and minimp3 (project/audio/), so the core links no toolkit module.
+//
 // The guards (unchanged, and shared by every consumer):
-//   * reader probes try wav, then aiff, then mp3 — a fresh memory stream per
-//     probe, because a failed reader may consume or overread the stream;
+//   * reader probes try wav, then aiff, then mp3 — a fresh reader per probe,
+//     because a failed reader may have consumed or overread its input;
 //   * length must be positive and within the decode budget;
 //   * channel count must be 1..kMaxImportChannels, checked BEFORE any buffer is
 //     sized (a hostile channel count is a visible refusal, never a gigabyte
 //     allocation);
 //   * the non-MP3 truncation guard: a container whose header claims more payload
-//     bytes than the file holds is refused (JUCE's PCM readers zero-fill reads
-//     past the end of a truncated stream); MP3 is exempt — its length comes from
+//     bytes than the file holds is refused (PCM readers zero-fill reads past
+//     the end of a truncated stream); MP3 is exempt — its length comes from
 //     the frames actually present, not a header claim;
 //   * a non-positive source rate is refused.
 //
 // The caller still owns the read itself (chunked walk for the importer, decode
 // for the pool) — this layer stops at "the bytes decode, with these bounds".
+//
+// The reader borrows `bytes`: the vector passed to openGuardedReader must stay
+// alive (and unmodified) while the GuardedReader is in use.
 struct GuardedReader
 {
-    std::unique_ptr<juce::AudioFormatReader> reader;  // valid when openGuardedReader succeeded
-    const char* formatName = nullptr;                 // "wav" | "aiff" | "mp3" (pinned probe order)
+    std::unique_ptr<gc::AudioReader> reader;   // valid when openGuardedReader succeeded
+    const char* formatName = nullptr;          // "wav" | "aiff" | "mp3" (pinned probe order)
     int channels = 0;
     std::int64_t lengthSamples = 0;
     double sampleRate = 0.0;
 
-    // Defined out-of-line in GuardedDecode.cpp so includers of this header need
-    // no juce_audio_formats dependency (the reader type stays incomplete here).
-    ~GuardedReader();
     GuardedReader() = default;
-    GuardedReader (GuardedReader&& other) noexcept;
-    GuardedReader& operator= (GuardedReader&& other) noexcept;
+    ~GuardedReader() = default;
+    GuardedReader (GuardedReader&&) noexcept = default;
+    GuardedReader& operator= (GuardedReader&&) noexcept = default;
 };
 
 // Validates `bytes` through the shared guards. On success, `out.reader` is a

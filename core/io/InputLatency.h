@@ -14,14 +14,14 @@ namespace gc::core::io
 //
 //   capture = anchorPos + (touchMs − anchorMs) × rate / 1000
 //
-// Clock contract (both stamps live in the SAME timebase — the JUCE monotonic ms
-// counter, gc::Time::getMillisecondCounterHiRes()):
+// Clock contract (both stamps live in the SAME timebase — the toolkit's
+// monotonic ms counter, gc::Time::getMillisecondCounterHiRes()):
 //
 //  * anchorMs is read back-to-back with the adapter's continuous sample
 //    position (IAudioIoPort::renderedSamplePosition — the same counter the RT
 //    callback hands its client), so the pair is one instant.
 //  * touchMs is the OS event timestamp expressed in that monotonic timebase.
-//    JUCE hands mouse/touch events a gc::Time (wall ms), so the shells
+//    The toolkit hands mouse/touch events a gc::Time (wall ms), so the shells
 //    convert with eventMsToMonotonic below: the event's age is applied to the
 //    monotonic counter read at the handler. The model only ever consumes
 //    DIFFERENCES (touchMs − anchorMs), so any constant offset between the two
@@ -44,11 +44,12 @@ struct InputLatencyAnchor
     double anchorMs = 0.0;             // the monotonic ms counter at that read
 };
 
-// Converts a JUCE event-time stamp into the monotonic-ms timebase the anchor
+// Converts a toolkit event-time stamp into the monotonic-ms timebase the anchor
 // pair uses. See the clock contract above.
 //
-// Which base the platform stamps events with is NOT uniform: JUCE hands WALL ms
-// (Time::currentTimeMillis) on some targets and the MONOTONIC counter on others
+// Which base the platform stamps events with is NOT uniform: the toolkit hands
+// WALL ms (Time::currentTimeMillis) on some targets and the MONOTONIC counter
+// on others
 // (measured on the Fold7, 2026-12-10: an event stamp of 229,439,834 ms arrived
 // 61 ms before an anchor read of 229,439,895 ms in the HiRes counter's base).
 // The model therefore picks the base the stamp is CLOSEST to — wall and

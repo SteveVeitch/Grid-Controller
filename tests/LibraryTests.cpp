@@ -13,8 +13,6 @@
 #include <doctest/doctest.h>
 
 #include <juce_core/juce_core.h>
-#include <juce_audio_formats/juce_audio_formats.h>
-#include <juce_cryptography/juce_cryptography.h>
 
 #include <algorithm>
 #include <cmath>
@@ -233,7 +231,7 @@ TEST_CASE ("import: a well-formed WAV lands as a byte-identical blob and a lower
 
     // The hash is the lowercase SHA-256 over the raw source bytes, computed
     // independently here against the importer's result.
-    const gc::String expectedHash = gc::fromToolkitText (juce::SHA256 (bytes.data(), bytes.size()).toHexString());
+    const gc::String expectedHash = gc::SHA256 (bytes.data(), bytes.size()).toHexString();
     CHECK (result.hashHex == expectedHash);
     CHECK (result.hashHex == result.hashHex.toLowerCase());
     CHECK (result.hashHex.length() == 64);
@@ -1096,7 +1094,7 @@ TEST_CASE ("the capture commit hashes the CORE-PRODUCED canonical WAV and is ide
     // verify the container bytes directly (32-bit float RIFF/WAVE, no metadata).
     std::vector<char> container;
     REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar, takeFrames, 1, 48000, container).ok);
-    const auto expectedHash = gc::fromToolkitText (juce::SHA256 (container.data(), container.size()).toHexString());
+    const auto expectedHash = gc::SHA256 (container.data(), container.size()).toHexString();
     CHECK (committed.hashHex == expectedHash);
     CHECK (committed.hashHex.length() == 64);
     CHECK (committed.meta.format == "wav");
@@ -1343,7 +1341,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     std::vector<char> container;
     REQUIRE (gc::core::project::Importer::canonicalWavBytes (
                  std::vector<const float*> { pcm.data() }.data(), (std::int64_t) frames, 1, 48000, container).ok);
-    const gc::String hash = gc::fromToolkitText (juce::SHA256 (container.data(), container.size()).toHexString()).toLowerCase();
+    const gc::String hash = gc::SHA256 (container.data(), container.size()).toHexString();
     REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText (hash))), container.data(), container.size()).ok);
 
     gc::core::project::LibraryIndex index;
@@ -1432,7 +1430,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     std::vector<char> halfContainer;
     REQUIRE (gc::core::project::Importer::canonicalWavBytes (
                  std::vector<const float*> { half.data() }.data(), (std::int64_t) halfFrames, 1, 24000, halfContainer).ok);
-    const gc::String halfHash = gc::fromToolkitText (juce::SHA256 (halfContainer.data(), halfContainer.size()).toHexString()).toLowerCase();
+    const gc::String halfHash = gc::SHA256 (halfContainer.data(), halfContainer.size()).toHexString();
     REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText (halfHash))), halfContainer.data(), halfContainer.size()).ok);
     gc::String halfPath;
     std::int64_t halfOut = 0;
@@ -1470,7 +1468,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
         std::vector<char> stereoContainer;
         REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar.data(), (std::int64_t) stereoFrames,
                                                                  2, 48000, stereoContainer).ok);
-        const gc::String stereoHash = gc::fromToolkitText (juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString()).toLowerCase();
+        const gc::String stereoHash = gc::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString();
         REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText (stereoHash))),
                                                      stereoContainer.data(), stereoContainer.size()).ok);
         gc::String stereoPath;
@@ -1508,7 +1506,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
         std::vector<char> stereoContainer;
         REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar.data(), (std::int64_t) stereoFrames,
                                                                  2, 24000, stereoContainer).ok);
-        const gc::String stereoHash = gc::fromToolkitText (juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString()).toLowerCase();
+        const gc::String stereoHash = gc::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString();
         REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText (stereoHash))),
                                                      stereoContainer.data(), stereoContainer.size()).ok);
         gc::String stereoPath;
@@ -1578,7 +1576,7 @@ TEST_CASE ("story 15 regression: a LONG rate-converted source mints every frame 
     std::vector<char> container;
     REQUIRE (gc::core::project::Importer::canonicalWavBytes (
                  std::vector<const float*> { pcm.data() }.data(), (std::int64_t) frames, 1, 44100, container).ok);
-    const gc::String hash = gc::fromToolkitText (juce::SHA256 (container.data(), container.size()).toHexString()).toLowerCase();
+    const gc::String hash = gc::SHA256 (container.data(), container.size()).toHexString();
     REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText (hash))),
                                                  container.data(), container.size()).ok);
 
