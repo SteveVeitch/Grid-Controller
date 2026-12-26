@@ -936,7 +936,7 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
                 {
                     out.refusals.push_back ({ bareName, "wav import", "the entry expands past the read budget" });
                     outReason = "pack commit refused at the wav-import stage: '" + bareName
-                                    + "' - the entry expands past the "
+                                    + "' — the entry expands past the "
                                     + gc::String ((std::int64_t) gc::core::kMaxImportBytes)
                                     + "-byte read budget; the command did not land";
                     return io::PortStatus::failure (outReason);
@@ -945,7 +945,7 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
                 {
                     out.refusals.push_back ({ bareName, "wav import", "the archive entry could not be opened" });
                     outReason = "pack commit refused at the wav-import stage: '" + bareName
-                                    + "' - the archive entry could not be opened; the command did not land";
+                                    + "' — the archive entry could not be opened; the command did not land";
                     return io::PortStatus::failure (outReason);
                 }
                 bytes = std::move (extracted);
