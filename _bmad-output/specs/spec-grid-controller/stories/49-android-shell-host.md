@@ -209,8 +209,9 @@ launch + cancel, keep-screen-on, BACK, output-route classification.
 ## Verification
 
 - **Windows gate** (`CMAKE_BUILD_PARALLEL_LEVEL=2`, `build-windows.bat test`):
-  ctest **4/4**; `gc_core_tests` **507 cases / 569,432 assertions** (+2
-  assertions: the WavReader under-reported-RIFF case); `gc_ui_tests` **390 cases
+  ctest **4/4**; `gc_core_tests` **509 cases / 569,454 assertions** (+2 cases /
+  +22 assertions from `1f7cbc9` after the initial record: the WavReader
+  under-reported-RIFF case and the SafUri value-type cases); `gc_ui_tests` **390 cases
   / 43,813 assertions** (+1 case/+38: safe-area top); `manual_source_check`
   passed (manual untouched); `shell_twin_parity_check` passed (165 shared pairs,
   135 identical = 1,798 Windows lines, 30 documented differences, ratchet
@@ -239,6 +240,28 @@ launch + cancel, keep-screen-on, BACK, output-route classification.
   with Windows).
 - **Goldens:** `affb3e0eddf2a747`, `0x87a86aeb5a008909`, `0x1e4528859f1d50fa`
   unchanged; container stays v12.
+
+## QA record (2026-12-26, HEAD `1f7cbc9`)
+
+AC1 **PASS**: `rg -i juce shells/android shells/common` empty; the debug APK holds
+only `classes.dex`, `classes2.dex`, `lib/arm64-v8a/libgridcontroller.so`, none
+containing `juce`/`rmsl/juce`. AC2 **PASS**: identity unchanged (`applicationId`
+`uk.steveveitch.gridcontroller`, versionCode 3, versionName 1.0.1, same keystore
+signing block; manifest diff only removes `com.rmsl.juce.JuceApp`); assembleDebug
++ install accepted on the dev record. AC3 **accepted on the record**: the 6-leg
+`appfs_adapter_tests` and engine device legs are the dev's on-device record; the
+SAF adapter refusal strings were diff-verified byte-identical (only the stream
+position accessor name changed). AC4 **PASS**: ctest 4/4; `gc_core_tests`
+509 / 569,454; `gc_ui_tests` 390 / 43,813; `manual_source_check` +
+`shell_twin_parity_check` green; `shell_twin_parity.py --self-test` PASS.
+
+Manual currency: `git diff a4b0ae3..HEAD -- docs/manual` empty; nothing
+user-facing changed (`ui/ShellOrchestration.h` comment only; `ui/ConfirmCard` and
+`ui/` behaviour untouched; `ui/MainView.h` is the ledgered safe-area-top fix).
+Non-blocking observations: the Verification block was updated to the post-`1f7cbc9`
+counts; scope deviations are ledgered in `deferred-work.md` (story-49 entry).
+Three-lens review gate NOT run - Triage Log stays "(none yet)", no `done` stamp.
+Open owner legs: **F169**, **F170**, **F168** (story 41), **W153** (story 48).
 
 ## Review Triage Log
 
