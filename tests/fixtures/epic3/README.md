@@ -30,6 +30,8 @@ repository.
 
 Note (story 43): from story 43 the in-tree JSON writer is gc::Json (byte-identical on these fixtures). Regenerating the JSON fixtures now would exercise gc::Json rather than record the toolkit; the `json/*.json` bytes committed here were captured at e944b89 and stay the truth.
 
+Note (story 44): the capture tool still records the toolkit's behaviour for zip/XML and for its SHA-256 and resampler (and is linked against those toolkit modules directly now that gc_core links none), but its audio capture calls the in-tree guarded decode, which from story 44 uses the own WAV/AIFF/MP3 readers. The `audio/*` fixtures were captured at e944b89 and stay the truth (the own readers/resampler reproduce them bit for bit; the MP3 recording is all zeros and minimp3 matches it exactly). The tool is deleted in story 50.
+
 ## Sets
 
 | Folder | Contents | Used by |

@@ -201,7 +201,7 @@ companions:
 | Licence rule | permissive only - MIT / BSD / zlib / Apache-2.0 / public domain; AGPL/GPL inadmissible (owner decision 2026-12-25) |
 | UI and core toolkit | own code (`ui/fw/`, `core/base/`, `core/project/audio/`); JUCE 9.0.6 (AGPLv3) being removed - Epic 3, stories 40-50 |
 | doctest | 2.4.12 (MIT) |
-| minimp3 | pinned in story 44 (CC0-1.0 / public domain) |
+| minimp3 | commit 43ca0d8b20ff6a03c69de11f355364fc290c0cb7 (CC0-1.0 / public domain; single header vendored in story 44 under third_party/minimp3/) |
 | miniz | 3.1.2, commit 77d0dce8627735138c51770d1799a1ef48f2117d (MIT; amalgamation vendored in story 43 under third_party/miniz/) |
 | stb_truetype | v1.28, commit 21866938dc8288aec83f31bb02e655a0d3847cd7 (public domain / MIT-0; vendored in story 41) |
 | Windows toolchain | MSVC (VS 2022); WASAPI exclusive via the own port |
