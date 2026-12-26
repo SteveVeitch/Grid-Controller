@@ -1,1 +1,4 @@
 * text=auto
+
+# The user-manual generator requires LF-only ASCII (no CR); keep the master LF on every platform.
+docs/manual/GridController-User-Manual.md text eol=lf
