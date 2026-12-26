@@ -61,6 +61,9 @@ add_executable (gc_ui_tests
     SessionTests.cpp
     ManualTests.cpp
     ShellOrchestrationTests.cpp
+    FwCanvasTests.cpp
+    FwTestFonts.cpp
+    FwTestFonts.h
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
 
@@ -71,6 +74,10 @@ target_link_libraries (gc_ui_tests
     PRIVATE
         gc_ui
         doctest::doctest)
+
+if (WIN32)
+    target_link_libraries (gc_ui_tests PRIVATE gdi32)
+endif()
 
 add_test (NAME gc_ui_tests COMMAND gc_ui_tests)
 
