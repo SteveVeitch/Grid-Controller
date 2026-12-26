@@ -11,7 +11,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <numbers>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include "Constants.h"
@@ -24,6 +28,8 @@
 #include "PlainFsAdapter.h"
 #include "base/String.h"
 #include "base/AudioBuffer.h"
+#include "base/Hash.h"
+#include "base/Utf8.h"
 #include "ToolkitTextBridge.h"
 
 namespace
@@ -467,4 +473,188 @@ TEST_CASE ("stepOrderLess is a strict weak ordering equal to the legacy comparat
     gc::core::project::sortStepsCanonical (sorted);
     CHECK (std::is_sorted (sorted.begin(), sorted.end(), gc::core::project::stepOrderLess));
     CHECK (sorted.size() == steps.size());
+}
+
+//==============================================================================
+// Story 44: gc::SHA256 (FIPS 180-4) and gc::isValidUtf8
+//==============================================================================
+
+namespace
+{
+std::string readCoreFixtureText (const char* set, const char* name)
+{
+    std::ifstream in ((std::filesystem::path (GC_EPIC3_FIXTURES_DIR) / set / name).string(), std::ios::binary);
+    REQUIRE (in.good());
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+std::vector<std::uint8_t> digestFixtureInput (const std::string& name)
+{
+    const auto ascii = [] (const char* s)
+    {
+        const auto* p = reinterpret_cast<const std::uint8_t*> (s);
+        return std::vector<std::uint8_t> (p, p + std::strlen (s));
+    };
+
+    if (name == "empty")
+        return {};
+    if (name == "abc")
+        return ascii ("abc");
+    if (name == "quick-brown-fox")
+        return ascii ("The quick brown fox jumps over the lazy dog");
+    if (name == "nist-two-block")
+        return ascii ("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq");
+    if (name == "nist-million-a")
+        return std::vector<std::uint8_t> (1000000, static_cast<std::uint8_t> ('a'));
+    if (name.rfind ("length-", 0) == 0)
+    {
+        const std::size_t length = static_cast<std::size_t> (std::stoi (name.substr (7)));
+        std::vector<std::uint8_t> data (length);
+        for (std::size_t i = 0; i < length; ++i)
+            data[i] = static_cast<std::uint8_t> (i & 0xff);
+        return data;
+    }
+    if (name == "pattern-100000")
+    {
+        std::vector<std::uint8_t> data (100000);
+        for (std::size_t i = 0; i < data.size(); ++i)
+            data[i] = static_cast<std::uint8_t> ((i * 31u + 7u) & 0xffu);
+        return data;
+    }
+    if (name == "zeros-32")
+        return std::vector<std::uint8_t> (32, 0);
+    if (name == "ones-100")
+        return std::vector<std::uint8_t> (100, 0xff);
+    return {};
+}
+} // namespace
+
+TEST_CASE ("story 44: SHA-256 matches the NIST vectors")
+{
+    CHECK (gc::SHA256().toHexString().toStdString()
+           == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    const char* abc = "abc";
+    CHECK (gc::SHA256 (abc, 3).toHexString().toStdString()
+           == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    const char* fox = "The quick brown fox jumps over the lazy dog";
+    CHECK (gc::SHA256 (fox, std::strlen (fox)).toHexString().toStdString()
+           == "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592");
+    const char* twoBlock = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    CHECK (gc::SHA256 (twoBlock, std::strlen (twoBlock)).toHexString().toStdString()
+           == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+}
+
+TEST_CASE ("story 44: SHA-256 reproduces every story-40 digest fixture row")
+{
+    const std::string text = readCoreFixtureText ("sha256", "digests.tsv");
+    std::istringstream lines (text);
+    std::string line;
+    REQUIRE (std::getline (lines, line));   // header
+    CHECK (line == "name\tbytes\tsha256");
+
+    std::size_t rows = 0;
+    while (std::getline (lines, line))
+    {
+        if (! line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (line.empty())
+            continue;
+
+        const auto firstTab = line.find ('\t');
+        const auto secondTab = line.find ('\t', firstTab + 1);
+        REQUIRE (firstTab != std::string::npos);
+        REQUIRE (secondTab != std::string::npos);
+
+        const std::string name = line.substr (0, firstTab);
+        const std::string expectedBytes = line.substr (firstTab + 1, secondTab - firstTab - 1);
+        const std::string expectedHex = line.substr (secondTab + 1);
+
+        const auto data = digestFixtureInput (name);
+        INFO (name);
+        CHECK (std::to_string (data.size()) == expectedBytes);
+        CHECK (gc::SHA256 (data.data(), data.size()).toHexString().toStdString() == expectedHex);
+        ++rows;
+    }
+    CHECK (rows == 18);
+}
+
+TEST_CASE ("story 44: SHA-256 streams identically to one-shot and is repeatable")
+{
+    {
+        std::vector<std::uint8_t> data (100000);
+        for (std::size_t i = 0; i < data.size(); ++i)
+            data[i] = static_cast<std::uint8_t> ((i * 31u + 7u) & 0xffu);
+
+        gc::SHA256 oneShot (data.data(), data.size());
+        gc::SHA256 streamed;
+        std::size_t offset = 0;
+        std::size_t chunk = 13;
+        while (offset < data.size())
+        {
+            const std::size_t take = std::min (chunk, data.size() - offset);
+            streamed.update (data.data() + offset, take);
+            offset += take;
+            chunk = (chunk * 7 + 3) % 1000 + 1;
+        }
+        CHECK (streamed.toHexString() == oneShot.toHexString());
+        CHECK (streamed.toHexString() == oneShot.toHexString());   // repeatable
+    }
+    {
+        std::vector<std::uint8_t> data (1000000, static_cast<std::uint8_t> ('a'));
+        gc::SHA256 streamed;
+        streamed.update (nullptr, 0);
+        std::size_t offset = 0;
+        while (offset < data.size())
+        {
+            const std::size_t take = std::min<std::size_t> (65536, data.size() - offset);
+            streamed.update (data.data() + offset, take);
+            offset += take;
+        }
+        CHECK (streamed.toHexString().toStdString()
+               == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    }
+}
+
+TEST_CASE ("story 44: isValidUtf8 accepts well-formed text and rejects malformed sequences")
+{
+    const auto accepts = [] (const char* bytes, std::size_t size)
+    {
+        return gc::isValidUtf8 (bytes, size);
+    };
+
+    CHECK (accepts ("", 0));
+    CHECK (accepts ("plain ASCII 123", 15));
+    CHECK (accepts ("caf\xc3\xa9", 5));
+    CHECK (accepts ("\xe2\x82\xac", 3));
+    CHECK (accepts ("\xf0\x9f\x8e\xb9", 4));
+    CHECK (accepts ("\xc2\x80", 2));           // U+0080
+    CHECK (accepts ("\xdf\xbf", 2));           // U+07FF
+    CHECK (accepts ("\xe0\xa0\x80", 3));       // U+0800
+    CHECK (accepts ("\xed\x9f\xbf", 3));       // U+D7FF
+    CHECK (accepts ("\xee\x80\x80", 3));       // U+E000
+    CHECK (accepts ("\xef\xbf\xbf", 3));       // U+FFFF
+    CHECK (accepts ("\xf0\x90\x80\x80", 4));   // U+10000
+    CHECK (accepts ("\xf4\x8f\xbf\xbf", 4));   // U+10FFFF
+
+    CHECK_FALSE (accepts ("\x80", 1));
+    CHECK_FALSE (accepts ("\xbf", 1));
+    CHECK_FALSE (accepts ("\xc0\x80", 2));         // overlong NUL
+    CHECK_FALSE (accepts ("\xc1\xbf", 2));         // overlong
+    CHECK_FALSE (accepts ("\xe0\x80\x80", 3));     // overlong
+    CHECK_FALSE (accepts ("\xe0\x9f\xbf", 3));     // overlong
+    CHECK_FALSE (accepts ("\xf0\x80\x80\x80", 4)); // overlong
+    CHECK_FALSE (accepts ("\xf0\x8f\xbf\xbf", 4)); // overlong
+    CHECK_FALSE (accepts ("\xed\xa0\x80", 3));     // surrogate U+D800
+    CHECK_FALSE (accepts ("\xed\xbf\xbf", 3));     // surrogate U+DFFF
+    CHECK_FALSE (accepts ("\xf4\x90\x80\x80", 4)); // above U+10FFFF
+    CHECK_FALSE (accepts ("\xf5\x80\x80\x80", 4));
+    CHECK_FALSE (accepts ("\xff", 1));
+    CHECK_FALSE (accepts ("\xfe", 1));
+    CHECK_FALSE (accepts ("\xc2", 1));             // truncated
+    CHECK_FALSE (accepts ("\xe2\x82", 2));
+    CHECK_FALSE (accepts ("\xf0\x9f\x8e", 3));
+    CHECK_FALSE (accepts ("ab\xc3", 3));           // stray/truncated after ASCII
+    CHECK_FALSE (accepts ("\x7b\x22\x61\x22\x3a\xff\xfe\x7d", 8)); // the ProjectTests invalid bytes
 }

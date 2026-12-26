@@ -25,6 +25,10 @@ add_library (gc_core STATIC
     base/AudioBuffer.h
     base/Math.h
     base/Math.cpp
+    base/Hash.h
+    base/Hash.cpp
+    base/Utf8.h
+    base/Utf8.cpp
     dsp/Effects.h
     dsp/Effects.cpp
     io/PortStatus.h
