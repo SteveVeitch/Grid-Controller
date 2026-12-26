@@ -17,17 +17,19 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
-// Story 41 (Epic 3 P1): the host-spike SurfaceView (only created in a
-// gc.hostSpike=true build). Holds the BaseInputConnection for the soft
-// keyboard, forwards pointer ids and event times, and drives the Choreographer
-// frame callback and the Handler poll. Replaced by the production Android host
-// in story 49.
+// Story 49 (Epic 3 P4, D49-a): the production SurfaceView hosting the C++ shell
+// (promoted from the story-41 host-spike view). Holds the BaseInputConnection
+// for the soft keyboard, forwards pointer ids and event times, drives the
+// Choreographer frame callback and the periodic poll Handler that runs the
+// shared Root's posted work and timers.
 public class GcSurfaceView extends SurfaceView implements SurfaceHolder.Callback
 {
     private static final String TAG = "GridController";
+    private static final long POLL_INTERVAL_MS = 8L;
 
     private boolean textWanted = false;
     private boolean framePending = false;
+    private boolean pollScheduled = false;
     private String pendingComposing = "";
 
     private final Handler pollHandler = new Handler (Looper.getMainLooper());
@@ -36,6 +38,8 @@ public class GcSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         @Override public void run()
         {
             nativePoll();
+            if (pollScheduled)
+                pollHandler.postDelayed (this, POLL_INTERVAL_MS);
         }
     };
 
@@ -54,6 +58,23 @@ public class GcSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         getHolder().addCallback (this);
         setFocusable (true);
         setFocusableInTouchMode (true);
+    }
+
+    @Override
+    protected void onAttachedToWindow()
+    {
+        super.onAttachedToWindow();
+        pollScheduled = true;
+        pollHandler.removeCallbacks (pollRunnable);
+        pollHandler.postDelayed (pollRunnable, POLL_INTERVAL_MS);
+    }
+
+    @Override
+    protected void onDetachedFromWindow()
+    {
+        pollScheduled = false;
+        pollHandler.removeCallbacks (pollRunnable);
+        super.onDetachedFromWindow();
     }
 
     @Override
@@ -242,14 +263,14 @@ public class GcSurfaceView extends SurfaceView implements SurfaceHolder.Callback
                 imm.restartInput (this);
                 imm.showSoftInput (this, InputMethodManager.SHOW_IMPLICIT);
             }
-            Log.i (TAG, "host-spike: ime show");
+            Log.i (TAG, "ime show");
         }
         else
         {
             if (imm != null)
                 imm.hideSoftInputFromWindow (getWindowToken(), 0);
             clearFocus();
-            Log.i (TAG, "host-spike: ime hide");
+            Log.i (TAG, "ime hide");
         }
     }
 
@@ -263,14 +284,14 @@ public class GcSurfaceView extends SurfaceView implements SurfaceHolder.Callback
         Choreographer.getInstance().postFrameCallback (frameCallback);
     }
 
-    /** Called from native Root::post on the UI thread. */
+    /** Called from native Root::post to run posted work and timers. */
     @SuppressWarnings ("unused")
     public void postPoll()
     {
+        pollHandler.removeCallbacks (pollRunnable);
         pollHandler.post (pollRunnable);
     }
 
-    public static native void nativeConfigure (String benchMode, int frames);
     private native void nativeSurface (int what, Surface surface, int width, int height, float density);
     private native void nativeTouch (int pointerId, int action, int actionIndex,
                                      float x, float y, long eventTimeMs, long dispatchLagMs,

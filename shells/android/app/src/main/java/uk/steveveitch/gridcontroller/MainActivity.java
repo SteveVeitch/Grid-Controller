@@ -3,6 +3,7 @@ package uk.steveveitch.gridcontroller;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -26,36 +27,45 @@ import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
 
 import java.util.ArrayList;
 
-// Story 2 spike activity glue. All Android-side measurements the spike needs are
-// logged here under the GridController tag (adb logcat -s GridController):
+// Story 2 spike activity glue; story 49 (Epic 3 P4, D49-a): the production
+// Android activity. The content view is our own GcSurfaceView, the packaged
+// native library (libgridcontroller.so) is loaded here and the Activity's
+// lifecycle events cross into the C++ shell through nativeShellLifecycle. All
+// Android-side measurements are logged here under the GridController tag
+// (adb logcat -s GridController):
 //
 //  * lifecycle: onCreate/onDestroy reveal whether the activity is RECREATED on
 //    fold/unfold (AD-2 says the manifest's configChanges must prevent that);
-//  * Display.getRefreshRate() — the value Android reports, alongside the JUCE
-//    Display::verticalFrequencyHz the C++ spike logs;
+//  * Display.getRefreshRate() - the value Android reports;
 //  * edge-to-edge insets (targetSdk 37 enforces them): read through WindowMetrics
-//    at lifecycle/configuration changes rather than an OnApplyWindowInsetsListener,
-//    because JUCE's ComponentPeer attaches its own listener to the decor view and
-//    the last-set listener would silently clobber the other.
-//
-// Note JUCE 9.0.6 does NOT need JuceActivity as a parent: the app lifecycle runs
-// through com.rmsl.juce.JuceApp + JUCE's ActivityLifecycleCallbacks, and JUCE
-// discovers the main activity via the MAIN intent filter. Extending JuceActivity
-// would additionally require the push-notification native glue (it calls private
-// native methods on resume), which this story deliberately does not pull in.
+//    at lifecycle/configuration changes;
+//  * SAF picker results, audio focus, share-sheet URIs, keep-screen-on and the
+//    pinch gesture bridge.
 public class MainActivity extends Activity
 {
     private static final String TAG = "GridController";
 
-    // Story 41 (Epic 3 P1): the host-spike SurfaceView, only created when the
-    // APK is built with -Pgc.hostSpike=true (BuildConfig.HOST_SPIKE).
-    private GcSurfaceView spikeView = null;
+    static
+    {
+        // Story 49 (Epic 3 P4, D49-a): the shell loads its own library.
+        System.loadLibrary ("gridcontroller");
+    }
+
+    // Story 49 (D49-a/d): the shell lifecycle events the native bridge answers.
+    private static final int SHELL_CREATED = 0;
+    private static final int SHELL_SUSPENDED = 1;
+    private static final int SHELL_DESTROYED = 2;
+    private static final int SHELL_QUIT = 3;
+
+    // Story 49: the production SurfaceView hosting the shared UI.
+    private GcSurfaceView surfaceView = null;
 
     private int lastLoggedInsetTop = -1;
     private int lastLoggedInsetBottom = -1;
@@ -67,6 +77,7 @@ public class MainActivity extends Activity
     // whole strip layout above it so the tabs stay tappable. Polled at 2 Hz
     // while resumed because the taskbar can show/hide without a configuration
     // change (WindowMetrics alone reports 0 here).
+    private int lastSafeAreaTopPx = -1;
     private int lastSafeAreaBottomPx = -1;
     private final Handler safeAreaHandler = new Handler (Looper.getMainLooper());
     private final Runnable safeAreaPoll = new Runnable()
@@ -80,8 +91,8 @@ public class MainActivity extends Activity
 
     // Story 17 (CAP-14/D1): the display-move trigger. A fold swaps the
     // activity's display; this listener reports it so the C++ shell can
-    // re-attach JUCE's heavyweight window to the current display. The
-    // activity itself is never recreated (the manifest's configChanges).
+    // re-layout through surfaceChanged. The activity itself is never recreated
+    // (the manifest's configChanges).
     private DisplayManager displayManager = null;
     private DisplayManager.DisplayListener displayListener = null;
 
@@ -137,13 +148,10 @@ public class MainActivity extends Activity
     }
 
     //==========================================================================
-    // Pinch bridge (2026-12-25, F166 hands-check). JUCE 9.0.6's Android peer
-    // never calls ComponentPeer::handleMagnifyGesture, so the shared
-    // Component::mouseMagnify handlers (the Steps grid zoom, the sample editor
-    // waveform zoom) never fire from a touch pinch. A ScaleGestureDetector over
+    // Pinch bridge (2026-12-25, F166 hands-check). A ScaleGestureDetector over
     // every window touch forwards the incremental scale and the focal point to
-    // the C++ side, which hands it to the same peer magnify path the Windows
-    // peer uses.
+    // the C++ side, which hands it to the shared Root magnify path so the Steps
+    // grid zoom and the sample editor waveform zoom fire from a touch pinch.
     //==========================================================================
     private ScaleGestureDetector pinchDetector = null;
     private long pinchEventTimeMs = 0L;
@@ -206,10 +214,10 @@ public class MainActivity extends Activity
                     + " (a second onCreate without an app kill means the activity was RECREATED)");
 
         // The automated latency leg is opt-in (2026-12-05): read the launch
-        // intent's `latency_leg` extra BEFORE JUCE's application initialise
-        // creates the session (the JNI library is loaded by JuceApp at process
-        // start, so the call is safe here). A plain launch is silent; the
-        // story-19 acceptance run passes `--ez latency_leg true`.
+        // intent's `latency_leg` extra BEFORE the shell creates the session
+        // (the native library is loaded at class init, so the call is safe
+        // here). A plain launch is silent; the story-19 acceptance run passes
+        // `--ez latency_leg true`.
         final boolean latencyLeg = getIntent() != null && getIntent().getBooleanExtra ("latency_leg", false);
         setLatencyLegEnabled (latencyLeg);
         Log.i (TAG, "latency leg: " + (latencyLeg ? "ENABLED (60 s measurement)" : "off (opt-in: --ez latency_leg true)"));
@@ -223,31 +231,26 @@ public class MainActivity extends Activity
 
         // The story-19 acceptance leg (2026-12-12) is opt-in with a STRING mode:
         // "run" builds the scenario and plays A1-A4; "verify" (a relaunch)
-        // checks the save restores (A7). Read before JUCE initialises.
+        // checks the save restores (A7). Read before the shell starts.
         final String acceptanceLeg = getIntent() != null ? getIntent().getStringExtra ("acceptance_leg") : null;
         setAcceptanceLegMode (acceptanceLeg == null ? "off" : acceptanceLeg);
         Log.i (TAG, "acceptance leg: " + (acceptanceLeg == null ? "off (opt-in: --es acceptance_leg run|verify)" : acceptanceLeg));
 
         super.onCreate (savedInstanceState);
 
-        // Edge-to-edge (JuceActivity.initEdgeToEdge equivalent for API 35+).
+        // Story 49: the default Activity ActionBar would overlay the shared UI's
+        // top band (the edge-to-edge surface starts at the display top).
+        if (getActionBar() != null)
+            getActionBar().hide();
+
+        // Edge-to-edge on API 35+.
         getWindow().setDecorFitsSystemWindows (false);
         getWindow().setNavigationBarContrastEnforced (false);
 
-        // Story 41 (Epic 3 P1): host-spike builds present our own SurfaceView
-        // instead of letting the old toolkit's peer take the content view.
-        if (BuildConfig.HOST_SPIKE)
-        {
-            final Intent launchIntent = getIntent();
-            final String benchMode = launchIntent != null
-                                         ? launchIntent.getStringExtra ("spike_bench") : null;
-            final int benchFrames = launchIntent != null
-                                        ? launchIntent.getIntExtra ("spike_frames", 240) : 240;
-            GcSurfaceView.nativeConfigure (benchMode != null ? benchMode : "", benchFrames);
-            spikeView = new GcSurfaceView (this);
-            setContentView (spikeView);
-            Log.i (TAG, "host spike: content view is GcSurfaceView (JUCE window skipped)");
-        }
+        // Story 49 (Epic 3 P4): the production SurfaceView hosts the shared UI;
+        // the packaged library loads the C++ shell at the create bridge below.
+        surfaceView = new GcSurfaceView (this);
+        setContentView (surfaceView);
 
         // Story 11 (CAP-3): the runtime RECORD_AUDIO request. The manifest
         // declares the permission; the grant is the runtime's. The C++ capture
@@ -259,6 +262,9 @@ public class MainActivity extends Activity
         ensureMicPermission();
 
         currentActivity = this;
+        // Story 49: the Activity's create bridge starts (or re-attaches to) the
+        // shell's session; the engine survives configuration changes (AD-2).
+        nativeShellLifecycle (SHELL_CREATED, getApplicationContext(), surfaceView);
         logDisplaySnapshot ("onCreate");
         logInsetSnapshot ("onCreate");
 
@@ -279,7 +285,7 @@ public class MainActivity extends Activity
         }
 
         // Story 17 (D3): a cold share-sheet launch. The C++ side queues the
-        // URIs until its session exists (JUCE initialises on resume).
+        // URIs if its session does not exist yet.
         handleShareIntent (getIntent());
 
         // 2026-12-25: the pinch bridge (see the pinchDetector comment above).
@@ -290,8 +296,8 @@ public class MainActivity extends Activity
                 final float factor = detector.getScaleFactor();
                 if (Float.isFinite (factor) && factor > 0.0f)
                 {
-                    if (getWindow() != null && getWindow().getDecorView() != null)
-                        getWindow().getDecorView().getLocationOnScreen (decorLocation);
+                    if (surfaceView != null)
+                        surfaceView.getLocationOnScreen (decorLocation);
                     onPinchGesture (detector.getFocusX() + decorLocation[0],
                                     detector.getFocusY() + decorLocation[1],
                                     pinchEventTimeMs, factor);
@@ -321,6 +327,7 @@ public class MainActivity extends Activity
         displayListener = null;
         displayManager = null;
         abandonAudioFocus();
+        nativeShellLifecycle (SHELL_DESTROYED, null, null);
         currentActivity = null;
         super.onDestroy();
     }
@@ -349,6 +356,8 @@ public class MainActivity extends Activity
     protected void onPause()
     {
         Log.i (TAG, "activity lifecycle: onPause");
+        // AD-25: backgrounding finalises an open mic take in the shell.
+        nativeShellLifecycle (SHELL_SUSPENDED, null, null);
         safeAreaHandler.removeCallbacks (safeAreaPoll);
         keepScreenForeground = false;
         keepScreenHandler.removeCallbacks (keepScreenPoll);
@@ -363,8 +372,9 @@ public class MainActivity extends Activity
         super.onConfigurationChanged (newConfig);
 
         // Fold/unfold mid-run lands here (configChanges covers the changes) —
-        // the activity is not recreated and the spike records what each surface
-        // delivers. Playback continues through the AAudio stream.
+        // the activity is not recreated; the surface's surfaceChanged event
+        // re-lays out the shared UI and playback continues through the AAudio
+        // stream.
         Log.i (TAG, "activity onConfigurationChanged: " + describeConfiguration (newConfig));
 
         logDisplaySnapshot ("onConfigurationChanged");
@@ -373,10 +383,10 @@ public class MainActivity extends Activity
     }
 
     //==============================================================================
-    // Story 17 (CAP-14/D1): the display-move signal. The C++ side coalesces
-    // these and re-attaches JUCE's window to the current display; every signal
-    // is logged with the activity/decor display ids so the Fold7 leg can tell
-    // an activity that moved from an activity that did not (risk R2).
+    // Story 17 (CAP-14/D1): the display-move signal. surfaceChanged is the
+    // layout/fold signal; every signal is also logged with the activity/decor
+    // display ids so the Fold7 leg can tell an activity that moved from an
+    // activity that did not (risk R2).
     //==============================================================================
     private void signalDisplayChange (String when)
     {
@@ -557,12 +567,22 @@ public class MainActivity extends Activity
         return last != null ? last : "shared";
     }
 
+    /** Story 49: posted from the C++ shell when the session asks to quit (the
+     *  latency leg's fail-fast contract) - deferred so the session is never
+     *  destroyed inside its own poll callback. */
+    @SuppressWarnings ("unused")
+    public static void postShellQuit()
+    {
+        new Handler (Looper.getMainLooper()).post (() -> nativeShellLifecycle (SHELL_QUIT, null, null));
+    }
+
     // The native bridges (the C++ side exports them).
+    private static native void nativeShellLifecycle (int event, Context appContext, View view);
     private static native void onDisplayChanged (int displayId, int widthPx, int heightPx, float density);
     private static native void setLatencyLegEnabled (boolean enabled);
     private static native void setStartupSmokesEnabled (boolean enabled);
     private static native void setAcceptanceLegMode (String mode);
-    private static native void onSafeAreaInsetsChanged (int bottomPx, float density);
+    private static native void onSafeAreaInsetsChanged (int topPx, int bottomPx, float density);
     private static native void onAudioFocusLost (int kind);
     private static native void onSharedReceived (String[] uris, String[] displayNames);
     private static native void onPinchGesture (float focusX, float focusY, long timeMs, float scaleFactor);
@@ -963,15 +983,20 @@ public class MainActivity extends Activity
         final WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
         if (insets == null)
             return;
+        final int sysTop = insets.getInsets (WindowInsets.Type.systemBars()).top;
+        final int cutoutTop = insets.getInsets (WindowInsets.Type.displayCutout()).top;
+        final int topPx = Math.max (sysTop, cutoutTop);
         final int navBottom = insets.getInsetsIgnoringVisibility (WindowInsets.Type.navigationBars()).bottom;
         final int sysBottom = insets.getInsets (WindowInsets.Type.systemBars()).bottom;
         final int bottomPx = Math.max (navBottom, sysBottom);
-        if (bottomPx == lastSafeAreaBottomPx)
+        if (topPx == lastSafeAreaTopPx && bottomPx == lastSafeAreaBottomPx)
             return;
+        lastSafeAreaTopPx = topPx;
         lastSafeAreaBottomPx = bottomPx;
         final float density = getResources().getDisplayMetrics().density;
-        Log.i (TAG, "safe area: bottom=" + bottomPx + "px (" + (bottomPx / density) + "dp)");
-        onSafeAreaInsetsChanged (bottomPx, density);
+        Log.i (TAG, "safe area: top=" + topPx + "px (" + (topPx / density) + "dp), bottom=" + bottomPx
+                    + "px (" + (bottomPx / density) + "dp)");
+        onSafeAreaInsetsChanged (topPx, bottomPx, density);
     }
 
     private void logInsetSnapshot (String when)

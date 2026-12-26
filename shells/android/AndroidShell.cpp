@@ -24,36 +24,32 @@
 // The audio wiring mirrors shells/windows/main.cpp: services -> port -> engine
 // open, then the session's timer (telemetry reads, ProjectController::tick() —
 // the story-3 ledger settle — and the shell-owned device poll, AD-12). The
-// engine and the audio port stay JUCEApplication-owned (AD-2: the engine
+// engine and the audio port are owned by the shell entry (AD-2: the engine
 // outlives the Activity/Window, so configuration changes re-attach without
 // touching the stream).
-#include <juce_gui_basics/juce_gui_basics.h>
-#include <juce_gui_basics/detail/juce_ScalingHelpers.h>
 #include <jni.h>
-
-#ifndef GC_HOST_SPIKE
-    #define GC_HOST_SPIKE 0
-#endif
-#if GC_HOST_SPIKE
-    #include "AndroidHost.h"
-#endif
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <set>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "AcceptanceScenario.h"
+#include "AndroidHost.h"
+#include "AndroidPickers.h"
 #include "AudioPort.h"
 #include "AaudioCapturePort.h"
 #include "AaudioOutputRouteSource.h"
 #include "AppFsAdapter.h"
 #include "PlatformServices.h"
+#include "SafBridge.h"
 #include "SafReadAdapter.h"
 #include "SafTreeAdapter.h"
 #include "SafWriteAdapter.h"
@@ -76,19 +72,21 @@
 #include "export/MixdownExporter.h"
 #include "ui/MainView.h"
 #include "ui/PadGrid.h"
+#include "ui/PlatformPickers.h"
+#include "ui/fw/Timer.h"
 
 #include <functional>
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
 #include "ui/ShellOrchestration.h"
-#include "shells/common/JuceWindowBridge.h"
+#include "shells/common/ShellFiles.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
+#include "base/Path.h"
 #include "base/String.h"
 #include "base/StringArray.h"
 #include "base/Time.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::shell::android
 {
@@ -159,19 +157,19 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     gc::shell::android::AppFsAdapter fs;
 
     const gc::String appData = services.appDataDirectory();
-    const gc::String projectPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story3-smoke.gcp"));
+    const gc::String projectPath = gc::Path (appData).getChildFile ("story3-smoke.gcp").getFullPathName();
     // The smoke's OWN index path: this smoke runs at every Android launch, and
     // saving its one-entry scratch index to the production
     // libraryIndexPathFor(...) wiped the real library index (names) each time —
     // pack imports then relinked as missing and preset role matching found
     // nothing. A private path keeps the smoke hermetic.
-    const gc::String smokeIndexPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story3-smoke-index.json"));
+    const gc::String smokeIndexPath = gc::Path (appData).getChildFile ("story3-smoke-index.json").getFullPathName();
     const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
 
     services.log (LogSeverity::info, "story4 smoke: import and audition smoke at " + projectPath);
 
     // The blob store is shell-owned directory setup (the file port has no mkdir).
-    if (! gc::toolkitFile (storeDirectory).createDirectory().wasOk())
+    if (! gc::shell::createDirectories (storeDirectory))
     {
         services.log (LogSeverity::error, "story4 smoke: could not create the library store directory");
         return;
@@ -179,7 +177,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
 
     // Rerunnable by design: the fixed path persists across installs, so the smoke
     // clears its own artifacts through the port first (visible refusals — never a
-    // silent juce deletion path), then the create below starts from a clean slate.
+    // silent toolkit deletion path), then the create below starts from a clean slate.
     // The autosave name must match the controller's derivation exactly, so it is
     // asked of the controller (source-path hash mixed in).
     const gc::String autosavePath = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
@@ -203,18 +201,18 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     // adapter (the store side stays app-scoped through AppFsAdapter) — the same
     // importer both shells use, AD-9.
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
-    const auto sampleFile = gc::toolkitFile (appData).getChildFile ("smoke-sample.wav");
-    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
+    const auto sampleFile = gc::Path (appData).getChildFile ("smoke-sample.wav").getFullPathName();
+    if (! gc::core::project::writeAtomically (fs, sampleFile, wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (LogSeverity::error, "story4 smoke: could not write the synthesized sample source");
         return;
     }
 
-    gc::shell::android::SafReadAdapter safSource (juce::AndroidDocument::fromFile (sampleFile));
+    gc::shell::android::SafReadAdapter safSource (SafBridge::fromFile (sampleFile));
     gc::core::project::LibraryIndex index;
     gc::core::project::Importer importer (safSource, fs, storeDirectory);
     gc::core::project::Importer::Result imported;
-    if (auto s = importer.import (gc::toolkitFullPath (sampleFile), "smoke kick one-shot", index, imported); ! s.ok)
+    if (auto s = importer.import (sampleFile, "smoke kick one-shot", index, imported); ! s.ok)
     {
         services.log (LogSeverity::error, "story4 smoke: the SAF import was refused: " + s.reason);
         return;
@@ -233,25 +231,25 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     //============================================================================
     // Story 16a consume leg: the kit-pack ingress through the SAF contract — a
     // synthesized two-kit pack (the F9 layout) read through the read-only
-    // SafTreeAdapter over AndroidDocument::fromFile, committed as ONE
+    // SafTreeAdapter over SafBridge::fromFile, committed as ONE
     // ImportPadKitCommand on a fresh doc (undo restores in one step). The
     // on-device hands-check legs (the SAF picker, the Fold7 tree
     // enumeration) run from the Library pane's IMPORT control.
     //============================================================================
     {
-        const auto packDir = gc::toolkitFile (appData).getChildFile ("story16a-pack");
-        packDir.deleteRecursively();
-        packDir.createDirectory();
+        const auto packDir = gc::Path (appData).getChildFile ("story16a-pack").getFullPathName();
+        gc::shell::removeTree (packDir);
+        gc::ignoreUnused (gc::shell::createDirectories (packDir));
         gc::shell::android::AppFsAdapter packFs;
         const auto packBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 4800);
         const auto snareBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 5400);
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Expansion.xml")),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::Path (packDir).getChildFile ("Expansion.xml").getFullPathName(),
                                              gc::String ("<expansion><identifier>com.story16a</identifier>"
                                                            "<title>Story16a Pack</title></expansion>")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Cache.json")),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::Path (packDir).getChildFile ("Cache.json").getFullPathName(),
                                              gc::String ("{ \"value0\": { \"programs\": [ \"Kit A.xpm\", \"Kit B.xpm\" ], "
                                                            "\"samples\": [ \"Kick.WAV\", \"Snare.WAV\", \"Tom.WAV\" ] } }")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Kit A.xpm")),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::Path (packDir).getChildFile ("Kit A.xpm").getFullPathName(),
                                              gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Kit A</ProgramName>"
                                                            "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                            "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -262,7 +260,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                                                            "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
                                                            "<SampleName>Snare</SampleName></Layer></Layers></Instrument>"
                                                            "</Program></MPCVObject>")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Kit B.xpm")),
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::Path (packDir).getChildFile ("Kit B.xpm").getFullPathName(),
                                              gc::String ("<MPCVObject><Program type=\"Drum\">"
                                                            "<ProgramName>Kit B With An Overlong Program Name</ProgramName>"
                                                            "<Instrument number=\"17\"><MuteGroup>0</MuteGroup><Layers>"
@@ -270,11 +268,11 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                                                            "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
                                                            "<SampleName>Tom</SampleName></Layer></Layers></Instrument>"
                                                            "</Program></MPCVObject>")));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Kick.WAV")), packBytes.data(), packBytes.size()));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Snare.WAV")), snareBytes.data(), snareBytes.size()));
-        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::toolkitFullPath (packDir.getChildFile ("Tom.WAV")), packBytes.data(), packBytes.size()));
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::Path (packDir).getChildFile ("Kick.WAV").getFullPathName(), packBytes.data(), packBytes.size()));
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::Path (packDir).getChildFile ("Snare.WAV").getFullPathName(), snareBytes.data(), snareBytes.size()));
+        gc::ignoreUnused (gc::core::project::writeAtomically (packFs, gc::Path (packDir).getChildFile ("Tom.WAV").getFullPathName(), packBytes.data(), packBytes.size()));
 
-        auto treeDoc = juce::AndroidDocument::fromFile (packDir);
+        auto treeDoc = SafBridge::fromFile (packDir);
         gc::shell::android::SafTreeAdapter safTree (treeDoc);
         gc::core::project::Importer packImporter (safTree, fs, storeDirectory);
         gc::core::project::PackImporter pack (safTree, packImporter);
@@ -344,7 +342,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     // this leg proves the Android shell's write path and the exact container).
     //============================================================================
     {
-        const auto exportProject = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story16-export.gcp"));
+        const auto exportProject = gc::Path (appData).getChildFile ("story16-export.gcp").getFullPathName();
         gc::ignoreUnused (fs.remove (exportProject));
         gc::ignoreUnused (fs.remove (exportProject + ".lock"));
         gc::ignoreUnused (fs.remove (gc::core::project::ProjectController::autosavePathFor (services, exportProject)));
@@ -398,7 +396,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             return;
         }
 
-        const auto outPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("story16-export.wav"));
+        const auto outPath = gc::Path (appData).getChildFile ("story16-export.wav").getFullPathName();
         gc::ignoreUnused (fs.remove (outPath));
         gc::core::mixdown::ExportRequest request;
         request.bitDepth = gc::core::kExportBitDepth16;
@@ -423,10 +421,10 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                              * (std::int64_t) gc::core::kExportRate44100)
                             / (std::int64_t) gc::core::kDefaultSampleRateHz;
         const auto expectedSize = 44 + frames * 4;
-        if ((std::int64_t) gc::toolkitFile (outPath).getSize() != expectedSize)
+        if (gc::shell::fileSizeIfExists (outPath) != expectedSize)
         {
             services.log (LogSeverity::error, "story16 smoke: the exported file is "
-                                                  + gc::String ((std::int64_t) gc::toolkitFile (outPath).getSize())
+                                                  + gc::String (gc::shell::fileSizeIfExists (outPath))
                                                   + " bytes, expected " + gc::String ((std::int64_t) expectedSize));
             return;
         }
@@ -514,7 +512,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
 
         const auto deadline = gc::Time::currentTimeMillis() + 10000;
         while (! audition.isFinished() && gc::Time::currentTimeMillis() < deadline)
-            juce::Thread::sleep (20);
+            std::this_thread::sleep_for (std::chrono::milliseconds (20));
         auditionPort.close();
 
         if (! audition.isFinished())
@@ -638,7 +636,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             engine->stop();
             return;
         }
-        juce::Thread::sleep (3000);
+        std::this_thread::sleep_for (std::chrono::milliseconds (3000));
         printTelemetry ("playing with metronome + one-shot:");
 
         // The over-budget row: 64 voices busy, the next hit refused visibly.
@@ -654,14 +652,14 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 return;
             }
         }
-        juce::Thread::sleep (500);
+        std::this_thread::sleep_for (std::chrono::milliseconds (500));
         gc::core::engine::RtTelemetryFrame rt;
         if (engine->readRtTelemetry (rt) && rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted)
             services.log (LogSeverity::info, gc::String ("engine smoke: voice budget refusal visible (")
                                                 + gc::String (rt.refusal.numberA) + " active voices; the 65th+ hit refused)");
         else
             services.log (LogSeverity::error, "engine smoke: the over-budget trigger was NOT refused visibly");
-        juce::Thread::sleep (1500);
+        std::this_thread::sleep_for (std::chrono::milliseconds (1500));
         printTelemetry ("under the full 64-voice budget:");
 
         // Tempo change mid-play through the doc-command channel.
@@ -672,7 +670,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             engine->stop();
             return;
         }
-        juce::Thread::sleep (2000);
+        std::this_thread::sleep_for (std::chrono::milliseconds (2000));
         printTelemetry ("after the mid-play tempo change (140 -> 96 BPM grid):");
 
         // Stop preserves position; locate re-anchors; play resumes.
@@ -683,7 +681,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             engine->stop();
             return;
         }
-        juce::Thread::sleep (300);
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
         gc::core::engine::RtTelemetryFrame stopped;
         if (! engine->readRtTelemetry (stopped) || stopped.playing)
         {
@@ -701,7 +699,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             engine->stop();
             return;
         }
-        juce::Thread::sleep (1500);
+        std::this_thread::sleep_for (std::chrono::milliseconds (1500));
         printTelemetry ("after locate(48000) + play:");
         if (! engine->transportStop().ok)
         {
@@ -740,7 +738,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 engine->stop();
                 return;
             }
-            juce::Thread::sleep (300);
+            std::this_thread::sleep_for (std::chrono::milliseconds (300));
             if (! engine->transportLocate (0).ok || ! engine->transportPlay().ok)
             {
                 services.log (LogSeverity::error, "sequencer smoke: the locate/play was refused");
@@ -752,7 +750,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             gc::core::engine::RtTelemetryFrame legRt;
             for (int i = 0; i < 40 && ! sequencedHit; ++i)
             {
-                juce::Thread::sleep (50);
+                std::this_thread::sleep_for (std::chrono::milliseconds (50));
                 if (engine->readRtTelemetry (legRt))
                     sequencedHit = legRt.padActiveMask.test (1);
             }
@@ -771,7 +769,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 engine->stop();
                 return;
             }
-            juce::Thread::sleep (3400);   // past the next pass boundary (96 BPM, length 16)
+            std::this_thread::sleep_for (std::chrono::milliseconds (3400));   // past the next pass boundary (96 BPM, length 16)
             if (! engine->readRtTelemetry (legRt) || legRt.padActiveMask.test (1))
             {
                 services.log (LogSeverity::error, "sequencer smoke: a sequenced hit started a voice on a muted pad");
@@ -814,7 +812,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 {
                     if (engine->readEngineTelemetry (legEngine) && legEngine.docRevision == expectedRevision)
                         return true;
-                    juce::Thread::sleep (50);
+                    std::this_thread::sleep_for (std::chrono::milliseconds (50));
                 }
                 return false;
             };
@@ -853,7 +851,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             bool sawCapture = false;
             for (int i = 0; i < 120 && ! sawCapture; ++i)
             {
-                juce::Thread::sleep (50);
+                std::this_thread::sleep_for (std::chrono::milliseconds (50));
                 gc::core::engine::RtTelemetryFrame legRt;
                 if (! engine->readRtTelemetry (legRt))
                     continue;
@@ -890,7 +888,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                     engine->stop();
                     return;
                 }
-                juce::Thread::sleep (400);
+                std::this_thread::sleep_for (std::chrono::milliseconds (400));
             }
 
             // 3. Stop: the take commits as ONE command; the revision moves once.
@@ -991,7 +989,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 int distinct = 0;
                 for (int i = 0; i < polls; ++i)
                 {
-                    juce::Thread::sleep (50);
+                    std::this_thread::sleep_for (std::chrono::milliseconds (50));
                     gc::core::engine::RtTelemetryFrame legRt;
                     if (engine->readRtTelemetry (legRt) && legRt.lastTriggerPadId == 1
                         && legRt.lastTriggerSequence != sequenceInOut)
@@ -1023,7 +1021,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 engine->stop();
                 return;
             }
-            juce::Thread::sleep (300);   // the in-flight command lands
+            std::this_thread::sleep_for (std::chrono::milliseconds (300));   // the in-flight command lands
             const int releasedFirings = countPad1Firings (20, sequence);   // 1 s released
             if (releasedFirings > 1)
             {
@@ -1151,7 +1149,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                     if (engine->readEngineTelemetry (frame) && frame.micCaptureAllowed == allowed
                         && frame.micCaptureGateGeneration >= generation)
                         return true;
-                    juce::Thread::sleep (50);
+                    std::this_thread::sleep_for (std::chrono::milliseconds (50));
                 }
                 return false;
             };
@@ -1172,7 +1170,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 engine->stop();
                 return;
             }
-            juce::Thread::sleep (300);
+            std::this_thread::sleep_for (std::chrono::milliseconds (300));
             if (! engine->readEngineTelemetry (gateFrame) || gateFrame.micCaptureGateGeneration != 1)
             {
                 services.log (LogSeverity::error, "engine smoke: the gate re-apply bumped the generation (not idempotent)");
@@ -1199,7 +1197,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 engine->stop();
                 return;
             }
-            juce::Thread::sleep (100);
+            std::this_thread::sleep_for (std::chrono::milliseconds (100));
             if (! engine->stopHashVoices (captured.hashHex).ok)
             {
                 services.log (LogSeverity::error, "engine smoke: the audition stop was refused");
@@ -1207,7 +1205,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 engine->stop();
                 return;
             }
-            juce::Thread::sleep (300);
+            std::this_thread::sleep_for (std::chrono::milliseconds (300));
             gc::core::engine::RtTelemetryFrame auditionRt;
             if (! engine->readRtTelemetry (auditionRt) || auditionRt.activeVoices != 0)
             {
@@ -1242,7 +1240,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                         return true;
                     if (gc::Time::currentTimeMillis() > deadline)
                         return false;
-                    juce::Thread::sleep (100);
+                    std::this_thread::sleep_for (std::chrono::milliseconds (100));
                 }
             };
 
@@ -1291,7 +1289,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 return fail14 ("the story-14 leg's launch was refused");
             if (! engine->transportPlay().ok)
                 return fail14 ("the story-14 leg's play was refused");
-            juce::Thread::sleep (2600);   // 120 BPM: the bar boundary passes
+            std::this_thread::sleep_for (std::chrono::milliseconds (2600));   // 120 BPM: the bar boundary passes
             gc::core::engine::EngineTelemetryFrame frame;
             const auto slotPlaying = [&] (gc::core::engine::EngineTelemetryFrame& f)
             {
@@ -1321,13 +1319,13 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 return fail14 ("the story-14 leg's capture arm was refused");
             if (! engine->setClipState (1, clipId).ok)
                 return fail14 ("the story-14 leg's captured launch was refused");
-            juce::Thread::sleep (4600);
+            std::this_thread::sleep_for (std::chrono::milliseconds (4600));
             if (! engine->setClipState (1, 0).ok)
                 return fail14 ("the story-14 leg's captured stop was refused");
-            juce::Thread::sleep (2400);
+            std::this_thread::sleep_for (std::chrono::milliseconds (2400));
             if (! engine->setCaptureArm (false).ok)
                 return fail14 ("the story-14 leg's disarm was refused");
-            juce::Thread::sleep (300);
+            std::this_thread::sleep_for (std::chrono::milliseconds (300));
             const auto spanLanded = [&] (gc::core::engine::EngineTelemetryFrame& f)
             {
                 return engine->readEngineTelemetry (f) && f.arrangeFeed.spanCount == 1
@@ -1400,15 +1398,17 @@ void setAcceptanceLegMode (int mode) noexcept
     acceptanceLegMode_.store (mode);
 }
 
-// The OS's reserved bottom area (2026-12-05): the Activity reports it at
-// resume and polls at 2 Hz (the One UI taskbar can show/hide without a config
-// change). The values are queued for a session that does not exist yet.
+// The OS's reserved areas (2026-12-05; story 49 adds the top status-bar inset):
+// the Activity reports them at resume and polls at 2 Hz (the One UI taskbar can
+// show/hide without a config change). The values are queued for a session that
+// does not exist yet.
+std::atomic<int> pendingSafeAreaTopPx_ { 0 };
 std::atomic<int> pendingSafeAreaBottomPx_ { -1 };
 std::atomic<float> pendingSafeAreaDensity_ { 1.0f };
 
 //==============================================================================
 // Story 6: the pad grid session. The shared ui/ component tree (AD-1) becomes
-// the window content; the engine and the audio port stay JUCEApplication-owned
+// the host content; the engine and the audio port stay shell-entry-owned
 // (AD-2: the engine outlives the Activity/Window, so configuration changes
 // re-attach without touching the stream). The session's timer drives the
 // telemetry reads (the flags render from their one homes, AD-24),
@@ -1424,8 +1424,10 @@ class PadSession final : public gc::ui::PadGrid::Listener
                          , public gc::ui::ArrangeTimeline::Listener
 {
 public:
-    explicit PadSession (AndroidPlatformServices& servicesIn)
-        : services (servicesIn) {}
+    explicit PadSession (AndroidPlatformServices& servicesIn, JNIEnv* envIn, jobject viewIn)
+        : services (servicesIn), initialEnv (envIn), initialView (viewIn) {}
+
+    [[nodiscard]] gc::shell::android::AndroidHost* hostForBridge() const noexcept { return host.get(); }
 
     ~PadSession() override
     {
@@ -1440,13 +1442,13 @@ public:
         exportTimer_.stopTimer();   // story 16: the export chunk driver stops first
         exporter_.reset();
         exportFs_.reset();
-        // Story 16a: the import thread joins first (its callAsync closures touch everything below).
+        // Story 16a: the import thread joins first (its posted closures touch everything below).
         importAbort_.store (true);
         joinImportThread();
 
         if (recorder.state() == gc::core::io::CaptureRecorder::State::capturing)
             commitMicCapture ("the app quit with a capture open");
-        mainWindow.reset();
+        host.reset();
         capturePort.close();   // story 11: the capture stream joins before anything below tears down
         audioPort.close();
         engine.reset();
@@ -1467,11 +1469,12 @@ public:
     {
         const gc::String appData = services.appDataDirectory();
         const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-        if (! gc::toolkitFile (storeDirectory).createDirectory().wasOk()
+        if (! gc::shell::createDirectories (storeDirectory)
             // Story 15: the stream cache directory — the shell owns directory
             // creation (the file port has no mkdir, the blob-store precedent).
-            || ! gc::toolkitFile (storeDirectory).getChildFile (gc::core::project::Importer::kStreamCacheDirName)
-                       .createDirectory().wasOk())
+            || ! gc::shell::createDirectories (gc::Path (storeDirectory)
+                                                   .getChildFile (gc::core::project::Importer::kStreamCacheDirName)
+                                                   .getFullPathName()))
         {
             services.log (LogSeverity::error, "pad grid: could not create the library store directories");
             return false;
@@ -1510,16 +1513,16 @@ public:
         if (indexWasEmpty && acceptanceMode == acceptanceOff)
         {
             const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
-            const auto sampleFile = gc::toolkitFile (appData).getChildFile ("grid-ui-default.wav");
-            if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
+            const auto sampleFile = gc::Path (appData).getChildFile ("grid-ui-default.wav").getFullPathName();
+            if (! gc::core::project::writeAtomically (fs, sampleFile, wavBytes.data(), wavBytes.size()).ok)
             {
                 services.log (LogSeverity::error, "pad grid: could not write the default sample source");
                 return false;
             }
-            gc::shell::android::SafReadAdapter safSource (juce::AndroidDocument::fromFile (sampleFile));
+            gc::shell::android::SafReadAdapter safSource (SafBridge::fromFile (sampleFile));
             gc::core::project::Importer importer (safSource, fs, storeDirectory);
             gc::core::project::Importer::Result imported;
-            if (! importer.import (gc::toolkitFullPath (sampleFile), "grid default one-shot", index, imported).ok
+            if (! importer.import (sampleFile, "grid default one-shot", index, imported).ok
                 || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
             {
                 services.log (LogSeverity::error, "pad grid: the default import was refused");
@@ -1538,12 +1541,12 @@ public:
             // store as Project-1 once; launch opens the registry's active
             // project or creates the default on a first run. The acceptance
             // harness keeps its own grid-acceptance.gcp path below.
-            if (! gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk())
+            if (! gc::shell::createDirectories (gc::core::project::ProjectController::projectsDirectoryFor (services)))
             {
                 services.log (LogSeverity::error, "pad grid: could not create the projects directory");
                 return false;
             }
-            const gc::String legacyPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("grid-ui.gcp"));
+            const gc::String legacyPath = gc::Path (appData).getChildFile ("grid-ui.gcp").getFullPathName();
             const auto launch = projectLaunchOpen (*controller, services, legacyPath);
             if (! launch.ok)
             {
@@ -1555,7 +1558,7 @@ public:
         }
         else
         {
-            projectPath = gc::toolkitFullPath (gc::toolkitFile (appData).getChildFile ("grid-acceptance.gcp"));
+            projectPath = gc::Path (appData).getChildFile ("grid-acceptance.gcp").getFullPathName();
             if (acceptanceMode == acceptanceRun)
             {
                 // A clean build each run: clear the acceptance project and its
@@ -1657,15 +1660,20 @@ public:
             }
         }
 
-        // The window hosts the shared MainView shell (AD-1); the session
+        // The host hosts the shared MainView shell (AD-1); the session
         // implements every listener.
-        auto* view = new gc::ui::MainView (*this, *this, *this, *this, *this, *this, *this, /*compact*/ true);
-        mainView = view;
-        mainWindow.reset (new MainWindow (view));
+        auto view = std::make_unique<gc::ui::MainView> (*this, *this, *this, *this, *this, *this, *this, /*compact*/ true);
+        mainView = view.get();
+        gc::shell::android::AndroidHost::Options hostOptions;
+        hostOptions.logSink = [this] (const char* line) { services.log (LogSeverity::info, line); };
+        host = std::make_unique<gc::shell::android::AndroidHost> (std::move (view), initialEnv, initialView, hostOptions);
+        pickers = std::make_unique<gc::shell::android::AndroidPickers>();
+        initialEnv = nullptr;
+        initialView = nullptr;
         // The OS's reserved bottom area may already be known (the Activity's
         // onCreate/resume run before this session exists): apply it now.
         if (const int pendingBottom = pendingSafeAreaBottomPx_.exchange (-1); pendingBottom >= 0)
-            applySafeAreaInsets (pendingBottom, pendingSafeAreaDensity_.load());
+            applySafeAreaInsets (pendingSafeAreaTopPx_.load(), pendingBottom, pendingSafeAreaDensity_.load());
         pushProgramsToViews();
         mainView->performGrid().setLibraryEntries (libraryEntries());
         mainView->editor().setLibraryEntries (libraryEntries());
@@ -1890,38 +1898,21 @@ private:
 
     void mixerRemoveTrack (std::int64_t trackId) override
     {
-        // D7: removal always confirms first (the Windows twin; on Android the
-        // confirmation is the alert dialog — cancelled commits nothing).
-        gc::StringArray routed;
-        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-            if (mirrors.programs[(std::size_t) padId].outputTrackId == trackId
-                && ! mirrors.programs[(std::size_t) padId].layers.empty())
-                routed.add (gc::String ("bank ") + gc::String (padId / gc::core::kPadsPerBank)
-                                + " pad " + gc::String (padId % gc::core::kPadsPerBank));
-        gc::String text = "Remove track " + gc::String ((std::int64_t) trackId) + "? ";
-        text << (routed.isEmpty() ? gc::String ("No pads are routed to it.")
-                                  : gc::String ("Pads routed to it fall back to Master: ")
-                                        + routed.joinIntoString (", ") + ".");
-        // The async confirmation (D7: cancelled commits nothing; the Windows
-        // twin's dialog callback).
-        auto options = juce::MessageBoxOptions()
-                           .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                           .withTitle ("Remove track")
-                           .withMessage (gc::toolkitText (text))
-                           .withButton ("Remove", 1)
-                           .withButton ("Cancel", 0);
-        juce::AlertWindow::showAsync (options, [this, trackId] (int result) {
-            if (result != 1 || engine == nullptr)
-                return;
-            gc::ignoreUnused (engine->executeDocCommand (
-                std::make_unique<gc::core::undo::RemoveTrackCommand> (
-                    [&] () -> gc::core::project::Track {
-                        for (const auto& track : mirrors.tracksMirror)
-                            if (track.id == trackId)
-                                return track;
-                        return gc::core::project::Track {};
-                    } ())));
-        });
+        // D7: removal always confirms first, naming every pad routed to the
+        // track (or saying none is); cancelling commits nothing. Story 48:
+        // the shared in-app ConfirmCard (the wording built in ShellOrchestration).
+        pendingRemoveTrackId_ = trackId;
+        if (mainView != nullptr)
+            requestRemoveTrackConfirm (*mainView, mirrors, trackId);
+    }
+
+    void mainViewConfirmChosen (const gc::String& key, bool confirmed) override
+    {
+        if (key != removeTrackConfirmKey())
+            return;
+        const std::int64_t trackId = pendingRemoveTrackId_;
+        pendingRemoveTrackId_ = 0;
+        resolveRemoveTrackConfirm (engine.get(), mirrors, trackId, confirmed);
     }
 
     [[nodiscard]] bool insertDocRow (std::int64_t target, int slot, gc::core::project::InsertSlot& out) const
@@ -1947,37 +1938,6 @@ private:
             }
         return false;
     }
-
-    class MainWindow final : public juce::DocumentWindow
-    {
-    public:
-        explicit MainWindow (gc::ui::MainView* view)
-            : DocumentWindow (gc::toolkitText (JUCE_APPLICATION_NAME_STRING),
-                              juce::Desktop::getInstance().getDefaultLookAndFeel()
-                                                          .findColour (backgroundColourId),
-                              allButtons)
-        {
-            setUsingNativeTitleBar (false);
-            setContentOwned (new gc::ui::shell::JuceWindowBridge (std::unique_ptr<gc::ui::MainView> (view)), true);
-
-           #if JUCE_IOS || JUCE_ANDROID
-            setFullScreen (true);
-           #else
-            setResizable (true, true);
-            centreWithSize (getWidth(), getHeight());
-           #endif
-
-            setVisible (true);
-        }
-
-        void closeButtonPressed() override
-        {
-            juce::JUCEApplication::getInstance()->systemRequestedQuit();
-        }
-
-    private:
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
-    };
 
     //==========================================================================
     // gc::ui::PadGrid::Listener — the touch-to-RT path (AD-23): every pad hit
@@ -2777,13 +2737,47 @@ private:
 
     void sequencerPatternExportRequested (const gc::String& name) override
     {
-        patternExportName_ = name;
-        launchSafCreatePatternDocumentOnActivity (name + gc::core::kPatternFileSuffix);
+        if (pickers == nullptr)
+            return;
+        pickers->pickPatternExportPath (name + gc::core::kPatternFileSuffix,
+                                        [this, name] (const gc::String& chosen)
+        {
+            if (chosen.isEmpty())
+                return;
+            patternExportName_ = name;
+            auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
+            if (auto status = adapter->bind ("pattern/export.gcpat", SafBridge::fromDocument (chosen)); ! status.ok)
+            {
+                const gc::String text = "pattern not saved: " + status.reason;
+                services.log (LogSeverity::warning, text);
+                if (mainView != nullptr)
+                {
+                    gc::ui::Sequencer::PresetResult result;
+                    result.outcome = gc::ui::Sequencer::PresetResult::Outcome::refused;
+                    result.presetId = -1;
+                    result.patternName = patternExportName_;
+                    result.reason = text;
+                    result.saving = true;
+                    mainView->stepsPane().setPresetResult (result);
+                }
+                return;
+            }
+            patternShellExportTo (mainView, fs, services, patternExportName_, *adapter, "pattern/export.gcpat");
+        });
     }
 
     void sequencerPatternImportRequested() override
     {
-        launchSafOpenPatternDocumentOnActivity();
+        if (pickers == nullptr)
+            return;
+        pickers->pickPatternImportPath ([this] (const gc::String& chosen)
+        {
+            if (chosen.isEmpty())
+                return;
+            auto document = SafBridge::fromDocument (chosen);
+            gc::shell::android::SafReadAdapter source (document);
+            patternShellImportFrom (mainView, source, "pattern/import.gcpat", fs, services);
+        });
     }
 
     void pushPresetKitReport()
@@ -3155,7 +3149,7 @@ private:
     // removal gesture — the SAF glue. The picker runs in MainActivity
     // (ACTION_OPEN_DOCUMENT / ACTION_OPEN_DOCUMENT_TREE); the returned
     // documents arrive through the JNI bridge (onSafPicked below) and feed
-    // the SAME flow the Windows shell drives through juce::FileChooser: the
+    // the SAME flow the Windows shell drives through the platform pickers: the
     // SAF adapters (the existing SafReadAdapter contract; writes refuse
     // visibly — AD-11 read-only), the pack analysis (analyze → confirm → ONE
     // ImportPadKitCommand on the engine thread → index save), the loose
@@ -3166,9 +3160,14 @@ private:
     //==========================================================================
     void libraryImportRequested() override
     {
-        if (importThreadAlive_.load() || engine == nullptr)
+        if (importThreadAlive_.load() || engine == nullptr || pickers == nullptr)
             return;
-        launchSafPicker (/*tree*/ false);
+        pickers->pickImportPaths ([this] (const gc::StringArray& picks)
+        {
+            if (picks.isEmpty())
+                return;
+            beginImport (picks);
+        });
     }
 
     void libraryImportConfirmed() override
@@ -3374,68 +3373,31 @@ private:
     //==========================================================================
     // Story 16a: the SAF import flow — the background thread + the guarded
     // feed (the Windows session's twin; the components are only touched on
-    // the message thread via the 10 Hz tick and callAsync).
+    // the UI thread via the 10 Hz tick and Root::post).
     //==========================================================================
-    void launchSafPicker (bool tree)
-    {
-        // The Activity glue (MainActivity.launchSafPicker): the documents
-        // come back through onSafPicked → the pending picks land here.
-        launchSafPickerOnActivity (tree);
-    }
-
-    // The JNI bridge: MainActivity.launchSafPicker starts the system picker;
-    // the Activity's onActivityResult hands the URIs to onSafPicked (the
-    // static export at the file's end routes them to the live session).
-    void launchSafPickerOnActivity (bool tree)
-    {
-        JNIEnv* env = juce::getEnv();
-        if (env == nullptr)
-            return;
-        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
-        if (cls == nullptr)
-            return;
-        jmethodID mid = env->GetStaticMethodID (cls, "launchSafPicker", "(Z)V");
-        if (mid == nullptr)
-        {
-            env->DeleteLocalRef (cls);
-            return;
-        }
-        env->CallStaticVoidMethod (cls, mid, (jboolean) (tree ? JNI_TRUE : JNI_FALSE));
-        env->DeleteLocalRef (cls);
-    }
-
     // Called from the JNI bridge (the Activity's onActivityResult) — PUBLIC:
-    // the bridge lives outside the class.
+    // the bridge lives outside the class and routes to the shared pickers.
 public:
     void onSafPicked (bool tree, const gc::StringArray& uriStrings)
     {
-        if (uriStrings.isEmpty())
-            return;
-        if (tree)
-        {
-            beginImport ({}, gc::StringArray { uriStrings[0] }, true);
-        }
-        else
-            beginImport (uriStrings, {}, false);
+        if (pickers != nullptr)
+            pickers->onSafPicked (tree, uriStrings);
     }
 
-    bool beginImport (const gc::StringArray& documentUris, const gc::StringArray& treeUri,
-                      bool fromTree)
+    void beginImport (const gc::StringArray& picks)
     {
         bool expected = false;
         if (! importThreadAlive_.compare_exchange_strong (expected, true))
-            return false;
+            return;
         importAbort_.store (false);
         gc::ui::LibraryPane::ImportFeed feed;
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::analyzing;
-        feed.busyWhat = fromTree ? "analyzing pack tree" : "analyzing documents";
+        feed.busyWhat = "analyzing pack";
         importFeedGate.queue (feed);
-        startImportThread ([this, uris = gc::StringArray (documentUris),
-                            treeUri = gc::StringArray (treeUri), fromTree]
+        startImportThread ([this, picks = gc::StringArray (picks)]
         {
-            importThreadRun (uris, treeUri, fromTree);
+            importThreadRun (picks);
         });
-        return true;
     }
 
     // Story 17 (D3): the share-sheet receive (ACTION_SEND / SEND_MULTIPLE /
@@ -3447,7 +3409,7 @@ public:
         gc::ignoreUnused (displayNames);
         if (uris.isEmpty())
             return;
-        if (! beginImport (uris, {}, false))
+        if (importThreadAlive_.load())
         {
             // Visible refusal (not just logcat): the Library pane's import
             // card shows the error line; the running import's next progress
@@ -3459,6 +3421,7 @@ public:
                 mainView->setTab (gc::ui::MainView::Tab::library);
             return;
         }
+        beginImport (uris);
         services.log (LogSeverity::info, "share receive: importing " + gc::String (uris.size())
                                              + " shared document(s) through the one importer");
         if (mainView != nullptr)
@@ -3467,38 +3430,27 @@ public:
 
     //==========================================================================
     // Story 17 (CAP-14/D1): the fold's display move. MainActivity signals the
-    // new display/bounds; signals are coalesced (a fold fires several) and the
-    // window re-attaches to the current display. The engine, transport and
-    // selection are untouched — the activity is never recreated (AD-2).
+    // new display/bounds; surfaceChanged is the layout/fold signal (it calls
+    // Root::onResize) and the engine, transport and selection are untouched —
+    // the activity is never recreated (AD-2).
     //==========================================================================
     void onDisplayChanged (int displayId, int widthPx, int heightPx, float density)
     {
-        if (displayId == lastDisplayId_ && widthPx == lastDisplayWidth_
-            && heightPx == lastDisplayHeight_ && density == lastDisplayDensity_)
-            return;
-        lastDisplayId_ = displayId;
-        lastDisplayWidth_ = widthPx;
-        lastDisplayHeight_ = heightPx;
-        lastDisplayDensity_ = density;
-        services.log (LogSeverity::info,
-                      "display settle: signal received (display=" + gc::String (displayId)
-                          + " " + gc::String (widthPx) + "x" + gc::String (heightPx)
-                          + " density=" + gc::String (density, 2) + ")");
-        displaySettleTimer.startTimer (150);   // single-shot (the callback stops it)
+        if (host != nullptr)
+            host->displayChanged (displayId, widthPx, heightPx, density);
     }
 
     //==========================================================================
-    // 2026-12-25 (F166 hands-check): the pinch bridge. JUCE 9.0.6's Android peer
-    // never calls ComponentPeer::handleMagnifyGesture, so Component::mouseMagnify
-    // never fires from a touch pinch (the Windows/macOS peers do call it).
-    // MainActivity's ScaleGestureDetector forwards the incremental scale and the
-    // physical screen focal point; deliver it through the SAME peer path the
-    // Windows peer uses so the shared mouseMagnify handlers (the Steps grid zoom
-    // and the sample editor waveform zoom) work unchanged.
+    // 2026-12-25 (F166 hands-check): the pinch bridge. MainActivity's
+    // ScaleGestureDetector forwards the incremental scale and the physical
+    // screen focal point; deliver it to the Root so the shared mouseMagnify
+    // handlers (the Steps grid zoom and the sample editor waveform zoom) work
+    // unchanged.
+    //==========================================================================
     void onPinchGesture (float focusXPhysical, float focusYPhysical, std::int64_t timeMs, float scaleFactor)
     {
-        auto* peer = mainWindow != nullptr ? mainWindow->getPeer() : nullptr;
-        if (peer == nullptr || mainView == nullptr || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
+        (void) timeMs;
+        if (host == nullptr || mainView == nullptr || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
             return;
         // Only the surfaces that actually zoom (the Steps grid and the open
         // sample editor) receive the pinch; forwarding it elsewhere would
@@ -3507,74 +3459,31 @@ public:
         const bool sampleEditorOpen = tab == gc::ui::MainView::Tab::library && mainView->library().editorIsOpen();
         if (! (tab == gc::ui::MainView::Tab::steps || sampleEditorOpen))
             return;
-        const auto logical = juce::detail::ScalingHelpers::convertPhysicalScreenPointToLogical (
-            juce::Point<float> (focusXPhysical, focusYPhysical));
-        const auto local = peer->globalToLocal (logical);
-        auto* bridge = dynamic_cast<gc::ui::shell::JuceWindowBridge*> (mainWindow->getContentComponent());
-        if (bridge == nullptr)
-            return;
-        bridge->forwardPinch (local.x, local.y, timeMs, scaleFactor);
+        host->magnify (focusXPhysical, focusYPhysical, scaleFactor);
     }
 
-    // The OS's reserved bottom area (2026-12-05): the One UI navigation bar /
-    // unfolded taskbar overlays an edge-to-edge window, so the whole strip
-    // layout moves above it (the shared MainView owns the geometry; Windows
-    // passes nothing and keeps inset 0).
-    void applySafeAreaInsets (int bottomPx, float density)
+    // The OS's reserved areas (2026-12-05; story 49 adds the top status bar):
+    // the One UI navigation bar / unfolded taskbar and the status bar overlay an
+    // edge-to-edge window, so the pane area moves clear of both (the shared
+    // MainView owns the geometry; Windows passes nothing and keeps inset 0).
+    void applySafeAreaInsets (int topPx, int bottomPx, float density)
     {
         const double scale = density > 0.0f ? (double) density : 1.0;
-        const int logical = (int) ((double) bottomPx / scale + 0.5);
-        if (logical == safeAreaBottomLogical_)
+        const int logicalTop = (int) ((double) topPx / scale + 0.5);
+        const int logicalBottom = (int) ((double) bottomPx / scale + 0.5);
+        if (logicalTop == safeAreaTopLogical_ && logicalBottom == safeAreaBottomLogical_)
             return;
-        safeAreaBottomLogical_ = logical;
+        safeAreaTopLogical_ = logicalTop;
+        safeAreaBottomLogical_ = logicalBottom;
         if (mainView != nullptr)
-            mainView->setSafeAreaBottom (logical);
-        services.log (LogSeverity::info,
-                      gc::String ("safe area: bottom ") + gc::String (bottomPx) + "px -> "
-                          + gc::String (logical) + "dp (the strip layout moved above the OS overlay)");
-    }
-
-    void reattachToCurrentDisplay()
-    {
-        displaySettleTimer.stopTimer();
-        if (mainWindow == nullptr)
-            return;
-        auto* peer = mainWindow->getPeer();
-        if (peer == nullptr)
         {
-            services.log (LogSeverity::warning, "display settle: no window peer (nothing to re-attach)");
-            return;
+            mainView->setSafeAreaTop (logicalTop);
+            mainView->setSafeAreaBottom (logicalBottom);
         }
-
-        // The diagnostics that settle risk R2 on the device: if the activity
-        // itself stayed on the old display, the re-attach cannot fix it.
-        if (auto* primary = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
-            services.log (LogSeverity::info,
-                          "display settle: JUCE display id=" + gc::String (primary->isMain ? "main" : "secondary")
-                              + " bounds=" + gc::fromToolkitText (primary->userBounds.toString())
-                              + " scale=" + gc::String (primary->scale, 2));
-        const auto before = mainWindow->getBounds();
-        const int styleFlags = peer->getStyleFlags();
-
-        // Recreating the heavyweight window makes JUCE resolve the CURRENT
-        // activity's WindowManager (the fold's display) — the story-2 finding
-        // was that the existing window stayed on the inner display.
-        mainWindow->removeFromDesktop();
-        mainWindow->addToDesktop (styleFlags);
-        mainWindow->setVisible (true);
-        // The new peer starts non-fullscreen (JUCE only re-applies the old
-        // peer's state when one existed); force it on the peer itself.
-        if (auto* newPeer = mainWindow->getPeer())
-            newPeer->setFullScreen (true);
-
         services.log (LogSeverity::info,
-                      "display settle: window re-attached (flags=" + gc::String (styleFlags)
-                          + " bounds before=" + gc::fromToolkitText (before.toString())
-                          + " after=" + gc::fromToolkitText (mainWindow->getBounds().toString()) + ")");
-        if (mainView != nullptr)
-            mainView->resized();
-        if (auto* bridge = dynamic_cast<gc::ui::shell::JuceWindowBridge*> (mainWindow->getContentComponent()))
-            bridge->syncFrame();
+                      gc::String ("safe area: top ") + gc::String (topPx) + "px -> " + gc::String (logicalTop)
+                          + "dp, bottom " + gc::String (bottomPx) + "px -> " + gc::String (logicalBottom)
+                          + "dp (the layout moved clear of the OS overlay)");
     }
 
     // Story 17 (AD-25): a focus loss pauses playback (position preserved);
@@ -3616,7 +3525,15 @@ public:
         }
     }
 
-    void importThreadRun (const gc::StringArray& uris, const gc::StringArray& treeUri, bool fromTree)
+    // Posts work from the import thread onto the UI thread through the Root's
+    // posted queue (the shell's one async channel now).
+    void postToUi (std::function<void()> fn)
+    {
+        if (host != nullptr)
+            host->root().post (std::move (fn));
+    }
+
+    void importThreadRun (const gc::StringArray& picks)
     {
         // The thread builds its OWN SAF adapters over the picked documents
         // (read-only, AD-11; the store side is the app-scoped AppFsAdapter —
@@ -3625,13 +3542,15 @@ public:
         const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
         gc::core::project::Importer importer (*appStoreFs, *appStoreFs, storeDirectory);
 
-        if (fromTree)
+        // A tree pick arrives only from ACTION_OPEN_DOCUMENT_TREE: its URI is
+        // not a document URI (isDocumentUri false).
+        if (picks.size() == 1 && ! SafBridge::fromDocument (picks[0]).isValid())
         {
             // The SAF tree pick: the pack folder (the riskiest glue — if the
             // Fold7's child enumeration proves unreliable, the owner's
             // fallback is the .xpa single-document pick, stated in the pane).
-            auto treeDoc = juce::AndroidDocument::fromTree (juce::URL (gc::toolkitText (treeUri[0])));
-            if (! treeDoc.hasValue())
+            auto treeDoc = SafBridge::fromTree (picks[0]);
+            if (! treeDoc.isValid())
             {
                 failImportFeed ("the SAF tree pick could not be opened (the tree stage)");
                 finishImportThread();
@@ -3648,7 +3567,7 @@ public:
                 finishImportThread();
                 return;
             }
-            juce::MessageManager::callAsync ([this, analysis = analysis] ()
+            postToUi ([this, analysis = analysis] ()
             {
                 onPackAnalyzed (analysis);
             });
@@ -3663,13 +3582,15 @@ public:
         // audio importer can stall the thread).
         gc::StringArray looseUris;
         gc::String archiveUri;
-        for (const auto& uri : uris)
+        for (const auto& uri : picks)
         {
             bool isArchive = uri.fromLastOccurrenceOf (".", false, true).equalsIgnoreCase ("xpa");
             if (! isArchive)
             {
-                auto probe = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (uri)));
-                if (probe.hasValue() && probe.getInfo().getName().endsWithIgnoreCase (".xpa"))
+                auto probe = SafBridge::fromDocument (uri);
+                SafInfo probeInfo;
+                if (probe.isValid() && SafBridge::info (probe, probeInfo)
+                    && probeInfo.displayName.endsWithIgnoreCase (".xpa"))
                     isArchive = true;
             }
             if (isArchive)
@@ -3686,8 +3607,8 @@ public:
             // A mixed .xpa + loose selection: the .xpa pick wins; the loose
             // picks are stated in the summary (never silently dropped).
             ignoredLoosePicks_ = looseUris.size();
-            auto archiveDoc = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (archiveUri)));
-            if (! archiveDoc.hasValue())
+            auto archiveDoc = SafBridge::fromDocument (archiveUri);
+            if (! archiveDoc.isValid())
             {
                 failImportFeed ("the .xpa document could not be opened (the archive stage)");
                 finishImportThread();
@@ -3704,7 +3625,9 @@ public:
             // suffix, else a `<saf-pick>.xpa` placeholder — never a
             // non-suffixed "<saf .xpa>", which would refuse as "neither a pack
             // folder nor an .xpa archive".
-            const gc::String archiveName = fromToolkitText (archiveDoc.getInfo().getName());
+            SafInfo archiveInfo;
+            gc::ignoreUnused (SafBridge::info (archiveDoc, archiveInfo));
+            const gc::String archiveName = archiveInfo.displayName;
             const gc::String archiveLogical = archiveName.endsWithIgnoreCase (".xpa")
                                                     ? archiveName
                                                     : gc::String ("<saf-pick>.xpa");
@@ -3715,7 +3638,7 @@ public:
                 finishImportThread();
                 return;
             }
-            juce::MessageManager::callAsync ([this, analysis = analysis] ()
+            postToUi ([this, analysis = analysis] ()
             {
                 onPackAnalyzed (analysis);
             });
@@ -3724,7 +3647,7 @@ public:
 
         // The loose documents: every file through the ONE importer, with the
         // document's own read-only SAF port as the SOURCE (the store stays the
-        // app-scoped adapter; the real index merges on the message thread).
+        // app-scoped adapter; the real index merges on the UI thread).
         gc::core::project::LibraryIndex scratch;
         std::vector<std::tuple<gc::String, gc::String, gc::core::project::LibraryIndex::FormatMeta, gc::String, gc::String>> results;
         for (int i = 0; i < looseUris.size(); ++i)
@@ -3738,8 +3661,8 @@ public:
             });
             if (importAbort_.load())
                 break;
-            auto doc = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (looseUris[i])));
-            if (! doc.hasValue())
+            auto doc = SafBridge::fromDocument (looseUris[i]);
+            if (! doc.isValid())
             {
                 results.emplace_back (gc::String(), "document", gc::core::project::LibraryIndex::FormatMeta {},
                                       looseUris[i], "the SAF document could not be opened");
@@ -3747,9 +3670,11 @@ public:
             }
             auto docFs = std::make_unique<gc::shell::android::SafReadAdapter> (doc);
             gc::core::project::Importer docImporter (*docFs, *appStoreFs, storeDirectory);
-            const auto docName = doc.getInfo().getName();
+            SafInfo docInfo;
+            gc::ignoreUnused (SafBridge::info (doc, docInfo));
+            const gc::String docName = docInfo.displayName;
             const gc::String name = docName.isNotEmpty()
-                                  ? fromToolkitText (docName.upToLastOccurrenceOf (".", false, false))
+                                  ? docName.upToLastOccurrenceOf (".", false, false)
                                   : gc::String ("SAF document ") + gc::String (i + 1);
             gc::core::project::Importer::Result imported;
             const auto status = docImporter.import ("<saf document: " + name + ">", name, scratch, imported);
@@ -3758,7 +3683,7 @@ public:
             else
                 results.emplace_back (gc::String(), name, imported.meta, looseUris[i], status.reason);
         }
-        juce::MessageManager::callAsync ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
+        postToUi ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
         {
             onLooseImported (std::move (results), std::move (scratch));
         });
@@ -3865,8 +3790,8 @@ public:
             });
         };
         const bool ok = pack.commit (analysis, targets, scratchIndex, commit, reason, progress).ok;
-        juce::MessageManager::callAsync ([this, ok, commit = std::move (commit), reason,
-                                          scratch = std::move (scratchIndex)] () mutable
+        postToUi ([this, ok, commit = std::move (commit), reason,
+                   scratch = std::move (scratchIndex)] () mutable
         {
             onPackCommitted (ok, std::move (commit), reason, std::move (scratch));
         });
@@ -4472,7 +4397,7 @@ public:
 
     // AD-25: the app's backgrounding finalises an open take visibly (keep +
     // commit truncated); the full interruption machinery is story 17's. The
-    // SpikeApplication's suspended() calls this (the app object is the caller).
+    // shellSuspended() calls this (the shell entry is the caller).
 public:
     void interruptCaptureForBackgrounding()
     {
@@ -4561,28 +4486,12 @@ private:
         return out;
     }
 
-    // Story 17: one coalesced display settle (a fold fires several signals).
-    class DisplaySettleTimer final : private juce::Timer
-    {
-    public:
-        explicit DisplaySettleTimer (PadSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::startTimer;
-        using juce::Timer::stopTimer;
-
-    private:
-        void timerCallback() override
-        {
-            session.reattachToCurrentDisplay();
-        }
-        PadSession& session;
-    };
-
-    class TickTimer final : private juce::Timer
+    class TickTimer final : private gc::Timer
     {
     public:
         explicit TickTimer (PadSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::startTimerHz;
-        using juce::Timer::stopTimer;
+        using gc::Timer::startTimerHz;
+        using gc::Timer::stopTimer;
 
     private:
         void timerCallback() override
@@ -4882,23 +4791,23 @@ private:
     // Story 16 (CAP-13/AD-16): the export chunk driver — one bounded chunk per
     // 60 Hz callback on the MESSAGE thread (the Windows shell's twin).
     //==========================================================================
-    class ExportTimer final : private juce::Timer
+    class ExportTimer final : private gc::Timer
     {
     public:
         explicit ExportTimer (PadSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::startTimerHz;
-        using juce::Timer::stopTimer;
+        using gc::Timer::startTimerHz;
+        using gc::Timer::stopTimer;
 
     private:
         void timerCallback() override { session.tickExport(); }
         PadSession& session;
     };
 
-    class LatencyLegTimer final : private juce::Timer
+    class LatencyLegTimer final : private gc::Timer
     {
     public:
         explicit LatencyLegTimer (PadSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::stopTimer;
+        using gc::Timer::stopTimer;
 
         void start()
         {
@@ -4974,7 +4883,7 @@ private:
                 if (envelopeExceeded || stalled)
                 {
                     // The fail-fast contract: the run ends visibly on failure.
-                    juce::JUCEApplication::getInstance()->systemRequestedQuit();
+                    callMainActivityVoid ("postShellQuit");
                 }
                 return;
             }
@@ -5107,17 +5016,17 @@ private:
         {
             const auto& fixture = kFixtures[(std::size_t) i];
             const auto wav = makeFixtureWavBytes (fixture);
-            const auto file = gc::toolkitFile (appData).getChildFile (gc::toolkitText (gc::String ("acc-") + fixture.name + ".wav"));
-            if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), wav.data(), wav.size()).ok)
+            const auto file = gc::Path (appData).getChildFile (gc::String ("acc-") + fixture.name + ".wav").getFullPathName();
+            if (! gc::core::project::writeAtomically (fs, file, wav.data(), wav.size()).ok)
             {
                 acceptanceBuildFailed_ = true;
                 services.log (LogSeverity::error, gc::String ("acceptance: build FAIL: could not write fixture ") + fixture.name);
                 return;
             }
-            gc::shell::android::SafReadAdapter saf (juce::AndroidDocument::fromFile (file));
+            gc::shell::android::SafReadAdapter saf (SafBridge::fromFile (file));
             gc::core::project::Importer importer (saf, fs, storeDirectory);
             gc::core::project::Importer::Result imported;
-            if (! importer.import (gc::toolkitFullPath (file), gc::String ("ACC ") + fixture.name, index, imported).ok)
+            if (! importer.import (file, gc::String ("ACC ") + fixture.name, index, imported).ok)
             {
                 acceptanceBuildFailed_ = true;
                 services.log (LogSeverity::error, gc::String ("acceptance: build FAIL: the import of ") + fixture.name + " was refused");
@@ -5541,12 +5450,12 @@ private:
         gc::ignoreUnused (acceptanceA1_, acceptanceA2_, acceptanceA3_, acceptanceA4_);
     }
 
-    class AcceptanceLegTimer final : private juce::Timer
+    class AcceptanceLegTimer final : private gc::Timer
     {
     public:
         explicit AcceptanceLegTimer (PadSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::startTimerHz;
-        using juce::Timer::stopTimer;
+        using gc::Timer::startTimerHz;
+        using gc::Timer::stopTimer;
 
     private:
         void timerCallback() override { session.acceptanceTick(); }
@@ -5650,18 +5559,18 @@ private:
     int lastStepsBank = -1;  // story 19: the Steps pane's fed bank/row (the tick's change gate)
     int lastStepsRow = -1;
 
-    gc::ui::MainView* mainView = nullptr;   // owned by the window's content
-    std::unique_ptr<MainWindow> mainWindow;
+    gc::ui::MainView* mainView = nullptr;   // owned by the host's component tree
+    std::unique_ptr<gc::shell::android::AndroidHost> host;
+    std::unique_ptr<gc::shell::android::AndroidPickers> pickers;
+    std::int64_t pendingRemoveTrackId_ = 0;   // story 49: the confirm card's track
+    JNIEnv* initialEnv = nullptr;             // used once in setup() to build the host
+    jobject initialView = nullptr;
     TickTimer tickTimer { *this };
     LatencyLegTimer latencyLegTimer { *this };
     AcceptanceLegTimer acceptanceLegTimer { *this };
-    // Story 17: the display-settle coalescer and the foreground/focus latch.
-    DisplaySettleTimer displaySettleTimer { *this };
-    int lastDisplayId_ = -1;
-    int lastDisplayWidth_ = 0;
-    int lastDisplayHeight_ = 0;
+    // Story 17: the foreground/focus latch.
+    int safeAreaTopLogical_ = 0;      // the OS's reserved top area (logical px)
     int safeAreaBottomLogical_ = 0;   // the OS's reserved bottom area (logical px)
-    float lastDisplayDensity_ = 0.0f;
     bool playbackForeground_ = false;
     // 2026-12-25: the Activity's keep-screen-on work signal (transport playing /
     // mic capture running) - sent only on change.
@@ -6136,9 +6045,19 @@ private:
         exportBitDepth_ = bitDepth;
         exportRate_ = sampleRateHz;
         if (stems)
-            launchSafExportTreeOnActivity();
+            pickers->pickStemsFolder ([this] (const gc::String& chosen)
+            {
+                if (chosen.isEmpty() || exportBusy_)
+                    return;
+                startStemExport (chosen);
+            });
         else
-            launchSafCreateDocumentOnActivity ("mixdown.wav");
+            pickers->pickMixExportPath ([this] (const gc::String& chosen)
+            {
+                if (chosen.isEmpty() || exportBusy_)
+                    return;
+                startMixExport (chosen);
+            });
     }
 
     void arrangeExportCancelled() override
@@ -6148,57 +6067,26 @@ private:
         finishExport();
     }
 
-    // Called from the JNI bridge (the Activity's onActivityResult).
+    // Called from the JNI bridge (the Activity's onActivityResult): the
+    // shared pickers own the pending callbacks.
 public:
     void onSafExportPicked (bool tree, const gc::String& uri)
     {
-        if (uri.isEmpty() || exportBusy_)
-            return;
-        if (tree)
-            startStemExport (uri);
-        else
-            startMixExport (uri);
+        if (pickers != nullptr)
+            pickers->onSafExportPicked (tree, uri);
     }
 
-    // Story 39.2: the pattern export/import picker results. The shared bodies
-    // live in ui/ShellOrchestration (patternShellExportTo / patternShellImportFrom);
-    // the platform half is the SAF adapter over the picked document.
     void onSafPatternPicked (bool create, const gc::String& uri)
     {
-        if (uri.isEmpty())
-            return;
-        if (create)
-        {
-            auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
-            if (auto status = adapter->bind ("pattern/export.gcpat", juce::URL (gc::toolkitText (uri))); ! status.ok)
-            {
-                const gc::String text = "pattern not saved: " + status.reason;
-                services.log (LogSeverity::warning, text);
-                if (mainView != nullptr)
-                {
-                    gc::ui::Sequencer::PresetResult result;
-                    result.outcome = gc::ui::Sequencer::PresetResult::Outcome::refused;
-                    result.presetId = -1;
-                    result.patternName = patternExportName_;
-                    result.reason = text;
-                    result.saving = true;
-                    mainView->stepsPane().setPresetResult (result);
-                }
-                return;
-            }
-            patternShellExportTo (mainView, fs, services, patternExportName_, *adapter, "pattern/export.gcpat");
-            return;
-        }
-        auto document = juce::AndroidDocument::fromDocument (juce::URL (gc::toolkitText (uri)));
-        gc::shell::android::SafReadAdapter source (document);
-        patternShellImportFrom (mainView, source, "pattern/import.gcpat", fs, services);
+        if (pickers != nullptr)
+            pickers->onSafPatternPicked (create, uri);
     }
 
 private:
     void startMixExport (const gc::String& uri)
     {
         auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
-        if (auto status = adapter->bind ("export/mix.wav", juce::URL (gc::toolkitText (uri))); ! status.ok)
+        if (auto status = adapter->bind ("export/mix.wav", SafBridge::fromDocument (uri)); ! status.ok)
         {
             exportMessage_ = status.reason;
             exportDone_ = true;
@@ -6231,8 +6119,8 @@ private:
                 services.log (LogSeverity::warning, exportMessage_);
                 return;
             }
-            const auto logical = gc::toolkitFullPath (gc::toolkitFile ("export/stems").getChildFile (gc::toolkitText (name)));
-            if (auto status = adapter->bind (logical, juce::URL (gc::toolkitText (childUri))); ! status.ok)
+            const auto logical = gc::Path ("export/stems").getChildFile (name).getFullPathName();
+            if (auto status = adapter->bind (logical, SafBridge::fromDocument (childUri)); ! status.ok)
             {
                 exportMessage_ = status.reason;
                 exportDone_ = true;
@@ -6324,44 +6212,10 @@ private:
         pushArrangeFeed();
     }
 
-    // The JNI bridges (MainActivity's static methods).
-    static void launchSafCreateDocumentOnActivity (const gc::String& suggestedName)
-    {
-        JNIEnv* env = juce::getEnv();
-        if (env == nullptr)
-            return;
-        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
-        if (cls == nullptr)
-            return;
-        jmethodID mid = env->GetStaticMethodID (cls, "launchSafCreateDocument", "(Ljava/lang/String;)V");
-        if (mid != nullptr)
-        {
-            jstring name = env->NewStringUTF (suggestedName.toRawUTF8());
-            env->CallStaticVoidMethod (cls, mid, name);
-            if (name != nullptr)
-                env->DeleteLocalRef (name);
-        }
-        env->DeleteLocalRef (cls);
-    }
-
-    static void launchSafExportTreeOnActivity()
-    {
-        JNIEnv* env = juce::getEnv();
-        if (env == nullptr)
-            return;
-        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
-        if (cls == nullptr)
-            return;
-        jmethodID mid = env->GetStaticMethodID (cls, "launchSafExportTree", "()V");
-        if (mid != nullptr)
-            env->CallStaticVoidMethod (cls, mid);
-        env->DeleteLocalRef (cls);
-    }
-
     // 2026-12-25: the keep-screen-on work signal (MainActivity.setAppWorkActive).
     static void setAppWorkActiveOnActivity (bool active)
     {
-        JNIEnv* env = juce::getEnv();
+        JNIEnv* env = shellEnv();
         if (env == nullptr)
             return;
         jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
@@ -6373,48 +6227,12 @@ private:
         env->DeleteLocalRef (cls);
     }
 
-    // Story 39.2: the pattern-file picker bridges (ACTION_CREATE_DOCUMENT with
-    // mime application/json and ACTION_OPEN_DOCUMENT through MainActivity).
-    static void launchSafCreatePatternDocumentOnActivity (const gc::String& suggestedName)
-    {
-        JNIEnv* env = juce::getEnv();
-        if (env == nullptr)
-            return;
-        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
-        if (cls == nullptr)
-            return;
-        jmethodID mid = env->GetStaticMethodID (cls, "launchSafCreatePatternDocument",
-                                                "(Ljava/lang/String;)V");
-        if (mid != nullptr)
-        {
-            jstring name = env->NewStringUTF (suggestedName.toRawUTF8());
-            env->CallStaticVoidMethod (cls, mid, name);
-            if (name != nullptr)
-                env->DeleteLocalRef (name);
-        }
-        env->DeleteLocalRef (cls);
-    }
-
-    static void launchSafOpenPatternDocumentOnActivity()
-    {
-        JNIEnv* env = juce::getEnv();
-        if (env == nullptr)
-            return;
-        jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
-        if (cls == nullptr)
-            return;
-        jmethodID mid = env->GetStaticMethodID (cls, "launchSafOpenPatternDocument", "()V");
-        if (mid != nullptr)
-            env->CallStaticVoidMethod (cls, mid);
-        env->DeleteLocalRef (cls);
-    }
-
     // Story 17: the no-argument MainActivity static calls (the playback
     // service + audio focus; every bridge resolves its method id each time —
     // the story-2 pattern, and a missing id is logged once at setup).
     static void callMainActivityVoid (const char* methodName)
     {
-        JNIEnv* env = juce::getEnv();
+        JNIEnv* env = shellEnv();
         if (env == nullptr)
             return;
         jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
@@ -6428,7 +6246,7 @@ private:
 
     static gc::String createDocumentInTreeOnActivity (const gc::String& treeUri, const gc::String& displayName)
     {
-        JNIEnv* env = juce::getEnv();
+        JNIEnv* env = shellEnv();
         if (env == nullptr)
             return {};
         jclass cls = env->FindClass ("uk/steveveitch/gridcontroller/MainActivity");
@@ -6588,23 +6406,24 @@ private:
     std::int64_t exportFramesTotal_ = 0;
     int exportFilesWritten_ = 0;
     gc::String exportMessage_;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PadSession)
+    GC_DECLARE_NON_COPYABLE (PadSession)
 };
 } // namespace
 
 //==============================================================================
-// The JNI bridge's live-session handle (set at application initialise; the
-// bridge routes the SAF picker's documents into the session's import flow).
+// The JNI bridge's live-session handle (set at shell entry; the bridge routes
+// the pickers, the lifecycle and the GcSurfaceView events into the session).
 PadSession* livePadSession_ = nullptr;
 
-// The automated latency leg's opt-in flag and setter live beside the session
-// (above, inside this namespace's unnamed block): MainActivity.onCreate sets it
-// through the JNI bridge below before the session exists.
+namespace
+{
+AndroidPlatformServices* g_shellServices = nullptr;
+std::unique_ptr<PadSession> g_padSession;
+} // namespace
 
-// Story 17 (D3): a share-sheet launch can arrive before JUCE's session exists
-// (the Activity's onCreate runs before the application's initialise). The
-// bridge queues the URIs on the message thread and initialise() delivers them;
-// message-thread only, so no lock is needed.
+// Story 17 (D3): a share-sheet launch can arrive before the session exists.
+// The bridge queues the URIs (UI thread only, so no lock is needed) and
+// shellMain() delivers them.
 gc::StringArray pendingSharedUris_;
 gc::StringArray pendingSharedNames_;
 
@@ -6619,94 +6438,82 @@ gc::StringArray pendingSharedNames_;
     session.onSharedReceived (uris, names);
 }
 
-class SpikeApplication final : public juce::JUCEApplication
+//==============================================================================
+// The shell entry / lifecycle (D49-d): called from MainActivity's
+// nativeShellLifecycle bridge. The session owns the engine and the audio port
+// (AD-2: the engine outlives the Activity/Window, so a recreated Activity
+// re-attaches its new view to the same Root without touching the stream).
+//==============================================================================
+int shellMain (JNIEnv* env, jobject appContext, jobject view)
 {
-public:
-    const gc::ToolkitString getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
-    const gc::ToolkitString getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override             { return true; }
+    if (g_shellServices == nullptr)
+        g_shellServices = new AndroidPlatformServices();
+    AndroidPlatformServices& services = *g_shellServices;
 
-    void initialise (const gc::ToolkitString& commandLine) override
+    SafBridge::bindContext (env, appContext);
+    cacheAppDataDirectory (env, appContext);
+
+    services.log (LogSeverity::info,
+                  "grid-controller android shell - story 10 (pad grid, sequencer Steps pane, performance ingress, record/Q/undo)");
+    services.log (LogSeverity::info, gc::String ("app data directory: ") + services.appDataDirectory());
+
+    // The story-4 consume / story-16a pack smokes are DIAGNOSTIC (opt-in):
+    // a plain launch skips them; `--ez startup_smokes true` runs them with
+    // their original logcat contract.
+    if (startupSmokesEnabled_.load())
+        runProjectConsumeSmoke (services);
+    else
+        services.log (LogSeverity::info, "startup smokes: off (opt-in: --ez startup_smokes true)");
+
+    g_padSession = std::make_unique<PadSession> (services, env, view);
+    livePadSession_ = g_padSession.get();
+    if (! g_padSession->setup())
     {
-        gc::ignoreUnused (commandLine);
-
-#if GC_HOST_SPIKE
-        services.log (LogSeverity::info,
-                      "host spike build: GcSurfaceView card active; JUCE window skipped (story 41)");
-        return;
-#else
-        services.log (LogSeverity::info,
-                      "grid-controller android shell - story 10 (pad grid, sequencer Steps pane, performance ingress, record/Q/undo)");
-        services.log (LogSeverity::info,
-                      gc::String ("app data directory: ") + services.appDataDirectory());
-
-        // The story-4 consume / story-16a pack smokes are DIAGNOSTIC (opt-in):
-        // a plain launch skips them; `--ez startup_smokes true` runs them with
-        // their original logcat contract.
-        if (startupSmokesEnabled_.load())
-            runProjectConsumeSmoke (services);
-        else
-            services.log (LogSeverity::info,
-                          "startup smokes: off (opt-in: --ez startup_smokes true)");
-
-        // The pad grid session: the engine outlives the UI (AD-2) — owned here,
-        // not by the Activity/Window, so configuration changes re-attach
-        // without touching the stream. A setup failure is visible in logcat.
-        padSession = std::make_unique<PadSession> (services);
-        livePadSession_ = padSession.get();
-        if (! padSession->setup())
-        {
-            services.log (LogSeverity::error, "pad grid setup failed - see the reasons above");
-            livePadSession_ = nullptr;
-            padSession.reset();
-            quit();
-        }
-        else
-        {
-            // Story 17 (D3): a cold share-sheet launch queued its URIs.
-            deliverPendingShared (*padSession);
-        }
-#endif
-    }
-
-    void shutdown() override
-    {
+        services.log (LogSeverity::error, "pad grid setup failed - see the reasons above");
         livePadSession_ = nullptr;
-        padSession.reset();   // timers → window → streams → engine thread → controller
-        services.log (LogSeverity::info, "pad grid session shut down");
+        g_padSession.reset();
+        return 0;
     }
 
+    // Story 17 (D3): a cold share-sheet launch queued its URIs.
+    deliverPendingShared (*g_padSession);
+    return 1;
+}
+
+void shellSuspended()
+{
     // AD-25: backgrounding finalises an open mic take visibly (keep + commit
-    // truncated) — mic capture is never assumed to survive backgrounding. The
-    // full interruption machinery (focus-loss pause semantics, foreground
-    // service) is story 17's and is not forked here.
-    void suspended() override
-    {
-        services.log (LogSeverity::info, "app suspended - finalising an open mic take (AD-25)");
-        if (padSession != nullptr)
-            padSession->interruptCaptureForBackgrounding();
-    }
+    // truncated) — mic capture is never assumed to survive backgrounding.
+    if (g_shellServices != nullptr)
+        g_shellServices->log (LogSeverity::info, "app suspended - finalising an open mic take (AD-25)");
+    if (g_padSession != nullptr)
+        g_padSession->interruptCaptureForBackgrounding();
+}
 
-    void systemRequestedQuit() override
-    {
-        quit();
-    }
-
-    void anotherInstanceStarted (const gc::ToolkitString& commandLine) override
-    {
-        gc::ignoreUnused (commandLine);
-    }
-
-private:
-    AndroidPlatformServices services;
-    std::unique_ptr<PadSession> padSession;
-};
+void shellQuit()
+{
+    livePadSession_ = nullptr;
+    g_padSession.reset();   // timers -> host -> streams -> engine thread -> controller
+    if (g_shellServices != nullptr)
+        g_shellServices->log (LogSeverity::info, "pad grid session shut down");
+}
 } // namespace gc::shell::android
 
-//==============================================================================
-// This macro generates the createInstance hook JUCE's Android lifecycle
-// machinery calls (juce_Messaging_android.cpp) when the activity resumes.
-START_JUCE_APPLICATION (gc::shell::android::SpikeApplication)
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad (JavaVM* vm, void* /*reserved*/)
+{
+    gc::shell::android::setJavaVm (vm);
+    return JNI_VERSION_1_6;
+}
+
+namespace
+{
+gc::shell::android::AndroidHost* liveHost()
+{
+    if (gc::shell::android::livePadSession_ == nullptr)
+        return nullptr;
+    return gc::shell::android::livePadSession_->hostForBridge();
+}
+} // namespace
 
 // The latency leg's opt-in (2026-12-05): MainActivity reads `latency_leg` from
 // the launch intent before the session exists and sets the flag here.
@@ -6748,25 +6555,57 @@ Java_uk_steveveitch_gridcontroller_MainActivity_setAcceptanceLegMode (JNIEnv* en
     gc::shell::android::setAcceptanceLegMode (mapped);
 }
 
-// The OS's reserved bottom area (2026-12-05): queued for the session if it
-// does not exist yet, applied on the message thread otherwise.
+// The Activity lifecycle bridge (D49-a/d): 0 created, 1 suspended, 2 destroyed,
+// 3 quit (posted back from Java so the session is never destroyed inside its
+// own Root callback).
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_MainActivity_nativeShellLifecycle (JNIEnv* env, jclass /*clazz*/,
+                                                                      jint event, jobject appContext, jobject view)
+{
+    switch (event)
+    {
+        case 0:
+            if (gc::shell::android::livePadSession_ != nullptr)
+            {
+                if (auto* host = gc::shell::android::livePadSession_->hostForBridge())
+                    host->attachView (env, view);
+            }
+            else
+            {
+                gc::shell::android::shellMain (env, appContext, view);
+            }
+            break;
+        case 1:
+            gc::shell::android::shellSuspended();
+            break;
+        case 2:
+            if (gc::shell::android::livePadSession_ != nullptr)
+            {
+                if (auto* host = gc::shell::android::livePadSession_->hostForBridge())
+                    host->detachView();
+            }
+            break;
+        case 3:
+            gc::shell::android::shellQuit();
+            break;
+        default:
+            break;
+    }
+}
+
+// The OS's reserved top/bottom areas: queued for the session if it does not
+// exist yet, applied immediately otherwise (the Activity's UI thread).
 extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onSafeAreaInsetsChanged (JNIEnv* /*env*/, jclass /*clazz*/,
-                                                                        jint bottomPx, jfloat density)
+                                                                        jint topPx, jint bottomPx, jfloat density)
 {
-#if GC_HOST_SPIKE
-    gc::shell::android::spikeOnSafeAreaInsets (static_cast<int> (bottomPx), static_cast<float> (density));
-#else
+    gc::shell::android::pendingSafeAreaTopPx_.store (topPx);
     gc::shell::android::pendingSafeAreaBottomPx_.store (bottomPx);
     gc::shell::android::pendingSafeAreaDensity_.store (density);
-    const int bottom = bottomPx;
-    const float scale = density;
-    juce::MessageManager::callAsync ([bottom, scale]
-    {
-        if (gc::shell::android::livePadSession_ != nullptr)
-            gc::shell::android::livePadSession_->applySafeAreaInsets (bottom, scale);
-    });
-#endif
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->applySafeAreaInsets (static_cast<int> (topPx),
+                                                                   static_cast<int> (bottomPx),
+                                                                   static_cast<float> (density));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -6787,18 +6626,15 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafPicked (JNIEnv* env, jclass
         env->ReleaseStringUTFChars (js, chars);
         env->DeleteLocalRef (js);
     }
-    juce::MessageManager::callAsync ([tree, uris]
-    {
-        if (gc::shell::android::livePadSession_ != nullptr)
-            gc::shell::android::livePadSession_->onSafPicked (tree == JNI_TRUE, uris);
-    });
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->onSafPicked (tree == JNI_TRUE, uris);
 }
 
 //==============================================================================
 // Story 16 (CAP-13/AD-16): the export destination bridge — the Activity's
 // onActivityResult for ACTION_CREATE_DOCUMENT (the mix) and
 // ACTION_OPEN_DOCUMENT_TREE (the stems' folder) lands here and routes to the
-// live session's export flow (the SafWriteAdapter's documents).
+// shared pickers.
 //==============================================================================
 extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onSafExportPicked (JNIEnv* env, jclass /*clazz*/,
@@ -6811,11 +6647,8 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafExportPicked (JNIEnv* env, 
         target = gc::String (chars);
         env->ReleaseStringUTFChars (uri, chars);
     }
-    juce::MessageManager::callAsync ([tree, target]
-    {
-        if (gc::shell::android::livePadSession_ != nullptr)
-            gc::shell::android::livePadSession_->onSafExportPicked (tree == JNI_TRUE, target);
-    });
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->onSafExportPicked (tree == JNI_TRUE, target);
 }
 
 // Story 39.2: the pattern-file picker results (create = export destination,
@@ -6831,34 +6664,23 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafPatternPicked (JNIEnv* env,
         target = gc::String (chars);
         env->ReleaseStringUTFChars (uri, chars);
     }
-    juce::MessageManager::callAsync ([create, target]
-    {
-        if (gc::shell::android::livePadSession_ != nullptr)
-            gc::shell::android::livePadSession_->onSafPatternPicked (create == JNI_TRUE, target);
-    });
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->onSafPatternPicked (create == JNI_TRUE, target);
 }
 
 //==============================================================================
 // Story 17 (CAP-14/D1): the fold's display-change bridge. The Activity's
 // DisplayManager listener and onConfigurationChanged both report the new
-// display/bounds; the session coalesces them and re-attaches the window.
+// display/bounds; surfaceChanged is the layout/fold signal.
 //==============================================================================
 extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onDisplayChanged (JNIEnv* /*env*/, jclass /*clazz*/,
                                                                   jint displayId, jint widthPx,
                                                                   jint heightPx, jfloat density)
 {
-#if GC_HOST_SPIKE
-    gc::shell::android::spikeOnDisplayChanged (static_cast<int> (displayId), static_cast<int> (widthPx),
-                                               static_cast<int> (heightPx), static_cast<float> (density));
-#else
-    juce::MessageManager::callAsync ([displayId, widthPx, heightPx, density]
-    {
-        if (gc::shell::android::livePadSession_ != nullptr)
-            gc::shell::android::livePadSession_->onDisplayChanged ((int) displayId, (int) widthPx,
-                                                                   (int) heightPx, (float) density);
-    });
-#endif
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->onDisplayChanged ((int) displayId, (int) widthPx,
+                                                               (int) heightPx, (float) density);
 }
 
 //==============================================================================
@@ -6869,30 +6691,23 @@ extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onAudioFocusLost (JNIEnv* /*env*/, jclass /*clazz*/,
                                                                   jint kind)
 {
-    juce::MessageManager::callAsync ([kind]
-    {
-        if (gc::shell::android::livePadSession_ != nullptr)
-            gc::shell::android::livePadSession_->onAudioFocusLost ((int) kind);
-    });
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->onAudioFocusLost ((int) kind);
 }
 
 //==============================================================================
 // 2026-12-25 (F166 hands-check): the pinch bridge. Called from the Activity's
-// dispatchTouchEvent (UI thread = the JUCE message thread on Android) so the
-// magnify reaches the component BEFORE the same touch event's pointer stream -
-// the shared mouseMagnify handlers then cancel the armed tap/drag and zoom.
+// dispatchTouchEvent (UI thread) so the magnify reaches the component BEFORE
+// the same touch event's pointer stream - the shared mouseMagnify handlers
+// then cancel the armed tap/drag and zoom.
 //==============================================================================
 extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onPinchGesture (JNIEnv* /*env*/, jclass /*clazz*/,
                                                                 jfloat focusX, jfloat focusY,
                                                                 jlong timeMs, jfloat scaleFactor)
 {
-#if GC_HOST_SPIKE
-    gc::shell::android::spikeOnMagnify (focusX, focusY, static_cast<long long> (timeMs), scaleFactor);
-#else
     if (gc::shell::android::livePadSession_ != nullptr)
         gc::shell::android::livePadSession_->onPinchGesture (focusX, focusY, (std::int64_t) timeMs, scaleFactor);
-#endif
 }
 
 //==============================================================================
@@ -6930,15 +6745,71 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSharedReceived (JNIEnv* env, j
     const auto names = readStringArray (env, nameArray);
     if (uris.isEmpty())
         return;
-    juce::MessageManager::callAsync ([uris, names]
+    if (gc::shell::android::livePadSession_ != nullptr)
+        gc::shell::android::livePadSession_->onSharedReceived (uris, names);
+    else
     {
-        if (gc::shell::android::livePadSession_ != nullptr)
-            gc::shell::android::livePadSession_->onSharedReceived (uris, names);
-        else
-        {
-            // Cold share: the Activity's onCreate ran before the session.
-            gc::shell::android::pendingSharedUris_.addArray (uris);
-            gc::shell::android::pendingSharedNames_.addArray (names);
-        }
-    });
+        // Cold share: the Activity's onCreate ran before the session.
+        gc::shell::android::pendingSharedUris_.addArray (uris);
+        gc::shell::android::pendingSharedNames_.addArray (names);
+    }
+}
+
+//==============================================================================
+// GcSurfaceView's JNI bridges (D49-a/d): surface lifecycle, pointer stream,
+// frame callback, poll, IME text and keys route to the live host.
+//==============================================================================
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_GcSurfaceView_nativeSurface (JNIEnv* env, jobject /*thiz*/,
+                                                                jint what, jobject surface,
+                                                                jint width, jint height, jfloat density)
+{
+    if (auto* host = liveHost())
+        host->surfaceEvent (env, static_cast<int> (what), surface,
+                            static_cast<int> (width), static_cast<int> (height),
+                            static_cast<float> (density));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_GcSurfaceView_nativeTouch (JNIEnv* /*env*/, jobject /*thiz*/,
+                                                              jint pointerId, jint action, jint actionIndex,
+                                                              jfloat x, jfloat y,
+                                                              jlong eventTimeMs, jlong dispatchLagMs,
+                                                              jint pointerCount)
+{
+    gc::ignoreUnused (actionIndex, eventTimeMs, pointerCount);
+    if (auto* host = liveHost())
+        host->touch (static_cast<int> (pointerId), static_cast<int> (action),
+                     static_cast<float> (x), static_cast<float> (y),
+                     static_cast<long long> (dispatchLagMs));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_GcSurfaceView_nativeFrame (JNIEnv* /*env*/, jobject /*thiz*/,
+                                                               jlong frameTimeNanos)
+{
+    gc::ignoreUnused (frameTimeNanos);
+    if (auto* host = liveHost())
+        host->frame();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_GcSurfaceView_nativePoll (JNIEnv* /*env*/, jobject /*thiz*/)
+{
+    if (auto* host = liveHost())
+        host->poll();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_GcSurfaceView_nativeText (JNIEnv* env, jobject /*thiz*/, jstring text)
+{
+    if (auto* host = liveHost())
+        host->text (env, text);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_uk_steveveitch_gridcontroller_GcSurfaceView_nativeKey (JNIEnv* /*env*/, jobject /*thiz*/, jint code)
+{
+    if (auto* host = liveHost())
+        host->key (static_cast<int> (code));
 }
