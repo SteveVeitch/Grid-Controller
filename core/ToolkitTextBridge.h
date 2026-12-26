@@ -1,7 +1,8 @@
 // Story 42 (Epic 3): transitional text bridge between gc::String and the
-// toolkit's string type, for the types stories 43-44 replace (var, JSON, XML,
-// SHA256, streams) and toolkit file I/O that stories 48-49 replace.
-// Story 44 deletes this header together with the last var/JSON/SHA256 use.
+// toolkit's string type, for the types story 44 replaces (audio readers,
+// SHA256, audio format types) and toolkit file I/O that stories 48-49 replace.
+// Story 44 deletes the core part; the shells/tests keep the file-path helpers
+// until stories 48-49.
 #pragma once
 
 #include <juce_core/juce_core.h>

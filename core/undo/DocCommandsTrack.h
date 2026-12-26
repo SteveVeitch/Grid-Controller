@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -44,7 +44,7 @@ public:
     [[nodiscard]] gc::String label() const override { return "add track '" + track.name + "'"; }
     [[nodiscard]] gc::String op() const override { return "addTrack"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
         // The story-3 shape when nothing is routed (the legacy reading); the
         // D7 shape wraps it with the routed programs; the story-14 shape adds
@@ -52,25 +52,25 @@ public:
         // cascade restore.
         if (routedPrograms.empty() && removedClips.empty() && removedSpans.empty() && removedRegions.empty())
             return project::trackToVar (track);
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("track", project::trackToVar (track));
-        juce::Array<juce::var> routed;
+        gc::Array<gc::var> routed;
         for (const auto& program : routedPrograms)
             routed.add (project::programToVar (program));
         object->setProperty ("routedPrograms", routed);
-        juce::Array<juce::var> clipArray;
+        gc::Array<gc::var> clipArray;
         for (const auto& clip : removedClips)
             clipArray.add (project::clipToVar (clip));
         object->setProperty ("removedClips", clipArray);
-        juce::Array<juce::var> spanArray;
+        gc::Array<gc::var> spanArray;
         for (const auto& span : removedSpans)
             spanArray.add (project::arrangementSpanToVar (span));
         object->setProperty ("removedSpans", spanArray);
-        juce::Array<juce::var> regionArray;
+        gc::Array<gc::var> regionArray;
         for (const auto& region : removedRegions)
             regionArray.add (project::regionToVar (region));
         object->setProperty ("removedRegions", regionArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override;
@@ -97,32 +97,32 @@ public:
     [[nodiscard]] gc::String label() const override { return "remove track '" + track.name + "'"; }
     [[nodiscard]] gc::String op() const override { return "removeTrack"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
         if (routedPrograms.empty() && removedClips.empty() && removedSpans.empty() && removedRegions.empty())
             return project::trackToVar (track);
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("track", project::trackToVar (track));
-        juce::Array<juce::var> routed;
+        gc::Array<gc::var> routed;
         for (const auto& program : routedPrograms)
             routed.add (project::programToVar (program));
         object->setProperty ("routedPrograms", routed);
         // Story 14 (D8): the clip/span cascade rides the SAME record — the
         // undo restores track, routes, clips and spans in one command.
         // Story 15 (D11): the track's REGIONS cascade in the same record too.
-        juce::Array<juce::var> clipArray;
+        gc::Array<gc::var> clipArray;
         for (const auto& clip : removedClips)
             clipArray.add (project::clipToVar (clip));
         object->setProperty ("removedClips", clipArray);
-        juce::Array<juce::var> spanArray;
+        gc::Array<gc::var> spanArray;
         for (const auto& span : removedSpans)
             spanArray.add (project::arrangementSpanToVar (span));
         object->setProperty ("removedSpans", spanArray);
-        juce::Array<juce::var> regionArray;
+        gc::Array<gc::var> regionArray;
         for (const auto& region : removedRegions)
             regionArray.add (project::regionToVar (region));
         object->setProperty ("removedRegions", regionArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override

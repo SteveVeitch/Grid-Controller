@@ -1,7 +1,9 @@
-# gc_core — the single platform-neutral core target (AD-1 / AD-14).
+# gc_core - the single platform-neutral core target (AD-1 / AD-14).
 #
 # Headless JUCE modules only: no juce_audio_devices, no GUI, and no platform path
-# APIs or WASAPI headers inside core/ — platform code lives only in the shells.
+# APIs or WASAPI headers inside core/ - platform code lives only in the shells.
+
+get_filename_component (gc_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
 add_library (gc_core STATIC
     Constants.h
@@ -12,6 +14,10 @@ add_library (gc_core STATIC
     base/Array.h
     base/StringArray.h
     base/StringArray.cpp
+    base/Variant.h
+    base/Variant.cpp
+    base/Json.h
+    base/Json.cpp
     base/Path.h
     base/Path.cpp
     base/Time.h
@@ -50,6 +56,11 @@ add_library (gc_core STATIC
     project/Container.cpp
     project/ProjectController.h
     project/ProjectController.cpp
+    project/Xml.h
+    project/Xml.cpp
+    project/Zip.h
+    project/Zip.cpp
+    "${gc_repo_root}/third_party/miniz/miniz.c"
     export/MixdownExporter.h
     export/MixdownExporter.cpp
     undo/UndoCommand.h
@@ -94,11 +105,24 @@ add_library (gc_core STATIC
 # Consumers include core headers as "io/IAudioIoPort.h" / "Constants.h".
 target_include_directories (gc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
-# Epic 3 / story 42: core/base/ is the project's own basic types (String, Array,
-# StringArray, Path, Time, AudioBuffer, Math). The toolkit stays linked only for
-# the types stories 43-44 replace (var, JSON, XML, zip, audio readers, SHA256);
-# ToolkitTextBridge.h is the one transitional conversion point and is deleted
-# with the last of them.
+# Story 43 (Epic 3): miniz (MIT, vendored amalgamation under third_party/miniz/)
+# is the zip reader/writer behind project/Zip.cpp. Third-party code: its header
+# is a system include and its single C translation unit builds without warnings.
+target_compile_definitions (gc_core PRIVATE MINIZ_NO_STDIO=1 MINIZ_NO_ZLIB_COMPATIBLE_NAMES=1)
+if (MSVC)
+    target_compile_options (gc_core PRIVATE "/external:I${gc_repo_root}/third_party/miniz")
+    set_source_files_properties ("${gc_repo_root}/third_party/miniz/miniz.c" PROPERTIES COMPILE_OPTIONS "/W0")
+else()
+    target_compile_options (gc_core PRIVATE "-isystem${gc_repo_root}/third_party/miniz")
+    set_source_files_properties ("${gc_repo_root}/third_party/miniz/miniz.c" PROPERTIES COMPILE_OPTIONS "-w")
+endif()
+
+# Epic 3 / stories 42-43: core/base/ is the project's own basic types (String,
+# Array, StringArray, var/DynamicObject, Json, Path, Time, AudioBuffer, Math) and
+# core/project/ carries the own XML parser and the miniz zip reader/writer. The
+# toolkit stays linked only for the types story 44 replaces (audio readers,
+# SHA256, audio format types); ToolkitTextBridge.h is the one transitional
+# conversion point and is deleted with the last of them.
 # juce_core + juce_audio_basics are the only JUCE modules the core may use.
 # Story 4 adds juce_audio_formats (the bounded defensive import/audition decode —
 # headless, juce_core/juce_audio_basics-only deps) and juce_cryptography (the

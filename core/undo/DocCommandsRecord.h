@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -39,12 +39,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setCountInBars"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("before", before);
         object->setProperty ("after", after);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -93,12 +93,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setQuantiseStrength"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("before", before);
         object->setProperty ("after", after);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -170,13 +170,13 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "commitTake"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
-        juce::Array<juce::var> entryArray;
+        auto* object = new gc::DynamicObject();
+        gc::Array<gc::var> entryArray;
         for (const auto& entry : entries)
         {
-            auto* entryObject = new juce::DynamicObject();
+            auto* entryObject = new gc::DynamicObject();
             entryObject->setProperty ("bank", entry.bank);
             entryObject->setProperty ("pad", entry.pad);
             entryObject->setProperty ("step", entry.stepIndex);
@@ -185,10 +185,10 @@ public:
                 entryObject->setProperty ("before", project::patternStepToVar (entry.before.step));
             if (entry.after.present)
                 entryObject->setProperty ("after", project::patternStepToVar (entry.after.step));
-            entryArray.add (juce::var (entryObject));
+            entryArray.add (gc::var (entryObject));
         }
         object->setProperty ("entries", entryArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -391,21 +391,21 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "quantise"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
         // record() runs post-apply (the stack serialises pushed commands), so
         // the fresh forward's captured lists are what persist.
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("strength", strength);
-        juce::Array<juce::var> beforeArray;
+        gc::Array<gc::var> beforeArray;
         for (const auto offset : before)
             beforeArray.add ((long long) offset);
         object->setProperty ("before", beforeArray);
-        juce::Array<juce::var> afterArray;
+        gc::Array<gc::var> afterArray;
         for (const auto offset : after)
             afterArray.add ((long long) offset);
         object->setProperty ("after", afterArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 
 namespace gc::core::undo
 {
@@ -19,7 +20,7 @@ public:
 
     void endCommand()
     {
-        jassert (commandsInFlight_ > 0);
+        assert (commandsInFlight_ > 0);
         if (commandsInFlight_ > 0)
             --commandsInFlight_;
     }

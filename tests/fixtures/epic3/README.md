@@ -28,6 +28,8 @@ Clean-room rule: every replacement is written from these fixtures and a
 behavioural description; no toolkit source or header is copied into the
 repository.
 
+Note (story 43): from story 43 the in-tree JSON writer is gc::Json (byte-identical on these fixtures). Regenerating the JSON fixtures now would exercise gc::Json rather than record the toolkit; the `json/*.json` bytes committed here were captured at e944b89 and stay the truth.
+
 ## Sets
 
 | Folder | Contents | Used by |

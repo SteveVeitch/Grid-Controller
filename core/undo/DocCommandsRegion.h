@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,6 @@
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 
 // Region commands: add/set/remove over the audio regions (story 15).
 
@@ -60,13 +59,13 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "addRegion"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("region", project::regionToVar (region));
         if (addedAssetHex.isNotEmpty())
-            object->setProperty ("addedAsset", toolkitText (addedAssetHex));
-        return juce::var (object);
+            object->setProperty ("addedAsset", addedAssetHex);
+        return gc::var (object);
     }
 
     // Defined out-of-line below: it mints a RemoveRegionCommand, which must
@@ -96,12 +95,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setRegion"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("before", project::regionToVar (before));
         object->setProperty ("after", project::regionToVar (after));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -200,13 +199,13 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "removeRegion"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("region", project::regionToVar (region));
         if (removeAssetHex.isNotEmpty())
-            object->setProperty ("removeAsset", toolkitText (removeAssetHex));
-        return juce::var (object);
+            object->setProperty ("removeAsset", removeAssetHex);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override

@@ -7,13 +7,13 @@
 #include "project/LibraryIndex.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
+#include "base/Json.h"
 
 namespace gc::core::project
 {
 gc::String Container::serialise (const ProjectDoc& doc, const undo::UndoStack* undoHistory)
 {
-    juce::var root = docToVar (doc);
+    gc::var root = docToVar (doc);
     if (undoHistory != nullptr)
     {
         auto* object = root.getDynamicObject();
@@ -22,7 +22,7 @@ gc::String Container::serialise (const ProjectDoc& doc, const undo::UndoStack* u
     }
 
     // UTF-8 JSON, single line: the one serializer output (AD-9).
-    return fromToolkitText (juce::JSON::toString (root, true));
+    return gc::Json::toString (root, true);
 }
 
 io::PortStatus Container::save (io::IFileAccessPort& fs,
@@ -39,7 +39,7 @@ io::PortStatus Container::save (io::IFileAccessPort& fs,
 io::PortStatus Container::load (io::IFileAccessPort& fs,
                                 const gc::String& logicalPath,
                                 ProjectDoc& outDoc,
-                                juce::var* outUndoHistory,
+                                gc::var* outUndoHistory,
                                 gc::String& outReason)
 {
     bool exists = false;
@@ -61,7 +61,7 @@ io::PortStatus Container::load (io::IFileAccessPort& fs,
         return io::PortStatus::failure (outReason);
     }
 
-    const juce::var root = juce::JSON::parse (toolkitText (jsonText));
+    const gc::var root = gc::Json::parse (jsonText);
     auto* object = root.getDynamicObject();
     if (object == nullptr)
     {

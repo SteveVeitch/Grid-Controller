@@ -277,7 +277,7 @@ TEST_CASE ("story 21: the persisted history reads pre-v12 step records through t
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     // The saved record uses the new key and rebuilds exactly.
-    juce::var history;
+    gc::var history;
     gc::String reason;
     ProjectDoc loaded;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
@@ -292,21 +292,21 @@ TEST_CASE ("story 21: the persisted history reads pre-v12 step records through t
 
     // A hand-built legacy record with a gate key (50 -> length 50) rebuilds
     // through the migration and applies against a migrated doc (undo is exact).
-    auto* record = new juce::DynamicObject();
+    auto* record = new gc::DynamicObject();
     record->setProperty ("bank", 0);
     record->setProperty ("pad", 0);
     record->setProperty ("step", 0);
     // The record's step object must be a real JSON object, not the whole doc
     // fixture — build it from the codec then swap in the legacy gate key.
     // The owning var stays alive: getDynamicObject() on a temporary dangles.
-    juce::var legacyVar = gc::core::project::patternStepToVar (makeStep (gc::core::kStepLengthNatural));
+    gc::var legacyVar = gc::core::project::patternStepToVar (makeStep (gc::core::kStepLengthNatural));
     auto* legacyStep = legacyVar.getDynamicObject();
     REQUIRE (legacyStep != nullptr);
     legacyStep->removeProperty ("length");
     legacyStep->setProperty ("gate", 50);
     record->setProperty ("after", legacyVar);
     gc::core::undo::CommandPair pair;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (record), pair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (record), pair, reason));
     ProjectDoc replay;
     INFO (reason);
     REQUIRE (pair.forward->apply (replay, reason) != nullptr);

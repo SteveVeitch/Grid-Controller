@@ -639,7 +639,7 @@ TEST_CASE ("story 20: the applyStepPreset record rebuilds both directions throug
     after.tempoMilliBpm = 174000;
 
     undo::ApplyStepPresetCommand command (1, before, after);
-    const juce::var record = command.record();
+    const gc::var record = command.record();
     CHECK (command.op() == "applyStepPreset");
 
     undo::CommandPair pair;
@@ -661,30 +661,30 @@ TEST_CASE ("story 20: the applyStepPreset record rebuilds both directions throug
     auto* object = record.getDynamicObject();
     REQUIRE (object != nullptr);
     {
-        auto bad = new juce::DynamicObject();
+        auto bad = new gc::DynamicObject();
         bad->setProperty ("before", undo::ApplyStepPresetCommand::stateToVar (before));
         bad->setProperty ("after", command.record().getDynamicObject()->getProperty ("after"));
         undo::CommandPair out;
-        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", juce::var (bad), out, reason));
+        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", gc::var (bad), out, reason));
         CHECK (reason.contains ("bank"));
     }
     {
-        auto* bad = new juce::DynamicObject();
+        auto* bad = new gc::DynamicObject();
         bad->setProperty ("bank", "not-an-integer");
         bad->setProperty ("before", command.record().getDynamicObject()->getProperty ("before"));
         bad->setProperty ("after", command.record().getDynamicObject()->getProperty ("after"));
         undo::CommandPair out;
-        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", juce::var (bad), out, reason));
+        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", gc::var (bad), out, reason));
         CHECK (reason.isNotEmpty());
     }
     {
-        auto* bad = new juce::DynamicObject();
+        auto* bad = new gc::DynamicObject();
         bad->setProperty ("bank", 1);
-        auto* state = new juce::DynamicObject();
+        auto* state = new gc::DynamicObject();
         state->setProperty ("length", 16);
         state->setProperty ("swing", 50);
         state->setProperty ("tempo", 120000);
-        juce::Array<juce::var> steps;
+        gc::Array<gc::var> steps;
         PatternStep foreign;
         foreign.bank = 2;
         foreign.pad = 0;
@@ -692,30 +692,30 @@ TEST_CASE ("story 20: the applyStepPreset record rebuilds both directions throug
         foreign.on = 1;
         steps.add (project::patternStepToVar (foreign));
         state->setProperty ("steps", steps);
-        bad->setProperty ("before", juce::var (state));
+        bad->setProperty ("before", gc::var (state));
         bad->setProperty ("after", command.record().getDynamicObject()->getProperty ("after"));
         undo::CommandPair out;
-        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", juce::var (bad), out, reason));
+        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", gc::var (bad), out, reason));
         CHECK (reason.contains ("bank"));
     }
     {
         // Identity: before == after.
-        auto* stateObj = new juce::DynamicObject();
+        auto* stateObj = new gc::DynamicObject();
         stateObj->setProperty ("length", 16);
         stateObj->setProperty ("swing", 50);
         stateObj->setProperty ("tempo", 120000);
-        stateObj->setProperty ("steps", juce::Array<juce::var>());
-        auto* bad = new juce::DynamicObject();
+        stateObj->setProperty ("steps", gc::Array<gc::var>());
+        auto* bad = new gc::DynamicObject();
         bad->setProperty ("bank", 1);
-        bad->setProperty ("before", juce::var (stateObj));
-        auto* afterState = new juce::DynamicObject();
+        bad->setProperty ("before", gc::var (stateObj));
+        auto* afterState = new gc::DynamicObject();
         afterState->setProperty ("length", 16);
         afterState->setProperty ("swing", 50);
         afterState->setProperty ("tempo", 120000);
-        afterState->setProperty ("steps", juce::Array<juce::var>());
-        bad->setProperty ("after", juce::var (afterState));
+        afterState->setProperty ("steps", gc::Array<gc::var>());
+        bad->setProperty ("after", gc::var (afterState));
         undo::CommandPair out;
-        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", juce::var (bad), out, reason));
+        CHECK_FALSE (undo::makeCommandPairFromRecord ("applyStepPreset", gc::var (bad), out, reason));
         CHECK (reason.contains ("identity"));
     }
 }
@@ -753,7 +753,7 @@ TEST_CASE ("story 20: the preset apply survives save/reload with no version bump
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loaded;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
@@ -924,7 +924,7 @@ TEST_CASE ("A6/F5: dormant records round-trip through the applyStepPreset factor
     const ProjectDoc applied = doc;
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     ProjectDoc loaded;
-    juce::var history;
+    gc::var history;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
     undo::UndoStack restored (loaded);
     REQUIRE (restored.restoreHistory (history, reason).ok);

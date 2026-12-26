@@ -19,6 +19,7 @@
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
+#include "base/Json.h"
 #include "ToolkitTextBridge.h"
 
 namespace
@@ -95,23 +96,23 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     struct Row
     {
         const char* name;
-        std::function<void (juce::var&)> mutate;
+        std::function<void (gc::var&)> mutate;
         const char* field;
     };
 
     std::vector<Row> rows;
-    auto rootMutate = [&rows] (const char* name, std::function<void (juce::DynamicObject*)> fn, const char* field)
+    auto rootMutate = [&rows] (const char* name, std::function<void (gc::DynamicObject*)> fn, const char* field)
     {
-        rows.push_back (Row { name, [fn] (juce::var& root)
+        rows.push_back (Row { name, [fn] (gc::var& root)
         {
             auto* object = root.getDynamicObject();
             REQUIRE (object != nullptr);
             fn (object);
         }, field });
     };
-    auto stepMutate = [&rows] (const char* name, std::function<void (juce::DynamicObject*)> fn, const char* field)
+    auto stepMutate = [&rows] (const char* name, std::function<void (gc::DynamicObject*)> fn, const char* field)
     {
-        rows.push_back (Row { name, [fn] (juce::var& root)
+        rows.push_back (Row { name, [fn] (gc::var& root)
         {
             auto* object = root.getDynamicObject();
             REQUIRE (object != nullptr);
@@ -124,47 +125,47 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     };
 
     // Top-level missing, unknown and out-of-range fields.
-    rootMutate ("missing format", [] (juce::DynamicObject* o) { o->removeProperty ("format"); }, "format");
-    rootMutate ("wrong format", [] (juce::DynamicObject* o) { o->setProperty ("format", "other"); }, "format");
-    rootMutate ("missing format_version", [] (juce::DynamicObject* o) { o->removeProperty ("format_version"); }, "format_version");
-    rootMutate ("unsupported format_version", [] (juce::DynamicObject* o) { o->setProperty ("format_version", 2); }, "format_version");
-    rootMutate ("missing name", [] (juce::DynamicObject* o) { o->removeProperty ("name"); }, "name");
-    rootMutate ("name too long", [] (juce::DynamicObject* o) { o->setProperty ("name", gc::toolkitText (gc::String::repeatedString ("a", gc::core::kMaxPatternFileNameChars + 1))); }, "name");
-    rootMutate ("missing length", [] (juce::DynamicObject* o) { o->removeProperty ("length"); }, "length");
-    rootMutate ("length too low", [] (juce::DynamicObject* o) { o->setProperty ("length", 0); }, "length");
-    rootMutate ("length too high", [] (juce::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxPatternLength + 1); }, "length");
-    rootMutate ("missing swing", [] (juce::DynamicObject* o) { o->removeProperty ("swing"); }, "swing");
-    rootMutate ("swing too low", [] (juce::DynamicObject* o) { o->setProperty ("swing", 49); }, "swing");
-    rootMutate ("swing too high", [] (juce::DynamicObject* o) { o->setProperty ("swing", 101); }, "swing");
-    rootMutate ("unknown top key", [] (juce::DynamicObject* o) { o->setProperty ("tempo", 120000); }, "tempo");
-    rootMutate ("missing pad_roles", [] (juce::DynamicObject* o) { o->removeProperty ("pad_roles"); }, "pad_roles");
-    rootMutate ("pad_roles wrong count", [] (juce::DynamicObject* o)
+    rootMutate ("missing format", [] (gc::DynamicObject* o) { o->removeProperty ("format"); }, "format");
+    rootMutate ("wrong format", [] (gc::DynamicObject* o) { o->setProperty ("format", "other"); }, "format");
+    rootMutate ("missing format_version", [] (gc::DynamicObject* o) { o->removeProperty ("format_version"); }, "format_version");
+    rootMutate ("unsupported format_version", [] (gc::DynamicObject* o) { o->setProperty ("format_version", 2); }, "format_version");
+    rootMutate ("missing name", [] (gc::DynamicObject* o) { o->removeProperty ("name"); }, "name");
+    rootMutate ("name too long", [] (gc::DynamicObject* o) { o->setProperty ("name", gc::String::repeatedString ("a", gc::core::kMaxPatternFileNameChars + 1)); }, "name");
+    rootMutate ("missing length", [] (gc::DynamicObject* o) { o->removeProperty ("length"); }, "length");
+    rootMutate ("length too low", [] (gc::DynamicObject* o) { o->setProperty ("length", 0); }, "length");
+    rootMutate ("length too high", [] (gc::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxPatternLength + 1); }, "length");
+    rootMutate ("missing swing", [] (gc::DynamicObject* o) { o->removeProperty ("swing"); }, "swing");
+    rootMutate ("swing too low", [] (gc::DynamicObject* o) { o->setProperty ("swing", 49); }, "swing");
+    rootMutate ("swing too high", [] (gc::DynamicObject* o) { o->setProperty ("swing", 101); }, "swing");
+    rootMutate ("unknown top key", [] (gc::DynamicObject* o) { o->setProperty ("tempo", 120000); }, "tempo");
+    rootMutate ("missing pad_roles", [] (gc::DynamicObject* o) { o->removeProperty ("pad_roles"); }, "pad_roles");
+    rootMutate ("pad_roles wrong count", [] (gc::DynamicObject* o)
     {
         auto* roles = o->getProperty ("pad_roles").getArray();
         REQUIRE (roles != nullptr);
         roles->remove (15);
     }, "pad_roles");
-    rootMutate ("pad_roles entry too long", [] (juce::DynamicObject* o)
+    rootMutate ("pad_roles entry too long", [] (gc::DynamicObject* o)
     {
         auto* roles = o->getProperty ("pad_roles").getArray();
         REQUIRE (roles != nullptr);
-        roles->set (0, gc::toolkitText (gc::String::repeatedString ("r", gc::core::kMaxPatternFilePadRoleChars + 1)));
+        roles->set (0, gc::String::repeatedString ("r", gc::core::kMaxPatternFilePadRoleChars + 1));
     }, "pad_roles");
-    rootMutate ("pad_roles entry not a string", [] (juce::DynamicObject* o)
+    rootMutate ("pad_roles entry not a string", [] (gc::DynamicObject* o)
     {
         auto* roles = o->getProperty ("pad_roles").getArray();
         REQUIRE (roles != nullptr);
         roles->set (0, 12);
     }, "pad_roles");
-    rootMutate ("missing steps", [] (juce::DynamicObject* o) { o->removeProperty ("steps"); }, "steps");
-    rootMutate ("steps not an array", [] (juce::DynamicObject* o) { o->setProperty ("steps", "none"); }, "steps");
-    rootMutate ("step not an object", [] (juce::DynamicObject* o) { o->setProperty ("steps", juce::Array<juce::var> { juce::var (7) }); }, "step");
+    rootMutate ("missing steps", [] (gc::DynamicObject* o) { o->removeProperty ("steps"); }, "steps");
+    rootMutate ("steps not an array", [] (gc::DynamicObject* o) { o->setProperty ("steps", "none"); }, "steps");
+    rootMutate ("step not an object", [] (gc::DynamicObject* o) { o->setProperty ("steps", gc::Array<gc::var> { gc::var (7) }); }, "step");
 
     // Per-step missing keys.
     for (const char* key : { "pad", "step", "note", "velocity", "offset", "probability", "ratchet", "length", "on" })
     {
         const gc::String field (key);
-        rows.push_back (Row { "missing step field", [field] (juce::var& root)
+        rows.push_back (Row { "missing step field", [field] (gc::var& root)
         {
             auto* object = root.getDynamicObject();
             REQUIRE (object != nullptr);
@@ -172,29 +173,29 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
             REQUIRE (steps != nullptr);
             auto* step = steps->getReference (0).getDynamicObject();
             REQUIRE (step != nullptr);
-            step->removeProperty (juce::Identifier (gc::toolkitText (field)));
+            step->removeProperty (field.toRawUTF8());
         }, key });
     }
 
     // Per-step out-of-range and unknown fields.
-    stepMutate ("step pad out of range", [] (juce::DynamicObject* o) { o->setProperty ("pad", 16); }, "pad");
-    stepMutate ("step index out of range", [] (juce::DynamicObject* o) { o->setProperty ("step", gc::core::kMaxPatternLength); }, "step");
-    stepMutate ("step note out of range", [] (juce::DynamicObject* o) { o->setProperty ("note", 128); }, "note");
-    stepMutate ("step velocity low", [] (juce::DynamicObject* o) { o->setProperty ("velocity", 0); }, "velocity");
-    stepMutate ("step velocity high", [] (juce::DynamicObject* o) { o->setProperty ("velocity", 128); }, "velocity");
-    stepMutate ("step offset out of range", [] (juce::DynamicObject* o) { o->setProperty ("offset", (long long) (gc::core::kMaxStepOffsetAbsSamples + 1)); }, "offset");
-    stepMutate ("step probability high", [] (juce::DynamicObject* o) { o->setProperty ("probability", 101); }, "probability");
-    stepMutate ("step ratchet high", [] (juce::DynamicObject* o) { o->setProperty ("ratchet", gc::core::kMaxRatchet + 1); }, "ratchet");
-    stepMutate ("step length high", [] (juce::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxStepLengthPercent + 1); }, "length");
-    stepMutate ("step on out of range", [] (juce::DynamicObject* o) { o->setProperty ("on", 2); }, "on");
-    stepMutate ("step unknown key", [] (juce::DynamicObject* o) { o->setProperty ("bank", 1); }, "bank");
+    stepMutate ("step pad out of range", [] (gc::DynamicObject* o) { o->setProperty ("pad", 16); }, "pad");
+    stepMutate ("step index out of range", [] (gc::DynamicObject* o) { o->setProperty ("step", gc::core::kMaxPatternLength); }, "step");
+    stepMutate ("step note out of range", [] (gc::DynamicObject* o) { o->setProperty ("note", 128); }, "note");
+    stepMutate ("step velocity low", [] (gc::DynamicObject* o) { o->setProperty ("velocity", 0); }, "velocity");
+    stepMutate ("step velocity high", [] (gc::DynamicObject* o) { o->setProperty ("velocity", 128); }, "velocity");
+    stepMutate ("step offset out of range", [] (gc::DynamicObject* o) { o->setProperty ("offset", (long long) (gc::core::kMaxStepOffsetAbsSamples + 1)); }, "offset");
+    stepMutate ("step probability high", [] (gc::DynamicObject* o) { o->setProperty ("probability", 101); }, "probability");
+    stepMutate ("step ratchet high", [] (gc::DynamicObject* o) { o->setProperty ("ratchet", gc::core::kMaxRatchet + 1); }, "ratchet");
+    stepMutate ("step length high", [] (gc::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxStepLengthPercent + 1); }, "length");
+    stepMutate ("step on out of range", [] (gc::DynamicObject* o) { o->setProperty ("on", 2); }, "on");
+    stepMutate ("step unknown key", [] (gc::DynamicObject* o) { o->setProperty ("bank", 1); }, "bank");
 
     for (const auto& row : rows)
     {
-        juce::var root = juce::JSON::parse (gc::toolkitText (project::PatternFile::serialisePatternFile (base)));
+        gc::var root = gc::Json::parse (project::PatternFile::serialisePatternFile (base));
         REQUIRE (root.getDynamicObject() != nullptr);
         row.mutate (root);
-        const gc::String text = gc::fromToolkitText (juce::JSON::toString (root, false));
+        const gc::String text = gc::Json::toString (root, false);
 
         project::PatternFileData parsed;
         gc::String reason;

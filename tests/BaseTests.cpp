@@ -11,6 +11,14 @@
 #include "base/String.h"
 #include "base/StringArray.h"
 #include "base/Time.h"
+#include "Constants.h"
+#include "base/Variant.h"
+#include "base/Json.h"
+#include "project/Container.h"
+#include "project/ProjectDoc.h"
+#include "project/Xml.h"
+#include "undo/DocCommands.h"
+#include "undo/UndoStack.h"
 
 #include <chrono>
 #include <cmath>
@@ -562,3 +570,624 @@ TEST_CASE ("Math: clamp with explicit template") { CHECK (gc::clamp<std::int64_t
 TEST_CASE ("Math: minOf and maxOf") { CHECK (gc::minOf (2, 3) == 2); CHECK (gc::minOf (5, 1, 3) == 1); CHECK (gc::maxOf (2, 3) == 3); CHECK (gc::maxOf (5, 1, 3) == 5); }
 TEST_CASE ("Math: ignoreUnused accepts mixed arguments") { int x = 1; double y = 2.0; const char* z = "z"; gc::ignoreUnused (x, y, z); CHECK (x == 1); }
 TEST_CASE ("Math: MathConstants twoPi") { CHECK (gc::MathConstants<float>::twoPi == doctest::Approx (6.2831853f)); CHECK (gc::MathConstants<double>::pi == doctest::Approx (3.141592653589793)); }
+
+//==============================================================================
+// Story 43: gc::var / gc::DynamicObject / gc::Json / gc::Xml / gc::Zip
+//==============================================================================
+
+std::string epic3Path (const char* set, const char* name)
+{
+    return (fs::path (GC_EPIC3_FIXTURES_DIR) / set / name).string();
+}
+
+std::string readEpic3Bytes (const char* set, const char* name)
+{
+    std::ifstream in (epic3Path (set, name), std::ios::binary);
+    REQUIRE (in.good());
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+std::string stripOneTrailingNewline (std::string text)
+{
+    if (! text.empty() && text.back() == '\n')
+        text.pop_back();
+    return text;
+}
+
+std::string escapeForFixture (const std::string& text)
+{
+    std::string out;
+    for (const unsigned char c : text)
+    {
+        if (c == '\\')
+        {
+            out += "\\\\";
+        }
+        else if (c == '\n')
+        {
+            out += "\\n";
+        }
+        else if (c == '\r')
+        {
+            out += "\\r";
+        }
+        else if (c == '\t')
+        {
+            out += "\\t";
+        }
+        else if (c < 0x20 || c == 0x7f)
+        {
+            char buffer[8];
+            std::snprintf (buffer, sizeof buffer, "\\x%02x", static_cast<unsigned> (c));
+            out += buffer;
+        }
+        else
+        {
+            out.push_back (static_cast<char> (c));
+        }
+    }
+    return out;
+}
+
+gc::var makeJsonFixtureTree()
+{
+    auto* root = new gc::DynamicObject();
+    root->setProperty ("intPositive", static_cast<std::int64_t> (42));
+    root->setProperty ("intNegative", static_cast<std::int64_t> (-7));
+    root->setProperty ("intZero", static_cast<std::int64_t> (0));
+    root->setProperty ("int64Large", static_cast<std::int64_t> (9007199254740993LL));
+    root->setProperty ("boolTrue", true);
+    root->setProperty ("boolFalse", false);
+    root->setProperty ("emptyString", gc::String());
+    root->setProperty ("plain", "hello world");
+    root->setProperty ("quoted", "say \"hi\"");
+    root->setProperty ("backslash", "a\\b");
+    root->setProperty ("newline", "line1\nline2");
+    root->setProperty ("crlf", "line1\r\nline2");
+    root->setProperty ("tab", "a\tb");
+    root->setProperty ("controlChars", gc::String ("\x01\x08\x0c\x1f"));
+    root->setProperty ("del", gc::String ("a\x7f" "b"));
+    root->setProperty ("slash", "a/b");
+    root->setProperty ("nonAscii",
+                       gc::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\xb9"));
+
+    gc::Array<gc::var> mixed;
+    mixed.add (static_cast<std::int64_t> (1));
+    mixed.add (static_cast<std::int64_t> (-2));
+    mixed.add ("three");
+    mixed.add (true);
+    root->setProperty ("mixedArray", mixed);
+
+    gc::Array<gc::var> emptyArray;
+    root->setProperty ("emptyArray", emptyArray);
+
+    auto* nested = new gc::DynamicObject();
+    nested->setProperty ("innerInt", static_cast<std::int64_t> (7));
+    nested->setProperty ("innerString", "x");
+    root->setProperty ("nestedObject", gc::var (nested));
+
+    gc::Array<gc::var> objects;
+    auto* first = new gc::DynamicObject();
+    first->setProperty ("id", static_cast<std::int64_t> (1));
+    first->setProperty ("name", "one");
+    auto* second = new gc::DynamicObject();
+    second->setProperty ("id", static_cast<std::int64_t> (2));
+    second->setProperty ("name", "two");
+    objects.add (gc::var (first));
+    objects.add (gc::var (second));
+    root->setProperty ("arrayOfObjects", objects);
+
+    auto* emptyObject = new gc::DynamicObject();
+    root->setProperty ("emptyObject", gc::var (emptyObject));
+
+    gc::Array<gc::var> nestedArrays;
+    gc::Array<gc::var> innerA;
+    innerA.add (static_cast<std::int64_t> (1));
+    innerA.add (static_cast<std::int64_t> (2));
+    gc::Array<gc::var> innerB;
+    innerB.add ("x");
+    nestedArrays.add (innerA);
+    nestedArrays.add (innerB);
+    root->setProperty ("nestedArrays", nestedArrays);
+
+    return gc::var (root);
+}
+
+std::string dumpXmlForFixture (const gc::XmlElement& element, int depth)
+{
+    std::string text;
+    const std::string indent (static_cast<std::size_t> (depth) * 2, ' ');
+    if (element.isTextElement())
+        return indent + "#text \"" + escapeForFixture (element.getText().toStdString()) + "\"\n";
+
+    text += indent + "<" + element.getTagName().toStdString() + ">";
+    for (int i = 0; i < element.getNumAttributes(); ++i)
+        text += " " + element.getAttributeName (i).toStdString() + "=\""
+                + escapeForFixture (element.getAttributeValue (i).toStdString()) + "\"";
+    text += " allSubText=\"" + escapeForFixture (element.getAllSubText().toStdString()) + "\"\n";
+    for (const auto* child : element.getChildIterator())
+        if (child != nullptr)
+            text += dumpXmlForFixture (*child, depth + 1);
+    return text;
+}
+
+TEST_CASE ("var: tags, predicates, conversions and the compile-time no-double rule")
+{
+    static_assert (! std::is_constructible_v<gc::var, double>, "floating point is refused at compile time");
+    static_assert (! std::is_constructible_v<gc::var, float>, "floating point is refused at compile time");
+    static_assert (std::is_constructible_v<gc::var, int>, "integers construct");
+    static_assert (std::is_constructible_v<gc::var, std::int64_t>, "int64 constructs");
+    static_assert (std::is_constructible_v<gc::var, bool>, "bools construct");
+    static_assert (std::is_constructible_v<gc::var, const char*>, "strings construct");
+
+    const gc::var voidVar;
+    CHECK (voidVar.isVoid());
+    CHECK_FALSE (voidVar.isInt());
+    CHECK (voidVar.toString() == "");
+
+    const gc::var boolVar (true);
+    CHECK (boolVar.isBool());
+    CHECK (boolVar.toBool());
+    CHECK (boolVar.toInt64() == 1);
+    CHECK (boolVar.toString() == "1");
+    CHECK_FALSE (gc::var (false).toBool());
+
+    const gc::var intVar (static_cast<std::int64_t> (9007199254740993LL));
+    CHECK (intVar.isInt());
+    CHECK (intVar.isInt64());
+    CHECK (intVar.toInt64() == 9007199254740993LL);
+    CHECK ((int) gc::var (42) == 42);
+    CHECK ((long long) gc::var (-7) == -7);
+    CHECK (intVar.toString() == "9007199254740993");
+
+    const gc::var stringVar ("hello");
+    CHECK (stringVar.isString());
+    CHECK (stringVar.toString() == "hello");
+    CHECK (gc::var ("42").toInt64() == 42);
+    CHECK (stringVar == "hello");
+    CHECK (stringVar == gc::String ("hello"));
+    CHECK (stringVar != "world");
+
+    CHECK_FALSE (intVar == stringVar);
+    CHECK (gc::var (7) == gc::var (7));
+    CHECK (gc::var (7) != gc::var (8));
+}
+
+TEST_CASE ("var: shallow copies share arrays and objects; clone() is deep")
+{
+    gc::Array<gc::var> items;
+    items.add (static_cast<std::int64_t> (1));
+    items.add (static_cast<std::int64_t> (2));
+    gc::var arrayVar (items);
+    REQUIRE (arrayVar.isArray());
+    REQUIRE (arrayVar.getArray() != nullptr);
+    CHECK (arrayVar.getArray()->size() == 2);
+
+    gc::var shallow = arrayVar;
+    REQUIRE (shallow.getArray() == arrayVar.getArray());
+    (*shallow.getArray())[0] = gc::var (99);
+    CHECK ((*arrayVar.getArray())[0].toInt64() == 99);
+
+    gc::var deep = arrayVar.clone();
+    REQUIRE (deep.getArray() != arrayVar.getArray());
+    (*deep.getArray())[1] = gc::var (5);
+    CHECK ((*arrayVar.getArray())[1].toInt64() == 2);
+    CHECK ((*deep.getArray())[1].toInt64() == 5);
+
+    auto* object = new gc::DynamicObject();
+    object->setProperty ("name", "one");
+    gc::var objectVar (object);
+    gc::var objectShallow = objectVar;
+    REQUIRE (objectShallow.getDynamicObject() == objectVar.getDynamicObject());
+    gc::var objectDeep = objectVar.clone();
+    REQUIRE (objectDeep.getDynamicObject() != objectVar.getDynamicObject());
+    objectDeep.getDynamicObject()->setProperty ("name", "two");
+    CHECK (objectVar.getDynamicObject()->getProperty ("name").toString() == "one");
+    CHECK (objectDeep.getDynamicObject()->getProperty ("name").toString() == "two");
+    CHECK_FALSE (objectVar == objectDeep);
+    CHECK (objectVar == objectShallow);
+}
+
+TEST_CASE ("DynamicObject: insertion order, replace, remove, clear, defaults and equality")
+{
+    gc::DynamicObject object;
+    object.setProperty ("first", 1);
+    object.setProperty ("second", "two");
+    object.setProperty ("third", true);
+    REQUIRE (object.getProperties().size() == 3);
+    CHECK (object.getProperties()[0].name == "first");
+    CHECK (object.getProperties()[1].name == "second");
+    CHECK (object.getProperties()[2].name == "third");
+
+    // Replacing keeps the original position.
+    object.setProperty ("second", 22);
+    CHECK (object.getProperties()[1].name == "second");
+    CHECK (object.getProperty ("second").toInt64() == 22);
+
+    CHECK (object.hasProperty ("first"));
+    CHECK_FALSE (object.hasProperty ("missing"));
+    CHECK (object.getProperty ("missing").isVoid());
+    CHECK (object.getProperty ("missing", gc::var (0)).toInt64() == 0);
+    CHECK (object.getProperty ("first", gc::var (0)).toInt64() == 1);
+
+    const gc::var objectVar (new gc::DynamicObject (object));
+    CHECK (objectVar["second"].toInt64() == 22);
+    CHECK (objectVar["missing"].isVoid());
+    CHECK (objectVar.getProperty ("third", gc::var (false)).toBool());
+    CHECK (objectVar.hasProperty ("first"));
+    CHECK ((gc::var (5))["first"].isVoid());
+
+    object.removeProperty ("second");
+    REQUIRE (object.getProperties().size() == 2);
+    CHECK (object.getProperties()[0].name == "first");
+    CHECK (object.getProperties()[1].name == "third");
+    CHECK_FALSE (object.hasProperty ("second"));
+
+    auto copy = object.clone();
+    REQUIRE (copy->equals (object));
+    copy->setProperty ("fourth", 4);
+    CHECK_FALSE (copy->equals (object));
+    CHECK (copy->hasProperty ("fourth"));
+
+    object.clear();
+    CHECK (object.getProperties().empty());
+}
+
+TEST_CASE ("Json: the story-40 tree fixtures are reproduced byte for byte")
+{
+    const gc::var tree = makeJsonFixtureTree();
+    const auto oneLine = stripOneTrailingNewline (readEpic3Bytes ("json", "vars-one-line.json"));
+    const auto indented = stripOneTrailingNewline (readEpic3Bytes ("json", "vars-indented.json"));
+    CHECK (gc::Json::toString (tree, true).toStdString() == oneLine);
+    CHECK (gc::Json::toString (tree, false).toStdString() == indented);
+}
+
+TEST_CASE ("Json: the story-40 scalar rows are reproduced byte for byte")
+{
+    std::map<std::string, gc::String> actual;
+    actual["toString(var(), true)"] = gc::Json::toString (gc::var(), true);
+    actual["toString(var(), false)"] = gc::Json::toString (gc::var(), false);
+
+    gc::Array<gc::var> arrayRoot;
+    arrayRoot.add (static_cast<std::int64_t> (1));
+    arrayRoot.add ("a");
+    arrayRoot.add (false);
+    actual["toString(arrayRoot, true)"] = gc::Json::toString (gc::var (arrayRoot), true);
+    actual["toString(arrayRoot, false)"] = gc::Json::toString (gc::var (arrayRoot), false);
+    actual["toString(int, true)"] = gc::Json::toString (gc::var (static_cast<std::int64_t> (42)), true);
+    actual["toString(string, true)"] = gc::Json::toString (gc::var ("x"), true);
+    actual["toString(bool, true)"] = gc::Json::toString (gc::var (true), true);
+
+    const std::string tsv = readEpic3Bytes ("json", "scalars.tsv");
+    std::istringstream lines (tsv);
+    std::string line;
+    int rows = 0;
+    while (std::getline (lines, line))
+    {
+        if (line.empty())
+            continue;
+        std::string key, value;
+        splitLine (line, key, value, true);
+        REQUIRE (actual.count (key) == 1);
+        INFO (key);
+        CHECK (actual[key].toStdString() == value);
+        ++rows;
+    }
+    CHECK (rows == 7);
+}
+
+TEST_CASE ("Json: the story-40 container fixtures (serialise, indented, after undo) match byte for byte")
+{
+    gc::core::project::ProjectDoc doc;
+    gc::core::undo::UndoStack stack (doc);
+    const auto push = [&stack] (std::unique_ptr<gc::core::undo::UndoCommand> command)
+    {
+        const auto status = stack.push (std::move (command));
+        REQUIRE_MESSAGE (status.ok, status.reason.toStdString());
+    };
+
+    push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000));
+    push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (gc::core::kDefaultCaptureVelocity,
+                                                                   gc::core::kCaptureTierHardVelocity));
+    push (std::make_unique<gc::core::undo::SetPatternLengthCommand> (gc::core::kDefaultPatternLength, 32));
+    push (std::make_unique<gc::core::undo::SetSwingCommand> (gc::core::kDefaultSwingPercent, 58));
+    push (std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (100, 75));
+
+    const gc::String pushesText = gc::core::project::Container::serialise (doc, &stack);
+    CHECK (pushesText.toStdString()
+           == stripOneTrailingNewline (readEpic3Bytes ("json", "container-pushes.json")));
+
+    const gc::var parsed = gc::Json::parse (pushesText);
+    REQUIRE (parsed.isObject());
+    CHECK (gc::Json::toString (parsed, false).toStdString()
+           == stripOneTrailingNewline (readEpic3Bytes ("json", "container-pushes-indented.json")));
+
+    REQUIRE (stack.undo().ok);
+    CHECK (gc::core::project::Container::serialise (doc, &stack).toStdString()
+           == stripOneTrailingNewline (readEpic3Bytes ("json", "container-after-undo.json")));
+}
+
+TEST_CASE ("Json: every story-40 JSON fixture parses and re-serialises identically in both modes")
+{
+    const char* oneLineFiles[] = { "vars-one-line.json", "container-pushes.json", "container-after-undo.json" };
+    for (const char* name : oneLineFiles)
+    {
+        const std::string text = stripOneTrailingNewline (readEpic3Bytes ("json", name));
+        gc::var parsed;
+        gc::String error;
+        INFO (name);
+        INFO (error.toStdString());
+        REQUIRE (gc::Json::parse (gc::String (text), parsed, error));
+        CHECK (gc::Json::toString (parsed, true).toStdString() == text);
+
+        const gc::String indented = gc::Json::toString (parsed, false);
+        gc::var reparsed;
+        REQUIRE (gc::Json::parse (indented, reparsed, error));
+        CHECK (reparsed == parsed);
+        CHECK (gc::Json::toString (reparsed, true).toStdString() == text);
+    }
+
+    const char* indentedFiles[] = { "vars-indented.json", "container-pushes-indented.json" };
+    for (const char* name : indentedFiles)
+    {
+        const std::string text = stripOneTrailingNewline (readEpic3Bytes ("json", name));
+        gc::var parsed;
+        gc::String error;
+        INFO (name);
+        INFO (error.toStdString());
+        REQUIRE (gc::Json::parse (gc::String (text), parsed, error));
+        CHECK (gc::Json::toString (parsed, false).toStdString() == text);
+
+        const gc::String oneLine = gc::Json::toString (parsed, true);
+        gc::var reparsed;
+        REQUIRE (gc::Json::parse (oneLine, reparsed, error));
+        CHECK (reparsed == parsed);
+    }
+}
+
+TEST_CASE ("Json: the parser accepts the documented shapes and preserves key order")
+{
+    gc::var parsed;
+    gc::String error;
+
+    REQUIRE (gc::Json::parse ("{}", parsed, error));
+    CHECK (parsed.isObject());
+    CHECK (parsed.getDynamicObject()->getProperties().empty());
+
+    REQUIRE (gc::Json::parse ("[]", parsed, error));
+    CHECK (parsed.isArray());
+    CHECK (parsed.getArray()->size() == 0);
+
+    REQUIRE (gc::Json::parse (" { \"b\" : 1 , \"a\" : [ true , false , null ] , \"c\" : { \"d\" : \"x\" } } ",
+                              parsed, error));
+    REQUIRE (parsed.isObject());
+    const auto& properties = parsed.getDynamicObject()->getProperties();
+    REQUIRE (properties.size() == 3);
+    CHECK (properties[0].name == "b");
+    CHECK (properties[1].name == "a");
+    CHECK (properties[2].name == "c");
+    CHECK (properties[0].value.toInt64() == 1);
+    CHECK (properties[1].value.getArray()->size() == 3);
+    CHECK ((*properties[1].value.getArray())[0].toBool());
+    CHECK_FALSE ((*properties[1].value.getArray())[1].toBool());
+    CHECK ((*properties[1].value.getArray())[2].isVoid());
+    CHECK (properties[2].value["d"].toString() == "x");
+
+    // Integer limits and -0.
+    REQUIRE (gc::Json::parse ("[9223372036854775807, -9223372036854775808, -0, 0]", parsed, error));
+    CHECK ((*parsed.getArray())[0].toInt64() == 9223372036854775807LL);
+    CHECK ((*parsed.getArray())[1].toInt64() == (-9223372036854775807LL - 1));
+    CHECK ((*parsed.getArray())[2].toInt64() == 0);
+    CHECK ((*parsed.getArray())[3].toInt64() == 0);
+
+    // Escapes, including a surrogate pair (U+1F3B9) and raw DEL.
+    REQUIRE (gc::Json::parse ("[\"\\\" \\\\ \\/ \\b \\f \\n \\r \\t \\u0041 \\ud83c\\udfb9 \x7f\"]", parsed, error));
+    const gc::String escaped = (*parsed.getArray())[0].toString();
+    CHECK (escaped.toStdString() == "\" \\ / \b \f \n \r \t A \xf0\x9f\x8e\xb9 \x7f");
+
+    const std::string nested256 = std::string (256, '[') + std::string (256, ']');
+    REQUIRE (gc::Json::parse (gc::String (nested256), parsed, error));
+    CHECK (parsed.isArray());
+}
+
+TEST_CASE ("Json: the parser refuses malformed input (never repairs)")
+{
+    const char* refusals[] = {
+        "",
+        "   ",
+        "null",
+        "true",
+        "42",
+        "\"x\"",
+        "{} x",
+        "[] []",
+        "{",
+        "{\"a\": 1,}",
+        "[1,]",
+        "{\"a\":}",
+        "{a: 1}",
+        "{'a': 1}",
+        "['x']",
+        "{\"\": 1}",
+        "{\"a\": 1, \"a\": 2}",
+        "{\"a\": 01}",
+        "{\"a\": -01}",
+        "{\"a\": 1.5}",
+        "{\"a\": 1e3}",
+        "{\"a\": 1E3}",
+        "{\"a\": 9223372036854775808}",
+        "{\"a\": -9223372036854775809}",
+        "{\"a\": 1abc}",
+        "{\"a\": +1}",
+        "{\"a\": \"\\q\"}",
+        "{\"a\": \"\\u0000\"}",
+        "{\"a\": \"\\ud800\"}",
+        "{\"a\": \"\\udc00\"}",
+        "{\"a\": \"\\ud800\\u0041\"}",
+        "{\"a\": \"raw\ncontrol\"}",
+        "{\"a\": \"unterminated}",
+        "{\"a\": \"\\u12\"}",
+        "\v{}",
+    };
+
+    for (const char* text : refusals)
+    {
+        gc::var result;
+        gc::String error;
+        INFO (text);
+        CHECK_FALSE (gc::Json::parse (gc::String (text), result, error));
+        CHECK (result.isVoid());
+        CHECK (error.isNotEmpty());
+        CHECK (gc::Json::parse (gc::String (text)).isVoid());
+    }
+
+    // 257 nested arrays exceed the 256-level cap.
+    const std::string nested257 = std::string (257, '[') + std::string (257, ']');
+    gc::var result;
+    gc::String error;
+    CHECK_FALSE (gc::Json::parse (gc::String (nested257), result, error));
+    CHECK (error.isNotEmpty());
+}
+
+TEST_CASE ("Xml: the story-40 fixtures parse and re-dump exactly as parsed.txt records")
+{
+    const std::string expectedReport = readEpic3Bytes ("xml", "parsed.txt");
+    const char* fixtures[] = { "alpha-kit.xpm", "beta-kit.xpm", "nested-kit.xpm",
+                               "entities-and-comments.xpm", "malformed.xpm" };
+    for (const char* name : fixtures)
+    {
+        const std::string text = readEpic3Bytes ("xml", name);
+        INFO (name);
+        const std::string marker = std::string ("== ") + name + " ==\n";
+        const std::size_t start = expectedReport.find (marker);
+        REQUIRE (start != std::string::npos);
+        const std::size_t bodyStart = start + marker.size();
+        const std::size_t nextMarker = expectedReport.find ("== ", bodyStart);
+        const std::string block = expectedReport.substr (bodyStart, nextMarker == std::string::npos ? std::string::npos
+                                                                                                    : nextMarker - bodyStart);
+
+        gc::String error;
+        const auto parsed = gc::XmlDocument::parse (gc::String (text), error);
+        if (name == std::string ("malformed.xpm"))
+        {
+            CHECK (block.rfind ("parse: failed", 0) == 0);
+            CHECK (parsed == nullptr);
+            CHECK (error.isNotEmpty());
+            continue;
+        }
+
+        REQUIRE_MESSAGE (parsed != nullptr, error.toStdString());
+        std::string dump;
+        dump += "parse: ok\n";
+        dump += "tag: " + parsed->getTagName().toStdString() + "\n";
+        dump += "rootAttributes: " + std::to_string (parsed->getNumAttributes()) + "\n";
+        dump += "rootChildren: " + std::to_string (parsed->getNumChildElements()) + "\n";
+        dump += "tree:\n";
+        dump += dumpXmlForFixture (*parsed, 0);
+        const std::string expectedPrefix = dump;
+        CHECK (block.rfind (expectedPrefix, 0) == 0);
+    }
+}
+
+TEST_CASE ("Xml: entities, comments, CDATA, whitespace and CR normalisation")
+{
+    {
+        const auto element = gc::XmlDocument::parse (
+            gc::String ("<?xml version=\"1.0\"?>\n<!-- before -->\n"
+                        "<root type=\"Drum\" name='A &amp; B &lt;c&gt; &quot;d&quot; &apos;e&apos;'>"
+                        "<a>&#65;&#x42;&#X43; &AMP;</a>"
+                        "<b><![CDATA[Raw <text> & stuff]]></b>"
+                        "<c>en<!-- gone -->de</c>"
+                        "<d>  keep  </d>"
+                        "<e>line1\r\nline2\rline3</e>"
+                        "<f>   </f>"
+                        "<g/>"
+                        "</root><ignored/>"));
+        REQUIRE (element != nullptr);
+        CHECK (element->getTagName() == "root");
+        CHECK (element->getNumAttributes() == 2);
+        CHECK (element->getAttributeName (0) == "type");
+        CHECK (element->getAttributeValue (0) == "Drum");
+        CHECK (element->getStringAttribute ("name") == "A & B <c> \"d\" 'e'");
+        CHECK (element->getStringAttribute ("missing").isEmpty());
+        CHECK (element->getNumChildElements() == 7);
+
+        CHECK (element->getChildByName ("a")->getAllSubText() == "ABC &");
+        CHECK (element->getChildByName ("b")->getAllSubText() == "Raw <text> & stuff");
+        CHECK (element->getChildByName ("c")->getAllSubText() == "ende");
+        CHECK (element->getChildByName ("c")->getNumChildElements() == 1);
+        CHECK (element->getChildByName ("d")->getAllSubText() == "  keep  ");
+        CHECK (element->getChildByName ("e")->getAllSubText() == "line1\nline2\nline3");
+        CHECK (element->getChildByName ("f")->getNumChildElements() == 0);
+        const auto* g = element->getChildByName ("g");
+        REQUIRE (g != nullptr);
+        CHECK (g->getNumChildElements() == 0);
+        CHECK (element->getChildElement (0) == element->getChildByName ("a"));
+        CHECK (element->getChildElement (99) == nullptr);
+        CHECK (element->getChildByName ("missing") == nullptr);
+        CHECK (element->getChildByName ("a")->isTextElement() == false);
+        CHECK (element->getChildByName ("a")->getChildElement (0)->isTextElement());
+    }
+
+    {
+        const auto element = gc::XmlDocument::parse (
+            gc::String ("<!DOCTYPE root [ <!ELEMENT root ANY> ]>\n<root n=\"17\" x=\"0.5\" bad=\"abc\"/>"));
+        REQUIRE (element != nullptr);
+        CHECK (element->getIntAttribute ("n") == 17);
+        CHECK (element->getIntAttribute ("missing") == 0);
+        CHECK (element->getIntAttribute ("missing", 5) == 5);
+        CHECK (element->getIntAttribute ("bad") == 0);
+        CHECK (element->getDoubleAttribute ("x") == doctest::Approx (0.5));
+        CHECK (element->getDoubleAttribute ("missing", 1.5) == doctest::Approx (1.5));
+    }
+}
+
+TEST_CASE ("Xml: malformed input refuses and the nesting cap holds at 256")
+{
+    const char* refusals[] = {
+        "",
+        "not xml",
+        "<a>",
+        "<a><b></a></b>",
+        "<a><b></b>",
+        "<a x=\"1></a>",
+        "<a x=1></a>",
+        "<a x></a>",
+        "<a>&nope;</a>",
+        "<a><!-- unterminated</a>",
+        "<a><![CDATA[unterminated</a>",
+        "<a><b></c></a>",
+        "<?xml version=\"1.0\"",
+        "<!DOCTYPE root",
+        "<a>text",
+        "<a>&#x110000;</a>",
+        "<a>&#xD800;</a>",
+        "<a>&#9999999999999;</a>",
+    };
+
+    for (const char* text : refusals)
+    {
+        gc::String error;
+        INFO (text);
+        const auto element = gc::XmlDocument::parse (gc::String (text), error);
+        CHECK (element == nullptr);
+        CHECK (error.isNotEmpty());
+    }
+
+    std::string nested = [&]
+    {
+        std::string s;
+        for (int i = 0; i < 256; ++i)
+            s += "<a>";
+        for (int i = 0; i < 256; ++i)
+            s += "</a>";
+        return s;
+    }();
+
+    REQUIRE (gc::XmlDocument::parse (gc::String (nested)) != nullptr);
+    nested.insert (0, "<a>");
+    nested += "</a>";
+    CHECK (gc::XmlDocument::parse (gc::String (nested)) == nullptr);
+}

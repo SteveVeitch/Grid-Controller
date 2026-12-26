@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <cstdint>
 #include <deque>
@@ -13,7 +13,6 @@
 #include "undo/QuiescenceGate.h"
 #include "undo/UndoCommand.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::core::undo
 {
@@ -123,27 +122,27 @@ public:
     // restored autosave is a complete, undo-consistent state (AD-17).
     //==========================================================================
 
-    [[nodiscard]] juce::var historyToVar() const
+    [[nodiscard]] gc::var historyToVar() const
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
 
-        juce::Array<juce::var> undoArray;
+        gc::Array<gc::var> undoArray;
         for (const auto& entry : undoEntries_)
             undoArray.add (entryToVar (entry));
         object->setProperty ("entries", undoArray);
 
-        juce::Array<juce::var> redoArray;
+        gc::Array<gc::var> redoArray;
         for (const auto& entry : redoEntries_)
             redoArray.add (entryToVar (entry));
         object->setProperty ("redo", redoArray);
 
-        return juce::var (object);
+        return gc::var (object);
     }
 
     // Rebuilds the stack from a persisted history. Reconstructing a pair never
     // touches the doc; an unknown op or a malformed record is a visible refusal.
     // The depth bound applies (the oldest entries beyond it are dropped).
-    [[nodiscard]] io::PortStatus restoreHistory (const juce::var& historyVar, gc::String& outReason)
+    [[nodiscard]] io::PortStatus restoreHistory (const gc::var& historyVar, gc::String& outReason)
     {
         auto* object = historyVar.getDynamicObject();
         if (object == nullptr)
@@ -206,18 +205,18 @@ private:
             : forward (std::move (forwardIn)), inverse (std::move (inverseIn)), sequence (sequenceIn) {}
     };
 
-    [[nodiscard]] static juce::var entryToVar (const Entry& entry)
+    [[nodiscard]] static gc::var entryToVar (const Entry& entry)
     {
-        auto* object = new juce::DynamicObject();
-        object->setProperty ("op", toolkitText (entry.forward->op()));
+        auto* object = new gc::DynamicObject();
+        object->setProperty ("op", entry.forward->op());
         object->setProperty ("record", entry.forward->record());
-        return juce::var (object);
+        return gc::var (object);
     }
 
-    [[nodiscard]] static bool entryFromVar (const juce::var& entryVar, Entry& outEntry, gc::String& outReason)
+    [[nodiscard]] static bool entryFromVar (const gc::var& entryVar, Entry& outEntry, gc::String& outReason)
     {
         auto* object = entryVar.getDynamicObject();
-        const gc::String op = object != nullptr ? fromToolkitText (object->getProperty ("op").toString()) : gc::String();
+        const gc::String op = object != nullptr ? object->getProperty ("op").toString() : gc::String();
         if (op.isEmpty())
         {
             outReason = "a history entry has no op tag";

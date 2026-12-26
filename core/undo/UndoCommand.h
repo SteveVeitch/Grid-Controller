@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <memory>
 
@@ -29,7 +29,7 @@ public:
     // The command's data as a JSON record — the persisted inverse-diff payload.
     // Reconstructing the command (and its inverse) from this record must not
     // touch the doc; applying is apply()'s job only.
-    [[nodiscard]] virtual juce::var record() const = 0;
+    [[nodiscard]] virtual gc::var record() const = 0;
 
     // Applies the mutation to the doc and returns the inverse diff. Returns
     // null with a visible outReason when the diff does not apply cleanly (the

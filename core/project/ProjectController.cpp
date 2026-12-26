@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
+#include "base/Json.h"
 #include "base/Path.h"
 #include "base/Math.h"
 
@@ -179,7 +179,7 @@ void ProjectController::loadRegistry() const
         return;
     }
 
-    const juce::var parsed = juce::JSON::parse (toolkitText (text));
+    const gc::var parsed = gc::Json::parse (text);
     const auto* object = parsed.getDynamicObject();
     if (object == nullptr)
     {
@@ -187,32 +187,32 @@ void ProjectController::loadRegistry() const
         return;
     }
 
-    const juce::var format = object->getProperty ("format");
+    const gc::var format = object->getProperty ("format");
     if (! format.isInt() || (int) format != kProjectRegistryFormatVersion)
     {
         log (io::LogSeverity::warning, "registry '" + path + "' has an unsupported format; starting with an empty registry");
         return;
     }
 
-    const juce::var active = object->getProperty ("active");
+    const gc::var active = object->getProperty ("active");
     if (active.isString())
     {
         gc::String reason;
-        const gc::String activeName = fromToolkitText (active.toString());
+        const gc::String activeName = active.toString();
         if (isValidProjectName (activeName, reason))
             activeProject_ = activeName;
         else
             log (io::LogSeverity::warning, "registry '" + path + "' carries an invalid active name; ignoring it");
     }
 
-    const juce::var recent = object->getProperty ("recent");
+    const gc::var recent = object->getProperty ("recent");
     if (auto* array = recent.getArray())
         for (const auto& item : *array)
         {
             gc::String reason;
             if (item.isString())
             {
-                const gc::String name = fromToolkitText (item.toString());
+                const gc::String name = item.toString();
                 if (isValidProjectName (name, reason))
                     recentProjects_.push_back (name);
             }
@@ -221,16 +221,16 @@ void ProjectController::loadRegistry() const
 
 io::PortStatus ProjectController::writeRegistry()
 {
-    juce::DynamicObject::Ptr object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("format", (int) kProjectRegistryFormatVersion);
-    object->setProperty ("active", toolkitText (activeProject_));
-    juce::Array<juce::var> recent;
+    object->setProperty ("active", activeProject_);
+    gc::Array<gc::var> recent;
     for (const auto& name : recentProjects_)
-        recent.add (toolkitText (name));
+        recent.add (name);
     object->setProperty ("recent", recent);
 
     const gc::String path = registryPathFor (services_);
-    const gc::String text = fromToolkitText (juce::JSON::toString (juce::var (object.get()), false));
+    const gc::String text = gc::Json::toString (gc::var (object), false);
     if (auto s = writeAtomically (fs_, path, text); ! s.ok)
     {
         log (io::LogSeverity::warning, "registry '" + path + "' could not be written: " + s.reason);
@@ -558,7 +558,7 @@ io::PortStatus ProjectController::loadFrom (const gc::String& logicalPath, bool 
     }
 
     ProjectDoc loadedDoc;
-    juce::var historyVar;
+    gc::var historyVar;
     gc::String reason;
     if (auto s = Container::load (fs_, logicalPath, loadedDoc, &historyVar, reason); ! s.ok)
     {

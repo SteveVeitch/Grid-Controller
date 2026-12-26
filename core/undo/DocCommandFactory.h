@@ -6,7 +6,7 @@
 // branch bodies were moved verbatim from makeCommandPairFromRecord; every
 // refusal text and return value is unchanged.
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <array>
 
@@ -18,60 +18,60 @@ namespace gc::core::undo
 {
 namespace detail
 {
-using RecordRebuilder = bool (*) (const gc::String& op, const juce::var& record,
+using RecordRebuilder = bool (*) (const gc::String& op, const gc::var& record,
                                     CommandPair& outPair, gc::String& outReason);
 
-[[nodiscard]] bool rebuildSetTempoRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetTempoRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetCaptureTierRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetCaptureTierRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetTrackMixerRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetTrackMixerRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildAddTrackRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddTrackRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetInsertRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetInsertRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetMasterMixerRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetMasterMixerRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetSendRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetSendRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildAddAssetRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddAssetRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetPadProgramRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetPadProgramRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetStepRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetStepRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetStepNoteRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetStepNoteRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetPatternLengthRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetPatternLengthRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetCountInBarsRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetCountInBarsRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildCommitTakeRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildCommitTakeRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildQuantiseRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildQuantiseRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildImportPadKitRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildImportPadKitRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetPadAssignmentRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetPadAssignmentRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildAddClipRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddClipRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetClipRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetClipRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildLoadClipRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildLoadClipRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildCommitArrangementRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildCommitArrangementRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetSpanRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetSpanRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildAddRegionRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddRegionRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildSetRegionRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetRegionRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildApplyStepPresetRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildApplyStepPresetRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
-[[nodiscard]] bool rebuildImportPatternRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildImportPatternRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason);
 
 } // namespace detail
@@ -118,7 +118,7 @@ inline constexpr std::array<DocCommandRecordHandler, 32> kDocCommandRecordHandle
     { "importPattern", &detail::rebuildImportPatternRecord }
 }};
 
-[[nodiscard]] bool makeCommandPairFromRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool makeCommandPairFromRecord (const gc::String& op, const gc::var& record,
                                               CommandPair& outPair, gc::String& outReason);
 
 } // namespace gc::core::undo

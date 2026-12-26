@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -51,15 +51,15 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "addClip"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("clip", project::clipToVar (clip));
-        juce::Array<juce::var> spanArray;
+        gc::Array<gc::var> spanArray;
         for (const auto& span : spans)
             spanArray.add (project::arrangementSpanToVar (span));
         object->setProperty ("spans", spanArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     // Defined out-of-line below: it mints a RemoveClipCommand, which must be
@@ -92,12 +92,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setClip"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("before", project::clipToVar (before));
         object->setProperty ("after", project::clipToVar (after));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -170,15 +170,15 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "removeClip"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("clip", project::clipToVar (clip));
-        juce::Array<juce::var> spanArray;
+        gc::Array<gc::var> spanArray;
         for (const auto& span : spans)
             spanArray.add (project::arrangementSpanToVar (span));
         object->setProperty ("spans", spanArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -413,16 +413,16 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "loadClip"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("clip", project::clipToVar (clip));
-        juce::Array<juce::var> preArray;
+        gc::Array<gc::var> preArray;
         for (const auto& step : preSteps)
             preArray.add (project::patternStepToVar (step));
         object->setProperty ("before", preArray);
         object->setProperty ("restore", restore ? 1 : 0);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -567,15 +567,15 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "commitArrangement"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
-        juce::Array<juce::var> spanArray;
+        auto* object = new gc::DynamicObject();
+        gc::Array<gc::var> spanArray;
         for (const auto& span : spans)
             spanArray.add (project::arrangementSpanToVar (span));
         object->setProperty ("spans", spanArray);
         object->setProperty ("remove", remove ? 1 : 0);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -715,14 +715,14 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setSpan"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         if (before.present)
             object->setProperty ("before", project::arrangementSpanToVar (before.span));
         if (after.present)
             object->setProperty ("after", project::arrangementSpanToVar (after.span));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override

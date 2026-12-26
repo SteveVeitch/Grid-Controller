@@ -7,20 +7,20 @@
 #include "project/AtomicFile.h"
 #include "project/PatternStepOrder.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
+#include "base/Json.h"
 
 namespace gc::core::project
 {
 namespace
 {
-bool hasUnknownKey (const juce::DynamicObject* object,
+bool hasUnknownKey (const gc::DynamicObject* object,
                     const std::initializer_list<const char*>& allowed,
                     const gc::String& where,
                     gc::String& outReason)
 {
     for (const auto& property : object->getProperties())
     {
-        const gc::String name = fromToolkitText (property.name.toString());
+        const gc::String name = property.name;
         bool known = false;
         for (const auto* candidate : allowed)
             if (name == candidate)
@@ -37,7 +37,7 @@ bool hasUnknownKey (const juce::DynamicObject* object,
     return false;
 }
 
-bool requireString (const juce::DynamicObject* object, const char* name,
+bool requireString (const gc::DynamicObject* object, const char* name,
                     gc::String& out, gc::String& outReason)
 {
     const auto value = object->getProperty (name);
@@ -51,11 +51,11 @@ bool requireString (const juce::DynamicObject* object, const char* name,
         outReason = gc::String ("field '") + name + "' is not a string";
         return false;
     }
-    out = fromToolkitText (value.toString());
+    out = value.toString();
     return true;
 }
 
-bool parseStep (const juce::var& value, int index, PatternFileStep& out, gc::String& outReason)
+bool parseStep (const gc::var& value, int index, PatternFileStep& out, gc::String& outReason)
 {
     const auto* object = value.getDynamicObject();
     const gc::String which = gc::String ("step ") + gc::String (index);
@@ -206,22 +206,22 @@ PatternStep PatternFileStep::toPatternStep (int bank) const
 
 gc::String PatternFile::serialisePatternFile (const PatternFileData& data)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("format", kFormatName);
     object->setProperty ("format_version", gc::core::kPatternFileFormatVersion);
-    object->setProperty ("name", toolkitText (data.name));
+    object->setProperty ("name", data.name);
     object->setProperty ("length", data.length);
     object->setProperty ("swing", data.swing);
 
-    juce::Array<juce::var> roles;
+    gc::Array<gc::var> roles;
     for (int i = 0; i < 16; ++i)
-        roles.add (toolkitText (data.padRoles[i]));
+        roles.add (data.padRoles[i]);
     object->setProperty ("pad_roles", roles);
 
-    juce::Array<juce::var> steps;
+    gc::Array<gc::var> steps;
     for (const auto& step : data.steps)
     {
-        auto* stepObject = new juce::DynamicObject();
+        auto* stepObject = new gc::DynamicObject();
         stepObject->setProperty ("pad", step.pad);
         stepObject->setProperty ("step", step.step);
         stepObject->setProperty ("note", step.note);
@@ -231,11 +231,11 @@ gc::String PatternFile::serialisePatternFile (const PatternFileData& data)
         stepObject->setProperty ("ratchet", step.ratchet);
         stepObject->setProperty ("length", step.length);
         stepObject->setProperty ("on", step.on);
-        steps.add (juce::var (stepObject));
+        steps.add (gc::var (stepObject));
     }
     object->setProperty ("steps", steps);
 
-    return fromToolkitText (juce::JSON::toString (juce::var (object), false));
+    return gc::Json::toString (gc::var (object), false);
 }
 
 bool PatternFile::parsePatternFile (const gc::String& text,
@@ -257,7 +257,7 @@ bool PatternFile::parsePatternFile (const gc::String& text,
             return false;
         }
 
-    const juce::var parsed = juce::JSON::parse (toolkitText (text));
+    const gc::var parsed = gc::Json::parse (text);
     const auto* object = parsed.getDynamicObject();
     if (object == nullptr)
     {
@@ -337,7 +337,7 @@ bool PatternFile::parsePatternFile (const gc::String& text,
             outReason = gc::String ("pad_roles entry ") + gc::String (i) + " is not a string";
             return false;
         }
-        data.padRoles[i] = fromToolkitText (roleVar.toString());
+        data.padRoles[i] = roleVar.toString();
         if (data.padRoles[i].length() > gc::core::kMaxPatternFilePadRoleChars)
         {
             outReason = gc::String ("pad_roles entry ") + gc::String (i) + " is "

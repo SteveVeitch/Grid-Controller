@@ -42,6 +42,7 @@
 #include "base/StringArray.h"
 #include "base/AudioBuffer.h"
 #include "base/Math.h"
+#include "base/Json.h"
 #include "ToolkitTextBridge.h"
 
 namespace
@@ -555,8 +556,8 @@ TEST_CASE ("a v1 index migrates to v3 in place; an unknown newer version refuses
     REQUIRE (index.save (fs, gc::toolkitFullPath (indexFile)).ok);
     const auto savedBytes = gc::testsupport::readFileBytes (fs, gc::toolkitFullPath (indexFile));
     const auto text = gc::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
-    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 3);
+    const auto parsed = gc::Json::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", gc::var (0)) == 3);
     CHECK (text.contains ("\"tags\""));
     CHECK_FALSE (text.contains ("\"meta\""));
     CHECK (text.contains ("\"origin\""));
@@ -902,9 +903,9 @@ TEST_CASE ("asset command records round trip through the persisted-history facto
 
     // A malformed (non-hex) record refuses visibly.
     gc::core::undo::CommandPair badPair;
-    auto* badObject = new juce::DynamicObject();
+    auto* badObject = new gc::DynamicObject();
     badObject->setProperty ("hash", "not-a-hash");
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("addAsset", juce::var (badObject), badPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("addAsset", gc::var (badObject), badPair, reason));
     CHECK (reason.contains ("non-hex"));
 
     // A restored history rebuilds the asset ops and they stay live. The doc
@@ -1281,8 +1282,8 @@ TEST_CASE ("a v2 index migrates to v3 with the origin defaulted; a v3 origin rou
     // The next save stamps 3 and the origin round-trips exactly.
     REQUIRE (index.save (fs, gc::toolkitFullPath (indexFile)).ok);
     const auto saved = gc::testsupport::readFileBytes (fs, gc::toolkitFullPath (indexFile));
-    const auto parsed = juce::JSON::parse (gc::toolkitText (gc::String::fromUTF8 (saved.data(), (int) saved.size())));
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 3);
+    const auto parsed = gc::Json::parse (gc::String::fromUTF8 (saved.data(), (int) saved.size()));
+    CHECK ((int) parsed.getProperty ("format_version", gc::var (0)) == 3);
 
     // A capture-marked entry round-trips its "capture" origin exactly.
     gc::core::project::LibraryIndex::FormatMeta captureMeta;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,6 @@
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 
 // Library commands: the asset add/remove pair (with the layer cascade) and the kit-pack import.
 
@@ -92,36 +91,36 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "addAsset"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
         if (wholePrograms.empty() && patches.empty() && removedRegions.empty())
             return project::assetToVar (asset);   // the story-4 shape, unchanged
 
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("asset", project::assetToVar (asset));
-        juce::Array<juce::var> whole;
+        gc::Array<gc::var> whole;
         for (const auto& program : wholePrograms)
             whole.add (project::programToVar (program));
         object->setProperty ("whole", whole);
-        juce::Array<juce::var> patchArray;
+        gc::Array<gc::var> patchArray;
         for (const auto& patch : patches)
         {
-            auto* patchObject = new juce::DynamicObject();
+            auto* patchObject = new gc::DynamicObject();
             patchObject->setProperty ("bank", patch.bank);
             patchObject->setProperty ("pad", patch.pad);
             patchObject->setProperty ("from", project::programToVar (patch.from));
             patchObject->setProperty ("to", project::programToVar (patch.to));
-            patchArray.add (juce::var (patchObject));
+            patchArray.add (gc::var (patchObject));
         }
         object->setProperty ("patches", patchArray);
         // Story 15 (D11): the region cascade rides the SAME record — every
         // region referencing the hash was cleared by the removal; the undo
         // restores asset + regions in one command.
-        juce::Array<juce::var> regionArray;
+        gc::Array<gc::var> regionArray;
         for (const auto& region : removedRegions)
             regionArray.add (project::regionToVar (region));
         object->setProperty ("removedRegions", regionArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     // Defined out-of-line below: it mints a RemoveAssetCommand, which must be
@@ -166,35 +165,35 @@ public:
 
     // record() runs post-apply (the stack serialises pushed commands), so the
     // entries apply() cleared are what gets persisted and restored.
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
         if (wholeProgramsCleared.empty() && patchesCleared.empty() && regionsCleared.empty())
             return project::assetToVar (asset);   // the story-4 shape, unchanged
 
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("asset", project::assetToVar (asset));
-        juce::Array<juce::var> whole;
+        gc::Array<gc::var> whole;
         for (const auto& program : wholeProgramsCleared)
             whole.add (project::programToVar (program));
         object->setProperty ("whole", whole);
-        juce::Array<juce::var> patchArray;
+        gc::Array<gc::var> patchArray;
         for (const auto& patch : patchesCleared)
         {
-            auto* patchObject = new juce::DynamicObject();
+            auto* patchObject = new gc::DynamicObject();
             patchObject->setProperty ("bank", patch.bank);
             patchObject->setProperty ("pad", patch.pad);
             patchObject->setProperty ("from", project::programToVar (patch.from));
             patchObject->setProperty ("to", project::programToVar (patch.to));
-            patchArray.add (juce::var (patchObject));
+            patchArray.add (gc::var (patchObject));
         }
         object->setProperty ("patches", patchArray);
         // Story 15 (D11): the region cascade rides the SAME record — the undo
         // restores asset + regions in one command.
-        juce::Array<juce::var> regionArray;
+        gc::Array<gc::var> regionArray;
         for (const auto& region : regionsCleared)
             regionArray.add (project::regionToVar (region));
         object->setProperty ("removedRegions", regionArray);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -500,12 +499,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "importPadKit"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
-        juce::Array<juce::var> assetArray;
+        auto* object = new gc::DynamicObject();
+        gc::Array<gc::var> assetArray;
         for (const auto& asset : assets)
-            assetArray.add (toolkitText (asset.hashHex));
+            assetArray.add (asset.hashHex);
         object->setProperty ("assets", assetArray);
         // The assets the FORWARD added on its own apply (the remove-if-added
         // fact — the factory's inverse reads it). Written only once the
@@ -513,27 +512,27 @@ public:
         // isVoid() branch treats the absent key as "nothing to remove".
         if (! addedAssetsIfForward.empty())
         {
-            juce::Array<juce::var> addedArray;
+            gc::Array<gc::var> addedArray;
             for (const auto& hash : addedAssetsIfForward)
-                addedArray.add (toolkitText (hash));
+                addedArray.add (hash);
             object->setProperty ("addedAssets", addedArray);
         }
-        juce::Array<juce::var> slotArray;
+        gc::Array<gc::var> slotArray;
         for (const auto& slot : slots)
         {
-            auto* slotObject = new juce::DynamicObject();
+            auto* slotObject = new gc::DynamicObject();
             slotObject->setProperty ("bank", slot.bank);
             slotObject->setProperty ("pad", slot.pad);
             if (slot.beforePresent)
                 slotObject->setProperty ("before", project::programToVar (slot.before));
             if (slot.afterPresent)
                 slotObject->setProperty ("after", project::programToVar (slot.after));
-            slotArray.add (juce::var (slotObject));
+            slotArray.add (gc::var (slotObject));
         }
         object->setProperty ("slots", slotArray);
         object->setProperty ("bankNamesBefore", project::bankNamesToVar (bankNamesBefore));
         object->setProperty ("bankNamesAfter", project::bankNamesToVar (bankNamesAfter));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override

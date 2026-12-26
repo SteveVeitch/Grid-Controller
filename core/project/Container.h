@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <vector>
 
@@ -57,7 +57,7 @@ public:
     [[nodiscard]] static io::PortStatus load (io::IFileAccessPort& fs,
                                               const gc::String& logicalPath,
                                               ProjectDoc& outDoc,
-                                              juce::var* outUndoHistory,
+                                              gc::var* outUndoHistory,
                                               gc::String& outReason);
 
     // Every asset hash in the doc is looked up in the index; open still succeeds

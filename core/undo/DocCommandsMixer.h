@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -32,15 +32,15 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setTrackMixer"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("id", (long long) id);
         object->setProperty ("level_before", levelBefore);
         object->setProperty ("pan_before", panBefore);
         object->setProperty ("level_after", levelAfter);
         object->setProperty ("pan_after", panAfter);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -100,14 +100,14 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setInsert"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("target", (long long) target);
         object->setProperty ("slot", slot);
         object->setProperty ("before", project::insertToVar (before));
         object->setProperty ("after", project::insertToVar (after));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -202,12 +202,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setMasterMixer"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("before", before);
         object->setProperty ("after", after);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -252,14 +252,14 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setSend"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("id", (long long) id);
         object->setProperty ("bus", bus);
         object->setProperty ("before", before);
         object->setProperty ("after", after);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override

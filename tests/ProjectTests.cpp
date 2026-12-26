@@ -31,6 +31,7 @@
 #include "undo/UndoStack.h"
 #include "base/String.h"
 #include "base/Math.h"
+#include "base/Json.h"
 #include "ToolkitTextBridge.h"
 
 namespace
@@ -377,8 +378,8 @@ TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stam
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
+    const auto parsed = gc::Json::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", gc::var (0)) == gc::core::project::kCurrentFormatVersion);
 
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
@@ -471,9 +472,9 @@ TEST_CASE ("a v3 container migrates: the absent capture tier reads as Medium 90;
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
-    CHECK ((int) parsed.getProperty ("capture_velocity", juce::var (0)) == gc::core::kDefaultCaptureVelocity);
+    const auto parsed = gc::Json::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", gc::var (0)) == gc::core::project::kCurrentFormatVersion);
+    CHECK ((int) parsed.getProperty ("capture_velocity", gc::var (0)) == gc::core::kDefaultCaptureVelocity);
 
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
@@ -736,10 +737,10 @@ TEST_CASE ("the capture tier command: the factory rebuilds the pair from its rec
     gc::core::undo::CommandPair pair;
     gc::String reason;
 
-    auto* record = new juce::DynamicObject();
+    auto* record = new gc::DynamicObject();
     record->setProperty ("before", gc::core::kDefaultCaptureVelocity);
     record->setProperty ("after", gc::core::kCaptureTierHardVelocity);
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", juce::var (record), pair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", gc::var (record), pair, reason));
     CHECK (pair.forward->op() == "setCaptureTier");
     CHECK (pair.inverse->op() == "setCaptureTier");
 
@@ -752,18 +753,18 @@ TEST_CASE ("the capture tier command: the factory rebuilds the pair from its rec
     CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);
 
     // An out-of-set record is refused through the loader's ONE rule.
-    auto* badRecord = new juce::DynamicObject();
+    auto* badRecord = new gc::DynamicObject();
     badRecord->setProperty ("before", 87);
     badRecord->setProperty ("after", gc::core::kCaptureTierHardVelocity);
     gc::core::undo::CommandPair badPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", juce::var (badRecord), badPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", gc::var (badRecord), badPair, reason));
     CHECK (reason.contains ("locked tiers"));
 
     // A record lacking its integer fields is refused too.
-    auto* sparseRecord = new juce::DynamicObject();
+    auto* sparseRecord = new gc::DynamicObject();
     sparseRecord->setProperty ("after", gc::core::kCaptureTierSoftVelocity);
     gc::core::undo::CommandPair sparsePair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", juce::var (sparseRecord), sparsePair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCaptureTier", gc::var (sparseRecord), sparsePair, reason));
     CHECK (reason.contains ("integer before/after"));
 }
 
@@ -780,7 +781,7 @@ TEST_CASE ("the persisted history rebuilds capture-tier commands; the boundary r
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc.captureVelocity == gc::core::kCaptureTierHardVelocity);   // the tier persisted
@@ -822,7 +823,7 @@ TEST_CASE ("program codec: the layer record's strict required-field rule; a drop
     // The DynamicObject is OWNED by the var: the holder must outlive the
     // object's use (a temporary dies at the semicolon and deletes it — the
     // use-after-free the heap guard caught).
-    juce::var dropped = layerToVar (layer);
+    gc::var dropped = layerToVar (layer);
     auto* object = dropped.getDynamicObject();
     REQUIRE (object != nullptr);
     object->removeProperty ("bandHigh");
@@ -831,10 +832,11 @@ TEST_CASE ("program codec: the layer record's strict required-field rule; a drop
     CHECK_MESSAGE (reason.contains ("bandHigh"), reason);
     CHECK_MESSAGE (reason.contains ("integer"), reason);
 
-    // A non-integer value (a float) refuses too — persisted integers only.
-    juce::var floatHolder = layerToVar (layer);
+    // A non-integer value (a string) refuses too - persisted integers only
+    // (a floating-point JSON number is refused by the parser itself).
+    gc::var floatHolder = layerToVar (layer);
     auto* floatObject = floatHolder.getDynamicObject();
-    floatObject->setProperty ("level", 3.5);
+    floatObject->setProperty ("level", gc::String ("3.5"));
     CHECK_FALSE_MESSAGE (layerFromVar (floatHolder, out, reason), reason);
     CHECK_MESSAGE (reason.contains ("level"), reason);
 }
@@ -1263,7 +1265,7 @@ TEST_CASE ("the persisted history rebuilds program commands; the boundary replay
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
 
@@ -1304,16 +1306,16 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
     // Story-6 legacy cascade shape: single-hash pad entries translate to
     // one-layer documented-default programs (the exact shape the v2→v3 doc
     // migration produces for the same record).
-    auto* cascade = new juce::DynamicObject();
+    auto* cascade = new gc::DynamicObject();
     cascade->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
-    auto* legacyEntry = new juce::DynamicObject();
+    auto* legacyEntry = new gc::DynamicObject();
     legacyEntry->setProperty ("bank", 1);
     legacyEntry->setProperty ("pad", 2);
-    legacyEntry->setProperty ("hash", gc::toolkitText (hash));
-    juce::Array<juce::var> legacyPads;
-    legacyPads.add (juce::var (legacyEntry));
+    legacyEntry->setProperty ("hash", hash);
+    gc::Array<gc::var> legacyPads;
+    legacyPads.add (gc::var (legacyEntry));
     cascade->setProperty ("pads", legacyPads);
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (cascade), pair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", gc::var (cascade), pair, reason));
     CHECK (pair.forward->op() == "removeAsset");
     {
         ProjectDoc doc;
@@ -1332,23 +1334,23 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
     // Story-7 shape: whole programs + from/to patches. The patch's undo
     // verifies the doc's post-removal shape before restoring the pre-state.
     {
-        juce::var wholeHolder (new juce::DynamicObject());   // the var owns the record object
+        gc::var wholeHolder (new gc::DynamicObject());   // the var owns the record object
         auto* wholeEntry = wholeHolder.getDynamicObject();
         wholeEntry->setProperty ("program", gc::core::project::programToVar (layeredProgram (3, 4, { hash })));
-        juce::Array<juce::var> whole;
+        gc::Array<gc::var> whole;
         whole.add (wholeEntry->getProperty ("program"));
-        auto* patchObject = new juce::DynamicObject();
+        auto* patchObject = new gc::DynamicObject();
         patchObject->setProperty ("bank", 0);
         patchObject->setProperty ("pad", 1);
         patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, gc::String::repeatedString ("b", 64) })));
         patchObject->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { gc::String::repeatedString ("b", 64) })));
-        juce::Array<juce::var> patches;
-        patches.add (juce::var (patchObject));
-        auto* story7 = new juce::DynamicObject();
+        gc::Array<gc::var> patches;
+        patches.add (gc::var (patchObject));
+        auto* story7 = new gc::DynamicObject();
         story7->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
         story7->setProperty ("whole", whole);
         story7->setProperty ("patches", patches);
-        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (story7), pair, reason));
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", gc::var (story7), pair, reason));
         ProjectDoc doc;
         // The inverse applies to the POST-REMOVAL doc: the record's own asset
         // is GONE (the removal took it), the patched entry (the patch's `to`)
@@ -1374,19 +1376,19 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
     // The two shapes together are ambiguous — refused, loudly (the record
     // would silently drop one side's restores).
     {
-        auto* mixed = new juce::DynamicObject();
+        auto* mixed = new gc::DynamicObject();
         mixed->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
-        auto* legacyPad = new juce::DynamicObject();
+        auto* legacyPad = new gc::DynamicObject();
         legacyPad->setProperty ("bank", 1);
         legacyPad->setProperty ("pad", 2);
-        legacyPad->setProperty ("hash", gc::toolkitText (hash));
-        juce::Array<juce::var> legacyPadsMixed;
-        legacyPadsMixed.add (juce::var (legacyPad));
+        legacyPad->setProperty ("hash", hash);
+        gc::Array<gc::var> legacyPadsMixed;
+        legacyPadsMixed.add (gc::var (legacyPad));
         mixed->setProperty ("pads", legacyPadsMixed);
-        juce::Array<juce::var> wholeMixed;
+        gc::Array<gc::var> wholeMixed;
         wholeMixed.add (gc::core::project::programToVar (layeredProgram (3, 4, { hash })));
         mixed->setProperty ("whole", wholeMixed);
-        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (mixed), pair, reason));
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", gc::var (mixed), pair, reason));
         CHECK (reason.contains ("ambiguous"));
     }
 
@@ -1394,13 +1396,13 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
     // bare single-hash assignment rebuilds as a one-layer documented-default
     // program, consistent with the v2→v3 doc migration.
     {
-        auto* legacyAssignment = new juce::DynamicObject();
+        auto* legacyAssignment = new gc::DynamicObject();
         legacyAssignment->setProperty ("bank", 0);
         legacyAssignment->setProperty ("pad", 0);
-        legacyAssignment->setProperty ("before", gc::toolkitText (gc::String()));
-        legacyAssignment->setProperty ("after", gc::toolkitText (hash));
+        legacyAssignment->setProperty ("before", gc::String());
+        legacyAssignment->setProperty ("after", hash);
         legacyAssignment->setProperty ("addedAsset", 1);
-        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (legacyAssignment), pair, reason));
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", gc::var (legacyAssignment), pair, reason));
         ProjectDoc doc;
         REQUIRE (pair.forward->apply (doc, reason) != nullptr);
         REQUIRE (doc.pads.size() == 1);
@@ -1416,26 +1418,26 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
     // An identity setPadProgram record that claims to have added assets is
     // refused: its inverse would remove assets the pad still references.
     {
-        auto* identityRecord = new juce::DynamicObject();
+        auto* identityRecord = new gc::DynamicObject();
         identityRecord->setProperty ("bank", 0);
         identityRecord->setProperty ("pad", 0);
         identityRecord->setProperty ("before", gc::core::project::programToVar (layeredProgram (0, 0, { hash })));
         identityRecord->setProperty ("after", gc::core::project::programToVar (layeredProgram (0, 0, { hash })));
-        juce::Array<juce::var> added;
-        added.add (gc::toolkitText (hash));
+        gc::Array<gc::var> added;
+        added.add (hash);
         identityRecord->setProperty ("addedAssets", added);
-        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadProgram", juce::var (identityRecord), pair, reason));
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadProgram", gc::var (identityRecord), pair, reason));
         CHECK (reason.contains ("identity"));
     }
 
     // A setPadProgram record whose program names a DIFFERENT bank/pad than
     // the command's own refuses (the consistency check).
     {
-        auto* foreign = new juce::DynamicObject();
+        auto* foreign = new gc::DynamicObject();
         foreign->setProperty ("bank", 0);
         foreign->setProperty ("pad", 0);
         foreign->setProperty ("after", gc::core::project::programToVar (layeredProgram (1, 1, { hash })));
-        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadProgram", juce::var (foreign), pair, reason));
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadProgram", gc::var (foreign), pair, reason));
         CHECK (reason.contains ("targets bank 0 pad 0"));
     }
 
@@ -1443,32 +1445,32 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
     // (the `to` lost it by construction; carrying it would poison the doc).
     // The FROM side may carry other hashes — it is the pre-cascade state.
     {
-        auto* mismatched = new juce::DynamicObject();
+        auto* mismatched = new gc::DynamicObject();
         mismatched->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
-        juce::Array<juce::var> patches;
-        auto* patchObject = new juce::DynamicObject();
+        gc::Array<gc::var> patches;
+        auto* patchObject = new gc::DynamicObject();
         patchObject->setProperty ("bank", 0);
         patchObject->setProperty ("pad", 1);
         patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, gc::String::repeatedString ("e", 64) })));
         patchObject->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { hash })));
-        patches.add (juce::var (patchObject));
+        patches.add (gc::var (patchObject));
         mismatched->setProperty ("patches", patches);
-        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (mismatched), pair, reason));
+        CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", gc::var (mismatched), pair, reason));
         CHECK (reason.contains ("still references the removed hash"));
         // A patch whose sides carry only a foreign hash builds fine: the
         // factory verifies the removed hash's absence from `to`, not the
         // doc's wider asset set (the real doc carried those assets).
-        auto* foreign = new juce::DynamicObject();
+        auto* foreign = new gc::DynamicObject();
         foreign->setProperty ("asset", gc::core::project::assetToVar ({ hash }));
-        juce::Array<juce::var> foreignPatches;
-        auto* foreignPatch = new juce::DynamicObject();
+        gc::Array<gc::var> foreignPatches;
+        auto* foreignPatch = new gc::DynamicObject();
         foreignPatch->setProperty ("bank", 0);
         foreignPatch->setProperty ("pad", 1);
         foreignPatch->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { gc::String::repeatedString ("e", 64) })));
         foreignPatch->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { gc::String::repeatedString ("e", 64) })));
-        foreignPatches.add (juce::var (foreignPatch));
+        foreignPatches.add (gc::var (foreignPatch));
         foreign->setProperty ("patches", foreignPatches);
-        CHECK (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (foreign), pair, reason));
+        CHECK (gc::core::undo::makeCommandPairFromRecord ("removeAsset", gc::var (foreign), pair, reason));
     }
 }
 
@@ -1522,7 +1524,7 @@ TEST_CASE ("container round trip restores the doc and the same undo/redo boundar
 
     // A fresh port-worth of bytes: new doc, new stack, restore the boundary.
     ProjectDoc loadedDoc;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc == doc);
@@ -1833,17 +1835,17 @@ TEST_CASE ("a persisted history with an unknown op is refused visibly and leaves
     gc::core::undo::UndoStack stack (doc);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
 
-    auto* history = new juce::DynamicObject();
-    auto* entry = new juce::DynamicObject();
+    auto* history = new gc::DynamicObject();
+    auto* entry = new gc::DynamicObject();
     entry->setProperty ("op", "futureOp");
-    entry->setProperty ("record", juce::var (new juce::DynamicObject()));
-    juce::Array<juce::var> entries;
-    entries.add (juce::var (entry));
+    entry->setProperty ("record", gc::var (new gc::DynamicObject()));
+    gc::Array<gc::var> entries;
+    entries.add (gc::var (entry));
     history->setProperty ("entries", entries);
-    history->setProperty ("redo", juce::Array<juce::var>());
+    history->setProperty ("redo", gc::Array<gc::var>());
 
     gc::String reason;
-    CHECK_FALSE (stack.restoreHistory (juce::var (history), reason).ok);
+    CHECK_FALSE (stack.restoreHistory (gc::var (history), reason).ok);
     CHECK (reason.contains ("unknown undo op"));
     CHECK (stack.depth() == 1); // the refused restore changed nothing
 }
@@ -2030,13 +2032,13 @@ TEST_CASE ("a v4 container migrates: the absent pattern reads as the default emp
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc2, nullptr).ok);
     const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
-    const auto patterns = parsed.getProperty ("patterns", juce::var());
+    const auto parsed = gc::Json::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", gc::var (0)) == gc::core::project::kCurrentFormatVersion);
+    const auto patterns = parsed.getProperty ("patterns", gc::var());
     CHECK (patterns.getDynamicObject() != nullptr);
-    CHECK ((int) patterns.getProperty ("length", juce::var (0)) == gc::core::kDefaultPatternLength);
-    CHECK ((int) patterns.getProperty ("swing", juce::var (0)) == gc::core::kDefaultSwingPercent);
-    CHECK ((long long) patterns.getProperty ("seed", juce::var (0)) == (long long) gc::core::kDefaultProjectSeed);
+    CHECK ((int) patterns.getProperty ("length", gc::var (0)) == gc::core::kDefaultPatternLength);
+    CHECK ((int) patterns.getProperty ("swing", gc::var (0)) == gc::core::kDefaultSwingPercent);
+    CHECK ((long long) patterns.getProperty ("seed", gc::var (0)) == (long long) gc::core::kDefaultProjectSeed);
 
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
@@ -2304,7 +2306,7 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loaded;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
     CHECK (loaded.pattern.steps.empty());   // the deletion is the saved state
@@ -2325,13 +2327,13 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
     CHECK (reloaded == loaded);
 
     // Hand-build the before-only record: the factory rebuilds both directions.
-    auto* record = new juce::DynamicObject();
+    auto* record = new gc::DynamicObject();
     record->setProperty ("bank", 0);
     record->setProperty ("pad", 3);
     record->setProperty ("step", 2);
     record->setProperty ("before", gc::core::project::patternStepToVar (authored));
     gc::core::undo::CommandPair pair;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (record), pair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (record), pair, reason));
     // The before-only shape's forward applies to a doc carrying the step.
     ProjectDoc replay;
     replay.pattern.steps.push_back (authored);
@@ -2342,12 +2344,12 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
     CHECK (replay.pattern.steps[0] == authored);
 
     // A record with NEITHER key is an identity and is refused.
-    auto* emptyRecord = new juce::DynamicObject();
+    auto* emptyRecord = new gc::DynamicObject();
     emptyRecord->setProperty ("bank", 0);
     emptyRecord->setProperty ("pad", 3);
     emptyRecord->setProperty ("step", 2);
     gc::core::undo::CommandPair emptyPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (emptyRecord), emptyPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (emptyRecord), emptyPair, reason));
     CHECK (reason.contains ("identity"));
 
     // The note-keyed variant carries its identity through the same shape.
@@ -2356,13 +2358,13 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
     gc::core::undo::UndoStack noteStack (doc);
     REQUIRE (noteStack.push (std::make_unique<Command> (0, 4, 5, 60, Slot {}, Slot { true, note60 })).ok);
     REQUIRE (noteStack.push (std::make_unique<Command> (0, 4, 5, 60, Slot { true, note60 }, Slot {})).ok);
-    auto* noteObject = new juce::DynamicObject();
+    auto* noteObject = new gc::DynamicObject();
     noteObject->setProperty ("bank", 0);
     noteObject->setProperty ("pad", 4);
     noteObject->setProperty ("step", 5);
     noteObject->setProperty ("note", 60);
     noteObject->setProperty ("before", gc::core::project::patternStepToVar (note60));
-    const juce::var noteRecord (noteObject);
+    const gc::var noteRecord (noteObject);
     CHECK ((int) noteObject->getProperty ("note") == 60);
     CHECK_FALSE (noteObject->hasProperty ("after"));
     gc::core::undo::CommandPair notePair;
@@ -2499,7 +2501,7 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc.pattern.steps.size() == 1);
@@ -2530,13 +2532,13 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
     factoryStep.bank = 1;
     factoryStep.pad = 2;
     factoryStep.step = 4;
-    auto* record = new juce::DynamicObject();
+    auto* record = new gc::DynamicObject();
     record->setProperty ("bank", 1);
     record->setProperty ("pad", 2);
     record->setProperty ("step", 4);
     record->setProperty ("after", gc::core::project::patternStepToVar (factoryStep));
     gc::core::undo::CommandPair pair;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (record), pair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (record), pair, reason));
     ProjectDoc replay;
     REQUIRE (pair.forward->apply (replay, reason) != nullptr);
     REQUIRE (replay.pattern.steps.size() == 1);
@@ -2546,17 +2548,17 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
 
     // Corrupt records are refused: identity, a foreign slot, an out-of-range
     // field, and missing integers.
-    auto* identityRecord = new juce::DynamicObject();
+    auto* identityRecord = new gc::DynamicObject();
     identityRecord->setProperty ("bank", 1);
     identityRecord->setProperty ("pad", 2);
     identityRecord->setProperty ("step", 4);
     identityRecord->setProperty ("before", gc::core::project::patternStepToVar (factoryStep));
     identityRecord->setProperty ("after", gc::core::project::patternStepToVar (factoryStep));
     gc::core::undo::CommandPair identityPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (identityRecord), identityPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (identityRecord), identityPair, reason));
     CHECK (reason.contains ("identity"));
 
-    auto* foreignRecord = new juce::DynamicObject();
+    auto* foreignRecord = new gc::DynamicObject();
     foreignRecord->setProperty ("bank", 1);
     foreignRecord->setProperty ("pad", 2);
     foreignRecord->setProperty ("step", 4);
@@ -2564,10 +2566,10 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
     foreign.bank = 5;
     foreignRecord->setProperty ("after", gc::core::project::patternStepToVar (foreign));
     gc::core::undo::CommandPair foreignPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (foreignRecord), foreignPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (foreignRecord), foreignPair, reason));
     CHECK (reason.contains ("targets bank 1"));
 
-    auto* rangeRecord = new juce::DynamicObject();
+    auto* rangeRecord = new gc::DynamicObject();
     rangeRecord->setProperty ("bank", 1);
     rangeRecord->setProperty ("pad", 2);
     rangeRecord->setProperty ("step", 4);
@@ -2575,36 +2577,36 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
     outOfRange.probability = 101;
     rangeRecord->setProperty ("after", gc::core::project::patternStepToVar (outOfRange));
     gc::core::undo::CommandPair rangePair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (rangeRecord), rangePair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (rangeRecord), rangePair, reason));
     CHECK (reason.contains ("probability 101"));
 
-    auto* sparseRecord = new juce::DynamicObject();
+    auto* sparseRecord = new gc::DynamicObject();
     sparseRecord->setProperty ("after", gc::core::project::patternStepToVar (step));
     gc::core::undo::CommandPair sparsePair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (sparseRecord), sparsePair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (sparseRecord), sparsePair, reason));
     CHECK (reason.contains ("integer bank/pad/step"));
 
     // The length/swing factory branches validate both sides through the ONE
     // persisted ranges.
-    auto* lengthRecord = new juce::DynamicObject();
+    auto* lengthRecord = new gc::DynamicObject();
     lengthRecord->setProperty ("before", 16);
     lengthRecord->setProperty ("after", 0);
     gc::core::undo::CommandPair lengthPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPatternLength", juce::var (lengthRecord), lengthPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPatternLength", gc::var (lengthRecord), lengthPair, reason));
     CHECK (reason.contains ("length outside"));
 
-    auto* swingRecord = new juce::DynamicObject();
+    auto* swingRecord = new gc::DynamicObject();
     swingRecord->setProperty ("before", 50);
     swingRecord->setProperty ("after", 101);
     gc::core::undo::CommandPair swingPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setSwing", juce::var (swingRecord), swingPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setSwing", gc::var (swingRecord), swingPair, reason));
     CHECK (reason.contains ("swing outside"));
 
-    auto* goodLengthRecord = new juce::DynamicObject();
+    auto* goodLengthRecord = new gc::DynamicObject();
     goodLengthRecord->setProperty ("before", 16);
     goodLengthRecord->setProperty ("after", 32);
     gc::core::undo::CommandPair goodLengthPair;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPatternLength", juce::var (goodLengthRecord), goodLengthPair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPatternLength", gc::var (goodLengthRecord), goodLengthPair, reason));
     ProjectDoc lengthReplay;
     REQUIRE (goodLengthPair.forward->apply (lengthReplay, reason) != nullptr);
     CHECK (lengthReplay.pattern.length == 32);
@@ -2638,7 +2640,7 @@ TEST_CASE ("lane survival (CAP-5): a step edited to 127 in the lane is still exa
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     const auto savedDoc = doc;
     ProjectDoc loadedDoc;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     REQUIRE (loadedDoc.pattern.steps.size() == 1);
@@ -2683,10 +2685,10 @@ TEST_CASE ("a v5 container migrates: offsets read 0 and the v6 defaults apply; t
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
-    CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
-    CHECK ((int) parsed.getProperty ("count_in_bars", juce::var (-1)) == gc::core::kDefaultCountInBars);
-    CHECK ((int) parsed.getProperty ("quantise_strength", juce::var (-1)) == gc::core::kDefaultQuantiseStrength);
+    const auto parsed = gc::Json::parse (text);
+    CHECK ((int) parsed.getProperty ("format_version", gc::var (0)) == gc::core::project::kCurrentFormatVersion);
+    CHECK ((int) parsed.getProperty ("count_in_bars", gc::var (-1)) == gc::core::kDefaultCountInBars);
+    CHECK ((int) parsed.getProperty ("quantise_strength", gc::var (-1)) == gc::core::kDefaultQuantiseStrength);
 
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
@@ -3031,7 +3033,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     gc::core::undo::UndoStack restored (loadedDoc);
@@ -3058,17 +3060,17 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     CHECK (loadedDoc.pattern.steps[0].offset == 310);   // the quantise re-applied: divFloor(777·(100−60), 100)
 
     // The factory rebuilds the take pair directly; corrupt records refuse.
-    auto* takeRecord = new juce::DynamicObject();
-    juce::Array<juce::var> takeEntries;
-    auto* takeEntry = new juce::DynamicObject();
+    auto* takeRecord = new gc::DynamicObject();
+    gc::Array<gc::var> takeEntries;
+    auto* takeEntry = new gc::DynamicObject();
     takeEntry->setProperty ("bank", 0);
     takeEntry->setProperty ("pad", 2);
     takeEntry->setProperty ("step", 5);
     takeEntry->setProperty ("after", gc::core::project::patternStepToVar (recorded));
-    takeEntries.add (juce::var (takeEntry));
+    takeEntries.add (gc::var (takeEntry));
     takeRecord->setProperty ("entries", takeEntries);
     gc::core::undo::CommandPair pair;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("commitTake", juce::var (takeRecord), pair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("commitTake", gc::var (takeRecord), pair, reason));
     ProjectDoc replay;
     REQUIRE (pair.forward->apply (replay, reason) != nullptr);
     CHECK (replay.pattern.steps[0].offset == 777);
@@ -3076,63 +3078,63 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     CHECK (replay.pattern.steps.empty());
 
     // An identity take entry refuses.
-    auto* identityTake = new juce::DynamicObject();
-    juce::Array<juce::var> identityEntries;
-    auto* identityEntry = new juce::DynamicObject();
+    auto* identityTake = new gc::DynamicObject();
+    gc::Array<gc::var> identityEntries;
+    auto* identityEntry = new gc::DynamicObject();
     identityEntry->setProperty ("bank", 0);
     identityEntry->setProperty ("pad", 2);
     identityEntry->setProperty ("step", 5);
     identityEntry->setProperty ("before", gc::core::project::patternStepToVar (recorded));
     identityEntry->setProperty ("after", gc::core::project::patternStepToVar (recorded));
-    identityEntries.add (juce::var (identityEntry));
+    identityEntries.add (gc::var (identityEntry));
     identityTake->setProperty ("entries", identityEntries);
     gc::core::undo::CommandPair identityPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("commitTake", juce::var (identityTake), identityPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("commitTake", gc::var (identityTake), identityPair, reason));
     CHECK (reason.contains ("identity"));
 
     // A duplicated take slot refuses.
-    auto* dupTake = new juce::DynamicObject();
-    juce::Array<juce::var> dupEntries;
+    auto* dupTake = new gc::DynamicObject();
+    gc::Array<gc::var> dupEntries;
     for (int i = 0; i < 2; ++i)
     {
-        auto* dupEntry = new juce::DynamicObject();
+        auto* dupEntry = new gc::DynamicObject();
         dupEntry->setProperty ("bank", 0);
         dupEntry->setProperty ("pad", 2);
         dupEntry->setProperty ("step", 5);
         dupEntry->setProperty ("after", gc::core::project::patternStepToVar (recorded));
-        dupEntries.add (juce::var (dupEntry));
+        dupEntries.add (gc::var (dupEntry));
     }
     dupTake->setProperty ("entries", dupEntries);
     gc::core::undo::CommandPair dupPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("commitTake", juce::var (dupTake), dupPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("commitTake", gc::var (dupTake), dupPair, reason));
     CHECK (reason.contains ("duplicate"));
 
     // The settings pair's factory branches validate the ranges.
-    auto* barsRecord = new juce::DynamicObject();
+    auto* barsRecord = new gc::DynamicObject();
     barsRecord->setProperty ("before", 1);
     barsRecord->setProperty ("after", 3);
     gc::core::undo::CommandPair barsPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCountInBars", juce::var (barsRecord), barsPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setCountInBars", gc::var (barsRecord), barsPair, reason));
     CHECK (reason.contains ("count-in outside"));
 
-    auto* strengthRecord = new juce::DynamicObject();
+    auto* strengthRecord = new gc::DynamicObject();
     strengthRecord->setProperty ("before", 100);
     strengthRecord->setProperty ("after", 101);
     gc::core::undo::CommandPair strengthPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setQuantiseStrength", juce::var (strengthRecord), strengthPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setQuantiseStrength", gc::var (strengthRecord), strengthPair, reason));
     CHECK (reason.contains ("strength outside"));
 
     // The quantise record's factory branch: the captured lists rebuild both
     // directions; an identity or an out-of-range offset refuses.
-    auto* quantiseRecord = new juce::DynamicObject();
+    auto* quantiseRecord = new gc::DynamicObject();
     quantiseRecord->setProperty ("strength", 50);
-    juce::Array<juce::var> beforeList, afterList;
+    gc::Array<gc::var> beforeList, afterList;
     beforeList.add ((long long) 400);
     afterList.add ((long long) 200);
     quantiseRecord->setProperty ("before", beforeList);
     quantiseRecord->setProperty ("after", afterList);
     gc::core::undo::CommandPair quantisePair;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("quantise", juce::var (quantiseRecord), quantisePair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("quantise", gc::var (quantiseRecord), quantisePair, reason));
     ProjectDoc quantiseReplay;
     quantiseReplay.pattern.steps.push_back (recorded);
     quantiseReplay.pattern.steps[0].offset = 400;
@@ -3141,24 +3143,24 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     REQUIRE (quantisePair.inverse->apply (quantiseReplay, reason) != nullptr);
     CHECK (quantiseReplay.pattern.steps[0].offset == 400);
 
-    auto* identityQuantise = new juce::DynamicObject();
+    auto* identityQuantise = new gc::DynamicObject();
     identityQuantise->setProperty ("strength", 50);
-    juce::Array<juce::var> sameList;
+    gc::Array<gc::var> sameList;
     sameList.add ((long long) 400);
     identityQuantise->setProperty ("before", sameList);
     identityQuantise->setProperty ("after", sameList);
     gc::core::undo::CommandPair identityQuantisePair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("quantise", juce::var (identityQuantise), identityQuantisePair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("quantise", gc::var (identityQuantise), identityQuantisePair, reason));
     CHECK (reason.contains ("identity"));
 
-    auto* outOfRangeQuantise = new juce::DynamicObject();
+    auto* outOfRangeQuantise = new gc::DynamicObject();
     outOfRangeQuantise->setProperty ("strength", 50);
-    juce::Array<juce::var> wildList;
+    gc::Array<gc::var> wildList;
     wildList.add ((long long) 805306368000);
     outOfRangeQuantise->setProperty ("before", wildList);
     outOfRangeQuantise->setProperty ("after", wildList);
     gc::core::undo::CommandPair wildPair;
-    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("quantise", juce::var (outOfRangeQuantise), wildPair, reason));
+    CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("quantise", gc::var (outOfRangeQuantise), wildPair, reason));
     CHECK (reason.contains ("outside"));
 
     dir.deleteRecursively();
@@ -3602,13 +3604,13 @@ TEST_CASE ("the story-12 commands: the note-qualified SetStepCommand and the not
     // through the factory (the strict round-trip).
     gc::String reason;
     gc::core::undo::CommandPair pair;
-    auto* recordObject = new juce::DynamicObject();
+    auto* recordObject = new gc::DynamicObject();
     recordObject->setProperty ("bank", 0);
     recordObject->setProperty ("pad", 3);
     recordObject->setProperty ("step", 2);
     recordObject->setProperty ("note", 60);
     recordObject->setProperty ("after", gc::core::project::patternStepToVar (edited));
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", juce::var (recordObject), pair, reason));
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setStep", gc::var (recordObject), pair, reason));
     CHECK (reason.isEmpty());
 }
 
@@ -3727,7 +3729,7 @@ TEST_CASE ("a melodic program's undo history survives save/load/restore: the len
     // Save with the history; load in a fresh stack; the history RESTORES.
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     ProjectDoc loadedDoc;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     gc::core::undo::UndoStack restored (loadedDoc);
@@ -4125,7 +4127,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     gc::String reason;
     gc::core::undo::CommandPair pair;
 
-    auto* insertRecord = new juce::DynamicObject();
+    auto* insertRecord = new gc::DynamicObject();
     insertRecord->setProperty ("target", (long long) 1);
     insertRecord->setProperty ("slot", 0);
     insertRecord->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
@@ -4133,7 +4135,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     after.type = gc::core::kEffectFilter;
     after.params[0] = 32;
     insertRecord->setProperty ("after", insertToVar (after));
-    REQUIRE (makeCommandPairFromRecord ("setInsert", juce::var (insertRecord), pair, reason));
+    REQUIRE (makeCommandPairFromRecord ("setInsert", gc::var (insertRecord), pair, reason));
     ProjectDoc replay;
     replay.tracks.push_back (makeTrack (1, "T"));
     REQUIRE (pair.forward->apply (replay, reason) != nullptr);
@@ -4141,20 +4143,20 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     REQUIRE (pair.inverse->apply (replay, reason) != nullptr);
     CHECK (replay.tracks[0].inserts[0].type == gc::core::kEffectNone);
 
-    auto* masterRecord = new juce::DynamicObject();
+    auto* masterRecord = new gc::DynamicObject();
     masterRecord->setProperty ("before", 1000);
     masterRecord->setProperty ("after", 700);
-    REQUIRE (makeCommandPairFromRecord ("setMasterMixer", juce::var (masterRecord), pair, reason));
+    REQUIRE (makeCommandPairFromRecord ("setMasterMixer", gc::var (masterRecord), pair, reason));
     ProjectDoc masterReplay;
     REQUIRE (pair.forward->apply (masterReplay, reason) != nullptr);
     CHECK (masterReplay.master.level == 700);
 
-    auto* sendRecord = new juce::DynamicObject();
+    auto* sendRecord = new gc::DynamicObject();
     sendRecord->setProperty ("id", (long long) 1);
     sendRecord->setProperty ("bus", 2);
     sendRecord->setProperty ("before", 0);
     sendRecord->setProperty ("after", 64);
-    REQUIRE (makeCommandPairFromRecord ("setSend", juce::var (sendRecord), pair, reason));
+    REQUIRE (makeCommandPairFromRecord ("setSend", gc::var (sendRecord), pair, reason));
     ProjectDoc sendReplay;
     sendReplay.tracks.push_back (makeTrack (1, "T"));
     REQUIRE (pair.forward->apply (sendReplay, reason) != nullptr);
@@ -4162,12 +4164,12 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     CHECK (sendReplay.tracks[0].sends[0].amount == 64);
 
     // An identity setInsert record is not a command.
-    auto* identityInsert = new juce::DynamicObject();
+    auto* identityInsert = new gc::DynamicObject();
     identityInsert->setProperty ("target", (long long) 1);
     identityInsert->setProperty ("slot", 0);
     identityInsert->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
     identityInsert->setProperty ("after", insertToVar (gc::core::project::InsertSlot {}));
-    CHECK_FALSE (makeCommandPairFromRecord ("setInsert", juce::var (identityInsert), pair, reason));
+    CHECK_FALSE (makeCommandPairFromRecord ("setInsert", gc::var (identityInsert), pair, reason));
     CHECK (reason.contains ("identity"));
 }
 
@@ -4575,7 +4577,7 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
 
     // The persisted history: the LAST TWO entries' records rebuild both
     // directions through the factory (the UndoStack::restoreHistory shape).
-    juce::var history = stack.historyToVar();
+    gc::var history = stack.historyToVar();
     auto* historyObject = history.getDynamicObject();
     REQUIRE (historyObject != nullptr);
     const auto entries = historyObject->getProperty ("entries").getArray();
@@ -4592,7 +4594,7 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
         REQUIRE (entryObject != nullptr);
         gc::core::undo::CommandPair pair;
         gc::String reason;
-        REQUIRE (gc::core::undo::makeCommandPairFromRecord (gc::fromToolkitText (entryObject->getProperty ("op").toString()),
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
                                                            entryObject->getProperty ("record"), pair, reason));
         pairs.push_back (std::move (pair));
     }
@@ -4613,12 +4615,12 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
     // A malformed record refuses: an identity setClip and an unknown op.
     gc::core::undo::CommandPair pair;
     gc::String reason;
-    auto* identityClip = new juce::DynamicObject();
+    auto* identityClip = new gc::DynamicObject();
     identityClip->setProperty ("before", gc::core::project::clipToVar (makeStory14Clip (1, 1)));
     identityClip->setProperty ("after", gc::core::project::clipToVar (makeStory14Clip (1, 1)));
-    CHECK_FALSE (makeCommandPairFromRecord ("setClip", juce::var (identityClip), pair, reason));
+    CHECK_FALSE (makeCommandPairFromRecord ("setClip", gc::var (identityClip), pair, reason));
     CHECK (reason.contains ("identity"));
-    CHECK_FALSE (makeCommandPairFromRecord ("notAnOp", juce::var (new juce::DynamicObject()), pair, reason));
+    CHECK_FALSE (makeCommandPairFromRecord ("notAnOp", gc::var (new gc::DynamicObject()), pair, reason));
 }
 
 TEST_CASE ("the track removal cascades the track's clips and their spans; undo restores all (D8)")
@@ -4770,7 +4772,7 @@ TEST_CASE ("the loadClip record rebuilds both directions through the factory (th
     // The persisted history: the LAST entry's loadClip record rebuilds both
     // directions through the factory (the record's "before" is the FULL
     // pre-load vector — the non-captured step rides it).
-    juce::var history = stack.historyToVar();
+    gc::var history = stack.historyToVar();
     auto* historyObject = history.getDynamicObject();
     REQUIRE (historyObject != nullptr);
     const auto entries = historyObject->getProperty ("entries").getArray();
@@ -4781,7 +4783,7 @@ TEST_CASE ("the loadClip record rebuilds both directions through the factory (th
     CHECK (entryObject->getProperty ("op").toString() == "loadClip");
     gc::core::undo::CommandPair pair;
     gc::String reason;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord (gc::fromToolkitText (entryObject->getProperty ("op").toString()),
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
                                                        entryObject->getProperty ("record"), pair, reason));
     // The rebuilt inverse restores the EXACT prior full vector; the rebuilt
     // forward re-applies the load.
@@ -4817,7 +4819,7 @@ TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factor
     CHECK (doc.clips.empty());
     CHECK (doc.arrangement.empty());
 
-    juce::var history = stack.historyToVar();
+    gc::var history = stack.historyToVar();
     auto* historyObject = history.getDynamicObject();
     REQUIRE (historyObject != nullptr);
     const auto entries = historyObject->getProperty ("entries").getArray();
@@ -4833,7 +4835,7 @@ TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factor
     CHECK (recordObject->hasProperty ("removedSpans"));
     gc::core::undo::CommandPair pair;
     gc::String reason;
-    REQUIRE_MESSAGE (gc::core::undo::makeCommandPairFromRecord (gc::fromToolkitText (entryObject->getProperty ("op").toString()),
+    REQUIRE_MESSAGE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
                               entryObject->getProperty ("record"), pair, reason), reason);
     // The rebuilt inverse restores the track + routes + clips + spans; the
     // rebuilt forward re-removes them. (The tracks vector's ORDER differs —
@@ -4896,69 +4898,69 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const gc::String& hash)
 
 // A minimal but COMPLETE v10 container JSON around the given regions (the
 // load-level refusal legs' fixture; the codec's own writer is the other path).
-[[nodiscard]] gc::String regionContainerJson (const gc::String& hash, const juce::Array<juce::var>& regions)
+[[nodiscard]] gc::String regionContainerJson (const gc::String& hash, const gc::Array<gc::var>& regions)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("format_version", 10);
     object->setProperty ("sample_rate", 48000);
     object->setProperty ("tempo", 120000);
     object->setProperty ("capture_velocity", 90);
     object->setProperty ("count_in_bars", 1);
     object->setProperty ("quantise_strength", 100);
-    auto* track = new juce::DynamicObject();
+    auto* track = new gc::DynamicObject();
     track->setProperty ("id", (long long) 1);
     track->setProperty ("name", "Kick");
     track->setProperty ("level", 1000);
     track->setProperty ("pan", 0);
-    track->setProperty ("sends", juce::Array<juce::var> {});
-    juce::Array<juce::var> trackInserts;
+    track->setProperty ("sends", gc::Array<gc::var> {});
+    gc::Array<gc::var> trackInserts;
     for (int i = 0; i < gc::core::kMaxInsertsPerTrack; ++i)
     {
-        auto* trackInsert = new juce::DynamicObject();
+        auto* trackInsert = new gc::DynamicObject();
         trackInsert->setProperty ("slot", i);
         trackInsert->setProperty ("type", 0);
-        juce::Array<juce::var> trackParams;
+        gc::Array<gc::var> trackParams;
         for (int p = 0; p < 4; ++p)
             trackParams.add (0);
         trackInsert->setProperty ("params", trackParams);
-        trackInserts.add (juce::var (trackInsert));
+        trackInserts.add (gc::var (trackInsert));
     }
     track->setProperty ("inserts", trackInserts);
-    juce::Array<juce::var> tracks;
-    tracks.add (juce::var (track));
+    gc::Array<gc::var> tracks;
+    tracks.add (gc::var (track));
     object->setProperty ("tracks", tracks);
-    auto* master = new juce::DynamicObject();
+    auto* master = new gc::DynamicObject();
     master->setProperty ("level", 1000);
-    juce::Array<juce::var> masterInserts;
+    gc::Array<gc::var> masterInserts;
     for (int i = 0; i < gc::core::kMaxMasterInserts; ++i)
     {
-        auto* insert = new juce::DynamicObject();
+        auto* insert = new gc::DynamicObject();
         insert->setProperty ("slot", i);
         insert->setProperty ("type", 0);
-        juce::Array<juce::var> params;
+        gc::Array<gc::var> params;
         for (int p = 0; p < 4; ++p)
             params.add (0);
         insert->setProperty ("params", params);
-        masterInserts.add (juce::var (insert));
+        masterInserts.add (gc::var (insert));
     }
     master->setProperty ("inserts", masterInserts);
-    object->setProperty ("master", juce::var (master));
-    auto* asset = new juce::DynamicObject();
-    asset->setProperty ("hash", gc::toolkitText (hash));
-    juce::Array<juce::var> assets;
-    assets.add (juce::var (asset));
+    object->setProperty ("master", gc::var (master));
+    auto* asset = new gc::DynamicObject();
+    asset->setProperty ("hash", hash);
+    gc::Array<gc::var> assets;
+    assets.add (gc::var (asset));
     object->setProperty ("assets", assets);
-    object->setProperty ("pads", juce::Array<juce::var> {});
-    auto* pattern = new juce::DynamicObject();
+    object->setProperty ("pads", gc::Array<gc::var> {});
+    auto* pattern = new gc::DynamicObject();
     pattern->setProperty ("length", 16);
     pattern->setProperty ("swing", 50);
     pattern->setProperty ("seed", (long long) 1);
-    pattern->setProperty ("steps", juce::Array<juce::var> {});
-    object->setProperty ("patterns", juce::var (pattern));
-    object->setProperty ("clips", juce::Array<juce::var> {});
-    object->setProperty ("arrangement", juce::Array<juce::var> {});
+    pattern->setProperty ("steps", gc::Array<gc::var> {});
+    object->setProperty ("patterns", gc::var (pattern));
+    object->setProperty ("clips", gc::Array<gc::var> {});
+    object->setProperty ("arrangement", gc::Array<gc::var> {});
     object->setProperty ("regions", regions);
-    return gc::fromToolkitText (juce::JSON::toString (juce::var (object)));
+    return gc::Json::toString (gc::var (object));
 }
 } // namespace
 
@@ -5170,7 +5172,7 @@ TEST_CASE ("A1/F11: a note move survives save, reload and a strict persisted-his
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), f.doc, &f.stack).ok);
 
     ProjectDoc loaded;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
     REQUIRE (loaded.pattern.steps.size() == 3);
@@ -5201,13 +5203,13 @@ TEST_CASE ("A1/F11: the persisted setStepNote factory rebuilds the pair and refu
     gc::String reason;
     const auto makeRecord = [] (int bank, int pad, int step, int note, int newNote)
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("bank", bank);
         object->setProperty ("pad", pad);
         object->setProperty ("step", step);
         object->setProperty ("note", note);
         object->setProperty ("newNote", newNote);
-        return juce::var (object);
+        return gc::var (object);
     };
 
     // A valid record rebuilds both halves; forward and inverse are the two
@@ -5237,22 +5239,22 @@ TEST_CASE ("A1/F11: the persisted setStepNote factory rebuilds the pair and refu
     // Missing newNote / a non-integer newNote / identity / sentinel / an
     // out-of-range step are all refused by the ONE factory branch.
     {
-        auto* sparse = new juce::DynamicObject();
+        auto* sparse = new gc::DynamicObject();
         sparse->setProperty ("bank", 0); sparse->setProperty ("pad", 3);
         sparse->setProperty ("step", 2); sparse->setProperty ("note", 60);
         gc::core::undo::CommandPair refused;
         CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord (
-                         "setStepNote", juce::var (sparse), refused, reason));
+                         "setStepNote", gc::var (sparse), refused, reason));
         CHECK (reason.contains ("integer bank/pad/step/note/newNote"));
     }
     {
-        auto* nonInt = new juce::DynamicObject();
+        auto* nonInt = new gc::DynamicObject();
         nonInt->setProperty ("bank", 0); nonInt->setProperty ("pad", 3);
         nonInt->setProperty ("step", 2); nonInt->setProperty ("note", 60);
         nonInt->setProperty ("newNote", "64");
         gc::core::undo::CommandPair refused;
         CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord (
-                         "setStepNote", juce::var (nonInt), refused, reason));
+                         "setStepNote", gc::var (nonInt), refused, reason));
         CHECK (reason.contains ("integer bank/pad/step/note/newNote"));
     }
     gc::core::undo::CommandPair refused;
@@ -5456,7 +5458,7 @@ TEST_CASE ("story 15: the region records rebuild through the factory and survive
     const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     ProjectDoc reloaded;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, &history, reason).ok);
     REQUIRE (reloaded.regions.size() == 1);
@@ -5572,7 +5574,7 @@ TEST_CASE ("story 15: an addRegion record's addedAsset round-trips save/reload; 
     const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     ProjectDoc reloaded;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, &history, reason).ok);
 
@@ -5626,11 +5628,11 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
     const gc::String hash = gc::String::repeatedString ("a", 64);
     const auto regionVar = [] (std::int64_t id, int startBar)
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("id", (long long) id);
         object->setProperty ("trackId", (long long) 1);
-        object->setProperty ("name", gc::toolkitText (gc::String ("Region ") + gc::String ((int) id)));
-        object->setProperty ("hash", gc::toolkitText (gc::String::repeatedString ("a", 64)));
+        object->setProperty ("name", gc::String ("Region ") + gc::String ((int) id));
+        object->setProperty ("hash", gc::String::repeatedString ("a", 64));
         object->setProperty ("startBar", startBar);
         object->setProperty ("lengthBars", 2);
         object->setProperty ("sourceOffsetFrames", (long long) 0);
@@ -5638,12 +5640,12 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
         object->setProperty ("fadeInFrames", (long long) 0);
         object->setProperty ("fadeOutFrames", (long long) 0);
         object->setProperty ("loop", 0);
-        return juce::var (object);
+        return gc::var (object);
     };
 
     // The overlap: two regions on one track sharing bar time.
     {
-        juce::Array<juce::var> regions;
+        gc::Array<gc::var> regions;
         regions.add (regionVar (1, 0));
         regions.add (regionVar (2, 1));
         auto container = regionContainerJson (hash, regions);
@@ -5657,7 +5659,7 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
 
     // The per-track budget: 17 non-overlapping regions on one track.
     {
-        juce::Array<juce::var> regions;
+        gc::Array<gc::var> regions;
         for (int i = 0; i < gc::core::kMaxRegionsPerTrack + 1; ++i)
             regions.add (regionVar (i + 1, i * 4));
         auto container = regionContainerJson (hash, regions);
@@ -5742,7 +5744,7 @@ TEST_CASE ("story 22: resetToNewProject opens a fresh default doc, clears the un
     // The on-disk project IS the fresh default with no history, and a relaunch
     // cannot restore the replaced project.
     ProjectDoc loaded;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (project), loaded, &history, reason).ok);
     CHECK (loaded == ProjectDoc {});
@@ -6100,7 +6102,7 @@ TEST_CASE ("the persisted-history factory refuses an unknown op with the termina
     using namespace gc::core::undo;
     CommandPair pair;
     gc::String reason;
-    CHECK_FALSE (makeCommandPairFromRecord ("noSuchOp", juce::var(), pair, reason));
+    CHECK_FALSE (makeCommandPairFromRecord ("noSuchOp", gc::var(), pair, reason));
     CHECK (reason == "unknown undo op 'noSuchOp' in the persisted history");
 }
 
@@ -6308,7 +6310,7 @@ TEST_CASE ("story 38: the import's history record round-trips through save, relo
     REQUIRE (Container::save (fs, gc::toolkitFullPath (filePath), doc, &stack).ok);
 
     ProjectDoc loaded;
-    juce::var history;
+    gc::var history;
     gc::String reason;
     REQUIRE (Container::load (fs, gc::toolkitFullPath (filePath), loaded, &history, reason).ok);
     CHECK (loaded.formatVersion == kCurrentFormatVersion);
@@ -6803,7 +6805,7 @@ TEST_CASE ("story 34: the registry's active project follows the switch")
     const auto registryPath = gc::core::project::ProjectController::registryPathFor (services);
     const auto registryBytes = readFileBytes (fs, registryPath);
     const gc::String text = gc::String::fromUTF8 (registryBytes.data(), (int) registryBytes.size());
-    const juce::var parsed = juce::JSON::parse (gc::toolkitText (text));
+    const gc::var parsed = gc::Json::parse (text);
     const auto* object = parsed.getDynamicObject();
     REQUIRE (object != nullptr);
     CHECK ((int) object->getProperty ("format") == gc::core::kProjectRegistryFormatVersion);

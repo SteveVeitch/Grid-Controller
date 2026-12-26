@@ -1,7 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-#include "ToolkitTextBridge.h"
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -610,19 +609,18 @@ namespace detail
 // inline (not anonymous-namespace): these live in a header, and unused static
 // functions would trip -Wunused-function under the non-MSVC -Werror build.
 
-// juce::var holds several numeric flavours; the persisted integers must arrive
-// as integers (never floats or bools) so a hand-edited file cannot drift.
-inline bool varToInt (const juce::var& v, std::int64_t& out)
+// gc::var carries one 64-bit integer tag (story 43): the persisted integers
+// must arrive as integers (never strings or bools) so a hand-edited file
+// cannot drift.
+inline bool varToInt (const gc::var& v, std::int64_t& out)
 {
-    if (! (v.isInt() || v.isInt64()))
+    if (! v.isInt())
         return false;
-    // Two steps: a direct var->int64 cast is ambiguous under clang (var has
-    // several numeric conversion operators).
-    out = v.isInt() ? (long long) (int) v : (long long) (long long) v;
+    out = v.toInt64();
     return true;
 }
 
-inline bool varToInt (const juce::var& v, int& out)
+inline bool varToInt (const gc::var& v, int& out)
 {
     std::int64_t wide = 0;
     if (! detail::varToInt (v, wide) || wide < (std::int64_t) std::numeric_limits<int>::min() || wide > (std::int64_t) std::numeric_limits<int>::max())
@@ -631,7 +629,7 @@ inline bool varToInt (const juce::var& v, int& out)
     return true;
 }
 
-inline bool requireInt (const juce::DynamicObject* object, const char* name, std::int64_t& out, gc::String& outReason)
+inline bool requireInt (const gc::DynamicObject* object, const char* name, std::int64_t& out, gc::String& outReason)
 {
     if (object == nullptr || ! detail::varToInt (object->getProperty (name), out))
     {
@@ -641,7 +639,7 @@ inline bool requireInt (const juce::DynamicObject* object, const char* name, std
     return true;
 }
 
-inline bool requireInt (const juce::DynamicObject* object, const char* name, int& out, gc::String& outReason)
+inline bool requireInt (const gc::DynamicObject* object, const char* name, int& out, gc::String& outReason)
 {
     std::int64_t wide = 0;
     if (! detail::requireInt (object, name, wide, outReason))
@@ -753,23 +751,23 @@ inline bool isContentHash64 (const gc::String& s)
 // The insert codec, shared with the undo commands (their inverse diffs carry
 // insert slots) and the master block. Story 13: the typed row — slot/type/
 // params all integers (the strict rule; the ONE validator owns the ranges).
-[[nodiscard]] inline juce::var insertToVar (const InsertSlot& insert)
+[[nodiscard]] inline gc::var insertToVar (const InsertSlot& insert)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("slot", insert.slot);
     object->setProperty ("type", insert.type);
-    juce::Array<juce::var> params;
+    gc::Array<gc::var> params;
     for (int i = 0; i < gc::core::kInsertParamCount; ++i)
         params.add (insert.params[i]);
     object->setProperty ("params", params);
-    return juce::var (object);
+    return gc::var (object);
 }
 
 // `masterSlot` threads the slot budget through the ONE validator
 // (isValidInsertSlot): the master's two slots (D6) or a track's four. The
 // undo factory's rebuilds pass the default (the track budget — the wider
 // check; the setInsert factory branch re-checks the target's own budget).
-[[nodiscard]] inline bool insertFromVar (const juce::var& v, InsertSlot& outInsert, gc::String& outReason,
+[[nodiscard]] inline bool insertFromVar (const gc::var& v, InsertSlot& outInsert, gc::String& outReason,
                                          bool masterSlot = false)
 {
     auto* object = v.getDynamicObject();
@@ -802,18 +800,18 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var masterToVar (const MasterBus& master)
+[[nodiscard]] inline gc::var masterToVar (const MasterBus& master)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("level", master.level);
-    juce::Array<juce::var> inserts;
+    gc::Array<gc::var> inserts;
     for (int i = 0; i < gc::core::kMaxMasterInserts; ++i)
         inserts.add (insertToVar (master.inserts[i]));
     object->setProperty ("inserts", inserts);
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool masterFromVar (const juce::var& v, MasterBus& outMaster, gc::String& outReason)
+[[nodiscard]] inline bool masterFromVar (const gc::var& v, MasterBus& outMaster, gc::String& outReason)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -854,36 +852,36 @@ inline bool isContentHash64 (const gc::String& s)
 }
 
 // Track codec, shared with the undo commands (their inverse diffs carry tracks).
-[[nodiscard]] inline juce::var trackToVar (const Track& track)
+[[nodiscard]] inline gc::var trackToVar (const Track& track)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("id", (long long) track.id);
-    object->setProperty ("name", toolkitText (track.name));
+    object->setProperty ("name", track.name);
     object->setProperty ("level", track.level);
     object->setProperty ("pan", track.pan);
 
-    juce::Array<juce::var> sends;
+    gc::Array<gc::var> sends;
     for (const auto& send : track.sends)
     {
-        auto* sendObject = new juce::DynamicObject();
+        auto* sendObject = new gc::DynamicObject();
         sendObject->setProperty ("bus", send.bus);
         sendObject->setProperty ("amount", send.amount);
-        sends.add (juce::var (sendObject));
+        sends.add (gc::var (sendObject));
     }
     object->setProperty ("sends", sends);
 
     // Story 13: only NON-EMPTY slots persist (an empty slot is the
     // constructor's default — the doc's shape carries the typed row whole).
-    juce::Array<juce::var> inserts;
+    gc::Array<gc::var> inserts;
     for (const auto& insert : track.inserts)
         if (insert.type != gc::core::kEffectNone)
             inserts.add (insertToVar (insert));
     object->setProperty ("inserts", inserts);
 
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool trackFromVar (const juce::var& v, Track& outTrack, gc::String& outReason,
+[[nodiscard]] inline bool trackFromVar (const gc::var& v, Track& outTrack, gc::String& outReason,
                                         int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
@@ -898,7 +896,7 @@ inline bool isContentHash64 (const gc::String& s)
         return false;
     outTrack.id = id;
 
-    outTrack.name = fromToolkitText (object->getProperty ("name").toString());
+    outTrack.name = object->getProperty ("name").toString();
 
     if (! detail::requireInt (object, "level", outTrack.level, outReason))
         return false;
@@ -986,17 +984,17 @@ inline bool isContentHash64 (const gc::String& s)
 
 // Asset codec, shared with the undo commands (their inverse diffs carry asset
 // refs). Assets are hex content hashes, never paths (AD-9).
-[[nodiscard]] inline juce::var assetToVar (const AssetRef& asset)
+[[nodiscard]] inline gc::var assetToVar (const AssetRef& asset)
 {
-    auto* assetObject = new juce::DynamicObject();
-    assetObject->setProperty ("hash", toolkitText (asset.hashHex));
-    return juce::var (assetObject);
+    auto* assetObject = new gc::DynamicObject();
+    assetObject->setProperty ("hash", asset.hashHex);
+    return gc::var (assetObject);
 }
 
-[[nodiscard]] inline bool assetFromVar (const juce::var& v, AssetRef& outAsset, gc::String& outReason)
+[[nodiscard]] inline bool assetFromVar (const gc::var& v, AssetRef& outAsset, gc::String& outReason)
 {
     auto* object = v.getDynamicObject();
-    outAsset.hashHex = object != nullptr ? fromToolkitText (object->getProperty ("hash").toString()) : gc::String();
+    outAsset.hashHex = object != nullptr ? object->getProperty ("hash").toString() : gc::String();
     if (! detail::isHexString (outAsset.hashHex))
     {
         outReason = "asset record has an empty or non-hex hash (assets are hex content hashes, never paths)";
@@ -1026,10 +1024,10 @@ inline bool isContentHash64 (const gc::String& s)
 // version); the loader passes the loaded file's version.
 //==============================================================================
 
-[[nodiscard]] inline juce::var zoneToVar (const InstrumentZone& zone)
+[[nodiscard]] inline gc::var zoneToVar (const InstrumentZone& zone)
 {
-    auto* object = new juce::DynamicObject();
-    object->setProperty ("hash", toolkitText (zone.hashHex));
+    auto* object = new gc::DynamicObject();
+    object->setProperty ("hash", zone.hashHex);
     object->setProperty ("keyLow", zone.keyLow);
     object->setProperty ("keyHigh", zone.keyHigh);
     object->setProperty ("bandLow", zone.bandLow);
@@ -1037,10 +1035,10 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("tune", zone.tune);
     object->setProperty ("loopStart", (long long) zone.loopStart);
     object->setProperty ("loopEnd", (long long) zone.loopEnd);
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool zoneFromVar (const juce::var& v, InstrumentZone& outZone, gc::String& outReason)
+[[nodiscard]] inline bool zoneFromVar (const gc::var& v, InstrumentZone& outZone, gc::String& outReason)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -1062,7 +1060,7 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "zone record lacks an integer field (" + outReason + ")";
         return false;
     }
-    outZone.hashHex = fromToolkitText (object->getProperty ("hash").toString()).toLowerCase();
+    outZone.hashHex = object->getProperty ("hash").toString().toLowerCase();
     if (! detail::isContentHash64 (outZone.hashHex))
     {
         outReason = "zone record has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";
@@ -1071,10 +1069,10 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var layerToVar (const PadLayer& layer)
+[[nodiscard]] inline gc::var layerToVar (const PadLayer& layer)
 {
-    auto* object = new juce::DynamicObject();
-    object->setProperty ("hash", toolkitText (layer.hashHex));
+    auto* object = new gc::DynamicObject();
+    object->setProperty ("hash", layer.hashHex);
     object->setProperty ("level", layer.level);
     object->setProperty ("pan", layer.pan);
     object->setProperty ("tune", layer.tune);
@@ -1089,10 +1087,10 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("bandHigh", layer.bandHigh);
     object->setProperty ("choke", layer.chokeGroup);
     object->setProperty ("mute", layer.muteGroup);
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool layerFromVar (const juce::var& v, PadLayer& outLayer, gc::String& outReason)
+[[nodiscard]] inline bool layerFromVar (const gc::var& v, PadLayer& outLayer, gc::String& outReason)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -1121,7 +1119,7 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "layer record lacks an integer field (" + outReason + ")";
         return false;
     }
-    outLayer.hashHex = fromToolkitText (object->getProperty ("hash").toString()).toLowerCase();
+    outLayer.hashHex = object->getProperty ("hash").toString().toLowerCase();
     if (! detail::isContentHash64 (outLayer.hashHex))
     {
         outReason = "layer record has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";
@@ -1424,9 +1422,9 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var programToVar (const PadProgram& program)
+[[nodiscard]] inline gc::var programToVar (const PadProgram& program)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("bank", program.bank);
     object->setProperty ("pad", program.pad);
     // Story 13 (D5): the output field is a VALIDATED track id (kNoTrackId =
@@ -1437,11 +1435,11 @@ inline bool isContentHash64 (const gc::String& s)
     // the record's shape is uniform; the ONE validator's exclusivity rule
     // refuses a mixed record either way.
     object->setProperty ("kind", program.kind);
-    juce::Array<juce::var> layers;
+    gc::Array<gc::var> layers;
     for (const auto& layer : program.layers)
         layers.add (layerToVar (layer));
     object->setProperty ("layers", layers);
-    juce::Array<juce::var> zones;
+    gc::Array<gc::var> zones;
     for (const auto& zone : program.zones)
         zones.add (zoneToVar (zone));
     object->setProperty ("zones", zones);
@@ -1452,10 +1450,10 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("sharedDecay", program.sharedEnvDecayMs);
     object->setProperty ("sharedSustain", program.sharedEnvSustain);
     object->setProperty ("sharedRelease", program.sharedEnvReleaseMs);
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool programFromVar (const juce::var& v, PadProgram& outProgram, gc::String& outReason,
+[[nodiscard]] inline bool programFromVar (const gc::var& v, PadProgram& outProgram, gc::String& outReason,
                                           int formatVersion = kCurrentFormatVersion,
                                           const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
 {
@@ -1816,9 +1814,9 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var patternStepToVar (const PatternStep& step)
+[[nodiscard]] inline gc::var patternStepToVar (const PatternStep& step)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("bank", step.bank);
     object->setProperty ("pad", step.pad);
     object->setProperty ("step", step.step);
@@ -1832,7 +1830,7 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("offset", (long long) step.offset);
     // Story 12: the note identity (the drum sentinel or the melodic key).
     object->setProperty ("note", step.note);
-    return juce::var (object);
+    return gc::var (object);
 }
 
 // Story 21: the ONE v11 -> v12 step-length migration. The retired `gate` was
@@ -1854,7 +1852,7 @@ inline bool isContentHash64 (const gc::String& s)
 // must always be an integer, whatever the version. The ranges are the ONE
 // validator's (isValidPatternStep), called by the whole-record rule — a single
 // step codec never hand-rolls a range check.
-[[nodiscard]] inline bool patternStepFromVar (const juce::var& v, PatternStep& outStep, gc::String& outReason,
+[[nodiscard]] inline bool patternStepFromVar (const gc::var& v, PatternStep& outStep, gc::String& outReason,
                                               int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
@@ -1963,17 +1961,17 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var patternToVar (const Pattern& pattern)
+[[nodiscard]] inline gc::var patternToVar (const Pattern& pattern)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("length", pattern.length);
     object->setProperty ("swing", pattern.swing);
     object->setProperty ("seed", (long long) pattern.seed);   // 64 bits of entropy, persisted as a signed int64
-    juce::Array<juce::var> steps;
+    gc::Array<gc::var> steps;
     for (const auto& step : pattern.steps)
         steps.add (patternStepToVar (step));
     object->setProperty ("steps", steps);
-    return juce::var (object);
+    return gc::var (object);
 }
 
 // `formatVersion` threads the v5-lenient/v6-strict offset split (story 10)
@@ -1981,7 +1979,7 @@ inline bool isContentHash64 (const gc::String& s)
 // the whole-record rule is unchanged. The default keeps every caller strict
 // (the build's own writer always stamps the current version); the loader
 // passes the loaded file's version.
-[[nodiscard]] inline bool patternFromVar (const juce::var& v, Pattern& outPattern, gc::String& outReason,
+[[nodiscard]] inline bool patternFromVar (const gc::var& v, Pattern& outPattern, gc::String& outReason,
                                           int formatVersion = kCurrentFormatVersion)
 {
     auto* object = v.getDynamicObject();
@@ -2465,23 +2463,23 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var clipToVar (const Clip& clip)
+[[nodiscard]] inline gc::var clipToVar (const Clip& clip)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("id", (long long) clip.id);
     object->setProperty ("trackId", (long long) clip.trackId);
-    object->setProperty ("name", toolkitText (clip.name));
+    object->setProperty ("name", clip.name);
     object->setProperty ("lengthBars", clip.lengthBars);
     object->setProperty ("follow", clip.follow);
-    juce::Array<juce::var> pads;
+    gc::Array<gc::var> pads;
     for (const int padId : clip.pads)
         pads.add (padId);
     object->setProperty ("pads", pads);
-    juce::Array<juce::var> steps;
+    gc::Array<gc::var> steps;
     for (const auto& step : clip.steps)
         steps.add (patternStepToVar (step));
     object->setProperty ("steps", steps);
-    return juce::var (object);
+    return gc::var (object);
 }
 
 // The strict read (the layer record's rule): every persisted field must
@@ -2489,7 +2487,7 @@ inline bool isContentHash64 (const gc::String& s)
 // threads the ONE validator's knownTrackIds (the loader passes the loaded
 // tracks; the persisted-history factory passes the lenient -1 and the
 // command's own apply re-validates).
-[[nodiscard]] inline bool clipFromVar (const juce::var& v, Clip& outClip, gc::String& outReason,
+[[nodiscard]] inline bool clipFromVar (const gc::var& v, Clip& outClip, gc::String& outReason,
                                        const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0,
                                        int formatVersion = kCurrentFormatVersion)
 {
@@ -2518,7 +2516,7 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "the clip record requires the 'name' key (a dropped key is malformed, never defaulted)";
         return false;
     }
-    outClip.name = fromToolkitText (object->getProperty ("name").toString());
+    outClip.name = object->getProperty ("name").toString();
     outClip.pads.clear();
     const auto padsVar = object->getProperty ("pads");
     if (! padsVar.isArray())
@@ -2558,16 +2556,16 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var arrangementSpanToVar (const ArrangementSpan& span)
+[[nodiscard]] inline gc::var arrangementSpanToVar (const ArrangementSpan& span)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("clipId", (long long) span.clipId);
     object->setProperty ("startBar", span.startBar);
     object->setProperty ("endBar", span.endBar);
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool arrangementSpanFromVar (const juce::var& v, ArrangementSpan& outSpan, gc::String& outReason)
+[[nodiscard]] inline bool arrangementSpanFromVar (const gc::var& v, ArrangementSpan& outSpan, gc::String& outReason)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -2597,13 +2595,13 @@ inline bool isContentHash64 (const gc::String& s)
 // persisted-history factory passes the lenient -1 and the command's own apply
 // re-validates).
 //==============================================================================
-[[nodiscard]] inline juce::var regionToVar (const AudioRegion& region)
+[[nodiscard]] inline gc::var regionToVar (const AudioRegion& region)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     object->setProperty ("id", (long long) region.id);
     object->setProperty ("trackId", (long long) region.trackId);
-    object->setProperty ("name", toolkitText (region.name));
-    object->setProperty ("hash", toolkitText (region.hashHex));
+    object->setProperty ("name", region.name);
+    object->setProperty ("hash", region.hashHex);
     object->setProperty ("startBar", region.startBar);
     object->setProperty ("lengthBars", region.lengthBars);
     object->setProperty ("sourceOffsetFrames", (long long) region.sourceOffsetFrames);
@@ -2611,10 +2609,10 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("fadeInFrames", (long long) region.fadeInFrames);
     object->setProperty ("fadeOutFrames", (long long) region.fadeOutFrames);
     object->setProperty ("loop", region.loop);
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool regionFromVar (const juce::var& v, AudioRegion& outRegion, gc::String& outReason,
+[[nodiscard]] inline bool regionFromVar (const gc::var& v, AudioRegion& outRegion, gc::String& outReason,
                                          const std::int64_t* knownTrackIds = nullptr, int knownTrackIdCount = 0)
 {
     auto* object = v.getDynamicObject();
@@ -2652,8 +2650,8 @@ inline bool isContentHash64 (const gc::String& s)
         outReason = "the region record requires the 'name' and 'hash' keys (a dropped key is malformed, never defaulted)";
         return false;
     }
-    outRegion.name = fromToolkitText (object->getProperty ("name").toString());
-    outRegion.hashHex = fromToolkitText (object->getProperty ("hash").toString()).toLowerCase();
+    outRegion.name = object->getProperty ("name").toString();
+    outRegion.hashHex = object->getProperty ("hash").toString().toLowerCase();
     if (! isValidRegion (outRegion, outReason, knownTrackIds, knownTrackIdCount))
         return false;
     return true;
@@ -2681,19 +2679,19 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var bankNamesToVar (const std::array<gc::String, gc::core::kPadBanks>& names)
+[[nodiscard]] inline gc::var bankNamesToVar (const std::array<gc::String, gc::core::kPadBanks>& names)
 {
-    juce::Array<juce::var> namesArray;
+    gc::Array<gc::var> namesArray;
     for (const auto& name : names)
-        namesArray.add (toolkitText (name));
-    return juce::var (namesArray);
+        namesArray.add (name);
+    return gc::var (namesArray);
 }
 
 // `formatVersion` threads the v10-lenient/v11-strict split: a v11 record
 // REQUIRES the 8-entry string array (the layer record's strict rule — a
 // dropped key is malformed, never defaulted); a v10 (or older) record reads
 // all names empty (the story-15 migration style).
-[[nodiscard]] inline bool bankNamesFromVar (const juce::var& v,
+[[nodiscard]] inline bool bankNamesFromVar (const gc::var& v,
                                             std::array<gc::String, gc::core::kPadBanks>& outNames,
                                             int formatVersion, gc::String& outReason)
 {
@@ -2711,7 +2709,7 @@ inline bool isContentHash64 (const gc::String& s)
     const auto* namesArray = v.getArray();
     for (int b = 0; b < gc::core::kPadBanks; ++b)
     {
-        outNames[(std::size_t) b] = fromToolkitText ((*namesArray)[b].toString());
+        outNames[(std::size_t) b] = (*namesArray)[b].toString();
         if (! isValidBankName (outNames[(std::size_t) b], outReason))
         {
             outReason = gc::String ("bank ") + gc::String (b) + ": " + outReason;
@@ -2721,9 +2719,9 @@ inline bool isContentHash64 (const gc::String& s)
     return true;
 }
 
-[[nodiscard]] inline juce::var docToVar (const ProjectDoc& doc)
+[[nodiscard]] inline gc::var docToVar (const ProjectDoc& doc)
 {
-    auto* object = new juce::DynamicObject();
+    auto* object = new gc::DynamicObject();
     // The writer always stamps the build's current version: the doc's field is
     // for load/comparison only, so a mutated doc can never save a container this
     // build's own loader would refuse.
@@ -2739,7 +2737,7 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("count_in_bars", doc.countInBars);
     object->setProperty ("quantise_strength", doc.quantiseStrength);
 
-    juce::Array<juce::var> tracks;
+    gc::Array<gc::var> tracks;
     for (const auto& track : doc.tracks)
         tracks.add (trackToVar (track));
     object->setProperty ("tracks", tracks);
@@ -2747,18 +2745,18 @@ inline bool isContentHash64 (const gc::String& s)
     // Story 13 (AD-24/D6): the master block — the ONE master state home.
     object->setProperty ("master", masterToVar (doc.master));
 
-    juce::Array<juce::var> assets;
+    gc::Array<gc::var> assets;
     for (const auto& asset : doc.assets)
     {
-        auto* assetObject = new juce::DynamicObject();
-        assetObject->setProperty ("hash", toolkitText (asset.hashHex));
-        assets.add (juce::var (assetObject));
+        auto* assetObject = new gc::DynamicObject();
+        assetObject->setProperty ("hash", asset.hashHex);
+        assets.add (gc::var (assetObject));
     }
     object->setProperty ("assets", assets);
 
     // The pad programs, sparse: only programmed pads are written. (AD-24: the
     // program's one home is the project doc.)
-    juce::Array<juce::var> pads;
+    gc::Array<gc::var> pads;
     for (const auto& program : doc.pads)
         pads.add (programToVar (program));
     object->setProperty ("pads", pads);
@@ -2768,17 +2766,17 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty (kPatternsKey, patternToVar (doc.pattern));
     // Story 14 (AD-9): the typed clips/arrangement vectors (the placeholder
     // var writes retired with v9).
-    juce::Array<juce::var> clipsArray;
+    gc::Array<gc::var> clipsArray;
     for (const auto& clip : doc.clips)
         clipsArray.add (clipToVar (clip));
     object->setProperty (kClipsKey, clipsArray);
-    juce::Array<juce::var> spansArray;
+    gc::Array<gc::var> spansArray;
     for (const auto& span : doc.arrangement)
         spansArray.add (arrangementSpanToVar (span));
     object->setProperty (kArrangementKey, spansArray);
     // Story 15 (AD-9): the typed regions vector (the clips/arrangement
     // pattern).
-    juce::Array<juce::var> regionsArray;
+    gc::Array<gc::var> regionsArray;
     for (const auto& region : doc.regions)
         regionsArray.add (regionToVar (region));
     object->setProperty (kRegionsKey, regionsArray);
@@ -2786,10 +2784,10 @@ inline bool isContentHash64 (const gc::String& s)
     // written (an empty name is a legal entry, the "Bank N" reading).
     object->setProperty ("bank_names", bankNamesToVar (doc.bankNames));
 
-    return juce::var (object);
+    return gc::var (object);
 }
 
-[[nodiscard]] inline bool docFromVar (const juce::var& v, ProjectDoc& outDoc, gc::String& outReason)
+[[nodiscard]] inline bool docFromVar (const gc::var& v, ProjectDoc& outDoc, gc::String& outReason)
 {
     auto* object = v.getDynamicObject();
     if (object == nullptr)
@@ -2944,7 +2942,7 @@ inline bool isContentHash64 (const gc::String& s)
     {
         auto* assetObject = assetVar.getDynamicObject();
         AssetRef asset;
-        asset.hashHex = assetObject != nullptr ? fromToolkitText (assetObject->getProperty ("hash").toString()) : gc::String();
+        asset.hashHex = assetObject != nullptr ? assetObject->getProperty ("hash").toString() : gc::String();
 
         const bool allHex = detail::isHexString (asset.hashHex);
         if (! allHex)
@@ -3003,7 +3001,7 @@ inline bool isContentHash64 (const gc::String& s)
                                     + "/0.." + gc::String (gc::core::kPadsPerBank - 1);
                     return false;
                 }
-                const auto hash = fromToolkitText (padObject->getProperty ("hash").toString()).toLowerCase();
+                const auto hash = padObject->getProperty ("hash").toString().toLowerCase();
                 if (! detail::isContentHash64 (hash))
                 {
                     outReason = "legacy pad entry has an empty, short or non-hex hash (assets are 64-digit lowercase hex content hashes, never paths)";

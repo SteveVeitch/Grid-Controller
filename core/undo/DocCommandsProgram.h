@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,6 @@
 #include "undo/UndoCommand.h"
 #include "undo/DocCommandsSupport.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 
 // Program command: SetPadProgramCommand (the pad program editor's one command, routing included).
 
@@ -83,9 +82,9 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setPadProgram"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("bank", bank);
         object->setProperty ("pad", pad);
         // Absent slots write NO key (the legacy "unassigned" reading); present
@@ -97,11 +96,11 @@ public:
         // The assets the forward added (the invariant's remove-if-added fact),
         // persisted so the factory's inverse removes them on undo exactly when
         // the runtime forward added them.
-        juce::Array<juce::var> added;
+        gc::Array<gc::var> added;
         for (const auto& hash : removeAssetsIfAdded)
-            added.add (toolkitText (hash));
+            added.add (hash);
         object->setProperty ("addedAssets", added);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override

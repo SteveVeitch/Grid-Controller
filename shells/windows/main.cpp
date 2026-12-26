@@ -16,6 +16,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <fstream>
 #include <string>
@@ -50,6 +51,7 @@
 #include "project/PackImporter.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
+#include "project/Zip.h"
 #include "ui/MainView.h"
 #include "ui/PadGrid.h"
 #include "ui/ProgramEditor.h"
@@ -61,6 +63,7 @@
 #include "WasapiOutputRouteSource.h"
 #include "base/String.h"
 #include "base/StringArray.h"
+#include "base/Json.h"
 #include "base/Time.h"
 #include "base/Math.h"
 #include "ToolkitTextBridge.h"
@@ -590,6 +593,17 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     return true;
 }
 
+bool readWholeFile (const juce::File& file, std::vector<char>& outBytes)
+{
+    juce::MemoryBlock block;
+    if (! file.loadFileAsData (block))
+        return false;
+    outBytes.resize (block.getSize());
+    if (block.getSize() > 0)
+        std::memcpy (outBytes.data(), block.getData(), block.getSize());
+    return true;
+}
+
 bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     using namespace gc::core;
     using namespace gc::core::project;
@@ -928,6 +942,33 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     {
         const auto xpaFile = smokeDir.getChildFile ("Smoke Pack.xpa");
         {
+            gc::ZipWriter writer;
+            bool writeOk = true;
+            const auto addPackFile = [&] (const juce::File& file, const gc::String& name)
+            {
+                std::vector<char> bytes;
+                if (! readWholeFile (file, bytes))
+                {
+                    writeOk = false;
+                    return;
+                }
+                if (! writer.addEntry (name, bytes.data(), bytes.size(), 0))
+                    writeOk = false;
+            };
+            addPackFile (packDir.getChildFile ("Expansion.xml"), "Expansion.xml");
+            addPackFile (packDir.getChildFile ("Cache.json"), "Cache.json");
+            addPackFile (packDir.getChildFile ("TagsCache.json"), "TagsCache.json");
+            addPackFile (packDir.getChildFile ("Alpha Kit.xpm"), "Alpha Kit.xpm");
+            addPackFile (packDir.getChildFile ("Beta Kit.xpm"), "Beta Kit.xpm");
+            addPackFile (packDir.getChildFile ("Alpha Kit.mpcpattern"), "Alpha Kit.mpcpattern");
+            for (const auto& name : wavNames)
+                addPackFile (packDir.getChildFile (gc::toolkitText (name)), name);
+            std::vector<char> archiveBytes;
+            if (! writeOk || ! writer.finish (archiveBytes))
+            {
+                services.log (LogSeverity::error, "pack smoke: the .xpa could not be written");
+                return false;
+            }
             juce::FileOutputStream out (xpaFile);
             if (! out.openedOk())
             {
@@ -936,23 +977,9 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
             }
             out.setPosition (0);
             out.truncate();
-            juce::ZipFile::Builder builder;
-            builder.addFile (packDir.getChildFile ("Expansion.xml"), 0, "Expansion.xml");
-            builder.addFile (packDir.getChildFile ("Cache.json"), 0, "Cache.json");
-            builder.addFile (packDir.getChildFile ("TagsCache.json"), 0, "TagsCache.json");
-            builder.addFile (packDir.getChildFile ("Alpha Kit.xpm"), 0, "Alpha Kit.xpm");
-            builder.addFile (packDir.getChildFile ("Beta Kit.xpm"), 0, "Beta Kit.xpm");
-            builder.addFile (packDir.getChildFile ("Alpha Kit.mpcpattern"), 0, "Alpha Kit.mpcpattern");
-            for (const auto& name : wavNames)
-                builder.addFile (packDir.getChildFile (gc::toolkitText (name)), 0, gc::toolkitText (name));
-            
-            double progress = 0.0;
+            if (archiveBytes.size() > 0)
+                out.write (archiveBytes.data(), archiveBytes.size());
             out.flush();
-            if (! builder.writeToStream (out, &progress))
-            {
-                services.log (LogSeverity::error, "pack smoke: the .xpa could not be written");
-                return false;
-            }
         }
 
         PackImporter::Analysis xpaAnalysis;
@@ -1078,7 +1105,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
             }
             fileText = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
         }
-        const auto parsed = juce::JSON::parse (gc::toolkitText (fileText));
+        const auto parsed = gc::Json::parse (fileText);
         auto* object = parsed.getDynamicObject();
         if (object == nullptr)
         {
@@ -1087,7 +1114,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         }
         object->setProperty ("format_version", 10);
         object->removeProperty ("bank_names");
-        const auto v10Text = juce::JSON::toString (parsed, true);
+        const auto v10Text = gc::Json::toString (parsed, true);
         if (! writeAtomically (fs, v11Path, v10Text.toRawUTF8(), v10Text.getNumBytesAsUTF8()).ok)
         {
             services.log (LogSeverity::error, "pack smoke: the v10 file could not be written");

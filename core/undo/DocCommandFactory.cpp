@@ -2,13 +2,12 @@
 
 #include "undo/DocCommands.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 #include "base/Math.h"
 
 namespace gc::core::undo::detail
 {
 
-[[nodiscard]] bool rebuildSetTempoRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetTempoRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -29,7 +28,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetCaptureTierRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetCaptureTierRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -57,7 +56,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetTrackMixerRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetTrackMixerRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -83,7 +82,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddTrackRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddTrackRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -256,7 +255,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetInsertRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetInsertRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -303,7 +302,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetMasterMixerRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetMasterMixerRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -334,7 +333,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetSendRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetSendRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -377,7 +376,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddAssetRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddAssetRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -415,7 +414,7 @@ namespace gc::core::undo::detail
             outReason = "the asset record's 'removedRegions' is not an array";
             return false;
         }
-        for (const auto& regionVar : (assetRegionsVar.isVoid() ? juce::Array<juce::var>() : *assetRegionsVar.getArray()))
+        for (const auto& regionVar : (assetRegionsVar.isVoid() ? gc::Array<gc::var>() : *assetRegionsVar.getArray()))
         {
             project::AudioRegion region;
             if (! project::regionFromVar (regionVar, region, outReason, nullptr, -1))
@@ -448,7 +447,7 @@ namespace gc::core::undo::detail
             outReason = "the asset record's 'whole' is not an array";
             return false;
         }
-        for (const auto& programVar : (wholeVar.isVoid() ? juce::Array<juce::var>() : *wholeVar.getArray()))
+        for (const auto& programVar : (wholeVar.isVoid() ? gc::Array<gc::var>() : *wholeVar.getArray()))
         {
             project::PadProgram program;
             if (! project::programFromVar (programVar, program, outReason, kHistoryRecordLenientVersion,
@@ -486,7 +485,7 @@ namespace gc::core::undo::detail
             outReason = "the asset record's 'patches' is not an array";
             return false;
         }
-        for (const auto& patchVar : (patchesVar.isVoid() ? juce::Array<juce::var>() : *patchesVar.getArray()))
+        for (const auto& patchVar : (patchesVar.isVoid() ? gc::Array<gc::var>() : *patchesVar.getArray()))
         {
             auto* patchObject = patchVar.getDynamicObject();
             ProgramPatch patch;
@@ -595,7 +594,7 @@ namespace gc::core::undo::detail
             // inverse removes one asset while a pad still references
             // another — the assignment⇔asset invariant would break on the
             // first undo. Refused, naming both.
-            const auto hash = fromToolkitText (padObject->getProperty ("hash").toString()).toLowerCase();
+            const auto hash = padObject->getProperty ("hash").toString().toLowerCase();
             if (hash != asset.hashHex)
             {
                 outReason = gc::String ("the asset record's pad entry (bank ") + gc::String (bank)
@@ -622,7 +621,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetPadProgramRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetPadProgramRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -681,7 +680,7 @@ namespace gc::core::undo::detail
     // assets would rebuild an inverse that removes assets the pad still
     // references — refused here, loudly, instead of at undo time.
     std::vector<gc::String> addedAssets;
-    const juce::var addedVar = object->getProperty ("addedAssets");
+    const gc::var addedVar = object->getProperty ("addedAssets");
     // A PRESENT addedAssets key must be an array — a silently-skipped
     // non-array would drop the remove-if-added facts and the rebuilt
     // inverse would never remove the assets the forward added.
@@ -693,7 +692,7 @@ namespace gc::core::undo::detail
     if (auto* addedArray = addedVar.getArray())
         for (const auto& hashVar : *addedArray)
         {
-            const auto hash = fromToolkitText (hashVar.toString()).toLowerCase();
+            const auto hash = hashVar.toString().toLowerCase();
             if (! project::detail::isContentHash64 (hash))
             {
                 outReason = "the setPadProgram record's addedAssets entry is not a 64-digit lowercase hex content hash";
@@ -711,7 +710,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetStepRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetStepRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -805,7 +804,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetStepNoteRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetStepNoteRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -847,7 +846,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetPatternLengthRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetPatternLengthRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -894,7 +893,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetCountInBarsRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetCountInBarsRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -940,7 +939,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildCommitTakeRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildCommitTakeRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -948,7 +947,7 @@ namespace gc::core::undo::detail
     // rebuilds both directions; every rebuilt side passes the ONE
     // validator's per-step rule and the slot identities must match.
     auto* object = record.getDynamicObject();
-    const auto entriesVar = object != nullptr ? object->getProperty ("entries") : juce::var();
+    const auto entriesVar = object != nullptr ? object->getProperty ("entries") : gc::var();
     if (! entriesVar.isArray())
     {
         outReason = "the commitTake record's 'entries' is not an array";
@@ -1070,7 +1069,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildQuantiseRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildQuantiseRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1144,7 +1143,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildImportPadKitRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildImportPadKitRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1170,7 +1169,7 @@ namespace gc::core::undo::detail
     }
     for (const auto& hashVar : *assetsVar.getArray())
     {
-        const auto hash = fromToolkitText (hashVar.toString()).toLowerCase();
+        const auto hash = hashVar.toString().toLowerCase();
         if (! project::detail::isContentHash64 (hash))
         {
             outReason = "the importPadKit record's assets entry is not a 64-digit lowercase hex content hash";
@@ -1195,7 +1194,7 @@ namespace gc::core::undo::detail
         }
         for (const auto& hashVar : *addedVar.getArray())
         {
-            const auto hash = fromToolkitText (hashVar.toString()).toLowerCase();
+            const auto hash = hashVar.toString().toLowerCase();
             if (! project::detail::isContentHash64 (hash))
             {
                 outReason = "the importPadKit record's addedAssets entry is not a 64-digit lowercase hex content hash";
@@ -1293,7 +1292,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetPadAssignmentRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetPadAssignmentRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1317,8 +1316,8 @@ namespace gc::core::undo::detail
                         + gc::String (gc::core::kPadsPerBank - 1);
         return false;
     }
-    const auto beforeHash = fromToolkitText (object->getProperty ("before").toString()).toLowerCase();
-    const auto afterHash = fromToolkitText (object->getProperty ("after").toString()).toLowerCase();
+    const auto beforeHash = object->getProperty ("before").toString().toLowerCase();
+    const auto afterHash = object->getProperty ("after").toString().toLowerCase();
     if (! (beforeHash.isEmpty() || project::detail::isContentHash64 (beforeHash))
         || ! (afterHash.isEmpty() || project::detail::isContentHash64 (afterHash)))
     {
@@ -1358,7 +1357,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddClipRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddClipRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1414,7 +1413,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetClipRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetClipRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1443,7 +1442,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildLoadClipRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildLoadClipRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1466,7 +1465,7 @@ namespace gc::core::undo::detail
         return false;
     }
     std::vector<project::PatternStep> preSteps;
-    const auto preVar = object != nullptr ? object->getProperty ("before") : juce::var();
+    const auto preVar = object != nullptr ? object->getProperty ("before") : gc::var();
     if (! preVar.isArray())
     {
         outReason = "the loadClip record's 'before' is not an array";
@@ -1492,7 +1491,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildCommitArrangementRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildCommitArrangementRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1539,7 +1538,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetSpanRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetSpanRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1580,7 +1579,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddRegionRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildAddRegionRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1595,7 +1594,7 @@ namespace gc::core::undo::detail
         return false;
     }
     const auto addedVar = object->getProperty (op == "addRegion" ? "addedAsset" : "removeAsset");
-    const gc::String addedHash = addedVar.isVoid() ? gc::String() : fromToolkitText (addedVar.toString()).toLowerCase();
+    const gc::String addedHash = addedVar.isVoid() ? gc::String() : addedVar.toString().toLowerCase();
     if (addedHash.isNotEmpty() && ! project::detail::isContentHash64 (addedHash))
     {
         outReason = gc::String (op) + " record carries an added-asset hash that is not a 64-digit lowercase hex content hash";
@@ -1614,7 +1613,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetRegionRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildSetRegionRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1644,7 +1643,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildApplyStepPresetRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildApplyStepPresetRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1681,7 +1680,7 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildImportPatternRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool rebuildImportPatternRecord (const gc::String& op, const gc::var& record,
                           CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
@@ -1721,7 +1720,7 @@ namespace gc::core::undo::detail
 
 namespace gc::core::undo
 {
-[[nodiscard]] bool makeCommandPairFromRecord (const gc::String& op, const juce::var& record,
+[[nodiscard]] bool makeCommandPairFromRecord (const gc::String& op, const gc::var& record,
                                               CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);

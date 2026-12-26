@@ -10,6 +10,11 @@
 
 #include <juce_core/juce_core.h>
 
+#include <cstddef>
+#include <cstdint>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include "Constants.h"
@@ -21,11 +26,13 @@
 #include "project/PackImporter.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
+#include "project/Zip.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
 #include "base/StringArray.h"
 #include "base/Math.h"
+#include "base/Json.h"
 #include "ToolkitTextBridge.h"
 
 namespace
@@ -74,6 +81,40 @@ std::vector<char> wavBytes (int numSamples)
     for (int i = 0; i < numSamples; ++i)
         pushU16 ((std::uint16_t) ((i % 900) * 7 - 3000));
     return bytes;
+}
+
+// Story 43: the .xpa fixtures are built with the core's own gc::ZipWriter.
+std::vector<char> readFileBytes (const juce::File& file)
+{
+    juce::MemoryBlock block;
+    if (! file.loadFileAsData (block))
+        return {};
+    const auto* data = static_cast<const char*> (block.getData());
+    return std::vector<char> (data, data + block.getSize());
+}
+
+bool writeZip (const juce::File& target, const std::vector<std::pair<juce::File, gc::String>>& entries,
+               int compressionLevel = 0)
+{
+    gc::ZipWriter writer;
+    for (const auto& entry : entries)
+    {
+        const auto bytes = readFileBytes (entry.first);
+        if (! writer.addEntry (entry.second, bytes.data(), bytes.size(), compressionLevel))
+            return false;
+    }
+    std::vector<char> archive;
+    if (! writer.finish (archive))
+        return false;
+    juce::FileOutputStream out (target);
+    if (! out.openedOk())
+        return false;
+    out.setPosition (0);
+    out.truncate();
+    if (! archive.empty())
+        out.write (archive.data(), archive.size());
+    out.flush();
+    return out.getStatus().wasOk();
 }
 
 // A two-kit synthesized pack (the F9 layout): Expansion.xml + Cache.json +
@@ -245,20 +286,20 @@ TEST_CASE ("story 16a: the .xpa zip-over-port path lands the same kits; a corrup
     SmokeHarness h ("xpa");
     const auto xpaFile = h.dir.getChildFile (gc::toolkitText ("Test Pack.xpa"));
     {
-        juce::FileOutputStream out (xpaFile);
-        REQUIRE (out.openedOk());
-        juce::ZipFile::Builder builder;
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Expansion.xml")), 0, "Expansion.xml");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Cache.json")), 0, "Cache.json");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("TagsCache.json")), 0, "TagsCache.json");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Alpha Kit.xpm")), 0, "Alpha Kit.xpm");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Beta Kit.xpm")), 0, "Beta Kit.xpm");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Alpha Kit.mpcpattern")), 0, "Alpha Kit.mpcpattern");
+        std::vector<std::pair<juce::File, gc::String>> entries;
+        const auto addEntry = [&entries, &h] (const char* name)
+        {
+            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), gc::String (name));
+        };
+        addEntry ("Expansion.xml");
+        addEntry ("Cache.json");
+        addEntry ("TagsCache.json");
+        addEntry ("Alpha Kit.xpm");
+        addEntry ("Beta Kit.xpm");
+        addEntry ("Alpha Kit.mpcpattern");
         for (const auto& name : h.fixture.wavNames)
-            builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText (name)), 0, gc::toolkitText (name));
-        double progress = 0.0;
-        CHECK (builder.writeToStream (out, &progress));
-        out.flush();
+            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), name);
+        REQUIRE (writeZip (xpaFile, entries));
     }
 
     PackImporter::Analysis analysis;
@@ -506,12 +547,12 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
             gc::ignoreUnused (h.fs.close (handle));
         }
         fileText = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-        const auto parsed = juce::JSON::parse (gc::toolkitText (fileText));
+        const auto parsed = gc::Json::parse (fileText);
         auto* object = parsed.getDynamicObject();
         REQUIRE (object != nullptr);
         object->setProperty ("format_version", 10);
         object->removeProperty ("bank_names");
-        const auto v10Text = juce::JSON::toString (parsed, true);
+        const auto v10Text = gc::Json::toString (parsed, true);
         REQUIRE (gc::core::project::writeAtomically (h.fs, path, v10Text.toRawUTF8(), v10Text.getNumBytesAsUTF8()).ok);
         ProjectDoc v10Loaded;
         REQUIRE (Container::load (h.fs, path, v10Loaded, nullptr, reason).ok);
@@ -530,7 +571,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
 
     // The strict rule: a v11 file without the bank_names key refuses.
     {
-        const auto parsed = juce::JSON::parse (gc::toolkitText ([&]
+        const auto parsed = gc::Json::parse ([&]
         {
             gc::String text;
             io::FileHandle handle = io::kInvalidFileHandle;
@@ -548,12 +589,12 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
                 gc::ignoreUnused (h.fs.close (handle));
             }
             return gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-        }()));
+        }());
         auto* object = parsed.getDynamicObject();
         REQUIRE (object != nullptr);
         object->setProperty ("format_version", 11);
         object->removeProperty ("bank_names");
-        const auto strictText = juce::JSON::toString (parsed, true);
+        const auto strictText = gc::Json::toString (parsed, true);
         REQUIRE (gc::core::project::writeAtomically (h.fs, path, strictText.toRawUTF8(), strictText.getNumBytesAsUTF8()).ok);
         ProjectDoc refused;
         gc::String refusedReason;
@@ -588,19 +629,19 @@ TEST_CASE ("story 16a: analyze and commit on different instances (the shells' tw
     // The archive variant: the port-read .xpa bytes travel in the Analysis too.
     const auto xpaFile = h.dir.getChildFile (gc::toolkitText ("Two Phase.xpa"));
     {
-        juce::FileOutputStream out (xpaFile);
-        REQUIRE (out.openedOk());
-        juce::ZipFile::Builder builder;
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Expansion.xml")), 0, "Expansion.xml");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Cache.json")), 0, "Cache.json");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("TagsCache.json")), 0, "TagsCache.json");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Alpha Kit.xpm")), 0, "Alpha Kit.xpm");
-        builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText ("Beta Kit.xpm")), 0, "Beta Kit.xpm");
+        std::vector<std::pair<juce::File, gc::String>> entries;
+        const auto addEntry = [&entries, &h] (const char* name)
+        {
+            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), gc::String (name));
+        };
+        addEntry ("Expansion.xml");
+        addEntry ("Cache.json");
+        addEntry ("TagsCache.json");
+        addEntry ("Alpha Kit.xpm");
+        addEntry ("Beta Kit.xpm");
         for (const auto& name : h.fixture.wavNames)
-            builder.addFile (h.fixture.dir.getChildFile (gc::toolkitText (name)), 0, gc::toolkitText (name));
-        double progress = 0.0;
-        CHECK (builder.writeToStream (out, &progress));
-        out.flush();
+            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), name);
+        REQUIRE (writeZip (xpaFile, entries));
     }
 
     PackImporter::Analysis archiveAnalysis;
@@ -842,6 +883,205 @@ TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing
     REQUIRE (commit.programs[0].layers.size() == 1);
     CHECK (commit.programs[0].layers[0].hashHex.isNotEmpty());
     CHECK (h.index.size() == 1);
+
+    h.dir.deleteRecursively();
+}
+
+//==============================================================================
+// Story 43: gc::ZipReader / gc::ZipWriter (miniz) - the story-40 zip fixture,
+// the writer round trip, bounded and damaged reads, and a deflated .xpa commit.
+//==============================================================================
+
+std::string readEpic3Fixture (const char* set, const char* name)
+{
+    const std::string path = std::string (GC_EPIC3_FIXTURES_DIR) + "/" + set + "/" + name;
+    std::ifstream in (path, std::ios::binary);
+    REQUIRE (in.good());
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+std::size_t findLocalDataOffset (const std::vector<char>& archive, std::size_t searchFrom)
+{
+    const auto byteAt = [&archive] (std::size_t index) { return static_cast<unsigned char> (archive[index]); };
+    const auto le16 = [&byteAt] (std::size_t index) { return static_cast<std::size_t> (byteAt (index)) | (static_cast<std::size_t> (byteAt (index + 1)) << 8); };
+    for (std::size_t i = searchFrom; i + 30 <= archive.size(); ++i)
+        if (byteAt (i) == 0x50 && byteAt (i + 1) == 0x4b && byteAt (i + 2) == 0x03 && byteAt (i + 3) == 0x04)
+            return i + 30 + le16 (i + 26) + le16 (i + 28);
+    return 0;
+}
+
+TEST_CASE ("story 43: the story-40 zip fixture reads back with the recorded metadata and content")
+{
+    const std::string archiveBytes = readEpic3Fixture ("zip", "archive.zip");
+    gc::ZipReader reader (archiveBytes.data(), archiveBytes.size());
+    REQUIRE (reader.getNumEntries() == 2);
+
+    std::string stored;
+    for (int i = 0; i < 120; ++i)
+        stored += "row " + std::to_string (i) + ": the quick brown fox jumps over the lazy dog\n";
+    std::string deflated;
+    for (int i = 0; i < 240; ++i)
+        deflated += "row " + std::to_string (i) + ": " + std::string (static_cast<std::size_t> (i % 17 + 1), 'a')
+                    + " and a repeated tail that deflate will compress well\n";
+
+    CHECK (stored.size() == 6250);
+    CHECK (deflated.size() == 16915);
+
+    const auto* storedEntry = reader.getEntry (0);
+    REQUIRE (storedEntry != nullptr);
+    CHECK (storedEntry->filename == "stored/note.txt");
+    CHECK (storedEntry->uncompressedSize == 6250);
+    CHECK (storedEntry->compressionMethod == 0);
+    CHECK_FALSE (storedEntry->isSymbolicLink);
+    CHECK_FALSE (storedEntry->isDirectory);
+    CHECK (storedEntry->externalFileAttributes == 0);
+    CHECK (storedEntry->fileTimeMs == 315532800000LL);
+
+    const auto* deflatedEntry = reader.getEntry (1);
+    REQUIRE (deflatedEntry != nullptr);
+    CHECK (deflatedEntry->filename == "deflated/note.txt");
+    CHECK (deflatedEntry->uncompressedSize == 16915);
+    CHECK (deflatedEntry->compressionMethod == 8);
+    CHECK_FALSE (deflatedEntry->isSymbolicLink);
+    CHECK_FALSE (deflatedEntry->isDirectory);
+    CHECK (deflatedEntry->externalFileAttributes == 0);
+    CHECK (deflatedEntry->fileTimeMs == 315532800000LL);
+
+    CHECK (reader.getEntry (gc::String ("deflated/note.txt")) == deflatedEntry);
+    CHECK (reader.getEntry (gc::String ("missing")) == nullptr);
+    CHECK (reader.getEntry (2) == nullptr);
+    CHECK (reader.getEntry (-1) == nullptr);
+
+    std::vector<char> content;
+    REQUIRE (reader.readEntry (0, content, 1u << 20) == gc::ZipReader::ReadStatus::ok);
+    CHECK (std::string (content.begin(), content.end()) == stored);
+    REQUIRE (reader.readEntry (1, content, 1u << 20) == gc::ZipReader::ReadStatus::ok);
+    CHECK (std::string (content.begin(), content.end()) == deflated);
+
+    CHECK (reader.readEntry (0, content, 6249) == gc::ZipReader::ReadStatus::tooLarge);
+    CHECK (content.empty());
+    CHECK (reader.readEntry (1, content, 16914) == gc::ZipReader::ReadStatus::tooLarge);
+    CHECK (content.empty());
+    CHECK (reader.readEntry (9, content, 1u << 20) == gc::ZipReader::ReadStatus::notFound);
+}
+
+TEST_CASE ("story 43: ZipWriter and ZipReader round trip stored and deflated entries; damaged archives refuse")
+{
+    const std::string storedPayload = "stored payload 0123456789 repeated repeated repeated";
+    std::string deflatedPayload;
+    for (int i = 0; i < 200; ++i)
+        deflatedPayload += "line " + std::to_string (i) + " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
+
+    gc::ZipWriter writer;
+    REQUIRE (writer.addEntry ("stored.txt", storedPayload.data(), storedPayload.size(), 0));
+    REQUIRE (writer.addEntry ("deflated.txt", deflatedPayload.data(), deflatedPayload.size(), 6));
+    REQUIRE (writer.addEntry ("folder/", nullptr, 0, 0));
+    std::vector<char> archive;
+    REQUIRE (writer.finish (archive));
+    REQUIRE (archive.size() > 100);
+
+    gc::ZipReader reader (archive.data(), archive.size());
+    REQUIRE (reader.getNumEntries() == 3);
+    CHECK (reader.getEntry (0)->filename == "stored.txt");
+    CHECK (reader.getEntry (1)->filename == "deflated.txt");
+    CHECK (reader.getEntry (2)->filename == "folder/");
+    CHECK (reader.getEntry (2)->isDirectory);
+    CHECK (reader.getEntry (gc::String ("deflated.txt")) == reader.getEntry (1));
+    CHECK (reader.getEntry (0)->compressionMethod == 0);
+    CHECK (reader.getEntry (1)->compressionMethod == 8);
+    CHECK (reader.getEntry (0)->fileTimeMs == 315532800000LL);
+    CHECK (reader.getEntry (1)->fileTimeMs == 315532800000LL);
+
+    std::vector<char> content;
+    REQUIRE (reader.readEntry (0, content, 1024) == gc::ZipReader::ReadStatus::ok);
+    CHECK (std::string (content.begin(), content.end()) == storedPayload);
+
+    CHECK (reader.readEntry (1, content, deflatedPayload.size() - 1) == gc::ZipReader::ReadStatus::tooLarge);
+    CHECK (content.empty());
+    REQUIRE (reader.readEntry (1, content, deflatedPayload.size()) == gc::ZipReader::ReadStatus::ok);
+    CHECK (std::string (content.begin(), content.end()) == deflatedPayload);
+
+    // A damaged stored entry (a flipped payload byte) fails its CRC: never ok.
+    {
+        std::vector<char> damaged = archive;
+        const std::size_t dataOffset = findLocalDataOffset (damaged, 0);
+        REQUIRE (dataOffset + 3 < damaged.size());
+        damaged[dataOffset + 3] ^= 0x5a;
+        gc::ZipReader damagedReader (damaged.data(), damaged.size());
+        REQUIRE (damagedReader.getNumEntries() == 3);
+        CHECK (damagedReader.readEntry (0, content, 1024) != gc::ZipReader::ReadStatus::ok);
+        CHECK (content.empty());
+    }
+
+    // A damaged deflated stream is corrupt too.
+    {
+        std::vector<char> damaged = archive;
+        const std::size_t storedDataOffset = findLocalDataOffset (damaged, 0);
+        const std::size_t deflatedHeaderSearch = storedDataOffset + storedPayload.size();
+        const std::size_t deflatedDataOffset = findLocalDataOffset (damaged, deflatedHeaderSearch);
+        REQUIRE (deflatedDataOffset > 0);
+        REQUIRE (deflatedDataOffset + 2 < damaged.size());
+        damaged[deflatedDataOffset + 2] ^= 0xff;
+        gc::ZipReader damagedReader (damaged.data(), damaged.size());
+        REQUIRE (damagedReader.getNumEntries() == 3);
+        CHECK (damagedReader.readEntry (1, content, 1u << 20) != gc::ZipReader::ReadStatus::ok);
+        CHECK (content.empty());
+    }
+
+    // Not a zip, a truncated archive and an empty buffer hold zero entries.
+    const std::string garbage = "not a zip archive at all, just some bytes";
+    gc::ZipReader garbageReader (garbage.data(), garbage.size());
+    CHECK (garbageReader.getNumEntries() == 0);
+    CHECK (garbageReader.getEntry (0) == nullptr);
+    CHECK (garbageReader.readEntry (0, content, 1024) == gc::ZipReader::ReadStatus::notFound);
+
+    std::vector<char> truncated (archive.begin(), archive.begin() + static_cast<std::ptrdiff_t> (archive.size() / 2));
+    gc::ZipReader truncatedReader (truncated.data(), truncated.size());
+    CHECK (truncatedReader.getNumEntries() == 0);
+
+    gc::ZipReader emptyReader (nullptr, 0);
+    CHECK (emptyReader.getNumEntries() == 0);
+}
+
+TEST_CASE ("story 43: a .xpa built with deflated entries analyses and commits identically")
+{
+    SmokeHarness h ("xpa-deflated");
+    const auto xpaFile = h.dir.getChildFile (gc::toolkitText ("Deflated Pack.xpa"));
+    {
+        std::vector<std::pair<juce::File, gc::String>> entries;
+        const auto addEntry = [&entries, &h] (const char* name)
+        {
+            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), gc::String (name));
+        };
+        addEntry ("Expansion.xml");
+        addEntry ("Cache.json");
+        addEntry ("TagsCache.json");
+        addEntry ("Alpha Kit.xpm");
+        addEntry ("Beta Kit.xpm");
+        addEntry ("Alpha Kit.mpcpattern");
+        for (const auto& name : h.fixture.wavNames)
+            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), name);
+        REQUIRE (writeZip (xpaFile, entries, 6));
+    }
+
+    PackImporter::Analysis analysis;
+    gc::String reason;
+    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (xpaFile), analysis, reason).ok, reason);
+    CHECK (analysis.fromArchive);
+    CHECK (analysis.packTitle == "Test Pack");
+    CHECK (analysis.kits.size() == 2);
+    CHECK (analysis.wavFiles.size() == 3);
+    CHECK (analysis.recognizedPatterns.size() == 1);
+
+    PackImporter::Commit commit;
+    REQUIRE_MESSAGE (h.pack.commit (analysis, { 0, 1 }, h.index, commit, reason).ok, reason);
+    CHECK (commit.kitsImported == 2);
+    CHECK (commit.wavsImported == 3);
+    CHECK (h.index.size() == 3);
+    REQUIRE (commit.programs.size() == 4);
+    CHECK (commit.programs[0].layers.size() == 2);
 
     h.dir.deleteRecursively();
 }

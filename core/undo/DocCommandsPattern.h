@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include "base/Variant.h"
 
 #include <algorithm>
 #include <array>
@@ -75,9 +75,9 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setStep"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("bank", bank);
         object->setProperty ("pad", pad);
         object->setProperty ("step", stepIndex);
@@ -88,7 +88,7 @@ public:
             object->setProperty ("before", project::patternStepToVar (before.step));
         if (after.present)
             object->setProperty ("after", project::patternStepToVar (after.step));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -236,15 +236,15 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setStepNote"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("bank", bank);
         object->setProperty ("pad", pad);
         object->setProperty ("step", stepIndex);
         object->setProperty ("note", note);        // the source key
         object->setProperty ("newNote", newNote);  // the target key
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -370,12 +370,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setPatternLength"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("before", before);
         object->setProperty ("after", after);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -415,12 +415,12 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "setSwing"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("before", before);
         object->setProperty ("after", after);
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -494,13 +494,13 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "applyStepPreset"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("bank", bank);
         object->setProperty ("before", stateToVar (before));
         object->setProperty ("after", stateToVar (after));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -585,20 +585,20 @@ public:
         return std::make_unique<ApplyStepPresetCommand> (bank, after, before);   // the exact inverse
     }
 
-    static juce::var stateToVar (const State& state)
+    static gc::var stateToVar (const State& state)
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("length", state.length);
         object->setProperty ("swing", state.swing);
         object->setProperty ("tempo", state.tempoMilliBpm);
-        juce::Array<juce::var> steps;
+        gc::Array<gc::var> steps;
         for (const auto& step : state.bankSteps)
             steps.add (project::patternStepToVar (step));
         object->setProperty ("steps", steps);
-        return juce::var (object);
+        return gc::var (object);
     }
 
-    static bool stateFromVar (const juce::var& v, State& out, gc::String& outReason)
+    static bool stateFromVar (const gc::var& v, State& out, gc::String& outReason)
     {
         auto* object = v.getDynamicObject();
         if (object == nullptr
@@ -617,7 +617,7 @@ public:
     // Story 38: the shared history-state step decoder/validator - the preset
     // record and the importPattern record use the same lenient step decode,
     // the ONE per-step validator and the duplicate check.
-    static bool decodeBankSteps (const juce::var& stepsVar, std::vector<project::PatternStep>& outSteps,
+    static bool decodeBankSteps (const gc::var& stepsVar, std::vector<project::PatternStep>& outSteps,
                                  gc::String& outReason)
     {
         auto* steps = stepsVar.getArray();
@@ -742,13 +742,13 @@ public:
 
     [[nodiscard]] gc::String op() const override { return "importPattern"; }
 
-    [[nodiscard]] juce::var record() const override
+    [[nodiscard]] gc::var record() const override
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("bank", bank);
         object->setProperty ("before", stateToVar (before));
         object->setProperty ("after", stateToVar (after));
-        return juce::var (object);
+        return gc::var (object);
     }
 
     [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
@@ -852,19 +852,19 @@ public:
         return std::make_unique<ImportPatternCommand> (bank, target, current);
     }
 
-    static juce::var stateToVar (const State& state)
+    static gc::var stateToVar (const State& state)
     {
-        auto* object = new juce::DynamicObject();
+        auto* object = new gc::DynamicObject();
         object->setProperty ("length", state.length);
         object->setProperty ("swing", state.swing);
-        juce::Array<juce::var> steps;
+        gc::Array<gc::var> steps;
         for (const auto& step : state.bankSteps)
             steps.add (project::patternStepToVar (step));
         object->setProperty ("steps", steps);
-        return juce::var (object);
+        return gc::var (object);
     }
 
-    static bool stateFromVar (const juce::var& v, State& out, gc::String& outReason)
+    static bool stateFromVar (const gc::var& v, State& out, gc::String& outReason)
     {
         auto* object = v.getDynamicObject();
         if (object == nullptr
