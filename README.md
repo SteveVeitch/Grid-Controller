@@ -1,11 +1,13 @@
 # Grid Controller
 
-A personal, standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7 (12 GB / 512 GB), built and validated on Windows 11 before the APK is installed on the device.
+A standalone, touch-only beatmaking app for the Samsung Galaxy Z Fold7 (12 GB / 512 GB), built and validated on Windows 11 before the APK is installed on the device. Shared under the MIT License (see `LICENSE`).
 
 ## Status
 
 **Epic 1 — all stories done** (1–20 plus 9a, 16a, 18a and the post-v1 stories 21 and 22).
 **v1.0.1** (2026-12-21): v1 is complete and accepted on the Fold7; both targets build and run today. v1.0.1 adds the in-app user manual and the release manual page (story 23, post-v1).
+**Epic 2** (stories 29–39, product features) is implemented and in `review` (owner device legs open).
+**Epic 3** (stories 40–50, the UI-toolkit exit) is implemented and in `review`: `core/`, `ui/`, `shells/windows/`, `shells/android/` and the test suite are toolkit-free, the build fetches only doctest, the app runs on the own `ui/fw/` framework and own Win32/Android hosts, and story 50 completed the cutover (toolkit deleted from every build file, `no_juce_check` ctest added, project licence MIT, `THIRD-PARTY-NOTICES.md`, records re-derived). Owner device legs remain open; see [`HANDOFF.md`](_bmad-output/HANDOFF.md) for the live per-story state.
 
 The **user manual** covers every deployed v1 feature (plus the post-v1 stories 20-23): it opens in both clients from the Library tab's `?` cell and ships as the standalone page [`docs/manual/GridController-User-Manual.md`](docs/manual/GridController-User-Manual.md) (rendered to `dist/GridController-v1.0.1-User-Manual.html`).
 The Epic 1 retrospective is complete (`accepted-with-open-items`) and its fix-now hardening items A1–A7 are done (note-move command, preset dormant-record validation, reset refusal ordering + serialised two-phase reset, reset verdict in both shells + Android shell drift sync, step-editor LEN drag round-trip). The remaining action items are owner/spec ledger items (A8–A14).
@@ -50,8 +52,10 @@ The project container is at **format_version 12** (stories 7/9/10/12/13/14/15/16
 each migrated it, and story 21 migrated v11 gate → length; older files load and
 re-stamp).
 
-**Planning & tracking:** the epic breakdown with every story is
-[`epic-1.md`](_bmad-output/planning-artifacts/epics/epic-1.md); the machine
+**Planning & tracking:** the epic breakdowns are
+[`epic-1.md`](_bmad-output/planning-artifacts/epics/epic-1.md),
+[`epic-2.md`](_bmad-output/planning-artifacts/epics/epic-2.md) and
+[`epic-3.md`](_bmad-output/planning-artifacts/epics/epic-3.md); the machine
 registry is [`stories.yaml`](_bmad-output/specs/spec-grid-controller/stories.yaml);
 live status is
 [`sprint-status.yaml`](_bmad-output/implementation-artifacts/sprint-status.yaml).
@@ -70,6 +74,8 @@ decisions.
 - [`.memlog.md`](_bmad-output/specs/spec-grid-controller/.memlog.md) — append-only decision log; `SPEC.md` is derived from it
 - [`ARCHITECTURE-SPINE.md`](_bmad-output/planning-artifacts/architecture/architecture-grid-controller-2026-11-26/ARCHITECTURE-SPINE.md) — the binding ADs (RT/non-RT core, one owner per state, ports)
 - [`epic-1.md`](_bmad-output/planning-artifacts/epics/epic-1.md) — Epic 1, containing every story with its status and coverage map
+- [`epic-2.md`](_bmad-output/planning-artifacts/epics/epic-2.md) — Epic 2, product features (stories 29–39)
+- [`epic-3.md`](_bmad-output/planning-artifacts/epics/epic-3.md) — Epic 3, the UI-toolkit exit (stories 40–50) and its blueprint [`epic-3-blueprint.md`](_bmad-output/implementation-artifacts/epic-3-blueprint.md)
 
 ## Target state — what the finished app looks like
 
@@ -162,20 +168,22 @@ A `SHA256SUMS.txt` accompanies the artifacts (SHA-256 of the exe and the apk). T
 
 | Path | Contents |
 |---|---|
-| `core/` | Platform-neutral C++20: `engine/` (RT voices, mixer, transport, telemetry, disk streaming), `project/`, `seq/` (scheduler + step presets), `undo/`, `export/` (mixdown + stems), `io/` (ports, latency model, capture, audition) |
-| `ui/` | Shared headless-testable components (`PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `Mixer`, `SessionGrid`, `ArrangeTimeline`, `MainView`, `ManualPane`/`ManualContent`) - all pane choreography lives here |
+| `core/` | Platform-neutral C++20: `base/` (String, Path, Array, var, Json, Time, AudioBuffer, Math, SHA-256, Utf8), `engine/` (RT voices, mixer, transport, telemetry, disk streaming), `project/` (container, own XML/zip, WAV/AIFF/MP3 readers, resampler), `seq/` (scheduler + presets), `undo/`, `export/` (mixdown + stems), `io/` (ports, latency model, capture, audition), `dsp/` |
+| `ui/` | Shared headless-testable panes on `ui/fw/` (own canvas, text, component tree, input, timers, TextEditor, Viewport): `PadGrid`, `AssignPane`, `ProgramEditor`, `Sequencer`, `LibraryPane`/`SampleEditor`, `Mixer`, `SessionGrid`, `ArrangeTimeline`, `MainView`, `ManualPane`/`ManualContent`, `ConfirmCard`, `PlatformPickers` - all pane choreography lives here |
 | `docs/manual/` | The authored user manual master (generated into compiled content and `dist/` HTML at build time) |
-| `scripts/` | The manual generator (`generate_manual.py`), manual staging (`stage-manual.ps1`), the Fold7 acceptance runner |
-| `shells/windows/` | WASAPI-exclusive adapter, output-route classifier (test-bed name heuristic), plain filesystem, console smoke + `--ui` |
-| `shells/android/` | AAudio adapter + output-route classifier (JNI/AudioManager), SAF/app-scoped files, activity + pad session, on-device tests |
-| `tests/` | doctest suites: `gc_core_tests`, `gc_ui_tests` |
-| `_bmad-output/` | Spec, Epic 1 + all stories, architecture spine, handoff, sprint status, deferred-work ledger. Start at [`_bmad-output/README.md`](_bmad-output/README.md). |
+| `scripts/` | The manual generator (`generate_manual.py`), manual staging (`stage-manual.ps1`), the Fold7 acceptance runner, shell-twin parity (`shell_twin_parity.py`) and the toolkit-free check (`no_juce_check.py`) |
+| `shells/windows/` | WASAPI-exclusive adapter, output-route classifier (test-bed name heuristic), plain filesystem (`std::filesystem`), own Win32 host/pickers/keyboard, console smoke + `--ui` |
+| `shells/android/` | AAudio adapter + output-route classifier (JNI/AudioManager), SAF/app-scoped files, own Android host/pickers and SAF bridge, activity + shell session, on-device tests |
+| `third_party/` | Vendored permissive dependencies: `minimp3/` (CC0), `miniz/` (MIT), `stb/` (`stb_truetype.h`, MIT/public domain); see `THIRD-PARTY-NOTICES.md` |
+| `tests/` | doctest suites: `gc_core_tests`, `gc_ui_tests` (toolkit-free fixtures via `tests/TestSupport.h`); pre-cutover fixtures under `tests/fixtures/epic3/` |
+| `_bmad-output/` | Spec, Epic 1–3 + all stories, architecture spine, handoff, sprint status, deferred-work ledger. Start at [`_bmad-output/README.md`](_bmad-output/README.md). |
 
 ## Verification today
 
-- 362 core test cases / 556,611 assertions and 162 UI cases / 6,901 assertions green; `ctest` 3/3 (including `manual_source_check`) 100% pass (gate at v1.0.1 - story 23, the in-app user manual; no core change, golden `affb3e0eddf2a747` + both export goldens unchanged).
-- Story 23 manual: `scripts/generate_manual.py` validates the 15-chapter master (ASCII, chapter/section structure, tab coverage, every `**NAME**` control label present in the `ui/` paint code) and `manual_source_check` byte-compares the built content against a fresh generation; 14 new `gc_ui_tests` cases cover content, markup, wrapping, geometry, navigation, scrolling, CLOSE/row taps and the MainView overlay (including the Bluetooth warning band staying uncovered). Android `build-fold7.bat` assembleDebug green with the generator hook (content version 1.0.1).
-- Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed**) runs it on the device, alongside `appfs_adapter_tests` (5/0) and both export goldens.
+- Windows gate (`build-windows.bat test`, `CMAKE_BUILD_PARALLEL_LEVEL=2`, story 50 cutover): **ctest 5/5** — `gc_core_tests` **509 cases / 569,454 assertions**, `gc_ui_tests` **390 cases / 43,813 assertions**, `manual_source_check`, `shell_twin_parity_check` and `no_juce_check` (325 files scanned) all green. `no_juce_check --self-test` PASS. Goldens `affb3e0eddf2a747` + both export goldens unchanged; container stays v12.
+- Story 50 cutover: the former AGPL UI toolkit is gone from every build file and the test tree (test-only `gc::testsupport::TestFile`), `ToolkitTextBridge.h` and the story-40 capture tool are deleted (fixtures kept), and a fresh detached worktree with an empty fetch cache builds 208 targets and passes ctest 5/5 fetching only doctest. `LICENSE` is MIT (`Copyright (c) 2026 Steve Veitch`); `THIRD-PARTY-NOTICES.md` lists doctest 2.4.12 (MIT), minimp3 (CC0-1.0), miniz 3.1.2 (MIT) and stb_truetype v1.28 (MIT or public domain).
+- Story 23 manual: `scripts/generate_manual.py` validates the 15-chapter master (ASCII, chapter/section structure, tab coverage, every `**NAME**` control label present in the `ui/` paint code) and `manual_source_check` byte-compares the built content against a fresh generation; the master is pinned `text eol=lf` so fresh checkouts stay LF. Android `build-fold7.bat assembleDebug` green (story 50 re-run).
+- Deterministic engine golden `affb3e0eddf2a747` bit-identical Windows x64 ↔ Fold7 ARM64, unchanged through every story since story 5; the on-device suite (`engine_tests`, **21 legs / 0 failed** at story 49) runs it on the device, alongside `appfs_adapter_tests` (6/0 at story 49) and both export goldens.
 - Export nulls: cross-platform whole-WAV FNV-1a `0x87a86aeb5a008909` (24-bit/48 kHz) and `0x1e4528859f1d50fa` (24-bit/44.1 kHz); export-vs-live is exact sample identity. Both goldens pass on **ARM64 as well as x64**.
 - Measured touch-to-RT latency inside the ±5 ms CAP-4 envelope: Fold7 **min 0.00 / mean 0.34 / max 2.00 ms** (1536-frame grant, 535 hits), Windows mean 0.21 / max 3.40 ms (3840-frame grant). The buffer-grant decision is settled in the story-19 run.
 - Story-19 acceptance run (2026-12-12/13, Fold7): 8-track / 5-region / 2-clip scenario over 120 s — 8/8 strips sounding, continuous playhead, voice peak 10/64; automated A3/A4/A5/A7 PASS, A6 PARTIAL (keyguard PIN not supplied), A1/A2 accepted as a small startup/transition underrun residue (remaining full-zero work is a ledgered post-v1 streamer task). The owner stamped story 19 done on 2026-12-13.
