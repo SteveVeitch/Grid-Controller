@@ -17,10 +17,15 @@
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
 #include "ui/ShellOrchestration.h"
+#include "ui/AssignPane.h"
+#include "ui/PlatformPickers.h"
+#include "ui/fw/All.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
 #include "ToolkitTextBridge.h"
+#include "FwTestFonts.h"
+#include "MainViewHarness.h"
 
 namespace
 {
@@ -1229,3 +1234,197 @@ TEST_CASE ("story 37 QA: bucketPeaks aggregates the shell's peak feed into the e
     CHECK (mapped[0].minV == -0.3f);
     CHECK (mapped[0].maxV == 0.6f);
 }
+
+//==============================================================================
+// Story 48 (Epic 3 P4, D48-c): the shared in-app remove-track confirmation card
+// and the platform picker's pure helpers.
+//==============================================================================
+
+TEST_SUITE ("story 48 confirm card")
+{
+namespace
+{
+bool docHasTrack (const project::ProjectDoc& doc, std::int64_t id)
+{
+    for (const auto& track : doc.tracks)
+        if (track.id == id)
+            return true;
+    return false;
+}
+
+// A fresh project with one track (id 3) in the doc and in the shell's mirrors.
+struct RemoveTrackFixture : gc::test::MainViewFixture
+{
+    ControllerFixture controller { "story48-remove-track" };
+    shell::ShellMirrors mirrors;
+    gc::ui::ConfirmCard* card = nullptr;
+
+    RemoveTrackFixture (int width = 1180, int height = 900,
+                        const char* scratchName = "story48-remove-track")
+        : gc::test::MainViewFixture (width, height), controller (scratchName)
+    {
+        REQUIRE (controller.controller.undo().push (
+            std::make_unique<undo::AddTrackCommand> (gc::testsupport::makeTrack (3, "Bass"))).ok);
+        mirrors.tracksMirror = controller.controller.doc().tracks;
+        shell::requestRemoveTrackConfirm (view, mirrors, 3);
+        card = gc::test::findConfirmCard (view);
+        REQUIRE (card != nullptr);
+    }
+
+    void tap (const gc::Rect<int>& cell) const
+    {
+        const gc::Point<float> centre = cell.getCentre().toFloat();
+        card->mouseDown (gc::test::makeMouseEvent (*card, centre, 1000));
+        card->mouseUp (gc::test::makeMouseEvent (*card, centre, 1001));
+    }
+};
+} // namespace
+
+TEST_CASE ("removeTrackPromptText and removeTrackConfirmKey pin the exact dialog wording")
+{
+    shell::ShellMirrors mirrors;
+    CHECK (gc::String (shell::removeTrackConfirmKey()) == "remove-track");
+    CHECK (shell::removeTrackPromptText (mirrors, 3)
+           == "Remove track 3? No pads are routed to it.");
+
+    // bank 0 pad 1 -> padId 1; bank 1 pad 2 -> padId 16 + 2 = 18.
+    mirrors.programs[1].outputTrackId = 3;
+    mirrors.programs[1].layers.push_back ({});
+    mirrors.programs[18].outputTrackId = 3;
+    mirrors.programs[18].layers.push_back ({});
+    CHECK (shell::removeTrackPromptText (mirrors, 3)
+           == "Remove track 3? Pads routed to it fall back to Master: bank 0 pad 1, bank 1 pad 2.");
+
+    // A routed program with no layers is not a hit.
+    mirrors.programs[1].layers.clear();
+    CHECK (shell::removeTrackPromptText (mirrors, 3)
+           == "Remove track 3? Pads routed to it fall back to Master: bank 1 pad 2.");
+}
+
+TEST_CASE ("story 48: Cancel on the remove-track card closes it and commits nothing")
+{
+    RemoveTrackFixture f;
+    REQUIRE (f.view.confirmOpen());
+    CHECK (f.view.openConfirmKey() == "remove-track");
+    CHECK (f.card->title() == "Remove track");
+    CHECK (f.card->message() == "Remove track 3? No pads are routed to it.");
+    CHECK (f.card->confirmLabel() == "Remove");
+    CHECK (f.card->cancelLabel() == "Cancel");
+
+    f.tap (f.card->cancelCell());
+    CHECK_FALSE (f.view.confirmOpen());
+    REQUIRE (f.mainListener.confirmChoices.size() == 1);
+    CHECK (f.mainListener.confirmChoices[0].key == "remove-track");
+    CHECK_FALSE (f.mainListener.confirmChoices[0].confirmed);
+
+    shell::resolveRemoveTrackConfirm (nullptr, f.mirrors, 3, false);
+    CHECK (f.controller.controller.undo().depth() == 1);   // only the AddTrackCommand
+    CHECK (docHasTrack (f.controller.controller.doc(), 3));
+}
+
+TEST_CASE ("story 48: Remove issues one undoable RemoveTrackCommand and a release outside the pressed cell fires nothing")
+{
+    RemoveTrackFixture f;
+    const auto confirm = f.card->confirmCell();
+    const auto cancel = f.card->cancelCell();
+
+    // Press Remove, release over Cancel: no decision, card stays open.
+    f.card->mouseDown (gc::test::makeMouseEvent (*f.card, confirm.getCentre().toFloat(), 1000));
+    f.card->mouseUp (gc::test::makeMouseEvent (*f.card, cancel.getCentre().toFloat(), 1001));
+    CHECK (f.mainListener.confirmChoices.empty());
+    CHECK (f.view.confirmOpen());
+
+    // Press and release inside Remove: one (key, true) decision, card closes.
+    f.tap (confirm);
+    CHECK_FALSE (f.view.confirmOpen());
+    REQUIRE (f.mainListener.confirmChoices.size() == 1);
+    CHECK (f.mainListener.confirmChoices[0].key == "remove-track");
+    CHECK (f.mainListener.confirmChoices[0].confirmed);
+
+    auto command = shell::removeTrackCommandFor (f.mirrors, 3);
+    REQUIRE (command != nullptr);
+    CHECK (dynamic_cast<undo::RemoveTrackCommand*> (command.get()) != nullptr);
+    REQUIRE (f.controller.controller.undo().push (std::move (command)).ok);
+    CHECK (f.controller.controller.undo().depth() == 2);
+    CHECK_FALSE (docHasTrack (f.controller.controller.doc(), 3));
+    REQUIRE (f.controller.controller.undo().undo().ok);
+    CHECK (docHasTrack (f.controller.controller.doc(), 3));
+}
+
+TEST_CASE ("story 48: the confirmation card covers the pane, strip and tabs, stops above the warning band, and keeps 44 px cells")
+{
+    RemoveTrackFixture f;
+    CHECK (f.view.confirmCardBounds() == f.view.getLocalBounds());
+
+    gc::ui::MainView::TransportState playbackOnly;
+    playbackOnly.playbackOnly = true;
+    f.view.setTransportState (playbackOnly);
+    REQUIRE (f.view.warningVisible());
+    CHECK (f.view.confirmCardBounds().getBottom() == f.view.warningBounds().getY());
+    CHECK_FALSE (f.view.confirmCardBounds().intersects (f.view.warningBounds()));
+
+    for (const auto& cell : { f.card->confirmCell(), f.card->cancelCell() })
+        CHECK (cell.getHeight() >= 44);
+    CHECK_FALSE (f.card->confirmCell().intersects (f.card->cancelCell()));
+
+    // Narrow cover width: the two cells stay separated and touch-target sized.
+    RemoveTrackFixture narrow (355, 832, "story48-remove-track-narrow");
+    for (const auto& cell : { narrow.card->confirmCell(), narrow.card->cancelCell() })
+        CHECK (cell.getHeight() >= 44);
+    CHECK_FALSE (narrow.card->confirmCell().intersects (narrow.card->cancelCell()));
+}
+
+TEST_CASE ("story 48: the card paint tokens, Escape key and overlay tab lock")
+{
+    if (! gc::Font::systemFontsLoaded())
+        REQUIRE (gc::test::installTestFonts());
+
+    RemoveTrackFixture f;
+    gc::Image image (f.card->getWidth(), f.card->getHeight());
+    gc::Graphics g (image);
+    f.card->paint (g);
+
+    const auto confirm = f.card->confirmCell();
+    const auto cancel = f.card->cancelCell();
+    // Sample near the cell's left edge, away from the centred text glyphs.
+    CHECK (image.getPixelAt (confirm.getX() + 4, confirm.getCentreY()).getARGB()
+           == gc::ui::PadUiColours::dangerRefusal);
+    CHECK (image.getPixelAt (cancel.getX() + 4, cancel.getCentreY()).getARGB()
+           == gc::ui::PadUiColours::buttonIdle);
+
+    // Escape cancels with the same key, and the overlay blocks taps on the tab bar.
+    const int tabBarH = 48;
+    const int cellW = f.view.getWidth() / gc::ui::MainView::tabCount;
+    const gc::Point<float> mixTab { (float) (cellW * 2 + cellW / 2), (float) (f.view.getHeight() - tabBarH / 2) };
+    f.view.mouseDown (gc::test::makeMouseEvent (f.view, mixTab, 2000));
+    CHECK (f.view.getTab() == gc::ui::MainView::Tab::perform);
+
+    CHECK (f.card->keyPressed (gc::Key::escape));
+    CHECK_FALSE (f.view.confirmOpen());
+    REQUIRE (f.mainListener.confirmChoices.size() == 1);
+    CHECK (f.mainListener.confirmChoices[0].key == "remove-track");
+    CHECK_FALSE (f.mainListener.confirmChoices[0].confirmed);
+}
+
+TEST_CASE ("story 48: splitFilterPatterns and withSuffixIfMissing implement the picker filter and save suffix rules")
+{
+    const auto patterns = gc::ui::splitFilterPatterns (gc::String ("*.wav;*.aif;*.aiff;*.mp3;*.xpa"));
+    REQUIRE (patterns.size() == 5);
+    CHECK (patterns[0] == "*.wav");
+    CHECK (patterns[1] == "*.aif");
+    CHECK (patterns[2] == "*.aiff");
+    CHECK (patterns[3] == "*.mp3");
+    CHECK (patterns[4] == "*.xpa");
+
+    const auto messy = gc::ui::splitFilterPatterns (gc::String ("  *.wav ; ;  *.gcpat.json  ; "));
+    REQUIRE (messy.size() == 2);
+    CHECK (messy[0] == "*.wav");
+    CHECK (messy[1] == "*.gcpat.json");
+    CHECK (gc::ui::splitFilterPatterns (gc::String()).isEmpty());
+
+    CHECK (gc::ui::withSuffixIfMissing ("Pattern-1", ".gcpat") == "Pattern-1.gcpat");
+    CHECK (gc::ui::withSuffixIfMissing ("Pattern-1.gcpat", ".gcpat") == "Pattern-1.gcpat");
+    CHECK (gc::ui::withSuffixIfMissing ("Pattern-1.GCPAT", ".gcpat") == "Pattern-1.GCPAT");
+    CHECK (gc::ui::withSuffixIfMissing ("", ".gcpat").isEmpty());
+}
+} // TEST_SUITE ("story 48 confirm card")

@@ -28,6 +28,7 @@ add_executable (gc_core_tests
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
 
 target_include_directories (gc_core_tests PRIVATE
+    "${PROJECT_SOURCE_DIR}"
     "${PROJECT_SOURCE_DIR}/shells/windows"
     "${PROJECT_SOURCE_DIR}/shells/android")
 
@@ -66,6 +67,8 @@ add_executable (gc_ui_tests
     FwComponentTests.cpp
     FwTestFonts.cpp
     FwTestFonts.h
+    MainViewHarness.h
+    Win32ShellTests.cpp
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.h")
 
@@ -80,7 +83,13 @@ target_link_libraries (gc_ui_tests
         doctest::doctest)
 
 if (WIN32)
-    target_link_libraries (gc_ui_tests PRIVATE gdi32)
+    target_sources (gc_ui_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/shells/windows/Win32Host.cpp"
+        "${PROJECT_SOURCE_DIR}/shells/windows/Win32Host.h"
+        "${PROJECT_SOURCE_DIR}/shells/windows/Win32Keyboard.cpp"
+        "${PROJECT_SOURCE_DIR}/shells/windows/Win32Keyboard.h")
+    target_compile_definitions (gc_ui_tests PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    target_link_libraries (gc_ui_tests PRIVATE gdi32 user32 advapi32)
 endif()
 
 add_test (NAME gc_ui_tests COMMAND gc_ui_tests)

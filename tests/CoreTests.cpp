@@ -18,6 +18,16 @@
 #include <string>
 #include <vector>
 
+#if defined(_WIN32)
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #include <windows.h>
+#endif
+
 #include "Constants.h"
 #include "MathOps.h"
 #include "project/PatternStepOrder.h"
@@ -658,3 +668,131 @@ TEST_CASE ("story 44: isValidUtf8 accepts well-formed text and rejects malformed
     CHECK_FALSE (accepts ("ab\xc3", 3));           // stray/truncated after ASCII
     CHECK_FALSE (accepts ("\x7b\x22\x61\x22\x3a\xff\xfe\x7d", 8)); // the ProjectTests invalid bytes
 }
+
+//==============================================================================
+// Story 48 (Epic 3 P4, D48-d): PlainFsAdapter's port parity after moving from
+// the toolkit File API to std::filesystem + raw Win32 handles.
+//==============================================================================
+
+TEST_SUITE ("story 48 port parity")
+{
+namespace
+{
+juce::File story48Dir (const char* name)
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                   .getChildFile (gc::toolkitText (gc::String ("gc-story48-") + name));
+    dir.deleteRecursively();
+    REQUIRE (dir.createDirectory().wasOk());
+    return dir;
+}
+
+void writeText (gc::shell::windows::PlainFsAdapter& fs, const gc::String& path, const char* text)
+{
+    gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+    REQUIRE (fs.open (path, gc::core::io::FileAccessMode::write, handle).ok);
+    REQUIRE (fs.write (handle, text, std::strlen (text)).ok);
+    REQUIRE (fs.flush (handle).ok);
+    REQUIRE (fs.close (handle).ok);
+}
+
+std::string readText (gc::shell::windows::PlainFsAdapter& fs, const gc::String& path)
+{
+    gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
+    REQUIRE (fs.open (path, gc::core::io::FileAccessMode::read, handle).ok);
+    std::string text;
+    char chunk[256] = {};
+    for (;;)
+    {
+        std::size_t got = 0;
+        REQUIRE (fs.read (handle, chunk, sizeof (chunk), got).ok);
+        if (got == 0)
+            break;
+        text.append (chunk, got);
+    }
+    REQUIRE (fs.close (handle).ok);
+    return text;
+}
+} // namespace
+
+TEST_CASE ("PlainFsAdapter: enumerate skips FILE_ATTRIBUTE_HIDDEN entries")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = story48Dir ("hidden");
+    const gc::String visible = gc::toolkitFullPath (dir.getChildFile ("visible.bin"));
+    const gc::String hidden = gc::toolkitFullPath (dir.getChildFile ("hidden.bin"));
+    writeText (fs, visible, "v");
+    writeText (fs, hidden, "h");
+
+#if defined(_WIN32)
+    REQUIRE (SetFileAttributesW (hidden.toWideCharPointer(), FILE_ATTRIBUTE_HIDDEN) != 0);
+#endif
+
+    std::vector<gc::String> names;
+    REQUIRE (fs.enumerate (gc::toolkitFullPath (dir), names).ok);
+    CHECK (std::find (names.begin(), names.end(), gc::String ("visible.bin")) != names.end());
+    CHECK (std::find (names.begin(), names.end(), gc::String ("hidden.bin")) == names.end());
+
+#if defined(_WIN32)
+    SetFileAttributesW (hidden.toWideCharPointer(), FILE_ATTRIBUTE_NORMAL);
+#endif
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("PlainFsAdapter: remove deletes an empty directory and refuses a non-empty one")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = story48Dir ("remove");
+    const gc::String empty = gc::toolkitFullPath (dir.getChildFile ("empty"));
+    const gc::String nonempty = gc::toolkitFullPath (dir.getChildFile ("nonempty"));
+    REQUIRE (juce::File (gc::toolkitText (empty)).createDirectory().wasOk());
+    REQUIRE (juce::File (gc::toolkitText (nonempty)).createDirectory().wasOk());
+    writeText (fs, nonempty + "/child.bin", "x");
+
+    REQUIRE (fs.remove (empty).ok);
+    bool exists = true;
+    REQUIRE (fs.exists (empty, exists).ok);
+    CHECK_FALSE (exists);
+
+    const auto refused = fs.remove (nonempty);
+    CHECK_FALSE (refused.ok);
+    CHECK (refused.reason.contains ("could not remove"));
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("PlainFsAdapter: rename replaces the target; a failed rename leaves the old target intact")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = story48Dir ("rename");
+    const gc::String source = gc::toolkitFullPath (dir.getChildFile ("source.bin"));
+    const gc::String target = gc::toolkitFullPath (dir.getChildFile ("target.bin"));
+    const gc::String missing = gc::toolkitFullPath (dir.getChildFile ("missing.bin"));
+    writeText (fs, target, "OLD");
+    writeText (fs, source, "NEW");
+
+    REQUIRE (fs.rename (source, target).ok);
+    CHECK (readText (fs, target) == "NEW");
+    bool exists = true;
+    REQUIRE (fs.exists (source, exists).ok);
+    CHECK_FALSE (exists);
+
+    writeText (fs, source, "FRESH");
+    const auto refused = fs.rename (missing, target);
+    CHECK_FALSE (refused.ok);
+    CHECK (readText (fs, target) == "NEW");
+
+    dir.deleteRecursively();
+}
+
+TEST_CASE ("PlainFsAdapter: open in write mode replaces existing contents without appending")
+{
+    gc::shell::windows::PlainFsAdapter fs;
+    const auto dir = story48Dir ("write-replace");
+    const gc::String path = gc::toolkitFullPath (dir.getChildFile ("contents.bin"));
+    writeText (fs, path, "A MUCH LONGER ORIGINAL CONTENT");
+    writeText (fs, path, "AB");
+    CHECK (readText (fs, path) == "AB");
+    dir.deleteRecursively();
+}
+} // TEST_SUITE ("story 48 port parity")
