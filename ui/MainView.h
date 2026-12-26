@@ -831,7 +831,7 @@ private:
             // painted program peek shows under the grid).
             if (widePerform)
             {
-                auto editorArea = pane.removeFromRight (juce::jmin (520, pane.getWidth() / 2));
+                auto editorArea = pane.removeFromRight (gc::minOf (520, pane.getWidth() / 2));
                 programViewport.setBounds (editorArea.reduced (4));
                 fitProgramToViewport();
                 padGrid.setBounds (pane.reduced (4));

@@ -104,7 +104,7 @@ std::vector<char> makeFixtureWavBytes (const Fixture& fixture)
                 env = t / fadeIn;
             const double remain = fixture.seconds - t;
             if (remain < fadeOut)
-                env = juce::jmin (env, remain / fadeOut);
+                env = gc::minOf (env, remain / fadeOut);
         }
 
         // Keep each fixture quiet (~-20 dBFS peak): the acceptance scenario

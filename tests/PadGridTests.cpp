@@ -90,11 +90,11 @@ struct GridGeometry
     [[nodiscard]] static GridGeometry compute()
     {
         GridGeometry g;
-        g.rowHeight = juce::jmin (32, height / 8);
-        g.modeCellWidth = juce::jmin (120, (width - 16) / 4);   // story 12: FOUR segments
-        g.bankCellWidth = juce::jmin (72, (width - 8 * 6) / gc::core::kPadBanks);
+        g.rowHeight = gc::minOf (32, height / 8);
+        g.modeCellWidth = gc::minOf (120, (width - 16) / 4);   // story 12: FOUR segments
+        g.bankCellWidth = gc::minOf (72, (width - 8 * 6) / gc::core::kPadBanks);
         g.tierRowHeight = 44;                               // the TierRow's fixed band (story 8)
-        g.tierCellWidth = juce::jmin (140, (width - 16) / 3);
+        g.tierCellWidth = gc::minOf (140, (width - 16) / 3);
         g.gridTop = 2 * g.rowHeight + 4 + g.tierRowHeight + 6;
         return g;
     }

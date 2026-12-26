@@ -358,7 +358,7 @@ public:
     [[nodiscard]] juce::Rectangle<int> importCard() const
     {
         const auto area = rowsArea();
-        return { area.getX() + 8, area.getY() + 4, area.getWidth() - 16, juce::jmin (220, area.getHeight() - 8) };
+        return { area.getX() + 8, area.getY() + 4, area.getWidth() - 16, gc::minOf (220, area.getHeight() - 8) };
     }
     [[nodiscard]] juce::Rectangle<int> importCloseCell() const
     {

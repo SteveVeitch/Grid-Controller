@@ -1123,7 +1123,7 @@ int Sequencer::lengthFromDragAxis (int axisPx) noexcept
     {
         const int percent = juce::jmax (gc::core::kMinStepLengthPercent,
                                         (axisPx + kLengthAxisPercentPx / 2) / kLengthAxisPercentPx);
-        return juce::jmin (100, percent);
+        return gc::minOf (100, percent);
     }
     if (axisPx < kLengthAxisOneBar)
     {
@@ -1133,7 +1133,7 @@ int Sequencer::lengthFromDragAxis (int axisPx) noexcept
     }
     const int beats = gc::clamp (0, kLengthAxisBeatNotches,
                                     (axisPx - kLengthAxisOneBar) / kLengthAxisBeatPx);
-    return juce::jmin (gc::core::kMaxStepLengthPercent,
+    return gc::minOf (gc::core::kMaxStepLengthPercent,
                        kLengthAxisOneBarPercent + beats * kLengthAxisBeatPercent);
 }
 

@@ -263,14 +263,14 @@ public:
         [[nodiscard]] int fadeInX() const
         {
             const auto total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
-            return ratioToX (fadeStrip(), (double) juce::jmin (cardFeed.region.fadeInFrames, total) / (double) total);
+            return ratioToX (fadeStrip(), (double) gc::minOf (cardFeed.region.fadeInFrames, total) / (double) total);
         }
         [[nodiscard]] int fadeOutX() const
         {
             const auto strip = fadeStrip();
             const auto total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
             // Counted from the right edge, so the ratio is mirrored.
-            const double ratio = (double) juce::jmin (cardFeed.region.fadeOutFrames, total) / (double) total;
+            const double ratio = (double) gc::minOf (cardFeed.region.fadeOutFrames, total) / (double) total;
             return visibleHandleX (strip, strip.getRight()
                                               - (int) (gc::clamp (0.0, 1.0, ratio) * (double) strip.getWidth()));
         }
@@ -1166,7 +1166,7 @@ public:
         {
             const auto viewport = laneViewport();
             const int stackH = juce::jmax (1, laneStackHeight());
-            const int thumbH = juce::jmin (viewport.getHeight(),
+            const int thumbH = gc::minOf (viewport.getHeight(),
                                            juce::jmax (44, viewport.getHeight() * viewport.getHeight() / stackH));
             const int maxScroll = maxLaneScroll();
             const int travel = juce::jmax (0, viewport.getHeight() - thumbH);
@@ -1274,7 +1274,7 @@ public:
         g.height = getHeight();
         const auto includeCardTop = [&g] (int top)
         {
-            g.overlayTop = g.overlayTop == 0 ? top : juce::jmin (g.overlayTop, top);
+            g.overlayTop = g.overlayTop == 0 ? top : gc::minOf (g.overlayTop, top);
         };
         if (regionCard.isVisible())
             includeCardTop (g.cardRect().getY());
@@ -1533,7 +1533,7 @@ public:
         dragSpan = gc::core::project::ArrangementSpan {};
         dragSpan.clipId = feed.selectedClipId;
         dragSpan.startBar = startBar;
-        dragSpan.endBar = juce::jmin (gc::core::kMaxArrangementBars, startBar + lengthBars);
+        dragSpan.endBar = gc::minOf (gc::core::kMaxArrangementBars, startBar + lengthBars);
         dragMode = DragMode::place;
         dragAnchorBar = 0;
         repaint();
@@ -1584,7 +1584,7 @@ public:
             const int newStart = gc::clamp (0, gc::core::kMaxArrangementBars - 1, g.xToBar (event.position.toInt().x) - dragAnchorBar);
             const int spanLength = dragSpan.endBar - dragSpan.startBar;
             dragPreviewStart = newStart;
-            dragPreviewEnd = juce::jmin (gc::core::kMaxArrangementBars, newStart + spanLength);
+            dragPreviewEnd = gc::minOf (gc::core::kMaxArrangementBars, newStart + spanLength);
         }
         else if (dragMode == DragMode::resize)
         {
@@ -1598,7 +1598,7 @@ public:
             const int startBar = g.xToBar (event.position.toInt().x);
             const int lengthBars = juce::jmax (1, dragSpan.endBar - dragSpan.startBar);
             dragPreviewStart = startBar;
-            dragPreviewEnd = juce::jmin (gc::core::kMaxArrangementBars, startBar + lengthBars);
+            dragPreviewEnd = gc::minOf (gc::core::kMaxArrangementBars, startBar + lengthBars);
         }
         repaint();
     }
@@ -1679,7 +1679,7 @@ public:
             const int finalStart = dragged ? startBar : g.xToBar (event.position.toInt().x);
             const int lengthBars = juce::jmax (1, endBar - startBar);
             listener.arrangeSpanPlace (dragSpan.clipId, finalStart,
-                                       juce::jmin (gc::core::kMaxArrangementBars, finalStart + lengthBars));
+                                       gc::minOf (gc::core::kMaxArrangementBars, finalStart + lengthBars));
             repaint();
             return;
         }

@@ -24,7 +24,7 @@ void PadGrid::resized()
     if (bounds.isEmpty())
         return;
 
-    const int rowHeight = juce::jmin (32, bounds.getHeight() / 8);
+    const int rowHeight = gc::minOf (32, bounds.getHeight() / 8);
     // Story 8: the TierRow's fixed height — clears the ≥ 44 dp touch-target
     // constraint (ui-framework §2) at device density on both shells' screens.
     constexpr int tierRowHeight = 44;
@@ -35,7 +35,7 @@ void PadGrid::resized()
     auto modeRow = bounds.removeFromTop (rowHeight);
     // Story 12: FOUR segments (Play / Assign / Mute / Note — ui-framework
     // §3's ModeRow), the same strip split four ways.
-    const int modeCellWidth = juce::jmin (120, (bounds.getWidth() - 16) / 4);
+    const int modeCellWidth = gc::minOf (120, (bounds.getWidth() - 16) / 4);
     for (int m = 0; m < 4; ++m)
     {
         if (m != 0)
@@ -44,7 +44,7 @@ void PadGrid::resized()
     }
 
     bounds.removeFromTop (4);
-    const int bankCellWidth = juce::jmin (72, (bounds.getWidth() - 8 * 6) / gc::core::kPadBanks);
+    const int bankCellWidth = gc::minOf (72, (bounds.getWidth() - 8 * 6) / gc::core::kPadBanks);
     auto bankRow = bounds.removeFromTop (rowHeight);
     for (int b = 0; b < gc::core::kPadBanks; ++b)
     {
@@ -56,7 +56,7 @@ void PadGrid::resized()
     // The tier strip: a third row, the same pattern — three segments sharing
     // the width (the values, not the layout, come from the locked constants).
     auto tierRow = bounds.removeFromTop (tierRowHeight);
-    const int tierCellWidth = juce::jmin (140, (bounds.getWidth() - 16) / 3);
+    const int tierCellWidth = gc::minOf (140, (bounds.getWidth() - 16) / 3);
     for (int t = 0; t < 3; ++t)
     {
         if (t != 0)

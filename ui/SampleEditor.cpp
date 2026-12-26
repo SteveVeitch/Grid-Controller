@@ -66,7 +66,7 @@ void SampleEditor::paint (juce::Graphics& g)
             float hi = -1.0f;
             for (int b = b0; b <= b1; ++b)
             {
-                lo = juce::jmin (lo, entry.peaks[(std::size_t) b].minV);
+                lo = gc::minOf (lo, entry.peaks[(std::size_t) b].minV);
                 hi = juce::jmax (hi, entry.peaks[(std::size_t) b].maxV);
             }
             if (lo > hi)
@@ -195,7 +195,7 @@ double SampleEditor::minVisibleSpan() const
     const int width = waveBounds().getWidth();
     double span = (double) width / kEditorMaxZoomPxPerFrame;
     span = juce::jmax (1.0, span);
-    return juce::jmin (span, (double) juce::jmax<std::int64_t> (1, entry.lengthSamples));
+    return gc::minOf (span, (double) juce::jmax<std::int64_t> (1, entry.lengthSamples));
 }
 
 //==============================================================================
@@ -454,7 +454,7 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
         const int outX = xAtFrame (outFrame);
         const int dIn = std::abs (position.x - inX);
         const int dOut = std::abs (position.x - outX);
-        if (juce::jmin (dIn, dOut) <= kHandleGrabPx)
+        if (gc::minOf (dIn, dOut) <= kHandleGrabPx)
         {
             dragging = dIn <= dOut ? Drag::in : Drag::out;
             handlePreviewIn = inFrame;

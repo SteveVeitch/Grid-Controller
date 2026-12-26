@@ -248,7 +248,7 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
     {
         outReason = "pack analysis: '" + programName + "' is not a readable .xpm program"
                         + juce::String (" (") + juce::String ((int) bytes.size()) + juce::String (" bytes: ")
-                                            + programText.substring (0, juce::jmin (120, programText.length())) + juce::String (")");
+                                            + programText.substring (0, gc::minOf (120, programText.length())) + juce::String (")");
         return io::PortStatus::failure (outReason);
     }
     outKit.programName = childText (*programElement, "ProgramName", programName);
@@ -358,7 +358,7 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
                     countKind (unsupported, "TuneFine cents (the app tunes in whole semitones)", 1);
                 const int velStart = intField (*layerElement, "VelStart", gc::core::kDefaultBandLow - 1);
                 const int velEnd = intField (*layerElement, "VelEnd", gc::core::kDefaultBandHigh);
-                layer.bandLow = clampCounted (juce::jmin (velStart, velEnd), gc::core::kMinBandVelocity,
+                layer.bandLow = clampCounted (gc::minOf (velStart, velEnd), gc::core::kMinBandVelocity,
                                               gc::core::kMaxBandVelocity, unsupported,
                                               "velocity band clamp (1..127)");
                 layer.bandHigh = clampCounted (juce::jmax (velStart, velEnd), gc::core::kMinBandVelocity,

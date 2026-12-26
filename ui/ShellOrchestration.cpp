@@ -736,7 +736,7 @@ void projectShellDuplicate (gc::core::project::ProjectController* controller,
     for (int n = 2; n < 10000; ++n)
     {
         const juce::String suffix = "-" + juce::String (n);
-        const int keep = juce::jmin (base.length(), 32 - suffix.length());
+        const int keep = gc::minOf (base.length(), 32 - suffix.length());
         const juce::String candidate = base.substring (0, keep) + suffix;
         bool taken = false;
         for (const auto& other : existing)
@@ -915,7 +915,7 @@ std::vector<PadGrid::ProgramInfo> gridProgramVector (const ShellMirrors& mirrors
             info.zoneCount = (int) program.zones.size();
             info.keyBase = program.zones.front().keyLow;
             for (const auto& zone : program.zones)
-                info.keyBase = juce::jmin (info.keyBase, zone.keyLow);
+                info.keyBase = gc::minOf (info.keyBase, zone.keyLow);
             info.name = names.sampleNameFor (program.zones.front().hashHex);
         }
         else
@@ -1040,7 +1040,7 @@ void pushPatternToViews (MainView* mainView, const ShellMirrors& mirrors, bool c
     {
         keyBase = gc::core::kMaxNote;
         for (const auto& zone : rowProgram.zones)
-            keyBase = juce::jmin (keyBase, zone.keyLow);
+            keyBase = gc::minOf (keyBase, zone.keyLow);
     }
     mainView->stepsPane().setNoteEditorFeeds (rowIsMelodic, keyBase);
 }
@@ -1291,13 +1291,13 @@ std::vector<SampleEditor::Peak> bucketPeaksImpl (int sourceCount, int count, Get
         int s0 = (int) ((std::int64_t) sourceCount * b / count);
         int s1 = (int) ((std::int64_t) sourceCount * (b + 1) / count);
         s0 = gc::clamp (0, sourceCount - 1, s0);
-        s1 = juce::jmin (sourceCount, juce::jmax (s0 + 1, s1));
+        s1 = gc::minOf (sourceCount, juce::jmax (s0 + 1, s1));
         float lo = 1.0f;
         float hi = -1.0f;
         for (int i = s0; i < s1; ++i)
         {
             const auto peak = getPeak (i);
-            lo = juce::jmin (lo, peak.minV);
+            lo = gc::minOf (lo, peak.minV);
             hi = juce::jmax (hi, peak.maxV);
         }
         if (lo > hi)

@@ -399,14 +399,14 @@ public:
         {
             if (! std::isfinite (zoomIn) || zoomIn < 1.0f)
                 return 1.0f;
-            return juce::jmin (zoomIn, maxZoomFor (widthIn, lengthIn));
+            return gc::minOf (zoomIn, maxZoomFor (widthIn, lengthIn));
         }
 
         [[nodiscard]] static int columnWidthFor (int widthIn, int lengthIn, float zoomIn) noexcept
         {
             const int fit = fitColumnWidth (widthIn, lengthIn);
             const int ceiling = juce::jmax (fit, maxColWidth);
-            return juce::jmax (2, juce::jmin (ceiling,
+            return juce::jmax (2, gc::minOf (ceiling,
                                               (int) std::lround ((double) fit * (double) zoomIn)));
         }
 
@@ -438,7 +438,7 @@ public:
 
         [[nodiscard]] int lastVisibleColumn() const noexcept
         {
-            return juce::jmin (length - 1, firstCol + visibleColCount - 1);
+            return gc::minOf (length - 1, firstCol + visibleColCount - 1);
         }
 
         [[nodiscard]] bool columnVisible (int col) const noexcept
@@ -489,14 +489,14 @@ public:
         {
             const int gridRight = gridLeft() + juce::jmax (0, width - 12 - nameCellW);
             const int left = juce::jmax (gridLeft(), columnLeft (col));
-            const int right = juce::jmin (gridRight,
-                                          columnLeft (juce::jmin (length, col + gc::core::kSixteenthsPerBeat)));
+            const int right = gc::minOf (gridRight,
+                                          columnLeft (gc::minOf (length, col + gc::core::kSixteenthsPerBeat)));
             return { left, beatTop, juce::jmax (0, right - left), beatHeaderH };
         }
 
         [[nodiscard]] juce::Rectangle<int> bankCell (int bank) const
         {
-            const int cellW = juce::jmin (72, (width - 12 - (gc::core::kPadBanks - 1) * gap) / gc::core::kPadBanks);
+            const int cellW = gc::minOf (72, (width - 12 - (gc::core::kPadBanks - 1) * gap) / gc::core::kPadBanks);
             return { 6 + bank * (cellW + gap), 0, cellW, bankRowH };
         }
 
@@ -716,7 +716,7 @@ public:
         for (const auto& record : pattern.steps)
             if (record.bank == bank && record.pad == selectedRow && record.note != gc::core::kNoteUnset)
             {
-                minNote = juce::jmin (minNote, (int) record.note);
+                minNote = gc::minOf (minNote, (int) record.note);
                 maxNote = juce::jmax (maxNote, (int) record.note);
             }
         if (minNote > maxNote)

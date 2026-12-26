@@ -471,7 +471,7 @@ private:
     [[nodiscard]] juce::Rectangle<int> editorCardBounds() const
     {
         const auto g = geometry();
-        const int cardW = juce::jmin (320, g.width - 16);
+        const int cardW = gc::minOf (320, g.width - 16);
         const int cardH = 220;
         const int x = gc::clamp (8, juce::jmax (8, g.width - cardW - 8), g.width - cardW - 8);
         const int y = gc::clamp (8, juce::jmax (8, g.height - cardH - 8), g.height - cardH - 8);

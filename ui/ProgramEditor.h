@@ -868,7 +868,7 @@ public:
                 return;
             const std::int64_t sample = geometry.xToLoop (position.x, waveDomainLength);
             const int sampleInt = (int) gc::clamp ((std::int64_t) 0,
-                                                      juce::jmin (waveDomainLength, (std::int64_t) gc::core::kMaxDecodedSamples),
+                                                      gc::minOf (waveDomainLength, (std::int64_t) gc::core::kMaxDecodedSamples),
                                                       sample);
             const int otherEdge = dragParam == zoneLoopStart
                                       ? currentZoneLoop (dragLayer, zoneLoopEnd)
