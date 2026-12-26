@@ -101,7 +101,7 @@ Implemented 2026-12-26 (commits `ee8bde6`, `9eace49`, `1e694a5`, `cd06d60`, `d36
 
 - Windows gate 2026-12-26 (`build-windows.bat test`, `CMAKE_BUILD_PARALLEL_LEVEL=2`, at `d369c12`): ctest **5/5** (gc_core_tests, gc_ui_tests, manual_source_check, shell_twin_parity_check, no_juce_check); `gc_core_tests` **509 cases / 569,454 assertions**; `gc_ui_tests` **390 cases / 43,813 assertions** (counts unchanged); goldens `affb3e0eddf2a747`, `0x87a86aeb5a008909`, `0x1e4528859f1d50fa` asserted inside the passing suite; manual master byte-identical to baseline (`git diff` over the story range empty).
 - `python scripts/no_juce_check.py --self-test` PASS; `python scripts/no_juce_check.py --root .` PASS - 325 files scanned, no toolkit mentions.
-- **AC2 machine evidence (W155):** fresh detached worktree of `d369c12` at `%TEMP%\gc-w155`, configured with `-G Ninja -B build -S . -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_BASE_DIR=<wt>\.fetch` (empty dir), built 208 targets, ctest **5/5** (gc_core_tests 509/569,454; gc_ui_tests 390/43,813; manual/twin/no_juce green); `.fetch` contained only `doctest-{build,src,subbuild}` - nothing else fetched.
+- **AC2 machine evidence (W155):** fresh detached worktree of `d369c12` at `%TEMP%\gc-w155`, configured with `-G Ninja -B build -S . -DCMAKE_BUILD_TYPE=Release -DFETCHCONTENT_BASE_DIR=<wt>\.fetch` (empty dir), built 208 targets, ctest **5/5** (gc_core_tests 509/569,454; gc_ui_tests 390/43,813; manual/twin/no_juce green); `.fetch` contained only `doctest-{build,src,subbuild}` - nothing else fetched. Re-run at HEAD `2bbb263` after the records/QA commits: fresh worktree, empty fetch dir, 208 targets built, ctest **5/5**, `.fetch` only `doctest-{build,src,subbuild}`.
 - Android compile gate: `shells/android/app/.cxx` deleted, `build-fold7.bat assembleDebug` -> BUILD SUCCESSFUL in 26 s.
 - Goldens/container: container stays v12; no user-facing change (manual untouched).
 
@@ -111,6 +111,16 @@ Implemented 2026-12-26 (commits `ee8bde6`, `9eace49`, `1e694a5`, `cd06d60`, `d36
 - **AC2: PASS (machine evidence; W155 owner leg OPEN)** - fresh worktree + empty fetch dir configures, builds and passes 5/5; only doctest fetched.
 - **AC3: PASS** - stack table lists every dependency with version + licence; `THIRD-PARTY-NOTICES.md` matches it (doctest 2.4.12 MIT, minimp3 CC0-1.0, miniz 3.1.2 MIT, stb_truetype v1.28 MIT/public domain; former toolkit row removed).
 - **AC4: OPEN (F171 owner leg)** - needs the Fold7 release build, three acceptance runs (0 underruns each), ARM64 `engine_tests` + `appfs_adapter_tests`, 24-bit export null against the Windows export and relink 0 missing; not run this session (device locked). Compile gate green.
+
+## QA record (2026-12-26, `c91d1f5` + fresh run at `2bbb263`)
+
+- **AC1 PASS:** ctest 5/5 (re-run), `gc_core_tests` 509/569,454, `gc_ui_tests` 390/43,813, goldens asserted, `no_juce_check --self-test` and root scan PASS (325 files); `rg -i juce core ui shells tests scripts` empty outside the permitted `no_juce_check` spelling.
+- **AC2 PASS on machine evidence; W155 owner leg OPEN:** fresh detached worktree at `d369c12` (and re-run at HEAD `2bbb263`) built 208 targets and passed 5/5 with only `doctest-*` fetched; `.gitattributes` manual `text eol=lf` and CRLF indented JSON fixtures verified via `git cat-file`.
+- **AC3 PASS:** spine stack rows 201-206 and `THIRD-PARTY-NOTICES.md` agree (doctest 2.4.12 MIT, minimp3 CC0-1.0, miniz 3.1.2 MIT, stb_truetype v1.28 MIT or public domain); old toolkit row removed; `LICENSE` MIT `Copyright (c) 2026 Steve Veitch`.
+- **AC4 OPEN:** F171 not run (device locked); `build-fold7.bat assembleDebug` green recorded by dev.
+- **Manual currency:** `docs/manual` diff empty across `9551c07..2bbb263`; all commits `[no-manual]`; no user-facing behaviour changed.
+- **Records:** D50-c/D50-e verified (spine, arch memlog 72, spec memlog 161-163 and `SPEC.md` re-derive, epic-1 pointer, capture tool + `ToolkitTextBridge.h` deleted with fixtures kept, `TestFile` rewrite, deferred-work story-50 entry, sprint-status, Triage Log "(none yet)").
+- Non-blocking: each indented JSON fixture has a single trailing LF among its CRLF lines (the gate passes on these bytes; `stripOneTrailingNewline` removes it); Spike residue ledgered for story 51; three-lens review gate still owed - no `done` stamp.
 
 ## Review Triage Log
 
