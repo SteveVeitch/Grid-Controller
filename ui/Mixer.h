@@ -163,7 +163,7 @@ public:
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * 7).removeFromRight (cellW * 4).reduced (2, 0);
-            return { 52, compactLine (index, 0).getY(), juce::jmax (44, width - 208), compactLineH };
+            return { 52, compactLine (index, 0).getY(), gc::maxOf (44, width - 208), compactLineH };
         }
 
         [[nodiscard]] juce::Rectangle<int> muteCell (int index) const
@@ -184,7 +184,7 @@ public:
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * 8).removeFromRight (cellW).reduced (2, 0);
-            return { 2, compactLine (index, 1).getY(), juce::jmax (44, width - 260), compactLineH };
+            return { 2, compactLine (index, 1).getY(), gc::maxOf (44, width - 260), compactLineH };
         }
 
         [[nodiscard]] juce::Rectangle<int> panCell (int index) const
@@ -209,7 +209,7 @@ public:
         {
             if (! compact)
                 return strip (index).removeFromLeft (cellW * (14 + slot + 1)).removeFromRight (cellW).reduced (2, 0);
-            const int w = juce::jmax (44, (width - 3 * cgap) / 4);
+            const int w = gc::maxOf (44, (width - 3 * cgap) / 4);
             return { slot * (w + cgap), compactLine (index, 2).getY(), w, compactLineH };
         }
 
@@ -246,7 +246,7 @@ public:
         [[nodiscard]] juce::Rectangle<int> masterLevelCell() const
         {
             if (compact)
-                return { 2, master().getY(), juce::jmax (44, width - 104), masterH };
+                return { 2, master().getY(), gc::maxOf (44, width - 104), masterH };
             return master().removeFromLeft (cellW).reduced (2, 0);
         }
 
@@ -275,11 +275,11 @@ public:
         [[nodiscard]] juce::Rectangle<int> insertTypeCell() const
         {
             const int x = 2 + 4 * (minCellW + cgap);
-            return { x, insertCard().getY(), juce::jmax (44, width - x), 44 };
+            return { x, insertCard().getY(), gc::maxOf (44, width - x), 44 };
         }
         [[nodiscard]] juce::Rectangle<int> insertCardParamCell (int param) const
         {
-            const int w = juce::jmax (44, (width - 3 * cgap) / 4);
+            const int w = gc::maxOf (44, (width - 3 * cgap) / 4);
             return { param * (w + cgap), insertCard().getY() + 44, w, 44 };
         }
 
@@ -349,7 +349,7 @@ private:
         // is inside a viewport whose 44 px scrollbar shrinks the visible width
         // (a floor would clip the routing cell at ~355 px). compactMinWidth is
         // the layout's honest floor, asserted by the tests, not a clamp.
-        geometry.width = juce::jmax (1, getWidth());
+        geometry.width = gc::maxOf (1, getWidth());
         if (geometry.contentHeight() != oldContentHeight && onContentHeightChanged != nullptr)
             onContentHeightChanged();
     }

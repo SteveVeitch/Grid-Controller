@@ -288,7 +288,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
         // Event-driven exclusive capture is period-quantised: the device period
         // is the buffer the engine actually delivers on (the output adapter's
         // lesson — a shorter event buffer gulps).
-        const REFERENCE_TIME durationHns = juce::jmax (framesToHns ((std::uint32_t) config_.requestedBufferFrames,
+        const REFERENCE_TIME durationHns = gc::maxOf (framesToHns ((std::uint32_t) config_.requestedBufferFrames,
                                                                      chosen.Format.nSamplesPerSec),
                                                        deviceDefaultPeriodHns);
         const DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_NOPERSIST;

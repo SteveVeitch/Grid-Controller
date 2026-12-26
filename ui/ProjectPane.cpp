@@ -129,7 +129,7 @@ juce::Rectangle<int> ProjectPane::actionCell (int index) const
     auto row = actionRow().reduced (4, 4);
     const int gap = 4;
     const int usable = row.getWidth() - (actionCount - 1) * gap;
-    const int cellW = juce::jmax (44, usable / actionCount);
+    const int cellW = gc::maxOf (44, usable / actionCount);
     return { row.getX() + index * (cellW + gap), row.getY(), cellW, row.getHeight() };
 }
 
@@ -148,7 +148,7 @@ juce::Rectangle<int> ProjectPane::rowRect (int index) const
     const auto area = listViewportBounds();
     const int scroll = listViewport.isVisible() ? listViewport.getViewPositionY() : 0;
     return { area.getX(), area.getY() + index * listRowH - scroll,
-             juce::jmax (44, listContent.getWidth() > 0 ? listContent.getWidth() : area.getWidth() - scrollBarW),
+             gc::maxOf (44, listContent.getWidth() > 0 ? listContent.getWidth() : area.getWidth() - scrollBarW),
              listRowH };
 }
 
@@ -202,8 +202,8 @@ void ProjectPane::layoutList()
     listViewport.setBounds (listViewportBounds());
     for (int pass = 0; pass < 2; ++pass)
     {
-        const int w = juce::jmax (1, listViewport.getMaximumVisibleWidth());
-        const int h = juce::jmax (listViewport.getMaximumVisibleHeight(), names_.size() * listRowH);
+        const int w = gc::maxOf (1, listViewport.getMaximumVisibleWidth());
+        const int h = gc::maxOf (listViewport.getMaximumVisibleHeight(), names_.size() * listRowH);
         if (listContent.getWidth() != w || listContent.getHeight() != h)
             listContent.setSize (w, h);
     }

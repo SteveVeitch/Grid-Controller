@@ -70,7 +70,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         for (int bar = 0; bar < gc::core::kMaxArrangementBars; bar += 16)
         {
             const int x = geo.barToX (bar);
-            const juce::Rectangle<int> label (x, geo.ruler().getY(), juce::jmax (16, geo.barWidth() * 16), geo.rulerH);
+            const juce::Rectangle<int> label (x, geo.ruler().getY(), gc::maxOf (16, geo.barWidth() * 16), geo.rulerH);
             g.drawText (juce::String (bar), label, juce::Justification::centredLeft);
         }
     }
@@ -153,7 +153,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             {
                 g.setColour (juce::Colour (Pad::background).withAlpha (0.8f));
                 const int midY = rect.getCentreY();
-                const int bucketW = juce::jmax (1, rect.getWidth() / 64);
+                const int bucketW = gc::maxOf (1, rect.getWidth() / 64);
                 for (int bucket = 0; bucket < 64; ++bucket)
                 {
                     const float peak = feed.regionPeaks[i][(std::size_t) bucket];
@@ -188,7 +188,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                     const int lineY = blockRect.getCentreY();
                     const int x1 = gripRight ? blockRect.getRight() : grip.getRight();
                     const int x2 = gripRight ? grip.getX() : blockRect.getX();
-                    g.fillRect (x1, lineY, juce::jmax (1, x2 - x1), 1);
+                    g.fillRect (x1, lineY, gc::maxOf (1, x2 - x1), 1);
                 }
             }
         }

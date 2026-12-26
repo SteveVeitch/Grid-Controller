@@ -1199,5 +1199,5 @@ TEST_CASE ("story 37 QA: a resize re-clamps the zoom window to the new minimum s
     editor.resized();
     CHECK (editor.zoom().framesPerPx >= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame - 1e-9);
     CHECK (editor.zoom().firstFrame >= 0.0);
-    CHECK (editor.zoom().firstFrame <= juce::jmax (0.0, firstBefore + 1e-6));
+    CHECK (editor.zoom().firstFrame <= gc::maxOf (0.0, firstBefore + 1e-6));
 }

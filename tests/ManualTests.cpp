@@ -237,7 +237,7 @@ TEST_CASE ("story 23: vertical scrolling clamps to the real body height; no hori
         CHECK (pane.scrollOffset() == 0);
         const int maxScroll = pane.bodyHeight() - pane.viewportBounds().getHeight();
         pane.setScrollOffset (100000);
-        CHECK (pane.scrollOffset() == juce::jmax (0, maxScroll));
+        CHECK (pane.scrollOffset() == gc::maxOf (0, maxScroll));
         pane.setScrollOffset (-5);
         CHECK (pane.scrollOffset() == 0);
     }

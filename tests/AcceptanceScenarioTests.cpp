@@ -78,7 +78,7 @@ TEST_CASE ("acceptance fixtures are well formed WAVs")
         {
             const auto sample = (std::int16_t) ((std::uint8_t) bytes[(std::size_t) (44 + n * 2)]
                                                 | ((std::uint8_t) bytes[(std::size_t) (44 + n * 2 + 1)] << 8));
-            peak = juce::jmax (peak, std::abs ((double) sample));
+            peak = gc::maxOf (peak, std::abs ((double) sample));
         }
         CHECK (peak > 0.0);
         CHECK (peak <= 32767.0 * 0.96);

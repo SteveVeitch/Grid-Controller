@@ -180,7 +180,7 @@ void ProgramEditor::paint (juce::Graphics& g)
             const int high = program.layers[(std::size_t) layer].values[Param::bandHigh];
             const int lowX = geometry.velocityToX (layer, low);
             const int highX = geometry.velocityToX (layer, high);
-            const auto bandRect = juce::Rectangle<int> (lowX, row.getY(), juce::jmax (1, highX - lowX), row.getHeight());
+            const auto bandRect = juce::Rectangle<int> (lowX, row.getY(), gc::maxOf (1, highX - lowX), row.getHeight());
             g.setColour (juce::Colour (Pad::buttonActive));
             g.fillRect (bandRect);
             g.setColour (juce::Colour (Pad::text));
@@ -341,7 +341,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
             const int high = program.zones[(std::size_t) zone].values[Param::zoneKeyHigh];
             const int lowX = geometry.keyToX (low);
             const int highX = geometry.keyToX (high);
-            const auto keyRect = juce::Rectangle<int> (lowX, row.getY(), juce::jmax (1, highX - lowX), row.getHeight());
+            const auto keyRect = juce::Rectangle<int> (lowX, row.getY(), gc::maxOf (1, highX - lowX), row.getHeight());
             g.setColour (juce::Colour (zone == selectedZone ? Pad::tierActive : Pad::buttonActive));
             g.fillRect (keyRect);
             g.setColour (juce::Colour (Pad::text));
@@ -433,7 +433,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
                 const int endX = geometry.loopToX (loopEnd, waveDomainLength);
                 const bool dragIn = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopStart;
                 const bool dragOut = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopEnd;
-                auto region = juce::Rectangle<int> (startX, loopStrip.getY(), juce::jmax (1, endX - startX), loopStrip.getHeight());
+                auto region = juce::Rectangle<int> (startX, loopStrip.getY(), gc::maxOf (1, endX - startX), loopStrip.getHeight());
                 g.setColour (juce::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x40));
                 g.fillRect (region);
                 g.setColour (juce::Colour (Pad::tierActive));

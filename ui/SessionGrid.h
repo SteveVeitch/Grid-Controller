@@ -132,7 +132,7 @@ public:
         [[nodiscard]] int slotW() const
         {
             const int remaining = width - nameW() - 8;
-            return juce::jmax (minSlotW, (remaining - (6 - 1) * slotGap) / 6);
+            return gc::maxOf (minSlotW, (remaining - (6 - 1) * slotGap) / 6);
         }
         [[nodiscard]] juce::Rectangle<int> nameCell (int index) const
         {
@@ -473,8 +473,8 @@ private:
         const auto g = geometry();
         const int cardW = gc::minOf (320, g.width - 16);
         const int cardH = 220;
-        const int x = gc::clamp (8, juce::jmax (8, g.width - cardW - 8), g.width - cardW - 8);
-        const int y = gc::clamp (8, juce::jmax (8, g.height - cardH - 8), g.height - cardH - 8);
+        const int x = gc::clamp (8, gc::maxOf (8, g.width - cardW - 8), g.width - cardW - 8);
+        const int y = gc::clamp (8, gc::maxOf (8, g.height - cardH - 8), g.height - cardH - 8);
         return { x, y, cardW, cardH };
     }
     [[nodiscard]] juce::Rectangle<int> editorNameCell() const

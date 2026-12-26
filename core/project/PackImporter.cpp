@@ -361,7 +361,7 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
                 layer.bandLow = clampCounted (gc::minOf (velStart, velEnd), gc::core::kMinBandVelocity,
                                               gc::core::kMaxBandVelocity, unsupported,
                                               "velocity band clamp (1..127)");
-                layer.bandHigh = clampCounted (juce::jmax (velStart, velEnd), gc::core::kMinBandVelocity,
+                layer.bandHigh = clampCounted (gc::maxOf (velStart, velEnd), gc::core::kMinBandVelocity,
                                                gc::core::kMaxBandVelocity, unsupported,
                                                "velocity band clamp (1..127)");
                 layer.chokeGroup = chokeGroup;
@@ -402,7 +402,7 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
     for (const auto& pad : outKit.pads)
     {
         const int index = pad.bankOffset * gc::core::kPadsPerBank + pad.pad;
-        highestInstrument = juce::jmax (highestInstrument, index + 1);
+        highestInstrument = gc::maxOf (highestInstrument, index + 1);
     }
     outKit.banksNeeded = (highestInstrument + gc::core::kPadsPerBank - 1) / gc::core::kPadsPerBank;
     outKit.unsupported = std::move (unsupported);

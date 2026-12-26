@@ -67,7 +67,7 @@ void SampleEditor::paint (juce::Graphics& g)
             for (int b = b0; b <= b1; ++b)
             {
                 lo = gc::minOf (lo, entry.peaks[(std::size_t) b].minV);
-                hi = juce::jmax (hi, entry.peaks[(std::size_t) b].maxV);
+                hi = gc::maxOf (hi, entry.peaks[(std::size_t) b].maxV);
             }
             if (lo > hi)
                 lo = hi = 0.0f;
@@ -79,7 +79,7 @@ void SampleEditor::paint (juce::Graphics& g)
             auto bottom = midY - lo * halfH;
             g.setColour (juce::Colour (outside ? Pad::buttonIdle : Pad::detailText));
             g.fillRect (juce::Rectangle<float> ((float) (wave.getX() + px), top, 1.0f,
-                                                juce::jmax (1.0f, bottom - top)));
+                                                gc::maxOf (1.0f, bottom - top)));
         }
         // The in/out handles (the §2 amber; the dragged one brightens). A
         // handle scrolled out of the visible window is not drawn.
@@ -194,8 +194,8 @@ double SampleEditor::minVisibleSpan() const
 {
     const int width = waveBounds().getWidth();
     double span = (double) width / kEditorMaxZoomPxPerFrame;
-    span = juce::jmax (1.0, span);
-    return gc::minOf (span, (double) juce::jmax<std::int64_t> (1, entry.lengthSamples));
+    span = gc::maxOf (1.0, span);
+    return gc::minOf (span, (double) gc::maxOf<std::int64_t> (1, entry.lengthSamples));
 }
 
 //==============================================================================
@@ -215,7 +215,7 @@ juce::String SampleEditor::formatFrames (std::int64_t frames, int sampleRate)
 
 juce::String SampleEditor::infoLineText() const
 {
-    const std::int64_t lengthFrames = juce::jmax<std::int64_t> (0, outFrame - inFrame);
+    const std::int64_t lengthFrames = gc::maxOf<std::int64_t> (0, outFrame - inFrame);
     return "IN " + formatFrames (inFrame, entry.sampleRate)
            + " (" + juce::String ((std::int64_t) inFrame) + ")"
            + "  OUT " + formatFrames (outFrame, entry.sampleRate)
@@ -270,7 +270,7 @@ void SampleEditor::resized()
     if (zoomSpan > 0.0 && entry.lengthSamples > 0)
     {
         zoomSpan = gc::clamp (minVisibleSpan(), (double) entry.lengthSamples, zoomSpan);
-        zoomFirst = gc::clamp (0.0, juce::jmax (0.0, (double) entry.lengthSamples - zoomSpan), zoomFirst);
+        zoomFirst = gc::clamp (0.0, gc::maxOf (0.0, (double) entry.lengthSamples - zoomSpan), zoomFirst);
     }
 }
 
@@ -331,7 +331,7 @@ void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFacto
         return;
     }
     double newFirst = focalFrame - v * newSpan;
-    newFirst = gc::clamp (0.0, juce::jmax (0.0, total - newSpan), newFirst);
+    newFirst = gc::clamp (0.0, gc::maxOf (0.0, total - newSpan), newFirst);
     if (newSpan == zoomSpan && newFirst == zoomFirst)
         return;
     zoomSpan = newSpan;
@@ -510,7 +510,7 @@ void SampleEditor::mouseDrag (const juce::MouseEvent& event)
         if (width <= 0)
             return;
         const double framesPerPx = zoomSpan / (double) width;
-        const double maxFirst = juce::jmax (0.0, (double) entry.lengthSamples - zoomSpan);
+        const double maxFirst = gc::maxOf (0.0, (double) entry.lengthSamples - zoomSpan);
         zoomFirst = gc::clamp (0.0, maxFirst, zoomFirst - (double) dx * framesPerPx);
         repaint();
         return;

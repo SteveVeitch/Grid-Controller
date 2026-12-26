@@ -179,19 +179,19 @@ juce::Rectangle<int> ManualPane::contentsRow (int index) const
 
 int ManualPane::contentWidthFor (int paneWidth)
 {
-    return juce::jmax (40, paneWidth - scrollBarW - 16);
+    return gc::maxOf (40, paneWidth - scrollBarW - 16);
 }
 
 int ManualPane::maxScroll() const
 {
-    return juce::jmax (0, bodyHeight() - viewportBounds().getHeight());
+    return gc::maxOf (0, bodyHeight() - viewportBounds().getHeight());
 }
 
 int ManualPane::bodyHeight() const
 {
     if (chapterIndex < 0)
-        return juce::jmax (viewportBounds().getHeight(), 8 + chapterCount() * contentsRowH);
-    return juce::jmax (viewportBounds().getHeight(), contentHeight);
+        return gc::maxOf (viewportBounds().getHeight(), 8 + chapterCount() * contentsRowH);
+    return gc::maxOf (viewportBounds().getHeight(), contentHeight);
 }
 
 bool ManualPane::canScrollVertically() const
@@ -498,9 +498,9 @@ void ManualPane::paint (juce::Graphics& g)
             g.fillRect (track);
 
             const int body = bodyHeight();
-            const int thumbH = juce::jmax (44, (int) ((std::int64_t) vp.getHeight() * vp.getHeight() / juce::jmax (1, body)));
+            const int thumbH = gc::maxOf (44, (int) ((std::int64_t) vp.getHeight() * vp.getHeight() / gc::maxOf (1, body)));
             const int travel = vp.getHeight() - thumbH;
-            const int range = juce::jmax (1, body - vp.getHeight());
+            const int range = gc::maxOf (1, body - vp.getHeight());
             const int thumbY = track.getY() + (int) ((std::int64_t) gc::clamp (0, range, scrollY) * travel / range);
 
             g.setColour (juce::Colour (scrollDrag ? Pad::buttonActive : Pad::buttonIdle));

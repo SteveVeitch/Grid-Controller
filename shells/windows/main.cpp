@@ -2780,7 +2780,7 @@ public:
         // a restored index's "Take N" entries continue their numbering.
         for (const auto& entry : index.entries())
             if (entry.name.startsWith ("Take "))
-                takeCounter_ = juce::jmax (takeCounter_,
+                takeCounter_ = gc::maxOf (takeCounter_,
                                            entry.name.fromFirstOccurrenceOf ("Take ", false, false).getIntValue() + 1);
         pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
         refreshPatternFiles (fs, services, mainView);

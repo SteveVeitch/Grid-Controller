@@ -1291,14 +1291,14 @@ std::vector<SampleEditor::Peak> bucketPeaksImpl (int sourceCount, int count, Get
         int s0 = (int) ((std::int64_t) sourceCount * b / count);
         int s1 = (int) ((std::int64_t) sourceCount * (b + 1) / count);
         s0 = gc::clamp (0, sourceCount - 1, s0);
-        s1 = gc::minOf (sourceCount, juce::jmax (s0 + 1, s1));
+        s1 = gc::minOf (sourceCount, gc::maxOf (s0 + 1, s1));
         float lo = 1.0f;
         float hi = -1.0f;
         for (int i = s0; i < s1; ++i)
         {
             const auto peak = getPeak (i);
             lo = gc::minOf (lo, peak.minV);
-            hi = juce::jmax (hi, peak.maxV);
+            hi = gc::maxOf (hi, peak.maxV);
         }
         if (lo > hi)
             lo = hi = 0.0f;

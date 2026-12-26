@@ -155,7 +155,7 @@ void MainView::paint (juce::Graphics& g)
         // state, full width at every width. Data display only (no gesture).
         {
             auto row = stripBlock.removeFromTop (statusH).reduced (8, 0);
-            const double statusSeconds = (double) transport.playheadSamples / (double) juce::jmax (1, transport.rateHz);
+            const double statusSeconds = (double) transport.playheadSamples / (double) gc::maxOf (1, transport.rateHz);
             const int statusWhole = (int) statusSeconds;
             const int statusTenths = gc::clamp (0, 9, (int) ((statusSeconds - (double) statusWhole) * 10.0));
             const juce::String statusPosition (juce::String::formatted ("%02d:%02d.%d",
@@ -307,7 +307,7 @@ void MainView::paint (juce::Graphics& g)
 
             // The position: playhead SAMPLES over the stream rate — seconds =
             // samples / rate (the playhead is samples, never ms).
-            const double seconds = (double) transport.playheadSamples / (double) juce::jmax (1, transport.rateHz);
+            const double seconds = (double) transport.playheadSamples / (double) gc::maxOf (1, transport.rateHz);
             const int wholeSeconds = (int) seconds;
             const int minutes = wholeSeconds / 60;
             const int secs = wholeSeconds % 60;

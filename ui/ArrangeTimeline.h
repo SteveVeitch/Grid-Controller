@@ -246,7 +246,7 @@ public:
         // every drawn grip inside the strip.
         [[nodiscard]] static int visibleHandleX (const juce::Rectangle<int>& strip, int x)
         {
-            return gc::clamp (strip.getX(), strip.getX() + juce::jmax (1, strip.getWidth()) - 1, x);
+            return gc::clamp (strip.getX(), strip.getX() + gc::maxOf (1, strip.getWidth()) - 1, x);
         }
         // The drag preview's x for a source-domain / region-domain frame (the
         // same mapping trimInX/fadeInX use, clamped inside the strip).
@@ -353,7 +353,7 @@ public:
             for (int bucket = 0; bucket < 64; ++bucket)
             {
                 const int x = strip.getX() + (strip.getWidth() * bucket) / 64;
-                const int w = juce::jmax (1, strip.getWidth() / 64);
+                const int w = gc::maxOf (1, strip.getWidth() / 64);
                 const float peak = cardFeed.peaks[(std::size_t) bucket];
                 if (peak <= 0.0f)
                     continue;
@@ -696,7 +696,7 @@ public:
         std::function<void()> onClose;
 
     private:
-        [[nodiscard]] int lengthBars() const { return juce::jmax (1, cardFeed.span.endBar - cardFeed.span.startBar); }
+        [[nodiscard]] int lengthBars() const { return gc::maxOf (1, cardFeed.span.endBar - cardFeed.span.startBar); }
 
         void commitStart (int startBar)
         {
@@ -1145,11 +1145,11 @@ public:
         [[nodiscard]] juce::Rectangle<int> laneViewport() const
         {
             return { 0, laneStackTop(), width,
-                     juce::jmax (0, (overlayTop > 0 ? overlayTop : height) - laneStackTop()) };
+                     gc::maxOf (0, (overlayTop > 0 ? overlayTop : height) - laneStackTop()) };
         }
         [[nodiscard]] int maxLaneScroll() const
         {
-            return juce::jmax (0, laneStackHeight() - laneViewport().getHeight());
+            return gc::maxOf (0, laneStackHeight() - laneViewport().getHeight());
         }
         [[nodiscard]] int clampedLaneScroll (int s) const { return gc::clamp (0, maxLaneScroll(), s); }
         [[nodiscard]] int laneY (int index) const { return laneStackTop() + index * laneH - laneScroll; }
@@ -1165,11 +1165,11 @@ public:
         [[nodiscard]] juce::Rectangle<int> laneScrollThumb() const
         {
             const auto viewport = laneViewport();
-            const int stackH = juce::jmax (1, laneStackHeight());
+            const int stackH = gc::maxOf (1, laneStackHeight());
             const int thumbH = gc::minOf (viewport.getHeight(),
-                                           juce::jmax (44, viewport.getHeight() * viewport.getHeight() / stackH));
+                                           gc::maxOf (44, viewport.getHeight() * viewport.getHeight() / stackH));
             const int maxScroll = maxLaneScroll();
-            const int travel = juce::jmax (0, viewport.getHeight() - thumbH);
+            const int travel = gc::maxOf (0, viewport.getHeight() - thumbH);
             const int y = viewport.getY() + (maxScroll > 0 ? laneScroll * travel / maxScroll : 0);
             return { nameW - 4, y, 4, thumbH };
         }
@@ -1187,7 +1187,7 @@ public:
         }
         [[nodiscard]] juce::Rectangle<int> ruler() const
         {
-            return { nameW, headerH, juce::jmax (1, width - nameW), rulerH };
+            return { nameW, headerH, gc::maxOf (1, width - nameW), rulerH };
         }
         // The visible lanes (story 24: the lane viewport scrolls vertically
         // above an open card; the geometry lays out all 8 and the paint clips).
@@ -1207,11 +1207,11 @@ public:
         [[nodiscard]] juce::Rectangle<int> laneBody (int index) const
         {
             return { nameW, laneY (index),
-                     juce::jmax (1, width - nameW), laneH };
+                     gc::maxOf (1, width - nameW), laneH };
         }
         // One bar's x span inside the lane body (all kMaxArrangementBars fit —
         // no horizontal scroll, |5).
-        [[nodiscard]] int barWidth() const { return juce::jmax (1, (width - nameW) / gc::core::kMaxArrangementBars); }
+        [[nodiscard]] int barWidth() const { return gc::maxOf (1, (width - nameW) / gc::core::kMaxArrangementBars); }
         [[nodiscard]] int barToX (int bar) const { return nameW + bar * barWidth(); }
         [[nodiscard]] int xToBar (int x) const
         {
@@ -1220,12 +1220,12 @@ public:
         [[nodiscard]] juce::Rectangle<int> spanRect (int trackIndex, int startBar, int endBar) const
         {
             return { barToX (startBar), lane (trackIndex).getY() + 2,
-                     juce::jmax (1, (endBar - startBar) * barWidth()), laneH - 4 };
+                     gc::maxOf (1, (endBar - startBar) * barWidth()), laneH - 4 };
         }
         [[nodiscard]] juce::Rectangle<int> regionRect (int trackIndex, int startBar, int lengthBars) const
         {
             return { barToX (startBar), lane (trackIndex).getY() + 2,
-                     juce::jmax (1, lengthBars * barWidth()), laneH - 4 };
+                     gc::maxOf (1, lengthBars * barWidth()), laneH - 4 };
         }
         // A hit rect widened to the minimum touch width, clamped to the lane
         // body (one hit test for spans and regions — story 17 DG1).
@@ -1233,9 +1233,9 @@ public:
         {
             const auto body = laneBody (laneIndex);
             const int centre = rect.getCentreX();
-            const int w = juce::jmax (minHitW, rect.getWidth());
+            const int w = gc::maxOf (minHitW, rect.getWidth());
             int x = centre - w / 2;
-            x = gc::clamp (body.getX(), juce::jmax (body.getX(), body.getRight() - w), x);
+            x = gc::clamp (body.getX(), gc::maxOf (body.getX(), body.getRight() - w), x);
             return { x, rect.getY(), w, rect.getHeight() };
         }
         // Story 31 (D31-a): the selected region's resize grip is the right
@@ -1250,19 +1250,19 @@ public:
         [[nodiscard]] juce::Rectangle<int> cardRect() const
         {
             constexpr int cardH = 6 * cardRowH + cardWaveH;
-            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (336, width - 16), cardH };
+            return { 8, gc::maxOf (8, height - cardH - 8), gc::maxOf (336, width - 16), cardH };
         }
         // Story 17: the span card (three 48 dp rows) overlays the same area.
         [[nodiscard]] juce::Rectangle<int> spanCardRect() const
         {
             constexpr int cardH = 3 * SpanCard::rowH;
-            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (336, width - 16), cardH };
+            return { 8, gc::maxOf (8, height - cardH - 8), gc::maxOf (336, width - 16), cardH };
         }
         // Story 16: the Export card overlays the same lane area (5 rows).
         [[nodiscard]] juce::Rectangle<int> exportCardRect() const
         {
             constexpr int cardH = 5 * ExportCard::rowH;
-            return { 8, juce::jmax (8, height - cardH - 8), juce::jmax (320, width - 16), cardH };
+            return { 8, gc::maxOf (8, height - cardH - 8), gc::maxOf (320, width - 16), cardH };
         }
     };
 
@@ -1596,7 +1596,7 @@ public:
             // The place's span follows the tap position (the end is the
             // selected clip's length).
             const int startBar = g.xToBar (event.position.toInt().x);
-            const int lengthBars = juce::jmax (1, dragSpan.endBar - dragSpan.startBar);
+            const int lengthBars = gc::maxOf (1, dragSpan.endBar - dragSpan.startBar);
             dragPreviewStart = startBar;
             dragPreviewEnd = gc::minOf (gc::core::kMaxArrangementBars, startBar + lengthBars);
         }
@@ -1677,7 +1677,7 @@ public:
             dragMode = DragMode::none;
             // A tap (not a drag) still places at the tap position (D6).
             const int finalStart = dragged ? startBar : g.xToBar (event.position.toInt().x);
-            const int lengthBars = juce::jmax (1, endBar - startBar);
+            const int lengthBars = gc::maxOf (1, endBar - startBar);
             listener.arrangeSpanPlace (dragSpan.clipId, finalStart,
                                        gc::minOf (gc::core::kMaxArrangementBars, finalStart + lengthBars));
             repaint();
@@ -1850,7 +1850,7 @@ private:
     {
         for (std::size_t i = 0; i < feed.clipIds.size(); ++i)
             if (feed.clipIds[i] == feed.selectedClipId)
-                return juce::jmax (1, (int) feed.clipLengths[i]);
+                return gc::maxOf (1, (int) feed.clipLengths[i]);
         return 1;
     }
 

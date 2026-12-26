@@ -308,7 +308,7 @@ public:
     // Story 32.1: the Program viewport's scroll reach readout (0 when the card fits).
     [[nodiscard]] int programScrollMax() const noexcept
     {
-        return juce::jmax (0, programEditor.contentHeight() - programViewport.getMaximumVisibleHeight());
+        return gc::maxOf (0, programEditor.contentHeight() - programViewport.getMaximumVisibleHeight());
     }
     [[nodiscard]] bool programViewportVisible() const noexcept { return programViewport.isVisible(); }
 
@@ -404,7 +404,7 @@ public:
     // the whole strip layout moves above it so every tab stays tappable.
     void setSafeAreaBottom (int inset)
     {
-        inset = juce::jmax (0, inset);
+        inset = gc::maxOf (0, inset);
         if (inset == safeAreaBottom)
             return;
         safeAreaBottom = inset;
@@ -775,8 +775,8 @@ private:
     // the only scroller and it never scrolls horizontally.
     void fitMixerToViewport()
     {
-        const int w = juce::jmax (1, mixerViewport.getMaximumVisibleWidth());
-        const int h = juce::jmax (mixerViewport.getMaximumVisibleHeight(), mixer.contentHeight());
+        const int w = gc::maxOf (1, mixerViewport.getMaximumVisibleWidth());
+        const int h = gc::maxOf (mixerViewport.getMaximumVisibleHeight(), mixer.contentHeight());
         if (mixer.getWidth() != w || mixer.getHeight() != h)
             mixer.setSize (w, h);
     }
@@ -788,8 +788,8 @@ private:
     {
         for (int pass = 0; pass < 2; ++pass)
         {
-            const int w = juce::jmax (1, programViewport.getMaximumVisibleWidth());
-            const int h = juce::jmax (programViewport.getMaximumVisibleHeight(), programEditor.contentHeight());
+            const int w = gc::maxOf (1, programViewport.getMaximumVisibleWidth());
+            const int h = gc::maxOf (programViewport.getMaximumVisibleHeight(), programEditor.contentHeight());
             if (programEditor.getWidth() == w && programEditor.getHeight() == h)
                 break;
             programEditor.setSize (w, h);
@@ -996,7 +996,7 @@ private:
         const auto row = appBounds().withTrimmedBottom (tabBarH + stripBlockHeight())
                              .removeFromBottom (drawerH)
                              .reduced (6, 2);
-        const int cellW = juce::jmax (44, (row.getWidth() - (drawerCellsCount - 1) * 4) / drawerCellsCount);
+        const int cellW = gc::maxOf (44, (row.getWidth() - (drawerCellsCount - 1) * 4) / drawerCellsCount);
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
 
@@ -1028,7 +1028,7 @@ private:
         if (getWidth() >= tempoWideMinWidth)
             return { strip.getX() + 4, strip.getY() + 4, tempoCellW, transportH - 8 };
         const int rightReserve = 6 * gc::core::kTransportStripButtonWidth + 8;
-        const int w = juce::jmax (44, strip.getWidth() - rightReserve - 8);
+        const int w = gc::maxOf (44, strip.getWidth() - rightReserve - 8);
         return { strip.getX() + 4, strip.getBottom() - 44, w, 44 };
     }
 
@@ -1037,7 +1037,7 @@ private:
         const auto row = appBounds().withTrimmedBottom (tabBarH + stripBlockHeight())
                              .removeFromBottom (drawerH)
                              .reduced (6, 2);
-        const int cellW = juce::jmax (44, (row.getWidth() - (tempoDrawerCellsCount - 1) * 4) / tempoDrawerCellsCount);
+        const int cellW = gc::maxOf (44, (row.getWidth() - (tempoDrawerCellsCount - 1) * 4) / tempoDrawerCellsCount);
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
 

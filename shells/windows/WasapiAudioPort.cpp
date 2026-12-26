@@ -383,7 +383,7 @@ StreamOpenResult WasapiAudioPort::open (const AudioStreamConfig& config, AudioCl
         };
 
         const REFERENCE_TIME requestedHns = framesToHns ((std::uint32_t) config_.requestedBufferFrames, config_.sampleRate);
-        const REFERENCE_TIME periodHns = juce::jmax (deviceDefaultPeriodHns, deviceMinPeriodHns);
+        const REFERENCE_TIME periodHns = gc::maxOf (deviceDefaultPeriodHns, deviceMinPeriodHns);
 
         for (const bool wantFloat : { true, false })
         {
@@ -407,7 +407,7 @@ StreamOpenResult WasapiAudioPort::open (const AudioStreamConfig& config, AudioCl
 
             const Plan plans[] =
             {
-                { false, juce::jmax (requestedHns, deviceMinPeriodHns), false, "polling at the requested buffer" },
+                { false, gc::maxOf (requestedHns, deviceMinPeriodHns), false, "polling at the requested buffer" },
                 { true,  periodHns, false, "event-driven at the device period" },
                 { false, periodHns, true,  "polling at the device-aligned buffer" },
             };

@@ -882,7 +882,7 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
             // Story 9a: the header drag moves the window by whole columns
             // (leftward drag reveals later columns). UI-transient: no command.
             const int deltaCols = (int) std::floor ((dragStart.getX() - event.position.getX())
-                                                        / (float) juce::jmax (1, geometry.colWidth()) + 0.5f);
+                                                        / (float) gc::maxOf (1, geometry.colWidth()) + 0.5f);
             recomputeGeometry (dragStartValue + deltaCols);
             break;
         }
@@ -1121,7 +1121,7 @@ int Sequencer::lengthFromDragAxis (int axisPx) noexcept
         return gc::core::kStepLengthNatural;
     if (axisPx <= kLengthAxisPercentEnd)
     {
-        const int percent = juce::jmax (gc::core::kMinStepLengthPercent,
+        const int percent = gc::maxOf (gc::core::kMinStepLengthPercent,
                                         (axisPx + kLengthAxisPercentPx / 2) / kLengthAxisPercentPx);
         return gc::minOf (100, percent);
     }
@@ -1235,7 +1235,7 @@ void Sequencer::visibilityChanged()
 void Sequencer::setZoomFactor (float newZoom)
 {
     // Centre-anchored (the tests' and a future shell's one programmatic path).
-    const int fitWidth = juce::jmax (0, getWidth() - 12 - Geometry::nameCellW);
+    const int fitWidth = gc::maxOf (0, getWidth() - 12 - Geometry::nameCellW);
     applyZoomAt ((float) geometry.gridLeft() + (float) fitWidth * 0.5f, newZoom);
 }
 
@@ -1265,7 +1265,7 @@ juce::Rectangle<int> Sequencer::presetChipCell (int index) const
 {
     const auto area = presetCardBounds();
     const int perRow = area.getWidth() < 620 ? 3 : 6;
-    const int w = juce::jmax (44, (area.getWidth() - (perRow - 1) * 4) / perRow);
+    const int w = gc::maxOf (44, (area.getWidth() - (perRow - 1) * 4) / perRow);
     return { area.getX() + (index % perRow) * (w + 4), area.getY() + 52 + (index / perRow) * 56, w, 52 };
 }
 
@@ -1970,17 +1970,17 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
 void Sequencer::applyZoomAt (float focalX, float newZoom)
 {
     const int left = geometry.gridLeft();
-    const int gridRight = left + juce::jmax (0, getWidth() - 12 - Geometry::nameCellW);
-    const int x = gc::clamp (left, juce::jmax (left, gridRight - 1), (int) focalX);
+    const int gridRight = left + gc::maxOf (0, getWidth() - 12 - Geometry::nameCellW);
+    const int x = gc::clamp (left, gc::maxOf (left, gridRight - 1), (int) focalX);
     const int focalCol = gc::clamp (geometry.firstCol,
-                                       juce::jmax (geometry.firstCol, pattern.length - 1),
-                                       geometry.firstCol + (x - left) / juce::jmax (1, geometry.colWidthPx));
+                                       gc::maxOf (geometry.firstCol, pattern.length - 1),
+                                       geometry.firstCol + (x - left) / gc::maxOf (1, geometry.colWidthPx));
     const float clamped = Geometry::clampedZoom (getWidth(), pattern.length, newZoom);
     const int newW = Geometry::columnWidthFor (getWidth(), pattern.length, clamped);
     if (newW == geometry.colWidthPx)
         return;   // no layout change: nothing moves, nothing repaints
 
-    const int fitWidth = juce::jmax (0, getWidth() - 12 - Geometry::nameCellW);
+    const int fitWidth = gc::maxOf (0, getWidth() - 12 - Geometry::nameCellW);
     int newFirst = 0;
     if (fitWidth / newW < pattern.length)
     {

@@ -1386,7 +1386,7 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     const auto drawerRow = view.getLocalBounds().withTrimmedBottom (48 + 96)
                                .removeFromBottom (48)
                                .reduced (6, 2);
-    const int cellW = juce::jmax (44, (drawerRow.getWidth() - 3 * 4) / 4);
+    const int cellW = gc::maxOf (44, (drawerRow.getWidth() - 3 * 4) / 4);
     const auto drawerCell = [&] (int index)
     {
         return juce::Rectangle<int> (drawerRow.getX() + index * (cellW + 4), drawerRow.getY(), cellW, drawerRow.getHeight());
@@ -2425,7 +2425,7 @@ struct SafeAreaFixture
     [[nodiscard]] juce::Rectangle<int> drawerCellAt (int inset, int index) const
     {
         const auto row = app (inset).withTrimmedBottom (48 + 96).removeFromBottom (48).reduced (6, 2);
-        const int cellW = juce::jmax (44, (row.getWidth() - 3 * 4) / 4);
+        const int cellW = gc::maxOf (44, (row.getWidth() - 3 * 4) / 4);
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
 

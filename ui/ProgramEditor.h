@@ -207,7 +207,7 @@ public:
             // Six value-cell columns share the middle region (the name cell
             // and the choke/mute/remove cells are fixed).
             const int middle = widthIn - 12 - nameCellW - rightCellsW;
-            g.paramCellW = juce::jmax (36, (middle - 5 * 2) / 6);
+            g.paramCellW = gc::maxOf (36, (middle - 5 * 2) / 6);
             return g;
         }
 
@@ -265,7 +265,7 @@ public:
             {
                 const auto line = rowLine (rowArea (layer), upper ? 1 : 2);
                 const int count = upper ? 6 : 4;
-                const int cellW = juce::jmax (44, (line.getWidth() - (count - 1) * gap) / count);
+                const int cellW = gc::maxOf (44, (line.getWidth() - (count - 1) * gap) / count);
                 return { line.getX() + column * (cellW + gap), line.getY(), cellW, line.getHeight() };
             }
             auto row = rowArea (layer);
@@ -372,7 +372,7 @@ public:
         [[nodiscard]] juce::Rectangle<int> muteChip (int group) const
         {
             auto row = muteActivityRow();
-            const int chipW = juce::jmax (44, (row.getWidth() - (gc::core::kMuteGroups - 1) * gap) / gc::core::kMuteGroups);
+            const int chipW = gc::maxOf (44, (row.getWidth() - (gc::core::kMuteGroups - 1) * gap) / gc::core::kMuteGroups);
             auto chip = row.removeFromLeft (chipW);
             for (int g = 1; g < group; ++g)
             {
@@ -415,14 +415,14 @@ public:
             {
                 const auto line = rowLine (zoneRowArea (zone), upper ? 1 : 2);
                 const int count = upper ? 4 : 3;
-                const int cellW = juce::jmax (44, (line.getWidth() - (count - 1) * gap) / count);
+                const int cellW = gc::maxOf (44, (line.getWidth() - (count - 1) * gap) / count);
                 return { line.getX() + column * (cellW + gap), line.getY(), cellW, line.getHeight() };
             }
             auto row = zoneRowArea (zone);
             row.removeFromLeft (nameCellW);
             row.removeFromRight (56);   // the remove cell
             const int half = rowH / 2 - 2;
-            const int cellW = juce::jmax (36, (row.getWidth() - 3 * 2) / 4);
+            const int cellW = gc::maxOf (36, (row.getWidth() - 3 * 2) / 4);
             auto cell = upper ? row.removeFromTop (half) : row.removeFromBottom (half);
             for (int i = 0; i < column; ++i)
                 cell.translate (cellW + 2, 0);
@@ -500,12 +500,12 @@ public:
             if (compact)
             {
                 const auto line = rowLine (sharedCard(), upper ? 0 : 1);
-                const int cellW = juce::jmax (44, (line.getWidth() - 3 * gap) / 4);
+                const int cellW = gc::maxOf (44, (line.getWidth() - 3 * gap) / 4);
                 return { line.getX() + column * (cellW + gap), line.getY(), cellW, line.getHeight() };
             }
             auto row = sharedCard();
             const int half = sharedRowH / 2 - 2;
-            const int cellW = juce::jmax (44, (row.getWidth() - 6 * 2) / 4);
+            const int cellW = gc::maxOf (44, (row.getWidth() - 6 * 2) / 4);
             auto cell = upper ? row.removeFromTop (half) : row.removeFromBottom (half);
             for (int i = 0; i < column; ++i)
                 cell.translate (cellW + 2, 0);
@@ -661,7 +661,7 @@ public:
     {
         if (isMelodic())
             return geometry.sourceCard().getBottom();   // one geometry authority (no duplicated formula)
-        return juce::jmax (1, geometry.muteActivityRow().getBottom());
+        return gc::maxOf (1, geometry.muteActivityRow().getBottom());
     }
 
     // The host refits its viewport when the content height changes (the feed

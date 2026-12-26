@@ -652,7 +652,7 @@ struct TrackFlagHarness
         const auto out = harness.pull (0);
         float peak = 0.0f;
         for (float sample : out)
-            peak = juce::jmax (peak, std::abs (sample));
+            peak = gc::maxOf (peak, std::abs (sample));
         return peak;
     }
 };
@@ -5875,7 +5875,7 @@ struct ClipHarness
             const auto chunk = harness.pull (streamPosition + done);
             const int frames2 = (int) (chunk.size() / 2);
             for (int f = 0; f < frames2; ++f)
-                peak = juce::jmax (peak, std::abs (chunk[(std::size_t) (f * 2)]));
+                peak = gc::maxOf (peak, std::abs (chunk[(std::size_t) (f * 2)]));
         }
         return peak;
     }
@@ -5957,7 +5957,7 @@ TEST_CASE ("story 14: the composite - a clip replaces its captured pads' rows; t
     // [96000, 192000) is silent for this pad.
     float peak = 0.0f;
     for (std::int64_t position = 96256; position < 118000; position += 4096)
-        peak = juce::jmax (peak, h.peakAt (position, 4096));
+        peak = gc::maxOf (peak, h.peakAt (position, 4096));
     CHECK (peak < 0.0005f);
 
     // The stop: queued at bar 2; the base rows return — the global slot-4 hit
@@ -7609,7 +7609,7 @@ TEST_CASE ("story 18: live pad and note hits are refused at the next buffer whil
     h.harness.runEngine();
     float auditionPeak = 0.0f;
     for (float sample : out)
-        auditionPeak = juce::jmax (auditionPeak, std::abs (sample));
+        auditionPeak = gc::maxOf (auditionPeak, std::abs (sample));
     CHECK (auditionPeak > 0.0f);
     REQUIRE (h.harness.readRt (rt));
     CHECK (rt.refusal.numberA == dropsBeforePlayback);
@@ -7628,7 +7628,7 @@ TEST_CASE ("story 18: live pad and note hits are refused at the next buffer whil
         hashH.harness.runEngine();
         float hashPeak = 0.0f;
         for (float sample : out)
-            hashPeak = juce::jmax (hashPeak, std::abs (sample));
+            hashPeak = gc::maxOf (hashPeak, std::abs (sample));
         CHECK (hashPeak > 0.0f);                      // no pad identity: never refused
         REQUIRE (hashH.harness.readRt (rt));
         CHECK (rt.refusal.numberA == beforeHash);
@@ -7688,7 +7688,7 @@ TEST_CASE ("story 18: live pad and note hits are refused at the next buffer whil
     restoreH.harness.runEngine();
     float restoredPeak = 0.0f;
     for (float sample : out)
-        restoredPeak = juce::jmax (restoredPeak, std::abs (sample));
+        restoredPeak = gc::maxOf (restoredPeak, std::abs (sample));
     CHECK (restoredPeak > 0.0f);
     REQUIRE (restoreH.harness.readRt (rt));
     CHECK (rt.refusal.numberA == clearDropCount);          // no new drop

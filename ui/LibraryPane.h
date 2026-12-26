@@ -437,7 +437,7 @@ private:
         // The search field's band: the top row minus IMPORT (76), PROJECTS (80)
         // and the manual cell's band (56) plus their gaps - the field still
         // clears 120 px at a 355 px window (123 px).
-        return juce::jmax (0, getLocalBounds().getWidth() - 216);
+        return gc::maxOf (0, getLocalBounds().getWidth() - 216);
     }
     void rebuildDistinctTags();
 

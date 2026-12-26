@@ -146,7 +146,7 @@ bool AaudioAudioPort::buildAndStartStream (bool exclusiveAttempt, juce::String& 
     // Baseline the new stream's own xrun counter so a mid-session reopen never
     // undercounts lifetime xruns with the old stream's final value (the
     // exclusive probe refines this after its own window).
-    xrunBaseline_ = juce::jmax ((std::int32_t) 0, AAudioStream_getXRunCount (stream_));
+    xrunBaseline_ = gc::maxOf ((std::int32_t) 0, AAudioStream_getXRunCount (stream_));
 
     const aaudio_result_t startResult = AAudioStream_requestStart (stream_);
     if (startResult != AAUDIO_OK)
@@ -172,7 +172,7 @@ bool AaudioAudioPort::buildAndStartStream (bool exclusiveAttempt, juce::String& 
 //==============================================================================
 bool AaudioAudioPort::probeTracksRealtime (juce::String& failure)
 {
-    const std::int32_t xrunsBefore = juce::jmax ((std::int32_t) 0, AAudioStream_getXRunCount (stream_));
+    const std::int32_t xrunsBefore = gc::maxOf ((std::int32_t) 0, AAudioStream_getXRunCount (stream_));
 
     const std::int64_t framesBefore = AAudioStream_getFramesRead (stream_);
     if (framesBefore < 0)
@@ -192,7 +192,7 @@ bool AaudioAudioPort::probeTracksRealtime (juce::String& failure)
         return false;
     }
 
-    const std::int32_t xrunsAfter = juce::jmax ((std::int32_t) 0, AAudioStream_getXRunCount (stream_));
+    const std::int32_t xrunsAfter = gc::maxOf ((std::int32_t) 0, AAudioStream_getXRunCount (stream_));
     const std::int64_t advanced = framesAfter - framesBefore;
     const std::int64_t expected = (std::int64_t) (config_.sampleRate * 0.120);
 

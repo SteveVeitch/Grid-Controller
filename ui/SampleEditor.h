@@ -194,11 +194,11 @@ public:
     }
     [[nodiscard]] juce::Rectangle<int> waveBounds() const
     {
-        return getLocalBounds().withTrimmedTop (30).removeFromTop (juce::jmax (80, getHeight() / 3)).reduced (8, 2);
+        return getLocalBounds().withTrimmedTop (30).removeFromTop (gc::maxOf (80, getHeight() / 3)).reduced (8, 2);
     }
     [[nodiscard]] juce::Rectangle<int> infoBounds() const
     {
-        return getLocalBounds().withTrimmedTop (30 + juce::jmax (80, getHeight() / 3) + 2).removeFromTop (20).reduced (8, 0);
+        return getLocalBounds().withTrimmedTop (30 + gc::maxOf (80, getHeight() / 3) + 2).removeFromTop (20).reduced (8, 0);
     }
     [[nodiscard]] bool buttonsWrapped() const noexcept { return getWidth() < 560; }
     [[nodiscard]] juce::Rectangle<int> buttonRowBounds() const
@@ -223,7 +223,7 @@ public:
     [[nodiscard]] juce::Rectangle<int> stepperRowBounds() const
     {
         const int top = infoBounds().getBottom() + 2;
-        return { 8, top, juce::jmax (0, getWidth() - 16), 44 };
+        return { 8, top, gc::maxOf (0, getWidth() - 16), 44 };
     }
     [[nodiscard]] juce::Rectangle<int> stepperCell (int index) const
     {
@@ -256,14 +256,14 @@ public:
     [[nodiscard]] juce::Rectangle<int> chooserTrackCell (int index) const
     {
         const auto row = chooserTrackRow();
-        const int count = juce::jmax (1, (int) chooserTrackIds.size());
-        const int cellW = juce::jmax (44, (row.getWidth() - (count - 1) * 4) / count);
+        const int count = gc::maxOf (1, (int) chooserTrackIds.size());
+        const int cellW = gc::maxOf (44, (row.getWidth() - (count - 1) * 4) / count);
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
     [[nodiscard]] juce::Rectangle<int> chooserBankCell (int bank) const
     {
         const auto row = chooserBounds().withTrimmedTop (48).removeFromTop (44);
-        const int cellW = juce::jmax (44, (row.getWidth() - 7 * 4) / gc::core::kPadBanks);
+        const int cellW = gc::maxOf (44, (row.getWidth() - 7 * 4) / gc::core::kPadBanks);
         return { row.getX() + bank * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
     [[nodiscard]] juce::Rectangle<int> chooserPadCell (int bank, int pad) const
@@ -271,8 +271,8 @@ public:
         gc::ignoreUnused (bank);   // the grid shows the chooser's selected bank only
         // The compact 4x4 grid below the bank row; every cell clears 44 dp.
         const auto gridArea = chooserBounds().withTrimmedTop (96);
-        const int cellW = juce::jmax (44, (gridArea.getWidth() - 3 * 4) / 4);
-        const int cellH = juce::jmax (44, (gridArea.getHeight() - 3 * 4) / 4);
+        const int cellW = gc::maxOf (44, (gridArea.getWidth() - 3 * 4) / 4);
+        const int cellH = gc::maxOf (44, (gridArea.getHeight() - 3 * 4) / 4);
         const int col = pad % 4;
         const int row = pad / 4;
         return { gridArea.getX() + col * (cellW + 4), gridArea.getY() + row * (cellH + 4), cellW, cellH };

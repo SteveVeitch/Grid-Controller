@@ -265,7 +265,7 @@ TEST_CASE ("the Arrange pane: place/move/resize/remove are one gesture each; unc
     // documented formula (all kMaxArrangementBars share the body width — a
     // fixed-width drift would break the fit on a narrow pane) and the last
     // bar's x stays inside the lane body.
-    CHECK (geo.barWidth() == juce::jmax (1, (geo.width - geo.nameW) / gc::core::kMaxArrangementBars));
+    CHECK (geo.barWidth() == gc::maxOf (1, (geo.width - geo.nameW) / gc::core::kMaxArrangementBars));
     CHECK (geo.barToX (gc::core::kMaxArrangementBars) <= geo.laneBody (0).getRight());
 
     // The place: a tap on an empty lane position places the selected clip's
@@ -1588,7 +1588,7 @@ TEST_CASE ("story 31: a neighbour's raw body still selects the neighbour")
     const auto geo = timeline.geometry();
     const auto grip = geo.regionGrip (geo.regionRect (0, 10, 1), 0);
     const auto rawNeighbour = geo.regionRect (0, 21, 4);
-    const juce::Point<int> body (juce::jmax (rawNeighbour.getX(), grip.getRight()) + 1, rawNeighbour.getCentreY());
+    const juce::Point<int> body (gc::maxOf (rawNeighbour.getX(), grip.getRight()) + 1, rawNeighbour.getCentreY());
     REQUIRE (rawNeighbour.contains (body));
     REQUIRE_FALSE (grip.contains (body));
     const juce::Point<float> press (body.toFloat());

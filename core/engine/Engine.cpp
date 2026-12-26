@@ -2616,7 +2616,7 @@ void Engine::commitArrangementTake()
         if (trim.droppedSpans > 0 || droppedSpanEvents_ > 0)
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("engine: the arrangement take: nothing committed (")
-                                   + juce::String (juce::jmax (trim.droppedSpans, droppedSpanEvents_))
+                                   + juce::String (gc::maxOf (trim.droppedSpans, droppedSpanEvents_))
                                    + " event(s) dropped - past the timeline's end or over the take table's limit)");
         droppedSpanEvents_ = 0;
         spanTakeDropLogged_ = false;

@@ -338,8 +338,8 @@ public:
             g.zoom = clampedZoom (widthIn, g.length, zoomIn);
             g.fitColW = fitColumnWidth (widthIn, g.length);
             g.colWidthPx = columnWidthFor (widthIn, g.length, g.zoom);
-            const int fitWidth = juce::jmax (0, widthIn - 12 - nameCellW);
-            g.visibleColCount = juce::jmax (1, fitWidth / g.colWidthPx);
+            const int fitWidth = gc::maxOf (0, widthIn - 12 - nameCellW);
+            g.visibleColCount = gc::maxOf (1, fitWidth / g.colWidthPx);
             g.firstCol = g.visibleColCount >= g.length
                              ? 0
                              : gc::clamp (0, g.length - g.visibleColCount, firstColIn);
@@ -356,7 +356,7 @@ public:
             // editor row, floored at two 44 dp rows (the axis scrolls within;
             // vertical scroll ONLY — the §5 checklist).
             g.noteTop = g.editorTop + editorRowH + gap;
-            g.noteH = juce::jmax (2 * noteCellH, heightIn - g.noteTop - 4);
+            g.noteH = gc::maxOf (2 * noteCellH, heightIn - g.noteTop - 4);
             return g;
         }
 
@@ -384,14 +384,14 @@ public:
         // one full-width column at zoom 1 (effectiveZoom stays 1).
         [[nodiscard]] static int fitColumnWidth (int widthIn, int lengthIn) noexcept
         {
-            const int fitWidth = juce::jmax (0, widthIn - 12 - nameCellW);
-            return juce::jmax (2, fitWidth / juce::jmax (1, lengthIn));
+            const int fitWidth = gc::maxOf (0, widthIn - 12 - nameCellW);
+            return gc::maxOf (2, fitWidth / gc::maxOf (1, lengthIn));
         }
 
         [[nodiscard]] static float maxZoomFor (int widthIn, int lengthIn) noexcept
         {
             const int fit = fitColumnWidth (widthIn, lengthIn);
-            const int ceiling = juce::jmax (fit, maxColWidth);
+            const int ceiling = gc::maxOf (fit, maxColWidth);
             return ceiling <= fit ? 1.0f : (float) ceiling / (float) fit;
         }
 
@@ -405,8 +405,8 @@ public:
         [[nodiscard]] static int columnWidthFor (int widthIn, int lengthIn, float zoomIn) noexcept
         {
             const int fit = fitColumnWidth (widthIn, lengthIn);
-            const int ceiling = juce::jmax (fit, maxColWidth);
-            return juce::jmax (2, gc::minOf (ceiling,
+            const int ceiling = gc::maxOf (fit, maxColWidth);
+            return gc::maxOf (2, gc::minOf (ceiling,
                                               (int) std::lround ((double) fit * (double) zoomIn)));
         }
 
@@ -451,31 +451,31 @@ public:
         // The displayed zoom = the EFFECTIVE one (integer column width over fit).
         [[nodiscard]] float effectiveZoom() const noexcept
         {
-            return (float) colWidthPx / (float) juce::jmax (1, fitColW);
+            return (float) colWidthPx / (float) gc::maxOf (1, fitColW);
         }
 
         [[nodiscard]] int colWidth() const { return colWidthPx; }
 
         [[nodiscard]] juce::Rectangle<int> gridBounds() const
         {
-            return { gridLeft(), gridTop, juce::jmax (0, width - 12 - nameCellW),
+            return { gridLeft(), gridTop, gc::maxOf (0, width - 12 - nameCellW),
                      gc::core::kPadsPerBank * rowHeight (height) };
         }
 
         [[nodiscard]] juce::Rectangle<int> laneBounds() const
         {
-            return { gridLeft(), laneTop, juce::jmax (0, width - 12 - nameCellW), laneH };
+            return { gridLeft(), laneTop, gc::maxOf (0, width - 12 - nameCellW), laneH };
         }
 
         [[nodiscard]] juce::Rectangle<int> columnsBounds() const
         {
-            return { gridLeft(), beatTop, juce::jmax (0, width - 12 - nameCellW),
+            return { gridLeft(), beatTop, gc::maxOf (0, width - 12 - nameCellW),
                      laneTop + laneH - beatTop };
         }
 
         [[nodiscard]] juce::Rectangle<int> beatHeaderBounds() const
         {
-            return { 6, beatTop, juce::jmax (0, width - 12), beatHeaderH };
+            return { 6, beatTop, gc::maxOf (0, width - 12), beatHeaderH };
         }
 
         [[nodiscard]] juce::Rectangle<int> zoomReadoutCell() const
@@ -487,11 +487,11 @@ public:
         // next beat boundary, clipped into the grid's width and the window).
         [[nodiscard]] juce::Rectangle<int> beatGroupCell (int col) const
         {
-            const int gridRight = gridLeft() + juce::jmax (0, width - 12 - nameCellW);
-            const int left = juce::jmax (gridLeft(), columnLeft (col));
+            const int gridRight = gridLeft() + gc::maxOf (0, width - 12 - nameCellW);
+            const int left = gc::maxOf (gridLeft(), columnLeft (col));
             const int right = gc::minOf (gridRight,
                                           columnLeft (gc::minOf (length, col + gc::core::kSixteenthsPerBeat)));
-            return { left, beatTop, juce::jmax (0, right - left), beatHeaderH };
+            return { left, beatTop, gc::maxOf (0, right - left), beatHeaderH };
         }
 
         [[nodiscard]] juce::Rectangle<int> bankCell (int bank) const
@@ -529,7 +529,7 @@ public:
         // the 44 dp band (the row's height) and the 44 dp width floor.
         [[nodiscard]] juce::Rectangle<int> recordCell (int index) const
         {
-            const int cellW = juce::jmax (44, (width - 12 - (recordCells - 1) * gap) / recordCells);
+            const int cellW = gc::maxOf (44, (width - 12 - (recordCells - 1) * gap) / recordCells);
             return { 6 + index * (cellW + gap), recordTop, cellW, settingsRowH };
         }
 
@@ -558,7 +558,7 @@ public:
 
         [[nodiscard]] juce::Rectangle<int> editorCell (int index) const
         {
-            const int cellW = juce::jmax (44, (width - 12 - (editorCells - 1) * gap) / editorCells);
+            const int cellW = gc::maxOf (44, (width - 12 - (editorCells - 1) * gap) / editorCells);
             return { 6 + index * (cellW + gap), editorTop, cellW, editorRowH };
         }
 
@@ -570,7 +570,7 @@ public:
         // record.
         [[nodiscard]] juce::Rectangle<int> noteCell (int step, int note, int keyBase, int scrollY) const
         {
-            const int mappedRows = juce::jmax (1, gc::core::kMaxNote - keyBase + 1);   // the mapped range's rows
+            const int mappedRows = gc::maxOf (1, gc::core::kMaxNote - keyBase + 1);   // the mapped range's rows
             const int rowsFromTop = gc::clamp (0, mappedRows - 1, mappedRows - 1 - (note - keyBase));   // the highest note on top; below-base clamps in
             const int y = noteTop + rowsFromTop * noteCellH - scrollY;
             return { columnLeft (step), y, colWidthPx, noteCellH };
@@ -622,7 +622,7 @@ public:
         if (! changed)
             return;
         pattern = summary;
-        selectedStep = gc::clamp (0, juce::jmax (0, pattern.length - 1), selectedStep);
+        selectedStep = gc::clamp (0, gc::maxOf (0, pattern.length - 1), selectedStep);
         recomputeGeometry (geometry.firstCol);   // the column width tracks the length; the window re-clamps
         ensureRowNotesVisible();                 // a take's records must land in the visible note window
         repaint();
@@ -717,12 +717,12 @@ public:
             if (record.bank == bank && record.pad == selectedRow && record.note != gc::core::kNoteUnset)
             {
                 minNote = gc::minOf (minNote, (int) record.note);
-                maxNote = juce::jmax (maxNote, (int) record.note);
+                maxNote = gc::maxOf (maxNote, (int) record.note);
             }
         if (minNote > maxNote)
             return;
 
-        const int mappedRows = juce::jmax (1, gc::core::kMaxNote - noteKeyBase + 1);
+        const int mappedRows = gc::maxOf (1, gc::core::kMaxNote - noteKeyBase + 1);
         const auto rowOf = [this, mappedRows] (int note)
         {
             return gc::clamp (0, mappedRows - 1, mappedRows - 1 - (note - noteKeyBase));
@@ -749,7 +749,7 @@ public:
     void scrollNoteAxisTo (int scrollYIn)
     {
         const int mappedRows = gc::core::kMaxNote - noteKeyBase + 1;
-        const int maxScroll = juce::jmax (0, mappedRows * Geometry::noteCellH - geometry.noteH);
+        const int maxScroll = gc::maxOf (0, mappedRows * Geometry::noteCellH - geometry.noteH);
         const int clamped = gc::clamp (0, maxScroll, scrollYIn);
         if (noteScrollY == clamped)
             return;
@@ -786,7 +786,7 @@ public:
     {
         if (playhead.rateHz <= 0 || playhead.tempoMilliBpm <= 0)
             return -1;
-        const int length = juce::jmax (1, pattern.length);
+        const int length = gc::maxOf (1, pattern.length);
         return (int) (gc::core::seq::sixteenthIndexAt (playhead.rateHz, playhead.tempoMilliBpm,
                                                       playhead.playheadSamples)
                       % (std::int64_t) length);
