@@ -2,7 +2,7 @@
 title: 'Story 45 - ui/fw part 1: canvas and text'
 type: 'refactor'
 created: '2026-12-25'
-status: 'backlog'
+status: 'review'
 route: 'dispatch'
 baseline_commit: e944b89
 review_loop_iteration: 0
@@ -89,6 +89,84 @@ The panes, `core/`, the shells' behaviour, the manual, user-visible behaviour.
 
 - Blueprint R3 (text metrics): unit tests pin the measurement rules; the
   on-device look is judged in stories 47 and 49 (W154, F170).
+
+## Verification
+
+- `build-windows.bat test` (`CMAKE_BUILD_PARALLEL_LEVEL=2`), 2026-12-26:
+  - ctest 4/4 (`gc_core_tests`, `gc_ui_tests`, `manual_source_check`,
+    `shell_twin_parity_check` all passed).
+  - `gc_core_tests` **503 cases / 569,364 assertions** (unchanged).
+  - `gc_ui_tests` **310 cases / 43,260 assertions** (265 existing + 45 new in
+    `TEST_SUITE ("story 45 fw canvas")`; the 265 existing cases are unchanged -
+    `-ts="story 45 fw canvas"` runs 45 cases / 28,717 assertions).
+  - `manual_source_check` passed with the master untouched; every commit
+    carries `[no-manual]`.
+  - `shell_twin_parity_check` passed (ratchet unchanged).
+- Goldens unchanged (`affb3e0eddf2a747`, `0x87a86aeb5a008909`,
+  `0x1e4528859f1d50fa`); container format v12; no `.bin`/fixture changed.
+- AC1: the 45 pixel cases pass; `Image` painted through `Graphics` reads back
+  the colours the cases name (opaque fill exact, alpha blend pinned, float
+  rect rounding half up, clip algebra, dashed line columns, text ink colour).
+- AC2: `Font::getStringWidthInt` is the ceiling of `getStringWidth`, is
+  monotonic over pixel heights 8..24 and equal for heights that quantise to
+  the same pixel height (12.2 == 12.4, 12.6 == 12.9); "HHHH" centred in a box
+  has its ink bounding-box centre within 1 px of the box centre on both axes.
+  The baseline, centredLeft/centredRight and four-corner placements are pinned
+  in the same suite.
+- AC3: `git diff --name-only 740c265..HEAD -- ui | rg '^ui/[^/]+$'` shows only
+  `ui/CMakeLists.txt` (no `ui/*.h` or `ui/*.cpp` changed); `docs/manual`
+  untouched; 265 existing UI cases unchanged.
+- AC4: ctest 4/4 (above); `build-fold7.bat assembleDebug` **BUILD SUCCESSFUL**
+  (2026-12-26, Fold7 `RFCY71NTX8Y` attached) - the Android font path and the
+  new `ui/fw` sources compile on ARM64. The device was not modified.
+- Story-41 spike still links with the stb implementation moved into
+  `gc_stb_truetype`: Windows `build-host-spike` `--selftest` **6/6 pass**
+  (scratch dir deleted afterwards).
+- `juce` census: `core` 0 files; `ui` 27 files / 1,307 lines; `shells` 35 /
+  315; `tests` 20 / 363; `CMakeLists.txt` 17 - unchanged from `740c265`.
+
+## Implementation Notes
+
+- New `ui/fw/` sources (all in `gc_ui` unless noted): `FwMacros.h`
+  (`GC_DECLARE_NON_COPYABLE`), `Colour.h` (ARGB8888, `withAlpha(uint8/float)`,
+  luminance-rounded `contrasting`), `Geometry.h` (`Point<T>`, `Rect<T>`,
+  `LineSeg<T>`, `fromXYWH`, integer `getCentreX`), `Justification.h` (the seven
+  constants), `Canvas.{h,cpp}` (ARGB8888 surface, clip stack, dirty rect,
+  floor-division blend), `Image.h` (copyable offscreen canvas with
+  `getPixelAt`), `TextCache.{h,cpp}` (faces, glyph cache keyed by
+  (face, pixel height, codepoint) storing 8-bit coverage, `measure`),
+  `Font.{h,cpp}` (value type, `pairId` mapping, system-font load policy and
+  fallback chain, `loadReport`), `Graphics.{h,cpp}` (the blueprint 1.2 table:
+  fills, borders, text with ellipsis, `drawFittedText` squeeze-then-min-scale,
+  AA lines, dashed/vertical lines, clip and save/restore).
+- `ui/fw/StbTruetype.cpp` (4 lines) is a new one-TU library `gc_stb_truetype`
+  linked by `gc_ui` and the spike card; the
+  `#define STB_TRUETYPE_IMPLEMENTATION` + include were removed from
+  `SpikeCard.cpp` (one file beyond D45-a; ledgered in `deferred-work.md`).
+- `tests/FwTestFonts.{h,cpp}`: Windows GDI `CreateFontW` + `GetFontData`
+  loader for Verdana / Verdana Bold / Lucida Console, installed through
+  `Font::setSystemFontLoader`; `tests/FwCanvasTests.cpp`: 45 cases.
+- Semantics pinned by the tests: 0xAARRGGBB; blend `a = (A_src * coverage) /
+  255`, `c' = (c_src*a + c_dst*(255-a))/255`, `A' = a + (A_dst*(255-a))/255`;
+  float-rect edges rounded half up; `drawRect` border inside the rect;
+  clip is the intersection stack; `saveState`/`restoreState` carry colour,
+  font and clip; `drawLine`/`drawDashedLine` anti-aliased (coverage per major
+  pixel), `fillRect`/`drawRect`/`fillAll`/`drawVerticalLine` crisp; text
+  `pixelHeight = max(1, round(height*scale))`; `getStringWidthInt = ceil`;
+  ellipsis = longest whole-character prefix plus `...`; squeeze resamples the
+  cached coverage in x only (no re-rasterisation).
+- Deviations ledgered in `deferred-work.md`: `StbTruetype.cpp` /
+  `gc_stb_truetype`; `SpikeCanvas` stays with the spike card until stories
+  48/49; `drawFittedText` clamps `maximumNumberOfLines` to 1 (no wrapping);
+  kerning from the font's kern table only (Android Roboto has none); Android
+  sans-bold resolves to the regular instance of the variable Roboto file (no
+  synthetic embolden); `Graphics::setScaleFactor`/`setOrigin` are provided for
+  story 46's `Root` and unit-tested (scale 2 case included); `Root`'s
+  three-face loop is rewired to `Font::loadSystemFonts()` in story 46;
+  `FontFileLoader` carries a descriptor out-param (matching
+  `Root::Backend::systemFont`) so `loadReport()` can name the source.
+- User-facing impact: none (no `ui/*.h|cpp` change, no manual change;
+  `[no-manual]`).
 
 ## Review Triage Log
 

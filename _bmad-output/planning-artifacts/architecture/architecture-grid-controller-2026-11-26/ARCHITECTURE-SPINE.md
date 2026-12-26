@@ -203,7 +203,7 @@ companions:
 | doctest | 2.4.12 (MIT) |
 | minimp3 | commit 43ca0d8b20ff6a03c69de11f355364fc290c0cb7 (CC0-1.0 / public domain; single header vendored in story 44 under third_party/minimp3/) |
 | miniz | 3.1.2, commit 77d0dce8627735138c51770d1799a1ef48f2117d (MIT; amalgamation vendored in story 43 under third_party/miniz/) |
-| stb_truetype | v1.28, commit 21866938dc8288aec83f31bb02e655a0d3847cd7 (public domain / MIT-0; vendored in story 41) |
+| stb_truetype | v1.28, commit 21866938dc8288aec83f31bb02e655a0d3847cd7 (public domain / MIT-0; vendored in story 41; the ui/fw text stack in story 45 is built on it via gc_stb_truetype) |
 | Windows toolchain | MSVC (VS 2022); WASAPI exclusive via the own port |
 | Android toolchain | NDK r30 (LTS), AGP 8.13.2 / Gradle 9.5.1 (corrected from 8.13 — see memlog); 16 KB-aligned (default from r28+, never assume 4 KB `PAGE_SIZE`) |
 | Android API | compile/target 37, minSdk 36 [ASSUMPTION — device baseline corrected to Android 17 / One UI 9.0 by owner] |
