@@ -141,7 +141,7 @@ private:
     gc::String pendingDelete_;
     gc::TextEditor renameField;
     ListContent listContent { *this };
-    juce::Viewport listViewport;
+    gc::Viewport listViewport;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProjectPane)
 };

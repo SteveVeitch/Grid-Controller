@@ -217,7 +217,7 @@ public:
         programViewport.setScrollBarsShown (true, false, true, false);
         programViewport.setScrollBarThickness (44);
         programViewport.setSingleStepSizes (44, 44);
-        programViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+        programViewport.setScrollOnDragMode (gc::Viewport::ScrollOnDragMode::never);
         programEditor.onContentHeightChanged = [this] { fitProgramToViewport(); };
         programViewport.onVisibleAreaChanged = [this]
         {
@@ -237,7 +237,7 @@ public:
         mixerViewport.setScrollBarsShown (true, false, true, false);
         mixerViewport.setScrollBarThickness (44);
         mixerViewport.setSingleStepSizes (44, 44);
-        mixerViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+        mixerViewport.setScrollOnDragMode (gc::Viewport::ScrollOnDragMode::never);
         mixer.onContentHeightChanged = [this] { fitMixerToViewport(); };
         mixerViewport.setVisible (false);
         // Story 14: the Session/Arrange panes are the shared SessionGrid and
@@ -1078,7 +1078,7 @@ private:
     Tab tabIndex = Tab::perform;   // UI-transient
 
     PadGrid padGrid;               // the Perform pane
-    struct ProgramViewport final : public juce::Viewport
+    struct ProgramViewport final : public gc::Viewport
     {
         std::function<void()> onVisibleAreaChanged;
         void visibleAreaChanged (const gc::Rect<int>&) override
@@ -1091,7 +1091,7 @@ private:
     ProgramViewport programViewport;   // story 32: the Program pane's vertical-only host
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
     Mixer mixer;                   // story 13: the Mix pane (CAP-12)
-    juce::Viewport mixerViewport;  // story 17: the Mix pane's vertical-only host
+    gc::Viewport mixerViewport;  // story 17: the Mix pane's vertical-only host
     bool compactDensity = false;   // story 17: width-derived (see setCompactMode)
     LibraryPane libraryPane;       // story 11: the Library pane (CAP-3 + the CAP-2 surface)
     SessionGrid sessionGrid;       // story 14: the Session pane (CAP-10)

@@ -20,7 +20,7 @@ ProjectPane::ProjectPane (Listener& listenerIn)
     listViewport.setScrollBarsShown (true, false, true, false);
     listViewport.setScrollBarThickness (scrollBarW);
     listViewport.setSingleStepSizes (44, 44);
-    listViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
+    listViewport.setScrollOnDragMode (gc::Viewport::ScrollOnDragMode::never);
     addAndMakeVisible (listViewport);
 
     renameField.setColour (gc::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
