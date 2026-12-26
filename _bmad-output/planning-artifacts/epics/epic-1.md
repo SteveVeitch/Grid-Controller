@@ -18,7 +18,9 @@ This is the single-epic breakdown for **Grid Controller v1**. Every story in the
 project lives in **Epic 1**; the epic closes when the spec's success signal is met
 on the Samsung Galaxy Z Fold7.
 
-The epic narrative is here. The machine-readable story registry is
+The epic narrative is here. This is the historical v1 breakdown: Epic 1 stories
+name the UI toolkit that Epic 3 later removed; see
+[`epic-3.md`](epic-3.md). The machine-readable story registry is
 [`stories.yaml`](../../specs/spec-grid-controller/stories.yaml) (sibling of
 `SPEC.md`, consumed by the story authoring/`bmad-build` folder+story-id mode).
 Live status is tracked in

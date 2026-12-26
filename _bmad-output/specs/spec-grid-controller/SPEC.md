@@ -89,7 +89,7 @@ It is a standalone tool with no accounts and no store, which may be shared and d
 - Android must survive audio focus loss, phone calls, notifications, screen-off, and fold/unfold without losing transport state.
 - Independent implementation only: no third-party product names, trademarks, trade dress, control-surface designs, or bundled sample content, and no use of patented expressive-pad input techniques.
 - Touch targets are ≥ 44 dp, and the pad grid stays playable with 16 simultaneous touches on an 8" screen; a dense hardware-style button array is not a design target.
-- Every dependency must permit free sharing: MIT, BSD, zlib, Apache-2.0 or public domain only. AGPL/GPL dependencies are not allowed; JUCE is being removed completely.
+- Every dependency must permit free sharing: MIT, BSD, zlib, Apache-2.0 or public domain only. AGPL/GPL dependencies are not allowed; the former AGPL UI toolkit was removed and the project licence is MIT.
 
 ## Non-goals
 

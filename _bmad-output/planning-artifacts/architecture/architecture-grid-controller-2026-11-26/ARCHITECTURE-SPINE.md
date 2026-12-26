@@ -27,7 +27,7 @@ companions:
 
 - **Binds:** all capabilities; spec constraint "one shared DSP and sequencer core", "platform-specific code is limited to audio I/O, file access, lifecycle, and UI shell"
 - **Prevents:** DSP, sequencing, project, or undo logic being re-implemented or forked per platform; behaviour drift that breaks the CAP-13 null test and the CAP-1 identical-content guarantee
-- **Rule:** All DSP, sequencing, project-model, undo, and export logic lives in one platform-neutral core target compiled into both shells. Platform-specific code may exist only for audio I/O, file/storage access, lifecycle (including fold/reflow handling), and UI shell entry. The shared JUCE component tree in `ui/` is consumed by both shells and owns all pane choreography.
+- **Rule:** All DSP, sequencing, project-model, undo, and export logic lives in one platform-neutral core target compiled into both shells. Platform-specific code may exist only for audio I/O, file/storage access, lifecycle (including fold/reflow handling), and UI shell entry. The shared UI tree in `ui/` is consumed by both shells and owns all pane choreography.
 
 ### AD-2 — The engine outlives the UI [ASSUMPTION: mechanism]
 
@@ -93,7 +93,7 @@ companions:
 
 - **Binds:** CAP-15; spec constraint "Bluetooth playback-review only, sole output"; latency-flagging rule
 - **Prevents:** split-output attempts; recording while Bluetooth is active; silent latency degradation; transport loss on device change
-- **Rule:** Exactly one active output device at a time. Output changes (Bluetooth, USB-C, speakers, Windows default-device change) reopen the stream through the backend's callback with transport position preserved — playback continues, never a silent fallback. The engine renders at the project rate; the output backend converts to the device rate when it differs. Device-change detection is shell-owned and must not rely on a single framework notification (Windows reactivation gaps in stock JUCE). While the active output is Bluetooth, the engine gate (AD-21) disables performance capture and microphone recording and publishes a persistent timing-warning flag that the UI must show; WASAPI-shared and AAudio-legacy fallbacks are flagged visibly too.
+- **Rule:** Exactly one active output device at a time. Output changes (Bluetooth, USB-C, speakers, Windows default-device change) reopen the stream through the backend's callback with transport position preserved — playback continues, never a silent fallback. The engine renders at the project rate; the output backend converts to the device rate when it differs. Device-change detection is shell-owned and must not rely on a single framework notification (Windows device-reactivation gaps seen with the former toolkit). While the active output is Bluetooth, the engine gate (AD-21) disables performance capture and microphone recording and publishes a persistent timing-warning flag that the UI must show; WASAPI-shared and AAudio-legacy fallbacks are flagged visibly too.
 
 ### AD-13 — The latency envelope is a pinned contract on both targets
 
@@ -199,11 +199,11 @@ companions:
 | --- | --- |
 | C++ | C++20 |
 | Licence rule | permissive only - MIT / BSD / zlib / Apache-2.0 / public domain; AGPL/GPL inadmissible (owner decision 2026-12-25) |
-| UI and core toolkit | own code (`ui/fw/`, `core/base/`, `core/project/audio/`); JUCE 9.0.6 (AGPLv3) being removed - Epic 3, stories 40-50 |
+| UI and core framework | own code (`ui/fw/`, `core/base/`, `core/project/audio/`); the former third-party toolkit was removed in Epic 3 (story 50) |
 | doctest | 2.4.12 (MIT) |
 | minimp3 | commit 43ca0d8b20ff6a03c69de11f355364fc290c0cb7 (CC0-1.0 / public domain; single header vendored in story 44 under third_party/minimp3/) |
 | miniz | 3.1.2, commit 77d0dce8627735138c51770d1799a1ef48f2117d (MIT; amalgamation vendored in story 43 under third_party/miniz/) |
-| stb_truetype | v1.28, commit 21866938dc8288aec83f31bb02e655a0d3847cd7 (public domain / MIT-0; vendored in story 41; the ui/fw text stack in story 45 is built on it via gc_stb_truetype) |
+| stb_truetype | v1.28, commit 21866938dc8288aec83f31bb02e655a0d3847cd7 (MIT or public domain, at the user's choice; vendored in story 41; the ui/fw text stack in story 45 is built on it via gc_stb_truetype) |
 | Windows toolchain | MSVC (VS 2022); WASAPI exclusive via the own port |
 | Android toolchain | NDK r30 (LTS), AGP 8.13.2 / Gradle 9.5.1 (corrected from 8.13 — see memlog); 16 KB-aligned (default from r28+, never assume 4 KB `PAGE_SIZE`) |
 | Android API | compile/target 37, minSdk 36 [ASSUMPTION — device baseline corrected to Android 17 / One UI 9.0 by owner] |
@@ -236,7 +236,7 @@ grid-controller/
     dsp/         # built-in effects, instruments, determinism-critical math
     seq/         # patterns, steps, clips, follow actions, RNG streams
     io/          # port interfaces: audio I/O, note ingress, file access, platform services
-  ui/            # shared JUCE component tree — a client of the core
+  ui/            # shared UI tree (panes on ui/fw) - a client of the core
   shells/
     windows/     # test-bed exe: WASAPI adapter, plain-FS adapter, device-change polling
     android/     # APK: AAudio adapter, SAF adapter, foreground service, fold handling
@@ -270,7 +270,7 @@ grid-controller/
 - **Per-effect DSP internals** (filter topologies, reverb algorithm, compressor design) — build-time decisions; only AD-7 determinism and AD-5 capacity bind now.
 - **Project-doc field names, schema details, container compression** — the code owns these once it exists; only AD-9's version field, hash canonicalisation, and atomicity bind.
 - **Background-analysis worker design** (waveform peaks, normalisation analysis) — must respect AD-3 and AD-27 (chunked, yieldable, preemptible); design deferred to build.
-- **UI toolkit internals** (layout system, theming, pane choreography) — deferred pending the on-device JUCE-UI spike; **gate: both fold-state layout stories wait on the spike's outcome before starting**. Edge-to-edge inset handling is part of this spike (targetSdk 37 enforces it).
+- **UI toolkit internals** (third-party layout system, theming) - not used: the own `ui/fw/` tree landed in stories 41 and 45-49; edge-to-edge inset handling is part of it (targetSdk 37 enforces it).
 - **Velocity-capture experiments** (contact-area, accelerometer, repeated-tap) — deferred by the spec; not architecture scope now.
 - **CI pipeline and device farm** - none needed for the single-owner workflow; revisit if a second machine or more devices appear.
-- **Import decoder robustness** — JUCE's built-in MP3 decoder is patent-free and cross-platform but not fully standards-compliant; import decodes defensively (bounded, off-RT, reject with visible reason). Windows Media Foundation as fallback via the file port if needed — verify at the first build spike.
+- **Import decoder robustness** - the MP3 decoder (minimp3, story 44) is not fully standards-compliant; import decodes defensively (bounded, off-RT, reject with visible reason).
