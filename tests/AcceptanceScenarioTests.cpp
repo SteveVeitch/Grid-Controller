@@ -36,7 +36,7 @@ Hashes fixtureHashes()
     Hashes hashes;
     for (int i = 0; i < kFixtureCount; ++i)
     {
-        const auto letter = juce::String::charToString ((juce::juce_wchar) ('a' + i));
+        const auto letter = juce::String::charToString ((juce::char32_t) ('a' + i));
         hashes[juce::String (kFixtures[(std::size_t) i].name)] = juce::String::repeatedString (letter, 64);
     }
     return hashes;

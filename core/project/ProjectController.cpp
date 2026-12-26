@@ -90,7 +90,7 @@ bool ProjectController::isValidProjectName (const juce::String& name, juce::Stri
     }
     for (const auto ch : name)
     {
-        const auto c = (juce::juce_wchar) ch;
+        const auto c = (juce::char32_t) ch;
         const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
         if (! allowed)
         {

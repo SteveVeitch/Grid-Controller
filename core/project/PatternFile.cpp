@@ -108,7 +108,7 @@ bool PatternFile::isValidPatternFileName (const juce::String& name, juce::String
     }
     for (const auto ch : name)
     {
-        const auto c = (juce::juce_wchar) ch;
+        const auto c = (juce::char32_t) ch;
         const bool allowed = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
                              || c == '-' || c == '_';
         if (! allowed)
@@ -152,7 +152,7 @@ bool PatternFile::validatePatternFileData (const PatternFileData& data, juce::St
             return false;
         }
         for (const auto ch : role)
-            if ((juce::juce_wchar) ch > 0x7F)
+            if ((juce::char32_t) ch > 0x7F)
             {
                 outReason = juce::String ("pad_roles entry ") + juce::String (i) + " contains a non-ASCII byte";
                 return false;
