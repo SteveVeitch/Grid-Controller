@@ -796,3 +796,51 @@ TEST_CASE ("PlainFsAdapter: open in write mode replaces existing contents withou
     dir.deleteRecursively();
 }
 } // TEST_SUITE ("story 48 port parity")
+
+#include "SafUri.h"
+
+TEST_CASE ("story 49: SafUri factories validate their handles")
+{
+    using gc::shell::android::SafUri;
+    using gc::shell::android::SafUriKind;
+
+    CHECK_FALSE (SafUri().isValid());
+    CHECK_FALSE (SafUri::file ("").isValid());
+    CHECK_FALSE (SafUri::document ("").isValid());
+    CHECK_FALSE (SafUri::tree ("").isValid());
+
+    const auto file = SafUri::file ("/storage/emulated/0/pack.gcpat");
+    CHECK (file.isValid());
+    CHECK (file.kind == SafUriKind::file);
+    CHECK (file.text == "/storage/emulated/0/pack.gcpat");
+    CHECK (file.treeText.isEmpty());
+
+    const auto doc = SafUri::document ("content://com.android.providers.documents/document/1");
+    CHECK (doc.isValid());
+    CHECK (doc.kind == SafUriKind::document);
+    CHECK (doc.treeText.isEmpty());
+
+    const auto tree = SafUri::tree ("content://com.android.providers.documents/tree/root");
+    CHECK (tree.isValid());
+    CHECK (tree.kind == SafUriKind::tree);
+    CHECK (tree.text == "content://com.android.providers.documents/tree/root");
+    CHECK (tree.treeText == tree.text);
+}
+
+TEST_CASE ("story 49: SafUri::treeChild keeps the tree handle and inherits refusal on empty child")
+{
+    using gc::shell::android::SafUri;
+    using gc::shell::android::SafUriKind;
+
+    const auto tree = SafUri::tree ("content://com.android.providers.documents/tree/root");
+    const auto child = SafUri::treeChild (tree, "content://com.android.providers.documents/document/42");
+    CHECK (child.isValid());
+    CHECK (child.kind == SafUriKind::document);
+    CHECK (child.text == "content://com.android.providers.documents/document/42");
+    CHECK (child.treeText == tree.text);
+
+    const auto empty = SafUri::treeChild (tree, "");
+    CHECK_FALSE (empty.isValid());
+    CHECK (empty.kind == SafUriKind::none);
+    CHECK (empty.treeText.isEmpty());
+}
