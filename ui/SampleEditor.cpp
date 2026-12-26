@@ -302,7 +302,7 @@ void SampleEditor::applyStepperIndex (int index)
     repaint();
 }
 
-void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
+void SampleEditor::mouseMagnify (const gc::MouseEvent& event, float scaleFactor)
 {
     if (! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
         return;
@@ -348,7 +348,7 @@ void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFacto
 // view (with a slop so a tap never pans), and the TRIM tap commits exactly
 // once. The chooser's bank/pad taps commit one assign request each.
 //==============================================================================
-void SampleEditor::mouseDown (const juce::MouseEvent& event)
+void SampleEditor::mouseDown (const gc::MouseEvent& event)
 {
     // 2026-12-25 (F166 hands-check): a second finger starts a pinch - cancel
     // whatever the first finger armed (a pan candidate or a handle preview) and
@@ -482,7 +482,7 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
     }
 }
 
-void SampleEditor::mouseDrag (const juce::MouseEvent& event)
+void SampleEditor::mouseDrag (const gc::MouseEvent& event)
 {
     if (pinchGuard.pointerDrag (event.source.getIndex()))
     {
@@ -526,7 +526,7 @@ void SampleEditor::mouseDrag (const juce::MouseEvent& event)
     repaint();
 }
 
-void SampleEditor::mouseUp (const juce::MouseEvent& event)
+void SampleEditor::mouseUp (const gc::MouseEvent& event)
 {
     if (pinchGuard.pointerUp (event.source.getIndex()))
     {

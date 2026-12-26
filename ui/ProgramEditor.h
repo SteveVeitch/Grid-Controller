@@ -714,7 +714,7 @@ private:
     void paintMelodic (gc::Graphics& g);
 
 public:
-    void mouseDown (const juce::MouseEvent& event) override
+    void mouseDown (const gc::MouseEvent& event) override
     {
         if (! event.mods.isLeftButtonDown())
             return;
@@ -831,7 +831,7 @@ public:
         }
     }
 
-    void mouseDrag (const juce::MouseEvent& event) override
+    void mouseDrag (const gc::MouseEvent& event) override
     {
         if (! dragging)
             return;
@@ -932,7 +932,7 @@ public:
         dragMoved = true;
     }
 
-    void mouseUp (const juce::MouseEvent& event) override
+    void mouseUp (const gc::MouseEvent& event) override
     {
         if (! dragging)
             return;
@@ -1065,7 +1065,7 @@ public:
         }
     }
 
-    void mouseDoubleClick (const juce::MouseEvent& event) override
+    void mouseDoubleClick (const gc::MouseEvent& event) override
     {
         gc::ignoreUnused (event);   // no double-click semantics: every gesture is one command
     }

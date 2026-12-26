@@ -333,9 +333,9 @@ public:
     void paint (gc::Graphics& g) override;
     void resized() override { layoutStrips(); }
 
-    void mouseDown (const juce::MouseEvent& event) override;
-    void mouseDrag (const juce::MouseEvent& event) override;
-    void mouseUp (const juce::MouseEvent& event) override;
+    void mouseDown (const gc::MouseEvent& event) override;
+    void mouseDrag (const gc::MouseEvent& event) override;
+    void mouseUp (const gc::MouseEvent& event) override;
 
 private:
     // The drag kinds (the ONE command per gesture discipline, AD-10).

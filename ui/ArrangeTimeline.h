@@ -410,7 +410,7 @@ public:
             nameField.setBounds (nameRow().withTrimmedLeft (64).reduced (2, 2));
         }
 
-        void mouseDown (const juce::MouseEvent& event) override
+        void mouseDown (const gc::MouseEvent& event) override
         {
             const auto position = event.position.toInt();
             // The handles: the nearest grip inside its ≥ 44 dp cell wins.
@@ -476,7 +476,7 @@ public:
             }
         }
 
-        void mouseDrag (const juce::MouseEvent& event) override
+        void mouseDrag (const gc::MouseEvent& event) override
         {
             if (dragging == Drag::none)
                 return;
@@ -484,7 +484,7 @@ public:
             repaint();
         }
 
-        void mouseUp (const juce::MouseEvent& event) override
+        void mouseUp (const gc::MouseEvent& event) override
         {
             if (dragging == Drag::none)
                 return;
@@ -594,7 +594,7 @@ public:
         std::int64_t dragFrame = 0;
         int dragStartX_ = 0;   // 2026-12-10: the grip tap-vs-drag slop origin (component x)
         int dragStartScreenX_ = 0;   // 2026-12-10: the drag's origin in SCREEN coordinates
-        [[nodiscard]] int dragX (const juce::MouseEvent& event) const
+        [[nodiscard]] int dragX (const gc::MouseEvent& event) const
         {
             return dragStartX_ + (int) (event.getScreenPosition().x - (float) dragStartScreenX_);
         }
@@ -677,7 +677,7 @@ public:
                         gc::Justification::centred);
         }
 
-        void mouseDown (const juce::MouseEvent& event) override
+        void mouseDown (const gc::MouseEvent& event) override
         {
             const auto position = event.position.toInt();
             if (startMinus().contains (position))
@@ -886,7 +886,7 @@ public:
             g.drawText (toolkitText (text), message, gc::Justification::centredLeft, true);
         }
 
-        void mouseDown (const juce::MouseEvent& event) override
+        void mouseDown (const gc::MouseEvent& event) override
         {
             const auto position = event.position.toInt();
             if (state.busy)
@@ -1369,7 +1369,7 @@ public:
         repaint();
     }
 
-    void mouseDown (const juce::MouseEvent& event) override
+    void mouseDown (const gc::MouseEvent& event) override
     {
         const auto position = event.position.toInt();
         const auto g = geometry();
@@ -1543,7 +1543,7 @@ public:
         repaint();
     }
 
-    void mouseDrag (const juce::MouseEvent& event) override
+    void mouseDrag (const gc::MouseEvent& event) override
     {
         if (laneScrollDrag_)
         {
@@ -1607,7 +1607,7 @@ public:
         repaint();
     }
 
-    void mouseUp (const juce::MouseEvent& event) override
+    void mouseUp (const gc::MouseEvent& event) override
     {
         if (laneScrollDrag_)
         {
@@ -1728,7 +1728,7 @@ public:
 
     // Story 24: the lanes scroll vertically inside the viewport when a card is
     // open; the wheel sign matches the Sequencer's note-axis handler.
-    void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
+    void mouseWheelMove (const gc::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
     {
         gc::ignoreUnused (event);
         const auto g = geometry();

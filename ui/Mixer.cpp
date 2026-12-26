@@ -257,7 +257,7 @@ void Mixer::paint (gc::Graphics& g)
 // overlay (loopback-1 - the same discipline the pad mute follows); the insert
 // type switch is ONE undoable command.
 //==============================================================================
-void Mixer::mouseDown (const juce::MouseEvent& event)
+void Mixer::mouseDown (const gc::MouseEvent& event)
 {
     const auto position = event.position.toInt();
     pendingTap = Tap::none;
@@ -487,7 +487,7 @@ void Mixer::mouseDown (const juce::MouseEvent& event)
         }
 }
 
-void Mixer::mouseDrag (const juce::MouseEvent& event)
+void Mixer::mouseDrag (const gc::MouseEvent& event)
 {
     if (drag == Drag::none)
         return;
@@ -532,7 +532,7 @@ void Mixer::mouseDrag (const juce::MouseEvent& event)
     repaint();
 }
 
-void Mixer::mouseUp (const juce::MouseEvent& event)
+void Mixer::mouseUp (const gc::MouseEvent& event)
 {
     gc::ignoreUnused (event);   // the release reads the committed drag state (the preview's final value)
     const Drag dragKind = drag;

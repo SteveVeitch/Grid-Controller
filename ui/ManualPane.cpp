@@ -574,7 +574,7 @@ int ManualPane::contentsChosenRow (gc::Point<int> position) const
     return -1;
 }
 
-void ManualPane::mouseDown (const juce::MouseEvent& event)
+void ManualPane::mouseDown (const gc::MouseEvent& event)
 {
     if (! event.mods.isLeftButtonDown())
         return;
@@ -596,7 +596,7 @@ void ManualPane::mouseDown (const juce::MouseEvent& event)
     dragStartScroll = scrollY;
 }
 
-void ManualPane::mouseDrag (const juce::MouseEvent& event)
+void ManualPane::mouseDrag (const gc::MouseEvent& event)
 {
     if (! scrollDrag)
         return;
@@ -604,7 +604,7 @@ void ManualPane::mouseDrag (const juce::MouseEvent& event)
     setScrollOffset (dragStartScroll + dy);
 }
 
-void ManualPane::mouseUp (const juce::MouseEvent& event)
+void ManualPane::mouseUp (const gc::MouseEvent& event)
 {
     if (! scrollDrag)
         return;
@@ -619,7 +619,7 @@ void ManualPane::mouseUp (const juce::MouseEvent& event)
     repaint();
 }
 
-void ManualPane::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+void ManualPane::mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails& wheel)
 {
     if (! canScrollVertically())
         return;

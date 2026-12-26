@@ -359,7 +359,7 @@ void LibraryPane::tapOverlayCancel()
 // its visible reason), the row taps (audition cell = the toggle; TAGS cell =
 // the entry's tag editor; otherwise open), and the touch scroll.
 //==============================================================================
-void LibraryPane::mouseDown (const juce::MouseEvent& event)
+void LibraryPane::mouseDown (const gc::MouseEvent& event)
 {
     if (editorVisible_)
         return;   // the editor child (a full-pane overlay) owns the gestures
@@ -513,7 +513,7 @@ void LibraryPane::mouseDown (const juce::MouseEvent& event)
     }
 }
 
-void LibraryPane::mouseDrag (const juce::MouseEvent& event)
+void LibraryPane::mouseDrag (const gc::MouseEvent& event)
 {
     if (! scrollDragging_)
         return;
@@ -524,7 +524,7 @@ void LibraryPane::mouseDrag (const juce::MouseEvent& event)
     repaint();
 }
 
-void LibraryPane::mouseUp (const juce::MouseEvent& event)
+void LibraryPane::mouseUp (const gc::MouseEvent& event)
 {
     if (! scrollDragging_)
         return;
@@ -546,7 +546,7 @@ void LibraryPane::mouseUp (const juce::MouseEvent& event)
     repaint();
 }
 
-void LibraryPane::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel)
+void LibraryPane::mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails& wheel)
 {
     if (editorVisible_ || overlay_ != Overlay::none)
         return;

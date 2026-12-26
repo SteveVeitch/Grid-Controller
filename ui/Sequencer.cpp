@@ -550,7 +550,7 @@ void Sequencer::paint (gc::Graphics& g)
 // Gestures: a tap selects (and hands empty-slot taps to the shell); a vertical
 // drag previews locally and commits exactly ONE command on release (AD-10).
 //==============================================================================
-void Sequencer::mouseDown (const juce::MouseEvent& event)
+void Sequencer::mouseDown (const gc::MouseEvent& event)
 {
     // Story 9a: any new press invalidates a pending empty-slot tap (and the
     // story-30 stepper's pending release).
@@ -805,7 +805,7 @@ void Sequencer::mouseDown (const juce::MouseEvent& event)
     }
 }
 
-void Sequencer::mouseDrag (const juce::MouseEvent& event)
+void Sequencer::mouseDrag (const gc::MouseEvent& event)
 {
     if (pinchGuard.pointerDrag (event.source.getIndex()))
         return;
@@ -896,7 +896,7 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
     repaint();
 }
 
-void Sequencer::mouseUp (const juce::MouseEvent& event)
+void Sequencer::mouseUp (const gc::MouseEvent& event)
 {
     if (pinchGuard.pointerUp (event.source.getIndex()))
     {
@@ -1177,7 +1177,7 @@ int Sequencer::ladderDown (int length) noexcept
 // moves the mapped range's visible window through the ONE scroll path
 // (scrollNoteAxisTo's clamp).
 //==============================================================================
-void Sequencer::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+void Sequencer::mouseWheelMove (const gc::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
     if (presetCard != PresetCard::closed)
         return;
@@ -1206,7 +1206,7 @@ void Sequencer::mouseWheelMove (const juce::MouseEvent& event, const juce::Mouse
 // Android and a trackpad pinch on Windows). One anchoring rule: the column
 // under the pinch stays under it.
 //==============================================================================
-void Sequencer::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
+void Sequencer::mouseMagnify (const gc::MouseEvent& event, float scaleFactor)
 {
     // Story 9a: a pinch cancels a pending empty-slot tap (the first finger of
     // a pinch must never program a step). Story 20: the modal card ignores it.

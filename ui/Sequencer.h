@@ -801,13 +801,13 @@ public:
     void paint (gc::Graphics& g) override;
     void resized() override;
 
-    void mouseDown (const juce::MouseEvent& event) override;
-    void mouseDrag (const juce::MouseEvent& event) override;
-    void mouseUp (const juce::MouseEvent& event) override;
-    void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    void mouseDown (const gc::MouseEvent& event) override;
+    void mouseDrag (const gc::MouseEvent& event) override;
+    void mouseUp (const gc::MouseEvent& event) override;
+    void mouseWheelMove (const gc::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
     // Story 9a: the pinch gesture (JUCE synthesises it from two-finger touch on
     // Android and from a trackpad pinch on Windows).
-    void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
+    void mouseMagnify (const gc::MouseEvent& event, float scaleFactor) override;
     void visibilityChanged() override;
 
     // The note axis's scroll target's observer (the tests' pin — the ONE

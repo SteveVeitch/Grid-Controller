@@ -287,12 +287,12 @@ public:
     void paint (gc::Graphics& g) override;
     void resized() override;
 
-    void mouseDown (const juce::MouseEvent& event) override;
-    void mouseDrag (const juce::MouseEvent& event) override;
-    void mouseUp (const juce::MouseEvent& event) override;
+    void mouseDown (const gc::MouseEvent& event) override;
+    void mouseDrag (const gc::MouseEvent& event) override;
+    void mouseUp (const gc::MouseEvent& event) override;
     // Story 37 (D37-b): pinch zoom on the waveform (the story-9a pattern -
     // the frame under the fingers stays under them).
-    void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
+    void mouseMagnify (const gc::MouseEvent& event, float scaleFactor) override;
     void visibilityChanged() override;
 
 private:

@@ -109,7 +109,7 @@ public:
 
     void paint (gc::Graphics& g) override;
     void resized() override;
-    void mouseDown (const juce::MouseEvent& event) override;
+    void mouseDown (const gc::MouseEvent& event) override;
     void visibilityChanged() override;
 
 private:
@@ -117,12 +117,12 @@ private:
     {
         explicit ListContent (ProjectPane& ownerIn) : owner (ownerIn) {}
         void paint (gc::Graphics& g) override { owner.paintList (g); }
-        void mouseDown (const juce::MouseEvent& event) override { owner.listMouseDown (event); }
+        void mouseDown (const gc::MouseEvent& event) override { owner.listMouseDown (event); }
         ProjectPane& owner;
     };
 
     void paintList (gc::Graphics& g);
-    void listMouseDown (const juce::MouseEvent& event);
+    void listMouseDown (const gc::MouseEvent& event);
     [[nodiscard]] int rowAt (int y) const;
     void selectRow (int index);
     void commitRename();

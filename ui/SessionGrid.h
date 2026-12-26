@@ -229,7 +229,7 @@ public:
     void paint (gc::Graphics& g) override;
     void resized() override { layoutRows(); }
 
-    void mouseDown (const juce::MouseEvent& event) override
+    void mouseDown (const gc::MouseEvent& event) override
     {
         const auto position = event.position.toInt();
         const auto g = geometry();
@@ -308,7 +308,7 @@ public:
                 }
     }
 
-    void mouseDrag (const juce::MouseEvent& event) override
+    void mouseDrag (const gc::MouseEvent& event) override
     {
         if (lengthDragArmed)
         {
@@ -319,7 +319,7 @@ public:
         }
     }
 
-    void mouseUp (const juce::MouseEvent& event) override
+    void mouseUp (const gc::MouseEvent& event) override
     {
         stopTimer();
 

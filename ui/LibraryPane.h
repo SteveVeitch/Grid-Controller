@@ -425,10 +425,10 @@ public:
         editor.setBounds (getLocalBounds());   // the editor overlays the whole pane while open
     }
 
-    void mouseDown (const juce::MouseEvent& event) override;
-    void mouseDrag (const juce::MouseEvent& event) override;
-    void mouseUp (const juce::MouseEvent& event) override;
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override;
+    void mouseDown (const gc::MouseEvent& event) override;
+    void mouseDrag (const gc::MouseEvent& event) override;
+    void mouseUp (const gc::MouseEvent& event) override;
+    void mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails& wheel) override;
 
 private:
     // The pane's overlays (one at a time; the editor child outranks them).

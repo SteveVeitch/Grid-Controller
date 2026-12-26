@@ -292,7 +292,7 @@ void ProjectPane::visibilityChanged()
     }
 }
 
-void ProjectPane::mouseDown (const juce::MouseEvent& event)
+void ProjectPane::mouseDown (const gc::MouseEvent& event)
 {
     if (! event.mods.isLeftButtonDown())
         return;
@@ -379,7 +379,7 @@ void ProjectPane::mouseDown (const juce::MouseEvent& event)
     }
 }
 
-void ProjectPane::listMouseDown (const juce::MouseEvent& event)
+void ProjectPane::listMouseDown (const gc::MouseEvent& event)
 {
     if (! event.mods.isLeftButtonDown() || renaming_ || pendingDelete_.isNotEmpty())
         return;

@@ -521,7 +521,7 @@ public:
     void paint (gc::Graphics& g) override;
     void resized() override;
 
-    void mouseDown (const juce::MouseEvent& event) override
+    void mouseDown (const gc::MouseEvent& event) override
     {
         if (! event.mods.isLeftButtonDown())
             return;
@@ -682,7 +682,7 @@ public:
     // Story 10: the drawer's drag cells preview locally and commit exactly ONE
     // command on release (AD-10: one command per gesture; the Sequencer card's
     // identical discipline).
-    void mouseDrag (const juce::MouseEvent& event) override
+    void mouseDrag (const gc::MouseEvent& event) override
     {
         // Story 29 QA: a press-and-hold on Undo is cancelled as soon as the
         // pointer leaves the cell or the press slop, so a finger roll cannot
@@ -722,7 +722,7 @@ public:
         }
     }
 
-    void mouseUp (const juce::MouseEvent& event) override
+    void mouseUp (const gc::MouseEvent& event) override
     {
         // Story 29 (Epic 2 W1, D29-b): released within the Undo cell and the
         // press slop before the hold fired = one undo; released after the hold

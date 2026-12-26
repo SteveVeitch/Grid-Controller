@@ -422,7 +422,7 @@ public:
     void paint (gc::Graphics& g) override;
     void resized() override;
 
-    void mouseDown (const juce::MouseEvent& event) override
+    void mouseDown (const gc::MouseEvent& event) override
     {
         // Triage #30: only the primary button is a pad touch. A right-click
         // (or any other button) does nothing — on the Windows test bed a
@@ -484,7 +484,7 @@ public:
     // fingers than releases a hold waits for its own release tap (re-tapping
     // the pad clears it on the next release — self-healing, never a stuck
     // repeat).
-    void mouseUp (const juce::MouseEvent& event) override
+    void mouseUp (const gc::MouseEvent& event) override
     {
         const auto position = event.position.toInt();
         const std::int64_t eventWallMs = event.eventTime.toMilliseconds();

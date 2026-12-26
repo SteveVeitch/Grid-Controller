@@ -157,7 +157,7 @@ private:
                     gc::Justification::centredLeft);
     }
 
-    void listBoxItemClicked (int row, const juce::MouseEvent&) override
+    void listBoxItemClicked (int row, const gc::MouseEvent&) override
     {
         if (row < 0 || row >= (int) entries.size())
             return;

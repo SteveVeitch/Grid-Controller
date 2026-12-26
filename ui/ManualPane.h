@@ -76,10 +76,10 @@ public:
 
     void paint (gc::Graphics&) override;
     void resized() override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDown (const gc::MouseEvent&) override;
+    void mouseDrag (const gc::MouseEvent&) override;
+    void mouseUp (const gc::MouseEvent&) override;
+    void mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     enum class ItemKind { chapterTitle, sectionTitle, paragraph, bullet, callout };
