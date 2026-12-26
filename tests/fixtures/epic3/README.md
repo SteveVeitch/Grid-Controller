@@ -33,6 +33,8 @@ repository.
 | Folder | Contents | Used by |
 |---|---|---|
 | `text/formatting.tsv` | `key<TAB>value`: integer and double `String` text (default, 0/2/17 decimal places, scientific), `String::formatted` specifiers the project uses, `toHexString` of integers and bytes | story 42 |
+| `text/hashing.tsv` | `key<TAB>hashCode64<TAB>hashCode`: the string hashes the autosave name and test containers use (empty, ASCII, paths, UTF-8, control characters, long input) | story 42 |
+| `text/paths.tsv` | `key<TAB>value`: the Windows lexical path text (`getFullPathName`, `getChildFile`, `getSiblingFile`, `getParentDirectory`, `getFileName`, `getFileNameWithoutExtension`) over drive, UNC, mixed separator, `.`/`..`, trailing separator and empty-child shapes | story 42 |
 | `json/vars-one-line.json`, `json/vars-indented.json`, `json/scalars.tsv` | JSON writer bytes (one-line and indented) over nested objects, arrays, escapes, control characters and raw UTF-8; top-level scalar and array shapes | story 43 |
 | `json/container-pushes.json`, `json/container-pushes-indented.json`, `json/container-after-undo.json` | The v12 project container of a fixture project after five commands (tempo, capture tier, pattern length, swing, quantise) and after one undo (so both undo and redo history entries are recorded) | story 43 |
 | `sha256/digests.tsv` | SHA-256 hex digests: empty, short, NIST vectors, block-boundary lengths, 100000-byte pattern | story 44 |

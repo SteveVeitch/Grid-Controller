@@ -1,0 +1,54 @@
+full:root-drive	C:
+full:plain-drive	C:\\Users\\steve\\Documents\\Grid Controller
+full:forward-slashes	C:\\Users\\steve\\Documents\\Grid Controller
+full:mixed-separators	C:\\Users\\steve\\Documents\\Grid Controller
+full:dot-and-dotdot	C:\\steve\\Documents\\Grid Controller
+full:trailing-separator	C:\\foo\\bar
+full:trailing-forward	C:\\foo\\bar
+full:unc-root	\\\\server\\share
+full:unc-folder	\\\\server\\share\\folder\\x
+full:unc-trailing	\\\\server\\share\\folder
+full:unc-mixed	\\\\server\\share\\folder\\y
+full:unc-dotdot-root	\\\\server\\share\\x
+full:drive-dotdot-root	C:\\x
+full:single-slash-root	C:
+full:currently-rooted	C:\\foo\\bar
+full:dot-only	C:\\a\\b
+full:deep-dotdot	C:\\d
+full:double-backslash-mid	C:\\a\\b\\c
+child:relative	C:\\Users\\steve\\sub
+child:relative-multi	C:\\Users\\steve\\sub\\dir
+child:forward	C:\\Users\\steve\\a\\b
+child:absolute	C:\\other\\x
+child:leading-backslash	C:\\rooted
+child:empty	C:\\Users\\steve
+child:root-base	C:\\foo
+child:unc-base	\\\\server\\share\\sub
+child:unc-folder	\\\\server\\share\\x
+child:dot	C:\\a\\b
+child:dotdot	C:\\a\\c
+child:trailing	C:\\a\\b\\c
+sibling:same-dir	C:\\a\\b\\d.txt
+sibling:absolute	C:\\z.txt
+sibling:empty	C:\\a\\b
+sibling:relative	C:\\a\\d\\e
+parent:file	C:\\a\\b
+parent:folder	C:\\a
+parent:child-of-root	C:
+parent:root	C:
+parent:unc-file	\\\\server\\share\\folder
+parent:unc-folder	\\\\server\\share
+parent:unc-root	\\\\server\\share
+parent:trailing	C:\\a
+name:file	c.txt
+name:folder	b
+name:root	C:
+name:unc	x
+name:unc-root	share
+stem:simple	c
+stem:multi-dot	c.tar
+stem:no-extension	noext
+stem:leading-dot	.hidden
+stem:trailing-dot	c
+stem:dir-dot	c
+name:separators-in-name	c.txt

@@ -282,6 +282,129 @@ void captureTextFormatting (const fs::path& out)
 }
 
 //==============================================================================
+// Story 42 additions: String hashing and Path lexical rules. Recorded before
+// any story-42 substitution, while the toolkit still provides the strings.
+//==============================================================================
+
+void captureHashing (const fs::path& out)
+{
+    std::string text;
+    const auto add = [&text] (const std::string& key, const juce::String& value)
+    {
+        text += key;
+        text += '\t';
+        text += std::to_string (value.hashCode64());
+        text += '\t';
+        text += std::to_string (static_cast<juce::uint32> (static_cast<std::uint32_t> (value.hashCode())));
+        text += '\n';
+    };
+
+    add ("empty", juce::String());
+    add ("A", "A");
+    add ("ab", "ab");
+    add ("hello", "hello");
+    add ("Kick One", "Kick One");
+    add ("Project-1.gcp", "Project-1.gcp");
+    add ("0", "0");
+    add ("123", "123");
+    add ("windows-path", "C:\\Users\\steve\\AppData\\Roaming\\GridController\\projects\\Project-1.gcp");
+    add ("posix-path", "/data/user/0/uk.steveveitch.gridcontroller/files/projects/Project-1.gcp");
+    add ("utf8", juce::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac"));
+    std::string longText;
+    for (int i = 0; i < 300; ++i)
+        longText += static_cast<char> ('a' + (i % 26));
+    add ("long-300", juce::String::fromUTF8 (longText.data(), (int) longText.size()));
+    add ("controls", juce::String ("a\tb\nc\rd"));
+    add ("mixed", "Track 1 / pad 2");
+    add ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+
+    writeText (out / "text" / "hashing.tsv", text);
+}
+
+void capturePaths (const fs::path& out)
+{
+    std::string text;
+    const auto add = [&text] (const std::string& key, const juce::String& value)
+    {
+        text += key;
+        text += '\t';
+        text += escapeForTsv (utf8 (value));
+        text += '\n';
+    };
+    const auto addFile = [&add] (const std::string& key, const juce::File& file)
+    {
+        add (key, file.getFullPathName());
+    };
+
+    // Construction / getFullPathName.
+    addFile ("full:root-drive", juce::File ("C:\\"));
+    addFile ("full:plain-drive", juce::File ("C:\\Users\\steve\\Documents\\Grid Controller"));
+    addFile ("full:forward-slashes", juce::File ("C:/Users/steve/Documents/Grid Controller"));
+    addFile ("full:mixed-separators", juce::File ("C:\\Users/steve\\\\Documents///Grid Controller"));
+    addFile ("full:dot-and-dotdot", juce::File ("C:\\Users\\..\\steve\\\\.\\Documents\\.\\Grid Controller"));
+    addFile ("full:trailing-separator", juce::File ("C:\\foo\\bar\\"));
+    addFile ("full:trailing-forward", juce::File ("C:/foo/bar/"));
+    addFile ("full:unc-root", juce::File ("\\\\server\\share"));
+    addFile ("full:unc-folder", juce::File ("\\\\server\\share\\folder\\x"));
+    addFile ("full:unc-trailing", juce::File ("\\\\server\\share\\folder\\"));
+    addFile ("full:unc-mixed", juce::File ("//server/share/folder//x/../y"));
+    addFile ("full:unc-dotdot-root", juce::File ("\\\\server\\share\\..\\..\\x"));
+    addFile ("full:drive-dotdot-root", juce::File ("C:\\..\\..\\x"));
+    addFile ("full:single-slash-root", juce::File ("\\"));
+    addFile ("full:currently-rooted", juce::File ("\\foo\\bar"));
+    addFile ("full:dot-only", juce::File ("C:\\a\\b\\.\\."));
+    addFile ("full:deep-dotdot", juce::File ("C:\\a\\b\\c\\..\\..\\..\\d"));
+    addFile ("full:double-backslash-mid", juce::File ("C:\\a\\\\b\\c"));
+
+    // getChildFile.
+    addFile ("child:relative", juce::File ("C:\\Users\\steve").getChildFile ("sub"));
+    addFile ("child:relative-multi", juce::File ("C:\\Users\\steve").getChildFile ("sub\\dir"));
+    addFile ("child:forward", juce::File ("C:\\Users\\steve").getChildFile ("a/b"));
+    addFile ("child:absolute", juce::File ("C:\\Users\\steve").getChildFile ("C:\\other\\x"));
+    addFile ("child:leading-backslash", juce::File ("C:\\Users\\steve").getChildFile ("\\rooted"));
+    addFile ("child:empty", juce::File ("C:\\Users\\steve").getChildFile (""));
+    addFile ("child:root-base", juce::File ("C:\\").getChildFile ("foo"));
+    addFile ("child:unc-base", juce::File ("\\\\server\\share").getChildFile ("sub"));
+    addFile ("child:unc-folder", juce::File ("\\\\server\\share\\folder").getChildFile ("..\\x"));
+    addFile ("child:dot", juce::File ("C:\\a\\b").getChildFile ("."));
+    addFile ("child:dotdot", juce::File ("C:\\a\\b").getChildFile ("..\\c"));
+    addFile ("child:trailing", juce::File ("C:\\a\\b\\").getChildFile ("c\\"));
+
+    // getSiblingFile.
+    addFile ("sibling:same-dir", juce::File ("C:\\a\\b\\c.txt").getSiblingFile ("d.txt"));
+    addFile ("sibling:absolute", juce::File ("C:\\a\\b\\c.txt").getSiblingFile ("C:\\z.txt"));
+    addFile ("sibling:empty", juce::File ("C:\\a\\b\\c.txt").getSiblingFile (""));
+    addFile ("sibling:relative", juce::File ("C:\\a\\c.txt").getSiblingFile ("d/e"));
+
+    // getParentDirectory.
+    addFile ("parent:file", juce::File ("C:\\a\\b\\c.txt").getParentDirectory());
+    addFile ("parent:folder", juce::File ("C:\\a\\b").getParentDirectory());
+    addFile ("parent:child-of-root", juce::File ("C:\\a").getParentDirectory());
+    addFile ("parent:root", juce::File ("C:\\").getParentDirectory());
+    addFile ("parent:unc-file", juce::File ("\\\\server\\share\\folder\\x").getParentDirectory());
+    addFile ("parent:unc-folder", juce::File ("\\\\server\\share\\folder").getParentDirectory());
+    addFile ("parent:unc-root", juce::File ("\\\\server\\share").getParentDirectory());
+    addFile ("parent:trailing", juce::File ("C:\\a\\b\\").getParentDirectory());
+
+    // getFileName / getFileNameWithoutExtension.
+    add ("name:file", juce::File ("C:\\a\\b\\c.txt").getFileName());
+    add ("name:folder", juce::File ("C:\\a\\b\\").getFileName());
+    add ("name:root", juce::File ("C:\\").getFileName());
+    add ("name:unc", juce::File ("\\\\server\\share\\folder\\x").getFileName());
+    add ("name:unc-root", juce::File ("\\\\server\\share").getFileName());
+    add ("stem:simple", juce::File ("C:\\a\\b\\c.txt").getFileNameWithoutExtension());
+    add ("stem:multi-dot", juce::File ("c.tar.gz").getFileNameWithoutExtension());
+    add ("stem:no-extension", juce::File ("C:\\a\\b\\noext").getFileNameWithoutExtension());
+    add ("stem:leading-dot", juce::File ("C:\\a\\.hidden").getFileNameWithoutExtension());
+    add ("stem:trailing-dot", juce::File ("C:\\a\\b\\c.").getFileNameWithoutExtension());
+    add ("stem:dir-dot", juce::File ("C:\\a.b\\c").getFileNameWithoutExtension());
+    add ("name:separators-in-name", juce::File ("C:\\a\\b\\c.txt").getFileName());
+
+    writeText (out / "text" / "paths.tsv", text);
+}
+
+//==============================================================================
 // 2. JSON (D40-b set 2)
 //==============================================================================
 
@@ -1009,6 +1132,8 @@ int main (int argc, char** argv)
         const fs::path output = fs::path (argv[1]);
         fs::create_directories (output);
         captureTextFormatting (output);
+        captureHashing (output);
+        capturePaths (output);
         captureJson (output);
         captureSha256 (output);
         captureZip (output);
