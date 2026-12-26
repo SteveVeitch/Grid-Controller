@@ -1102,7 +1102,7 @@ void Engine::computeLayerDerived (const project::PadLayer& layer, int rateHz, Sn
         const float quarterRate = (float) rateHz * 0.25f;
         if (cutoffHz > quarterRate)
             cutoffHz = quarterRate;
-        const float omega = juce::MathConstants<float>::twoPi * cutoffHz / (float) rateHz;
+        const float omega = gc::MathConstants<float>::twoPi * cutoffHz / (float) rateHz;
         float f1 = 2.0f * fixedSin (omega * 0.5f);
         if (f1 > kFilterF1Clamp)
             f1 = kFilterF1Clamp;
@@ -1173,7 +1173,7 @@ void Engine::computeZoneDerived (const project::InstrumentZone& zone, const proj
         const float quarterRate = (float) rateHz * 0.25f;
         if (cutoffHz > quarterRate)
             cutoffHz = quarterRate;
-        const float omega = juce::MathConstants<float>::twoPi * cutoffHz / (float) rateHz;
+        const float omega = gc::MathConstants<float>::twoPi * cutoffHz / (float) rateHz;
         float f1 = 2.0f * fixedSin (omega * 0.5f);
         if (f1 > kFilterF1Clamp)
             f1 = kFilterF1Clamp;
