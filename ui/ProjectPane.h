@@ -143,6 +143,6 @@ private:
     ListContent listContent { *this };
     gc::Viewport listViewport;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProjectPane)
+    GC_DECLARE_NON_COPYABLE (ProjectPane)
 };
 } // namespace gc::ui

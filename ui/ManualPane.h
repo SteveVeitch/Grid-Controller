@@ -111,6 +111,6 @@ private:
     std::vector<Line> lines;
     int contentHeight = 0;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ManualPane)
+    GC_DECLARE_NON_COPYABLE (ManualPane)
 };
 } // namespace gc::ui

@@ -1037,6 +1037,6 @@ private:
 
     Geometry geometry {};
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Sequencer)
+    GC_DECLARE_NON_COPYABLE (Sequencer)
 };
 } // namespace gc::ui

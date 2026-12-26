@@ -705,6 +705,6 @@ private:
 
     AssignPane assignPane;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PadGrid)
+    GC_DECLARE_NON_COPYABLE (PadGrid)
 };
 } // namespace gc::ui

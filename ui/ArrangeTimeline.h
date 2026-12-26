@@ -599,7 +599,7 @@ public:
             return dragStartX_ + (int) (event.getScreenPosition().x - (float) dragStartScreenX_);
         }
 
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RegionCard)
+        GC_DECLARE_NON_COPYABLE (RegionCard)
     };
 
     //==========================================================================
@@ -917,7 +917,7 @@ public:
         CardListener& listener;
         State state {};
 
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ExportCard)
+        GC_DECLARE_NON_COPYABLE (ExportCard)
     };
 
     explicit ArrangeTimeline (Listener& listenerIn)
@@ -1935,6 +1935,6 @@ private:
 
     [[nodiscard]] std::int64_t dragLaneTrackId() const;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ArrangeTimeline)
+    GC_DECLARE_NON_COPYABLE (ArrangeTimeline)
 };
 } // namespace gc::ui

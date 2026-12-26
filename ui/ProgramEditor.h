@@ -1588,6 +1588,6 @@ private:
     AssignPane picker;   // the shared library row model, reused as the add-layer chooser
     gc::Rect<int> pickerVisibleArea {};
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProgramEditor)
+    GC_DECLARE_NON_COPYABLE (ProgramEditor)
 };
 } // namespace gc::ui

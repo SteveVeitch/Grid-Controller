@@ -430,7 +430,7 @@ private:
     int tapTrackIndex = -1;
     int tapSlot = -1;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Mixer)
+    GC_DECLARE_NON_COPYABLE (Mixer)
 };
 } // namespace gc::ui
 

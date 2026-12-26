@@ -1099,6 +1099,6 @@ private:
     ProjectPane projectPane;       // story 35: the project browser overlay (last-but-one; manual stays topmost)
     ManualPane manualPane;         // story 23: the user manual overlay (topmost child)
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainView)
+    GC_DECLARE_NON_COPYABLE (MainView)
 };
 } // namespace gc::ui

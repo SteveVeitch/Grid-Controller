@@ -366,6 +366,6 @@ private:
     int chooserBank = 0;
     gc::String refusal;          // the visible reason (transient, replaced on the next gesture)
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SampleEditor)
+    GC_DECLARE_NON_COPYABLE (SampleEditor)
 };
 } // namespace gc::ui

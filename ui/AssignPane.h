@@ -170,6 +170,6 @@ private:
     juce::ListBox list;
     juce::TextButton cancelButton { "Cancel" };
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AssignPane)
+    GC_DECLARE_NON_COPYABLE (AssignPane)
 };
 } // namespace gc::ui

@@ -524,6 +524,6 @@ private:
     gc::Point<float> scrollDragStart_;
     int scrollDragStartOffset_ = 0;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LibraryPane)
+    GC_DECLARE_NON_COPYABLE (LibraryPane)
 };
 } // namespace gc::ui

@@ -540,6 +540,6 @@ private:
     bool holdFired = false;
     gc::TextEditor nameEditor;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SessionGrid)
+    GC_DECLARE_NON_COPYABLE (SessionGrid)
 };
 } // namespace gc::ui
