@@ -2,7 +2,7 @@
 title: 'Story 48 - Windows shell host, pickers and the confirm card'
 type: 'refactor'
 created: '2026-12-25'
-status: 'backlog'
+status: 'review'
 route: 'dispatch'
 baseline_commit: e944b89
 review_loop_iteration: 0
@@ -88,6 +88,144 @@ the dialog's wording; the manual's line 254 is owner call Q-h).
 
 - `build-windows.bat test` with `CMAKE_BUILD_PARALLEL_LEVEL=2`, then
   `build-windows.bat ui` and W153.
+- Implementation gate (2026-12-26, `$env:CMAKE_BUILD_PARALLEL_LEVEL=2;
+  .\build-windows.bat test`):
+  - ctest **4/4** (`gc_core_tests`, `gc_ui_tests`, `manual_source_check`,
+    `shell_twin_parity_check` all passed).
+  - `gc_core_tests` **507 cases / 569,430 assertions** (was 503 / 569,364;
+    +4 story-48 port-parity cases / +66 assertions).
+  - `gc_ui_tests` **389 cases / 43,775 assertions** (was 379 / 43,647;
+    +6 confirm-card cases / +76 assertions, +4 Win32 host/keyboard cases /
+    +52 assertions).
+  - `manual_source_check` passed with the master untouched; every commit
+    carries `[no-manual]`.
+  - `shell_twin_parity_check` passed (162 shared pairs, 131 identical =
+    1,759 windows lines, 31 documented differences; ratchet lowered
+    1794 -> 1759 with the temporary `mixerRemoveTrack/1` entry for story 49).
+  - Goldens `affb3e0eddf2a747`, `0x87a86aeb5a008909`, `0x1e4528859f1d50fa`
+    unchanged (asserted in the passing suite); container stays v12.
+  - `build-fold7.bat assembleDebug` **BUILD SUCCESSFUL** (2026-12-26,
+    17 s; the device was not modified).
+  - Console smokes (no-argument run of `grid-controller-windows.exe`):
+    **exit 0** (substrate, pack, export, engine smokes green through the
+    rewritten path helpers and `PlainFsAdapter`).
+- AC1: `rg -i juce shells/windows` is empty (0 files / 0 lines); the
+  `grid-controller-windows` link line names only `gc_core`, `gc_ui`,
+  `gc_stb_truetype` and the OS libraries (`ole32`, `comdlg32`, `shell32`,
+  `uuid`, `gdi32`, `user32`, `advapi32`, `winmm`). Census after the story:
+  `core` 0, `ui` 0, `shells/windows` 0, `shells/common` 2 files / 75 lines
+  (JuceWindowBridge, Android-only until story 49), `shells/android` 26
+  files / 228 lines, `tests` 15 files / 107 lines.
+- AC2: the five pickers over the COM item dialogs (`Win32Pickers`):
+  pack import (files + "Select folder" button, multi-select), stems folder
+  (`FOS_PICKFOLDERS`), mix export save (`FOS_OVERWRITEPROMPT`), pattern
+  export save (`*.gcpat`, suggested `<name>.gcpat`, suffix rule applied),
+  pattern open (`*.gcpat;*.gcpat.json`); cancel returns an empty result.
+  Headless coverage is the pure helpers; the dialogs themselves are W153.
+- AC3: confirm-card headless cases (6) pass: exact wording, Cancel commits
+  nothing, Remove issues one undoable `RemoveTrackCommand`, geometry covers
+  pane/strip/tabs and stops above the warning band, 44 px non-adjacent
+  cells, danger/idle paint tokens, Escape cancels, tab lock under the card.
+- AC4: port-parity cases (4) pass (hidden-entry skip, directory remove
+  refusal, rename replace/failure, write replaces without appending); ctest
+  4/4; counts rose, never fell; goldens unchanged.
+- Owner leg still OPEN: **W153** (`build-windows.bat ui`: the window, the
+  five COM pickers, the remove-track confirm card, mouse/keyboard/IME,
+  resizable/DPI). F168 remains OPEN from story 41 per the owner's
+  instruction to proceed.
+
+## Implementation Notes
+
+- Design followed the story blueprint (`epic-3-blueprint.md` 1.5 and the
+  file-by-file plan):
+  - `ui/PlatformPickers.h` (new, header-only): callback-based
+    `gc::ui::PlatformPickers` (five pickers: `pickImportPaths`,
+    `pickStemsFolder`, `pickMixExportPath`, `pickPatternExportPath`,
+    `pickPatternImportPath`) plus title/filter/initial-name constants and
+    the pure helpers `splitFilterPatterns` and `withSuffixIfMissing`.
+  - `ui/ConfirmCard.{h,cpp}` (new): full-pane overlay owned by `MainView`
+    (the manual overlay's pattern); veil `0xb0101418`, card `paneBackground`
+    with a 2 px `dangerRefusal` border, `min(560, W-16) x min(240, H-16)`
+    centred; `Remove` (left, `dangerRefusal` fill, `background` text) and
+    `Cancel` (right, `buttonIdle`) 112 x 44 cells at opposite ends
+    (non-adjacent, ui-framework 5.11); pointer-up inside the pressed cell
+    fires, veil taps do nothing, Escape cancels, keyboard focus grabbed.
+  - `ui/ShellOrchestration.{h,cpp}` section 27-I: `removeTrackConfirmKey`
+    ("remove-track"), `removeTrackPromptText` (byte-identical wording),
+    `removeTrackCommandFor`, `requestRemoveTrackConfirm`,
+    `resolveRemoveTrackConfirm` (confirmed -> one command; cancel nothing).
+  - `ui/MainView.{h,cpp}`: `ConfirmRequest` / `openConfirm` / `confirmOpen` /
+    `openConfirmKey` / `confirmCardBounds` / `confirmCardView`; private
+    `ConfirmCard::Listener`; Listener gains a defaulted
+    `mainViewConfirmChosen(key, confirmed)`; card laid out like the manual
+    and project overlays (stops above the warning band); `mouseDown` lock
+    extended.
+  - `shells/windows/Win32Host.{h,cpp}`: the story-41 spike converted to the
+    production host: per-monitor-DPI aware, title `Grid Controller`,
+    centred 1180 x 900, resizable, `GetMessageW` loop, close destroys the
+    window and posts WM_QUIT; `WM_APP+41/42` frame/poll messages plus an
+    8 ms WM_TIMER driving `Root::onPoll`; `WM_POINTER*` touch/pen, mouse,
+    wheel (toolkit sign: positive = away from the user), `WM_CHAR` through
+    `Win32Keyboard`, navigation keys; `WM_PAINT` presents into a DIB and
+    bit-blits the client; GDI system fonts; test seams `pumpForTests()` and
+    `pixelForTests(x, y)` and an `Options::showWindow` flag for hidden tests.
+  - `shells/windows/Win32Keyboard.{h,cpp}` (new): `utf16UnitToText` (pairs
+    joined, controls dropped) and `navigationKeyFor` (nine keys).
+  - `shells/windows/Win32Pickers.{h,cpp}` (new): `IFileOpenDialog` /
+    `IFileSaveDialog` implementations; pack import adds an "All files"
+    filter and a `IFileDialogCustomize` "Select folder" push button served
+    by a combined `IFileDialogEvents`/`IFileDialogControlEvents` sink (the
+    item dialog cannot mix files and folders). Save dialogs set
+    `FOS_OVERWRITEPROMPT`.
+  - `shells/windows/PlainFsAdapter.{h,cpp}`: std::filesystem path checks
+    with UTF-8 conversion + raw Win32 handles (`CreateFileW`/`ReadFile`/
+    `WriteFile`/`FlushFileBuffers`/`SetFilePointerEx`); the port contract
+    and every refusal string are unchanged; the latent
+    `juce::CharPointer_UTF32` cast is replaced by a real UTF-16 ->
+    UTF-8 conversion so Win32 error reasons carry the true system text;
+    hidden-file enumeration checked with `FILE_ATTRIBUTE_HIDDEN`.
+  - `shells/common/ShellFiles.h` (new, header-only) and
+    `shells/windows/ShellDirs.h` (new, header-only): `joinPath`,
+    `createDirectories`, `removeTree`, `fileExists`, `fileSizeIfExists`,
+    `copyFile`, `readFileBytes`, `toFsPath`/`fromFsPath`; known folders
+    (`tempDirectory`, `userHomeDirectory`, `userApplicationDataDirectory`).
+  - `shells/windows/main.cpp`: includes toolkit-free; console smokes moved
+    from `juce::File` to `gc::String` paths + the helpers above; the pack
+    smoke's `.xpa` write uses `writeAtomically`; WASAPI headers drop the
+    toolkit includes; `WasapiAudioPort` reads `GC_FORCE_SHARED` with
+    `GetEnvironmentVariableW`; `WasapiCapturePort` uses `std::fill_n`; the
+    four choosers call `Win32Pickers`; the four `callAsync` sites call
+    `window->root().post(...)` (guarded on `window`); `TickTimer` /
+    `ExportTimer` / `LatencyLegTimer` derive from `gc::Timer`; `MainWindow`
+    deleted (the host owns the window and the Root); `mixerRemoveTrack` opens
+    the shared card and `mainViewConfirmChosen` resolves it; `main()`
+    initialises COM as STA for `--ui` and MTA for the smokes (args parsed
+    first).
+  - `shells/windows/CMakeLists.txt`: new sources, toolkit links dropped,
+    `comdlg32`/`shell32`/`uuid` added, `_WIN32_WINNT`/`WINVER` defined, the
+    Windows spike exe target and `HostSpikeMain.cpp` retired (`GC_HOST_SPIKE`
+    stays for the story-49 Android host).
+  - `scripts/shell_twin_parity.py`: `mixerRemoveTrack/1` temporary allow-list
+    entry (story 49 removes it), `MainWindow` entries dropped, picker entry
+    texts updated, story-48 helpers in `EXTRACTED_TO_UI`, ratchet 1794 ->
+    1759, self-test pass.
+  - Tests: `tests/MainViewHarness.h` (new harness), 6 cases in
+    `tests/ShellOrchestrationTests.cpp` (`story 48 confirm card`), new
+    `tests/Win32ShellTests.cpp` (4 cases, `story 48 win32 shell`), 4 cases in
+    `tests/CoreTests.cpp` (`story 48 port parity`); `tests/CMakeLists.txt`
+    compiles `Win32ShellTests.cpp` + `Win32Host.cpp` + `Win32Keyboard.cpp`
+    into `gc_ui_tests` on WIN32 and adds the repo root include to
+    `gc_core_tests`.
+- Deviations and follow-ups are ledgered in `_bmad-output/implementation-artifacts/deferred-work.md`
+  (story 48 entry): the "Select folder" import button chrome, modal pickers
+  pausing UI timers, wheel sign, real Win32 error text, unbound modifier
+  shortcuts, STA for `--ui`, retired Windows spike exe, Android-only bridge
+  for one story, compile-only WM_POINTER on the test bed, no minimum size or
+  pinch, title-case confirm labels, temporary parity entry, tests still
+  linking `juce_core`/`ToolkitTextBridge.h`.
+- `[no-manual]`: no control, label, gesture, default, range, refusal or
+  workflow changed; the confirm card reuses the dialog wording; the manual
+  master has no diff; line 254 remains owner call Q-h (story 51).
 
 ## Risks
 
