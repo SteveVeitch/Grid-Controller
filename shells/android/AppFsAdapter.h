@@ -1,10 +1,8 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
 #include <cstddef>
+#include <cstdint>
 #include <map>
-#include <memory>
 #include <vector>
 
 #include "io/IFileAccessPort.h"
@@ -23,6 +21,9 @@ namespace gc::shell::android
 // port — failures come back as PortStatus with a visible reason naming the path
 // and operation — and it is not internally synchronised (the core routes storage
 // work through the non-RT side, AD-3).
+//
+// Story 49: ported off the toolkit's file classes onto std::filesystem and raw
+// POSIX descriptors (same unlock as the Windows PlainFsAdapter in story 48).
 class AppFsAdapter final : public gc::core::io::IFileAccessPort
 {
 public:
@@ -50,9 +51,10 @@ public:
 private:
     struct OpenFile
     {
-        std::unique_ptr<juce::FileInputStream> reader;
-        std::unique_ptr<juce::FileOutputStream> writer;
+        int readFd = -1;
+        int writeFd = -1;
         int lockFd = -1;   // flock-held descriptor for openExclusiveCreate handles
+        std::int64_t readPos = 0;
     };
 
     std::map<gc::core::io::FileHandle, OpenFile> files_;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include <jni.h>
 
 #include "io/IPlatformServicesPort.h"
 #include "base/String.h"
@@ -22,9 +22,13 @@ public:
     void log (gc::core::io::LogSeverity severity, const gc::String& message) override;
 
     // App-scoped data directory, expressed as a logical path for IFileAccessPort
-    // (AD-11 — no absolute paths inside the core). JUCE maps
-    // File::userApplicationDataDirectory to the app-scoped dir on Android, via
-    // the Application context com.rmsl.juce.JuceApp captured at process start.
+    // (AD-11 — no absolute paths inside the core). Story 49: read once from
+    // ApplicationInfo.dataDir (the directory the old toolkit mapped
+    // userApplicationDataDirectory to), cached at shell start.
     [[nodiscard]] gc::String appDataDirectory() const override;
 };
+
+// Reads ApplicationInfo.dataDir from the Application context into the process
+// cache; called once from shellMain().
+void cacheAppDataDirectory (JNIEnv* env, jobject applicationContext) noexcept;
 } // namespace gc::shell::android

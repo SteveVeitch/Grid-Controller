@@ -22,7 +22,6 @@
 // consuming boundary → delta 0), the RT playing mask, and the mute cut/drop
 // with its telemetry masks (AD-22/AD-23/AD-24 on ARM64).
 
-#include <juce_core/juce_core.h>
 
 #include <cstdio>
 #include <cstring>
@@ -36,7 +35,7 @@
 #include "base/String.h"
 #include "base/AudioBuffer.h"
 #include "base/Hash.h"
-#include "ToolkitTextBridge.h"
+#include "base/Path.h"
 
 namespace
 {
@@ -89,7 +88,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
     const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
     const auto hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
+    if (! gc::core::project::writeAtomically (fs, gc::Path (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                               wavBytes.data(), wavBytes.size()).ok)
     {
         leg (false, "pad legs: fixture write", "the blob fixture could not be written");
@@ -220,7 +219,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
     const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
     const auto hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
+    if (! gc::core::project::writeAtomically (fs, gc::Path (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                               wavBytes.data(), wavBytes.size()).ok)
     {
         leg (false, "program legs: fixture write", "the blob fixture could not be written");

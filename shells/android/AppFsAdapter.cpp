@@ -7,11 +7,16 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <limits>
 #include <map>
+#include <string>
+#include <system_error>
+#include "base/Path.h"
 #include "base/String.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
+#include "shells/common/ShellFiles.h"
 
 namespace gc::shell::android
 {
@@ -27,20 +32,48 @@ gc::String errnoText (const gc::String& what, const gc::String& path)
     return gc::String (what) + " failed for '" + path + "' (errno " + gc::String (errno) + ": "
              + gc::String (std::strerror (errno)) + ")";
 }
+
+bool pathExists (const gc::String& path)
+{
+    std::error_code error;
+    return std::filesystem::exists (gc::shell::toFsPath (path), error);
+}
+
+bool isDirectory (const gc::String& path)
+{
+    std::error_code error;
+    return std::filesystem::is_directory (gc::shell::toFsPath (path), error);
+}
+
+bool isRegularFile (const gc::String& path)
+{
+    std::error_code error;
+    return std::filesystem::is_regular_file (gc::shell::toFsPath (path), error);
+}
+
+void closeQuietly (int& fd)
+{
+    if (fd >= 0)
+    {
+        ::close (fd);
+        fd = -1;
+    }
+}
 } // namespace
 
 AppFsAdapter::~AppFsAdapter()
 {
     // Handles the owner never closed: the exclusive-lock descriptors must not
-    // leak (a leaked flock would refuse every future instance). Writer flushing
+    // leak (a leaked flock would refuse every future instance). Writer closing
     // here is silent by contract — close() is the reported path.
     for (auto& [handle, entry] : files_)
     {
         gc::ignoreUnused (handle);
-        if (entry.lockFd >= 0)
-            ::close (entry.lockFd);
+        closeQuietly (entry.readFd);
+        closeQuietly (entry.writeFd);
+        closeQuietly (entry.lockFd);
     }
-    files_.clear(); // stream destructors flush and close
+    files_.clear();
 }
 
 PortStatus AppFsAdapter::open (const gc::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
@@ -51,28 +84,27 @@ PortStatus AppFsAdapter::open (const gc::String& logicalPath, FileAccessMode mod
         if (logicalPath.isEmpty())
             return PortStatus::failure ("open failed: logical path is empty");
 
-        const juce::File file (toolkitText (logicalPath));
         OpenFile entry;
+        const char* pathUtf8 = logicalPath.toRawUTF8();
 
         if (mode == FileAccessMode::read)
         {
-            if (! file.existsAsFile())
+            if (! isRegularFile (logicalPath))
                 return PortStatus::failure ("open failed: '" + logicalPath + "' does not exist (read mode)");
-            entry.reader = file.createInputStream();
-            if (entry.reader == nullptr)
+            entry.readFd = ::open (pathUtf8, O_RDONLY | O_CLOEXEC);
+            if (entry.readFd < 0)
                 return PortStatus::failure ("open failed: could not open '" + logicalPath + "' for reading");
         }
         else if (mode == FileAccessMode::write)
         {
             // Write means create-or-replace: a fresh file, never a surprise append.
-            if (! file.deleteFile())
+            entry.writeFd = ::open (pathUtf8, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+            if (entry.writeFd < 0)
             {
-                if (file.existsAsFile())
+                if (pathExists (logicalPath))
                     return PortStatus::failure ("open failed: could not replace existing '" + logicalPath + "' (write mode)");
-            }
-            entry.writer = file.createOutputStream();
-            if (entry.writer == nullptr)
                 return PortStatus::failure ("open failed: could not create '" + logicalPath + "' for writing (missing directory or no permission)");
+            }
         }
         else
         {
@@ -107,15 +139,20 @@ PortStatus AppFsAdapter::read (FileHandle handle, void* destinationBytes, std::s
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("read failed: unknown or closed file handle");
-        if (it->second.reader == nullptr)
+        if (it->second.readFd < 0)
             return PortStatus::failure ("read failed: handle is not open for reading");
         if (maxBytes == 0)
             return PortStatus::success();
 
-        const int got = it->second.reader->read (destinationBytes, (int) maxBytes);
+        ssize_t got = -1;
+        do
+        {
+            got = ::read (it->second.readFd, destinationBytes, maxBytes);
+        } while (got < 0 && errno == EINTR);
         if (got < 0)
-            return PortStatus::failure ("read failed: stream error after " + gc::String ((std::int64_t) it->second.reader->getPosition()) + " bytes");
-        outBytesRead = (std::size_t) got;
+            return PortStatus::failure ("read failed: stream error after " + gc::String ((std::int64_t) it->second.readPos) + " bytes");
+        it->second.readPos += static_cast<std::int64_t> (got);
+        outBytesRead = static_cast<std::size_t> (got);
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -140,13 +177,26 @@ PortStatus AppFsAdapter::write (FileHandle handle, const void* sourceBytes, std:
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("write failed: unknown or closed file handle");
-        if (it->second.writer == nullptr)
+        if (it->second.writeFd < 0)
             return PortStatus::failure ("write failed: handle is not open for writing");
         if (numBytes == 0)
             return PortStatus::success();
 
-        if (! it->second.writer->write (sourceBytes, (int) numBytes))
-            return PortStatus::failure ("write failed: could not write " + gc::String ((int) numBytes) + " bytes");
+        const auto* bytes = static_cast<const char*> (sourceBytes);
+        std::size_t written = 0;
+        while (written < numBytes)
+        {
+            const ssize_t n = ::write (it->second.writeFd, bytes + written, numBytes - written);
+            if (n < 0)
+            {
+                if (errno == EINTR)
+                    continue;
+                return PortStatus::failure ("write failed: could not write " + gc::String ((int) numBytes) + " bytes");
+            }
+            if (n == 0)
+                return PortStatus::failure ("write failed: could not write " + gc::String ((int) numBytes) + " bytes");
+            written += static_cast<std::size_t> (n);
+        }
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -170,19 +220,16 @@ PortStatus AppFsAdapter::close (FileHandle handle)
         // Story 3: close must report a failed final flush (silent flush loss is
         // the story-1 ledger defect this surface settles on both platforms).
         PortStatus flushStatus = PortStatus::success();
-        if (it->second.writer != nullptr)
+        if (it->second.writeFd >= 0)
         {
-            it->second.writer->flush(); // flushes the stream buffer + fsync; sets status on failure
-            if (! it->second.writer->getStatus().wasOk())
+            if (::fsync (it->second.writeFd) != 0)
                 flushStatus = PortStatus::failure ("close failed: final flush lost bytes: "
-                                                   + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
+                                                   + gc::String (std::strerror (errno)));
         }
 
-        if (it->second.lockFd >= 0)
-        {
-            ::close (it->second.lockFd); // releases the flock (the AD-11 lock)
-            it->second.lockFd = -1;
-        }
+        closeQuietly (it->second.readFd);
+        closeQuietly (it->second.writeFd);
+        closeQuietly (it->second.lockFd);   // releases the flock (the AD-11 lock)
 
         files_.erase (it);
         return flushStatus;
@@ -202,15 +249,21 @@ PortStatus AppFsAdapter::enumerate (const gc::String& logicalDirectory, std::vec
     outEntryNames.clear();
     try
     {
-        const juce::File dir (toolkitText (logicalDirectory));
-        if (! dir.isDirectory())
+        if (! isDirectory (logicalDirectory))
             return PortStatus::failure ("enumerate failed: '" + logicalDirectory + "' is not a directory");
 
-        juce::Array<juce::File> entries;
-        dir.findChildFiles (entries, juce::File::findFilesAndDirectories | juce::File::ignoreHiddenFiles, false);
-        outEntryNames.reserve ((std::size_t) entries.size());
-        for (const auto& entry : entries)
-            outEntryNames.push_back (fromToolkitText (entry.getFileName()));
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator (gc::shell::toFsPath (logicalDirectory), error))
+        {
+            const gc::String name = gc::shell::fromFsPath (entry.path().filename());
+            // The old toolkit enumerator ignored hidden entries (names
+            // beginning with '.' on POSIX).
+            if (name.startsWithChar ('.'))
+                continue;
+            outEntryNames.push_back (name);
+        }
+        if (error)
+            return PortStatus::failure (gc::String ("enumerate failed: exception: ") + gc::String (error.message()));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -234,12 +287,11 @@ PortStatus AppFsAdapter::flush (FileHandle handle)
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("flush failed: unknown or closed file handle");
-        if (it->second.writer == nullptr)
+        if (it->second.writeFd < 0)
             return PortStatus::success(); // read handles and lock handles have nothing to flush
 
-        it->second.writer->flush(); // sets status when the flush fails (real status)
-        if (! it->second.writer->getStatus().wasOk())
-            return PortStatus::failure ("flush failed: " + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
+        if (::fsync (it->second.writeFd) != 0)
+            return PortStatus::failure ("flush failed: " + gc::String (std::strerror (errno)));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -259,7 +311,7 @@ PortStatus AppFsAdapter::exists (const gc::String& logicalPath, bool& outExists)
     {
         if (logicalPath.isEmpty())
             return PortStatus::failure ("exists failed: logical path is empty");
-        outExists = toolkitFile (logicalPath).exists(); // file or directory
+        outExists = pathExists (logicalPath); // file or directory
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -280,10 +332,9 @@ PortStatus AppFsAdapter::entryType (const gc::String& logicalPath, gc::core::io:
         if (logicalPath.isEmpty())
             return PortStatus::failure ("entryType failed: logical path is empty");
 
-        const juce::File file (toolkitText (logicalPath));
-        if (file.isDirectory())
+        if (isDirectory (logicalPath))
             outType = gc::core::io::EntryType::directory;
-        else if (file.existsAsFile())
+        else if (isRegularFile (logicalPath))
             outType = gc::core::io::EntryType::file;
         return PortStatus::success();
     }
@@ -357,11 +408,12 @@ PortStatus AppFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("seek failed: unknown or closed file handle");
-        if (it->second.reader == nullptr)
+        if (it->second.readFd < 0)
             return PortStatus::failure ("seek failed: handle is not open for reading");
-        if (! it->second.reader->setPosition (offsetBytes))
+        if (::lseek (it->second.readFd, static_cast<off_t> (offsetBytes), SEEK_SET) != static_cast<off_t> (offsetBytes))
             return PortStatus::failure (gc::String ("seek failed: could not reach byte ")
                                             + gc::String ((std::int64_t) offsetBytes));
+        it->second.readPos = offsetBytes;
         return PortStatus::success();
     }
     catch (const std::exception& e)

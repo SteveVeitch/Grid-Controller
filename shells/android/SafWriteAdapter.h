@@ -1,12 +1,12 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
 #include <map>
 #include <memory>
 
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
+#include "SafBridge.h"
+#include "SafUri.h"
 #include "base/String.h"
 
 namespace gc::shell::android
@@ -21,6 +21,8 @@ namespace gc::shell::android
 // ever enters the core, and every failure is a visible PortStatus naming the
 // path and the operation.
 //
+// Story 49: the bound handle is a SafUri opened through SafBridge.
+//
 // Read-only operations and every path operation other than the bound writes
 // refuse visibly (this is the deliverable side; it never reads back).
 //==============================================================================
@@ -30,9 +32,9 @@ public:
     SafWriteAdapter() = default;
     ~SafWriteAdapter() override;
 
-    // Binds one logical output path to a writable SAF document URL. Refused
-    // (visibly, naming the path) for a non-document or non-writable URL.
-    [[nodiscard]] gc::core::io::PortStatus bind (const gc::String& logicalPath, const juce::URL& documentUrl);
+    // Binds one logical output path to a writable SAF document. Refused
+    // (visibly, naming the path) for a non-document or non-writable handle.
+    [[nodiscard]] gc::core::io::PortStatus bind (const gc::String& logicalPath, const SafUri& document);
 
     [[nodiscard]] gc::core::io::PortStatus open (const gc::String& logicalPath, gc::core::io::FileAccessMode mode, gc::core::io::FileHandle& outHandle) override;
     [[nodiscard]] gc::core::io::PortStatus read (gc::core::io::FileHandle handle, void* destinationBytes, std::size_t maxBytes, std::size_t& outBytesRead) override;
@@ -52,10 +54,10 @@ private:
     struct Session
     {
         gc::String path;
-        std::unique_ptr<juce::OutputStream> stream;
+        std::unique_ptr<SafOutputStream> stream;
     };
 
-    std::map<gc::String, juce::AndroidDocument> documents_;
+    std::map<gc::String, SafUri> documents_;
     std::map<gc::core::io::FileHandle, Session> streams_;
     gc::core::io::FileHandle nextHandle_ = 1;
 };

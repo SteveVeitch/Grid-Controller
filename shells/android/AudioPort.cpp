@@ -1,4 +1,6 @@
 #include "AudioPort.h"
+#include <chrono>
+#include <thread>
 #include "base/String.h"
 #include "base/Time.h"
 #include "base/AudioBuffer.h"
@@ -186,7 +188,7 @@ bool AaudioAudioPort::probeTracksRealtime (gc::String& failure)
         return false;
     }
 
-    juce::Thread::sleep (120); // UI thread: the probe window (the WASAPI probe's Sleep (120))
+    std::this_thread::sleep_for (std::chrono::milliseconds (120)); // UI thread: the probe window (the WASAPI probe's Sleep (120))
 
     const std::int64_t framesAfter = AAudioStream_getFramesRead (stream_);
     if (framesAfter < 0)

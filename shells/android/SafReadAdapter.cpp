@@ -12,7 +12,7 @@ using gc::core::io::FileHandle;
 using gc::core::io::kInvalidFileHandle;
 using gc::core::io::PortStatus;
 
-SafReadAdapter::SafReadAdapter (juce::AndroidDocument documentIn)
+SafReadAdapter::SafReadAdapter (SafUri documentIn)
     : document_ (std::move (documentIn)) {}
 
 SafReadAdapter::~SafReadAdapter()
@@ -26,11 +26,11 @@ PortStatus SafReadAdapter::open (const gc::String& logicalPath, FileAccessMode m
     if (mode != FileAccessMode::read)
         return PortStatus::failure ("SAF read adapter: '" + logicalPath + "' write-open refused — the import source is read-only and never altered (AD-11)");
 
-    const auto info = document_.getInfo();
-    if (! info.canRead() || ! info.isFile())
+    SafInfo info;
+    if (! SafBridge::info (document_, info) || ! info.canRead || ! info.isFile)
         return PortStatus::failure ("SAF read adapter: '" + logicalPath + "' cannot be opened for reading (missing or no read permission)");
 
-    auto stream = document_.createInputStream();
+    auto stream = SafBridge::openInputStream (document_);
     if (stream == nullptr)
         return PortStatus::failure ("SAF read adapter: could not open a read stream for '" + logicalPath + "'");
 
@@ -53,18 +53,7 @@ PortStatus SafReadAdapter::read (FileHandle handle, void* destinationBytes, std:
 
     const int got = it->second->read (destinationBytes, (int) maxBytes);
     if (got < 0)
-    {
-        // JUCE's AndroidDocument stream reports -1 at EOF on this platform;
-        // the port contract is 0 bytes read at the end of the document, so an
-        // exhausted stream is a clean reads-0, never a stream error (a real
-        // error leaves the stream unexhausted).
-        if (it->second->isExhausted())
-        {
-            outBytesRead = 0;
-            return PortStatus::success();
-        }
-        return PortStatus::failure ("SAF read adapter: stream error after " + gc::String ((std::int64_t) it->second->getPosition()) + " bytes");
-    }
+        return PortStatus::failure ("SAF read adapter: stream error after " + gc::String ((std::int64_t) it->second->position()) + " bytes");
     outBytesRead = (std::size_t) got;
     return PortStatus::success();
 }
@@ -104,7 +93,8 @@ PortStatus SafReadAdapter::flush (FileHandle handle)
 
 PortStatus SafReadAdapter::exists (const gc::String& logicalPath, bool& outExists)
 {
-    outExists = document_.hasValue() && document_.getInfo().exists();
+    SafInfo info;
+    outExists = SafBridge::info (document_, info) && info.exists;
     gc::ignoreUnused (logicalPath);
     return PortStatus::success();
 }
@@ -112,12 +102,10 @@ PortStatus SafReadAdapter::exists (const gc::String& logicalPath, bool& outExist
 PortStatus SafReadAdapter::entryType (const gc::String& logicalPath, EntryType& outType)
 {
     outType = EntryType::none;
-    if (! document_.hasValue())
+    SafInfo info;
+    if (! SafBridge::info (document_, info) || ! info.exists)
         return PortStatus::success();
-    const auto info = document_.getInfo();
-    if (! info.exists())
-        return PortStatus::success();
-    outType = info.isDirectory() ? EntryType::directory : EntryType::file;
+    outType = info.isDirectory ? EntryType::directory : EntryType::file;
     gc::ignoreUnused (logicalPath);
     return PortStatus::success();
 }

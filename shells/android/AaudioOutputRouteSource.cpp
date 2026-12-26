@@ -1,8 +1,7 @@
 #include "AaudioOutputRouteSource.h"
 
-#include <juce_core/juce_core.h>
-
 #include "AudioPort.h"
+#include "AndroidHost.h"
 #include "base/String.h"
 
 namespace gc::shell::android
@@ -19,7 +18,7 @@ OutputRouteChange AaudioOutputRouteSource::pollOutputRoute()
 {
     OutputRouteChange change;
 
-    JNIEnv* env = juce::getEnv();
+    JNIEnv* env = shellEnv();
     if (env == nullptr)
     {
         change.reason = "output route: unknown (no JNI environment on this thread)";

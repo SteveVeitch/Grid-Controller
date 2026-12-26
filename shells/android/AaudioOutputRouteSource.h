@@ -1,7 +1,5 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
 #include "io/IOutputRouteSource.h"
 #include "base/String.h"
 
@@ -11,8 +9,8 @@ class AaudioAudioPort;
 
 // Story 18 (AD-12/AD-21): the Fold7's output-route classifier — the live
 // AAudio stream's device id through MainActivity's Java AudioManager glue
-// (the established static-JNI pattern; the call runs on the JUCE message
-// thread so juce::getEnv() is valid). A missing class/method reports unknown
+// (the established static-JNI pattern; the call runs on the UI
+// thread through the cached JavaVM (shellEnv())). A missing class/method reports unknown
 // with a reason — never a crash, never a silent "Bluetooth".
 class AaudioOutputRouteSource final : public gc::core::io::IOutputRouteSource
 {

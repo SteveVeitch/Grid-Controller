@@ -5,7 +5,7 @@
 //
 // A deterministic 8-track fixture set, the ONE setup command sequence that
 // builds it, the eight mid-run mix gestures, and the pure assertions the
-// on-device acceptance leg (SpikeUi.cpp) evaluates. This file has NO JNI and
+// on-device acceptance leg (AndroidShell.cpp) evaluates. This file has NO JNI and
 // no Android API: it compiles into both the Android shell and gc_core_tests
 // (the PlainFsAdapter precedent) so the setup/gesture/reload logic is verified
 // headlessly on Windows while the live leg proves the real engine + AAudio
@@ -22,8 +22,6 @@
 #include <memory>
 #include <string>
 #include <vector>
-
-#include <juce_core/juce_core.h>
 
 #include "Constants.h"
 #include "engine/Telemetry.h"

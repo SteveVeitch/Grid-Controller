@@ -17,13 +17,13 @@ SafWriteAdapter::~SafWriteAdapter()
     streams_.clear(); // stream destructors close their descriptors
 }
 
-PortStatus SafWriteAdapter::bind (const gc::String& logicalPath, const juce::URL& documentUrl)
+PortStatus SafWriteAdapter::bind (const gc::String& logicalPath, const SafUri& document)
 {
-    auto document = juce::AndroidDocument::fromDocument (documentUrl);
-    if (! document.hasValue() || ! document.getInfo().isFile() || ! document.getInfo().canWrite())
+    SafInfo info;
+    if (! document.isValid() || ! SafBridge::info (document, info) || ! info.isFile || ! info.canWrite)
         return PortStatus::failure ("SAF export adapter: '" + logicalPath
                                     + "' could not be bound to a writable destination document");
-    documents_[logicalPath] = std::move (document);
+    documents_[logicalPath] = document;
     return PortStatus::success();
 }
 
@@ -39,7 +39,7 @@ PortStatus SafWriteAdapter::open (const gc::String& logicalPath, FileAccessMode 
         return PortStatus::failure ("SAF export adapter: '" + logicalPath
                                     + "' is not bound to a destination document");
 
-    auto stream = document->second.createOutputStream();
+    auto stream = SafBridge::openOutputStream (document->second);
     if (stream == nullptr)
         return PortStatus::failure ("SAF export adapter: could not open a write stream for '" + logicalPath + "'");
 
@@ -121,7 +121,7 @@ PortStatus SafWriteAdapter::remove (const gc::String& logicalPath)
     const auto it = documents_.find (logicalPath);
     if (it == documents_.end())
         return PortStatus::failure ("SAF export adapter: remove refused: '" + logicalPath + "' is not bound");
-    const bool removed = it->second.deleteDocument();
+    const bool removed = SafBridge::deleteDocument (it->second);
     documents_.erase (it);
     return removed ? PortStatus::success()
                    : PortStatus::failure ("SAF export adapter: the platform refused to remove '" + logicalPath + "'");

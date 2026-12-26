@@ -3,7 +3,6 @@
 #include <limits>
 #include "base/String.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::shell::android
 {
@@ -16,14 +15,14 @@ using gc::core::io::PortStatus;
 namespace
 {
 // A logical path is the tree ROOT ("/" or "") or a child ("/<name>",
-// "/<dir>/<name>") — the names the enumeration returns. Returns a null
-// document when absent. Absolute/joined paths (the pack flow's
-// File::getChildFile form) resolve tolerantly by their trailing segments,
-// because the pack layout is flat.
-juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc::String& logicalPath)
+// "/<dir>/<name>") — the names the enumeration returns. Returns an invalid
+// handle when absent. Absolute/joined paths (the pack flow's getChildFile
+// form) resolve tolerantly by their trailing segments, because the pack
+// layout is flat.
+SafUri resolveChild (const SafUri& tree, const gc::String& logicalPath)
 {
-    if (! tree.hasValue())
-        return juce::AndroidDocument();
+    if (! tree.isValid())
+        return {};
 
     // The ROOT names the tree itself — the pack flow's analyze root.
     if (logicalPath.isEmpty() || logicalPath == "/")
@@ -42,10 +41,12 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc:
     if (relative.isEmpty())
         return tree;
 
+    const auto children = SafBridge::childDocuments (tree);
+
     // Exact child-name match first (the enumeration's own names).
-    for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
-        if (child.hasValue() && fromToolkitText (child.getInfo().getName()) == relative)
-            return child;
+    for (const auto& child : children)
+        if (child.first == relative)
+            return child.second;
 
     // One nesting level: "<dir>/<name>" (exact).
     {
@@ -55,15 +56,16 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc:
             const gc::String dirName = relative.substring (0, slash);
             const gc::String fileName = relative.substring (slash + 1);
             if (fileName.isNotEmpty() && ! fileName.containsChar ('/'))
-                for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
+                for (const auto& child : children)
                 {
-                    if (! child.hasValue() || ! child.getInfo().isDirectory())
+                    if (child.first != dirName)
                         continue;
-                    if (fromToolkitText (child.getInfo().getName()) != dirName)
+                    SafInfo info;
+                    if (! SafBridge::info (child.second, info) || ! info.isDirectory)
                         continue;
-                    for (const auto& grandChild : juce::AndroidDocumentIterator::makeNonRecursive (child))
-                        if (grandChild.hasValue() && fromToolkitText (grandChild.getInfo().getName()) == fileName)
-                            return grandChild;
+                    for (const auto& grandChild : SafBridge::childDocuments (child.second))
+                        if (grandChild.first == fileName)
+                            return grandChild.second;
                 }
         }
     }
@@ -74,30 +76,31 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc:
     const int lastSlash = relative.lastIndexOfChar ('/');
     const gc::String lastSegment = lastSlash >= 0 ? relative.substring (lastSlash + 1) : relative;
     if (lastSegment.isNotEmpty())
-        for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
-            if (child.hasValue() && fromToolkitText (child.getInfo().getName()) == lastSegment)
-                return child;
+        for (const auto& child : children)
+            if (child.first == lastSegment)
+                return child.second;
     if (lastSlash > 0)
     {
         const int prevSlash = relative.substring (0, lastSlash).lastIndexOfChar ('/');
         const gc::String parentSegment = relative.substring (prevSlash + 1, lastSlash);
         if (parentSegment.isNotEmpty())
-            for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
+            for (const auto& child : children)
             {
-                if (! child.hasValue() || ! child.getInfo().isDirectory())
+                if (child.first != parentSegment)
                     continue;
-                if (fromToolkitText (child.getInfo().getName()) != parentSegment)
+                SafInfo info;
+                if (! SafBridge::info (child.second, info) || ! info.isDirectory)
                     continue;
-                for (const auto& grandChild : juce::AndroidDocumentIterator::makeNonRecursive (child))
-                    if (grandChild.hasValue() && fromToolkitText (grandChild.getInfo().getName()) == lastSegment)
-                        return grandChild;
+                for (const auto& grandChild : SafBridge::childDocuments (child.second))
+                    if (grandChild.first == lastSegment)
+                        return grandChild.second;
             }
     }
-    return juce::AndroidDocument();
+    return {};
 }
 } // namespace
 
-SafTreeAdapter::SafTreeAdapter (juce::AndroidDocument treeDocumentIn)
+SafTreeAdapter::SafTreeAdapter (SafUri treeDocumentIn)
     : tree_ (std::move (treeDocumentIn)) {}
 
 SafTreeAdapter::~SafTreeAdapter()
@@ -114,13 +117,13 @@ PortStatus SafTreeAdapter::open (const gc::String& logicalPath, FileAccessMode m
         return PortStatus::failure ("SAF tree adapter: '" + logicalPath + "' is the tree root (a directory), not a file");
 
     const auto doc = resolveChild (tree_, logicalPath);
-    if (! doc.hasValue())
+    if (! doc.isValid())
         return PortStatus::failure ("SAF tree adapter: '" + logicalPath + "' does not name a tree child");
-    const auto info = doc.getInfo();
-    if (! info.canRead() || ! info.isFile())
+    SafInfo info;
+    if (! SafBridge::info (doc, info) || ! info.canRead || ! info.isFile)
         return PortStatus::failure ("SAF tree adapter: '" + logicalPath + "' cannot be opened for reading (missing or no read permission)");
 
-    auto stream = doc.createInputStream();
+    auto stream = SafBridge::openInputStream (doc);
     if (stream == nullptr)
         return PortStatus::failure ("SAF tree adapter: could not open a read stream for '" + logicalPath + "'");
 
@@ -143,7 +146,7 @@ PortStatus SafTreeAdapter::read (FileHandle handle, void* destinationBytes, std:
 
     const int got = it->second->read (destinationBytes, (int) maxBytes);
     if (got < 0)
-        return PortStatus::failure ("SAF tree adapter: stream error after " + gc::String ((std::int64_t) it->second->getPosition()) + " bytes");
+        return PortStatus::failure ("SAF tree adapter: stream error after " + gc::String ((std::int64_t) it->second->position()) + " bytes");
     outBytesRead = (std::size_t) got;
     return PortStatus::success();
 }
@@ -168,14 +171,14 @@ PortStatus SafTreeAdapter::close (FileHandle handle)
 PortStatus SafTreeAdapter::enumerate (const gc::String& logicalDirectory, std::vector<gc::String>& outEntryNames)
 {
     outEntryNames.clear();
-    if (! tree_.hasValue())
+    if (! tree_.isValid())
         return PortStatus::failure ("SAF tree adapter: enumerate failed: no tree document");
     // The pack layout is flat (the F9 packs carry everything in one folder),
     // so a one-level walk from the tree root covers it; the logical names are
     // the children (the open() path resolves one nesting level too).
-    for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree_))
-        if (child.hasValue())
-            outEntryNames.push_back (fromToolkitText (child.getInfo().getName()));
+    for (const auto& child : SafBridge::childDocuments (tree_))
+        if (child.second.isValid())
+            outEntryNames.push_back (child.first);
     gc::ignoreUnused (logicalDirectory);
     return PortStatus::success();
 }
@@ -190,7 +193,9 @@ PortStatus SafTreeAdapter::flush (FileHandle handle)
 
 PortStatus SafTreeAdapter::exists (const gc::String& logicalPath, bool& outExists)
 {
-    outExists = resolveChild (tree_, logicalPath).hasValue();
+    const auto doc = resolveChild (tree_, logicalPath);
+    SafInfo info;
+    outExists = doc.isValid() && SafBridge::info (doc, info) && info.exists;
     return PortStatus::success();
 }
 
@@ -198,12 +203,12 @@ PortStatus SafTreeAdapter::entryType (const gc::String& logicalPath, EntryType& 
 {
     outType = EntryType::none;
     const auto doc = resolveChild (tree_, logicalPath);
-    if (! doc.hasValue())
+    if (! doc.isValid())
         return PortStatus::success();
-    const auto info = doc.getInfo();
-    if (! info.exists())
+    SafInfo info;
+    if (! SafBridge::info (doc, info) || ! info.exists)
         return PortStatus::success();
-    outType = info.isDirectory() ? EntryType::directory : EntryType::file;
+    outType = info.isDirectory ? EntryType::directory : EntryType::file;
     return PortStatus::success();
 }
 
@@ -231,7 +236,7 @@ PortStatus SafTreeAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
     return PortStatus::failure ("SAF tree adapter: seek refused — the adapter is import-only (the streaming reads live in AppFsAdapter, story 15)");
 }
 
-juce::AndroidDocument SafTreeAdapter::resolve (const gc::String& logicalPath) const
+SafUri SafTreeAdapter::resolve (const gc::String& logicalPath) const
 {
     return resolveChild (tree_, logicalPath);
 }

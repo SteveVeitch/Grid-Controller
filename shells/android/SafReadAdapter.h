@@ -1,21 +1,20 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
 #include <map>
 #include <memory>
 
 #include "io/IFileAccessPort.h"
 #include "io/PortStatus.h"
+#include "SafBridge.h"
+#include "SafUri.h"
 #include "base/String.h"
 
 namespace gc::shell::android
 {
 // Story 4: a read-only IFileAccessPort view over ONE picked SAF document
-// (juce::AndroidDocument). The real picker (and its persisted permissions) lands
-// with the first Android UI-shell story; AndroidDocument::fromFile documents —
-// which need no SAF permissions — exercise the identical contract in the
-// consume smoke, so the core importer already runs behind this adapter.
+// (or one plain app-scoped file). Story 49: the document handle is our own
+// SafUri, opened through SafBridge (ContentResolver / POSIX) instead of the
+// toolkit's document classes.
 //
 // AD-11: the import source opens read-only and is never altered — every write
 // path refuses visibly, naming the document and the operation. Logical paths are
@@ -25,7 +24,7 @@ namespace gc::shell::android
 class SafReadAdapter final : public gc::core::io::IFileAccessPort
 {
 public:
-    explicit SafReadAdapter (juce::AndroidDocument documentIn);
+    explicit SafReadAdapter (SafUri documentIn);
     ~SafReadAdapter() override;
 
     [[nodiscard]] gc::core::io::PortStatus open (const gc::String& logicalPath, gc::core::io::FileAccessMode mode, gc::core::io::FileHandle& outHandle) override;
@@ -47,8 +46,8 @@ public:
     [[nodiscard]] gc::core::io::PortStatus seek (gc::core::io::FileHandle handle, std::int64_t offsetBytes) override;
 
 private:
-    juce::AndroidDocument document_;
-    std::map<gc::core::io::FileHandle, std::unique_ptr<juce::InputStream>> streams_;
+    SafUri document_;
+    std::map<gc::core::io::FileHandle, std::unique_ptr<SafInputStream>> streams_;
     gc::core::io::FileHandle nextHandle_ = 1;
 };
 } // namespace gc::shell::android

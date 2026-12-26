@@ -1,8 +1,5 @@
 #pragma once
 
-#include <juce_audio_basics/juce_audio_basics.h>
-#include <juce_core/juce_core.h>
-
 // The only AAudio header in the shell — it lives here, never inside core/ (AD-1).
 #include <aaudio/AAudio.h>
 
