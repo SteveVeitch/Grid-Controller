@@ -79,7 +79,7 @@ public:
     void mouseDown (const gc::MouseEvent&) override;
     void mouseDrag (const gc::MouseEvent&) override;
     void mouseUp (const gc::MouseEvent&) override;
-    void mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseWheelMove (const gc::MouseEvent&, const gc::MouseWheelDetails&) override;
 
 private:
     enum class ItemKind { chapterTitle, sectionTitle, paragraph, bullet, callout };

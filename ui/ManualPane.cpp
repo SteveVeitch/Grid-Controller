@@ -619,7 +619,7 @@ void ManualPane::mouseUp (const gc::MouseEvent& event)
     repaint();
 }
 
-void ManualPane::mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails& wheel)
+void ManualPane::mouseWheelMove (const gc::MouseEvent&, const gc::MouseWheelDetails& wheel)
 {
     if (! canScrollVertically())
         return;

@@ -428,7 +428,7 @@ public:
     void mouseDown (const gc::MouseEvent& event) override;
     void mouseDrag (const gc::MouseEvent& event) override;
     void mouseUp (const gc::MouseEvent& event) override;
-    void mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails& wheel) override;
+    void mouseWheelMove (const gc::MouseEvent&, const gc::MouseWheelDetails& wheel) override;
 
 private:
     // The pane's overlays (one at a time; the editor child outranks them).

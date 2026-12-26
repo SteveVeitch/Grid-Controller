@@ -1728,7 +1728,7 @@ public:
 
     // Story 24: the lanes scroll vertically inside the viewport when a card is
     // open; the wheel sign matches the Sequencer's note-axis handler.
-    void mouseWheelMove (const gc::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
+    void mouseWheelMove (const gc::MouseEvent& event, const gc::MouseWheelDetails& wheel) override
     {
         gc::ignoreUnused (event);
         const auto g = geometry();

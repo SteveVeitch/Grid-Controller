@@ -804,7 +804,7 @@ public:
     void mouseDown (const gc::MouseEvent& event) override;
     void mouseDrag (const gc::MouseEvent& event) override;
     void mouseUp (const gc::MouseEvent& event) override;
-    void mouseWheelMove (const gc::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
+    void mouseWheelMove (const gc::MouseEvent& event, const gc::MouseWheelDetails& wheel) override;
     // Story 9a: the pinch gesture (JUCE synthesises it from two-finger touch on
     // Android and from a trackpad pinch on Windows).
     void mouseMagnify (const gc::MouseEvent& event, float scaleFactor) override;

@@ -546,7 +546,7 @@ void LibraryPane::mouseUp (const gc::MouseEvent& event)
     repaint();
 }
 
-void LibraryPane::mouseWheelMove (const gc::MouseEvent&, const juce::MouseWheelDetails& wheel)
+void LibraryPane::mouseWheelMove (const gc::MouseEvent&, const gc::MouseWheelDetails& wheel)
 {
     if (editorVisible_ || overlay_ != Overlay::none)
         return;

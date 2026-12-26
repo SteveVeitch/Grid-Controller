@@ -1177,7 +1177,7 @@ int Sequencer::ladderDown (int length) noexcept
 // moves the mapped range's visible window through the ONE scroll path
 // (scrollNoteAxisTo's clamp).
 //==============================================================================
-void Sequencer::mouseWheelMove (const gc::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+void Sequencer::mouseWheelMove (const gc::MouseEvent& event, const gc::MouseWheelDetails& wheel)
 {
     if (presetCard != PresetCard::closed)
         return;
