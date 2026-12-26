@@ -6,6 +6,19 @@
 add_library (gc_core STATIC
     Constants.h
     MathOps.h
+    ToolkitTextBridge.h
+    base/String.h
+    base/String.cpp
+    base/Array.h
+    base/StringArray.h
+    base/StringArray.cpp
+    base/Path.h
+    base/Path.cpp
+    base/Time.h
+    base/Time.cpp
+    base/AudioBuffer.h
+    base/Math.h
+    base/Math.cpp
     dsp/Effects.h
     dsp/Effects.cpp
     io/PortStatus.h
@@ -81,6 +94,11 @@ add_library (gc_core STATIC
 # Consumers include core headers as "io/IAudioIoPort.h" / "Constants.h".
 target_include_directories (gc_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
+# Epic 3 / story 42: core/base/ is the project's own basic types (String, Array,
+# StringArray, Path, Time, AudioBuffer, Math). The toolkit stays linked only for
+# the types stories 43-44 replace (var, JSON, XML, zip, audio readers, SHA256);
+# ToolkitTextBridge.h is the one transitional conversion point and is deleted
+# with the last of them.
 # juce_core + juce_audio_basics are the only JUCE modules the core may use.
 # Story 4 adds juce_audio_formats (the bounded defensive import/audition decode —
 # headless, juce_core/juce_audio_basics-only deps) and juce_cryptography (the

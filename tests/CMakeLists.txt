@@ -11,6 +11,7 @@
 
 add_executable (gc_core_tests
     CoreTests.cpp
+    BaseTests.cpp
     ProjectTests.cpp
     LibraryTests.cpp
     PackImporterTests.cpp
@@ -29,6 +30,9 @@ add_executable (gc_core_tests
 target_include_directories (gc_core_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/shells/windows"
     "${PROJECT_SOURCE_DIR}/shells/android")
+
+target_compile_definitions (gc_core_tests PRIVATE
+    GC_EPIC3_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures/epic3")
 
 target_link_libraries (gc_core_tests
     PRIVATE
