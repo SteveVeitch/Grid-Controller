@@ -113,10 +113,10 @@ stories 48 and 49.
   - ctest 4/4 (`gc_core_tests`, `gc_ui_tests`, `manual_source_check`,
     `shell_twin_parity_check` all passed).
   - `gc_core_tests` **503 cases / 569,364 assertions** (unchanged).
-  - `gc_ui_tests` **378 cases / 43,635 assertions** (was 371 / 43,598 before
+  - `gc_ui_tests` **379 cases / 43,647 assertions** (was 371 / 43,598 before
     this story: the 6 existing suites unchanged in case count, +6 new
-    framework cases and +1 clip-leak regression case in the story-45/46 fw
-    suites; the 265 Epic 1 cases still pass).
+    framework cases, +1 clip-leak regression case and +1 QA flick-scroll case;
+    the 265 Epic 1 cases still pass).
   - `manual_source_check` passed with the master untouched; every commit
     carries `[no-manual]`.
   - `shell_twin_parity_check` passed (164 shared pairs, 132 identical =
@@ -125,7 +125,7 @@ stories 48 and 49.
   `0x1e4528859f1d50fa`); container format v12; no fixture or manual change
   (`git diff --stat e944b89..HEAD -- docs/manual` empty).
 - AC1: `gc_ui_tests` passes with all existing cases (count rose from 371 to
-  378, never fell); the 6 pane test suites moved to `gc::MouseEvent` /
+  379, never fell); the 6 pane test suites moved to `gc::MouseEvent` /
   `gc::Image` / the painted-picker seams.
 - AC2: `manual_source_check` green with the master untouched.
 - AC3: `rg -i juce ui` is empty (0 files / 0 lines); `core` 0/0; census
@@ -230,6 +230,21 @@ stories 48 and 49.
   `gdi32`/`user32`/`advapi32`; Android links `android`/`log` in the default
   build. Both `setContentOwned` lines are identical (parity unchanged).
 - Deviations ledgered in `deferred-work.md` (story 47 entry).
+- QA finding and fix (commit `d9fe67b`): the QA currency/gesture check
+  caught that the picker had lost the old `juce::ListBox` touch
+  flick-scroll (`ScrollOnDragMode::never` + `gc::Viewport` has no
+  drag-to-scroll) while the manual says "A vertical flick scrolls a list"
+  and the assign chooser is a scrolling list; story 47 requires the same
+  gestures, so the fix restores drag-to-scroll on the picker's ListBody
+  (vertical drag beyond the 8 px slop scrolls `list` by the drag distance in
+  root coordinates; a drag never chooses a row; a sub-slop drag is still a
+  tap). `gc::Viewport` keeps its no-drag-to-scroll policy (D46-d). New
+  regression case `story 47 QA: the assign chooser list flick-scrolls by
+  drag and a drag never chooses` (`tests/PadGridTests.cpp`), seam
+  `AssignPane::listScrollY()`. QA observations ledgered in `deferred-work.md`
+  (IME text-index code points vs UTF-16; the Project list's `never`
+  scroll-on-drag predates this story, so manual line 27 was already wrong
+  for that list - a pre-existing Epic 2 item, the manual is untouched here).
 - `[no-manual]`: no control, label, gesture, default, range, refusal or
   workflow changed; the manual master is untouched.
 
