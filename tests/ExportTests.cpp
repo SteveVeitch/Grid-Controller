@@ -147,11 +147,11 @@ std::vector<float> renderLive (ExportFixture& fixture, int totalBars)
     // own note).
     auto engine = std::make_unique<Engine> (fixture.controller, fixture.fs, fixture.services);
     engine->runEngineLoopOnce();
-    juce::ignoreUnused (engine->transportStop());
-    juce::ignoreUnused (engine->transportLocate (0));
-    juce::ignoreUnused (engine->setMetronome (false));
-    juce::ignoreUnused (engine->setArrangementPlay (true));
-    juce::ignoreUnused (engine->transportPlay());
+    gc::ignoreUnused (engine->transportStop());
+    gc::ignoreUnused (engine->transportLocate (0));
+    gc::ignoreUnused (engine->setMetronome (false));
+    gc::ignoreUnused (engine->setArrangementPlay (true));
+    gc::ignoreUnused (engine->transportPlay());
     engine->runEngineLoopOnce();
 
     const std::int64_t framesTotal = (std::int64_t) totalBars * Transport::barLengthSamples (kRate, kTempo);

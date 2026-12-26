@@ -49,9 +49,9 @@ PortStatus SafWriteAdapter::open (const juce::String& logicalPath, FileAccessMod
 
 PortStatus SafWriteAdapter::read (FileHandle handle, void* destinationBytes, std::size_t maxBytes, std::size_t& outBytesRead)
 {
-    juce::ignoreUnused (handle);
-    juce::ignoreUnused (destinationBytes);
-    juce::ignoreUnused (maxBytes);
+    gc::ignoreUnused (handle);
+    gc::ignoreUnused (destinationBytes);
+    gc::ignoreUnused (maxBytes);
     outBytesRead = 0;
     return PortStatus::failure ("SAF export adapter: read refused — this adapter is the export's write side");
 }
@@ -81,7 +81,7 @@ PortStatus SafWriteAdapter::close (FileHandle handle)
 
 PortStatus SafWriteAdapter::enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames)
 {
-    juce::ignoreUnused (outEntryNames);
+    gc::ignoreUnused (outEntryNames);
     return PortStatus::failure ("SAF export adapter: enumerate refused for '" + logicalDirectory
                                 + "' (single-document write view)");
 }
@@ -109,7 +109,7 @@ PortStatus SafWriteAdapter::entryType (const juce::String& logicalPath, EntryTyp
 
 PortStatus SafWriteAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
 {
-    juce::ignoreUnused (toLogicalPath);
+    gc::ignoreUnused (toLogicalPath);
     return PortStatus::failure ("SAF export adapter: rename of '" + fromLogicalPath
                                 + "' refused — the destination is the document the user chose");
 }
@@ -134,8 +134,8 @@ PortStatus SafWriteAdapter::openExclusiveCreate (const juce::String& logicalPath
 
 PortStatus SafWriteAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
 {
-    juce::ignoreUnused (handle);
-    juce::ignoreUnused (offsetBytes);
+    gc::ignoreUnused (handle);
+    gc::ignoreUnused (offsetBytes);
     return PortStatus::failure ("SAF export adapter: seek refused — the export writes sequentially");
 }
 } // namespace gc::shell::android

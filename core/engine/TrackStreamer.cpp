@@ -39,7 +39,7 @@ void TrackStreamer::openCache (io::IFileAccessPort& fs, const juce::String& cach
 void TrackStreamer::closeCache (io::IFileAccessPort& fs)
 {
     if (fileOpen_)
-        juce::ignoreUnused (fs.close (fileHandle_));
+        gc::ignoreUnused (fs.close (fileHandle_));
     fileHandle_ = io::kInvalidFileHandle;
     openPath_ = {};
     fileOpen_ = false;

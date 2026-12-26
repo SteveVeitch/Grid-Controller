@@ -185,7 +185,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
 
     REFERENCE_TIME deviceDefaultPeriodHns = 0;
     REFERENCE_TIME deviceMinPeriodHns = 0;
-    juce::ignoreUnused (audioClient_->GetDevicePeriod (&deviceDefaultPeriodHns, &deviceMinPeriodHns));
+    gc::ignoreUnused (audioClient_->GetDevicePeriod (&deviceDefaultPeriodHns, &deviceMinPeriodHns));
 
     //==========================================================================
     // Bring-up: event handle, buffer size, capture client, scratch, Start, pump

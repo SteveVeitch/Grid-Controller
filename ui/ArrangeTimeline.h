@@ -1726,7 +1726,7 @@ public:
     // open; the wheel sign matches the Sequencer's note-axis handler.
     void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
     {
-        juce::ignoreUnused (event);
+        gc::ignoreUnused (event);
         const auto g = geometry();
         const int newScroll = g.clampedLaneScroll (laneScroll_ + (int) (-wheel.deltaY * 240.0f));
         if (newScroll == laneScroll_)

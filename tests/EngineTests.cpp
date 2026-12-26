@@ -81,7 +81,7 @@ void* operator new (std::size_t size, std::align_val_t alignment)
 {
     if (sentinelArmed.load (std::memory_order_relaxed))
         sentinelAllocations.fetch_add (1, std::memory_order_relaxed);
-    juce::ignoreUnused (alignment);
+    gc::ignoreUnused (alignment);
     #ifdef _WIN32
     return _aligned_malloc (size == 0 ? 1 : size, (std::size_t) alignment);
     #else
@@ -93,7 +93,7 @@ void* operator new[] (std::size_t size, std::align_val_t alignment)
 {
     if (sentinelArmed.load (std::memory_order_relaxed))
         sentinelAllocations.fetch_add (1, std::memory_order_relaxed);
-    juce::ignoreUnused (alignment);
+    gc::ignoreUnused (alignment);
     #ifdef _WIN32
     return _aligned_malloc (size == 0 ? 1 : size, (std::size_t) alignment);
     #else
@@ -103,7 +103,7 @@ void* operator new[] (std::size_t size, std::align_val_t alignment)
 
 void operator delete (void* pointer) noexcept
 {
-    juce::ignoreUnused (pointer);
+    gc::ignoreUnused (pointer);
     std::free (pointer);
 }
 
@@ -150,7 +150,7 @@ struct EngineHarness
         services.appData = "appdata";
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
         engine = std::make_unique<Engine> (*controller, fs, services);
-        juce::ignoreUnused (controller->create (projectName));
+        gc::ignoreUnused (controller->create (projectName));
     }
 
     [[nodiscard]] juce::String writeBlob (const std::vector<char>& wavBytes)
@@ -285,7 +285,7 @@ TEST_CASE ("triple buffer always hands the reader the latest complete snapshot")
     {
         exchange->staging().generation = generation;
         exchange->staging().tempoMilliBpm = (int) (100000 + generation);
-        juce::ignoreUnused (exchange->publish());
+        gc::ignoreUnused (exchange->publish());
     }
     const auto& snapshot = exchange->acquire();
     CHECK (snapshot.generation == 3);
@@ -298,13 +298,13 @@ TEST_CASE ("triple buffer always hands the reader the latest complete snapshot")
 
     // The reader-owned slot stays stable while the writer keeps publishing.
     exchange->staging().generation = 99;
-    juce::ignoreUnused (exchange->publish());
+    gc::ignoreUnused (exchange->publish());
     CHECK (snapshot.generation == 3);           // the reader's slot is exclusively its own
 
     // Publishing again recycles: the writer's staging is a previous snapshot, and
     // the reader's next acquire sees the newest — and keeps seeing it on a re-read.
     exchange->staging().generation = 4;
-    juce::ignoreUnused (exchange->publish());
+    gc::ignoreUnused (exchange->publish());
     CHECK (exchange->acquire().generation == 4);
     CHECK (exchange->acquire().generation == 4);
 }
@@ -500,7 +500,7 @@ TEST_CASE ("engine strips carry the documented level/pan/send gains from the doc
             std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
         harness.runEngine();                           // hydrates the asset, publishes
 
-        juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
+        gc::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
         const auto out = harness.pull (0);
         const float stripOut = pcm0 * centre;          // level 1000 = unity, centre pan
         // Story 13 (D2): bus 2's return is the FIXED-FUNCTION delay (B) — the
@@ -519,7 +519,7 @@ TEST_CASE ("engine strips carry the documented level/pan/send gains from the doc
             std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashHex })).ok);
         harness.runEngine();
 
-        juce::ignoreUnused (harness.engine->triggerSample (hashHex, 2, 127, -1, 0));
+        gc::ignoreUnused (harness.engine->triggerSample (hashHex, 2, 127, -1, 0));
         const auto out = harness.pull (0);
         CHECK (out[0] == pcm0 * 0.5f);
         CHECK (out[1] == 0.0f);
@@ -559,7 +559,7 @@ TEST_CASE ("story 13: a program routed to track 2 renders through track 2's stri
     // The live pad hit (pad id 0): the program exists in the snapshot, so the
     // voice renders through track 2's strip — NOT master's unity.
     const float pcm0 = firstPcmSample (wavBytes);
-    juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, 0, 0));
+    gc::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, 0, 0));
     const auto out = harness.pull (0);
     // The documented chain: the LAYER's own centre-pan gain (sqrt(0.5), the
     // equal-power formula) × TRACK 2's strip gain ((500/1000) × sqrt(0.5)) —
@@ -599,7 +599,7 @@ TEST_CASE ("story 13: a program routed to track 2 renders through track 2's stri
         gc::core::undo::SetStepCommand::Slot { true, step })).ok);
     REQUIRE (sequencedHarness.engine->transportPlay().ok);
     sequencedHarness.runEngine();
-    juce::ignoreUnused (sequencedHarness.pull (0));   // the play op applies at this boundary (transport 0..256)
+    gc::ignoreUnused (sequencedHarness.pull (0));   // the play op applies at this boundary (transport 0..256)
     // The step's swung 16th line at 120 BPM is 6000 samples; the crossing
     // sub-block starts at 5888 (the established sequenced-consumption pull).
     const auto seqOut = sequencedHarness.pull (5888);
@@ -648,7 +648,7 @@ struct TrackFlagHarness
     // Triggers one routed pad and renders a single 256-frame buffer.
     [[nodiscard]] float renderPeak (int pad)
     {
-        juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, pad, 0));
+        gc::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, pad, 0));
         const auto out = harness.pull (0);
         float peak = 0.0f;
         for (float sample : out)
@@ -793,7 +793,7 @@ TEST_CASE ("story 13: the master level preview moves snapshot.master.gain (the k
     harness.runEngine();
     REQUIRE (harness.engine->setMixerPreview (gc::core::kNoTrackId, 300, -101).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, -1, 0));
+    gc::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, -1, 0));
     const auto out = harness.pull (0);
     CHECK (out[0] == firstPcmSample (wavBytes) * 0.3f);   // the previewed master gain 300/1000
 }
@@ -809,7 +809,7 @@ TEST_CASE ("story 13: the pan-only preview sentinel falls back to the doc's leve
     harness.runEngine();
     REQUIRE (harness.engine->setMixerPreview (1, -1, 40).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
+    gc::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
     const auto out = harness.pull (0);
     const float panL = std::sqrt (60.0f / 200.0f);    // pan 40: (100−40)/200
     const float panR = std::sqrt (140.0f / 200.0f);   // (100+40)/200
@@ -828,7 +828,7 @@ TEST_CASE ("story 13: the send preview stages the strip's send gain")
     harness.runEngine();
     REQUIRE (harness.engine->setSendPreview (1, 1, 90).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
+    gc::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
     const auto out = harness.pull (0);
     const float stripOut = firstPcmSample (wavBytes) * std::sqrt (100.0f / 200.0f);   // level 1000, pan 0
     CHECK (out[0] == stripOut + stripOut * (90.0f / 127.0f) * 0.6f);   // the staged send + the fixed return's mix
@@ -846,7 +846,7 @@ TEST_CASE ("story 13: the insert preview stages the row and the chain runs it")
     CHECK_FALSE (harness.engine->setInsertPreview (1, 0, -1, 9).ok);   // a type outside 0..6 refuses
     REQUIRE (harness.engine->setInsertPreview (1, 0, -1, gc::core::kEffectFilter).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
+    gc::ignoreUnused (harness.engine->triggerSample (hashHex, 1, 127, -1, 0));
     const auto out = harness.pull (0);
     CHECK (out[0] == 0.0f);   // the staged filter's first-frame low state (the chain ran the insert)
 }
@@ -1281,7 +1281,7 @@ TEST_CASE ("a trigger naming an unhydrated hash waits for hydration - then start
     // The hit names a hash the RT cannot see yet: no voice this buffer, the
     // hydrate request goes to the engine thread.
     REQUIRE (harness.engine->triggerSample (hashHex, 1, 90, -1, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
@@ -1292,7 +1292,7 @@ TEST_CASE ("a trigger naming an unhydrated hash waits for hydration - then start
     REQUIRE (harness.readEngine (engineFrame));
     CHECK (engineFrame.poolEntriesHydrated == 1);
 
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);
     CHECK (rt.maxVoicesSeen == 1);
@@ -1307,9 +1307,9 @@ TEST_CASE ("a hydration failure is refused visibly - naming the hash - with no v
     // Sixty-four lowercase a's: a well-formed-looking hash whose blob is missing.
     const juce::String missingHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     REQUIRE (harness.engine->triggerSample (missingHash, 1, 90, -1, 0).ok);
-    juce::ignoreUnused (harness.pull (0));                                 // no voice, hydrate request queued
+    gc::ignoreUnused (harness.pull (0));                                 // no voice, hydrate request queued
     harness.runEngine();                              // hydration fails: visible refusal
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
 
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
@@ -1401,12 +1401,12 @@ TEST_CASE ("a tempo command mid-play re-derives the beat grid without drift")
     REQUIRE (harness.engine->setMetronome (true).ok);
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
 
     // 93 buffers = 23808 samples: still short of the first beat. The published
     // playhead is the buffer-END derivation (stream 23808 + one buffer).
     for (int i = 0; i < 93; ++i)
-        juce::ignoreUnused (harness.pull ((std::int64_t) (i + 1) * kPullFrames));
+        gc::ignoreUnused (harness.pull ((std::int64_t) (i + 1) * kPullFrames));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.playheadSamples == 23808 + kPullFrames);
@@ -1417,7 +1417,7 @@ TEST_CASE ("a tempo command mid-play re-derives the beat grid without drift")
     REQUIRE (harness.engine->executeDocCommand (
         std::make_unique<gc::core::undo::SetTempoCommand> (120000, 96000)).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (94 * kPullFrames));                  // renders with the new grid already (no beat here)
+    gc::ignoreUnused (harness.pull (94 * kPullFrames));                  // renders with the new grid already (no beat here)
     const auto clickBuffer = harness.pull (117 * kPullFrames);
     CHECK (clickBuffer[(std::size_t) 48 * 2] == 0.35f);    // exactly on the new grid, no drift
     CHECK (clickBuffer[(std::size_t) 47 * 2] == 0.0f);
@@ -1538,7 +1538,7 @@ TEST_CASE ("16 distinct concurrent hits drain in order with none dropped or doub
     // The last drained event's measured delta: boundary − capture = 0.
     CHECK (rt.lastTriggerDeltaSamples == 0);
     CHECK (rt.lastTriggerPadId == 15);
-    juce::ignoreUnused (out);
+    gc::ignoreUnused (out);
 }
 
 TEST_CASE ("mute blocks new triggers and cuts the pad's active voice at the next buffer")
@@ -1552,7 +1552,7 @@ TEST_CASE ("mute blocks new triggers and cuts the pad's active voice at the next
     harness.runEngine();
 
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 5, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.padActiveMask.test (5));           // pad PLAYING from the RT mask (its one home)
@@ -1562,7 +1562,7 @@ TEST_CASE ("mute blocks new triggers and cuts the pad's active voice at the next
     // mask; the RT cut is the next buffer's decision (AD-18).
     REQUIRE (harness.engine->setPadMute (5, true).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK_FALSE (rt.padActiveMask.test (5));
     CHECK (rt.activeVoices == 0);                // cut at the next buffer boundary
@@ -1570,7 +1570,7 @@ TEST_CASE ("mute blocks new triggers and cuts the pad's active voice at the next
     // A hit on the muted pad is dropped BY DESIGN — no voice, no refusal stamp
     // (the mute flag itself is the visible reason).
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 5, 0).ok);
-    juce::ignoreUnused (harness.pull (2 * kPullFrames));
+    gc::ignoreUnused (harness.pull (2 * kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
     CHECK_FALSE (rt.padActiveMask.test (5));
@@ -1597,7 +1597,7 @@ TEST_CASE ("capture anomalies: a stamp ahead of the boundary clamps; a stale sta
     // Ahead of the consuming boundary: clamped to it (start immediately) —
     // the documented clamp, no refusal, delta 0.
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, kPullFrames + 5000).ok);
-    juce::ignoreUnused (harness.pull (kPullFrames));   // the boundary is kPullFrames
+    gc::ignoreUnused (harness.pull (kPullFrames));   // the boundary is kPullFrames
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);
     CHECK (rt.lastTriggerDeltaSamples == 0);
@@ -1607,7 +1607,7 @@ TEST_CASE ("capture anomalies: a stamp ahead of the boundary clamps; a stale sta
     std::int64_t stream = 2 * kPullFrames;
     for (int i = 0; i < 95; ++i)
     {
-        juce::ignoreUnused (harness.pull (stream));
+        gc::ignoreUnused (harness.pull (stream));
         stream += kPullFrames;
     }
     REQUIRE (harness.readRt (rt));
@@ -1618,7 +1618,7 @@ TEST_CASE ("capture anomalies: a stamp ahead of the boundary clamps; a stale sta
     // bounds waiting, not stamp age); only the ahead-of-boundary side clamps.
     const std::int64_t staleCapture = stream - 100000;
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, staleCapture).ok);
-    juce::ignoreUnused (harness.pull (stream));
+    gc::ignoreUnused (harness.pull (stream));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);
     CHECK (rt.lastTriggerDeltaSamples == stream - staleCapture);
@@ -1637,7 +1637,7 @@ TEST_CASE ("hash-level hits never publish the measured-delta channel (triage #9)
 
     // A pad hit publishes its measured delta.
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.lastTriggerPadId == 3);
@@ -1646,7 +1646,7 @@ TEST_CASE ("hash-level hits never publish the measured-delta channel (triage #9)
     // A hash-level hit (padId -1, the smoke legs' form) must NOT stomp it: the
     // channel keeps the last PAD hit's values until the next pad-triggered hit.
     REQUIRE (harness.engine->triggerSample (hashHex, 1, 90, -1, 0).ok);
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.lastTriggerPadId == 3);
     CHECK (rt.lastTriggerDeltaSamples == 0);
@@ -1668,14 +1668,14 @@ TEST_CASE ("a pad hit on an unhydrated hash waits - then starts from its ORIGINA
     // buffer, the hydrate request goes to the engine thread, and nothing has
     // been published yet.
     REQUIRE (harness.engine->triggerSample (hashA, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, 100).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
     CHECK_FALSE (rt.padActiveMask.test (3));
     CHECK (rt.lastTriggerPadId == -1);
 
     harness.runEngine();                               // hydrates hashA, publishes
-    juce::ignoreUnused (harness.pull (kPullFrames));   // the hit resolves at this boundary
+    gc::ignoreUnused (harness.pull (kPullFrames));   // the hit resolves at this boundary
     REQUIRE (harness.readRt (rt));
     CHECK (rt.padActiveMask.test (3));
     CHECK (rt.activeVoices == 1);
@@ -1691,14 +1691,14 @@ TEST_CASE ("a pad hit on an unhydrated hash waits - then starts from its ORIGINA
     // publication; the channel keeps the phase-1 hit's values).
     REQUIRE (harness.engine->setPadMute (3, true).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (2 * kPullFrames));   // the mute cut releases the phase-1 voice
+    gc::ignoreUnused (harness.pull (2 * kPullFrames));   // the mute cut releases the phase-1 voice
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
 
     REQUIRE (harness.engine->triggerSample (hashB, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 3, 0).ok);
-    juce::ignoreUnused (harness.pull (3 * kPullFrames));   // pending: hydration takes a round trip
+    gc::ignoreUnused (harness.pull (3 * kPullFrames));   // pending: hydration takes a round trip
     harness.runEngine();                                    // hydrate hashB, publish
-    juce::ignoreUnused (harness.pull (4 * kPullFrames));   // the resolved hit meets the mute mask
+    gc::ignoreUnused (harness.pull (4 * kPullFrames));   // the resolved hit meets the mute mask
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
     CHECK_FALSE (rt.padActiveMask.test (3));
@@ -1965,7 +1965,7 @@ TEST_CASE ("a hit outside every band is silent by design and publishes no refusa
     // telemetry publication: a silent hit publishes no refusal and no delta
     // (the editor's band strip is the visible reason).
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
@@ -1995,7 +1995,7 @@ TEST_CASE ("a choke trigger cuts the shared group's active voices within one buf
 
     // The open hat sounds.
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 1, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.padActiveMask.test (1));
@@ -2038,7 +2038,7 @@ TEST_CASE ("an enabled mute group drops member hits and cuts their voices; disab
     harness.runEngine();
 
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.padActiveMask.test (0));
@@ -2048,7 +2048,7 @@ TEST_CASE ("an enabled mute group drops member hits and cuts their voices; disab
     // within the buffer.
     REQUIRE (harness.engine->setMuteGroup (1, true).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (256));
+    gc::ignoreUnused (harness.pull (256));
     REQUIRE (harness.readRt (rt));
     CHECK_FALSE (rt.padActiveMask.test (0));
     CHECK (rt.activeVoices == 0);
@@ -2059,7 +2059,7 @@ TEST_CASE ("an enabled mute group drops member hits and cuts their voices; disab
     // A member hit while enabled: dropped by design — no voice, no refusal
     // stamp (the mask is the visible reason).
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 512).ok);
-    juce::ignoreUnused (harness.pull (512));
+    gc::ignoreUnused (harness.pull (512));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
     CHECK_FALSE (rt.padActiveMask.test (0));
@@ -2068,11 +2068,11 @@ TEST_CASE ("an enabled mute group drops member hits and cuts their voices; disab
     // a NEW hit sounds again.
     REQUIRE (harness.engine->setMuteGroup (1, false).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (768));
+    gc::ignoreUnused (harness.pull (768));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);   // no resurrection
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 1024).ok);
-    juce::ignoreUnused (harness.pull (1024));
+    gc::ignoreUnused (harness.pull (1024));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.padActiveMask.test (0));
 }
@@ -2101,7 +2101,7 @@ TEST_CASE ("the 64/32 whole-hit budget refusals name both numbers and never star
     for (int i = 0; i < 7; ++i)
         REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 32);
@@ -2111,7 +2111,7 @@ TEST_CASE ("the 64/32 whole-hit budget refusals name both numbers and never star
     // pad slots → whole-hit refusal, numberB = the pad's 32; no partial
     // layer set started.
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
-    juce::ignoreUnused (harness.pull (256));
+    gc::ignoreUnused (harness.pull (256));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted);
     CHECK (rt.refusal.numberA == 32);   // the global active (all 32 are pad 0's)
@@ -2127,12 +2127,12 @@ TEST_CASE ("the 64/32 whole-hit budget refusals name both numbers and never star
             REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, other, 0).ok);
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 1, 0).ok);
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 1, 0).ok);
-    juce::ignoreUnused (harness.pull (512));
+    gc::ignoreUnused (harness.pull (512));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 64);
     // Pad 16 has no program: the plain path needs one voice and none is free.
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 16, 0).ok);
-    juce::ignoreUnused (harness.pull (768));
+    gc::ignoreUnused (harness.pull (768));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted);
     CHECK (rt.refusal.numberA == 64);
@@ -2179,7 +2179,7 @@ TEST_CASE ("a budget-refused hit cuts no choke-group voice (the budget check run
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 1, 0).ok);
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 2, 0).ok);
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 3, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 64);
@@ -2188,7 +2188,7 @@ TEST_CASE ("a budget-refused hit cuts no choke-group voice (the budget check run
     // The 4-layer hit on pad 0 refuses (needs 4 > 0 free GLOBAL slots) — and
     // the refusal must NOT cut the survivor's shared choke-group voice.
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 0, 0).ok);
-    juce::ignoreUnused (harness.pull (256));
+    gc::ignoreUnused (harness.pull (256));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted);
     CHECK (rt.refusal.numberA == 64);
@@ -2291,7 +2291,7 @@ TEST_CASE ("the preview parameter-id maps each value field - every id driven thr
         harness.runEngine();
         REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, velocity, 0, stream).ok);
         auto rendered = pullFrames (4);   // 1024 frames: the release probe reads frame 700
-        juce::ignoreUnused (pullFrames (ringBuffers));   // the voice's tail drains
+        gc::ignoreUnused (pullFrames (ringBuffers));   // the voice's tail drains
         REQUIRE (harness.engine->clearPadProgramPreview (0).ok);
         harness.runEngine();   // the next probe starts clean
         return rendered;
@@ -2302,7 +2302,7 @@ TEST_CASE ("the preview parameter-id maps each value field - every id driven thr
         harness.runEngine();
         REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, 0, stream).ok);
         auto rendered = pullFrames (4);
-        juce::ignoreUnused (pullFrames (4));
+        gc::ignoreUnused (pullFrames (4));
         return rendered;
     };
 
@@ -2376,7 +2376,7 @@ TEST_CASE ("the preview parameter-id maps each value field - every id driven thr
         REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, 0, stream).ok);
         auto plainSilence = pullFrames (4);
         CHECK (plainSilence[0] == 0.0f);   // the collapse: silence
-        juce::ignoreUnused (pullFrames (4));
+        gc::ignoreUnused (pullFrames (4));
         const auto decaying = probe (7, 100);
         CHECK (decaying[0] == pcmAt (0) * std::sqrt (0.5f));   // the decay starts at FULL
         CHECK (decaying[100 * 2] != 0.0f);                     // and is still audible at frame 100
@@ -2441,9 +2441,9 @@ TEST_CASE ("a program hit whose sounding layer fails hydration drops; a non-band
     // The hit at 50: only the body is a sounding candidate → the hit pends
     // whole; the hydration fails, naming the body's hash, and the hit drops.
     REQUIRE (harness.engine->triggerSample (missingHash, gc::core::kNoTrackId, 50, 0, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (256));
+    gc::ignoreUnused (harness.pull (256));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.refusal.code == gc::core::engine::RefusalCode::hydrationFailed);
@@ -2455,9 +2455,9 @@ TEST_CASE ("a program hit whose sounding layer fails hydration drops; a non-band
     // starts (its 128 samples end within the buffer, so the max mark carries
     // the proof).
     REQUIRE (harness.engine->triggerSample (missingHash, gc::core::kNoTrackId, 100, 0, 512).ok);
-    juce::ignoreUnused (harness.pull (512));
+    gc::ignoreUnused (harness.pull (512));
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (768));
+    gc::ignoreUnused (harness.pull (768));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.maxVoicesSeen == 1);
     CHECK_FALSE (rt.padActiveMask.test (0));
@@ -2473,7 +2473,7 @@ TEST_CASE ("a plain pending hit whose pad's program arrives resolves as a progra
     // Phase 1: pad 3 has NO program; its hit names an unhydrated hash and
     // pends plain.
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 3, 100).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
@@ -2488,7 +2488,7 @@ TEST_CASE ("a plain pending hit whose pad's program arrives resolves as a progra
     program.layers[0].level = 500;
     REQUIRE (pushProgram (harness, program));
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (256));
+    gc::ignoreUnused (harness.pull (256));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.maxVoicesSeen == 1);
     CHECK (rt.lastTriggerPadId == 3);
@@ -2507,13 +2507,13 @@ TEST_CASE ("a plain pending hit whose pad's program arrives resolves as a progra
                                     0, 3));
     harness.runEngine();   // publishes the program (the layer entry stays missing — the blob is absent)
     REQUIRE (harness.engine->triggerSample (missingHash, gc::core::kNoTrackId, 90, 3, 512).ok);
-    juce::ignoreUnused (harness.pull (512));   // the hit pends whole
+    gc::ignoreUnused (harness.pull (512));   // the hit pends whole
     REQUIRE (pushProgramTransition (harness,
                                     gc::core::undo::SetPadProgramCommand::Slot { true, vanishing },
                                     gc::core::undo::SetPadProgramCommand::Slot {},
                                     0, 3));
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (768));
+    gc::ignoreUnused (harness.pull (768));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);   // the pending hit dropped with its program
 
@@ -2524,7 +2524,7 @@ TEST_CASE ("a plain pending hit whose pad's program arrives resolves as a progra
     REQUIRE (pushProgram (harness, revived));
     harness.runEngine();
     REQUIRE (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 90, 3, 1024).ok);
-    juce::ignoreUnused (harness.pull (1024));
+    gc::ignoreUnused (harness.pull (1024));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.maxVoicesSeen == 1);
     CHECK (rt.lastTriggerPadId == 3);
@@ -2566,7 +2566,7 @@ TEST_CASE ("the authored release tail: the read holds the FINAL frame and fades 
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
-    juce::ignoreUnused (panCentre);
+    gc::ignoreUnused (panCentre);
 }
 
 TEST_CASE ("the layer filter and negative tuning pins: the cascade coefficients and the ratio advance")
@@ -2754,21 +2754,21 @@ TEST_CASE ("a negative locate target is refused visibly and leaves the anchor un
     harness.runEngine();
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.playing);
 
     REQUIRE (harness.engine->transportLocate (-1).ok);    // the command channel accepts; the engine refuses
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (kPullFrames));      // the refusal relays through the rendered buffer
+    gc::ignoreUnused (harness.pull (kPullFrames));      // the refusal relays through the rendered buffer
     REQUIRE (harness.readRt (rt));
     CHECK (rt.refusal.code == gc::core::engine::RefusalCode::commandRefused);
     CHECK (rt.refusal.stamp > 0);
     CHECK (rt.playing);                                   // the playhead was not anchored anywhere
 
     const auto playheadAfterRefusal = rt.playheadSamples;
-    juce::ignoreUnused (harness.pull (2 * kPullFrames));  // the playhead keeps its anchored derivation
+    gc::ignoreUnused (harness.pull (2 * kPullFrames));  // the playhead keeps its anchored derivation
     REQUIRE (harness.readRt (rt));
     CHECK (rt.playing);
     CHECK (rt.playheadSamples == playheadAfterRefusal + kPullFrames);   // no locate happened
@@ -2820,8 +2820,8 @@ TEST_CASE ("a duplicate stale command applies at most once")
     // not re-anchor the transport (the playhead keeps advancing).
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (0));
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (kPullFrames));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.playing);
@@ -2830,8 +2830,8 @@ TEST_CASE ("a duplicate stale command applies at most once")
     // The engine republishes (an unrelated dirty bit) with the SAME op sequences.
     REQUIRE (harness.engine->setMixerPreview (1, 500, 0).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (2 * kPullFrames));
-    juce::ignoreUnused (harness.pull (3 * kPullFrames));
+    gc::ignoreUnused (harness.pull (2 * kPullFrames));
+    gc::ignoreUnused (harness.pull (3 * kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.playing);
     CHECK (rt.playheadSamples > playheadAfterTwo);    // no re-anchor: applied at most once
@@ -2903,8 +2903,8 @@ TEST_CASE ("the render path performs zero allocations with voices - mixer and tr
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
     REQUIRE (harness.engine->triggerSample (hashHex, 1, 127, -1, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (kPullFrames));
 
     // The armed render: voices rendering, a mixer preview, transport motion —
     // plus one pull that crosses the step's hit at sixteenth 1 (6000 samples
@@ -3385,7 +3385,7 @@ TEST_CASE ("story 9: a gated sequenced hit is cut at its gate end while a gate-1
     int voicesAt12544 = -1, voicesAt12800 = -1, voicesAt30720 = -1, minAfterGate = 99;
     for (std::int64_t position = 0; position < 30720; position += kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         RtTelemetryFrame frame;
         if (! harness.readRt (frame))
             continue;
@@ -3438,7 +3438,7 @@ TEST_CASE ("story 9: the step gate survives the hydration pend - the voice start
     harness.runEngine();   // the feed re-scopes from the locate target; the RT anchors there
 
     // The hit fires at 24000 (offset 0 in [24000, 24256)) and PENDS — no voice.
-    juce::ignoreUnused (harness.pull (24000));
+    gc::ignoreUnused (harness.pull (24000));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
@@ -3451,18 +3451,18 @@ TEST_CASE ("story 9: the step gate survives the hydration pend - the voice start
                                                  juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                                  wavBytes.data(), wavBytes.size()).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (24256));
+    gc::ignoreUnused (harness.pull (24256));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);
     CHECK (rt.padActiveMask.test (0));
-    juce::ignoreUnused (harness.pull (24768));
+    gc::ignoreUnused (harness.pull (24768));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);   // still sounding (the gate counts OUTPUT frames from the late start)
 
     // The gate cut: the voice started at 24256 with 600 gate frames → the cut
     // ramp runs 24856..24920 — gone by the buffer ending 25088. Had the gate
     // NOT survived the pend, the voice would ring to ~48256 (the data's end).
-    juce::ignoreUnused (harness.pull (25024));
+    gc::ignoreUnused (harness.pull (25024));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
     CHECK_FALSE (rt.padActiveMask.test (0));
@@ -3554,7 +3554,7 @@ TEST_CASE ("story 9: sequenced hits ride the enforcement point - sample-exact, l
     {
         for (int i = 0; i < 32 && position + i * kPullFrames < pullSpan; ++i)
         {
-            juce::ignoreUnused (harness.pull (position + i * kPullFrames));
+            gc::ignoreUnused (harness.pull (position + i * kPullFrames));
             RtTelemetryFrame frame;
             if (harness.readRt (frame) && frame.lastTriggerSequence != lastSequence)
             {
@@ -3576,7 +3576,7 @@ TEST_CASE ("story 9: sequenced hits ride the enforcement point - sample-exact, l
     std::uint32_t mutedSequence = lastSequence;
     for (std::int64_t position = pullSpan; position < pullSpan + kPass; position += kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         RtTelemetryFrame frame;
         if (harness.readRt (frame) && frame.lastTriggerSequence != mutedSequence)
             mutedSequence = frame.lastTriggerSequence;
@@ -3596,7 +3596,7 @@ TEST_CASE ("story 9: sequenced hits ride the enforcement point - sample-exact, l
     const std::int64_t nextHit = pullSpan + kPass + (kHitTime % kPass);
     for (std::int64_t position = nextHit - kPullFrames; position < nextHit + kPullFrames; position += kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         harness.runEngine();
     }
     RtTelemetryFrame after;
@@ -3654,7 +3654,7 @@ TEST_CASE ("story 9: a mid-play doc edit re-scopes from the pass start - the nex
             harness.runEngine();   // the engine loop re-scopes from the pass start
             edited = true;
         }
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         RtTelemetryFrame frame;
         if (harness.readRt (frame) && frame.lastTriggerSequence != lastSequence)
         {
@@ -4275,7 +4275,7 @@ TEST_CASE ("story 10: the pattern feed carries the doc to the mirrors - an undo 
     // refusal at the next rendered buffer).
     REQUIRE (harness.engine->undoLastDocCommand().ok);   // the channel accepts
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
     harness.runEngine();
     REQUIRE (harness.readEngine (engineFrame));
     CHECK (engineFrame.refusal.code == gc::core::engine::RefusalCode::commandRefused);
@@ -4320,7 +4320,7 @@ TEST_CASE ("story 10: a mid-play quantise and undo apply on the engine thread - 
     RtTelemetryFrame rt;
     for (std::int64_t position = 0; position < 2 * 96000; position += kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         harness.runEngine();
         REQUIRE (harness.readRt (rt));
         while (rt.lastTriggerSequence != lastSequence)
@@ -4342,7 +4342,7 @@ TEST_CASE ("story 10: a mid-play quantise and undo apply on the engine thread - 
     int firedAfterQuantise = 0;
     for (std::int64_t position = 2 * 96000; position < 4 * 96000; position += kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         harness.runEngine();
         REQUIRE (harness.readRt (rt));
         while (rt.lastTriggerSequence != lastSequence)
@@ -4419,8 +4419,8 @@ TEST_CASE ("story 10: the render path performs zero allocations with the capture
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
     REQUIRE (harness.engine->triggerSample (hashHex, 1, 127, -1, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (kPullFrames));
 
     // The armed render: voices rendering, a mixer preview, transport motion,
     // the sequenced consumption crossing the step's hit, note-repeat
@@ -4795,7 +4795,7 @@ TEST_CASE ("the mic-capture gate command applies idempotently, publishes flag + 
     REQUIRE (harness.readEngine (frame));
     CHECK (frame.micCaptureGateGeneration == 2);
 
-    juce::ignoreUnused (harness.pull (0));   // the RT path renders with the gate flag in the snapshot
+    gc::ignoreUnused (harness.pull (0));   // the RT path renders with the gate flag in the snapshot
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.streamPosition == kPullFrames);
@@ -4819,7 +4819,7 @@ TEST_CASE ("stopHashVoices cuts only that hash's voices at the next buffer; othe
     // Two hash-level audition triggers (padId -1 — the LibraryPane's form).
     REQUIRE (harness.engine->triggerSample (hashA, gc::core::kNoTrackId, 100, -1, 0).ok);
     REQUIRE (harness.engine->triggerSample (hashB, gc::core::kNoTrackId, 100, -1, 0).ok);
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 2);
@@ -4828,21 +4828,21 @@ TEST_CASE ("stopHashVoices cuts only that hash's voices at the next buffer; othe
     // next buffer (AD-18) — hash A's voices only.
     REQUIRE (harness.engine->stopHashVoices (hashA).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 1);   // hash B rings on
 
     // Hash B's own stop clears it too.
     REQUIRE (harness.engine->stopHashVoices (hashB).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (2 * kPullFrames));
+    gc::ignoreUnused (harness.pull (2 * kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
 
     // A stop with nothing playing is a silent no-op — no refusal, no change.
     REQUIRE (harness.engine->stopHashVoices (hashB).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (3 * kPullFrames));
+    gc::ignoreUnused (harness.pull (3 * kPullFrames));
     REQUIRE (harness.readRt (rt));
     CHECK (rt.activeVoices == 0);
     CHECK (rt.refusal.code == gc::core::engine::RefusalCode::none);
@@ -4935,7 +4935,7 @@ TEST_CASE ("story 12: the zone select - key containment decides, the band filter
     }
     REQUIRE (harness.engine->releasePadNote (0, 60).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
 
     // The band filter: velocity 100 is inside both zones' 1..127 — the band
     // gap refuses nothing; a velocity OUTSIDE every band is silent by design.
@@ -4951,7 +4951,7 @@ TEST_CASE ("story 12: the zone select - key containment decides, the band filter
     }
     REQUIRE (harness.engine->releasePadNote (0, 72).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (2 * kPullFrames));
+    gc::ignoreUnused (harness.pull (2 * kPullFrames));
 
     // THE CLAMP: a note beyond every zone (100) sounds the nearest zone's
     // boundary key (zone 1's keyHigh 95 — deterministic, documented); it
@@ -4973,7 +4973,7 @@ TEST_CASE ("story 12: the zone select - key containment decides, the band filter
     REQUIRE (harness.engine->releasePadNote (0, 100).ok);
     harness.runEngine();
     for (int i = 4; i < 8; ++i)
-        juce::ignoreUnused (harness.pull ((std::int64_t) i * kPullFrames));
+        gc::ignoreUnused (harness.pull ((std::int64_t) i * kPullFrames));
     {
         RtTelemetryFrame frame;
         REQUIRE (harness.readRt (frame));
@@ -5030,7 +5030,7 @@ TEST_CASE ("story 12: the pitch determinism - the rendered period doubles per +1
     CHECK (renderedPeriod (pullSpan (0, 16)) == 1000);
     REQUIRE (harness.engine->releasePadNote (0, 60).ok);
     harness.runEngine();
-    juce::ignoreUnused (pullSpan (16 * kPullFrames, 4));   // the release tail drains
+    gc::ignoreUnused (pullSpan (16 * kPullFrames, 4));   // the release tail drains
 
     // +12 (note 72, distance 12 from the root): ratio 2 — the period HALVES
     // to 500 (the pinned kKeyRatios entry; no libm).
@@ -5039,7 +5039,7 @@ TEST_CASE ("story 12: the pitch determinism - the rendered period doubles per +1
     CHECK (renderedPeriod (pullSpan (20 * kPullFrames, 16)) == 500);
     REQUIRE (harness.engine->releasePadNote (0, 72).ok);
     harness.runEngine();
-    juce::ignoreUnused (pullSpan (36 * kPullFrames, 4));   // the release tail drains
+    gc::ignoreUnused (pullSpan (36 * kPullFrames, 4));   // the release tail drains
 
     // +24: ratio 4 — the period quarters to 250.
     REQUIRE (harness.engine->triggerPadNote (0, 84, 100, 0).ok);
@@ -5047,7 +5047,7 @@ TEST_CASE ("story 12: the pitch determinism - the rendered period doubles per +1
     CHECK (renderedPeriod (pullSpan (40 * kPullFrames, 16)) == 250);
     REQUIRE (harness.engine->releasePadNote (0, 84).ok);
     harness.runEngine();
-    juce::ignoreUnused (pullSpan (56 * kPullFrames, 4));
+    gc::ignoreUnused (pullSpan (56 * kPullFrames, 4));
 }
 
 TEST_CASE ("story 12: the loop - a held note wraps while active, the release ends it, no-loop is today's one-shot")
@@ -5074,7 +5074,7 @@ TEST_CASE ("story 12: the loop - a held note wraps while active, the release end
     int sustainedChecks = 0;
     for (int i = 0; i < 190; ++i)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         position += kPullFrames;
         if (i % 20 == 19)
         {
@@ -5095,7 +5095,7 @@ TEST_CASE ("story 12: the loop - a held note wraps while active, the release end
     REQUIRE (harness.engine->releasePadNote (0, 72).ok);
     harness.runEngine();
     for (int i = 0; i < 4; ++i)
-        juce::ignoreUnused (harness.pull (position + (std::int64_t) i * kPullFrames));
+        gc::ignoreUnused (harness.pull (position + (std::int64_t) i * kPullFrames));
     harness.runEngine();
     {
         RtTelemetryFrame frame;
@@ -5111,7 +5111,7 @@ TEST_CASE ("story 12: the loop - a held note wraps while active, the release end
     position += 8 * kPullFrames;   // move forward from the released voice's tail
     for (int i = 0; i < 120; ++i)   // 120 × 256 = 30720 frames — past the 24480-frame lifetime
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         position += kPullFrames;
     }
     harness.runEngine();
@@ -5260,7 +5260,7 @@ TEST_CASE ("story 12: the note take records note-keyed records - quantise moves 
     std::int64_t position = 0;
     for (int i = 0; i < 1900 && position < 500000; ++i)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         position += kPullFrames;
         harness.runEngine();
     }
@@ -5274,7 +5274,7 @@ TEST_CASE ("story 12: the note take records note-keyed records - quantise moves 
     REQUIRE (harness.engine->triggerPadNote (0, 72, 80, position).ok);
     for (int i = 0; i < 4; ++i)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         position += kPullFrames;
         harness.runEngine();
     }
@@ -5365,7 +5365,7 @@ TEST_CASE ("story 12: a note-keyed record whose pad's program changed kind mid-p
     }
     while (position < kPassStart1 + 4 * kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         position += kPullFrames;
         harness.runEngine();
         RtTelemetryFrame frame;
@@ -5387,7 +5387,7 @@ TEST_CASE ("story 12: a note-keyed record whose pad's program changed kind mid-p
     // contradict it — this voice ends by itself).
     while (position < kPassStart1 + 26000)
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         position += kPullFrames;
     }
     harness.runEngine();
@@ -5508,7 +5508,7 @@ TEST_CASE ("story 12: the loop's stored-rate conversion - a half-rate blob's loo
     int sustainedChecks = 0;
     for (int i = 0; i < 180; ++i)   // ~46k more frames — past the entry's 48000-frame end
     {
-        juce::ignoreUnused (harness.pull (position));
+        gc::ignoreUnused (harness.pull (position));
         position += kPullFrames;
         if (i % 30 == 29)
         {
@@ -5528,7 +5528,7 @@ TEST_CASE ("story 12: the loop's stored-rate conversion - a half-rate blob's loo
     REQUIRE (harness.engine->releasePadNote (0, 72).ok);
     harness.runEngine();
     for (int i = 0; i < 4; ++i)   // the shared release's 480-frame tail (2 pulls) + the drain boundary
-        juce::ignoreUnused (harness.pull (position + (std::int64_t) i * kPullFrames));
+        gc::ignoreUnused (harness.pull (position + (std::int64_t) i * kPullFrames));
     harness.runEngine();
     {
         RtTelemetryFrame frame;
@@ -5603,7 +5603,7 @@ TEST_CASE ("story 12: the melodic note repeat - the held note re-fires on the sw
     std::uint32_t frozenSequence = lastSequence;
     for (int i = 380; i < 420; ++i)
     {
-        juce::ignoreUnused (harness.pull ((std::int64_t) i * kPullFrames));
+        gc::ignoreUnused (harness.pull ((std::int64_t) i * kPullFrames));
         harness.runEngine();
         RtTelemetryFrame frame;
         if (harness.readRt (frame) && frame.lastTriggerSequence != frozenSequence)
@@ -5864,7 +5864,7 @@ struct ClipHarness
         // (the RT publishes telemetry once per buffer — one huge buffer's
         // single publish starves the engine's reads in the pull-driver).
         for (int done = 0; done < frames; done += kPullFrames)
-            juce::ignoreUnused (harness.pull (streamPosition + done));
+            gc::ignoreUnused (harness.pull (streamPosition + done));
     }
 
     [[nodiscard]] float peakAt (std::int64_t streamPosition, int frames)
@@ -6367,7 +6367,7 @@ TEST_CASE ("story 14: the take table overflows honestly - the counted refusal na
         const std::int64_t target = bar * kBarSamples + kPullFrames;
         while (stream < target)
         {
-            juce::ignoreUnused (h.harness.pull (stream));
+            gc::ignoreUnused (h.harness.pull (stream));
             stream += kPullFrames;
         }
         h.harness.runEngine();
@@ -6856,7 +6856,7 @@ TEST_CASE ("a tempo command mid-play re-derives an active region's bar bounds wi
     std::int64_t pos = 0;
     for (int i = 0; i < 8; ++i)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
         pos += kPullFrames;
     }
@@ -7180,7 +7180,7 @@ TEST_CASE ("story 15: the region render path performs zero allocations (the sent
     std::int64_t pos = 0;
     for (int i = 0; i < 32; ++i)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
         pos += kPullFrames;
     }
@@ -7235,7 +7235,7 @@ TEST_CASE ("story 15: a looped repetition truncates at the region end; a source 
     // The honest stream state inside region 1 (the D12 feed): ready, no
     // underruns, the active region carried.
     {
-        juce::ignoreUnused (harness.pull (0));
+        gc::ignoreUnused (harness.pull (0));
         harness.runEngine();
         gc::core::engine::EngineTelemetryFrame diag;
         REQUIRE (harness.readEngine (diag));
@@ -7357,7 +7357,7 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
     services.appData = "appdata";
     gc::core::project::ProjectController controller (store, services);
     auto engine = std::make_unique<Engine> (controller, store, services);
-    juce::ignoreUnused (controller.create ("engine-injection.gcp"));
+    gc::ignoreUnused (controller.create ("engine-injection.gcp"));
 
     const juce::String hashHex = juce::String::repeatedString ("7", 64);
     REQUIRE (engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
@@ -7406,7 +7406,7 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
     std::int64_t pos = 0;
     for (int i = 0; i < 16; ++i)
     {
-        juce::ignoreUnused (pull (pos));
+        gc::ignoreUnused (pull (pos));
         engine->runEngineLoopOnce();
         pos += kPullFrames;
     }
@@ -7421,7 +7421,7 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
     store.failRead = true;
     for (int i = 0; i < 12; ++i)
     {
-        juce::ignoreUnused (pull (pos));
+        gc::ignoreUnused (pull (pos));
         engine->runEngineLoopOnce();
         pos += kPullFrames;
     }
@@ -7434,14 +7434,14 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
     store.failRead = false;
     for (int i = 0; i < 8; ++i)
     {
-        juce::ignoreUnused (pull (pos));
+        gc::ignoreUnused (pull (pos));
         engine->runEngineLoopOnce();
         pos += kPullFrames;
     }
     REQUIRE (engine->readEngineTelemetry (frame));
     CHECK (frame.trackAudioFeed.tracks[0].state == gc::core::engine::StreamState::ready);
     CHECK (frame.trackAudioFeed.tracks[0].underruns == underrunsAtFailure);
-    juce::ignoreUnused (engine->transportStop());
+    gc::ignoreUnused (engine->transportStop());
 }
 
 TEST_CASE ("story 15: after playback passes a region's end and stops, the store carries no open handles (the D4 close)"){
@@ -7475,7 +7475,7 @@ TEST_CASE ("story 15: after playback passes a region's end and stops, the store 
     std::int64_t pos = 0;
     for (int i = 0; i < 120; ++i)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
         pos += kPullFrames;
     }
@@ -7654,7 +7654,7 @@ TEST_CASE ("story 18: live pad and note hits are refused at the next buffer whil
     // in the first playing sub-block (sample-exact, offset 0).
     for (std::int64_t pos = 4 * kPullFrames; pos < 6 * kPullFrames; pos += kPullFrames)
     {
-        juce::ignoreUnused (h.harness.pull (pos));
+        gc::ignoreUnused (h.harness.pull (pos));
         h.harness.runEngine();
     }
     REQUIRE (h.harness.readRt (rt));
@@ -7713,7 +7713,7 @@ TEST_CASE ("story 18: note repeat is suppressed while playback-only and resumes 
         int fired = 0;
         for (std::int64_t pos = from; pos < to; pos += kPullFrames)
         {
-            juce::ignoreUnused (h.harness.pull (pos));
+            gc::ignoreUnused (h.harness.pull (pos));
             h.harness.runEngine();
             REQUIRE (h.harness.readRt (rt));
             while (rt.lastTriggerSequence != last)
@@ -7794,7 +7794,7 @@ TEST_CASE ("story 18: activation disarms an armed record and a later play press 
     RtTelemetryFrame rt;
     for (std::int64_t pos = kPullFrames; pos < 8 * kPullFrames; pos += kPullFrames)
     {
-        juce::ignoreUnused (h.harness.pull (pos));
+        gc::ignoreUnused (h.harness.pull (pos));
         h.harness.runEngine();
     }
     REQUIRE (h.harness.readRt (rt));
@@ -7822,7 +7822,7 @@ TEST_CASE ("story 18: a capturing take is committed truncated when the gate clos
 
     // One live hit during the capture — note the gate is still open here.
     REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, kSixteenth).ok);
-    juce::ignoreUnused (h.harness.pull (36 * kPullFrames));
+    gc::ignoreUnused (h.harness.pull (36 * kPullFrames));
     h.harness.runEngine();
 
     // The gate closes mid-take: the take commits truncated in ONE undoable
@@ -7831,7 +7831,7 @@ TEST_CASE ("story 18: a capturing take is committed truncated when the gate clos
     h.harness.runEngine();
     // The RT publishes its phase against the NEXT buffer it renders; pull one
     // more (the engine-side phase is already idle after the commit).
-    juce::ignoreUnused (h.harness.pull (37 * kPullFrames));
+    gc::ignoreUnused (h.harness.pull (37 * kPullFrames));
     h.harness.runEngine();
     REQUIRE (h.harness.readRt (rt));
     CHECK (rt.capturePhase == gc::core::engine::CapturePhase::idle);
@@ -7859,7 +7859,7 @@ TEST_CASE ("story 18: a take in its count-in is rolled back when the gate closes
     REQUIRE (h.harness.engine->setRecordArm (true).ok);
     REQUIRE (h.harness.engine->transportPlay().ok);
     h.harness.runEngine();
-    juce::ignoreUnused (h.harness.pull (kPullFrames));   // the RT renders against the count-in snapshot
+    gc::ignoreUnused (h.harness.pull (kPullFrames));   // the RT renders against the count-in snapshot
     h.harness.runEngine();
     const std::int64_t revisionBefore = h.harness.controller->undo().revision();
     RtTelemetryFrame rt;
@@ -7868,7 +7868,7 @@ TEST_CASE ("story 18: a take in its count-in is rolled back when the gate closes
 
     REQUIRE (h.harness.engine->setPlaybackOnly (true).ok);
     h.harness.runEngine();
-    juce::ignoreUnused (h.harness.pull (4 * kPullFrames));
+    gc::ignoreUnused (h.harness.pull (4 * kPullFrames));
     h.harness.runEngine();
     REQUIRE (h.harness.readRt (rt));
     CHECK (rt.capturePhase == gc::core::engine::CapturePhase::idle);
@@ -7918,7 +7918,7 @@ TEST_CASE ("story 18: restore keeps the transport - the playhead is continuous a
     std::int64_t pos = 0;
     for (int i = 0; i < 4; ++i)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
         pos += kPullFrames;
     }
@@ -7931,7 +7931,7 @@ TEST_CASE ("story 18: restore keeps the transport - the playhead is continuous a
     harness.runEngine();
     for (int i = 0; i < 4; ++i)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
         pos += kPullFrames;
     }
@@ -7944,7 +7944,7 @@ TEST_CASE ("story 18: restore keeps the transport - the playhead is continuous a
     harness.runEngine();
     for (int i = 0; i < 4; ++i)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
         pos += kPullFrames;
     }
@@ -8257,7 +8257,7 @@ TEST_CASE ("story 19 repro: regions starting at bars 0/2/4/6/8 all stream (later
     const std::int64_t stop = 240000;   // two bars past region 5's start (192k)
     for (std::int64_t pos = 0; pos < stop; pos += kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
         EngineTelemetryFrame frame;
         if (! harness.readEngine (frame))
@@ -8352,7 +8352,7 @@ const gc::core::project::PatternStep* story21StepAt (const gc::core::project::Pr
 TEST_CASE ("story 21: a short and a long press commit different lengths - ONE CommitTakeCommand, undo and redo exact")
 {
     RecordHarness h (120000);
-    juce::ignoreUnused (openStory21Take (h));
+    gc::ignoreUnused (openStory21Take (h));
     // 3000 samples at 120 BPM = 50 % of a 16th; 15000 = 250 %.
     story21PressAndRelease (h, 12000, 3000);
     story21PressAndRelease (h, 24000, 15000);
@@ -8397,7 +8397,7 @@ TEST_CASE ("story 21: a chord with per-note releases records each note's own len
         0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
         gc::core::undo::SetPadProgramCommand::Slot { true, melodicProgramForEngine (0, 0, h.hashHex) })).ok);
     h.harness.runEngine();
-    juce::ignoreUnused (openStory21Take (h));
+    gc::ignoreUnused (openStory21Take (h));
 
     story21PressAndRelease (h, 6000, 3000, 60);     // 50 %
     story21PressAndRelease (h, 12000, 6000, 67);    // 100 %
@@ -8423,7 +8423,7 @@ TEST_CASE ("story 21: a chord with per-note releases records each note's own len
 TEST_CASE ("story 21: a release after Stop records natural length and raises no refusal")
 {
     RecordHarness h (120000);
-    juce::ignoreUnused (openStory21Take (h));
+    gc::ignoreUnused (openStory21Take (h));
 
     // Press, then Stop before the release is drained: the press records with
     // no pair, so it commits natural (the pre-story-21 sound).
@@ -8539,7 +8539,7 @@ TEST_CASE ("story 21: a recorded length longer than one 16th cuts its own voice 
 TEST_CASE ("story 21: the open-press table is bounded - the 33rd concurrent press records natural and raises a counted refusal")
 {
     RecordHarness h (120000);
-    juce::ignoreUnused (openStory21Take (h));
+    gc::ignoreUnused (openStory21Take (h));
     constexpr int kTableCapacity = 2 * gc::core::kPadsPerBank;   // 32
     // 33 presses on DISTINCT pads, no releases: the first 32 pair, the 33rd
     // cannot enter the table. Every press still records (natural when unpaired).
@@ -8605,7 +8605,7 @@ TEST_CASE ("story 21: a two-finger flam on one pad pairs each release with its o
     // Pairing is by press sequence: A holds 3000 samples (50 %), B holds 14000
     // (233 %). B's press lands a 16th later so the two keys are distinct slots.
     RecordHarness h (120000);
-    juce::ignoreUnused (openStory21Take (h));
+    gc::ignoreUnused (openStory21Take (h));
     REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 6000).ok);
     REQUIRE (h.harness.engine->triggerSample (h.hashHex, gc::core::kNoTrackId, 90, 0, 12000).ok);
     h.pull (13000);
@@ -8768,9 +8768,9 @@ TEST_CASE ("story 22: a reset stops the transport at bar 0, cuts active voices a
 
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, -1, 0));
+    gc::ignoreUnused (harness.engine->triggerSample (hashHex, gc::core::kNoTrackId, 127, -1, 0));
     const auto playingBlock = harness.pull (0);
-    juce::ignoreUnused (playingBlock);
+    gc::ignoreUnused (playingBlock);
 
     RtTelemetryFrame playing;
     REQUIRE (harness.readRt (playing));
@@ -8782,7 +8782,7 @@ TEST_CASE ("story 22: a reset stops the transport at bar 0, cuts active voices a
 
     // The first buffer after the reset applies stop + locate and the voice cut;
     // a later buffer (past the 64-sample cut ramp) is fully silent.
-    juce::ignoreUnused (harness.pull (256));
+    gc::ignoreUnused (harness.pull (256));
     const auto silentBlock = harness.pull (512);
     float peak = 0.0f;
     for (const float sample : silentBlock)
@@ -9038,7 +9038,7 @@ TEST_CASE ("story 33: a backward locate during playback finds the target's first
     std::int64_t pos = 0;
     for (; pos < 4 * kBarFrames; pos += kPullFrames)
     {
-        juce::ignoreUnused (harness.pull (pos));
+        gc::ignoreUnused (harness.pull (pos));
         harness.runEngine();
     }
     EngineTelemetryFrame before;
@@ -9117,7 +9117,7 @@ TEST_CASE ("story 33: a region track survives a scripted engine stall up to the 
         EngineHarness harness;
         setupStory33Stall (harness);
         for (int b = 0; b < stallBuffers; ++b)
-            juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+            gc::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
         harness.runEngine();
         EngineTelemetryFrame frame;
         REQUIRE (harness.readEngine (frame));
@@ -9135,7 +9135,7 @@ TEST_CASE ("story 33: a region track survives a scripted engine stall up to the 
         setupStory33Stall (harness);
         const int pulled = lookaheadBuffers + 1;   // 189 buffers
         for (int b = 0; b < pulled; ++b)
-            juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+            gc::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
         harness.runEngine();
         EngineTelemetryFrame frame;
         REQUIRE (harness.readEngine (frame));
@@ -9159,7 +9159,7 @@ TEST_CASE ("story 33: after a stall the fill catches up without a second underru
     constexpr int kLookaheadBuffers = 188;
     const int pulled = kLookaheadBuffers + 1;   // crosses into the unwritten block
     for (int b = 0; b < pulled; ++b)
-        juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+        gc::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
     // The engine catches up the fill from the end of the stalled cursor.
     harness.runEngine();
     EngineTelemetryFrame afterStall;
@@ -9170,7 +9170,7 @@ TEST_CASE ("story 33: after a stall the fill catches up without a second underru
     // The next buffers are stable and no second underrun is counted.
     for (int b = pulled; b < pulled + 32; ++b)
     {
-        juce::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
+        gc::ignoreUnused (harness.pull ((std::int64_t) b * kPullFrames));
         harness.runEngine();
     }
     EngineTelemetryFrame afterCatchUp;
@@ -9396,11 +9396,11 @@ TEST_CASE ("story 33 QA: the RT telemetry echoes the applied locate sequence")
     harness.runEngine();
     REQUIRE (harness.engine->transportPlay().ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (0));
+    gc::ignoreUnused (harness.pull (0));
     harness.runEngine();
     REQUIRE (harness.engine->transportLocate (0).ok);
     harness.runEngine();
-    juce::ignoreUnused (harness.pull (kPullFrames));
+    gc::ignoreUnused (harness.pull (kPullFrames));
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.appliedLocateSeq > 0);

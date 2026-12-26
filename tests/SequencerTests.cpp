@@ -1841,7 +1841,7 @@ TEST_CASE ("story 21: the LEN drag commits once per gesture - 2 px per percent i
 
     // A drag returning to the stored value commits nothing.
     const int storedAfterCommit = f.listener.edits[0].value;
-    juce::ignoreUnused (storedAfterCommit);
+    gc::ignoreUnused (storedAfterCommit);
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell.getCentre()));
     f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell.getCentre()));
     CHECK (f.listener.edits.size() == 2);   // the no-travel tap is the toggle case

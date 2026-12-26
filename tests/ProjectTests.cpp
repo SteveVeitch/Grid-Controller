@@ -1574,7 +1574,7 @@ TEST_CASE ("kill mid-edit and relaunch: the last autosave restores as a complete
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
         const ProjectDoc& liveDoc = controller.doc();
-        juce::ignoreUnused (liveDoc);
+        gc::ignoreUnused (liveDoc);
 
         // No explicit save ever happens: the project file does not exist yet.
         controller.requestAutosave();

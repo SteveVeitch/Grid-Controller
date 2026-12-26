@@ -64,7 +64,7 @@ inline std::vector<char> readFileBytes (gc::core::io::IFileAccessPort& fs, const
             break;
         bytes.insert (bytes.end(), chunk, chunk + got);
     }
-    juce::ignoreUnused (fs.close (handle));
+    gc::ignoreUnused (fs.close (handle));
     return bytes;
 }
 

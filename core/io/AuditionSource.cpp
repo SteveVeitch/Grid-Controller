@@ -69,7 +69,7 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
             std::size_t got = 0;
             if (auto s = fs.read (handle, chunk, sizeof (chunk), got); ! s.ok)
             {
-                juce::ignoreUnused (fs.close (handle));
+                gc::ignoreUnused (fs.close (handle));
                 return PortStatus::failure ("audition of '" + blobLogicalPath + "': blob read failed: " + s.reason);
             }
             if (got == 0)
@@ -77,7 +77,7 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
             bytes.insert (bytes.end(), chunk, chunk + got);
             if (bytes.size() > gc::core::kMaxImportBytes)
             {
-                juce::ignoreUnused (fs.close (handle));
+                gc::ignoreUnused (fs.close (handle));
                 return PortStatus::failure ("audition of '" + blobLogicalPath + "': refused: the blob is "
                                                 + juce::String ((std::int64_t) bytes.size()) + " bytes, above the "
                                                 + juce::String ((std::int64_t) gc::core::kMaxImportBytes) + "-byte budget");
@@ -200,7 +200,7 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
 
 void AuditionSource::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition)
 {
-    juce::ignoreUnused (samplePosition); // audition is one-shot, not transport-synced (AD-4 binds the engine, not this)
+    gc::ignoreUnused (samplePosition); // audition is one-shot, not transport-synced (AD-4 binds the engine, not this)
 
     // RT: no allocation, no locking, no file I/O (AD-3). Silence when stopped;
     // preallocated PCM otherwise; completion is the atomic flag the shell polls.

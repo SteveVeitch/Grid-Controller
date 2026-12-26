@@ -94,26 +94,26 @@ struct FixturePack
         for (int length : { 4800, 5400, 6000 })
             bytes.push_back (wavBytes (length));
         for (std::size_t w = 0; w < wavNames.size(); ++w)
-            juce::ignoreUnused (writeAtomically (fs, dir.getChildFile (wavNames[(int) w]).getFullPathName(),
+            gc::ignoreUnused (writeAtomically (fs, dir.getChildFile (wavNames[(int) w]).getFullPathName(),
                                                  bytes[w].data(), bytes[w].size()));
-        juce::ignoreUnused (writeAtomically (fs, previews.getChildFile ("Preview One.WAV").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, previews.getChildFile ("Preview One.WAV").getFullPathName(),
                                              bytes[0].data(), bytes[0].size()));
-        juce::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Alpha Kit.mpcpattern").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Alpha Kit.mpcpattern").getFullPathName(),
                                              juce::String ("pattern")));
-        juce::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Expansion.xml").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Expansion.xml").getFullPathName(),
                                              juce::String ("<?xml version=\"1.0\"?>\n"
                                                            "<expansion version=\"2.0.0.0\"><identifier>com.test.pack</identifier>"
                                                            "<title>Test Pack</title><type>drum</type></expansion>")));
-        juce::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Cache.json").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Cache.json").getFullPathName(),
                                              juce::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\", \"Beta Kit.xpm\" ], "
                                                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\", \"Tom One.WAV\" ] } }")));
-        juce::ignoreUnused (writeAtomically (fs, dir.getChildFile ("TagsCache.json").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("TagsCache.json").getFullPathName(),
                                              juce::String ("{ \"value0\": { \"items\": ["
                                                            "{ \"type\": 0, \"name\": \"Kick One\", \"fileName\": \"Kick One.WAV\","
                                                            "  \"tags\": { \"value0\": [], \"value1\": [], \"value2\": [],"
                                                            "             \"value3\": [\"Drum\"], \"value4\": [\"Test\"], \"value5\": [] } }"
                                                            "] } }")));
-        juce::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Alpha Kit.xpm").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Alpha Kit.xpm").getFullPathName(),
                                              juce::String ("<?xml version=\"1.0\"?>\n"
                                                            "<MPCVObject>\n  <Program type=\"Drum\">\n    <ProgramName>Alpha Kit</ProgramName>\n"
                                                            "    <Instrument number=\"1\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
@@ -142,7 +142,7 @@ struct FixturePack
                                                            "      </Layers>\n"
                                                            "    </Instrument>\n"
                                                            "  </Program>\n</MPCVObject>")));
-        juce::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Beta Kit.xpm").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Beta Kit.xpm").getFullPathName(),
                                              juce::String ("<?xml version=\"1.0\"?>\n"
                                                            "<MPCVObject>\n  <Program type=\"Drum\">\n"
                                                            "    <ProgramName>Beta Kit With A Deliberately Overlong Program Name</ProgramName>\n"
@@ -277,7 +277,7 @@ TEST_CASE ("story 16a: the .xpa zip-over-port path lands the same kits; a corrup
 
     // A corrupt/foreign archive refuses at the archive stage.
     const auto corrupt = h.dir.getChildFile ("corrupt.xpa");
-    juce::ignoreUnused (gc::core::project::writeAtomically (h.fs, corrupt.getFullPathName(), "not a zip", 9));
+    gc::ignoreUnused (gc::core::project::writeAtomically (h.fs, corrupt.getFullPathName(), "not a zip", 9));
     PackImporter::Analysis refused;
     juce::String refusedReason;
     CHECK_FALSE (h.pack.analyze (corrupt.getFullPathName(), refused, refusedReason).ok);
@@ -360,9 +360,9 @@ TEST_CASE ("story 16a: the mid-pack abort - no partial project state, the earlie
     const auto broken = h.dir.getChildFile ("broken");
     broken.createDirectory();
     auto fs = PlainFsAdapter();
-    juce::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Expansion.xml").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Expansion.xml").getFullPathName(),
                                          juce::String ("<expansion><identifier>x</identifier><title>Broken</title></expansion>")));
-    juce::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Alpha Kit.xpm").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Alpha Kit.xpm").getFullPathName(),
                                          juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Alpha Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -372,11 +372,11 @@ TEST_CASE ("story 16a: the mid-pack abort - no partial project state, the earlie
                                                        "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
                                                        "<SampleName>Snare One</SampleName></Layer>"
                                                        "</Layers></Instrument></Program></MPCVObject>")));
-    juce::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Cache.json").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Cache.json").getFullPathName(),
                                          juce::String ("{ \"value0\": { \"programs\": [ \"Alpha Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\" ] } }")));
     const auto kick = wavBytes (4800);
-    juce::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
+    gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
     juce::String reason;
@@ -403,7 +403,7 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
     // 9 .xpm programs refuse (the 8-kit budget).
     auto fs = PlainFsAdapter();
     for (int i = 0; i < 9; ++i)
-        juce::ignoreUnused (writeAtomically (fs, h.fixture.dir.getChildFile (juce::String ("Kit") + juce::String (i) + ".xpm").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, h.fixture.dir.getChildFile (juce::String ("Kit") + juce::String (i) + ".xpm").getFullPathName(),
                                              juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>K" + juce::String (i)
                                                               + "</ProgramName><Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                               "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -418,7 +418,7 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
     // A 129th instrument refuses (the MPC pad count).
     const auto big = h.dir.getChildFile ("big");
     big.createDirectory();
-    juce::ignoreUnused (writeAtomically (fs, big.getChildFile ("Expansion.xml").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, big.getChildFile ("Expansion.xml").getFullPathName(),
                                          juce::String ("<expansion><identifier>x</identifier><title>Big</title></expansion>")));
     juce::String xpm = "<MPCVObject><Program type=\"Drum\"><ProgramName>Big</ProgramName>";
     for (int n = 1; n <= 129; ++n)
@@ -427,9 +427,9 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
             << "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
             << "<SampleName>Kick One</SampleName></Layer></Layers></Instrument>";
     xpm << "</Program></MPCVObject>";
-    juce::ignoreUnused (writeAtomically (fs, big.getChildFile ("Big Kit.xpm").getFullPathName(), xpm));
+    gc::ignoreUnused (writeAtomically (fs, big.getChildFile ("Big Kit.xpm").getFullPathName(), xpm));
     const auto bigKick = wavBytes (4800);
-    juce::ignoreUnused (writeAtomically (fs, big.getChildFile ("Kick One.WAV").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, big.getChildFile ("Kick One.WAV").getFullPathName(),
                                          bigKick.data(), bigKick.size()));
     PackImporter::Analysis bigAnalysis;
     juce::String bigReason;
@@ -499,7 +499,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
                     break;
                 bytes.insert (bytes.end(), chunk, chunk + got);
             }
-            juce::ignoreUnused (h.fs.close (handle));
+            gc::ignoreUnused (h.fs.close (handle));
         }
         fileText = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
         const auto parsed = juce::JSON::parse (fileText);
@@ -541,7 +541,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
                         break;
                     bytes.insert (bytes.end(), chunk, chunk + got);
                 }
-                juce::ignoreUnused (h.fs.close (handle));
+                gc::ignoreUnused (h.fs.close (handle));
             }
             return juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
         }());
@@ -660,12 +660,12 @@ TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
     const auto dup = h.dir.getChildFile ("dup");
     dup.createDirectory();
     auto fs = PlainFsAdapter();
-    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Expansion.xml").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Expansion.xml").getFullPathName(),
                                          juce::String ("<expansion><identifier>x</identifier><title>Dup</title></expansion>")));
-    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Cache.json").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Cache.json").getFullPathName(),
                                          juce::String ("{ \"value0\": { \"programs\": [ \"Dup Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\" ] } }")));
-    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Dup Kit.xpm").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Dup Kit.xpm").getFullPathName(),
                                          juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Dup Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -677,7 +677,7 @@ TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
                                                        "<SampleName>Kick One</SampleName></Layer></Layers></Instrument>"
                                                        "</Program></MPCVObject>")));
     const auto kick = wavBytes (4800);
-    juce::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
+    gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
     juce::String reason;
@@ -697,12 +697,12 @@ TEST_CASE ("story 16a: a SampleName carrying the file extension resolves by its 
     const auto ext = h.dir.getChildFile ("ext");
     ext.createDirectory();
     auto fs = PlainFsAdapter();
-    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Expansion.xml").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Expansion.xml").getFullPathName(),
                                          juce::String ("<expansion><identifier>x</identifier><title>Ext</title></expansion>")));
-    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Cache.json").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Cache.json").getFullPathName(),
                                          juce::String ("{ \"value0\": { \"programs\": [ \"Ext Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\" ] } }")));
-    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Ext Kit.xpm").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Ext Kit.xpm").getFullPathName(),
                                          juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Ext Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -710,7 +710,7 @@ TEST_CASE ("story 16a: a SampleName carrying the file extension resolves by its 
                                                        "<SampleName>Kick One.WAV</SampleName></Layer></Layers></Instrument>"
                                                        "</Program></MPCVObject>")));
     const auto kick = wavBytes (4800);
-    juce::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
+    gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
     juce::String reason;
@@ -790,13 +790,13 @@ TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing
     nested.createDirectory();
     auto fs = PlainFsAdapter();
 
-    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Expansion.xml").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Expansion.xml").getFullPathName(),
                                          juce::String ("<expansion><identifier>x</identifier><title>Nested Pack</title></expansion>")));
-    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Cache.json").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Cache.json").getFullPathName(),
                                          juce::String ("{ \"value0\": { \"programs\": [ \"Nested Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick .WAV\" ] } }")));
     // MPC 2.x shape: <Instruments><Instrument number="1"><Layers><Layer ...
-    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Nested Kit.xpm").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Nested Kit.xpm").getFullPathName(),
                                          juce::String ("<?xml version=\"1.0\"?>\n"
                                                        "<MPCVObject><Program type=\"Drum\">"
                                                        "<ProgramName>Nested Kit</ProgramName>"
@@ -811,7 +811,7 @@ TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing
                                                        "</Program></MPCVObject>")));
     // The file's bare name has a trailing space before the extension: "Kick .WAV".
     const auto kick = wavBytes (4800);
-    juce::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Kick .WAV").getFullPathName(),
+    gc::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Kick .WAV").getFullPathName(),
                                          kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;

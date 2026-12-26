@@ -531,7 +531,7 @@ void Mixer::mouseDrag (const juce::MouseEvent& event)
 
 void Mixer::mouseUp (const juce::MouseEvent& event)
 {
-    juce::ignoreUnused (event);   // the release reads the committed drag state (the preview's final value)
+    gc::ignoreUnused (event);   // the release reads the committed drag state (the preview's final value)
     const Drag dragKind = drag;
     const Tap tap = pendingTap;
     const int trackIndex = tapTrackIndex;

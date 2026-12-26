@@ -1443,7 +1443,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     CHECK (halfFloats[1000] > 0.4f);   // past the interpolator's ramp-in, the values sit near the source's constant
     CHECK (halfFloats[1000] < 0.6f);
     CHECK (halfFloats[1001] == halfFloats[1000]);   // mono duplicates channel 0 in the cache
-    juce::ignoreUnused (halfFloats);
+    gc::ignoreUnused (halfFloats);
 
     // The STEREO sources: the cache's interleaved right channel is the
     // source's channel 1 (same-rate AND rate-conversion).
@@ -1643,7 +1643,7 @@ TEST_CASE ("the library index find() hands back stable storage (entries() is a c
     // The pointer survives calls that build copies (the old UAF's trigger).
     const auto copy = index.entries();
     CHECK (copy.size() == 2);
-    juce::ignoreUnused (index.nameFor (hashA));
+    gc::ignoreUnused (index.nameFor (hashA));
 
     CHECK (row->name == "Row A");   // still the index's storage
     CHECK (row->hashHex == hashA);

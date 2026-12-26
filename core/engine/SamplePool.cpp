@@ -177,7 +177,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
             std::size_t got = 0;
             if (auto s = storeFs.read (handle, chunk, sizeof (chunk), got); ! s.ok)
             {
-                juce::ignoreUnused (storeFs.close (handle));
+                gc::ignoreUnused (storeFs.close (handle));
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex + "': blob read failed: " + s.reason);
             }
             if (got == 0)
@@ -185,7 +185,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
             bytes.insert (bytes.end(), chunk, chunk + got);
             if (bytes.size() > gc::core::kMaxImportBytes)
             {
-                juce::ignoreUnused (storeFs.close (handle));
+                gc::ignoreUnused (storeFs.close (handle));
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex + "': refused: the blob is "
                                                 + juce::String ((std::int64_t) bytes.size()) + " bytes, above the "
                                                 + juce::String ((std::int64_t) gc::core::kMaxImportBytes) + "-byte budget");

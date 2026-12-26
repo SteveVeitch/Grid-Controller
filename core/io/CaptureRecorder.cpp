@@ -75,7 +75,7 @@ void CaptureRecorder::reset()
 
 void CaptureRecorder::processInput (const float* const* planar, int frames, std::int64_t streamPosition)
 {
-    juce::ignoreUnused (streamPosition);   // the ring is the recorder's clock — the drain order IS capture order
+    gc::ignoreUnused (streamPosition);   // the ring is the recorder's clock — the drain order IS capture order
 
     if (state_.load (std::memory_order_relaxed) != State::capturing || frames <= 0 || planar == nullptr)
         return;

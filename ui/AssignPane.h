@@ -137,7 +137,7 @@ private:
 
     void paintListBoxItem (int rowNumber, juce::Graphics& g, int width, int height, bool rowIsSelected) override
     {
-        juce::ignoreUnused (rowIsSelected);
+        gc::ignoreUnused (rowIsSelected);
         if (rowNumber < 0 || rowNumber >= (int) entries.size())
             return;
 

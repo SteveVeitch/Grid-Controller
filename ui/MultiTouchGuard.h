@@ -36,7 +36,7 @@ public:
     // tail after the first lift) - the component ignores the drag.
     bool pointerDrag (int index)
     {
-        juce::ignoreUnused (index);
+        gc::ignoreUnused (index);
         return pinching;
     }
 

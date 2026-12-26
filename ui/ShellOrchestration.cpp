@@ -135,7 +135,7 @@ void resyncMirrorsFromFeed (ShellMirrors& mirrors, const gc::core::engine::Patte
         mirrored = row;
         mirrors.programMirrorStale[(std::size_t) padId] = true;
     }
-    juce::ignoreUnused (reseedStaleProgramMirrors (mirrors, controller, services));
+    gc::ignoreUnused (reseedStaleProgramMirrors (mirrors, controller, services));
 }
 
 bool reseedStaleProgramMirrors (ShellMirrors& mirrors, gc::core::project::ProjectController* controller,
@@ -565,7 +565,7 @@ gc::core::io::PortStatus requestProjectOpen (gc::core::project::ProjectControlle
         return status;
     }
     pending.active = true;
-    juce::ignoreUnused (controller);
+    gc::ignoreUnused (controller);
     services.log (gc::core::io::LogSeverity::info,
                   juce::String (created ? "project create requested: '" : "project open requested: '") + name
                       + "' - awaiting the engine verdict");
@@ -616,7 +616,7 @@ void projectShellCreate (gc::core::project::ProjectController* controller,
                                           lastSeenResetGeneration, lastRefusalStamp);
         ! status.ok)
     {
-        juce::ignoreUnused (controller->deleteProject (name));
+        gc::ignoreUnused (controller->deleteProject (name));
         showProjectResult (mainView, gate, false, "project switch refused: " + status.reason);
         return;
     }
@@ -1362,12 +1362,12 @@ void pushPatternResult (MainView* mainView, const Sequencer::PresetResult& resul
         return gc::core::io::PortStatus::failure (s.reason);
     if (auto s = fs.write (handle, bytes.data(), bytes.size()); ! s.ok)
     {
-        juce::ignoreUnused (fs.close (handle));
+        gc::ignoreUnused (fs.close (handle));
         return gc::core::io::PortStatus::failure (s.reason);
     }
     if (auto s = fs.flush (handle); ! s.ok)
     {
-        juce::ignoreUnused (fs.close (handle));
+        gc::ignoreUnused (fs.close (handle));
         return gc::core::io::PortStatus::failure (s.reason);
     }
     if (auto s = fs.close (handle); ! s.ok)

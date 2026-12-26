@@ -204,7 +204,7 @@ std::vector<LibraryIndex::Entry> LibraryIndex::search (const juce::String& nameQ
     std::vector<Entry> matches;
     for (const auto& [hash, entry] : entries_)
     {
-        juce::ignoreUnused (hash);
+        gc::ignoreUnused (hash);
         if (query.isNotEmpty() && ! entry.name.containsIgnoreCase (query))
             continue;
         if (wantedTag.isNotEmpty())
@@ -230,7 +230,7 @@ std::vector<LibraryIndex::Entry> LibraryIndex::entries() const
     all.reserve (entries_.size());
     for (const auto& [hash, entry] : entries_)
     {
-        juce::ignoreUnused (hash);
+        gc::ignoreUnused (hash);
         all.push_back (entry);
     }
     return all;
@@ -244,7 +244,7 @@ io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const juce::String& 
     juce::Array<juce::var> entries;
     for (const auto& [hash, entry] : entries_)
     {
-        juce::ignoreUnused (hash);
+        gc::ignoreUnused (hash);
         auto* entryObject = new juce::DynamicObject();
         entryObject->setProperty ("hash", entry.hashHex);
         entryObject->setProperty ("name", entry.name);

@@ -147,9 +147,9 @@ PortStatus SafTreeAdapter::read (FileHandle handle, void* destinationBytes, std:
 
 PortStatus SafTreeAdapter::write (FileHandle handle, const void* sourceBytes, std::size_t numBytes)
 {
-    juce::ignoreUnused (handle);
-    juce::ignoreUnused (sourceBytes);
-    juce::ignoreUnused (numBytes);
+    gc::ignoreUnused (handle);
+    gc::ignoreUnused (sourceBytes);
+    gc::ignoreUnused (numBytes);
     return PortStatus::failure ("SAF tree adapter: write refused — the import source is read-only and never altered (AD-11)");
 }
 
@@ -173,7 +173,7 @@ PortStatus SafTreeAdapter::enumerate (const juce::String& logicalDirectory, std:
     for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree_))
         if (child.hasValue())
             outEntryNames.push_back (child.getInfo().getName());
-    juce::ignoreUnused (logicalDirectory);
+    gc::ignoreUnused (logicalDirectory);
     return PortStatus::success();
 }
 
@@ -206,7 +206,7 @@ PortStatus SafTreeAdapter::entryType (const juce::String& logicalPath, EntryType
 
 PortStatus SafTreeAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
 {
-    juce::ignoreUnused (toLogicalPath);
+    gc::ignoreUnused (toLogicalPath);
     return PortStatus::failure ("SAF tree adapter: rename of '" + fromLogicalPath + "' refused — the import source is read-only and never altered (AD-11)");
 }
 
@@ -223,8 +223,8 @@ PortStatus SafTreeAdapter::openExclusiveCreate (const juce::String& logicalPath,
 
 PortStatus SafTreeAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
 {
-    juce::ignoreUnused (handle);
-    juce::ignoreUnused (offsetBytes);
+    gc::ignoreUnused (handle);
+    gc::ignoreUnused (offsetBytes);
     return PortStatus::failure ("SAF tree adapter: seek refused — the adapter is import-only (the streaming reads live in AppFsAdapter, story 15)");
 }
 

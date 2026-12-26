@@ -33,7 +33,7 @@ void Engine::applyTransportPlayCommand (EngineCommand& command)
             if (juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars) > 0)
             {
                 RtTelemetryFrame rt;
-                juce::ignoreUnused (rtTelemetry_.read (rt));
+                gc::ignoreUnused (rtTelemetry_.read (rt));
                 scheduleCountIn (rt);
                 return;
             }
@@ -45,7 +45,7 @@ void Engine::applyTransportPlayCommand (EngineCommand& command)
             captureWithPlay_ = true;
             {
                 RtTelemetryFrame withPlayRt;
-                juce::ignoreUnused (rtTelemetry_.read (withPlayRt));
+                gc::ignoreUnused (rtTelemetry_.read (withPlayRt));
                 captureStartTransport_ = rtEffectivePlayhead (withPlayRt);
             }
             syncCaptureHold();
@@ -110,7 +110,7 @@ void Engine::applyTransportLocateCommand (EngineCommand& command)
         if (capturePending_ && ! captureWithPlay_ && lastStreamPosition_ < captureStartStream_)
             cancelCaptureSchedule();
         RtTelemetryFrame anchorRt;
-        juce::ignoreUnused (anchorRt);
+        gc::ignoreUnused (anchorRt);
         locateAnchorPending_ = true;   // the schedule anchors use the target until the RT echoes the applied locate
         locateEdgeArmed_ = true;   // story 14: the clip layer's locate edge (the pendings/walk re-anchor)
         desired_.opLocateSeq = command.sequence;
@@ -200,7 +200,7 @@ void Engine::applyRecordArmSetCommand (EngineCommand& command)
         else if (rtPlayingNow() && ! capturePending_)
         {
             RtTelemetryFrame rt;
-            juce::ignoreUnused (rtTelemetry_.read (rt));
+            gc::ignoreUnused (rtTelemetry_.read (rt));
             scheduleNextBarLaunch (rt);
         }
         dirty_ = true;
@@ -456,7 +456,7 @@ void Engine::applyArrangementPlaySetCommand (EngineCommand& command)
 
 void Engine::applyUndoDocCommand (EngineCommand& command)
 {
-    juce::ignoreUnused (command);   // the command carries no payload
+    gc::ignoreUnused (command);   // the command carries no payload
         // Story 10 (AD-10): the undo op applies ON the engine thread (the
         // single doc mutator while running); an empty side refuses
         // visibly (the reason rides the telemetry's detail slot â€” the
@@ -471,7 +471,7 @@ void Engine::applyUndoDocCommand (EngineCommand& command)
 
 void Engine::applyRedoDocCommand (EngineCommand& command)
 {
-    juce::ignoreUnused (command);   // the command carries no payload
+    gc::ignoreUnused (command);   // the command carries no payload
         if (auto result = controller_.undo().redo(); ! result.ok)
             noteEngineRefusal (RefusalCode::commandRefused,
                                "engine: redo refused: " + result.reason,

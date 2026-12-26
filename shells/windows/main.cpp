@@ -546,7 +546,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
         if (! exporter.begin (mixRequest, cancelPath, {}).ok)
             return false;
         gc::core::mixdown::ExportProgress progress;
-        juce::ignoreUnused (exporter.renderChunk (gc::core::kExportChunkFrames, progress));
+        gc::ignoreUnused (exporter.renderChunk (gc::core::kExportChunkFrames, progress));
         exporter.cancel();
         if (juce::File (cancelPath).existsAsFile())
         {
@@ -989,7 +989,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
             packDir.getChildFile (name).copyFileTo (brokenPack.getChildFile (name));
         // The broken pack's own cache lists ONLY the Alpha program (the copy
         // exercise never depends on the inventory).
-        juce::ignoreUnused (writeAtomically (fs, brokenPack.getChildFile ("Cache.json").getFullPathName(),
+        gc::ignoreUnused (writeAtomically (fs, brokenPack.getChildFile ("Cache.json").getFullPathName(),
                                              juce::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\" ], "
                                                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\" ] } }")));
         if (! writeAtomically (fs, brokenPack.getChildFile ("Kick One.WAV").getFullPathName(),
@@ -1070,7 +1070,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
                         break;
                     bytes.insert (bytes.end(), chunk, chunk + got);
                 }
-                juce::ignoreUnused (fs.close (handle));
+                gc::ignoreUnused (fs.close (handle));
             }
             fileText = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
         }
@@ -1991,7 +1991,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
             engine->stop();
             return false;
         }
-        juce::ignoreUnused (engine->setRecordArm (true));
+        gc::ignoreUnused (engine->setRecordArm (true));
         std::this_thread::sleep_for (std::chrono::milliseconds { 200 });
         if (! engine->readEngineTelemetry (gateFrame) || gateFrame.recordArmed)
         {
@@ -2000,7 +2000,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
             engine->stop();
             return false;
         }
-        juce::ignoreUnused (engine->triggerSample (imported.hashHex, gc::core::kNoTrackId, 90, 1, 0));
+        gc::ignoreUnused (engine->triggerSample (imported.hashHex, gc::core::kNoTrackId, 90, 1, 0));
         bool refused = false;
         for (int attempt = 0; attempt < 60 && ! refused; ++attempt)
         {
@@ -2197,8 +2197,8 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         //    zone's one-shots live 0.5 s; the drain is buffer-fast). The 33rd
         //    refuses with the numbers; the other 32 are unaffected.
         for (int note = 48; note < 80; ++note)
-            juce::ignoreUnused (engine->triggerPadNote (3, note, captureTier, 0));
-        juce::ignoreUnused (engine->triggerPadNote (3, 100, captureTier, 0));   // the 33rd
+            gc::ignoreUnused (engine->triggerPadNote (3, note, captureTier, 0));
+        gc::ignoreUnused (engine->triggerPadNote (3, 100, captureTier, 0));   // the 33rd
         std::this_thread::sleep_for (std::chrono::milliseconds { 300 });
         if (! engine->readRtTelemetry (melodicRt)
             || melodicRt.refusal.code != gc::core::engine::RefusalCode::voiceBudgetExhausted
@@ -2223,7 +2223,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         //    melodic program (the digest row returns to the empty drum state
         //    — the re-seed trigger the shells observe).
         for (int note = 48; note < 101; ++note)
-            juce::ignoreUnused (engine->releasePadNote (3, note));
+            gc::ignoreUnused (engine->releasePadNote (3, note));
         if (! engine->undoLastDocCommand().ok)
         {
             services.log (LogSeverity::error, "engine smoke: the melodic leg's undo op was refused");
@@ -2595,7 +2595,7 @@ public:
         audioPort.reset();
         engine.reset();
         if (controller != nullptr)
-            juce::ignoreUnused (controller->close());
+            gc::ignoreUnused (controller->close());
         controller.reset();
     }
 
@@ -3228,7 +3228,7 @@ private:
         // The audition targets the SELECTED pad (the instrument); the zone
         // row's middle key is the pitch (the zone that sounds is the
         // containment decision on the RT side).
-        juce::ignoreUnused (zone);
+        gc::ignoreUnused (zone);
         if (engine == nullptr || selectedPadId < 0)
             return;
         // ONE note-qualified ingress hit at the zone's middle key (no doc
@@ -4688,7 +4688,7 @@ private:
                                gc::core::project::Importer& importer,
                                const juce::StringArray& picks)
     {
-        juce::ignoreUnused (threadFs);   // the importer carries the source-side adapter
+        gc::ignoreUnused (threadFs);   // the importer carries the source-side adapter
         gc::core::project::LibraryIndex scratch;
         std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String, juce::String>> results;
 
@@ -4721,7 +4721,7 @@ private:
                           gc::core::project::LibraryIndex scratch)
     {
         joinImportThread();
-        juce::ignoreUnused (scratch);   // the entries merged through the results (the scratch's tags rule lives in onPackCommitted)
+        gc::ignoreUnused (scratch);   // the entries merged through the results (the scratch's tags rule lives in onPackCommitted)
         gc::ui::LibraryPane::ImportFeed feed;
         feed.filesTotal = (int) results.size();
         int refused = 0;
@@ -5231,13 +5231,13 @@ private:
     void mixerLevelPanPreview (std::int64_t trackId, int level, int pan) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->setMixerPreview (trackId, level, pan));
+            gc::ignoreUnused (engine->setMixerPreview (trackId, level, pan));
     }
 
     void mixerLevelPanCommit (std::int64_t trackId, int level, int pan) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->clearMixerPreview (trackId));
+            gc::ignoreUnused (engine->clearMixerPreview (trackId));
         // The unchanged field keeps the doc's value (the sentinels -1/-101).
         int beforeLevel = -1, beforePan = -1;
         if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
@@ -5252,20 +5252,20 @@ private:
         const int afterPan = pan >= -100 ? pan : beforePan;
         if (engine != nullptr && afterLevel >= 0 && afterPan >= -100
             && ! (afterLevel == beforeLevel && afterPan == beforePan))
-            juce::ignoreUnused (engine->executeDocCommand (
+            gc::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::SetTrackMixerCommand> (trackId, beforeLevel, beforePan, afterLevel, afterPan)));
     }
 
     void mixerSendPreview (std::int64_t trackId, int bus, int amount) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->setSendPreview (trackId, bus, amount));
+            gc::ignoreUnused (engine->setSendPreview (trackId, bus, amount));
     }
 
     void mixerSendCommit (std::int64_t trackId, int bus, int amount) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->clearSendPreview (trackId));
+            gc::ignoreUnused (engine->clearSendPreview (trackId));
         int before = 0;
         if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
             for (const auto& track : controller->doc().tracks)
@@ -5277,7 +5277,7 @@ private:
                     break;
                 }
         if (engine != nullptr && amount != before)
-            juce::ignoreUnused (engine->executeDocCommand (
+            gc::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::SetSendCommand> (trackId, bus, before, amount)));
     }
 
@@ -5303,20 +5303,20 @@ private:
             for (int p = 0; p < gc::core::kInsertParamCount; ++p)
                 after.params[p] = 0;
         if (engine != nullptr && ! (before == after))
-            juce::ignoreUnused (engine->executeDocCommand (
+            gc::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::SetInsertCommand> (target, slot, before, after)));
     }
 
     void mixerInsertParamPreview (std::int64_t target, int slot, int paramId, int value) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->setInsertPreview (target, slot, paramId, value));
+            gc::ignoreUnused (engine->setInsertPreview (target, slot, paramId, value));
     }
 
     void mixerInsertParamCommit (std::int64_t target, int slot, int paramId, int value) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->clearInsertPreview (target));
+            gc::ignoreUnused (engine->clearInsertPreview (target));
         gc::core::project::InsertSlot before;
         if (! insertDocRow (target, slot, before))
             return;
@@ -5324,14 +5324,14 @@ private:
         if (paramId >= 0 && paramId < gc::core::kInsertParamCount)
             after.params[paramId] = value;
         if (engine != nullptr && ! (before == after))
-            juce::ignoreUnused (engine->executeDocCommand (
+            gc::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::SetInsertCommand> (target, slot, before, after)));
     }
 
     void mixerMasterLevelPreview (int level) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->setMixerPreview (gc::core::kNoTrackId, level, -101));   // unused: the master previews ride the dedicated channel
+            gc::ignoreUnused (engine->setMixerPreview (gc::core::kNoTrackId, level, -101));   // unused: the master previews ride the dedicated channel
     }
 
     void mixerMasterLevelCommit (int level) override
@@ -5340,20 +5340,20 @@ private:
         if (controller != nullptr && controller->isOpen() && controller->undo().gate().isQuiescent())
             before = controller->doc().master.level;
         if (engine != nullptr && level != before)
-            juce::ignoreUnused (engine->executeDocCommand (
+            gc::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::SetMasterMixerCommand> (before, level)));
     }
 
     void mixerMuteSet (std::int64_t trackId, bool enable) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->setTrackMute (trackId, enable));   // D4: ENGINE state (never persisted, never undoable)
+            gc::ignoreUnused (engine->setTrackMute (trackId, enable));   // D4: ENGINE state (never persisted, never undoable)
     }
 
     void mixerSoloSet (std::int64_t trackId, bool enable) override
     {
         if (engine != nullptr)
-            juce::ignoreUnused (engine->setTrackSolo (trackId, enable));
+            gc::ignoreUnused (engine->setTrackSolo (trackId, enable));
     }
 
     void mixerRoutingCommit (int bank, int pad, std::int64_t trackId) override
@@ -5371,7 +5371,7 @@ private:
         after.program = mirrors.programs[(std::size_t) padId];
         after.program.outputTrackId = trackId;
         if (engine != nullptr)
-            juce::ignoreUnused (engine->executeDocCommand (
+            gc::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::SetPadProgramCommand> (bank, pad, before, after)));
     }
 
@@ -5409,7 +5409,7 @@ private:
         track.name = juce::String ("Track ") + juce::String (freeIndex);
         track.level = gc::core::kDefaultLevel;
         track.pan = gc::core::kDefaultPan;
-        juce::ignoreUnused (engine->executeDocCommand (
+        gc::ignoreUnused (engine->executeDocCommand (
             std::make_unique<gc::core::undo::AddTrackCommand> (track)));
     }
 
@@ -5439,7 +5439,7 @@ private:
         juce::AlertWindow::showAsync (options, [this, trackId] (int result) {
             if (result != 1 || engine == nullptr)
                 return;
-            juce::ignoreUnused (engine->executeDocCommand (
+            gc::ignoreUnused (engine->executeDocCommand (
                 std::make_unique<gc::core::undo::RemoveTrackCommand> (
                     [&] () -> gc::core::project::Track {
                         for (const auto& track : mirrors.tracksMirror)
@@ -5914,7 +5914,7 @@ private:
 
     void finishExport (bool cancelled)
     {
-        juce::ignoreUnused (cancelled);
+        gc::ignoreUnused (cancelled);
         exportBusy_ = false;
         exportDone_ = true;
         exporter_.reset();
@@ -6342,7 +6342,7 @@ private:
                 // Story 12: the stale program mirrors' reseed retry — a digest
                 // change whose gate-checked doc read was skipped (a command
                 // mid-application) retries on every tick until it lands.
-                juce::ignoreUnused (reseedStaleProgramMirrors (session.mirrors, session.controller.get(), session.services));
+                gc::ignoreUnused (reseedStaleProgramMirrors (session.mirrors, session.controller.get(), session.services));
 
                 // The editor's engine-state feed: the ACTIVITY chips (AD-24).
                 if (hasEngine)
@@ -6410,7 +6410,7 @@ private:
             // The autosave interval finally runs in real time (story-3 ledger
             // settle); the gate defers serialization mid-command (AD-17).
             if (session.controller != nullptr)
-                juce::ignoreUnused (session.controller->tick (juce::Time::currentTimeMillis() / 1000));
+                gc::ignoreUnused (session.controller->tick (juce::Time::currentTimeMillis() / 1000));
 
             // Shell-owned device-change detection (AD-12).
             bool reopenedNow = false;

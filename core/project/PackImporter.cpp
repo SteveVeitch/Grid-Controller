@@ -190,7 +190,7 @@ io::PortStatus PackImporter::readFileThroughPort (const juce::String& logicalPat
         std::size_t got = 0;
         if (auto s = sourceFs_.read (handle, chunk, sizeof (chunk), got); ! s.ok)
         {
-            juce::ignoreUnused (sourceFs_.close (handle));
+            gc::ignoreUnused (sourceFs_.close (handle));
             outReason = "read of '" + logicalPath + "' failed: " + s.reason;
             return io::PortStatus::failure (outReason);
         }
@@ -201,14 +201,14 @@ io::PortStatus PackImporter::readFileThroughPort (const juce::String& logicalPat
         // refusal names the bound and the path.
         if (bytes.size() > gc::core::kMaxImportBytes)
         {
-            juce::ignoreUnused (sourceFs_.close (handle));
+            gc::ignoreUnused (sourceFs_.close (handle));
             outReason = "'" + logicalPath + "' is " + juce::String ((std::int64_t) bytes.size())
                             + " bytes, above the " + juce::String ((std::int64_t) gc::core::kMaxImportBytes)
                             + "-byte read budget";
             return io::PortStatus::failure (outReason);
         }
     }
-    juce::ignoreUnused (sourceFs_.close (handle));
+    gc::ignoreUnused (sourceFs_.close (handle));
 
     outBytes = std::move (bytes);
     return io::PortStatus::success();

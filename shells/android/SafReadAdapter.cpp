@@ -69,9 +69,9 @@ PortStatus SafReadAdapter::read (FileHandle handle, void* destinationBytes, std:
 
 PortStatus SafReadAdapter::write (FileHandle handle, const void* sourceBytes, std::size_t numBytes)
 {
-    juce::ignoreUnused (handle);
-    juce::ignoreUnused (sourceBytes);
-    juce::ignoreUnused (numBytes);
+    gc::ignoreUnused (handle);
+    gc::ignoreUnused (sourceBytes);
+    gc::ignoreUnused (numBytes);
     return PortStatus::failure ("SAF read adapter: write refused — the import source is read-only and never altered (AD-11)");
 }
 
@@ -86,7 +86,7 @@ PortStatus SafReadAdapter::close (FileHandle handle)
 
 PortStatus SafReadAdapter::enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames)
 {
-    juce::ignoreUnused (outEntryNames);
+    gc::ignoreUnused (outEntryNames);
     // The adapter is bound to one document; a directory listing (for a library
     // browser) arrives with the UI-shell story that owns the tree picker.
     return PortStatus::failure ("SAF read adapter: enumerate refused for '" + logicalDirectory + "' (single-document view; tree support arrives with the picker story)");
@@ -103,7 +103,7 @@ PortStatus SafReadAdapter::flush (FileHandle handle)
 PortStatus SafReadAdapter::exists (const juce::String& logicalPath, bool& outExists)
 {
     outExists = document_.hasValue() && document_.getInfo().exists();
-    juce::ignoreUnused (logicalPath);
+    gc::ignoreUnused (logicalPath);
     return PortStatus::success();
 }
 
@@ -116,13 +116,13 @@ PortStatus SafReadAdapter::entryType (const juce::String& logicalPath, EntryType
     if (! info.exists())
         return PortStatus::success();
     outType = info.isDirectory() ? EntryType::directory : EntryType::file;
-    juce::ignoreUnused (logicalPath);
+    gc::ignoreUnused (logicalPath);
     return PortStatus::success();
 }
 
 PortStatus SafReadAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
 {
-    juce::ignoreUnused (toLogicalPath);
+    gc::ignoreUnused (toLogicalPath);
     return PortStatus::failure ("SAF read adapter: rename of '" + fromLogicalPath + "' refused — the import source is read-only and never altered (AD-11)");
 }
 
@@ -139,8 +139,8 @@ PortStatus SafReadAdapter::openExclusiveCreate (const juce::String& logicalPath,
 
 PortStatus SafReadAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
 {
-    juce::ignoreUnused (handle);
-    juce::ignoreUnused (offsetBytes);
+    gc::ignoreUnused (handle);
+    gc::ignoreUnused (offsetBytes);
     return PortStatus::failure ("SAF read adapter: seek refused — the adapter is import-only (the streaming reads live in AppFsAdapter, story 15)");
 }
 } // namespace gc::shell::android

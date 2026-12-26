@@ -14,7 +14,7 @@ ProjectController::~ProjectController()
 {
     // A destroyed controller releases its lock (a dying process's handles close
     // with it — this is the in-process equivalent of process death).
-    juce::ignoreUnused (close());
+    gc::ignoreUnused (close());
 }
 
 void ProjectController::log (io::LogSeverity severity, const juce::String& message) const
@@ -28,7 +28,7 @@ juce::String ProjectController::autosavePathFor (io::IPlatformServicesPort& serv
     // copy and several projects in one directory each keep their own autosave.
     // The source path's hash stays in the name: two same-named projects in
     // different directories must never share (and never restore) one autosave slot.
-    juce::ignoreUnused (services);
+    gc::ignoreUnused (services);
     const juce::String fileName = juce::File (projectLogicalPath).getFileName();
     return juce::File (projectLogicalPath)
         .getSiblingFile (fileName + "-" + juce::String ((std::int64_t) projectLogicalPath.hashCode64()) + kAutosaveFileSuffix)
@@ -244,7 +244,7 @@ void ProjectController::noteProjectUsed (const juce::String& name)
             break;
         }
     recentProjects_.insert (recentProjects_.begin(), name);
-    juce::ignoreUnused (writeRegistry());
+    gc::ignoreUnused (writeRegistry());
 }
 
 const juce::String& ProjectController::activeProjectName() const
@@ -302,7 +302,7 @@ io::PortStatus ProjectController::migrateLegacyProject (const juce::String& lega
         {
             // Roll the project rename back so both legacy files stay together.
             if (projectExists)
-                juce::ignoreUnused (fs_.rename (targetPath, legacyLogicalPath));
+                gc::ignoreUnused (fs_.rename (targetPath, legacyLogicalPath));
             log (io::LogSeverity::warning, "migration of the autosave '" + legacyAutosave + "' failed: " + s.reason
                                                + " (the launch proceeds on the legacy path)");
             return io::PortStatus::failure ("migration refused for '" + legacyAutosave + "': " + s.reason);
@@ -810,7 +810,7 @@ io::PortStatus ProjectController::resetToNewProject()
     bool autosaveExists = false;
     if (auto s = fs_.exists (autosavePath, autosaveExists); ! s.ok)
     {
-        juce::ignoreUnused (fs_.remove (tempPath));
+        gc::ignoreUnused (fs_.remove (tempPath));
         const juce::String reason = "reset refused: the superseded autosave '" + autosavePath
                                         + "' could not be checked: " + s.reason
                                         + " - the project was not reset";
@@ -820,7 +820,7 @@ io::PortStatus ProjectController::resetToNewProject()
     if (autosaveExists)
         if (auto s = fs_.remove (autosavePath); ! s.ok)
         {
-            juce::ignoreUnused (fs_.remove (tempPath));
+            gc::ignoreUnused (fs_.remove (tempPath));
             const juce::String reason = "reset refused: the superseded autosave '" + autosavePath
                                             + "' could not be removed: " + s.reason
                                             + " - the project was not reset (retry once the file is released)";
@@ -1001,7 +1001,7 @@ io::PortStatus ProjectController::switchToPathLocked (const juce::String& logica
         }
     }
 
-    juce::ignoreUnused (closeLocked());
+    gc::ignoreUnused (closeLocked());
     if (auto s = openOrRestore (logicalPath); ! s.ok)
     {
         const juce::String reason = "switch refused: " + s.reason;
@@ -1125,7 +1125,7 @@ io::PortStatus ProjectController::renameOpenProject (const juce::String& newName
     if (auto s = acquireLockFor (newPath); ! s.ok)
     {
         lockPath_ = oldLockPath;   // acquireLockFor changed lockPath_; the old lock is still held
-        juce::ignoreUnused (fs_.remove (newPath));
+        gc::ignoreUnused (fs_.remove (newPath));
         const juce::String reason = "rename refused: could not lock '" + newPath + "': " + s.reason;
         log (io::LogSeverity::error, reason);
         return io::PortStatus::failure (reason);
@@ -1318,7 +1318,7 @@ io::PortStatus ProjectController::deleteProject (const juce::String& name)
     }
     if (activeProject_.equalsIgnoreCase (canonical))
         activeProject_.clear();
-    juce::ignoreUnused (writeRegistry());
+    gc::ignoreUnused (writeRegistry());
 
     log (io::LogSeverity::info, "deleted project '" + canonical + "'");
     return io::PortStatus::success();

@@ -230,9 +230,9 @@ io::PortStatus MixdownExporter::begin (const ExportRequest& request, const juce:
         if (! known)
             continue;
         if (request.trackFlags.muted[i])
-            juce::ignoreUnused (engine_->setTrackMute (id, true));
+            gc::ignoreUnused (engine_->setTrackMute (id, true));
         if (request.trackFlags.soloed[i])
-            juce::ignoreUnused (engine_->setTrackSolo (id, true));
+            gc::ignoreUnused (engine_->setTrackSolo (id, true));
     }
     engine_->runEngineLoopOnce();   // drain the seeding batch; publish
 
@@ -453,7 +453,7 @@ void MixdownExporter::closeWriter (Writer& writer)
 {
     if (writer.isOpen())
     {
-        juce::ignoreUnused (outputFs_.close (writer.handle));
+        gc::ignoreUnused (outputFs_.close (writer.handle));
         writer.handle = io::kInvalidFileHandle;
     }
 }
@@ -465,7 +465,7 @@ void MixdownExporter::closeAndRemoveAll()
         const juce::String path = writer.path;
         closeWriter (writer);
         if (path.isNotEmpty())
-            juce::ignoreUnused (outputFs_.remove (path));
+            gc::ignoreUnused (outputFs_.remove (path));
     }
 }
 

@@ -34,7 +34,7 @@ io::PortStatus readChunked (io::IFileAccessPort& fs, const juce::String& sourceL
         std::size_t got = 0;
         if (auto s = fs.read (handle, chunk, sizeof (chunk), got); ! s.ok)
         {
-            juce::ignoreUnused (fs.close (handle)); // the read refusal carries the reason
+            gc::ignoreUnused (fs.close (handle)); // the read refusal carries the reason
             return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': source read failed: " + s.reason);
         }
         if (got == 0)
@@ -42,7 +42,7 @@ io::PortStatus readChunked (io::IFileAccessPort& fs, const juce::String& sourceL
         bytes.insert (bytes.end(), chunk, chunk + got);
         if (bytes.size() > maxImportBytes)
         {
-            juce::ignoreUnused (fs.close (handle));
+            gc::ignoreUnused (fs.close (handle));
             return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': refused: the source is "
                                             + juce::String ((std::int64_t) (bytes.size())) + " bytes, above the "
                                             + juce::String ((std::int64_t) maxImportBytes) + "-byte import budget");
@@ -620,7 +620,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
                 std::size_t got = 0;
                 if (auto s2 = storeFs_.read (probe, chunk, sizeof (chunk), got); ! s2.ok)
                 {
-                    juce::ignoreUnused (storeFs_.close (probe));
+                    gc::ignoreUnused (storeFs_.close (probe));
                     outReason = what + ": the existing cache could not be measured: " + s2.reason;
                     return io::PortStatus::failure (outReason);
                 }
@@ -630,7 +630,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
                 if (existingBytes > expectedBytes)
                     break;   // already too long — re-mint below
             }
-            juce::ignoreUnused (storeFs_.close (probe));
+            gc::ignoreUnused (storeFs_.close (probe));
             if (existingBytes == expectedBytes)
             {
                 outFrames = outLen;
@@ -669,8 +669,8 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     }
     const auto abandonTemp = [&] () -> io::PortStatus
     {
-        juce::ignoreUnused (storeFs_.close (outHandle));
-        juce::ignoreUnused (storeFs_.remove (tempPath));
+        gc::ignoreUnused (storeFs_.close (outHandle));
+        gc::ignoreUnused (storeFs_.remove (tempPath));
         return io::PortStatus::failure (outReason);
     };
 
@@ -830,13 +830,13 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     }
     if (auto s = storeFs_.close (outHandle); ! s.ok)
     {
-        juce::ignoreUnused (storeFs_.remove (tempPath));
+        gc::ignoreUnused (storeFs_.remove (tempPath));
         outReason = what + ": temp cache close failed: " + s.reason;
         return io::PortStatus::failure (outReason);
     }
     if (auto s = storeFs_.rename (tempPath, cachePath); ! s.ok)
     {
-        juce::ignoreUnused (storeFs_.remove (tempPath));
+        gc::ignoreUnused (storeFs_.remove (tempPath));
         outReason = what + ": rename failed, no partial cache remains: " + s.reason;
         return io::PortStatus::failure (outReason);
     }

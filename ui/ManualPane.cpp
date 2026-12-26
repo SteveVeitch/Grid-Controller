@@ -222,7 +222,7 @@ std::vector<std::string_view> ManualPane::wrapWords (std::string_view text, bool
                                                      const juce::Font& font, int width)
 {
     std::vector<std::string_view> linesOut;
-    juce::ignoreUnused (bold);   // the caller passes the matching font (bodyFont / boldBodyFont / heading)
+    gc::ignoreUnused (bold);   // the caller passes the matching font (bodyFont / boldBodyFont / heading)
 
     std::vector<std::string_view> words;
     std::size_t pos = 0;

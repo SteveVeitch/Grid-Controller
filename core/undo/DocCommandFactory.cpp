@@ -8,7 +8,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetTempoRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int before = 0, after = 0;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("before"), before) || ! project::detail::varToInt (object->getProperty ("after"), after))
@@ -29,7 +29,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetCaptureTierRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int before = 0, after = 0;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("before"), before)
@@ -57,7 +57,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetTrackMixerRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     std::int64_t id = 0;
     int lb = 0, pb = 0, la = 0, pa = 0;
@@ -83,7 +83,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildAddTrackRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 13 (D7): the record may carry the wrapped shape
     // { track, routedPrograms } (a removal with routed pads, or the inverse
     // add) — or the legacy bare track record. The routed programs rebuild
@@ -256,7 +256,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetInsertRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 13: the insert command's record — target (a track id or
     // kNoTrackId = master), slot, and the before/after typed slots through
     // the ONE validator (a rebuilt command can never produce a doc this
@@ -303,7 +303,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetMasterMixerRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 13 (D6): the master level's record — the SetTempo clone over
     // the ONE persisted level range.
     auto* object = record.getDynamicObject();
@@ -334,7 +334,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetSendRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 13 (D2): the send amount's record — a track id, the fixed bus
     // 1..kMaxSendBuses and the before/after amounts inside 0..127.
     auto* object = record.getDynamicObject();
@@ -377,7 +377,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildAddAssetRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     project::AssetRef asset;
     std::vector<project::PadProgram> wholePrograms;
     std::vector<ProgramPatch> patches;
@@ -622,7 +622,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetPadProgramRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int bank = 0, pad = 0;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
@@ -711,7 +711,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetStepRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int bank = 0, pad = 0, stepIndex = 0;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
@@ -805,7 +805,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetStepNoteRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int bank = 0, pad = 0, stepIndex = 0, note = gc::core::kNoteUnset, newNote = gc::core::kNoteUnset;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
@@ -847,7 +847,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetPatternLengthRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int before = 0, after = 0;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("before"), before)
@@ -894,7 +894,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetCountInBarsRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 10: the settings clones' factory branch — the same shape as
     // the length/swing pair, over the ONE story-10 persisted ranges.
     auto* object = record.getDynamicObject();
@@ -940,7 +940,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildCommitTakeRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 10: the take commit's persisted record — the entry list
     // rebuilds both directions; every rebuilt side passes the ONE
     // validator's per-step rule and the slot identities must match.
@@ -1070,7 +1070,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildQuantiseRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 10: the quantise's persisted record — the exact captured
     // offset lists (one entry per pattern step record) rebuild both
     // directions; every offset passes the ONE validator's range.
@@ -1144,7 +1144,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildImportPadKitRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 16a (D6): the composite pack-import record — the assets, the
     // remove-if-added fact, the sparse program slots and the banks'
     // display names rebuild BOTH directions. The slots rebuild through
@@ -1293,7 +1293,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetPadAssignmentRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // The legacy (story-6) runtime op, persisted by v2-era builds. Both
     // directions translate to the program model: a bare single-hash
     // assignment rebuilds as a one-layer documented-default program — the
@@ -1358,7 +1358,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildAddClipRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 14: the clip record (the lenient read — the membership
     // re-validates at the command's own apply) and, for a cascade removal
     // or its restore, the spans (each naming the record's clip).
@@ -1414,7 +1414,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetClipRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     project::Clip before, after;
     if (object == nullptr || ! project::clipFromVar (object->getProperty ("before"), before, outReason, nullptr, -1,
@@ -1443,7 +1443,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildLoadClipRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 14 (D7/D10): the load-to-live record — the clip and the exact
     // pre-load step vector rebuild both directions (the rebuilt forward
     // verifies the recorded pre-state; the inverse restores it).
@@ -1492,7 +1492,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildCommitArrangementRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 14 (D4): the take commit's record — the exact span list
     // rebuilds both directions (append / remove).
     auto* object = record.getDynamicObject();
@@ -1539,7 +1539,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetSpanRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 14 (D6): the place/move/resize/remove record — the optional
     // before/after span sides (absent = place/remove).
     auto* object = record.getDynamicObject();
@@ -1580,7 +1580,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildAddRegionRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 15: the region record (the lenient read — the membership
     // re-validates at the command's own apply) plus the remove-if-added
     // asset hash (the assignment⇔asset invariant's remove-if-added fact).
@@ -1614,7 +1614,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildSetRegionRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     // Story 15 (D7): the place/move/trim/fade/loop/rename record — the
     // before/after whole regions (the setClip pattern; the identities
     // must match and an identity record is not a command).
@@ -1644,7 +1644,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildApplyStepPresetRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int bank = 0;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
@@ -1681,7 +1681,7 @@ namespace gc::core::undo::detail
 [[nodiscard]] bool rebuildImportPatternRecord (const juce::String& op, const juce::var& record,
                           CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
     int bank = 0;
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("bank"), bank)
@@ -1721,7 +1721,7 @@ namespace gc::core::undo
 [[nodiscard]] bool makeCommandPairFromRecord (const juce::String& op, const juce::var& record,
                                               CommandPair& outPair, juce::String& outReason)
 {
-    juce::ignoreUnused (op);
+    gc::ignoreUnused (op);
     for (const auto& handler : kDocCommandRecordHandlers)
         if (op == handler.op)
             return handler.rebuild (op, record, outPair, outReason);

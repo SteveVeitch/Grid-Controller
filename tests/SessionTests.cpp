@@ -84,12 +84,12 @@ struct ArrangeListenerRecorder final : public gc::ui::ArrangeTimeline::Listener
     }
     void arrangeSpanMove (const gc::core::project::ArrangementSpan& before, int startBar, int endBar) override
     {
-        juce::ignoreUnused (before);
+        gc::ignoreUnused (before);
         moveBars.push_back ({ startBar, endBar });
     }
     void arrangeSpanResize (const gc::core::project::ArrangementSpan& before, int endBar) override
     {
-        juce::ignoreUnused (before);
+        gc::ignoreUnused (before);
         resizeEnds.push_back (endBar);
     }
     void arrangeSpanRemove (const gc::core::project::ArrangementSpan& span) override { removals.push_back (span); }

@@ -41,7 +41,7 @@ PlainFsAdapter::~PlainFsAdapter()
     // here is silent by contract — close() is the reported path.
     for (auto& [handle, entry] : files_)
     {
-        juce::ignoreUnused (handle);
+        gc::ignoreUnused (handle);
         if (entry.exclusiveOsHandle != nullptr)
             CloseHandle ((HANDLE) entry.exclusiveOsHandle);
     }

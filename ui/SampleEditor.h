@@ -268,7 +268,7 @@ public:
     }
     [[nodiscard]] juce::Rectangle<int> chooserPadCell (int bank, int pad) const
     {
-        juce::ignoreUnused (bank);   // the grid shows the chooser's selected bank only
+        gc::ignoreUnused (bank);   // the grid shows the chooser's selected bank only
         // The compact 4x4 grid below the bank row; every cell clears 44 dp.
         const auto gridArea = chooserBounds().withTrimmedTop (96);
         const int cellW = juce::jmax (44, (gridArea.getWidth() - 3 * 4) / 4);

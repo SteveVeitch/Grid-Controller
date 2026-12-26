@@ -347,7 +347,7 @@ public:
         // is global; the row only matters to the caller's y layout).
         [[nodiscard]] int velocityToX (int layer, int velocity) const
         {
-            juce::ignoreUnused (layer);
+            gc::ignoreUnused (layer);
             const auto strip = bandStrip();
             const float fraction = (float) (velocity - 1) / 126.0f;
             return (int) (strip.getX() + fraction * (float) strip.getWidth());
@@ -355,7 +355,7 @@ public:
 
         [[nodiscard]] int xToVelocity (int layer, int x) const
         {
-            juce::ignoreUnused (layer);
+            gc::ignoreUnused (layer);
             const auto strip = bandStrip();
             const float fraction = (float) (x - strip.getX()) / (float) strip.getWidth();
             return juce::jlimit (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity,
@@ -935,7 +935,7 @@ public:
         if (! dragging)
             return;
         endDrag (dragKind, dragLayer, dragParam, dragValue, dragMoved, dragInverted, downPosition_);
-        juce::ignoreUnused (event);
+        gc::ignoreUnused (event);
     }
 
     // A hide (a tab switch away from the Program pane) mid-drag strands the
@@ -1065,7 +1065,7 @@ public:
 
     void mouseDoubleClick (const juce::MouseEvent& event) override
     {
-        juce::ignoreUnused (event);   // no double-click semantics: every gesture is one command
+        gc::ignoreUnused (event);   // no double-click semantics: every gesture is one command
     }
 
 private:
@@ -1241,7 +1241,7 @@ private:
         const int low = currentBandValue (layer, bandLow);
         const int high = currentBandValue (layer, bandHigh);
         const int midpoint = (low + high) / 2;
-        juce::ignoreUnused (position);
+        gc::ignoreUnused (position);
         listener.programEditorAudition (layer, midpoint);
     }
 

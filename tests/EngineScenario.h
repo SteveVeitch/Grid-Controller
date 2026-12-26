@@ -342,7 +342,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     engine->runEngineLoopOnce();
     pull (1);                     // the ops land at this boundary
 
-    juce::ignoreUnused (engine->triggerSample (hashHex, 1, 90, -1, nextBoundary()));
+    gc::ignoreUnused (engine->triggerSample (hashHex, 1, 90, -1, nextBoundary()));
     pull (10);                    // the one-shot rings; the metronome clicks under 132000
 
     // Committed mixer move mid-play: lands exactly at the next buffer boundary.
@@ -371,7 +371,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
         return engine->readRtTelemetry (frame) ? frame.refusal.stamp : (std::uint64_t) 0;
     }();
     for (int i = 0; i < 70; ++i)
-        juce::ignoreUnused (engine->triggerSample (hashHex, 1, 100, -1, nextBoundary()));
+        gc::ignoreUnused (engine->triggerSample (hashHex, 1, 100, -1, nextBoundary()));
     pull (1);
     pull (5);
     if (! engine->readRtTelemetry (result.rtAfterBudget))

@@ -58,7 +58,7 @@ bool VoicePool::trigger (const SamplePool::Entry* entry, int velocity, int strip
         voice.gateRemaining = 0;
         voice.active = true;
 
-        juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
+        gc::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
         ++activeCount_;
         if (activeCount_ > maxVoicesSeen_)
             maxVoicesSeen_ = activeCount_;
@@ -145,7 +145,7 @@ bool VoicePool::startLayer (const SamplePool::Entry* entry, int velocity, int st
         voice.note = -1;
         voice.active = true;
 
-        juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
+        gc::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
         ++activeCount_;
         if (activeCount_ > maxVoicesSeen_)
             maxVoicesSeen_ = activeCount_;
@@ -229,7 +229,7 @@ bool VoicePool::startZone (const SamplePool::Entry* entry, int velocity, int str
         voice.note = offNote;   // the note-off identity: the ORIGINAL note (the pitch rode the clamped key)
         voice.active = true;
 
-        juce::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
+        gc::ignoreUnused (SamplePool::acquire (entry));   // AD-19: RT acquire before the first render
         ++activeCount_;
         if (activeCount_ > maxVoicesSeen_)
             maxVoicesSeen_ = activeCount_;

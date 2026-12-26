@@ -3458,7 +3458,7 @@ void Engine::publishSnapshot()
     snapshot.refusal = lastRefusal_;
     snapshot.poolMapCount = pool_.fillMap (snapshot.poolMap, kMaxSamplePoolEntries);
 
-    juce::ignoreUnused (exchange_.publish());
+    gc::ignoreUnused (exchange_.publish());
     dirty_ = false;
 }
 
@@ -3604,7 +3604,7 @@ void Engine::triggerPadProgram (const char* hashHex, int velocity, int padId,
                                 std::int64_t captureStreamPosition, const EngineSnapshot& snapshot, std::int64_t boundary,
                                 int startOffsetFrames, int gateFrames, int note)
 {
-    juce::ignoreUnused (hashHex);   // the ingress-carried hash stays the hydration identity for the pend path
+    gc::ignoreUnused (hashHex);   // the ingress-carried hash stays the hydration identity for the pend path
 
     // Story 6's drop-by-design rule, shared with the plain path: a muted pad's
     // hit is dropped, no refusal stamp — the mute flag is the visible reason.

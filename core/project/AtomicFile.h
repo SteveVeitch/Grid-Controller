@@ -41,21 +41,21 @@ inline const char* kAtomicTempSuffix = ".tmp";
 
     if (auto s = fs.write (handle, bytes, numBytes); ! s.ok)
     {
-        juce::ignoreUnused (fs.close (handle));
-        juce::ignoreUnused (fs.remove (tempPath)); // best effort: never leave a partial temp behind
+        gc::ignoreUnused (fs.close (handle));
+        gc::ignoreUnused (fs.remove (tempPath)); // best effort: never leave a partial temp behind
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "': temp write failed: " + s.reason);
     }
 
     if (auto s = fs.flush (handle); ! s.ok)
     {
-        juce::ignoreUnused (fs.close (handle));
-        juce::ignoreUnused (fs.remove (tempPath));
+        gc::ignoreUnused (fs.close (handle));
+        gc::ignoreUnused (fs.remove (tempPath));
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "': temp flush failed: " + s.reason);
     }
 
     if (auto s = fs.close (handle); ! s.ok)
     {
-        juce::ignoreUnused (fs.remove (tempPath));
+        gc::ignoreUnused (fs.remove (tempPath));
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "': temp close failed: " + s.reason);
     }
 
@@ -69,7 +69,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
     const juce::String tempPath = logicalPath + kAtomicTempSuffix;
     if (auto s = fs.rename (tempPath, logicalPath); ! s.ok)
     {
-        juce::ignoreUnused (fs.remove (tempPath)); // best effort: never leave a partial temp behind
+        gc::ignoreUnused (fs.remove (tempPath)); // best effort: never leave a partial temp behind
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "': rename failed, the original file is intact: " + s.reason);
     }
     return io::PortStatus::success();
@@ -128,7 +128,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
         std::size_t got = 0;
         if (auto s = fs.read (handle, chunk, sizeof (chunk), got); ! s.ok)
         {
-            juce::ignoreUnused (fs.close (handle)); // best effort; the read refusal carries the reason
+            gc::ignoreUnused (fs.close (handle)); // best effort; the read refusal carries the reason
             return io::PortStatus::failure ("read failed: " + s.reason);
         }
         if (got == 0)
@@ -136,7 +136,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
         bytes.append (chunk, got);
         if (bytes.size() > maxBytes)
         {
-            juce::ignoreUnused (fs.close (handle));
+            gc::ignoreUnused (fs.close (handle));
             return io::PortStatus::failure ("'" + logicalPath + "' exceeds the " + juce::String ((std::int64_t) maxBytes) + "-byte load guard");
         }
     }
