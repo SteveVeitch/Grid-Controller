@@ -17,17 +17,17 @@ using Pad = PadUiColours;
 //==============================================================================
 void SampleEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::paneBackground));
+    g.fillAll (gc::Colour (Pad::paneBackground));
 
     // Title: the entry's name; the mono meta line (rate/channels/duration —
     // §2's mono-data rule).
-    g.setColour (juce::Colour (Pad::text));
+    g.setColour (gc::Colour (Pad::text));
     g.setFont (16.0f);
     g.drawText (toolkitText (entry.name), titleBounds().removeFromLeft (titleBounds().getWidth() * 2 / 3),
                 juce::Justification::centredLeft);
 
     g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-    g.setColour (juce::Colour (Pad::detailText));
+    g.setColour (gc::Colour (Pad::detailText));
     // Story 37 follow-up (cover hands-check): the duration was passed to %ds as
     // a double (format mismatch - the readout showed garbage like
     // "-224799036s"). Format it as seconds with two decimals and shrink-to-fit
@@ -41,7 +41,7 @@ void SampleEditor::paint (juce::Graphics& g)
     // play/selection accent is the §2 amber on the handles (the RT teal is
     // reserved for RT telemetry — §2).
     const auto wave = waveBounds();
-    g.setColour (juce::Colour (Pad::rowStripe));
+    g.setColour (gc::Colour (Pad::rowStripe));
     g.fillRect (wave);
     if (! entry.peaks.empty() && wave.getWidth() > 0 && entry.lengthSamples > 0)
     {
@@ -80,7 +80,7 @@ void SampleEditor::paint (juce::Graphics& g)
             const bool outside = centreFrame < (double) inFrame || centreFrame >= (double) outFrame;
             auto top = midY - hi * halfH;
             auto bottom = midY - lo * halfH;
-            g.setColour (juce::Colour (outside ? Pad::buttonIdle : Pad::detailText));
+            g.setColour (gc::Colour (outside ? Pad::buttonIdle : Pad::detailText));
             g.fillRect (gc::Rect<float> ((float) (wave.getX() + px), top, 1.0f,
                                                 gc::maxOf (1.0f, bottom - top)));
         }
@@ -91,7 +91,7 @@ void SampleEditor::paint (juce::Graphics& g)
             const int x = xAtFrame (frame);
             if (x < wave.getX() || x > wave.getRight())
                 return;
-            g.setColour (juce::Colour (dragged ? Pad::tierActive : Pad::padSelected));
+            g.setColour (gc::Colour (dragged ? Pad::tierActive : Pad::padSelected));
             g.fillRect (x - 1, wave.getY(), 3, wave.getHeight());
         };
         paintHandle (inFrame, dragging == Drag::in);
@@ -101,15 +101,15 @@ void SampleEditor::paint (juce::Graphics& g)
     // The mono readout (story 37 D37-d): IN/OUT as time and frames, LEN as
     // time between them — §2's mono-data rule.
     g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-    g.setColour (juce::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? Pad::dangerRefusal : Pad::text));
+    g.setColour (gc::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? Pad::dangerRefusal : Pad::text));
     g.drawFittedText (toolkitText (infoLineText()), infoBounds(), juce::Justification::centredLeft, 1, 0.6f);
 
     // Story 37 (D37-d): the four trim steppers in their own 44 px row.
     const auto paintStepper = [&] (const gc::Rect<int>& cell, const char* label)
     {
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (cell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
         g.drawFittedText (toolkitText (label), cell, juce::Justification::centred, 1, 0.7f);
     };
@@ -121,9 +121,9 @@ void SampleEditor::paint (juce::Graphics& g)
     // The buttons.
     const auto paintButton = [&] (const gc::Rect<int>& cell, const char* label, std::uint32_t fill)
     {
-        g.setColour (juce::Colour (fill));
+        g.setColour (gc::Colour (fill));
         g.fillRect (cell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
         g.drawText (toolkitText (label), cell, juce::Justification::centred);
     };
@@ -138,34 +138,34 @@ void SampleEditor::paint (juce::Graphics& g)
     // The compact assign chooser (the INVERSE of AssignPane: pad target).
     if (showChooser)
     {
-        g.setColour (juce::Colour (Pad::paneBackground));
+        g.setColour (gc::Colour (Pad::paneBackground));
         g.fillRect (chooserBounds());
         // Story 15 (D9): the TRACK targets (the 8 doc tracks) — the CAP-3
         // ledger leg's assign-to-track targets.
         for (int index = 0; index < (int) chooserTrackIds.size(); ++index)
         {
             const auto cell = chooserTrackCell (index);
-            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.setColour (gc::Colour (Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText (toolkitText (chooserTrackNames[index]), cell.reduced (4, 0), juce::Justification::centred, 1);
         }
         for (int bank = 0; bank < gc::core::kPadBanks; ++bank)
         {
             const auto cell = chooserBankCell (bank);
-            g.setColour (juce::Colour (bank == chooserBank ? Pad::tierActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (bank == chooserBank ? Pad::tierActive : Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText (toolkitText (gc::String (bank)), cell, juce::Justification::centred);
         }
         for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
         {
             const auto cell = chooserPadCell (chooserBank, pad);
-            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.setColour (gc::Colour (Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (13.0f);
             g.drawText (toolkitText (gc::String (pad)), cell, juce::Justification::centred);
         }
@@ -174,7 +174,7 @@ void SampleEditor::paint (juce::Graphics& g)
     // The refusal line (the visible reason; the §2 danger token).
     if (refusal.isNotEmpty())
     {
-        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setColour (gc::Colour (Pad::dangerRefusal));
         g.setFont (12.0f);
         g.drawText (toolkitText (refusal), getLocalBounds().removeFromBottom (18).reduced (8, 0), juce::Justification::centredLeft);
     }

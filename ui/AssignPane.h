@@ -10,7 +10,7 @@
 namespace gc::ui
 {
 // The shared UI palette (story 6): one place, so the grid and the pane never
-// drift. juce::Colour from a uint32 is constexpr in JUCE 9.
+// drift. gc::Colour from a uint32 is constexpr in JUCE 9.
 struct PadUiColours
 {
     static constexpr std::uint32_t background    = 0xff101418;
@@ -77,7 +77,7 @@ public:
 
         list.setRowHeight (32);
         list.setMultipleSelectionEnabled (false);
-        list.setColour (juce::ListBox::backgroundColourId, juce::Colour (PadUiColours::paneBackground));
+        list.setColour (juce::ListBox::backgroundColourId, gc::Colour (PadUiColours::paneBackground));
         addAndMakeVisible (list);
 
         cancelButton.onClick = [this]
@@ -108,8 +108,8 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (PadUiColours::paneBackground));
-        g.setColour (juce::Colour (PadUiColours::text));
+        g.fillAll (gc::Colour (PadUiColours::paneBackground));
+        g.setColour (gc::Colour (PadUiColours::text));
         g.setFont (16.0f);
         g.drawText (toolkitText (caption), getCaptionBounds(), juce::Justification::centredLeft);
     }
@@ -144,15 +144,15 @@ private:
         if (rowNumber < 0 || rowNumber >= (int) entries.size())
             return;
 
-        g.fillAll (juce::Colour (rowNumber % 2 == 0 ? PadUiColours::paneBackground : PadUiColours::rowStripe));
+        g.fillAll (gc::Colour (rowNumber % 2 == 0 ? PadUiColours::paneBackground : PadUiColours::rowStripe));
         const auto& entry = entries[(std::size_t) rowNumber];
 
-        g.setColour (juce::Colour (PadUiColours::text));
+        g.setColour (gc::Colour (PadUiColours::text));
         g.setFont (18.0f);
         g.drawText (toolkitText (entry.name), gc::Rect<int> (8, 0, width - 16, height / 2), juce::Justification::centredLeft);
 
         g.setFont (12.0f);
-        g.setColour (juce::Colour (PadUiColours::detailText));
+        g.setColour (gc::Colour (PadUiColours::detailText));
         g.drawText (toolkitText (entry.hashHex), gc::Rect<int> (8, height / 2, width - 16, height / 2),
                     juce::Justification::centredLeft);
     }

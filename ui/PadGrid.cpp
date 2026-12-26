@@ -99,14 +99,14 @@ void PadGrid::resized()
 //==============================================================================
 void PadGrid::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::background));
+    g.fillAll (gc::Colour (Pad::background));
 
     // Story 18 (AD-12/AD-21): the playback-only performance-disabled outline —
     // a 2 px inner danger frame, no geometry change (the cells and their 44 dp
     // targets stay exactly where they were).
     if (performanceDisabled)
     {
-        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setColour (gc::Colour (Pad::dangerRefusal));
         g.drawRect (getLocalBounds().reduced (1), 2);
     }
 
@@ -119,10 +119,10 @@ void PadGrid::paint (juce::Graphics& g)
     {
         const bool active = (int) mode == m;
         const bool disabledSegment = m == 3 && ! isNoteModeAvailable();
-        g.setColour (juce::Colour (active ? Pad::buttonActive
+        g.setColour (gc::Colour (active ? Pad::buttonActive
                                           : disabledSegment ? Pad::padMutedOverlay : Pad::buttonIdle));
         g.fillRect (modeCells[(std::size_t) m]);
-        g.setColour (juce::Colour (disabledSegment && ! active ? Pad::detailText : Pad::text));
+        g.setColour (gc::Colour (disabledSegment && ! active ? Pad::detailText : Pad::text));
         g.setFont (16.0f);
         g.drawText (toolkitText (modeNames[m]), modeCells[(std::size_t) m], juce::Justification::centred);
     }
@@ -132,7 +132,7 @@ void PadGrid::paint (juce::Graphics& g)
     // (an overlay line at the pane's bottom edge, above the pad bodies).
     if (noteDisabledReason.isNotEmpty())
     {
-        g.setColour (juce::Colour (Pad::tierActive));
+        g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (12.0f);
         g.drawText (toolkitText (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
                     juce::Justification::centredLeft);
@@ -141,9 +141,9 @@ void PadGrid::paint (juce::Graphics& g)
     for (int b = 0; b < gc::core::kPadBanks; ++b)
     {
         const bool active = b == bank;
-        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (bankCells[(std::size_t) b]);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
         // Story 16a (D6): the BankRow renders the bank's display name (""
         // renders "Bank N"); the pack import's named banks show their kit
@@ -167,9 +167,9 @@ void PadGrid::paint (juce::Graphics& g)
     for (int t = 0; t < 3; ++t)
     {
         const bool active = PadGrid::tierVelocities[(std::size_t) t] == captureTierVelocity;
-        g.setColour (juce::Colour (active ? Pad::tierActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (active ? Pad::tierActive : Pad::buttonIdle));
         g.fillRect (tierCells[(std::size_t) t]);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
         g.drawText (toolkitText (tierNames[t]), tierCells[(std::size_t) t], juce::Justification::centred);
     }
@@ -179,7 +179,7 @@ void PadGrid::paint (juce::Graphics& g)
     // as an overlay strip above the pad bodies at the pane's bottom edge.
     if (noteDisabledReason.isNotEmpty())
     {
-        g.setColour (juce::Colour (Pad::tierActive));
+        g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (12.0f);
         g.drawText (toolkitText (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
                     juce::Justification::centredLeft);
@@ -195,14 +195,14 @@ void PadGrid::paint (juce::Graphics& g)
         const bool selected = padId == selectedPadId;
         const bool notePressed = notePressedMask.test (padId);   // the NOTE-mode touched key (UI-transient)
 
-        g.setColour (juce::Colour (assigned ? Pad::padAssigned : Pad::padUnassigned));
+        g.setColour (gc::Colour (assigned ? Pad::padAssigned : Pad::padUnassigned));
         g.fillRect (cell);
 
         if (muted)
         {
-            g.setColour (juce::Colour (Pad::padMutedOverlay));
+            g.setColour (gc::Colour (Pad::padMutedOverlay));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText (toolkitText ("MUTED"), cell.reduced (4), juce::Justification::topRight);
         }
@@ -211,23 +211,23 @@ void PadGrid::paint (juce::Graphics& g)
         // just inside it so both stay visible on a playing, selected pad.
         if (playing)
         {
-            g.setColour (juce::Colour (Pad::padPlaying));
+            g.setColour (gc::Colour (Pad::padPlaying));
             g.drawRect (cell.toFloat(), 2.5f);
         }
         if (notePressed)
         {
             // The NOTE-mode touched key's LOCAL pressed echo (UI-transient —
             // the playing mask lights the INSTRUMENT pad, never this one).
-            g.setColour (juce::Colour (Pad::tierActive));
+            g.setColour (gc::Colour (Pad::tierActive));
             g.drawRect (cell.reduced (3).toFloat(), 1.5f);
         }
         if (selected)
         {
-            g.setColour (juce::Colour (Pad::padSelected));
+            g.setColour (gc::Colour (Pad::padSelected));
             g.drawRect (cell.reduced (3).toFloat(), 1.5f);
         }
 
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (12.0f);
         g.drawText (toolkitText (gc::String (padId)), cell.reduced (5), juce::Justification::topLeft);
 
@@ -256,7 +256,7 @@ void PadGrid::paint (juce::Graphics& g)
         if (badge.isNotEmpty())
         {
             g.setFont (11.0f);
-            g.setColour (juce::Colour (Pad::detailText));
+            g.setColour (gc::Colour (Pad::detailText));
             g.drawText (toolkitText (badge), cell.reduced (5, 3), juce::Justification::bottomRight);
         }
     }

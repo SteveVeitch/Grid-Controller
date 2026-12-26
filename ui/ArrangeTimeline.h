@@ -309,12 +309,12 @@ public:
         void paint (juce::Graphics& g) override
         {
             using Pad = PadUiColours;
-            g.fillAll (juce::Colour (Pad::paneBackground));
-            g.setColour (juce::Colour (Pad::detailText));
+            g.fillAll (gc::Colour (Pad::paneBackground));
+            g.setColour (gc::Colour (Pad::detailText));
             g.drawRect (getLocalBounds(), 1);
 
             // Name row (the touch-typable TextEditor hosts the rename).
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText (toolkitText ("REGION"), nameRow().removeFromLeft (60), juce::Justification::centredLeft);
 
@@ -337,10 +337,10 @@ public:
             // user could not see - let alone discover - the length control.
             for (const auto& cell : { startMinus(), startPlus(), lengthMinus(), lengthPlus() })
             {
-                g.setColour (juce::Colour (Pad::buttonIdle));
+                g.setColour (gc::Colour (Pad::buttonIdle));
                 g.fillRect (cell.reduced (2, 6));
             }
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (14.0f);
             g.drawText (toolkitText ("-"), startMinus(), juce::Justification::centred);
             g.drawText (toolkitText ("+"), startPlus(), juce::Justification::centred);
@@ -351,9 +351,9 @@ public:
             // The waveform strip (the peaks cache; no decode here, D7), the
             // trim bounds (amber grips).
             auto strip = waveStrip();
-            g.setColour (juce::Colour (Pad::rowStripe));
+            g.setColour (gc::Colour (Pad::rowStripe));
             g.fillRect (strip);
-            g.setColour (juce::Colour (Pad::tierActive));
+            g.setColour (gc::Colour (Pad::tierActive));
             for (int bucket = 0; bucket < 64; ++bucket)
             {
                 const int x = strip.getX() + (strip.getWidth() * bucket) / 64;
@@ -371,7 +371,7 @@ public:
             // (mouseDrag tracked dragFrame but the paint ignored it, so a drag
             // gave no feedback at all until release).
             const int trimInDraw = dragging == Drag::trimIn ? xForSourceFrame (dragFrame) : trimInX();            const int trimOutDraw = dragging == Drag::trimOut ? xForSourceFrame (dragFrame) : trimOutX();
-            g.setColour (juce::Colour (Pad::rowStripe).contrasting (0.9f));
+            g.setColour (gc::Colour (Pad::rowStripe).contrasting (0.9f));
             g.fillRect (trimInDraw - 1, strip.getY(), 3, strip.getHeight());
             g.fillRect (trimOutDraw - 1, strip.getY(), 3, strip.getHeight());
             g.setFont (10.0f);
@@ -379,29 +379,29 @@ public:
 
             // The fade strip (the region's outer edges; the linear fades).
             auto fade = fadeStrip();
-            g.setColour (juce::Colour (Pad::rowStripe));
+            g.setColour (gc::Colour (Pad::rowStripe));
             g.fillRect (fade);
             const int fadeInDraw = dragging == Drag::fadeIn ? xForRegionFrame (dragFrame) : fadeInX();
             const int fadeOutDraw = dragging == Drag::fadeOut ? xForRegionFrame (dragFrame) : fadeOutX();
-            g.setColour (juce::Colour (Pad::tierActive).withAlpha (0.35f));
+            g.setColour (gc::Colour (Pad::tierActive).withAlpha (0.35f));
             if (fadeOutDraw > fadeInDraw)
                 g.fillRect (fadeInDraw, fade.getY(), fadeOutDraw - fadeInDraw, fade.getHeight());
-            g.setColour (juce::Colour (Pad::rowStripe).contrasting (0.9f));
+            g.setColour (gc::Colour (Pad::rowStripe).contrasting (0.9f));
             g.fillRect (fadeInDraw - 1, fade.getY(), 3, fade.getHeight());
             g.fillRect (fadeOutDraw - 1, fade.getY(), 3, fade.getHeight());
             g.setFont (10.0f);
-            g.setColour (juce::Colour (Pad::detailText));
+            g.setColour (gc::Colour (Pad::detailText));
             g.drawText (toolkitText ("FADE IN/OUT"), fade.removeFromBottom (14), juce::Justification::centredLeft);
 
             // Loop + remove.
-            g.setColour (juce::Colour (cardFeed.region.loop != 0 ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (cardFeed.region.loop != 0 ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (loopCell());
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText (toolkitText (cardFeed.region.loop != 0 ? "LOOP ON" : "LOOP OFF"), loopCell(), juce::Justification::centred);
-            g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.setColour (gc::Colour (Pad::dangerRefusal));
             g.drawText (toolkitText ("REMOVE"), removeCell(), juce::Justification::centred);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText ("CLOSE"), closeCell(), juce::Justification::centred);
         }
 
@@ -655,16 +655,16 @@ public:
         void paint (juce::Graphics& g) override
         {
             using Pad = PadUiColours;
-            g.fillAll (juce::Colour (Pad::paneBackground));
-            g.setColour (juce::Colour (Pad::detailText));
+            g.fillAll (gc::Colour (Pad::paneBackground));
+            g.setColour (gc::Colour (Pad::detailText));
             g.drawRect (getLocalBounds(), 1);
             g.setFont (12.0f);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText ("SPAN " + cardFeed.clipName), row (0).withTrimmedLeft (118).withTrimmedRight (118),
                         juce::Justification::centredLeft, true);
-            g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.setColour (gc::Colour (Pad::dangerRefusal));
             g.drawText (toolkitText ("REMOVE"), removeCell(), juce::Justification::centred);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText ("CLOSE"), closeCell(), juce::Justification::centred);
 
             g.drawText (toolkitText ("START (BAR)"), row (1).removeFromLeft (110), juce::Justification::centredLeft);
@@ -815,23 +815,23 @@ public:
         void paint (juce::Graphics& g) override
         {
             using Pad = PadUiColours;
-            g.fillAll (juce::Colour (Pad::paneBackground));
-            g.setColour (juce::Colour (Pad::detailText));
+            g.fillAll (gc::Colour (Pad::paneBackground));
+            g.setColour (gc::Colour (Pad::detailText));
             g.drawRect (getLocalBounds(), 1);
 
             const auto chip = [&] (gc::Rect<int> rect, const gc::String& text, bool active,
                                    std::uint32_t activeColour)
             {
-                g.setColour (juce::Colour (active ? activeColour : Pad::buttonIdle));
+                g.setColour (gc::Colour (active ? activeColour : Pad::buttonIdle));
                 g.fillRect (rect);
-                g.setColour (juce::Colour (Pad::text));
+                g.setColour (gc::Colour (Pad::text));
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f,
                                                           juce::Font::plain)));
                 g.drawText (toolkitText (text), rect, juce::Justification::centred);
             };
             const auto label = [&] (gc::Rect<int> rect, const gc::String& text)
             {
-                g.setColour (juce::Colour (Pad::detailText));
+                g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (12.0f);
                 g.drawText (toolkitText (text), rect, juce::Justification::centredLeft);
             };
@@ -852,9 +852,9 @@ public:
                 chip (exportCell(), "EXPORT", true, Pad::tierActive);
             if (! state.busy)
             {
-                g.setColour (juce::Colour (Pad::buttonIdle));
+                g.setColour (gc::Colour (Pad::buttonIdle));
                 g.fillRect (closeCell());
-                g.setColour (juce::Colour (Pad::text));
+                g.setColour (gc::Colour (Pad::text));
                 g.setFont (12.0f);
                 g.drawText (toolkitText ("CLOSE"), closeCell(), juce::Justification::centred);
             }
@@ -865,7 +865,7 @@ public:
             auto message = messageRow();
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f,
                                                       juce::Font::plain)));
-            g.setColour (juce::Colour (state.busy ? Pad::rtTeal
+            g.setColour (gc::Colour (state.busy ? Pad::rtTeal
                                                   : state.done ? Pad::tierActive : Pad::detailText));
             gc::String text = state.message;
             if (state.busy)

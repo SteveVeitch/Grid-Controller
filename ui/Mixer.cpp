@@ -17,16 +17,16 @@ using Pad = PadUiColours;   // the token alias the components use (MainView's pa
 //==============================================================================
 void Mixer::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::background));
+    g.fillAll (gc::Colour (Pad::background));
     g.setFont (13.0f);
 
     // ---- header: the Add track control (D1: up to kMaxTracks) ----
     {
         auto add = geometry.addCell();
         const bool full = feed.mixer.trackCount >= gc::core::kMaxTracks;
-        g.setColour (juce::Colour (full ? Pad::buttonIdle : Pad::buttonActive));
+        g.setColour (gc::Colour (full ? Pad::buttonIdle : Pad::buttonActive));
         g.fillRect (add);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText (full ? gc::String ("Add (8)") : gc::String ("+ Track")),
                     add, juce::Justification::centred);
     }
@@ -36,14 +36,14 @@ void Mixer::paint (juce::Graphics& g)
         const auto& row = feed.mixer.tracks[i];
         const auto strip = geometry.strip (i);
 
-        g.setColour (juce::Colour (i % 2 == 0 ? Pad::rowStripe : Pad::paneBackground));
+        g.setColour (gc::Colour (i % 2 == 0 ? Pad::rowStripe : Pad::paneBackground));
         g.fillRect (strip);
 
         // Remove (the shell confirms naming the routed pads, D7).
         auto remove = geometry.removeCell (i);
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (remove);
-        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setColour (gc::Colour (Pad::dangerRefusal));
         g.drawText (toolkitText ("x"), remove, juce::Justification::centred);
 
         // M/S (D4: engine state - the flags' reflected overlay).
@@ -51,33 +51,33 @@ void Mixer::paint (juce::Graphics& g)
         const bool muted = flagIndex >= 0 && feed.flags.muted[flagIndex];
         const bool soloed = flagIndex >= 0 && feed.flags.soloed[flagIndex];
         auto mute = geometry.muteCell (i);
-        g.setColour (juce::Colour (muted ? Pad::dangerRefusal : Pad::buttonIdle));
+        g.setColour (gc::Colour (muted ? Pad::dangerRefusal : Pad::buttonIdle));
         g.fillRect (mute);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText ("M"), mute, juce::Justification::centred);
         auto solo = geometry.soloCell (i);
-        g.setColour (juce::Colour (soloed ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (soloed ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (solo);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText ("S"), solo, juce::Justification::centred);
 
         // The name (the doc's automatic "Track N", D8) + the level/pan.
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.drawText (toolkitText (gc::String::fromUTF8 (row.name)), geometry.nameCell (i), juce::Justification::centredLeft);
 
         const bool draggingLevel = drag == Drag::level && dragTrackId == row.trackId;
         auto level = geometry.levelCell (i);
-        g.setColour (juce::Colour (draggingLevel ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (draggingLevel ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (level);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText (draggingLevel ? gc::String (dragPreview) : gc::String (row.level)),
                     level, juce::Justification::centred);
 
         const bool draggingPan = drag == Drag::pan && dragTrackId == row.trackId;
         auto pan = geometry.panCell (i);
-        g.setColour (juce::Colour (draggingPan ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (draggingPan ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (pan);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText (draggingPan ? gc::String (dragPreview) : gc::String (row.pan)),
                     pan, juce::Justification::centred);
 
@@ -86,12 +86,12 @@ void Mixer::paint (juce::Graphics& g)
         {
             auto cell = geometry.sendCell (i, b);
             const bool draggingHere = drag == Drag::send && dragTrackId == row.trackId && dragBus == b + 1;
-            g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::detailText));
+            g.setColour (gc::Colour (Pad::detailText));
             g.setFont (9.0f);
             g.drawText (toolkitText (gc::String::charToString ((char32_t) ('A' + b))), cell.removeFromTop (12), juce::Justification::centred);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (13.0f);
             g.drawText (toolkitText (draggingHere ? gc::String (dragPreview) : gc::String (row.sends[b])),
                         cell, juce::Justification::centred);
@@ -102,9 +102,9 @@ void Mixer::paint (juce::Graphics& g)
         for (int slot = 0; slot < gc::core::kMaxInsertsPerTrack; ++slot)
         {
             auto cell = geometry.insertCell (i, slot);
-            g.setColour (juce::Colour (row.inserts[slot].type != gc::core::kEffectNone ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (row.inserts[slot].type != gc::core::kEffectNone ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText (typeName (row.inserts[slot].type)), cell, juce::Justification::centred);
         }
         if (! compact)
@@ -119,12 +119,12 @@ void Mixer::paint (juce::Graphics& g)
                     auto cell = geometry.insertParamCell (i, slot, p);
                     if (p < paramCount)
                     {
-                        g.setColour (juce::Colour (Pad::buttonIdle));
+                        g.setColour (gc::Colour (Pad::buttonIdle));
                         g.fillRect (cell);
-                        g.setColour (juce::Colour (Pad::detailText));
+                        g.setColour (gc::Colour (Pad::detailText));
                         g.setFont (9.0f);
                         g.drawText (toolkitText (paramLabel (type, p)), cell.removeFromTop (12), juce::Justification::centred);
-                        g.setColour (juce::Colour (Pad::text));
+                        g.setColour (gc::Colour (Pad::text));
                         g.setFont (13.0f);
                         g.drawText (toolkitText (gc::String (row.inserts[slot].params[p])), cell, juce::Justification::centred);
                     }
@@ -134,34 +134,34 @@ void Mixer::paint (juce::Graphics& g)
         // The routing row (D5): the pads routed to this track (count); a tap
         // routes the first pad whose Out differs to THIS track.
         auto routing = geometry.routingCell (i);
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (routing);
         int routedCount = 0;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
             if (feed.digest[padId].layerCount > 0 && feed.digest[padId].outputTrackId == row.trackId)
                 ++routedCount;
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText (gc::String (routedCount) + " pads"), routing, juce::Justification::centred);
     }
 
     // ---- the master strip (D6: level + the two insert slots; no pan) ----
     {
         auto master = geometry.master();
-        g.setColour (juce::Colour (Pad::paneBackground));
+        g.setColour (gc::Colour (Pad::paneBackground));
         g.fillRect (master);
         auto level = geometry.masterLevelCell();
         const bool draggingHere = drag == Drag::masterLevel;
-        g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (level);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText (draggingHere ? gc::String (dragPreview) : gc::String (feed.mixer.masterLevel)),
                     level, juce::Justification::centred);
         for (int slot = 0; slot < gc::core::kMaxMasterInserts; ++slot)
         {
             auto cell = geometry.masterInsertCell (slot);
-            g.setColour (juce::Colour (feed.mixer.masterInserts[slot].type != gc::core::kEffectNone ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (feed.mixer.masterInserts[slot].type != gc::core::kEffectNone ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText (typeName (feed.mixer.masterInserts[slot].type)), cell, juce::Justification::centred);
         }
     }
@@ -169,9 +169,9 @@ void Mixer::paint (juce::Graphics& g)
     // ---- the Sends summary card (UI-framework §3) ----
     {
         auto card = geometry.sendsCard();
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (card);
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.drawText (toolkitText ("Sends: A reverb | B delay | C filter | D saturation (post-fader, unity return)"),
                     card.reduced (8, 0), juce::Justification::centredLeft);
     }
@@ -184,9 +184,9 @@ void Mixer::paint (juce::Graphics& g)
     if (insertCardVisible())
     {
         const auto card = geometry.insertCard();
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (card);
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.drawRect (card, 1);
 
         const bool master = insertSelTrackId == -1;
@@ -200,9 +200,9 @@ void Mixer::paint (juce::Graphics& g)
 
         auto paintCell = [&] (gc::Rect<int> cell, const gc::String& text, bool active)
         {
-            g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
             g.drawText (toolkitText (text), cell, juce::Justification::centred);
         };
@@ -221,14 +221,14 @@ void Mixer::paint (juce::Graphics& g)
             auto cell = geometry.insertCardParamCell (p);
             const bool draggingHere = drag == Drag::insertParam && dragSlot == insertSelSlot && dragParam == p
                                       && dragTarget == (master ? 1 : 0);
-            g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
             if (p < paramCount)
             {
-                g.setColour (juce::Colour (Pad::detailText));
+                g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (9.0f);
                 g.drawText (toolkitText (paramLabel (type, p)), cell.removeFromTop (12), juce::Justification::centred);
-                g.setColour (juce::Colour (Pad::text));
+                g.setColour (gc::Colour (Pad::text));
                 g.setFont (13.0f);
                 const int value = master ? feed.mixer.masterInserts[insertSelSlot].params[p]
                                          : [&] {
@@ -242,7 +242,7 @@ void Mixer::paint (juce::Graphics& g)
             }
             else
             {
-                g.setColour (juce::Colour (Pad::detailText));
+                g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (12.0f);
                 g.drawText (toolkitText ("-"), cell, juce::Justification::centred);
             }

@@ -396,7 +396,7 @@ void ManualPane::paint (juce::Graphics& g)
     if (getWidth() != layoutWidth || chapterIndex != layoutChapter)
         rebuildLayout();
 
-    g.fillAll (juce::Colour (Pad::background));
+    g.fillAll (gc::Colour (Pad::background));
 
     const auto vp = viewportBounds();
 
@@ -415,9 +415,9 @@ void ManualPane::paint (juce::Graphics& g)
                 const auto cell = contentsRow (i);
                 if (! cell.intersects (vp))
                     continue;
-                g.setColour (juce::Colour (Pad::buttonIdle));
+                g.setColour (gc::Colour (Pad::buttonIdle));
                 g.fillRect (cell);
-                g.setColour (juce::Colour (Pad::text));
+                g.setColour (gc::Colour (Pad::text));
                 g.setFont (15.0f);
                 g.drawText (toolkitText (gc::String (manual::content().chapters[(std::size_t) i].title)),
                             cell.reduced (12, 0), juce::Justification::centredLeft, true);
@@ -437,27 +437,27 @@ void ManualPane::paint (juce::Graphics& g)
 
                 if (line.kind == ItemKind::chapterTitle)
                 {
-                    g.setColour (juce::Colour (Pad::tierActive));
+                    g.setColour (gc::Colour (Pad::tierActive));
                     g.setFont (juce::Font (juce::FontOptions (24.0f, juce::Font::bold)));
                 }
                 else if (line.kind == ItemKind::sectionTitle)
                 {
-                    g.setColour (juce::Colour (Pad::text));
+                    g.setColour (gc::Colour (Pad::text));
                     g.setFont (juce::Font (juce::FontOptions (17.0f, juce::Font::bold)));
                 }
                 else
                 {
-                    g.setColour (juce::Colour (Pad::text));
+                    g.setColour (gc::Colour (Pad::text));
                 }
 
                 if (line.kind == ItemKind::callout && line.calloutHeight > 0)
                 {
                     const int boxY = vp.getY() + line.calloutTop - scrollY;
-                    g.setColour (juce::Colour (Pad::rowStripe));
+                    g.setColour (gc::Colour (Pad::rowStripe));
                     g.fillRect (leftInset, boxY, contentWidthFor (getWidth()), line.calloutHeight);
-                    g.setColour (juce::Colour (Pad::detailText));
+                    g.setColour (gc::Colour (Pad::detailText));
                     g.fillRect (leftInset, boxY, 2, line.calloutHeight);
-                    g.setColour (juce::Colour (Pad::text));
+                    g.setColour (gc::Colour (Pad::text));
                 }
 
                 // The line's absolute y inside the scrolled body.
@@ -467,9 +467,9 @@ void ManualPane::paint (juce::Graphics& g)
 
                 if (line.kind == ItemKind::bullet)
                 {
-                    g.setColour (juce::Colour (Pad::detailText));
+                    g.setColour (gc::Colour (Pad::detailText));
                     g.fillRect (leftInset + 2, absY + (bodyLineH - bulletDotSize) / 2, bulletDotSize, bulletDotSize);
-                    g.setColour (juce::Colour (Pad::text));
+                    g.setColour (gc::Colour (Pad::text));
                 }
 
                 int x = line.x;
@@ -481,11 +481,11 @@ void ManualPane::paint (juce::Graphics& g)
                                                           ? juce::Font (juce::FontOptions (17.0f, juce::Font::bold))
                                                           : plainFont));
                     if (run.bold && line.kind != ItemKind::chapterTitle && line.kind != ItemKind::sectionTitle)
-                        g.setColour (juce::Colour (Pad::tierActive));
+                        g.setColour (gc::Colour (Pad::tierActive));
                     else if (line.kind == ItemKind::chapterTitle)
-                        g.setColour (juce::Colour (Pad::tierActive));
+                        g.setColour (gc::Colour (Pad::tierActive));
                     else
-                        g.setColour (juce::Colour (Pad::text));
+                        g.setColour (gc::Colour (Pad::text));
                     g.drawText (toolkitText (toJuceString (run.text)), x, absY, textWidth (g.getCurrentFont(), run.text), lineH,
                                 juce::Justification::centredLeft, false);
                     x += runWidthInFont (run, plainFont, boldFont) + spaceWidth;
@@ -497,7 +497,7 @@ void ManualPane::paint (juce::Graphics& g)
         if (canScrollVertically())
         {
             const gc::Rect<int> track (getWidth() - scrollBarW, vp.getY(), scrollBarW, vp.getHeight());
-            g.setColour (juce::Colour (Pad::rowStripe));
+            g.setColour (gc::Colour (Pad::rowStripe));
             g.fillRect (track);
 
             const int body = bodyHeight();
@@ -506,7 +506,7 @@ void ManualPane::paint (juce::Graphics& g)
             const int range = gc::maxOf (1, body - vp.getHeight());
             const int thumbY = track.getY() + (int) ((std::int64_t) gc::clamp (0, range, scrollY) * travel / range);
 
-            g.setColour (juce::Colour (scrollDrag ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (scrollDrag ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (track.getX() + 6, thumbY, scrollBarW - 12, thumbH);
         }
         g.restoreState();
@@ -515,25 +515,25 @@ void ManualPane::paint (juce::Graphics& g)
     // ---- the 52 px header ----
     {
         const auto band = getLocalBounds().removeFromTop (headerH);
-        g.setColour (juce::Colour (Pad::paneBackground));
+        g.setColour (gc::Colour (Pad::paneBackground));
         g.fillRect (band);
 
         const bool chapterView = chapterIndex >= 0;
         if (chapterView)
         {
             const auto cell = contentsCell();
-            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.setColour (gc::Colour (Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (13.0f);
             g.drawText (toolkitText ("CONTENTS"), cell, juce::Justification::centred);
         }
 
         {
             const auto cell = closeCell();
-            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.setColour (gc::Colour (Pad::buttonIdle));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (13.0f);
             g.drawText (toolkitText ("CLOSE"), cell, juce::Justification::centred);
         }
@@ -557,7 +557,7 @@ void ManualPane::paint (juce::Graphics& g)
             if (version.isNotEmpty())
                 title += "  v" + version;
         }
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
         g.drawFittedText (toolkitText (title), titleArea.reduced (4, 0), juce::Justification::centredLeft, 1, 0.7f);
     }

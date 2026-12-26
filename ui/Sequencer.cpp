@@ -60,18 +60,18 @@ void Sequencer::resized()
 
 void Sequencer::setupPatternNameField()
 {
-    patternNameField.setColour (juce::TextEditor::backgroundColourId, juce::Colour (Pad::paneBackground));
-    patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
-    patternNameField.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (Pad::tierActive));
-    patternNameField.setColour (juce::TextEditor::textColourId, juce::Colour (Pad::text));
+    patternNameField.setColour (juce::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
+    patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    patternNameField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
+    patternNameField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
     patternNameField.setFont (juce::FontOptions (14.0f));
-    patternNameField.setTextToShowWhenEmpty ("pattern name", juce::Colour (Pad::detailText));
+    patternNameField.setTextToShowWhenEmpty ("pattern name", gc::Colour (Pad::detailText));
     patternNameField.onTextChange = [this]
     {
         if (patternSaveRefusal_.isNotEmpty())
         {
             patternSaveRefusal_.clear();
-            patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+            patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
             repaint();
         }
     };
@@ -125,16 +125,16 @@ bool Sequencer::recomputeGeometry (int firstColIn)
 //==============================================================================
 void Sequencer::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::paneBackground));
+    g.fillAll (gc::Colour (Pad::paneBackground));
 
     // ---- the bank row (the pane's selected bank reaches all 8 banks) ----
     for (int b = 0; b < gc::core::kPadBanks; ++b)
     {
         const auto cell = geometry.bankCell (b);
         const bool active = b == bank;
-        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (cell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
         g.drawText (toolkitText (gc::String ("B") + gc::String (b)), cell, juce::Justification::centred);
     }
@@ -142,17 +142,17 @@ void Sequencer::paint (juce::Graphics& g)
     // ---- the pattern settings row: length + swing ----
     {
         const auto lengthCell = geometry.lengthCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (lengthCell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int lengthValue = drag == Drag::settingsLength ? dragPreview : pattern.length;
         g.drawText (toolkitText (gc::String::formatted ("LEN %d", lengthValue)), lengthCell, juce::Justification::centred);
 
         const auto swingCell = geometry.swingCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (swingCell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int swingValue = drag == Drag::settingsSwing ? dragPreview : pattern.swing;
         g.drawText (toolkitText (gc::String::formatted ("SWING %d%%", swingValue)), swingCell, juce::Justification::centred);
@@ -162,17 +162,17 @@ void Sequencer::paint (juce::Graphics& g)
         // drawer's bound rule).
         const auto minusCell = geometry.lengthMinusCell();
         const bool minusInert = ladderDown (pattern.length) == pattern.length;
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (minusCell);
-        g.setColour (juce::Colour (minusInert ? Pad::detailText : Pad::text));
+        g.setColour (gc::Colour (minusInert ? Pad::detailText : Pad::text));
         g.setFont (monoFont (16.0f));
         g.drawText (toolkitText ("-"), minusCell, juce::Justification::centred);
 
         const auto plusCell = geometry.lengthPlusCell();
         const bool plusInert = ladderUp (pattern.length) == pattern.length;
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (plusCell);
-        g.setColour (juce::Colour (plusInert ? Pad::detailText : Pad::text));
+        g.setColour (gc::Colour (plusInert ? Pad::detailText : Pad::text));
         g.setFont (monoFont (16.0f));
         g.drawText (toolkitText ("+"), plusCell, juce::Justification::centred);
     }
@@ -184,40 +184,40 @@ void Sequencer::paint (juce::Graphics& g)
     // active state.
     {
         const auto inCell = geometry.countInCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (inCell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int countInValue = drag == Drag::settingsCountIn ? dragPreview : pattern.countInBars;
         g.drawText (toolkitText (gc::String::formatted ("IN %d", countInValue)), inCell, juce::Justification::centred);
 
         const auto strengthCell = geometry.strengthCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (strengthCell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int strengthValue = drag == Drag::settingsStrength ? dragPreview : pattern.quantiseStrength;
         g.drawText (toolkitText (gc::String::formatted ("Q %d%%", strengthValue)), strengthCell, juce::Justification::centred);
 
         const auto repeatCell = geometry.repeatCell();
-        g.setColour (juce::Colour (pattern.noteRepeatEnabled ? Pad::tierActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (pattern.noteRepeatEnabled ? Pad::tierActive : Pad::buttonIdle));
         g.fillRect (repeatCell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
         g.drawText (toolkitText ("REPEAT"), repeatCell, juce::Justification::centred);
 
         const auto nowCell = geometry.quantiseNowCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (nowCell);
-        g.setColour (juce::Colour (Pad::tierActive));
+        g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (monoFont (13.0f));
         g.drawText (toolkitText ("Q>NOW"), nowCell, juce::Justification::centred);
 
         // Story 20: the preset chooser's entry cell.
         const auto presetCell = geometry.presetCell();
-        g.setColour (juce::Colour (presetCard == PresetCard::closed ? Pad::buttonIdle : Pad::buttonActive));
+        g.setColour (gc::Colour (presetCard == PresetCard::closed ? Pad::buttonIdle : Pad::buttonActive));
         g.fillRect (presetCell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
         g.drawText (toolkitText ("PRESET"), presetCell, juce::Justification::centred);
     }
@@ -228,9 +228,9 @@ void Sequencer::paint (juce::Graphics& g)
     // never paints over the row labels.
     {
         const auto readout = geometry.zoomReadoutCell();
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (readout);
-        g.setColour (juce::Colour (geometry.zoomed() ? Pad::text : Pad::detailText));
+        g.setColour (gc::Colour (geometry.zoomed() ? Pad::text : Pad::detailText));
         g.setFont (monoFont (10.0f));
         g.drawText (toolkitText (gc::String::formatted ("x%.1f", geometry.effectiveZoom())), readout,
                     juce::Justification::centred);
@@ -245,7 +245,7 @@ void Sequencer::paint (juce::Graphics& g)
             const auto cell = geometry.beatGroupCell (start);
             if (cell.getWidth() <= 0)
                 continue;
-            g.setColour (juce::Colour (Geometry::isBarBoundary (start) ? Pad::text : Pad::detailText));
+            g.setColour (gc::Colour (Geometry::isBarBoundary (start) ? Pad::text : Pad::detailText));
             g.setFont (monoFont (10.0f));
             g.drawText (toolkitText (gc::String (Geometry::beatNumberForColumn (start))), cell.reduced (2, 0),
                         juce::Justification::centredLeft);
@@ -256,9 +256,9 @@ void Sequencer::paint (juce::Graphics& g)
     // ---- the step grid: 16 pad rows × the pattern's visible columns ----
     for (int row = 0; row < gc::core::kPadsPerBank; ++row)
     {
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (geometry.rowLabel (row));
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.setFont (monoFont (12.0f));
         g.drawText (toolkitText (gc::String (bank * gc::core::kPadsPerBank + row)), geometry.rowLabel (row),
                     juce::Justification::centred);
@@ -291,14 +291,14 @@ void Sequencer::paint (juce::Graphics& g)
             {
                 marks.noteCount = noteCount;
             }
-            g.setColour (juce::Colour (step != nullptr && step->on != 0 ? Pad::padAssigned : Pad::padUnassigned));
+            g.setColour (gc::Colour (step != nullptr && step->on != 0 ? Pad::padAssigned : Pad::padUnassigned));
             g.fillRect (cell);
-            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.setColour (gc::Colour (Pad::buttonIdle));
             g.drawRect (cell.toFloat(), 1.0f);
 
             if (step != nullptr)
             {
-                g.setColour (juce::Colour (step->on != 0 ? Pad::text : Pad::detailText));
+                g.setColour (gc::Colour (step->on != 0 ? Pad::text : Pad::detailText));
                 if (cell.getWidth() >= 24)
                 {
                     // The step's velocity badge (the lane's value, mono).
@@ -329,7 +329,7 @@ void Sequencer::paint (juce::Graphics& g)
                     const int x2 = cell.getX() + (2 * cell.getWidth()) / 3;
                     const int x3 = cell.getRight();
                     const int y = cell.getY();
-                    g.setColour (juce::Colour (Pad::tierActive));
+                    g.setColour (gc::Colour (Pad::tierActive));
                     if (marks.probability)
                         g.fillRect (x0, y, x1 - x0, 3);
                     if (marks.ratchet)
@@ -342,7 +342,7 @@ void Sequencer::paint (juce::Graphics& g)
             {
                 // Story 36: a melodic slot holding note records paints a 3 px
                 // bar along the bottom edge; wide cells show the note count.
-                g.setColour (juce::Colour (Pad::text));
+                g.setColour (gc::Colour (Pad::text));
                 g.fillRect (cell.getX(), cell.getBottom() - 3, cell.getWidth(), 3);
                 if (cell.getWidth() >= 26)
                 {
@@ -356,7 +356,7 @@ void Sequencer::paint (juce::Graphics& g)
             // The amber Accent (ui-framework §2) marks the UI-transient selection.
             if (row == selectedRow && col == selectedStep)
             {
-                g.setColour (juce::Colour (Pad::tierActive));
+                g.setColour (gc::Colour (Pad::tierActive));
                 g.drawRect (cell.toFloat().reduced (1.0f), 2.0f);
             }
         }
@@ -368,9 +368,9 @@ void Sequencer::paint (juce::Graphics& g)
     for (int col = geometry.firstCol; col <= geometry.lastVisibleColumn(); ++col)
     {
         const auto bar = geometry.laneBar (col);
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (bar);
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.drawRect (bar.toFloat(), 1.0f);
 
         const auto* step = findStep (bank, selectedRow, col);
@@ -383,19 +383,19 @@ void Sequencer::paint (juce::Graphics& g)
         const int usable = bar.getHeight() - 8;
         const int barHeight = gc::clamp (0, usable, velocity * usable / gc::core::kMaxVelocity);
         const auto fill = bar.withTop (bar.getBottom() - barHeight).reduced (1, 0);
-        g.setColour (juce::Colour (step->on != 0 ? Pad::padAssigned : Pad::detailText));
+        g.setColour (gc::Colour (step->on != 0 ? Pad::padAssigned : Pad::detailText));
         g.fillRect (fill);
 
         if (bar.getWidth() >= 24)
         {
-            g.setColour (juce::Colour (step->on != 0 ? Pad::text : Pad::detailText));
+            g.setColour (gc::Colour (step->on != 0 ? Pad::text : Pad::detailText));
             g.setFont (monoFont (11.0f));
             const gc::Rect<int> label (bar.getX(), bar.getY(), bar.getWidth(), 14);
             g.drawText (toolkitText (gc::String (velocity)), label.reduced (2, 0), juce::Justification::centred);
         }
     }
     g.restoreState();
-    g.setColour (juce::Colour (Pad::detailText));
+    g.setColour (gc::Colour (Pad::detailText));
     g.setFont (11.0f);
     const gc::Rect<int> velLabel (6, geometry.laneTop, Geometry::nameCellW, geometry.laneH);
     g.drawText (toolkitText ("VEL"), velLabel, juce::Justification::centred);
@@ -409,7 +409,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.reduceClipRegion (geometry.columnsBounds());
         for (int b = firstBarCol; b < pattern.length; b += barStride)
         {
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.fillRect (geometry.columnLeft (b), geometry.beatTop, 1,
                         geometry.laneTop + Geometry::laneH - geometry.beatTop);
         }
@@ -426,9 +426,9 @@ void Sequencer::paint (juce::Graphics& g)
     for (int i = 0; i < Geometry::editorCells; ++i)
     {
         const auto cell = geometry.editorCell (i);
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (cell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
 
         gc::String text;
@@ -451,7 +451,7 @@ void Sequencer::paint (juce::Graphics& g)
         else if (i == 4)
         {
             text = selected->on != 0 ? "ON" : "OFF";
-            g.setColour (juce::Colour (selected->on != 0 ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (selected->on != 0 ? Pad::buttonActive : Pad::buttonIdle));
         }
         else
         {
@@ -460,7 +460,7 @@ void Sequencer::paint (juce::Graphics& g)
             // reserves for refusals/destructive actions.
             text = editorNames[i];
             if (selected != nullptr)
-                g.setColour (juce::Colour (Pad::dangerRefusal));
+                g.setColour (gc::Colour (Pad::dangerRefusal));
         }
         // Story 21 follow-up (hands-check ledger): at the 355 px cover width the
         // cells are 53 px wide and "PROB 100%" ellipsized to "PROB 1...". The
@@ -482,7 +482,7 @@ void Sequencer::paint (juce::Graphics& g)
         auto strip = gc::Rect<int> (6, geometry.noteTop, getWidth() - 12, geometry.noteH);
         g.saveState();
         g.reduceClipRegion (strip);   // the axis scrolls within the strip (vertical only)
-        g.setColour (juce::Colour (Pad::background));
+        g.setColour (gc::Colour (Pad::background));
         g.fillRect (strip);
 
         // The record cells: every note-keyed record of the selected row.
@@ -508,22 +508,22 @@ void Sequencer::paint (juce::Graphics& g)
             // The cell's fill = the velocity (the lane's value IS the fill).
             const int barHeight = gc::clamp (0, cell.getHeight(), velocity * cell.getHeight() / gc::core::kMaxVelocity);
             auto fill = cell.withTop (cell.getBottom() - barHeight).reduced (1, 0);
-            g.setColour (juce::Colour (beingMoved ? Pad::tierActive : record.on != 0 ? Pad::padAssigned : Pad::detailText));
+            g.setColour (gc::Colour (beingMoved ? Pad::tierActive : record.on != 0 ? Pad::padAssigned : Pad::detailText));
             g.fillRect (fill);
-            g.setColour (juce::Colour (Pad::buttonIdle));
+            g.setColour (gc::Colour (Pad::buttonIdle));
             g.drawRect (cell.toFloat(), 1.0f);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (monoFont (11.0f));
             g.drawText (toolkitText (gc::String (renderedNote)), cell.reduced (2), juce::Justification::topLeft);
             if (isSelected && ! beingMoved)
             {
-                g.setColour (juce::Colour (Pad::tierActive));
+                g.setColour (gc::Colour (Pad::tierActive));
                 g.drawRect (cell.toFloat().reduced (1.0f), 2.0f);
             }
         }
         g.restoreState();
 
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.setFont (monoFont (11.0f));
         g.drawText (toolkitText ("NOTE"), gc::Rect<int> (6, geometry.noteTop, Geometry::nameCellW, geometry.noteH),
                     juce::Justification::centred);
@@ -535,7 +535,7 @@ void Sequencer::paint (juce::Graphics& g)
     if (slot >= 0 && slot < pattern.length && geometry.columnVisible (slot))
     {
         const int x = geometry.columnLeft (slot);
-        g.setColour (juce::Colour (Pad::padPlaying));
+        g.setColour (gc::Colour (Pad::padPlaying));
         // The header tick, the grid column and the lane bar share the one x.
         g.fillRect (x, geometry.beatTop, 2, Geometry::beatHeaderH);
         g.fillRect (x, geometry.gridTop, 2, gc::core::kPadsPerBank * Geometry::rowHeight (getHeight()));
@@ -1541,7 +1541,7 @@ void Sequencer::openPatternSave()
     selectedPatternName.clear();
     pendingPatternName.clear();
     patternSaveRefusal_.clear();
-    patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+    patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     patternNameField.setText (toolkitText (nextDefaultPatternName (patternFileNames)), false);
     setPresetCardStage (PresetCard::patternSave);
     patternNameField.setBounds (patternNameFieldCell());
@@ -1556,12 +1556,12 @@ void Sequencer::commitPatternSave()
     if (! isValidPatternName (name, reason))
     {
         patternSaveRefusal_ = reason;
-        patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::dangerRefusal));
+        patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::dangerRefusal));
         repaint();
         return;
     }
     patternSaveRefusal_.clear();
-    patternNameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+    patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     // Story 34/39: names are unique ignoring case - compare case-insensitively
     // and reuse the canonical stored name so the overwrite lands on that one
     // file (never a second case-variant file on Android).
@@ -1800,7 +1800,7 @@ void Sequencer::handlePresetCardPress (gc::Point<int> position)
 
 void Sequencer::paintPresetStatusBlock (juce::Graphics& g, int x, int y, int width) const
 {
-    g.setColour (juce::Colour (presetResult.outcome == PresetResult::Outcome::refused ? Pad::dangerRefusal
+    g.setColour (gc::Colour (presetResult.outcome == PresetResult::Outcome::refused ? Pad::dangerRefusal
                                                                                         : Pad::detailText));
     g.setFont (monoFont (12.0f));
     g.drawFittedText (toolkitText (presetStatusText()), { x, y, width, 26 },
@@ -1843,18 +1843,18 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
         return;
 
     const auto area = presetCardBounds();
-    g.setColour (juce::Colour (Pad::padMutedOverlay));
+    g.setColour (gc::Colour (Pad::padMutedOverlay));
     g.fillAll();
-    g.setColour (juce::Colour (Pad::background));
+    g.setColour (gc::Colour (Pad::background));
     g.fillRect (area);
-    g.setColour (juce::Colour (Pad::detailText));
+    g.setColour (gc::Colour (Pad::detailText));
     g.drawRect (area, 2);
 
     auto drawCell = [&] (gc::Rect<int> cell, const gc::String& text, bool active)
     {
-        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (cell.reduced (2));
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
         g.drawFittedText (toolkitText (text), cell.reduced (8, 4), juce::Justification::centred, 1, 0.8f);
     };
@@ -1866,7 +1866,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
 
     if (presetCard == PresetCard::families)
     {
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
         g.drawFittedText (toolkitText ("PRESETS"), { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
                           juce::Justification::centredLeft, 1, 0.8f);
@@ -1884,7 +1884,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     else if (presetCard == PresetCard::subgenres)
     {
         drawCell (presetBackCell(), "BACK", false);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
         g.drawFittedText (toolkitText (familyLabel (presetFamily_)),
                           { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
@@ -1905,7 +1905,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     }
     else if (presetCard == PresetCard::patternSave)
     {
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
         g.drawFittedText (toolkitText ("SAVE FILE"), { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
                           juce::Justification::centredLeft, 1, 0.8f);
@@ -1913,7 +1913,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
         drawCell (patternSaveCancelCell(), "CANCEL", false);
         if (patternSaveRefusal_.isNotEmpty())
         {
-            g.setColour (juce::Colour (Pad::dangerRefusal));
+            g.setColour (gc::Colour (Pad::dangerRefusal));
             g.setFont (monoFont (12.0f));
             g.drawFittedText (toolkitText (patternSaveRefusal_),
                               { area.getX() + 12, patternNameFieldCell().getBottom() + 8, area.getWidth() - 24, 26 },
@@ -1926,7 +1926,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     else if (presetCard == PresetCard::patternLoad)
     {
         drawCell (presetBackCell(), "BACK", false);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
         g.drawFittedText (toolkitText ("LOAD FILE"), { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
                           juce::Justification::centred, 1, 0.8f);
@@ -1940,7 +1940,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
         }
         if (patternFileNames.isEmpty())
         {
-            g.setColour (juce::Colour (Pad::detailText));
+            g.setColour (gc::Colour (Pad::detailText));
             g.setFont (monoFont (12.0f));
             g.drawFittedText (toolkitText ("no saved patterns"), { area.getX() + 12, area.getY() + 60, area.getWidth() - 24, 26 },
                               juce::Justification::centredLeft, 1, 0.8f);
@@ -1952,7 +1952,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     }
     else // confirm
     {
-        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setColour (gc::Colour (Pad::dangerRefusal));
         g.setFont (monoFont (15.0f));
         const gc::String title =
             confirmKind == ConfirmKind::patternSaveOverwrite
@@ -1960,7 +1960,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
                 : gc::String ("OVERWRITE BANK ") + gc::String (getBank()) + "?";
         g.drawFittedText (toolkitText (title), { area.getX() + 12, area.getY(), area.getWidth() - 24, 52 },
                           juce::Justification::centredLeft, 1, 0.8f);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (12.0f));
         const gc::String summary = presetConfirmSummaryText();
         g.drawFittedText (toolkitText (summary), { area.getX() + 12, area.getY() + 52, area.getWidth() - 24, 80 },

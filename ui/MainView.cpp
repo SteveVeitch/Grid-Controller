@@ -105,7 +105,7 @@ MainView::ChromeCells MainView::chromeCells() const
 //==============================================================================
 void MainView::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::background));
+    g.fillAll (gc::Colour (Pad::background));
 
     auto bounds = appBounds();
     auto paneArea = bounds.withTrimmedBottom (stripBlockHeight() + tabBarH);
@@ -124,9 +124,9 @@ void MainView::paint (juce::Graphics& g)
     if (tabIndex == Tab::perform && getWidth() < minInspectorWidth)
     {
         const auto peek = paneArea.removeFromBottom (22).reduced (6, 0);
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (peek);
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.setFont (11.0f);
         g.drawText (toolkitText ("tap a pad, then the Program tab, for the full editor"),
                     peek, juce::Justification::centred);
@@ -139,9 +139,9 @@ void MainView::paint (juce::Graphics& g)
     if (transport.playbackOnly)
     {
         const auto band = warningBounds();
-        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setColour (gc::Colour (Pad::dangerRefusal));
         g.fillRect (band);
-        g.setColour (juce::Colour (Pad::background));
+        g.setColour (gc::Colour (Pad::background));
         g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
         g.drawText (toolkitText (warningText()), band.reduced (8, 0), juce::Justification::centred);
     }
@@ -150,7 +150,7 @@ void MainView::paint (juce::Graphics& g)
     {
         auto stripBlock = bounds.withTrimmedBottom (tabBarH).removeFromBottom (stripBlockHeight());
         auto strip = stripBlock.withTrimmedTop (statusH);   // the 72 px row: buttons, tempo cell, data
-        g.setColour (juce::Colour (Pad::paneBackground));
+        g.setColour (gc::Colour (Pad::paneBackground));
         g.fillRect (stripBlock);
 
         // Story 28.2 (Epic 1 retro A14, layout L1): the 24 px status line -
@@ -166,14 +166,14 @@ void MainView::paint (juce::Graphics& g)
             const gc::String statusRate (gc::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
             const gc::String statusVoices (gc::String (transport.activeVoices) + "/" + gc::String (transport.maxVoices));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText (statusPosition), row.removeFromLeft (62), juce::Justification::centredLeft);
             g.drawText (toolkitText (statusRate), row.removeFromLeft (62), juce::Justification::centredLeft);
             g.drawText (toolkitText (statusVoices), row.removeFromLeft (44), juce::Justification::centredLeft);
             // The output cell: BT route in playback-only mode, otherwise the
             // granted device buffer in ms (ONE buffer, never a latency).
             const bool statusBt = transport.playbackOnly;
-            g.setColour (juce::Colour (statusBt ? Pad::dangerRefusal : Pad::text));
+            g.setColour (gc::Colour (statusBt ? Pad::dangerRefusal : Pad::text));
             g.drawText (toolkitText (statusBt ? gc::String ("BT route")
                                  : formatBufferMs (transport.bufferFrames, (double) transport.rateHz)),
                         row.removeFromLeft (84), juce::Justification::centredLeft);
@@ -187,7 +187,7 @@ void MainView::paint (juce::Graphics& g)
                 case 4: saveColour = Pad::tierActive; break;     // UNSAVED (amber: a state)
                 default: saveColour = Pad::detailText; break;    // "--" (closed)
             }
-            g.setColour (juce::Colour (saveColour));
+            g.setColour (gc::Colour (saveColour));
             g.drawFittedText (toolkitText (formatSaveState (transport.saveState)), row, juce::Justification::centredRight, 1, 0.7f);
         }
 
@@ -233,7 +233,7 @@ void MainView::paint (juce::Graphics& g)
                     label = "Click";
                     break;
             }
-            g.setColour (juce::Colour (fill));
+            g.setColour (gc::Colour (fill));
             g.fillRect (cell);
             if (button == TransportButton::undo)
             {
@@ -245,21 +245,21 @@ void MainView::paint (juce::Graphics& g)
                 const bool showHint = cell.getHeight() >= 48;
                 auto labelArea = showHint ? cell.withTrimmedBottom (14) : cell;
                 const bool labelDim = undoLabelDimmed();
-                g.setColour (juce::Colour (labelDim ? Pad::detailText : Pad::text));
+                g.setColour (gc::Colour (labelDim ? Pad::detailText : Pad::text));
                 g.setFont (14.0f);
                 g.drawText (toolkitText (label), labelArea, juce::Justification::centred);
                 if (showHint)
                 {
                     const auto hintArea = cell.removeFromBottom (14);
                     const std::uint32_t hintColour = undoHoldFired ? Pad::text : Pad::detailText;
-                    g.setColour (juce::Colour (hintColour).withAlpha (transport.redoDepth == 0 ? 0.5f : 1.0f));
+                    g.setColour (gc::Colour (hintColour).withAlpha (transport.redoDepth == 0 ? 0.5f : 1.0f));
                     g.setFont (10.0f);
                     g.drawText (toolkitText ("hold: Redo"), hintArea, juce::Justification::centred);
                 }
             }
             else
             {
-                g.setColour (juce::Colour (Pad::text));
+                g.setColour (gc::Colour (Pad::text));
                 g.setFont (14.0f);
                 g.drawText (toolkitText (label), cell, juce::Justification::centred);
             }
@@ -271,9 +271,9 @@ void MainView::paint (juce::Graphics& g)
         const auto tempoCell = tempoCellBoundsImpl();
         const bool tempoWide = getWidth() >= tempoWideMinWidth;
         {
-            g.setColour (juce::Colour (isTempoDrawerOpen() ? Pad::buttonActive : Pad::buttonIdle));
+            g.setColour (gc::Colour (isTempoDrawerOpen() ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (tempoCell);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             const gc::String value (gc::String::formatted ("%.1f BPM", (double) transport.tempoMilliBpm / 1000.0));
             if (tempoWide)
             {
@@ -281,7 +281,7 @@ void MainView::paint (juce::Graphics& g)
                 auto caption = v.removeFromBottom (18);
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::plain)));
                 g.drawText (toolkitText (value), v, juce::Justification::centred);
-                g.setColour (juce::Colour (Pad::detailText));
+                g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (11.0f);
                 g.drawText (toolkitText ("TEMPO"), caption, juce::Justification::centred);
             }
@@ -334,21 +334,21 @@ void MainView::paint (juce::Graphics& g)
             else if (transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing)
                 phase = "REC capture";
 
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
             auto line1 = data.removeFromTop (transportH / 2 - 4);
             auto line2 = data;
             g.drawText (toolkitText (position), line1.removeFromLeft (110), juce::Justification::centredLeft);
             g.drawText (toolkitText (rate), line1.removeFromLeft (90), juce::Justification::centredLeft);
-            g.setColour (juce::Colour (transport.playbackOnly ? Pad::dangerRefusal
+            g.setColour (gc::Colour (transport.playbackOnly ? Pad::dangerRefusal
                                   : transport.outputRoute == 0 ? Pad::detailText
                                                                : Pad::text));
             g.drawFittedText (toolkitText (outputName), line1, juce::Justification::centredRight, 1, 0.7f);
 
-            g.setColour (juce::Colour (Pad::text));
-            g.setColour (juce::Colour (transport.playbackOnly ? Pad::dangerRefusal : Pad::text));
+            g.setColour (gc::Colour (Pad::text));
+            g.setColour (gc::Colour (transport.playbackOnly ? Pad::dangerRefusal : Pad::text));
             g.drawText (toolkitText (latency), line2.removeFromLeft (110), juce::Justification::centredLeft);
-            g.setColour (juce::Colour (Pad::text));
+            g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText (phase), line2.removeFromLeft (120), juce::Justification::centredLeft);
             // The notice (friendly, accent) takes the slot while active; then
             // a pane's refusal reason (story 28.3: the refused note move, shell
@@ -359,9 +359,9 @@ void MainView::paint (juce::Graphics& g)
                                         : transport.paneRefusalText.isNotEmpty() ? transport.paneRefusalText
                                                                                  : transport.refusalText;
             if (transport.noticeText.isNotEmpty())
-                g.setColour (juce::Colour (Pad::tierActive));
+                g.setColour (gc::Colour (Pad::tierActive));
             else
-                g.setColour (juce::Colour (Pad::dangerRefusal));
+                g.setColour (gc::Colour (Pad::dangerRefusal));
             g.drawFittedText (toolkitText (message), line2, juce::Justification::centredLeft, 1, 0.7f);
         }
     }
@@ -372,15 +372,15 @@ void MainView::paint (juce::Graphics& g)
     if (openDrawer != Drawer::none)
     {
         auto drawer = bounds.withTrimmedBottom (tabBarH + stripBlockHeight()).removeFromBottom (drawerH);
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (drawer);
 
         auto paintCell = [&] (const gc::Rect<int>& cell, const gc::String& text,
                               std::uint32_t fill, std::uint32_t textColour)
         {
-            g.setColour (juce::Colour (fill));
+            g.setColour (gc::Colour (fill));
             g.fillRect (cell);
-            g.setColour (juce::Colour (textColour));
+            g.setColour (gc::Colour (textColour));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
             g.drawText (toolkitText (text), cell, juce::Justification::centred);
         };
@@ -421,9 +421,9 @@ void MainView::paint (juce::Graphics& g)
     {
         auto cell = tabCell (t);
         const bool active = (int) tabIndex == t;
-        g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (cell);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
         g.drawText (toolkitText (tabName (t)), cell, juce::Justification::centred);
     }

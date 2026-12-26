@@ -17,16 +17,16 @@ using Pad = PadUiColours;
 //==============================================================================
 void ArrangeTimeline::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::background));
+    g.fillAll (gc::Colour (Pad::background));
 
     const auto geo = geometry();
 
     // ---- the header ----
     {
         const auto toggle = geo.playToggle();
-        g.setColour (juce::Colour (feed.arrange.arrangementPlay ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (feed.arrange.arrangementPlay ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (toggle);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
         g.drawText (toolkitText (feed.arrange.arrangementPlay ? "PLAY-ON" : "PLAY-OFF"), toggle, juce::Justification::centred);
 
@@ -39,11 +39,11 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         // overprint - the hint replaces the readout while the lanes scroll.
         if (headerCaptureReadoutVisible())
         {
-            g.setColour (juce::Colour (feed.captureActive ? Pad::rtTeal : Pad::detailText));
+            g.setColour (gc::Colour (feed.captureActive ? Pad::rtTeal : Pad::detailText));
             g.drawText (toolkitText (capture), readout, juce::Justification::centredLeft);
         }
 
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.setFont (12.0f);
         {
             const auto hintText = headerHintText();
@@ -57,19 +57,19 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         // Story 16: the Export card's toggle (a card inside Arrange - never a
         // tab; §1).
         const auto exportButton = geo.exportToggle();
-        g.setColour (juce::Colour (exportOpen_ ? Pad::buttonActive : Pad::buttonIdle));
+        g.setColour (gc::Colour (exportOpen_ ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (exportButton);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
         g.drawText (toolkitText ("EXPORT"), exportButton, juce::Justification::centred);
     }
 
     // ---- the ruler (numbered bars - every 16) ----
     {
-        g.setColour (juce::Colour (Pad::paneBackground));
+        g.setColour (gc::Colour (Pad::paneBackground));
         g.fillRect (geo.ruler());
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain)));
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         for (int bar = 0; bar < gc::core::kMaxArrangementBars; bar += 16)
         {
             const int x = geo.barToX (bar);
@@ -85,11 +85,11 @@ void ArrangeTimeline::paint (juce::Graphics& g)
     {
         const std::uint32_t trackColour = Pad::trackColours[(std::size_t) (t % 8)];
         auto nameCell = geo.laneName (t);
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (nameCell);
-        g.setColour (juce::Colour (trackColour));
+        g.setColour (gc::Colour (trackColour));
         g.fillRect (nameCell.removeFromLeft (4));
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (12.0f);
         g.drawText (toolkitText (feed.trackNames[t]), nameCell.reduced (4, 0), juce::Justification::centredLeft);
 
@@ -104,11 +104,11 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                                    : state == (int) gc::core::engine::StreamState::preparing ? "PRE"
                                    : state == (int) gc::core::engine::StreamState::missing ? "MISS"
                                    : "IDLE";
-            g.setColour (juce::Colour (state == (int) gc::core::engine::StreamState::missing ? Pad::dangerRefusal
+            g.setColour (gc::Colour (state == (int) gc::core::engine::StreamState::missing ? Pad::dangerRefusal
                                            : state == (int) gc::core::engine::StreamState::preparing ? Pad::tierActive
                                            : Pad::detailText));
             g.fillRect (chip);
-            g.setColour (juce::Colour (Pad::background));
+            g.setColour (gc::Colour (Pad::background));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
             g.drawText (toolkitText (text), chip, juce::Justification::centred);
 
@@ -119,7 +119,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             const auto drops = t < (int) feed.trackUnderruns.size() ? feed.trackUnderruns[(std::size_t) t] : 0;
             if (drops > 0)
             {
-                g.setColour (juce::Colour (Pad::dangerRefusal));
+                g.setColour (gc::Colour (Pad::dangerRefusal));
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
                 g.drawText (toolkitText (laneDropText (t)),
                             chip.translated (-(chip.getWidth() + 4), 0).withWidth (chip.getWidth() + 2),
@@ -128,7 +128,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         }
 
         auto body = geo.laneBody (t);
-        g.setColour (juce::Colour (t % 2 == 0 ? Pad::background : Pad::rowStripe));
+        g.setColour (gc::Colour (t % 2 == 0 ? Pad::background : Pad::rowStripe));
         g.fillRect (body);
 
         // The audio REGIONS (track-coloured blocks with the name + the
@@ -147,14 +147,14 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                                        : region.lengthBars;
             auto rect = geo.regionRect (t, startBar, lengthBars);
             const auto blockRect = rect;
-            g.setColour (juce::Colour (trackColour).withAlpha (0.55f));
+            g.setColour (gc::Colour (trackColour).withAlpha (0.55f));
             g.fillRect (rect);
-            g.setColour (juce::Colour (trackColour));
+            g.setColour (gc::Colour (trackColour));
             g.drawRect (rect, 1);
             // The bounded 64-bucket waveform (the shells' cache; no decode).
             if (i < feed.regionPeaks.size())
             {
-                g.setColour (juce::Colour (Pad::background).withAlpha (0.8f));
+                g.setColour (gc::Colour (Pad::background).withAlpha (0.8f));
                 const int midY = rect.getCentreY();
                 const int bucketW = gc::maxOf (1, rect.getWidth() / 64);
                 for (int bucket = 0; bucket < 64; ++bucket)
@@ -166,7 +166,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                     g.fillRect (rect.getX() + bucket * bucketW, midY - h, bucketW, h * 2);
                 }
             }
-            g.setColour (juce::Colour (Pad::background));
+            g.setColour (gc::Colour (Pad::background));
             g.setFont (11.0f);
             g.drawText (toolkitText (region.name), rect.reduced (3, 0), juce::Justification::centred, 1);
 
@@ -177,10 +177,10 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             if (region.id == feed.selectedRegionId && ! isDragged)
             {
                 auto zone = rect.removeFromLeft (Geometry::removeZonePx);
-                g.setColour (juce::Colour (Pad::dangerRefusal));
+                g.setColour (gc::Colour (Pad::dangerRefusal));
                 g.drawText (toolkitText ("X"), zone, juce::Justification::centred);
                 const auto grip = geo.regionGrip (blockRect, t);
-                g.setColour (juce::Colour (Pad::tierActive));
+                g.setColour (gc::Colour (Pad::tierActive));
                 g.fillRect (grip);
                 const bool gripRight = grip.getX() >= blockRect.getRight();
                 const bool gripLeft = grip.getRight() <= blockRect.getX();
@@ -208,18 +208,18 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                                      ? dragPreviewStart : span.startBar;
             const int endBar = isDragged && previewActive ? dragPreviewEnd : span.endBar;
             auto rect = geo.spanRect (t, startBar, endBar);
-            g.setColour (juce::Colour (trackColour).withAlpha (0.8f));
+            g.setColour (gc::Colour (trackColour).withAlpha (0.8f));
             g.fillRect (rect);
-            g.setColour (juce::Colour (trackColour));
+            g.setColour (gc::Colour (trackColour));
             g.drawRect (rect, 1);
             // Story 17: the span card's selection is visible (a widened hit
             // rect must not make the target ambiguous).
             if (span.clipId == selectedSpanClipId_ && span.startBar == selectedSpanStart_)
             {
-                g.setColour (juce::Colour (Pad::tierActive));
+                g.setColour (gc::Colour (Pad::tierActive));
                 g.drawRect (rect, 2);
             }
-            g.setColour (juce::Colour (Pad::background));
+            g.setColour (gc::Colour (Pad::background));
             g.setFont (11.0f);
             g.drawText (toolkitText (clipName (span.clipId)), rect.reduced (3, 0), juce::Justification::centred, 1);
 
@@ -227,10 +227,10 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             if (span.clipId == feed.selectedClipId && ! isDragged)
             {
                 auto zone = rect.removeFromLeft (Geometry::removeZonePx);
-                g.setColour (juce::Colour (Pad::dangerRefusal));
+                g.setColour (gc::Colour (Pad::dangerRefusal));
                 g.drawText (toolkitText ("X"), zone, juce::Justification::centred);
                 auto edge = rect.removeFromRight (Geometry::edgeDragPx);
-                g.setColour (juce::Colour (Pad::tierActive));
+                g.setColour (gc::Colour (Pad::tierActive));
                 g.fillRect (edge);
             }
         }
@@ -241,9 +241,9 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             const int startBar = previewActive ? dragPreviewStart : dragSpan.startBar;
             const int endBar = previewActive ? dragPreviewEnd : dragSpan.endBar;
             auto rect = geo.spanRect (t, startBar, endBar);
-            g.setColour (juce::Colour (trackColour).withAlpha (0.35f));
+            g.setColour (gc::Colour (trackColour).withAlpha (0.35f));
             g.fillRect (rect);
-            g.setColour (juce::Colour (Pad::tierActive));
+            g.setColour (gc::Colour (Pad::tierActive));
             g.drawRect (rect, 1);
         }
     }
@@ -252,9 +252,9 @@ void ArrangeTimeline::paint (juce::Graphics& g)
     // ---- story 31 (D31-d): the lane scroll bar (name column's right edge) ----
     if (geo.lanesScrollable())
     {
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (geo.laneScrollTrack());
-        g.setColour (juce::Colour (laneScrollDrag_ ? Pad::tierActive : Pad::detailText));
+        g.setColour (gc::Colour (laneScrollDrag_ ? Pad::tierActive : Pad::detailText));
         g.fillRect (geo.laneScrollThumb());
     }
 
@@ -262,7 +262,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
     {
         const int x = geo.barToX ((int) feed.arrange.playheadBar);
         const float bottom = (float) geo.laneViewport().getBottom();
-        g.setColour (juce::Colour (Pad::rtTeal));
+        g.setColour (gc::Colour (Pad::rtTeal));
         g.drawLine ((float) x, (float) geo.ruler().getY(), (float) x, bottom, 2.0f);
     }
 }

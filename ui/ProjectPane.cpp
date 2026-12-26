@@ -23,18 +23,18 @@ ProjectPane::ProjectPane (Listener& listenerIn)
     listViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     addAndMakeVisible (listViewport);
 
-    renameField.setColour (juce::TextEditor::backgroundColourId, juce::Colour (Pad::paneBackground));
-    renameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
-    renameField.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (Pad::tierActive));
-    renameField.setColour (juce::TextEditor::textColourId, juce::Colour (Pad::text));
+    renameField.setColour (juce::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
+    renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    renameField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
+    renameField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
     renameField.setFont (juce::FontOptions (14.0f));
-    renameField.setTextToShowWhenEmpty ("new project name", juce::Colour (Pad::detailText));
+    renameField.setTextToShowWhenEmpty ("new project name", gc::Colour (Pad::detailText));
     renameField.onTextChange = [this]
     {
         if (renameRefusal_.isNotEmpty())
         {
             renameRefusal_.clear();
-            renameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+            renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
         }
         repaint();
     };
@@ -248,7 +248,7 @@ void ProjectPane::commitRename()
     if (trimmed.isEmpty())
     {
         renameRefusal_ = "enter a project name";
-        renameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::dangerRefusal));
+        renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::dangerRefusal));
         repaint();
         return;
     }
@@ -266,7 +266,7 @@ void ProjectPane::cancelRename()
     renameRefusal_.clear();
     renameField.setVisible (false);
     renameField.setText (toolkitText (gc::String()), false);
-    renameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
+    renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     layoutList();
     repaint();
 }
@@ -388,25 +388,25 @@ void ProjectPane::listMouseDown (const juce::MouseEvent& event)
 
 void ProjectPane::paintList (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::paneBackground));
+    g.fillAll (gc::Colour (Pad::paneBackground));
     for (int i = 0; i < names_.size(); ++i)
     {
         auto row = gc::Rect<int> (0, i * listRowH, listContent.getWidth(), listRowH);
         const bool isActive = names_[i].equalsIgnoreCase (active_);
         const bool isSelected = rowSelected (i);
-        g.setColour (juce::Colour (isActive ? Pad::rowStripe : Pad::paneBackground));
+        g.setColour (gc::Colour (isActive ? Pad::rowStripe : Pad::paneBackground));
         g.fillRect (row);
         if (isActive)
         {
-            g.setColour (juce::Colour (Pad::tierActive));
+            g.setColour (gc::Colour (Pad::tierActive));
             g.fillRect (row.removeFromLeft (4));
         }
         if (isSelected)
         {
-            g.setColour (juce::Colour (Pad::tierActive));
+            g.setColour (gc::Colour (Pad::tierActive));
             g.drawRect (gc::Rect<int> (0, i * listRowH, listContent.getWidth(), listRowH), 2);
         }
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (15.0f, isActive ? juce::Font::bold : juce::Font::plain)));
         g.drawText (toolkitText (names_[i]), row.reduced (12, 0), juce::Justification::centredLeft, true);
     }
@@ -414,33 +414,33 @@ void ProjectPane::paintList (juce::Graphics& g)
 
 void ProjectPane::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (Pad::background));
+    g.fillAll (gc::Colour (Pad::background));
     auto bounds = getLocalBounds();
-    g.setColour (juce::Colour (Pad::paneBackground));
+    g.setColour (gc::Colour (Pad::paneBackground));
     g.fillRect (bounds);
 
     // Header: title readout, NEW and CLOSE.
     {
         const auto h = header();
-        g.setColour (juce::Colour (Pad::rowStripe));
+        g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (h);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
         auto title = h.reduced (12, 0);
         title.removeFromRight (144);
         g.drawText (toolkitText (titleText()), title, juce::Justification::centredLeft);
 
         const auto newC = newCell();
-        g.setColour (juce::Colour (Pad::tierActive));
+        g.setColour (gc::Colour (Pad::tierActive));
         g.fillRect (newC);
-        g.setColour (juce::Colour (Pad::background));
+        g.setColour (gc::Colour (Pad::background));
         g.setFont (13.0f);
         g.drawText (toolkitText ("NEW"), newC, juce::Justification::centred);
 
         const auto closeC = closeCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (closeC);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText ("CLOSE"), closeC, juce::Justification::centred);
     }
 
@@ -448,16 +448,16 @@ void ProjectPane::paint (juce::Graphics& g)
     if (renaming_)
     {
         const auto done = renameDoneCell();
-        g.setColour (juce::Colour (Pad::tierActive));
+        g.setColour (gc::Colour (Pad::tierActive));
         g.fillRect (done);
-        g.setColour (juce::Colour (Pad::background));
+        g.setColour (gc::Colour (Pad::background));
         g.setFont (13.0f);
         g.drawText (toolkitText ("DONE"), done, juce::Justification::centred);
 
         const auto cancel = renameCancelCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (cancel);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText ("CANCEL"), cancel, juce::Justification::centred);
     }
     else
@@ -467,15 +467,15 @@ void ProjectPane::paint (juce::Graphics& g)
             const auto cell = actionCell (i);
             const bool enabled = actionEnabled (i);
             const bool destructive = i == 3 || i == 4;
-            g.setColour (juce::Colour (enabled ? (destructive ? Pad::dangerRefusal : Pad::buttonIdle)
+            g.setColour (gc::Colour (enabled ? (destructive ? Pad::dangerRefusal : Pad::buttonIdle)
                                                : Pad::paneBackground));
             g.fillRect (cell);
             if (destructive)
             {
-                g.setColour (juce::Colour (enabled ? Pad::dangerRefusal : Pad::rowStripe));
+                g.setColour (gc::Colour (enabled ? Pad::dangerRefusal : Pad::rowStripe));
                 g.drawRect (cell, 1);
             }
-            g.setColour (juce::Colour (enabled ? (destructive ? Pad::background : Pad::text)
+            g.setColour (gc::Colour (enabled ? (destructive ? Pad::background : Pad::text)
                                                : Pad::detailText));
             g.setFont (12.0f);
             g.drawFittedText (toolkitText (actionText (i)), cell.reduced (2, 0), juce::Justification::centred, 1, 0.7f);
@@ -485,7 +485,7 @@ void ProjectPane::paint (juce::Graphics& g)
     // The list's empty state (the Viewport's content paints the rows).
     if (names_.isEmpty())
     {
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.setFont (14.0f);
         g.drawText (toolkitText ("no projects yet - tap NEW"), listArea().reduced (12), juce::Justification::centred);
     }
@@ -494,31 +494,31 @@ void ProjectPane::paint (juce::Graphics& g)
     if (pendingDelete_.isNotEmpty())
     {
         const auto card = deleteCardBounds();
-        g.setColour (juce::Colour (Pad::paneBackground));
+        g.setColour (gc::Colour (Pad::paneBackground));
         g.fillRect (card);
-        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setColour (gc::Colour (Pad::dangerRefusal));
         g.drawRect (card, 2);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
         auto body = card.reduced (10, 8);
         g.drawText (toolkitText (deleteTitleText()), body.removeFromTop (28), juce::Justification::centredLeft);
-        g.setColour (juce::Colour (Pad::detailText));
+        g.setColour (gc::Colour (Pad::detailText));
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f,
                                                   juce::Font::plain)));
         g.drawFittedText (toolkitText (deleteBodyText (pendingDelete_)), body.withTrimmedBottom (rowH + 4),
                           juce::Justification::topLeft, 8, 1.0f);
 
         const auto del = deleteConfirmCell();
-        g.setColour (juce::Colour (Pad::dangerRefusal));
+        g.setColour (gc::Colour (Pad::dangerRefusal));
         g.fillRect (del);
-        g.setColour (juce::Colour (Pad::background));
+        g.setColour (gc::Colour (Pad::background));
         g.setFont (13.0f);
         g.drawText (toolkitText ("DELETE"), del, juce::Justification::centred);
 
         const auto cancel = deleteCancelCell();
-        g.setColour (juce::Colour (Pad::buttonIdle));
+        g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (cancel);
-        g.setColour (juce::Colour (Pad::text));
+        g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText ("CANCEL"), cancel, juce::Justification::centred);
     }
 }
