@@ -203,6 +203,12 @@ Engine, DSP, undo, the container version, the manual, user-visible behaviour.
   a system include and per-source warnings off for `miniz.c` on MSVC and
   clang. Root and Android CMakeLists needed no functional change (language C
   is already enabled and the properties follow the subdirectory).
+- Refusal text: the existing user-facing strings are byte-identical (including
+  the em-dash separators in the wav-import refusal reasons; restored in
+  `2f4625e` after QA caught two lost dashes). One refusal-only tightening:
+  any damaged/corrupt zip entry now refuses with the existing text "the
+  archive entry could not be opened" instead of importing partial bytes -
+  the story-43 reader never reports `ok` for a damaged entry (D43-d).
 - Manual untouched; `[no-manual]` (no user-facing behaviour changed).
 
 ## Risks
