@@ -15,7 +15,7 @@ using Pad = PadUiColours;
 // BACK / AUD / ASSIGN), the compact assign chooser when open, and the
 // refusal line (the visible reason — never silent).
 //==============================================================================
-void SampleEditor::paint (juce::Graphics& g)
+void SampleEditor::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::paneBackground));
 

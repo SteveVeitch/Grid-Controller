@@ -391,7 +391,7 @@ void ManualPane::resized()
 }
 
 //==============================================================================
-void ManualPane::paint (juce::Graphics& g)
+void ManualPane::paint (gc::Graphics& g)
 {
     if (getWidth() != layoutWidth || chapterIndex != layoutChapter)
         rebuildLayout();

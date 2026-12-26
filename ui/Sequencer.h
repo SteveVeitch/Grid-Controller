@@ -798,7 +798,7 @@ public:
     //==========================================================================
     // juce::Component
     //==========================================================================
-    void paint (juce::Graphics& g) override;
+    void paint (gc::Graphics& g) override;
     void resized() override;
 
     void mouseDown (const juce::MouseEvent& event) override;
@@ -936,7 +936,7 @@ private:
     // Story 20: the modal chooser's one press handler and its emit.
     void handlePresetCardPress (gc::Point<int> position);
     void emitPendingPreset();
-    void paintPresetCard (juce::Graphics& g) const;
+    void paintPresetCard (gc::Graphics& g) const;
     // Story 39: the chooser's stage/confirm helpers (the one place the name
     // field's visibility and bounds follow the card state).
     void setupPatternNameField();
@@ -945,7 +945,7 @@ private:
     void commitPatternSave();
     void emitPatternSave (const gc::String& name);
     void emitPatternLoad (const gc::String& name);
-    void paintPresetStatusBlock (juce::Graphics& g, int x, int y, int width) const;
+    void paintPresetStatusBlock (gc::Graphics& g, int x, int y, int width) const;
 
     Listener& listener;
 

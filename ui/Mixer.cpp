@@ -15,7 +15,7 @@ using Pad = PadUiColours;   // the token alias the components use (MainView's pa
 // slots in chain order, M/S, the routing row), the master strip (level + its
 // two insert slots - no pan anywhere, D6) and the Sends summary card.
 //==============================================================================
-void Mixer::paint (juce::Graphics& g)
+void Mixer::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
     g.setFont (13.0f);

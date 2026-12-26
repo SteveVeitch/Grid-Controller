@@ -97,7 +97,7 @@ void PadGrid::resized()
 // engine mask), selected (orange border, UI-transient). Unassigned pads render
 // visibly as such.
 //==============================================================================
-void PadGrid::paint (juce::Graphics& g)
+void PadGrid::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
 

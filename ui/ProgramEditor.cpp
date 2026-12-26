@@ -39,7 +39,7 @@ void ProgramEditor::resized()
 // editing surface; the marker shows the last hit/audition velocity), and the
 // mute-group ACTIVITY chips with their commanded overlay.
 //==============================================================================
-void ProgramEditor::paint (juce::Graphics& g)
+void ProgramEditor::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
 
@@ -242,7 +242,7 @@ void ProgramEditor::paint (juce::Graphics& g)
 // card and the source card (the peaks waveform + the loop handles of the
 // selected zone).
 //==============================================================================
-void ProgramEditor::paintMelodic (juce::Graphics& g)
+void ProgramEditor::paintMelodic (gc::Graphics& g)
 {
     // ---- header: the pad + the kind badge ----
     {

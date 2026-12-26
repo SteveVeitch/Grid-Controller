@@ -107,7 +107,7 @@ public:
     [[nodiscard]] gc::Rect<int> deleteCancelCell() const;
     [[nodiscard]] juce::TextEditor& renameEditor() noexcept { return renameField; }
 
-    void paint (juce::Graphics& g) override;
+    void paint (gc::Graphics& g) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent& event) override;
     void visibilityChanged() override;
@@ -116,12 +116,12 @@ private:
     struct ListContent final : public juce::Component
     {
         explicit ListContent (ProjectPane& ownerIn) : owner (ownerIn) {}
-        void paint (juce::Graphics& g) override { owner.paintList (g); }
+        void paint (gc::Graphics& g) override { owner.paintList (g); }
         void mouseDown (const juce::MouseEvent& event) override { owner.listMouseDown (event); }
         ProjectPane& owner;
     };
 
-    void paintList (juce::Graphics& g);
+    void paintList (gc::Graphics& g);
     void listMouseDown (const juce::MouseEvent& event);
     [[nodiscard]] int rowAt (int y) const;
     void selectRow (int index);

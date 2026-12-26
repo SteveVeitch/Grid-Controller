@@ -386,7 +386,7 @@ void ProjectPane::listMouseDown (const juce::MouseEvent& event)
     selectRow (rowAt ((int) event.position.y));
 }
 
-void ProjectPane::paintList (juce::Graphics& g)
+void ProjectPane::paintList (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::paneBackground));
     for (int i = 0; i < names_.size(); ++i)
@@ -412,7 +412,7 @@ void ProjectPane::paintList (juce::Graphics& g)
     }
 }
 
-void ProjectPane::paint (juce::Graphics& g)
+void ProjectPane::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
     auto bounds = getLocalBounds();

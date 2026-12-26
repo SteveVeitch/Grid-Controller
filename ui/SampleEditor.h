@@ -284,7 +284,7 @@ public:
     //==========================================================================
     // juce::Component
     //==========================================================================
-    void paint (juce::Graphics& g) override;
+    void paint (gc::Graphics& g) override;
     void resized() override;
 
     void mouseDown (const juce::MouseEvent& event) override;

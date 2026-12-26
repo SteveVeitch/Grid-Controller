@@ -74,7 +74,7 @@ public:
     static gc::Font bodyFont();
     static gc::Font boldBodyFont();
 
-    void paint (juce::Graphics&) override;
+    void paint (gc::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;

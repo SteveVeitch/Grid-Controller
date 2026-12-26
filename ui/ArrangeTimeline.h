@@ -306,7 +306,7 @@ public:
         //======================================================================
         // juce::Component
         //======================================================================
-        void paint (juce::Graphics& g) override
+        void paint (gc::Graphics& g) override
         {
             using Pad = PadUiColours;
             g.fillAll (gc::Colour (Pad::paneBackground));
@@ -652,7 +652,7 @@ public:
         [[nodiscard]] gc::Rect<int> lengthMinus() const { return row (2).removeFromLeft (48).reduced (2, 2); }
         [[nodiscard]] gc::Rect<int> lengthPlus() const { return row (2).removeFromRight (48).reduced (2, 2); }
 
-        void paint (juce::Graphics& g) override
+        void paint (gc::Graphics& g) override
         {
             using Pad = PadUiColours;
             g.fillAll (gc::Colour (Pad::paneBackground));
@@ -812,7 +812,7 @@ public:
         [[nodiscard]] gc::Rect<int> messageRow() const { return row (4); }
 
         //======================================================================
-        void paint (juce::Graphics& g) override
+        void paint (gc::Graphics& g) override
         {
             using Pad = PadUiColours;
             g.fillAll (gc::Colour (Pad::paneBackground));
@@ -1356,7 +1356,7 @@ public:
     //==========================================================================
     // juce::Component
     //==========================================================================
-    void paint (juce::Graphics& g) override;
+    void paint (gc::Graphics& g) override;
     void resized() override
     {
         // Story 24: closing a card returns the lanes to the top (the clamp

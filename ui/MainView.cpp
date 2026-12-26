@@ -103,7 +103,7 @@ MainView::ChromeCells MainView::chromeCells() const
 // everything else is painted here), the transport strip (all numbers in the
 // mono face — position, latency, budget counts) and the tab bar.
 //==============================================================================
-void MainView::paint (juce::Graphics& g)
+void MainView::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
 

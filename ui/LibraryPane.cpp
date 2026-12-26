@@ -565,7 +565,7 @@ void LibraryPane::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWhee
 // recorded-source chip per §3) — the editor/overlay children paint over the
 // pane.
 //==============================================================================
-void LibraryPane::paint (juce::Graphics& g)
+void LibraryPane::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
 

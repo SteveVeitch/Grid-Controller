@@ -416,7 +416,7 @@ public:
     //==========================================================================
     // juce::Component
     //==========================================================================
-    void paint (juce::Graphics& g) override;
+    void paint (gc::Graphics& g) override;
     void resized() override
     {
         searchField.setBounds (searchCell());   // the token-styled field (the soft keyboard rises from it)

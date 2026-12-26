@@ -123,7 +123,7 @@ bool Sequencer::recomputeGeometry (int firstColIn)
 // and the playhead column (RT telemetry, the padPlaying token). Numbers render
 // in the mono face; the amber Accent marks the selection.
 //==============================================================================
-void Sequencer::paint (juce::Graphics& g)
+void Sequencer::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::paneBackground));
 
@@ -1798,7 +1798,7 @@ void Sequencer::handlePresetCardPress (gc::Point<int> position)
         }
 }
 
-void Sequencer::paintPresetStatusBlock (juce::Graphics& g, int x, int y, int width) const
+void Sequencer::paintPresetStatusBlock (gc::Graphics& g, int x, int y, int width) const
 {
     g.setColour (gc::Colour (presetResult.outcome == PresetResult::Outcome::refused ? Pad::dangerRefusal
                                                                                         : Pad::detailText));
@@ -1837,7 +1837,7 @@ void Sequencer::paintPresetStatusBlock (juce::Graphics& g, int x, int y, int wid
                       gc::Justification::centredLeft, 1, 0.8f);
 }
 
-void Sequencer::paintPresetCard (juce::Graphics& g) const
+void Sequencer::paintPresetCard (gc::Graphics& g) const
 {
     if (presetCard == PresetCard::closed)
         return;

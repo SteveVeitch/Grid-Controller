@@ -14,7 +14,7 @@ using Pad = PadUiColours;
 // numbers; tokens only (the §2 palette; teal stays the capture-telemetry
 // precedent).
 //==============================================================================
-void SessionGrid::paint (juce::Graphics& g)
+void SessionGrid::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
 

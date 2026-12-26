@@ -15,7 +15,7 @@ using Pad = PadUiColours;
 // name and the bounded peak waveform, D7), the drag previews and the playhead
 // (telemetry - AD-4). Mono numbers; tokens only; no loop brace (D6).
 //==============================================================================
-void ArrangeTimeline::paint (juce::Graphics& g)
+void ArrangeTimeline::paint (gc::Graphics& g)
 {
     g.fillAll (gc::Colour (Pad::background));
 

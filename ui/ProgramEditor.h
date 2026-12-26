@@ -705,13 +705,13 @@ public:
     //==========================================================================
     // juce::Component
     //==========================================================================
-    void paint (juce::Graphics& g) override;
+    void paint (gc::Graphics& g) override;
     void resized() override;
 
 private:
     // Story 12: the melodic card's paint (the kind's branch — the drum
     // surface is the body of paint()).
-    void paintMelodic (juce::Graphics& g);
+    void paintMelodic (gc::Graphics& g);
 
 public:
     void mouseDown (const juce::MouseEvent& event) override

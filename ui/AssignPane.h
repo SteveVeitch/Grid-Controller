@@ -106,7 +106,7 @@ public:
         }
     }
 
-    void paint (juce::Graphics& g) override
+    void paint (gc::Graphics& g) override
     {
         g.fillAll (gc::Colour (PadUiColours::paneBackground));
         g.setColour (gc::Colour (PadUiColours::text));
@@ -138,7 +138,7 @@ private:
         return (int) entries.size();
     }
 
-    void paintListBoxItem (int rowNumber, juce::Graphics& g, int width, int height, bool rowIsSelected) override
+    void paintListBoxItem (int rowNumber, gc::Graphics& g, int width, int height, bool rowIsSelected) override
     {
         gc::ignoreUnused (rowIsSelected);
         if (rowNumber < 0 || rowNumber >= (int) entries.size())
