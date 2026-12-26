@@ -6,7 +6,6 @@
 #include "base/String.h"
 #include "base/StringArray.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -136,7 +135,7 @@ void Sequencer::paint (gc::Graphics& g)
         g.fillRect (cell);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText (toolkitText (gc::String ("B") + gc::String (b)), cell, gc::Justification::centred);
+        g.drawText (gc::String (gc::String ("B") + gc::String (b)), cell, gc::Justification::centred, true);
     }
 
     // ---- the pattern settings row: length + swing ----
@@ -147,7 +146,7 @@ void Sequencer::paint (gc::Graphics& g)
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int lengthValue = drag == Drag::settingsLength ? dragPreview : pattern.length;
-        g.drawText (toolkitText (gc::String::formatted ("LEN %d", lengthValue)), lengthCell, gc::Justification::centred);
+        g.drawText (gc::String (gc::String::formatted ("LEN %d", lengthValue)), lengthCell, gc::Justification::centred, true);
 
         const auto swingCell = geometry.swingCell();
         g.setColour (gc::Colour (Pad::buttonIdle));
@@ -155,7 +154,7 @@ void Sequencer::paint (gc::Graphics& g)
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int swingValue = drag == Drag::settingsSwing ? dragPreview : pattern.swing;
-        g.drawText (toolkitText (gc::String::formatted ("SWING %d%%", swingValue)), swingCell, gc::Justification::centred);
+        g.drawText (gc::String (gc::String::formatted ("SWING %d%%", swingValue)), swingCell, gc::Justification::centred, true);
 
         // Story 30: the pattern-length stepper cells (- and +). A stepper that
         // cannot move further paints dimmed and issues nothing (the tempo
@@ -166,7 +165,7 @@ void Sequencer::paint (gc::Graphics& g)
         g.fillRect (minusCell);
         g.setColour (gc::Colour (minusInert ? Pad::detailText : Pad::text));
         g.setFont (monoFont (16.0f));
-        g.drawText (toolkitText ("-"), minusCell, gc::Justification::centred);
+        g.drawText (gc::String ("-"), minusCell, gc::Justification::centred, true);
 
         const auto plusCell = geometry.lengthPlusCell();
         const bool plusInert = ladderUp (pattern.length) == pattern.length;
@@ -174,7 +173,7 @@ void Sequencer::paint (gc::Graphics& g)
         g.fillRect (plusCell);
         g.setColour (gc::Colour (plusInert ? Pad::detailText : Pad::text));
         g.setFont (monoFont (16.0f));
-        g.drawText (toolkitText ("+"), plusCell, gc::Justification::centred);
+        g.drawText (gc::String ("+"), plusCell, gc::Justification::centred, true);
     }
 
     // ---- the record/quantise row (story 10, dual edit surfaces — the same
@@ -189,7 +188,7 @@ void Sequencer::paint (gc::Graphics& g)
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int countInValue = drag == Drag::settingsCountIn ? dragPreview : pattern.countInBars;
-        g.drawText (toolkitText (gc::String::formatted ("IN %d", countInValue)), inCell, gc::Justification::centred);
+        g.drawText (gc::String (gc::String::formatted ("IN %d", countInValue)), inCell, gc::Justification::centred, true);
 
         const auto strengthCell = geometry.strengthCell();
         g.setColour (gc::Colour (Pad::buttonIdle));
@@ -197,21 +196,21 @@ void Sequencer::paint (gc::Graphics& g)
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int strengthValue = drag == Drag::settingsStrength ? dragPreview : pattern.quantiseStrength;
-        g.drawText (toolkitText (gc::String::formatted ("Q %d%%", strengthValue)), strengthCell, gc::Justification::centred);
+        g.drawText (gc::String (gc::String::formatted ("Q %d%%", strengthValue)), strengthCell, gc::Justification::centred, true);
 
         const auto repeatCell = geometry.repeatCell();
         g.setColour (gc::Colour (pattern.noteRepeatEnabled ? Pad::tierActive : Pad::buttonIdle));
         g.fillRect (repeatCell);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
-        g.drawText (toolkitText ("REPEAT"), repeatCell, gc::Justification::centred);
+        g.drawText (gc::String ("REPEAT"), repeatCell, gc::Justification::centred, true);
 
         const auto nowCell = geometry.quantiseNowCell();
         g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (nowCell);
         g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (monoFont (13.0f));
-        g.drawText (toolkitText ("Q>NOW"), nowCell, gc::Justification::centred);
+        g.drawText (gc::String ("Q>NOW"), nowCell, gc::Justification::centred, true);
 
         // Story 20: the preset chooser's entry cell.
         const auto presetCell = geometry.presetCell();
@@ -219,7 +218,7 @@ void Sequencer::paint (gc::Graphics& g)
         g.fillRect (presetCell);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
-        g.drawText (toolkitText ("PRESET"), presetCell, gc::Justification::centred);
+        g.drawText (gc::String ("PRESET"), presetCell, gc::Justification::centred, true);
     }
 
     // ---- Story 9a: the beat header (data display at 24 px — absolute beat
@@ -232,8 +231,8 @@ void Sequencer::paint (gc::Graphics& g)
         g.fillRect (readout);
         g.setColour (gc::Colour (geometry.zoomed() ? Pad::text : Pad::detailText));
         g.setFont (monoFont (10.0f));
-        g.drawText (toolkitText (gc::String::formatted ("x%.1f", geometry.effectiveZoom())), readout,
-                    gc::Justification::centred);
+        g.drawText (gc::String (gc::String::formatted ("x%.1f", geometry.effectiveZoom())), readout,
+                    gc::Justification::centred, true);
 
         const auto header = geometry.beatHeaderBounds().withTrimmedLeft (Geometry::nameCellW);
         g.saveState();
@@ -247,8 +246,8 @@ void Sequencer::paint (gc::Graphics& g)
                 continue;
             g.setColour (gc::Colour (Geometry::isBarBoundary (start) ? Pad::text : Pad::detailText));
             g.setFont (monoFont (10.0f));
-            g.drawText (toolkitText (gc::String (Geometry::beatNumberForColumn (start))), cell.reduced (2, 0),
-                        gc::Justification::centredLeft);
+            g.drawText (gc::String (gc::String (Geometry::beatNumberForColumn (start))), cell.reduced (2, 0),
+                        gc::Justification::centredLeft, true);
         }
         g.restoreState();
     }
@@ -260,8 +259,8 @@ void Sequencer::paint (gc::Graphics& g)
         g.fillRect (geometry.rowLabel (row));
         g.setColour (gc::Colour (Pad::detailText));
         g.setFont (monoFont (12.0f));
-        g.drawText (toolkitText (gc::String (bank * gc::core::kPadsPerBank + row)), geometry.rowLabel (row),
-                    gc::Justification::centred);
+        g.drawText (gc::String (gc::String (bank * gc::core::kPadsPerBank + row)), geometry.rowLabel (row),
+                    gc::Justification::centred, true);
     }
 
     g.saveState();
@@ -303,8 +302,8 @@ void Sequencer::paint (gc::Graphics& g)
                 {
                     // The step's velocity badge (the lane's value, mono).
                     g.setFont (monoFont (cell.getHeight() >= 24 ? 11.0f : 9.0f));
-                    g.drawText (toolkitText (gc::String (step->velocity)), cell.reduced (2),
-                                gc::Justification::bottomLeft);
+                    g.drawText (gc::String (gc::String (step->velocity)), cell.reduced (2),
+                                gc::Justification::bottomLeft, true);
                 }
                 // The non-default badges: probability / ratchet / length, top-right.
                 gc::String badges;
@@ -317,7 +316,7 @@ void Sequencer::paint (gc::Graphics& g)
                 if (badges.isNotEmpty() && cell.getWidth() >= 26)
                 {
                     g.setFont (monoFont (9.0f));
-                    g.drawText (toolkitText (badges.trim()), cell.reduced (2), gc::Justification::topRight);
+                    g.drawText (gc::String (badges.trim()), cell.reduced (2), gc::Justification::topRight, true);
                 }
                 else if (cell.getWidth() >= 6 && cell.getWidth() < 26)
                 {
@@ -348,8 +347,8 @@ void Sequencer::paint (gc::Graphics& g)
                 {
                     g.setFont (monoFont (9.0f));
                     auto textCell = cell.withBottom (cell.getBottom() - 3).reduced (2, 0);
-                    g.drawText (toolkitText (gc::String ("N") + gc::String (marks.noteCount)), textCell,
-                                gc::Justification::bottomRight);
+                    g.drawText (gc::String (gc::String ("N") + gc::String (marks.noteCount)), textCell,
+                                gc::Justification::bottomRight, true);
                 }
             }
 
@@ -391,14 +390,14 @@ void Sequencer::paint (gc::Graphics& g)
             g.setColour (gc::Colour (step->on != 0 ? Pad::text : Pad::detailText));
             g.setFont (monoFont (11.0f));
             const gc::Rect<int> label (bar.getX(), bar.getY(), bar.getWidth(), 14);
-            g.drawText (toolkitText (gc::String (velocity)), label.reduced (2, 0), gc::Justification::centred);
+            g.drawText (gc::String (gc::String (velocity)), label.reduced (2, 0), gc::Justification::centred, true);
         }
     }
     g.restoreState();
     g.setColour (gc::Colour (Pad::detailText));
     g.setFont (11.0f);
     const gc::Rect<int> velLabel (6, geometry.laneTop, Geometry::nameCellW, geometry.laneH);
-    g.drawText (toolkitText ("VEL"), velLabel, gc::Justification::centred);
+    g.drawText (gc::String ("VEL"), velLabel, gc::Justification::centred, true);
 
     // ---- Story 9a: the bar separators (every 4 beats; drawn after the grid
     // and lane so they stay visible) ----
@@ -467,7 +466,7 @@ void Sequencer::paint (gc::Graphics& g)
         // single-line fitted draw shrinks only the strings that do not fit
         // (the same pattern the preset card uses), so the full value is always
         // readable and the short cells keep the 13 px font unchanged.
-        g.drawFittedText (toolkitText (text), cell.reduced (2, 0), gc::Justification::centred, 1, 0.7f);
+        g.drawFittedText (gc::String (text), cell.reduced (2, 0), gc::Justification::centred, 1, 0.7f);
     }
 
     // ---- Story 12: the note editor (CAP-5's note lane) — the melodic row's
@@ -514,7 +513,7 @@ void Sequencer::paint (gc::Graphics& g)
             g.drawRect (cell.toFloat(), 1.0f);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (monoFont (11.0f));
-            g.drawText (toolkitText (gc::String (renderedNote)), cell.reduced (2), gc::Justification::topLeft);
+            g.drawText (gc::String (gc::String (renderedNote)), cell.reduced (2), gc::Justification::topLeft, true);
             if (isSelected && ! beingMoved)
             {
                 g.setColour (gc::Colour (Pad::tierActive));
@@ -525,8 +524,8 @@ void Sequencer::paint (gc::Graphics& g)
 
         g.setColour (gc::Colour (Pad::detailText));
         g.setFont (monoFont (11.0f));
-        g.drawText (toolkitText ("NOTE"), gc::Rect<int> (6, geometry.noteTop, Geometry::nameCellW, geometry.noteH),
-                    gc::Justification::centred);
+        g.drawText (gc::String ("NOTE"), gc::Rect<int> (6, geometry.noteTop, Geometry::nameCellW, geometry.noteH),
+                    gc::Justification::centred, true);
     }
 
     // ---- the playhead column (RT telemetry; the padPlaying token is reserved
@@ -561,7 +560,7 @@ void Sequencer::mouseDown (const gc::MouseEvent& event)
     // 2026-12-25 (F166 hands-check): a second finger starts a pinch - cancel
     // whatever the first finger armed and ignore the pointer stream until all
     // fingers are up; mouseMagnify (the shell's pinch bridge) owns the zoom.
-    if (pinchGuard.pointerDown (event.source.getIndex()))
+    if (pinchGuard.pointerDown (event.pointerIndex))
     {
         drag = Drag::none;
         dragPreview = 0;
@@ -807,7 +806,7 @@ void Sequencer::mouseDown (const gc::MouseEvent& event)
 
 void Sequencer::mouseDrag (const gc::MouseEvent& event)
 {
-    if (pinchGuard.pointerDrag (event.source.getIndex()))
+    if (pinchGuard.pointerDrag (event.pointerIndex))
         return;
     if (presetCard != PresetCard::closed)
         return;
@@ -898,7 +897,7 @@ void Sequencer::mouseDrag (const gc::MouseEvent& event)
 
 void Sequencer::mouseUp (const gc::MouseEvent& event)
 {
-    if (pinchGuard.pointerUp (event.source.getIndex()))
+    if (pinchGuard.pointerUp (event.pointerIndex))
     {
         pendingTap.valid = false;
         pendingStepper.valid = false;
@@ -1202,8 +1201,8 @@ void Sequencer::mouseWheelMove (const gc::MouseEvent& event, const gc::MouseWhee
 }
 
 //==============================================================================
-// Story 9a: pinch zoom (JUCE synthesises a two-finger pinch as mouseMagnify on
-// Android and a trackpad pinch on Windows). One anchoring rule: the column
+// Story 9a: pinch zoom (the Android host synthesises a two-finger pinch as
+// mouseMagnify; Windows sends a trackpad pinch). One anchoring rule: the column
 // under the pinch stays under it.
 //==============================================================================
 void Sequencer::mouseMagnify (const gc::MouseEvent& event, float scaleFactor)
@@ -1542,7 +1541,7 @@ void Sequencer::openPatternSave()
     pendingPatternName.clear();
     patternSaveRefusal_.clear();
     patternNameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
-    patternNameField.setText (toolkitText (nextDefaultPatternName (patternFileNames)), false);
+    patternNameField.setText (gc::String (nextDefaultPatternName (patternFileNames)), false);
     setPresetCardStage (PresetCard::patternSave);
     patternNameField.setBounds (patternNameFieldCell());
     patternNameField.grabKeyboardFocus();
@@ -1551,7 +1550,7 @@ void Sequencer::openPatternSave()
 
 void Sequencer::commitPatternSave()
 {
-    const gc::String name = fromToolkitText (patternNameField.getText()).trim();
+    const gc::String name = gc::String (patternNameField.getText()).trim();
     gc::String reason;
     if (! isValidPatternName (name, reason))
     {
@@ -1803,7 +1802,7 @@ void Sequencer::paintPresetStatusBlock (gc::Graphics& g, int x, int y, int width
     g.setColour (gc::Colour (presetResult.outcome == PresetResult::Outcome::refused ? Pad::dangerRefusal
                                                                                         : Pad::detailText));
     g.setFont (monoFont (12.0f));
-    g.drawFittedText (toolkitText (presetStatusText()), { x, y, width, 26 },
+    g.drawFittedText (gc::String (presetStatusText()), { x, y, width, 26 },
                       gc::Justification::centredLeft, 1, 0.8f);
     gc::String second;
     if (presetResult.outcome == PresetResult::Outcome::refused
@@ -1833,7 +1832,7 @@ void Sequencer::paintPresetStatusBlock (gc::Graphics& g, int x, int y, int width
     else
         second = presetMissingRoles().isNotEmpty() ? "Missing: " + presetMissingRoles()
                                                    : gc::String ("All roles mapped");
-    g.drawFittedText (toolkitText (second), { x, y + 24, width, 26 },
+    g.drawFittedText (gc::String (second), { x, y + 24, width, 26 },
                       gc::Justification::centredLeft, 1, 0.8f);
 }
 
@@ -1856,7 +1855,7 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
         g.fillRect (cell.reduced (2));
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
-        g.drawFittedText (toolkitText (text), cell.reduced (8, 4), gc::Justification::centred, 1, 0.8f);
+        g.drawFittedText (gc::String (text), cell.reduced (8, 4), gc::Justification::centred, 1, 0.8f);
     };
 
     g.saveState();
@@ -1868,7 +1867,7 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
     {
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
-        g.drawFittedText (toolkitText ("PRESETS"), { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
+        g.drawFittedText (gc::String ("PRESETS"), { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
                           gc::Justification::centredLeft, 1, 0.8f);
         for (int i = 0; i < gc::core::seq::kStepPresetFamilyCount; ++i)
         {
@@ -1886,7 +1885,7 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
         drawCell (presetBackCell(), "BACK", false);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
-        g.drawFittedText (toolkitText (familyLabel (presetFamily_)),
+        g.drawFittedText (gc::String (familyLabel (presetFamily_)),
                           { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
                           gc::Justification::centred, 1, 0.8f);
 
@@ -1907,7 +1906,7 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
     {
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
-        g.drawFittedText (toolkitText ("SAVE FILE"), { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
+        g.drawFittedText (gc::String ("SAVE FILE"), { area.getX() + 12, area.getY(), area.getWidth() - 120, 52 },
                           gc::Justification::centredLeft, 1, 0.8f);
         drawCell (patternSaveDoneCell(), "DONE", false);
         drawCell (patternSaveCancelCell(), "CANCEL", false);
@@ -1915,7 +1914,7 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
         {
             g.setColour (gc::Colour (Pad::dangerRefusal));
             g.setFont (monoFont (12.0f));
-            g.drawFittedText (toolkitText (patternSaveRefusal_),
+            g.drawFittedText (gc::String (patternSaveRefusal_),
                               { area.getX() + 12, patternNameFieldCell().getBottom() + 8, area.getWidth() - 24, 26 },
                               gc::Justification::centredLeft, 1, 0.8f);
         }
@@ -1928,7 +1927,7 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
         drawCell (presetBackCell(), "BACK", false);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (15.0f));
-        g.drawFittedText (toolkitText ("LOAD FILE"), { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
+        g.drawFittedText (gc::String ("LOAD FILE"), { area.getX() + 108, area.getY(), area.getWidth() - 216, 52 },
                           gc::Justification::centred, 1, 0.8f);
         const int listLimit = patternListLimit (presetResult.outcome != PresetResult::Outcome::none);
         for (int i = 0; i < patternFileNames.size(); ++i)
@@ -1942,7 +1941,7 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
         {
             g.setColour (gc::Colour (Pad::detailText));
             g.setFont (monoFont (12.0f));
-            g.drawFittedText (toolkitText ("no saved patterns"), { area.getX() + 12, area.getY() + 60, area.getWidth() - 24, 26 },
+            g.drawFittedText (gc::String ("no saved patterns"), { area.getX() + 12, area.getY() + 60, area.getWidth() - 24, 26 },
                               gc::Justification::centredLeft, 1, 0.8f);
         }
         if (showStatus)
@@ -1958,12 +1957,12 @@ void Sequencer::paintPresetCard (gc::Graphics& g) const
             confirmKind == ConfirmKind::patternSaveOverwrite
                 ? gc::String ("OVERWRITE ") + pendingPatternName + "?"
                 : gc::String ("OVERWRITE BANK ") + gc::String (getBank()) + "?";
-        g.drawFittedText (toolkitText (title), { area.getX() + 12, area.getY(), area.getWidth() - 24, 52 },
+        g.drawFittedText (gc::String (title), { area.getX() + 12, area.getY(), area.getWidth() - 24, 52 },
                           gc::Justification::centredLeft, 1, 0.8f);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (monoFont (12.0f));
         const gc::String summary = presetConfirmSummaryText();
-        g.drawFittedText (toolkitText (summary), { area.getX() + 12, area.getY() + 52, area.getWidth() - 24, 80 },
+        g.drawFittedText (gc::String (summary), { area.getX() + 12, area.getY() + 52, area.getWidth() - 24, 80 },
                           gc::Justification::centredLeft, 2, 0.8f);
         drawCell (presetConfirmCell(), "OVERWRITE", true);
         drawCell (presetCancelCell(), "CANCEL", false);

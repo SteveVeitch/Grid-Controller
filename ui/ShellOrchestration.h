@@ -11,8 +11,6 @@
 // The tree includes core headers and ui/ headers only (AD-1) - never a shell
 // header. Both shells and gc_ui_tests link gc_ui.
 
-#include <juce_core/juce_core.h>
-
 #include <array>
 #include <cstdint>
 #include <functional>

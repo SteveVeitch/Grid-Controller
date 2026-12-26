@@ -3,7 +3,6 @@
 #include <cmath>
 #include "base/String.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -23,8 +22,8 @@ void SampleEditor::paint (gc::Graphics& g)
     // §2's mono-data rule).
     g.setColour (gc::Colour (Pad::text));
     g.setFont (16.0f);
-    g.drawText (toolkitText (entry.name), titleBounds().removeFromLeft (titleBounds().getWidth() * 2 / 3),
-                gc::Justification::centredLeft);
+    g.drawText (gc::String (entry.name), titleBounds().removeFromLeft (titleBounds().getWidth() * 2 / 3),
+                gc::Justification::centredLeft, true);
 
     g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 12.0f, gc::Font::plain)));
     g.setColour (gc::Colour (Pad::detailText));
@@ -32,7 +31,7 @@ void SampleEditor::paint (gc::Graphics& g)
     // a double (format mismatch - the readout showed garbage like
     // "-224799036s"). Format it as seconds with two decimals and shrink-to-fit
     // so the duration survives at the 355 px cover width.
-    g.drawFittedText (toolkitText (metaText (entry.channels, entry.sampleRate, entry.lengthSamples)),
+    g.drawFittedText (gc::String (metaText (entry.channels, entry.sampleRate, entry.lengthSamples)),
                       titleBounds().removeFromRight (titleBounds().getWidth() / 3),
                       gc::Justification::centredRight, 1, 0.65f);
 
@@ -102,7 +101,7 @@ void SampleEditor::paint (gc::Graphics& g)
     // time between them — §2's mono-data rule.
     g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 12.0f, gc::Font::plain)));
     g.setColour (gc::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? Pad::dangerRefusal : Pad::text));
-    g.drawFittedText (toolkitText (infoLineText()), infoBounds(), gc::Justification::centredLeft, 1, 0.6f);
+    g.drawFittedText (gc::String (infoLineText()), infoBounds(), gc::Justification::centredLeft, 1, 0.6f);
 
     // Story 37 (D37-d): the four trim steppers in their own 44 px row.
     const auto paintStepper = [&] (const gc::Rect<int>& cell, const char* label)
@@ -111,7 +110,7 @@ void SampleEditor::paint (gc::Graphics& g)
         g.fillRect (cell);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawFittedText (toolkitText (label), cell, gc::Justification::centred, 1, 0.7f);
+        g.drawFittedText (gc::String (label), cell, gc::Justification::centred, 1, 0.7f);
     };
     paintStepper (inMinusCell(), "IN -");
     paintStepper (inPlusCell(), "IN +");
@@ -125,7 +124,7 @@ void SampleEditor::paint (gc::Graphics& g)
         g.fillRect (cell);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (toolkitText (label), cell, gc::Justification::centred);
+        g.drawText (gc::String (label), cell, gc::Justification::centred, true);
     };
     const bool fullRange = inFrame == 0 && outFrame == entry.lengthSamples;
     const bool inverted = inFrame >= outFrame && entry.lengthSamples > 0;
@@ -149,7 +148,7 @@ void SampleEditor::paint (gc::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText (chooserTrackNames[index]), cell.reduced (4, 0), gc::Justification::centred, 1);
+            g.drawText (gc::String (chooserTrackNames[index]), cell.reduced (4, 0), gc::Justification::centred, 1);
         }
         for (int bank = 0; bank < gc::core::kPadBanks; ++bank)
         {
@@ -158,7 +157,7 @@ void SampleEditor::paint (gc::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText (gc::String (bank)), cell, gc::Justification::centred);
+            g.drawText (gc::String (gc::String (bank)), cell, gc::Justification::centred, true);
         }
         for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
         {
@@ -167,7 +166,7 @@ void SampleEditor::paint (gc::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (toolkitText (gc::String (pad)), cell, gc::Justification::centred);
+            g.drawText (gc::String (gc::String (pad)), cell, gc::Justification::centred, true);
         }
     }
 
@@ -176,7 +175,7 @@ void SampleEditor::paint (gc::Graphics& g)
     {
         g.setColour (gc::Colour (Pad::dangerRefusal));
         g.setFont (12.0f);
-        g.drawText (toolkitText (refusal), getLocalBounds().removeFromBottom (18).reduced (8, 0), gc::Justification::centredLeft);
+        g.drawText (gc::String (refusal), getLocalBounds().removeFromBottom (18).reduced (8, 0), gc::Justification::centredLeft, true);
     }
 }
 
@@ -354,7 +353,7 @@ void SampleEditor::mouseDown (const gc::MouseEvent& event)
     // whatever the first finger armed (a pan candidate or a handle preview) and
     // ignore every pointer event until all fingers are up; mouseMagnify (the
     // shell's pinch bridge) owns the zoom.
-    if (pinchGuard.pointerDown (event.source.getIndex()))
+    if (pinchGuard.pointerDown (event.pointerIndex))
     {
         cancelArmedPreview();
         repaint();
@@ -484,7 +483,7 @@ void SampleEditor::mouseDown (const gc::MouseEvent& event)
 
 void SampleEditor::mouseDrag (const gc::MouseEvent& event)
 {
-    if (pinchGuard.pointerDrag (event.source.getIndex()))
+    if (pinchGuard.pointerDrag (event.pointerIndex))
     {
         cancelArmedPreview();
         return;
@@ -528,7 +527,7 @@ void SampleEditor::mouseDrag (const gc::MouseEvent& event)
 
 void SampleEditor::mouseUp (const gc::MouseEvent& event)
 {
-    if (pinchGuard.pointerUp (event.source.getIndex()))
+    if (pinchGuard.pointerUp (event.pointerIndex))
     {
         cancelArmedPreview();
         repaint();

@@ -10,10 +10,10 @@ namespace gc::ui
 // Two-finger touch bookkeeping for a component whose gestures are driven through
 // the ordinary mouseDown/mouseDrag/mouseUp stream (2026-12-25, F166 hands-check).
 //
-// JUCE's Android peer delivers each finger as its own MouseInputSource
-// (MouseEvent::source.getIndex() is the finger) and never synthesises the pinch
+// The Android host delivers each finger as its own pointer stream
+// (MouseEvent::pointerIndex is the finger) and never synthesises the pinch
 // gesture; the Android Activity bridge turns a two-finger scale gesture into
-// mouseMagnify (the same message the Windows peer sends). This guard keeps the
+// mouseMagnify (the same message the Windows host sends). This guard keeps the
 // raw pointer stream out of the way: the moment a second finger goes down it
 // reports "pinch", the component cancels whatever the first finger had armed,
 // and every pointer event is swallowed until all fingers are up - so a pinch

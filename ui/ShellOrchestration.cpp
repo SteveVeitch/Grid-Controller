@@ -1,6 +1,8 @@
 #include "ui/ShellOrchestration.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <system_error>
 
 #include "engine/Engine.h"
 #include "engine/Transport.h"
@@ -12,13 +14,24 @@
 #include "base/StringArray.h"
 #include "base/Path.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::ui::shell
 {
 //==============================================================================
 // Section 27-A: support helpers.
 //==============================================================================
+
+// Story 47: creating the patterns directory is the only filesystem touch left
+// in ui/ (the old toolkit File call went with the GUI types). Path text is
+// UTF-8; std::filesystem on Windows needs a char8_t path for that. A failed
+// create is ignored (the store's own write reports the refusal).
+void ensureDirectoryExists (const gc::String& path)
+{
+    std::error_code error;
+    const std::u8string u8 (reinterpret_cast<const char8_t*> (path.toRawUTF8()),
+                            static_cast<std::size_t> (path.getNumBytesAsUTF8()));
+    std::filesystem::create_directories (std::filesystem::path (u8), error);
+}
 
 const gc::core::project::PatternStep* findStep (const gc::core::project::Pattern& pattern, int bank, int pad, int stepIndex)
 {
@@ -1499,7 +1512,7 @@ void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
                           MainView* mainView)
 {
     const gc::String directory = patternsDirectoryFor (services);
-    static_cast<void> (juce::File (toolkitText (directory)).createDirectory());
+    ensureDirectoryExists (directory);
     const auto names = storedPatternNames (fs, services);
     if (mainView != nullptr)
         mainView->stepsPane().setPatternFiles (names);
@@ -1524,7 +1537,7 @@ void patternShellSave (MainView* mainView, const ShellMirrors& mirrors,
         fail (reason);
         return;
     }
-    static_cast<void> (juce::File (toolkitText (patternsDirectoryFor (services))).createDirectory());
+    ensureDirectoryExists (patternsDirectoryFor (services));
     auto data = patternFileFromMirror (mirrors, bank, name, names);
     data.name = name;
     if (auto status = gc::core::project::PatternFile::writePatternFile (
@@ -1720,7 +1733,7 @@ void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& 
         fail (file.name, "the pattern name '" + file.name + "' is not usable: " + reason);
         return;
     }
-    static_cast<void> (juce::File (toolkitText (patternsDirectoryFor (services))).createDirectory());
+    ensureDirectoryExists (patternsDirectoryFor (services));
     // Story 39 QA: importing never destroys a stored pattern silently - a
     // stored name (ignoring case) refuses visibly instead of overwriting.
     {

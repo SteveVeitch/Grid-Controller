@@ -3,7 +3,6 @@
 #include <algorithm>
 #include "base/String.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -124,7 +123,7 @@ void PadGrid::paint (gc::Graphics& g)
         g.fillRect (modeCells[(std::size_t) m]);
         g.setColour (gc::Colour (disabledSegment && ! active ? Pad::detailText : Pad::text));
         g.setFont (16.0f);
-        g.drawText (toolkitText (modeNames[m]), modeCells[(std::size_t) m], gc::Justification::centred);
+        g.drawText (gc::String (modeNames[m]), modeCells[(std::size_t) m], gc::Justification::centred, true);
     }
 
     // Story 12: the disabled NOTE tap's reason (the honesty rule's visible
@@ -134,8 +133,8 @@ void PadGrid::paint (gc::Graphics& g)
     {
         g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (12.0f);
-        g.drawText (toolkitText (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
-                    gc::Justification::centredLeft);
+        g.drawText (gc::String (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
+                    gc::Justification::centredLeft, true);
     }
 
     for (int b = 0; b < gc::core::kPadBanks; ++b)
@@ -152,7 +151,7 @@ void PadGrid::paint (gc::Graphics& g)
         const auto label = name.isEmpty()
                                ? gc::String ("Bank ") + gc::String (b)
                                : name;
-        g.drawText (toolkitText (label), bankCells[(std::size_t) b], gc::Justification::centred);
+        g.drawText (gc::String (label), bankCells[(std::size_t) b], gc::Justification::centred, true);
     }
 
     // Story 8: the tier strip (the framework's TierRow — ui-framework §3).
@@ -171,7 +170,7 @@ void PadGrid::paint (gc::Graphics& g)
         g.fillRect (tierCells[(std::size_t) t]);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText (toolkitText (tierNames[t]), tierCells[(std::size_t) t], gc::Justification::centred);
+        g.drawText (gc::String (tierNames[t]), tierCells[(std::size_t) t], gc::Justification::centred, true);
     }
 
     // Story 12: the disabled NOTE tap's reason (the honesty rule's visible
@@ -181,8 +180,8 @@ void PadGrid::paint (gc::Graphics& g)
     {
         g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (12.0f);
-        g.drawText (toolkitText (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
-                    gc::Justification::centredLeft);
+        g.drawText (gc::String (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
+                    gc::Justification::centredLeft, true);
     }
 
     for (int p = 0; p < gc::core::kPadsPerBank; ++p)
@@ -204,7 +203,7 @@ void PadGrid::paint (gc::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText ("MUTED"), cell.reduced (4), gc::Justification::topRight);
+            g.drawText (gc::String ("MUTED"), cell.reduced (4), gc::Justification::topRight, true);
         }
 
         // The playing flag is the brightest border; the selection frame rides
@@ -229,7 +228,7 @@ void PadGrid::paint (gc::Graphics& g)
 
         g.setColour (gc::Colour (Pad::text));
         g.setFont (12.0f);
-        g.drawText (toolkitText (gc::String (padId)), cell.reduced (5), gc::Justification::topLeft);
+        g.drawText (gc::String (gc::String (padId)), cell.reduced (5), gc::Justification::topLeft, true);
 
         // The program badge: the layer count and the distinct choke/mute
         // memberships (the program feed's data) — the grid shows what the pad
@@ -251,13 +250,13 @@ void PadGrid::paint (gc::Graphics& g)
         }
 
         g.setFont (13.0f);
-        g.drawText (toolkitText (assigned ? assignedName[(std::size_t) padId] : gc::String ("unassigned")),
-                    cell.reduced (5, 3), gc::Justification::bottomLeft);
+        g.drawText (gc::String (assigned ? assignedName[(std::size_t) padId] : gc::String ("unassigned")),
+                    cell.reduced (5, 3), gc::Justification::bottomLeft, true);
         if (badge.isNotEmpty())
         {
             g.setFont (11.0f);
             g.setColour (gc::Colour (Pad::detailText));
-            g.drawText (toolkitText (badge), cell.reduced (5, 3), gc::Justification::bottomRight);
+            g.drawText (gc::String (badge), cell.reduced (5, 3), gc::Justification::bottomRight, true);
         }
     }
 }

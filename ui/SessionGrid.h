@@ -7,7 +7,6 @@
 #include "ui/AssignPane.h"   // PadUiColours — the shared tokens (§2)
 #include "base/String.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -358,7 +357,7 @@ public:
                 if (g.slotCell (t, s).contains (position))
                 {
                     if (t == holdTrackIndex && s == holdSlotIndex
-                        && event.getDistanceFromDragStart() <= 2)
+                        && event.getDistanceFromDragStart().getDistanceFrom (gc::Point<float>()) <= 2.0f)
                         listener.sessionSlotTapped (t, s);
                     holdTrackIndex = -1;
                     holdSlotIndex = -1;
@@ -420,7 +419,7 @@ private:
         lengthPreview = 0;
         layoutRows();
         nameEditor.setVisible (true);
-        nameEditor.setText (toolkitText (editorNameDraft), juce::dontSendNotification);
+        nameEditor.setText (gc::String (editorNameDraft), false);
         nameEditor.selectAll();
         nameEditor.grabKeyboardFocus();
         repaint();
@@ -443,7 +442,7 @@ private:
     {
         if (! editorOpen)
             return;
-        const gc::String typed = fromToolkitText (nameEditor.getText()).trim();
+        const gc::String typed = gc::String (nameEditor.getText()).trim();
         if (typed.isNotEmpty() && typed != editorNameDraft)
         {
             editorNameDraft = typed;

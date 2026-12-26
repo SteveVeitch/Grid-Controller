@@ -1078,17 +1078,8 @@ private:
     Tab tabIndex = Tab::perform;   // UI-transient
 
     PadGrid padGrid;               // the Perform pane
-    struct ProgramViewport final : public gc::Viewport
-    {
-        std::function<void()> onVisibleAreaChanged;
-        void visibleAreaChanged (const gc::Rect<int>&) override
-        {
-            if (onVisibleAreaChanged != nullptr)
-                onVisibleAreaChanged();
-        }
-    };
     ProgramEditor programEditor;   // the Program pane (+ the wide inspector)
-    ProgramViewport programViewport;   // story 32: the Program pane's vertical-only host
+    gc::Viewport programViewport;  // story 32: the Program pane's vertical-only host
     Sequencer sequencer;           // story 9: the Steps pane (CAP-8 + the step lane)
     Mixer mixer;                   // story 13: the Mix pane (CAP-12)
     gc::Viewport mixerViewport;  // story 17: the Mix pane's vertical-only host

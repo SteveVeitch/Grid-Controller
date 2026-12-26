@@ -14,7 +14,7 @@
 
 namespace gc::ui
 {
-// CAP-4's pad grid (story 6): the shared JUCE component tree's first member
+// CAP-4's pad grid (story 6): the shared ui/fw component tree's first member
 // (AD-1) — one component painting the 4x4 grid internally (rect hit-testing,
 // no child pad components: the software renderer's budget is frame time), a
 // bank row (8 banks) and a play/assign/mute mode row. Both shells host it.
@@ -62,16 +62,16 @@ namespace gc::ui
 // Touches: mouseDown routes through touchDown() — THE one touch entry point.
 // The shells' automated latency legs drive exactly this method (never a bypass
 // of the component), and every pad hit leaves through the listener's
-// padGridPlayHit carrying the event's own gc::Time stamp (the OS event
-// timestamp JUCE hands over) for the shell to convert with the one
+// padGridPlayHit carrying the event's own gc::Time stamp (the host's wall-clock
+// event time) for the shell to convert with the one
 // input-latency model (AD-4). The UI never synthesises musical time.
 //
-// Multitouch (the real mechanism, triage #7/#31): JUCE delivers ONE INDEPENDENT
-// mouse event stream per touch source, so each mouseDown IS one finger —
+// Multitouch (the real mechanism, triage #7/#31): the host delivers ONE INDEPENDENT
+// pointer stream per touch source, so each mouseDown IS one finger -
 // sixteen simultaneous touches arrive as sixteen independent mouseDowns, in
-// order, none merged or dropped. No code reads a source index; per-source
+// order, none merged or dropped. PadGrid reads no pointer index; per-source
 // handling needs none. (The story's Implementation Notes once claimed
-// event.source.getIndex(); that was wrong — this comment is the correction of
+// event.pointerIndex; that was wrong - this comment is the correction of
 // record, matching the engine-ordered ring behind the shells' listener.)
 class PadGrid final : public gc::Component
                        , private AssignPane::Listener
@@ -471,7 +471,7 @@ public:
         for (int p = 0; p < gc::core::kPadsPerBank; ++p)
             if (padCells[(std::size_t) p].contains (position))
             {
-                touchDown (bank, p, event.eventTime.toMilliseconds());
+                touchDown (bank, p, event.eventWallMs);
                 return;
             }
     }
@@ -487,7 +487,7 @@ public:
     void mouseUp (const gc::MouseEvent& event) override
     {
         const auto position = event.position.toInt();
-        const std::int64_t eventWallMs = event.eventTime.toMilliseconds();
+        const std::int64_t eventWallMs = event.eventWallMs;
         for (int p = 0; p < gc::core::kPadsPerBank; ++p)
             if (padCells[(std::size_t) p].contains (position))
             {

@@ -13,7 +13,6 @@
 #include "base/String.h"
 #include "base/StringArray.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -191,8 +190,8 @@ public:
             if (newFeed == cardFeed)
                 return;
             cardFeed = newFeed;
-            if (fromToolkitText (nameField.getText()) != cardFeed.region.name)
-                nameField.setText (toolkitText (cardFeed.region.name), juce::dontSendNotification);
+            if (gc::String (nameField.getText()) != cardFeed.region.name)
+                nameField.setText (gc::String (cardFeed.region.name), false);
             repaint();
         }
 
@@ -316,21 +315,21 @@ public:
             // Name row (the touch-typable TextEditor hosts the rename).
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText ("REGION"), nameRow().removeFromLeft (60), gc::Justification::centredLeft);
+            g.drawText (gc::String ("REGION"), nameRow().removeFromLeft (60), gc::Justification::centredLeft, true);
 
             // Start row (whole bars — the −/+ steppers; story 17's bar-precise
             // control for a 1 px-wide overview region).
-            g.drawText (toolkitText ("START (BAR)"), startRow().removeFromLeft (110), gc::Justification::centredLeft);
+            g.drawText (gc::String ("START (BAR)"), startRow().removeFromLeft (110), gc::Justification::centredLeft, true);
             g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 12.0f, gc::Font::plain)));
-            g.drawText (toolkitText (gc::String (cardFeed.region.startBar)), startRow(), gc::Justification::centred);
+            g.drawText (gc::String (gc::String (cardFeed.region.startBar)), startRow(), gc::Justification::centred, true);
             g.setFont (12.0f);
 
             // Length row (whole bars, D2 — the −/+ steppers, ONE command per tap).
-            g.drawText (toolkitText ("LENGTH (BARS)"), lengthRow().removeFromLeft (110), gc::Justification::centredLeft);
+            g.drawText (gc::String ("LENGTH (BARS)"), lengthRow().removeFromLeft (110), gc::Justification::centredLeft, true);
             g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 12.0f, gc::Font::plain)));
-            g.drawText (toolkitText (gc::String (cardFeed.region.lengthBars)), lengthRow(), gc::Justification::centred);
-            g.drawText (toolkitText (gc::String ((std::int64_t) cardFeed.regionFramesTotal) + " f"),
-                        lengthRow(), gc::Justification::centredRight);
+            g.drawText (gc::String (gc::String (cardFeed.region.lengthBars)), lengthRow(), gc::Justification::centred, true);
+            g.drawText (gc::String (gc::String ((std::int64_t) cardFeed.regionFramesTotal) + " f"),
+                        lengthRow(), gc::Justification::centredRight, true);
 
             // 2026-12-10 (hands-check W91): the START/LENGTH steppers are DRAWN.
             // They were live 48 px hit targets with no paint at all, so a touch
@@ -342,10 +341,10 @@ public:
             }
             g.setColour (gc::Colour (Pad::text));
             g.setFont (14.0f);
-            g.drawText (toolkitText ("-"), startMinus(), gc::Justification::centred);
-            g.drawText (toolkitText ("+"), startPlus(), gc::Justification::centred);
-            g.drawText (toolkitText ("-"), lengthMinus(), gc::Justification::centred);
-            g.drawText (toolkitText ("+"), lengthPlus(), gc::Justification::centred);
+            g.drawText (gc::String ("-"), startMinus(), gc::Justification::centred, true);
+            g.drawText (gc::String ("+"), startPlus(), gc::Justification::centred, true);
+            g.drawText (gc::String ("-"), lengthMinus(), gc::Justification::centred, true);
+            g.drawText (gc::String ("+"), lengthPlus(), gc::Justification::centred, true);
             g.setFont (12.0f);
 
             // The waveform strip (the peaks cache; no decode here, D7), the
@@ -375,7 +374,7 @@ public:
             g.fillRect (trimInDraw - 1, strip.getY(), 3, strip.getHeight());
             g.fillRect (trimOutDraw - 1, strip.getY(), 3, strip.getHeight());
             g.setFont (10.0f);
-            g.drawText (toolkitText ("TRIM IN/OUT"), strip.removeFromBottom (14), gc::Justification::centredLeft);
+            g.drawText (gc::String ("TRIM IN/OUT"), strip.removeFromBottom (14), gc::Justification::centredLeft, true);
 
             // The fade strip (the region's outer edges; the linear fades).
             auto fade = fadeStrip();
@@ -391,18 +390,18 @@ public:
             g.fillRect (fadeOutDraw - 1, fade.getY(), 3, fade.getHeight());
             g.setFont (10.0f);
             g.setColour (gc::Colour (Pad::detailText));
-            g.drawText (toolkitText ("FADE IN/OUT"), fade.removeFromBottom (14), gc::Justification::centredLeft);
+            g.drawText (gc::String ("FADE IN/OUT"), fade.removeFromBottom (14), gc::Justification::centredLeft, true);
 
             // Loop + remove.
             g.setColour (gc::Colour (cardFeed.region.loop != 0 ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (loopCell());
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText (cardFeed.region.loop != 0 ? "LOOP ON" : "LOOP OFF"), loopCell(), gc::Justification::centred);
+            g.drawText (gc::String (cardFeed.region.loop != 0 ? "LOOP ON" : "LOOP OFF"), loopCell(), gc::Justification::centred, true);
             g.setColour (gc::Colour (Pad::dangerRefusal));
-            g.drawText (toolkitText ("REMOVE"), removeCell(), gc::Justification::centred);
+            g.drawText (gc::String ("REMOVE"), removeCell(), gc::Justification::centred, true);
             g.setColour (gc::Colour (Pad::text));
-            g.drawText (toolkitText ("CLOSE"), closeCell(), gc::Justification::centred);
+            g.drawText (gc::String ("CLOSE"), closeCell(), gc::Justification::centred, true);
         }
 
         void resized() override
@@ -445,11 +444,11 @@ public:
                 dragging = candidate;
                 dragBefore = cardFeed.region;
                 dragStartX_ = position.x;   // 2026-12-10: the tap-vs-drag slop's origin
-                // 2026-12-10: the drag tracks SCREEN x. JUCE may deliver drag
-                // events relative to whichever component sits under the pointer,
-                // so component-relative positions were unreliable (hands-check
+                // 2026-12-10: the drag tracks SCREEN x. The host may deliver
+                // drag events relative to whichever component sits under the
+                // pointer, so component-relative positions were unreliable (hands-check
                 // W88: the preview jumped to the strip's left edge).
-                dragStartScreenX_ = event.getScreenPosition().x;
+                dragStartScreenX_ = static_cast<int> (std::lround (event.getScreenPosition().x));
                 dragFrame = candidate == Drag::trimIn ? cardFeed.region.sourceOffsetFrames
                            : candidate == Drag::trimOut ? cardFeed.region.sourceOffsetFrames
                                                               + cardFeed.region.sourceLengthFrames
@@ -582,7 +581,7 @@ public:
         void commitName()
         {
             auto after = cardFeed.region;
-            after.name = fromToolkitText (nameField.getText());
+            after.name = gc::String (nameField.getText());
             listener.arrangeRegionEdit (cardFeed.region, after);
         }
 
@@ -660,21 +659,21 @@ public:
             g.drawRect (getLocalBounds(), 1);
             g.setFont (12.0f);
             g.setColour (gc::Colour (Pad::text));
-            g.drawText (toolkitText ("SPAN " + cardFeed.clipName), row (0).withTrimmedLeft (118).withTrimmedRight (118),
+            g.drawText (gc::String ("SPAN " + cardFeed.clipName), row (0).withTrimmedLeft (118).withTrimmedRight (118),
                         gc::Justification::centredLeft, true);
             g.setColour (gc::Colour (Pad::dangerRefusal));
-            g.drawText (toolkitText ("REMOVE"), removeCell(), gc::Justification::centred);
+            g.drawText (gc::String ("REMOVE"), removeCell(), gc::Justification::centred, true);
             g.setColour (gc::Colour (Pad::text));
-            g.drawText (toolkitText ("CLOSE"), closeCell(), gc::Justification::centred);
+            g.drawText (gc::String ("CLOSE"), closeCell(), gc::Justification::centred, true);
 
-            g.drawText (toolkitText ("START (BAR)"), row (1).removeFromLeft (110), gc::Justification::centredLeft);
+            g.drawText (gc::String ("START (BAR)"), row (1).removeFromLeft (110), gc::Justification::centredLeft, true);
             g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 13.0f, gc::Font::plain)));
-            g.drawText (toolkitText (gc::String (cardFeed.span.startBar)), row (1), gc::Justification::centred);
+            g.drawText (gc::String (gc::String (cardFeed.span.startBar)), row (1), gc::Justification::centred, true);
             g.setFont (12.0f);
-            g.drawText (toolkitText ("LENGTH (BARS)"), row (2).removeFromLeft (110), gc::Justification::centredLeft);
+            g.drawText (gc::String ("LENGTH (BARS)"), row (2).removeFromLeft (110), gc::Justification::centredLeft, true);
             g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 13.0f, gc::Font::plain)));
-            g.drawText (toolkitText (gc::String (cardFeed.span.endBar - cardFeed.span.startBar)), row (2),
-                        gc::Justification::centred);
+            g.drawText (gc::String (gc::String (cardFeed.span.endBar - cardFeed.span.startBar)), row (2),
+                        gc::Justification::centred, true);
         }
 
         void mouseDown (const gc::MouseEvent& event) override
@@ -827,13 +826,13 @@ public:
                 g.setColour (gc::Colour (Pad::text));
                 g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 12.0f,
                                                           gc::Font::plain)));
-                g.drawText (toolkitText (text), rect, gc::Justification::centred);
+                g.drawText (gc::String (text), rect, gc::Justification::centred, true);
             };
             const auto label = [&] (gc::Rect<int> rect, const gc::String& text)
             {
                 g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (12.0f);
-                g.drawText (toolkitText (text), rect, gc::Justification::centredLeft);
+                g.drawText (gc::String (text), rect, gc::Justification::centredLeft, true);
             };
 
             label (formatRow(), "FORMAT");
@@ -856,7 +855,7 @@ public:
                 g.fillRect (closeCell());
                 g.setColour (gc::Colour (Pad::text));
                 g.setFont (12.0f);
-                g.drawText (toolkitText ("CLOSE"), closeCell(), gc::Justification::centred);
+                g.drawText (gc::String ("CLOSE"), closeCell(), gc::Justification::centred, true);
             }
 
             // The status line: the live progress while busy, the result or
@@ -883,7 +882,7 @@ public:
             else if (text.isEmpty())
                 text = "bar 0 to the arrangement's end + tail | mix or stems | "
                        + gc::String (state.bitDepth) + "-bit | " + gc::String (state.sampleRateHz) + " Hz";
-            g.drawText (toolkitText (text), message, gc::Justification::centredLeft, true);
+            g.drawText (gc::String (text), message, gc::Justification::centredLeft, true);
         }
 
         void mouseDown (const gc::MouseEvent& event) override
@@ -1629,7 +1628,8 @@ public:
         if (regionDragActive)
         {
             regionDragActive = false;
-            const bool tapped = ! dragRegionMoved && event.getDistanceFromDragStart() <= 2;
+            const bool tapped = ! dragRegionMoved
+                                && event.getDistanceFromDragStart().getDistanceFrom (gc::Point<float>()) <= 2.0f;
             if (tapped)
             {
                 // The tap: selection + the card opens (D7).
@@ -1653,7 +1653,7 @@ public:
         if (! dragActive)
             return;
         const auto g = geometry();
-        const bool dragged = event.getDistanceFromDragStart() > 2;
+        const bool dragged = event.getDistanceFromDragStart().getDistanceFrom (gc::Point<float>()) > 2.0f;
         const bool spanTap = tapSpanPending && dragMode == DragMode::move;
         const auto tappedSpan = tapSpan;
         tapSpanPending = false;
