@@ -96,6 +96,11 @@ void Graphics::fillAll (Colour fillColour) noexcept
     }
 }
 
+void Graphics::fillAll() noexcept
+{
+    fillRect (getClipBounds());
+}
+
 void Graphics::fillRect (int x, int y, int width, int height) noexcept
 {
     if (width <= 0 || height <= 0)
@@ -332,7 +337,8 @@ void Graphics::drawTextImpl (const String& text, Rect<int> deviceBox, Justificat
     }
 
     // Curtail horizontally to the layout box; vertical clipping is the clip region's job.
-    canvas->saveClip();
+    // (reduceClip pushes one layer; the restoreClip below pops it - no saveClip,
+    // which would push a second layer and leak a clip level per drawText.)
     canvas->reduceClip (Rect<int> (deviceBox.x, 0, deviceBox.w, canvas->height()));
 
     const float positionScale = cache.scaleForPixelHeight (faceId, pixelHeight);
@@ -597,11 +603,7 @@ Rect<int> Graphics::getClipBounds() const noexcept
 
 void Graphics::saveState() noexcept
 {
-    states.push_back ({ colour, font });
-    if (canvas != nullptr)
-    {
-        canvas->saveClip();
-    }
+    states.push_back ({ colour, font, canvas != nullptr ? canvas->clipDepth() : 0 });
 }
 
 void Graphics::restoreState() noexcept
@@ -612,10 +614,16 @@ void Graphics::restoreState() noexcept
     }
     colour = states.back().colour;
     font = states.back().font;
+    const std::size_t depth = states.back().clipDepth;
     states.pop_back();
     if (canvas != nullptr)
     {
-        canvas->restoreClip();
+        // reduceClipRegion pushes one clip layer per call; restore the depth
+        // the state was saved at, however many reductions happened inside it.
+        while (canvas->clipDepth() > depth)
+        {
+            canvas->restoreClip();
+        }
     }
 }
 }

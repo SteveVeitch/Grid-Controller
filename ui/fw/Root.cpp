@@ -69,8 +69,8 @@ Root::Root (Backend& backendIn, Component& rootComponentIn, Options options)
         }
     }
 
-    rootComponent.owner = this;
-    rootComponent.parent = nullptr;
+    rootComponent.owningRoot = this;
+    rootComponent.parentComponent = nullptr;
     rootComponent.setVisible (true);
     logicalW = rootComponent.getWidth();
     logicalH = rootComponent.getHeight();
@@ -80,9 +80,9 @@ Root::~Root()
 {
     focused = nullptr;
     captures.clear();
-    if (rootComponent.owner == this)
+    if (rootComponent.owningRoot == this)
     {
-        rootComponent.owner = nullptr;
+        rootComponent.owningRoot = nullptr;
     }
     Font::setSystemFontLoader ({});
 }
@@ -261,7 +261,7 @@ void Root::paintInto (Graphics& graphics, Component& component, Rect<int> clipDe
         }
 
         // Children are painted in z-order, back to front.
-        for (Component* child : component.children)
+        for (Component* child : component.childComponents)
         {
             if (child != nullptr)
             {
@@ -277,7 +277,7 @@ void Root::paintInto (Graphics& graphics, Component& component, Rect<int> clipDe
 
 bool Root::ownPaintSuppressed (const Component& component, Rect<int> ownDeviceClip) const
 {
-    for (const Component* child : component.children)
+    for (const Component* child : component.childComponents)
     {
         if (child == nullptr || ! child->isVisible() || ! child->isOpaque())
         {
@@ -306,7 +306,7 @@ Component* Root::findTarget (Component& component, Point<float> rootPosition) co
 
     if (component.interceptsClicksOnChildren())
     {
-        for (auto it = component.children.rbegin(); it != component.children.rend(); ++it)
+        for (auto it = component.childComponents.rbegin(); it != component.childComponents.rend(); ++it)
         {
             Component* child = *it;
             if (child == nullptr || ! child->isVisible() || ! child->containsLocalPoint (rootPosition))
@@ -589,6 +589,14 @@ void Root::replaceFocusedTextForInput (int start, int end, const String& text)
     if (focused != nullptr)
     {
         focused->replaceTextForInput (start, end, text);
+    }
+}
+
+void Root::setFocusedTextInputSelection (int start, int end)
+{
+    if (focused != nullptr)
+    {
+        focused->setTextInputSelection (start, end);
     }
 }
 

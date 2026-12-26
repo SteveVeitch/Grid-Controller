@@ -8,7 +8,7 @@
 
 namespace gc
 {
-Component::Component (const String& componentName) : name (componentName)
+Component::Component (const String& newName) : componentName (newName)
 {
 }
 
@@ -20,34 +20,34 @@ Component::~Component()
     }
 
     // Detach children that outlive us: they are referenced, not owned.
-    const std::vector<Component*> detached = children;
-    children.clear();
+    const std::vector<Component*> detached = childComponents;
+    childComponents.clear();
     for (Component* child : detached)
     {
-        if (child != nullptr && child->parent == this)
+        if (child != nullptr && child->parentComponent == this)
         {
-            child->parent = nullptr;
+            child->parentComponent = nullptr;
         }
     }
 
-    if (parent != nullptr)
+    if (parentComponent != nullptr)
     {
-        parent->removeChildComponent (*this);
+        parentComponent->removeChildComponent (*this);
     }
 }
 
 void Component::setBounds (Rect<int> newBounds)
 {
-    if (newBounds == bounds)
+    if (newBounds == boundsRect)
     {
         return;
     }
 
-    const bool sizeChanged = newBounds.w != bounds.w || newBounds.h != bounds.h;
+    const bool sizeChanged = newBounds.w != boundsRect.w || newBounds.h != boundsRect.h;
     const Point<int> oldTopLeft = getTopLeftInRoot();
     repaint();
 
-    bounds = newBounds;
+    boundsRect = newBounds;
 
     if (sizeChanged)
     {
@@ -55,9 +55,9 @@ void Component::setBounds (Rect<int> newBounds)
     }
 
     repaint();
-    if (parent != nullptr)
+    if (parentComponent != nullptr)
     {
-        parent->childBoundsChanged (*this);
+        parentComponent->childBoundsChanged (*this);
     }
     (void) oldTopLeft;
 }
@@ -69,12 +69,12 @@ void Component::setBounds (int x, int y, int w, int h)
 
 void Component::setSize (int w, int h)
 {
-    setBounds (Rect<int> (bounds.x, bounds.y, w, h));
+    setBounds (Rect<int> (boundsRect.x, boundsRect.y, w, h));
 }
 
 void Component::setPosition (int x, int y)
 {
-    setBounds (Rect<int> (x, y, bounds.w, bounds.h));
+    setBounds (Rect<int> (x, y, boundsRect.w, boundsRect.h));
 }
 
 void Component::setPosition (Point<int> position)
@@ -84,17 +84,17 @@ void Component::setPosition (Point<int> position)
 
 bool Component::contains (Point<int> localPoint) const noexcept
 {
-    return localPoint.x >= 0 && localPoint.y >= 0 && localPoint.x < bounds.w && localPoint.y < bounds.h;
+    return localPoint.x >= 0 && localPoint.y >= 0 && localPoint.x < boundsRect.w && localPoint.y < boundsRect.h;
 }
 
 Point<int> Component::getTopLeftInRoot() const noexcept
 {
-    int x = bounds.x;
-    int y = bounds.y;
-    for (const Component* p = parent; p != nullptr; p = p->parent)
+    int x = boundsRect.x;
+    int y = boundsRect.y;
+    for (const Component* p = parentComponent; p != nullptr; p = p->parentComponent)
     {
-        x += p->bounds.x;
-        y += p->bounds.y;
+        x += p->boundsRect.x;
+        y += p->boundsRect.y;
     }
     return Point<int> (x, y);
 }
@@ -107,50 +107,50 @@ void Component::addAndMakeVisible (Component& child)
 
 void Component::addChildComponent (Component& child)
 {
-    if (child.parent == this)
+    if (child.parentComponent == this)
     {
         return;
     }
-    if (child.parent != nullptr)
+    if (child.parentComponent != nullptr)
     {
-        child.parent->removeChildComponent (child);
+        child.parentComponent->removeChildComponent (child);
     }
-    child.parent = this;
-    children.push_back (&child);
+    child.parentComponent = this;
+    childComponents.push_back (&child);
 }
 
 void Component::removeChildComponent (Component& child)
 {
-    const auto it = std::find (children.begin(), children.end(), &child);
-    if (it == children.end())
+    const auto it = std::find (childComponents.begin(), childComponents.end(), &child);
+    if (it == childComponents.end())
     {
         return;
     }
-    children.erase (it);
-    if (child.parent == this)
+    childComponents.erase (it);
+    if (child.parentComponent == this)
     {
-        child.parent = nullptr;
+        child.parentComponent = nullptr;
     }
 }
 
 Component* Component::getChildComponent (int index) const noexcept
 {
-    if (index < 0 || index >= static_cast<int> (children.size()))
+    if (index < 0 || index >= static_cast<int> (childComponents.size()))
     {
         return nullptr;
     }
-    return children[static_cast<std::size_t> (index)];
+    return childComponents[static_cast<std::size_t> (index)];
 }
 
 void Component::toFront (bool takeKeyboardFocus)
 {
-    if (parent != nullptr)
+    if (parentComponent != nullptr)
     {
-        const auto it = std::find (parent->children.begin(), parent->children.end(), this);
-        if (it != parent->children.end())
+        const auto it = std::find (parentComponent->childComponents.begin(), parentComponent->childComponents.end(), this);
+        if (it != parentComponent->childComponents.end())
         {
-            parent->children.erase (it);
-            parent->children.push_back (this);
+            parentComponent->childComponents.erase (it);
+            parentComponent->childComponents.push_back (this);
             repaint();
         }
     }
@@ -162,7 +162,7 @@ void Component::toFront (bool takeKeyboardFocus)
 
 bool Component::isShowing() const noexcept
 {
-    return visibleFlag && (parent == nullptr || parent->isShowing());
+    return visibleFlag && (parentComponent == nullptr || parentComponent->isShowing());
 }
 
 void Component::setVisible (bool shouldBeVisible)
@@ -187,7 +187,7 @@ void Component::setVisible (bool shouldBeVisible)
 void Component::collectShowing (std::vector<std::pair<Component*, bool>>& out) const
 {
     out.emplace_back (const_cast<Component*> (this), isShowing());
-    for (const Component* child : children)
+    for (const Component* child : childComponents)
     {
         child->collectShowing (out);
     }
@@ -207,7 +207,7 @@ void Component::notifyShowingChanged (const std::vector<std::pair<Component*, bo
         if (Root* root = component->getRoot())
         {
             const Point<int> topLeft = component->getTopLeftInRoot();
-            root->repaint (Rect<int> (topLeft.x, topLeft.y, component->bounds.w, component->bounds.h));
+            root->repaint (Rect<int> (topLeft.x, topLeft.y, component->boundsRect.w, component->boundsRect.h));
         }
         component->visibilityChanged();
     }
@@ -266,7 +266,7 @@ void Component::internalSetFocus (bool nowFocused)
 void Component::repaint()
 {
     const Point<int> topLeft = getTopLeftInRoot();
-    repaint (Rect<int> (0, 0, bounds.w, bounds.h));
+    repaint (Rect<int> (0, 0, boundsRect.w, boundsRect.h));
     (void) topLeft;
 }
 
@@ -286,11 +286,11 @@ void Component::repaint (Rect<int> localArea)
 Root* Component::getRoot() const noexcept
 {
     const Component* top = this;
-    while (top->parent != nullptr)
+    while (top->parentComponent != nullptr)
     {
-        top = top->parent;
+        top = top->parentComponent;
     }
-    return top->owner;
+    return top->owningRoot;
 }
 
 bool Component::containsLocalPoint (Point<float> rootSpacePoint) const noexcept
@@ -299,6 +299,6 @@ bool Component::containsLocalPoint (Point<float> rootSpacePoint) const noexcept
     const float localX = rootSpacePoint.x - static_cast<float> (topLeft.x);
     const float localY = rootSpacePoint.y - static_cast<float> (topLeft.y);
     return localX >= 0.0f && localY >= 0.0f
-        && localX < static_cast<float> (bounds.w) && localY < static_cast<float> (bounds.h);
+        && localX < static_cast<float> (boundsRect.w) && localY < static_cast<float> (boundsRect.h);
 }
 } // namespace gc

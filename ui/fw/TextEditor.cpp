@@ -260,6 +260,15 @@ void TextEditor::replaceTextForInput (int start, int end, const String& inserted
     notifyTextChanged();
 }
 
+void TextEditor::setTextInputSelection (int start, int end)
+{
+    const int length = text.length();
+    selectionStart = std::clamp (std::min (start, end), 0, length);
+    selectionEnd = std::clamp (std::max (start, end), 0, length);
+    caret = selectionEnd;
+    repaint();
+}
+
 bool TextEditor::keyPressed (Key key)
 {
     const int length = text.length();

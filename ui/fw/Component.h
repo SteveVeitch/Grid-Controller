@@ -48,6 +48,7 @@ public:
     // through the focused component; only TextEditor answers).
     virtual bool textForInput (String& /*outText*/, int& /*outStart*/, int& /*outEnd*/) const { return false; }
     virtual void replaceTextForInput (int /*start*/, int /*end*/, const String& /*text*/) {}
+    virtual void setTextInputSelection (int /*start*/, int /*end*/) {}
 
     // --- geometry --------------------------------------------------------
     void setBounds (Rect<int> newBounds);
@@ -55,14 +56,14 @@ public:
     void setSize (int w, int h);
     void setPosition (int x, int y);
     void setPosition (Point<int> position);
-    Rect<int> getBounds() const noexcept { return bounds; }
-    Rect<int> getLocalBounds() const noexcept { return Rect<int> (0, 0, bounds.w, bounds.h); }
-    int getX() const noexcept { return bounds.x; }
-    int getY() const noexcept { return bounds.y; }
-    int getWidth() const noexcept { return bounds.w; }
-    int getHeight() const noexcept { return bounds.h; }
-    int getRight() const noexcept { return bounds.x + bounds.w; }
-    int getBottom() const noexcept { return bounds.y + bounds.h; }
+    Rect<int> getBounds() const noexcept { return boundsRect; }
+    Rect<int> getLocalBounds() const noexcept { return Rect<int> (0, 0, boundsRect.w, boundsRect.h); }
+    int getX() const noexcept { return boundsRect.x; }
+    int getY() const noexcept { return boundsRect.y; }
+    int getWidth() const noexcept { return boundsRect.w; }
+    int getHeight() const noexcept { return boundsRect.h; }
+    int getRight() const noexcept { return boundsRect.x + boundsRect.w; }
+    int getBottom() const noexcept { return boundsRect.y + boundsRect.h; }
     bool contains (Point<int> localPoint) const noexcept;
     Point<int> getTopLeftInRoot() const noexcept;
 
@@ -70,8 +71,8 @@ public:
     void addAndMakeVisible (Component& child);
     void addChildComponent (Component& child);
     void removeChildComponent (Component& child);
-    Component* getParentComponent() const noexcept { return parent; }
-    int getNumChildComponents() const noexcept { return static_cast<int> (children.size()); }
+    Component* getParentComponent() const noexcept { return parentComponent; }
+    int getNumChildComponents() const noexcept { return static_cast<int> (childComponents.size()); }
     Component* getChildComponent (int index) const noexcept;
     void toFront (bool takeKeyboardFocus = false);
 
@@ -93,7 +94,7 @@ public:
     void repaint();
     void repaint (Rect<int> localArea);
     Root* getRoot() const noexcept;
-    const String& getName() const noexcept { return name; }
+    const String& getName() const noexcept { return componentName; }
 
 private:
     friend class Root;
@@ -103,11 +104,11 @@ private:
     void collectShowing (std::vector<std::pair<Component*, bool>>& out) const;
     void notifyShowingChanged (const std::vector<std::pair<Component*, bool>>& before);
 
-    Component* parent = nullptr;
-    std::vector<Component*> children; // z-order, back to front
-    Rect<int> bounds;
-    String name;
-    Root* owner = nullptr; // set on the top-level component only
+    Component* parentComponent = nullptr;
+    std::vector<Component*> childComponents; // z-order, back to front
+    Rect<int> boundsRect;
+    String componentName;
+    Root* owningRoot = nullptr; // set on the top-level component only
     bool visibleFlag = false;
     bool opaqueFlag = false;
     bool wantsFocusFlag = false;

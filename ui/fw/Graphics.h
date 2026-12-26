@@ -32,6 +32,7 @@ public:
     Font getCurrentFont() const noexcept { return font; }
 
     void fillAll (Colour fillColour) noexcept;
+    void fillAll() noexcept; // current colour over the current clip (story 47)
     void fillRect (int x, int y, int width, int height) noexcept;
     void fillRect (Rect<int> rect) noexcept;
     void fillRect (Rect<float> rect) noexcept;
@@ -66,6 +67,7 @@ private:
     {
         Colour colour;
         Font font;
+        std::size_t clipDepth = 0;
     };
 
     Rect<int> toDevice (Rect<int> rect) const noexcept;

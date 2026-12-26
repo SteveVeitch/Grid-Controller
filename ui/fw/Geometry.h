@@ -195,6 +195,8 @@ struct Rect
     }
 
     void setWidth (T newW) noexcept { w = newW; }
+    void setX (T newX) noexcept { x = newX; }
+    void setY (T newY) noexcept { y = newY; }
 
     Rect<int> toInt() const noexcept { return { static_cast<int> (x), static_cast<int> (y), static_cast<int> (w), static_cast<int> (h) }; }
     Rect<float> toFloat() const noexcept { return { static_cast<float> (x), static_cast<float> (y), static_cast<float> (w), static_cast<float> (h) }; }

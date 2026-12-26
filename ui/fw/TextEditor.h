@@ -53,6 +53,7 @@ public:
 
     bool textForInput (String& outText, int& outStart, int& outEnd) const override;
     void replaceTextForInput (int start, int end, const String& inserted) override;
+    void setTextInputSelection (int start, int end) override;
 
     void paint (Graphics&) override;
     void mouseDown (const MouseEvent&) override;

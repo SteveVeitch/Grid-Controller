@@ -41,6 +41,7 @@ public:
     void saveClip() noexcept;
     void restoreClip() noexcept;
     Rect<int> currentClip() const noexcept;
+    std::size_t clipDepth() const noexcept { return clipStack.size(); }
 
     void clear (std::uint32_t argb) noexcept;
     void fillRect (int x, int y, int fillW, int fillH, Colour colour) noexcept;

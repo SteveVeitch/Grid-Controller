@@ -20,6 +20,10 @@ public:
         bold
     };
 
+    // Story 47: the old toolkit named the styles on Font directly.
+    static constexpr Style plain = Style::plain;
+    static constexpr Style bold = Style::bold;
+
     enum FaceId
     {
         sansPlain = 0,

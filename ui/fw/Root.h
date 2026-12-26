@@ -96,6 +96,7 @@ public:
     // Story 47: text input bridge for the shell's IME shadow buffer.
     bool focusedTextForInput (String& outText, int& outStart, int& outEnd) const;
     void replaceFocusedTextForInput (int start, int end, const String& text);
+    void setFocusedTextInputSelection (int start, int end);
 
     // Marks a logical (root-space) rectangle dirty and asks for a frame.
     void repaint (Rect<int> logicalArea);

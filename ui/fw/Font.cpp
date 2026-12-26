@@ -142,12 +142,12 @@ bool Font::loadSystemFonts()
     for (int id = 0; id < 4 && canLoad; ++id)
     {
         const bool mono = id == monoPlain || id == monoBold;
-        const bool bold = id == sansBold || id == monoBold;
+        const bool isBold = id == sansBold || id == monoBold;
 
         std::vector<std::uint8_t> bytes;
         int faceIndex = 0;
         std::string descriptor;
-        if (s.loader (mono, bold, bytes, faceIndex, descriptor))
+        if (s.loader (mono, isBold, bytes, faceIndex, descriptor))
         {
             if (TextCache::instance().addFace (id, bytes.data(), bytes.size(), faceIndex))
             {
