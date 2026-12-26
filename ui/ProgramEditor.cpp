@@ -221,7 +221,7 @@ void ProgramEditor::paint (juce::Graphics& g)
                 // The commanded overlay rides the display truth until the
                 // engine's mask confirms (the same self-healing discipline the
                 // pad grid's mute mode documents).
-                g.setColour (juce::Colour (Pad::tierActive).withAlpha ((juce::uint8) 0x80));
+                g.setColour (juce::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x80));
                 g.drawRect (chip.toFloat(), 2.0f);
             }
             g.setColour (juce::Colour (Pad::text));
@@ -434,7 +434,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
                 const bool dragIn = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopStart;
                 const bool dragOut = dragging && dragKind == GestureKind::loopRange && dragParam == Param::zoneLoopEnd;
                 auto region = juce::Rectangle<int> (startX, loopStrip.getY(), juce::jmax (1, endX - startX), loopStrip.getHeight());
-                g.setColour (juce::Colour (Pad::tierActive).withAlpha ((juce::uint8) 0x40));
+                g.setColour (juce::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x40));
                 g.fillRect (region);
                 g.setColour (juce::Colour (Pad::tierActive));
                 g.drawVerticalLine (startX, (float) loopStrip.getY(), (float) loopStrip.getBottom());

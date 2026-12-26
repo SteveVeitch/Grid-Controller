@@ -362,7 +362,7 @@ PortStatus PlainFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
     {
         if (offsetBytes < 0)
             return PortStatus::failure (juce::String ("seek failed: negative offset ")
-                                            + juce::String ((juce::int64) offsetBytes));
+                                            + juce::String ((std::int64_t) offsetBytes));
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("seek failed: unknown or closed file handle");
@@ -370,7 +370,7 @@ PortStatus PlainFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
             return PortStatus::failure ("seek failed: handle is not open for reading");
         if (! it->second.reader->setPosition (offsetBytes))
             return PortStatus::failure (juce::String ("seek failed: could not reach byte ")
-                                            + juce::String ((juce::int64) offsetBytes));
+                                            + juce::String ((std::int64_t) offsetBytes));
         return PortStatus::success();
     }
     catch (const std::exception& e)

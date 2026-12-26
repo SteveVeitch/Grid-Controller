@@ -420,12 +420,12 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         if ((std::int64_t) juce::File (outPath).getSize() != expectedSize)
         {
             services.log (LogSeverity::error, "story16 smoke: the exported file is "
-                                                  + juce::String ((juce::int64) juce::File (outPath).getSize())
-                                                  + " bytes, expected " + juce::String ((juce::int64) expectedSize));
+                                                  + juce::String ((std::int64_t) juce::File (outPath).getSize())
+                                                  + " bytes, expected " + juce::String ((std::int64_t) expectedSize));
             return;
         }
         services.log (LogSeverity::info, "story16 smoke: the 16-bit/44.1 kHz export landed ("
-                                             + juce::String ((juce::int64) frames) + " frames)");
+                                             + juce::String ((std::int64_t) frames) + " frames)");
     }
 
     // Create + edit + save via commands, then reopen through a FRESH port
@@ -616,12 +616,12 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             const auto hasRt = engine->readRtTelemetry (rt);
             const auto hasEngine = engine->readEngineTelemetry (engineFrame);
             services.log (LogSeverity::info, juce::String ("engine smoke: ") + what
-                + " playhead=" + juce::String ((juce::int64) (hasRt ? rt.playheadSamples : -1))
+                + " playhead=" + juce::String ((std::int64_t) (hasRt ? rt.playheadSamples : -1))
                 + " samples, playing=" + (hasRt && rt.playing ? "yes" : "no")
                 + ", voices=" + juce::String (hasRt ? rt.activeVoices : -1)
                 + "/" + juce::String (hasRt ? rt.maxVoicesSeen : -1)
-                + ", watermark=" + juce::String ((juce::uint64) (hasEngine ? engineFrame.lastAppliedSequence : 0))
-                + ", pool bytes=" + juce::String ((juce::int64) (hasEngine ? engineFrame.poolBytesUsed : 0)));
+                + ", watermark=" + juce::String ((std::uint64_t) (hasEngine ? engineFrame.lastAppliedSequence : 0))
+                + ", pool bytes=" + juce::String ((std::int64_t) (hasEngine ? engineFrame.poolBytesUsed : 0)));
         };
 
         if (! engine->setMetronome (true).ok || ! engine->transportPlay().ok
@@ -687,7 +687,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             return;
         }
         services.log (LogSeverity::info, juce::String ("engine smoke: stop preserved position (")
-                                            + juce::String ((juce::int64) stopped.playheadSamples) + " samples)");
+                                            + juce::String ((std::int64_t) stopped.playheadSamples) + " samples)");
         if (! engine->transportLocate (48000).ok || ! engine->transportPlay().ok)
         {
             services.log (LogSeverity::error, "engine smoke: locate/play was refused");
@@ -1275,7 +1275,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 clipId = frame.sessionFeed.tracks[0].slots[0].clipId;
             }
             services.log (LogSeverity::info, juce::String ("engine smoke: the capture froze 'Clip 1' (id ")
-                                                 + juce::String ((juce::int64) clipId) + ")");
+                                                 + juce::String ((std::int64_t) clipId) + ")");
 
             // The launch applies at the bar boundary; the stop reverts to the
             // base rows.
@@ -1892,7 +1892,7 @@ private:
                 && ! mirrors.programs[(std::size_t) padId].layers.empty())
                 routed.add (juce::String ("bank ") + juce::String (padId / gc::core::kPadsPerBank)
                                 + " pad " + juce::String (padId % gc::core::kPadsPerBank));
-        juce::String text = "Remove track " + juce::String ((juce::int64) trackId) + "? ";
+        juce::String text = "Remove track " + juce::String ((std::int64_t) trackId) + "? ";
         text << (routed.isEmpty() ? juce::String ("No pads are routed to it.")
                                   : juce::String ("Pads routed to it fall back to Master: ")
                                         + routed.joinIntoString (", ") + ".");
@@ -1980,7 +1980,7 @@ private:
     // anchor pair. The UI never synthesises musical time. The shell's
     // layer-count guard is defence in depth (the component owns the rule).
     //==========================================================================
-    void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
+    void padGridPlayHit (int bank, int pad, std::int64_t eventWallMs) override
     {
         const int padId = bank * gc::core::kPadsPerBank + pad;
         selectedPadId = padId;   // the last-touched pad drives the editor feed
@@ -2085,7 +2085,7 @@ private:
     // Story 21: the release's latency-model stamp, computed exactly as the hit
     // paths do (the ONE input-latency model, so a hold measures in the same
     // transport samples its press was stamped in).
-    [[nodiscard]] std::int64_t captureStampForEvent (juce::int64 eventWallMs) const
+    [[nodiscard]] std::int64_t captureStampForEvent (std::int64_t eventWallMs) const
     {
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
         gc::core::io::InputLatencyAnchor anchor;
@@ -2094,7 +2094,7 @@ private:
         return gc::core::io::captureStreamPosition (anchor, touchMs, currentRateHz());
     }
 
-    void padGridPadHeld (int padId, bool held, juce::int64 eventWallMs) override
+    void padGridPadHeld (int padId, bool held, std::int64_t eventWallMs) override
     {
         if (engine == nullptr)
             return;
@@ -2118,7 +2118,7 @@ private:
     // (AD-18/AD-23); the hit enters through the ONE note-qualified ingress
     // with the ONE input-latency model's stamp (AD-4).
     //==========================================================================
-    void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) override
+    void padGridNoteHit (int instrumentPadId, int note, std::int64_t eventWallMs) override
     {
         if (engine == nullptr)
             return;
@@ -2135,7 +2135,7 @@ private:
             mainView->editor().setMarkerVelocity (mirrors.captureTier);
     }
 
-    void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) override
+    void padGridNoteHeld (int instrumentPadId, int note, bool held, std::int64_t eventWallMs) override
     {
         if (engine == nullptr)
             return;
@@ -2943,7 +2943,7 @@ private:
     {
         if (engine == nullptr)
             return;
-        const juce::int64 frames = gc::core::engine::Transport::barStartSamples (
+        const std::int64_t frames = gc::core::engine::Transport::barStartSamples (
             juce::jlimit (0, gc::core::kMaxArrangementBars - 1, bar), 48000, mirrors.tempoMirrorMilli);
         if (auto status = engine->transportLocate (frames); ! status.ok)
             services.log (LogSeverity::warning, "transport locate refused: " + status.reason);
@@ -3116,7 +3116,7 @@ private:
             return;
         }
         services.log (LogSeverity::info, juce::String ("trim minted a new entry: ") + minted.hashHex
-                                             + " (" + juce::String ((juce::int64) minted.meta.lengthSamples)
+                                             + " (" + juce::String ((std::int64_t) minted.meta.lengthSamples)
                                              + " frames; the source blob is intact)");
         persistIndex();
         libraryRowOpened (minted.hashHex);   // the editor re-points at the mint
@@ -3489,7 +3489,7 @@ public:
     // physical screen focal point; deliver it through the SAME peer path the
     // Windows peer uses so the shared mouseMagnify handlers (the Steps grid zoom
     // and the sample editor waveform zoom) work unchanged.
-    void onPinchGesture (float focusXPhysical, float focusYPhysical, juce::int64 timeMs, float scaleFactor)
+    void onPinchGesture (float focusXPhysical, float focusYPhysical, std::int64_t timeMs, float scaleFactor)
     {
         auto* peer = mainWindow != nullptr ? mainWindow->getPeer() : nullptr;
         if (peer == nullptr || mainView == nullptr || ! std::isfinite (scaleFactor) || scaleFactor <= 0.0f)
@@ -4393,10 +4393,10 @@ public:
 
         services.log (LogSeverity::info, juce::String ("the take committed as '") + name + "' ("
                                              + committed.hashHex.substring (0, 12) + "..., origin capture): "
-                                             + juce::String ((juce::int64) recorder.capturedFrames()) + " frames @ "
+                                             + juce::String ((std::int64_t) recorder.capturedFrames()) + " frames @ "
                                              + juce::String ((int) recorder.sampleRate()) + " Hz, "
                                              + juce::String (recorder.channels()) + " ch, dropped "
-                                             + juce::String ((juce::int64) recorder.droppedFrames())
+                                             + juce::String ((std::int64_t) recorder.droppedFrames())
                                              + " frames (" + why + ")");
         recorder.reset();
         persistIndex();
@@ -4421,7 +4421,7 @@ public:
             if (recorder.capReached())
             {
                 commitMicCapture (juce::String ("the 5-minute take cap was reached at ")
-                                      + juce::String ((juce::int64) recorder.capturedFrames()) + " frames");
+                                      + juce::String ((std::int64_t) recorder.capturedFrames()) + " frames");
             }
             else
             {
@@ -5000,8 +5000,8 @@ private:
         bool running = false;
         bool envelopeExceeded = false;
         bool stalled = false;
-        juce::int64 startMs = 0;
-        juce::int64 pendingSinceMs = 0;
+        std::int64_t startMs = 0;
+        std::int64_t pendingSinceMs = 0;
         std::uint32_t lastObservedSequence = 0;
         int hitsIssued = 0;
         int pendingDeltas = 0;
@@ -5128,7 +5128,7 @@ private:
     void acceptanceTick()
     {
         using namespace gc::acceptance;
-        const juce::int64 now = juce::Time::currentTimeMillis();
+        const std::int64_t now = juce::Time::currentTimeMillis();
 
         if (acceptancePhase_ == 0)
         {
@@ -5240,7 +5240,7 @@ private:
         }
     }
 
-    void acceptanceRunTick (juce::int64 now)
+    void acceptanceRunTick (std::int64_t now)
     {
         using namespace gc::acceptance;
         gc::core::engine::RtTelemetryFrame rt;
@@ -5259,7 +5259,7 @@ private:
         if (now - acceptanceLastHeartbeatMs_ >= 2000)
         {
             acceptanceLastHeartbeatMs_ = now;
-            services.log (LogSeverity::info, "acceptance: heartbeat playhead=" + juce::String ((juce::int64) rt.playheadSamples)
+            services.log (LogSeverity::info, "acceptance: heartbeat playhead=" + juce::String ((std::int64_t) rt.playheadSamples)
                                                  + " playing=" + juce::String (rt.playing ? 1 : 0)
                                                  + " voices=" + juce::String ((int) rt.activeVoices));
         }
@@ -5276,10 +5276,10 @@ private:
             {
                 const auto& row = frame.trackAudioFeed.tracks[(std::size_t) t];
                 states += juce::String ((int) row.trackId) + ":s" + juce::String ((int) row.state)
-                          + "/r" + juce::String ((juce::int64) row.activeRegionId)
+                          + "/r" + juce::String ((std::int64_t) row.activeRegionId)
                           + "/u" + juce::String ((int) row.underruns) + " ";
             }
-            services.log (LogSeverity::info, "acceptance: diag playhead=" + juce::String ((juce::int64) rt.playheadSamples)
+            services.log (LogSeverity::info, "acceptance: diag playhead=" + juce::String ((std::int64_t) rt.playheadSamples)
                                                  + " playing=" + juce::String (rt.playing ? 1 : 0)
                                                  + " trackCount=" + juce::String (frame.trackAudioFeed.trackCount)
                                                  + " tempo=" + juce::String (frame.tempoMilliBpm)
@@ -5470,7 +5470,7 @@ private:
                 services.log (LogSeverity::warning,
                               "acceptance: underruns track " + juce::String (t + 1) + " peak="
                                   + juce::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
-                                  + " firstAtPlayhead=" + juce::String ((juce::int64) acceptanceUnderrunFirstPlayhead_[(std::size_t) t]));
+                                  + " firstAtPlayhead=" + juce::String ((std::int64_t) acceptanceUnderrunFirstPlayhead_[(std::size_t) t]));
             }
             if (acceptanceSounded_[(std::size_t) t])
                 ++sounded;
@@ -5487,7 +5487,7 @@ private:
                                                  + " sawReady=" + juce::String (acceptanceSawReady_[(std::size_t) t] ? 1 : 0)
                                                  + " underruns=" + juce::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
                                                  + " lastState=" + juce::String ((int) acceptanceLastState_[(std::size_t) t])
-                                                 + " lastActiveRegion=" + juce::String ((juce::int64) acceptanceLastActiveRegion_[(std::size_t) t]));
+                                                 + " lastActiveRegion=" + juce::String ((std::int64_t) acceptanceLastActiveRegion_[(std::size_t) t]));
 
         const bool a1 = ! acceptanceBuildFailed_ && ! acceptanceClock_.failed() && underrunsZero && sounded == 8;
         const bool a2 = ! acceptanceBuildFailed_ && acceptanceVoicesPeak_ <= gc::core::kMaxVoices && underrunsZero
@@ -5504,7 +5504,7 @@ private:
         {
             services.log (a1 ? LogSeverity::info : LogSeverity::error,
                           juce::String ("acceptance: A1 ") + (a1 ? "PASS" : "FAIL")
-                              + ": continuous from bar 0 (playhead " + juce::String ((juce::int64) 0) + " -> 120 s), "
+                              + ": continuous from bar 0 (playhead " + juce::String ((std::int64_t) 0) + " -> 120 s), "
                               + (underrunsZero ? "0" : ">0") + " underruns, "
                               + juce::String (sounded) + "/8 strips sounded");
             services.log (a2 ? LogSeverity::info : LogSeverity::error,
@@ -5543,9 +5543,9 @@ private:
 
     // Acceptance leg state (story 19).
     int acceptancePhase_ = 0;
-    juce::int64 acceptancePhaseStartMs_ = 0;
-    juce::int64 acceptanceRunStartMs_ = 0;
-    juce::int64 acceptanceSaveMillis_ = 0;
+    std::int64_t acceptancePhaseStartMs_ = 0;
+    std::int64_t acceptanceRunStartMs_ = 0;
+    std::int64_t acceptanceSaveMillis_ = 0;
     bool acceptanceBuildFailed_ = false;
     bool acceptanceSaveOk_ = false;
     bool restoreVerdictLogged_ = false;
@@ -5575,8 +5575,8 @@ private:
     std::int64_t acceptanceLastActiveRegion_[gc::core::kMaxTracks] {};
     bool acceptanceSawReady_[gc::core::kMaxTracks] {};
     bool acceptanceSounded_[gc::core::kMaxTracks] {};
-    juce::int64 acceptanceLastHeartbeatMs_ = 0;
-    juce::int64 acceptanceLastDiagMs_ = 0;
+    std::int64_t acceptanceLastHeartbeatMs_ = 0;
+    std::int64_t acceptanceLastDiagMs_ = 0;
     int acceptanceTempo_ = 0;
     int acceptanceRate_ = 0;
     bool acceptanceA1_ = false, acceptanceA2_ = false, acceptanceA3_ = false, acceptanceA4_ = false;
@@ -6004,7 +6004,7 @@ private:
                 continue;
             }
             services.log (LogSeverity::info, "prewarm: the stream cache for '" + region.name + "' is ready ("
-                                               + juce::String ((juce::int64) cacheFrames) + " frames)");
+                                               + juce::String ((std::int64_t) cacheFrames) + " frames)");
             std::vector<gc::core::project::Importer::PeakBucket> buckets;
             if (captureImporter().readPeaks (region.hashHex, 64, buckets).ok && (int) buckets.size() == 64)
             {
@@ -6285,7 +6285,7 @@ private:
         }
         const bool ok = exporter_->result().ok;
         exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) | "
-                                  + juce::String ((juce::int64) progress.framesTotal) + " frames | "
+                                  + juce::String ((std::int64_t) progress.framesTotal) + " frames | "
                                   + juce::String (exportBitDepth_) + "-bit / " + juce::String (exportRate_) + " Hz"
                             : exporter_->result().reason;
         finishExport();
@@ -6879,7 +6879,7 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onPinchGesture (JNIEnv* /*env*/,
     gc::shell::android::spikeOnMagnify (focusX, focusY, static_cast<long long> (timeMs), scaleFactor);
 #else
     if (gc::shell::android::livePadSession_ != nullptr)
-        gc::shell::android::livePadSession_->onPinchGesture (focusX, focusY, (juce::int64) timeMs, scaleFactor);
+        gc::shell::android::livePadSession_->onPinchGesture (focusX, focusY, (std::int64_t) timeMs, scaleFactor);
 #endif
 }
 

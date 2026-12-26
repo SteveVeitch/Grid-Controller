@@ -20,7 +20,7 @@ namespace
 {
 // A synthetic left-button mouse event at a component-local position — the
 // same shape the other headless UI cases use to drive the real mouse handlers.
-juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, juce::int64 eventMs)
+juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, std::int64_t eventMs)
 {
     auto source = juce::Desktop::getInstance().getMainMouseSource();
     const juce::ModifierKeys mods (juce::ModifierKeys::leftButtonModifier);

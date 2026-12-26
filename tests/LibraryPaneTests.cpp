@@ -23,7 +23,7 @@ namespace
 {
 // A synthetic left-button mouse event at a component-local position (the
 // PadGrid/Sequencer tests' shape).
-[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, juce::int64 eventMs,
+[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, std::int64_t eventMs,
                                                juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
 {
     auto source = juce::Desktop::getInstance().getMainMouseSource();
@@ -1042,7 +1042,7 @@ TEST_CASE ("story 37: the steppers move a handle by 10 ms and never past the oth
     editor.setSize (800, 700);
     editor.setEntry (makeEntryFeed ("Take 1"));   // 9600 frames at 48000: 10 ms = 480 frames
 
-    const auto tap = [&] (const juce::Rectangle<int>& cell, juce::int64 timeMs)
+    const auto tap = [&] (const juce::Rectangle<int>& cell, std::int64_t timeMs)
     {
         editor.mouseDown (makeMouseEvent (editor, cell.getCentre().toFloat(), timeMs));
         editor.mouseUp (makeMouseEvent (editor, cell.getCentre().toFloat(), timeMs + 10));

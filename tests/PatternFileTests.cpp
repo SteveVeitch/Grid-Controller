@@ -180,7 +180,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     stepMutate ("step note out of range", [] (juce::DynamicObject* o) { o->setProperty ("note", 128); }, "note");
     stepMutate ("step velocity low", [] (juce::DynamicObject* o) { o->setProperty ("velocity", 0); }, "velocity");
     stepMutate ("step velocity high", [] (juce::DynamicObject* o) { o->setProperty ("velocity", 128); }, "velocity");
-    stepMutate ("step offset out of range", [] (juce::DynamicObject* o) { o->setProperty ("offset", (juce::int64) (gc::core::kMaxStepOffsetAbsSamples + 1)); }, "offset");
+    stepMutate ("step offset out of range", [] (juce::DynamicObject* o) { o->setProperty ("offset", (std::int64_t) (gc::core::kMaxStepOffsetAbsSamples + 1)); }, "offset");
     stepMutate ("step probability high", [] (juce::DynamicObject* o) { o->setProperty ("probability", 101); }, "probability");
     stepMutate ("step ratchet high", [] (juce::DynamicObject* o) { o->setProperty ("ratchet", gc::core::kMaxRatchet + 1); }, "ratchet");
     stepMutate ("step length high", [] (juce::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxStepLengthPercent + 1); }, "length");

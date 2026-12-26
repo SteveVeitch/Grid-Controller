@@ -31,7 +31,7 @@ juce::String ProjectController::autosavePathFor (io::IPlatformServicesPort& serv
     juce::ignoreUnused (services);
     const juce::String fileName = juce::File (projectLogicalPath).getFileName();
     return juce::File (projectLogicalPath)
-        .getSiblingFile (fileName + "-" + juce::String ((juce::int64) projectLogicalPath.hashCode64()) + kAutosaveFileSuffix)
+        .getSiblingFile (fileName + "-" + juce::String ((std::int64_t) projectLogicalPath.hashCode64()) + kAutosaveFileSuffix)
         .getFullPathName();
 }
 
@@ -46,7 +46,7 @@ juce::String ProjectController::legacyAutosavePathFor (io::IPlatformServicesPort
     // only by the one-time migration (D34-h).
     const juce::String fileName = juce::File (projectLogicalPath).getFileName();
     return juce::File (services.appDataDirectory())
-        .getChildFile (fileName + "-" + juce::String ((juce::int64) projectLogicalPath.hashCode64()) + kAutosaveFileSuffix)
+        .getChildFile (fileName + "-" + juce::String ((std::int64_t) projectLogicalPath.hashCode64()) + kAutosaveFileSuffix)
         .getFullPathName();
 }
 

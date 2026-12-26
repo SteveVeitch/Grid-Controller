@@ -137,7 +137,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
         if (bytes.size() > maxBytes)
         {
             juce::ignoreUnused (fs.close (handle));
-            return io::PortStatus::failure ("'" + logicalPath + "' exceeds the " + juce::String ((juce::int64) maxBytes) + "-byte load guard");
+            return io::PortStatus::failure ("'" + logicalPath + "' exceeds the " + juce::String ((std::int64_t) maxBytes) + "-byte load guard");
         }
     }
 

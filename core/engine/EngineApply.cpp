@@ -99,8 +99,8 @@ void Engine::applyTransportLocateCommand (EngineCommand& command)
         if (command.positionSamples < 0 || command.positionSamples > kMaxLocateSamples)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               "engine: refused locate to " + juce::String ((juce::int64) command.positionSamples)
-                                   + " samples: the target is outside 0.." + juce::String ((juce::int64) kMaxLocateSamples));
+                               "engine: refused locate to " + juce::String ((std::int64_t) command.positionSamples)
+                                   + " samples: the target is outside 0.." + juce::String ((std::int64_t) kMaxLocateSamples));
             return;
         }
         // Story 10: a locate during the count-in invalidates the pre-roll
@@ -351,7 +351,7 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("engine: refused clip state for track id ")
-                                       + juce::String ((juce::int64) command.trackId)
+                                       + juce::String ((std::int64_t) command.trackId)
                                        + ": it is not a doc track");
                 return;
             }
@@ -368,7 +368,7 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("engine: refused clip launch: clip id ")
-                                       + juce::String ((juce::int64) command.clipId) + " is not a doc clip");
+                                       + juce::String ((std::int64_t) command.clipId) + " is not a doc clip");
                 return;
             }
             // The ownership: a clip plays on its OWN track â€” launching it
@@ -377,9 +377,9 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("engine: refused clip launch: clip id ")
-                                       + juce::String ((juce::int64) command.clipId) + " belongs to track "
-                                       + juce::String ((juce::int64) targetClip->trackId) + ", not track "
-                                       + juce::String ((juce::int64) command.trackId));
+                                       + juce::String ((std::int64_t) command.clipId) + " belongs to track "
+                                       + juce::String ((std::int64_t) targetClip->trackId) + ", not track "
+                                       + juce::String ((std::int64_t) command.trackId));
                 return;
             }
         }
@@ -408,7 +408,7 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
         {
             services_.log (io::LogSeverity::info,
                            juce::String ("session: the clip change for track ")
-                               + juce::String ((juce::int64) command.trackId)
+                               + juce::String ((std::int64_t) command.trackId)
                                + " waits: the RT telemetry read was unstable this pass (the next tap retries)");
             return;
         }
@@ -587,7 +587,7 @@ void Engine::applyMixerPreviewSetCommand (EngineCommand& command)
             // AD-5: a full table refuses visibly â€” never a silent drop.
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("engine: mixer preview refused for track ")
-                                   + juce::String ((juce::int64) command.trackId) + ": all "
+                                   + juce::String ((std::int64_t) command.trackId) + ": all "
                                    + juce::String (kMaxPreviews) + " preview slots are in use");
         }
         dirty_ = true;
@@ -613,7 +613,7 @@ void Engine::applyTrackMuteSetCommand (EngineCommand& command)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("engine: refused track mute for id ")
-                                   + juce::String ((juce::int64) command.trackId));
+                                   + juce::String ((std::int64_t) command.trackId));
             return;
         }
         bool found = false;
@@ -655,7 +655,7 @@ void Engine::applyTrackSoloSetCommand (EngineCommand& command)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("engine: refused track solo for id ")
-                                   + juce::String ((juce::int64) command.trackId));
+                                   + juce::String ((std::int64_t) command.trackId));
             return;
         }
         {
@@ -714,7 +714,7 @@ void Engine::applyMixerSendPreviewSetCommand (EngineCommand& command)
         if (! stored)
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("engine: send preview refused for track ")
-                                   + juce::String ((juce::int64) command.trackId) + ": all "
+                                   + juce::String ((std::int64_t) command.trackId) + ": all "
                                    + juce::String (kMaxPreviews) + " preview slots are in use");
         dirty_ = true;
         return;
@@ -752,7 +752,7 @@ void Engine::applyInsertPreviewSetCommand (EngineCommand& command)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("engine: refused insert preview for target ")
-                                   + juce::String ((juce::int64) command.trackId) + " slot "
+                                   + juce::String ((std::int64_t) command.trackId) + " slot "
                                    + juce::String (command.layerIndex) + " parameter "
                                    + juce::String (command.paramId) + " value "
                                    + juce::String (command.value));
@@ -779,7 +779,7 @@ void Engine::applyInsertPreviewSetCommand (EngineCommand& command)
         if (! stored)
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("engine: insert preview refused for target ")
-                                   + juce::String ((juce::int64) command.trackId) + ": all "
+                                   + juce::String ((std::int64_t) command.trackId) + ": all "
                                    + juce::String (kMaxPreviews) + " preview slots are in use");
         dirty_ = true;
         return;
@@ -845,7 +845,7 @@ void Engine::finishSlowApplyLog()
     const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds> (elapsed).count();
     services_.log (io::LogSeverity::info,
                    "engine: slow doc command apply " + slowApplyLabel_ + " took "
-                       + juce::String ((juce::int64) elapsedMs) + " ms (threshold "
+                       + juce::String ((std::int64_t) elapsedMs) + " ms (threshold "
                        + juce::String (gc::core::kSlowApplyLogMs) + " ms)");
 }
 } // namespace gc::core::engine

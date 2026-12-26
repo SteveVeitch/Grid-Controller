@@ -297,7 +297,7 @@ io::PortStatus MixdownExporter::openWriter (Writer& writer, const juce::String& 
     const std::int64_t dataBytes = writer.outExpected * 2 * (std::int64_t) writer.bytesPerSample;
     if (dataBytes + 36 > (std::int64_t) 0xFFFFFFFFll)
         return io::PortStatus::failure ("export refused: '" + path + "' would hold "
-                                        + juce::String ((juce::int64) writer.outExpected)
+                                        + juce::String ((std::int64_t) writer.outExpected)
                                         + " frames, past the WAV container's 32-bit RIFF reach");
 
     if (auto status = outputFs_.open (path, io::FileAccessMode::write, writer.handle); ! status.ok)
@@ -538,7 +538,7 @@ bool MixdownExporter::renderChunk (std::int64_t maxFrames, ExportProgress& outPr
         result_ = io::PortStatus::success();
         services_.log (io::LogSeverity::info,
                        "export: wrote " + juce::String (progress_.filesWritten) + " file(s), "
-                           + juce::String ((juce::int64) progress_.framesTotal) + " frames at "
+                           + juce::String ((std::int64_t) progress_.framesTotal) + " frames at "
                            + juce::String (request_.sampleRateHz) + " Hz/"
                            + juce::String (request_.bitDepth) + "-bit");
         outProgress = progress_;

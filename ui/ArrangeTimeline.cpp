@@ -80,7 +80,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
     g.reduceClipRegion (geo.laneViewport());
     for (int t = 0; t < geo.laneCount(); ++t)
     {
-        const juce::uint32 trackColour = Pad::trackColours[(std::size_t) (t % 8)];
+        const std::uint32_t trackColour = Pad::trackColours[(std::size_t) (t % 8)];
         auto nameCell = geo.laneName (t);
         g.setColour (juce::Colour (Pad::rowStripe));
         g.fillRect (nameCell);

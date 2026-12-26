@@ -2033,7 +2033,7 @@ TEST_CASE ("a v4 container migrates: the absent pattern reads as the default emp
     CHECK (patterns.getDynamicObject() != nullptr);
     CHECK ((int) patterns.getProperty ("length", juce::var (0)) == gc::core::kDefaultPatternLength);
     CHECK ((int) patterns.getProperty ("swing", juce::var (0)) == gc::core::kDefaultSwingPercent);
-    CHECK ((juce::int64) patterns.getProperty ("seed", juce::var (0)) == (juce::int64) gc::core::kDefaultProjectSeed);
+    CHECK ((std::int64_t) patterns.getProperty ("seed", juce::var (0)) == (std::int64_t) gc::core::kDefaultProjectSeed);
 
     ProjectDoc reloaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
@@ -3124,8 +3124,8 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     auto* quantiseRecord = new juce::DynamicObject();
     quantiseRecord->setProperty ("strength", 50);
     juce::Array<juce::var> beforeList, afterList;
-    beforeList.add ((juce::int64) 400);
-    afterList.add ((juce::int64) 200);
+    beforeList.add ((std::int64_t) 400);
+    afterList.add ((std::int64_t) 200);
     quantiseRecord->setProperty ("before", beforeList);
     quantiseRecord->setProperty ("after", afterList);
     gc::core::undo::CommandPair quantisePair;
@@ -3141,7 +3141,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     auto* identityQuantise = new juce::DynamicObject();
     identityQuantise->setProperty ("strength", 50);
     juce::Array<juce::var> sameList;
-    sameList.add ((juce::int64) 400);
+    sameList.add ((std::int64_t) 400);
     identityQuantise->setProperty ("before", sameList);
     identityQuantise->setProperty ("after", sameList);
     gc::core::undo::CommandPair identityQuantisePair;
@@ -3151,7 +3151,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     auto* outOfRangeQuantise = new juce::DynamicObject();
     outOfRangeQuantise->setProperty ("strength", 50);
     juce::Array<juce::var> wildList;
-    wildList.add ((juce::int64) 805306368000);
+    wildList.add ((std::int64_t) 805306368000);
     outOfRangeQuantise->setProperty ("before", wildList);
     outOfRangeQuantise->setProperty ("after", wildList);
     gc::core::undo::CommandPair wildPair;
@@ -4123,7 +4123,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     gc::core::undo::CommandPair pair;
 
     auto* insertRecord = new juce::DynamicObject();
-    insertRecord->setProperty ("target", (juce::int64) 1);
+    insertRecord->setProperty ("target", (std::int64_t) 1);
     insertRecord->setProperty ("slot", 0);
     insertRecord->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
     gc::core::project::InsertSlot after;
@@ -4147,7 +4147,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     CHECK (masterReplay.master.level == 700);
 
     auto* sendRecord = new juce::DynamicObject();
-    sendRecord->setProperty ("id", (juce::int64) 1);
+    sendRecord->setProperty ("id", (std::int64_t) 1);
     sendRecord->setProperty ("bus", 2);
     sendRecord->setProperty ("before", 0);
     sendRecord->setProperty ("after", 64);
@@ -4160,7 +4160,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
 
     // An identity setInsert record is not a command.
     auto* identityInsert = new juce::DynamicObject();
-    identityInsert->setProperty ("target", (juce::int64) 1);
+    identityInsert->setProperty ("target", (std::int64_t) 1);
     identityInsert->setProperty ("slot", 0);
     identityInsert->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
     identityInsert->setProperty ("after", insertToVar (gc::core::project::InsertSlot {}));
@@ -4585,7 +4585,7 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
     std::vector<gc::core::undo::CommandPair> pairs;
     for (int i = 0; i < (int) entries->size(); ++i)
     {
-        auto* entryObject = (*entries)[(juce::int64) i].getDynamicObject();
+        auto* entryObject = (*entries)[(std::int64_t) i].getDynamicObject();
         REQUIRE (entryObject != nullptr);
         gc::core::undo::CommandPair pair;
         juce::String reason;
@@ -4903,7 +4903,7 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash
     object->setProperty ("count_in_bars", 1);
     object->setProperty ("quantise_strength", 100);
     auto* track = new juce::DynamicObject();
-    track->setProperty ("id", (juce::int64) 1);
+    track->setProperty ("id", (std::int64_t) 1);
     track->setProperty ("name", "Kick");
     track->setProperty ("level", 1000);
     track->setProperty ("pan", 0);
@@ -4949,7 +4949,7 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash
     auto* pattern = new juce::DynamicObject();
     pattern->setProperty ("length", 16);
     pattern->setProperty ("swing", 50);
-    pattern->setProperty ("seed", (juce::int64) 1);
+    pattern->setProperty ("seed", (std::int64_t) 1);
     pattern->setProperty ("steps", juce::Array<juce::var> {});
     object->setProperty ("patterns", juce::var (pattern));
     object->setProperty ("clips", juce::Array<juce::var> {});
@@ -5624,16 +5624,16 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
     const auto regionVar = [] (std::int64_t id, int startBar)
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("id", (juce::int64) id);
-        object->setProperty ("trackId", (juce::int64) 1);
+        object->setProperty ("id", (std::int64_t) id);
+        object->setProperty ("trackId", (std::int64_t) 1);
         object->setProperty ("name", juce::String ("Region ") + juce::String ((int) id));
         object->setProperty ("hash", juce::String::repeatedString ("a", 64));
         object->setProperty ("startBar", startBar);
         object->setProperty ("lengthBars", 2);
-        object->setProperty ("sourceOffsetFrames", (juce::int64) 0);
-        object->setProperty ("sourceLengthFrames", (juce::int64) 48000);
-        object->setProperty ("fadeInFrames", (juce::int64) 0);
-        object->setProperty ("fadeOutFrames", (juce::int64) 0);
+        object->setProperty ("sourceOffsetFrames", (std::int64_t) 0);
+        object->setProperty ("sourceLengthFrames", (std::int64_t) 48000);
+        object->setProperty ("fadeInFrames", (std::int64_t) 0);
+        object->setProperty ("fadeOutFrames", (std::int64_t) 0);
         object->setProperty ("loop", 0);
         return juce::var (object);
     };
@@ -6526,7 +6526,7 @@ TEST_CASE ("story 34: migration moves the legacy project and its autosave once a
     gc::shell::windows::PlainFsAdapter fs;
     const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
     const auto legacyAutosave = juce::File (services.appData)
-                                    .getChildFile ("grid-ui.gcp-" + juce::String ((juce::int64) juce::String (legacyPath).hashCode64()) + ".autosave")
+                                    .getChildFile ("grid-ui.gcp-" + juce::String ((std::int64_t) juce::String (legacyPath).hashCode64()) + ".autosave")
                                     .getFullPathName();
 
     {
@@ -6583,7 +6583,7 @@ TEST_CASE ("story 34: a failed migration rename leaves both files and reports th
     gc::shell::windows::PlainFsAdapter realFs;
     const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
     const auto legacyAutosave = juce::File (services.appData)
-                                    .getChildFile ("grid-ui.gcp-" + juce::String ((juce::int64) juce::String (legacyPath).hashCode64()) + ".autosave")
+                                    .getChildFile ("grid-ui.gcp-" + juce::String ((std::int64_t) juce::String (legacyPath).hashCode64()) + ".autosave")
                                     .getFullPathName();
     {
         gc::core::project::ProjectController legacy (realFs, services);

@@ -224,7 +224,7 @@ juce::String PatternFile::serialisePatternFile (const PatternFileData& data)
         stepObject->setProperty ("step", step.step);
         stepObject->setProperty ("note", step.note);
         stepObject->setProperty ("velocity", step.velocity);
-        stepObject->setProperty ("offset", (juce::int64) step.offset);
+        stepObject->setProperty ("offset", (std::int64_t) step.offset);
         stepObject->setProperty ("probability", step.probability);
         stepObject->setProperty ("ratchet", step.ratchet);
         stepObject->setProperty ("length", step.length);
@@ -243,8 +243,8 @@ bool PatternFile::parsePatternFile (const juce::String& text,
     const std::string raw = text.toStdString();
     if (raw.size() > gc::core::kMaxPatternFileBytes)
     {
-        outReason = juce::String ("the pattern file is ") + juce::String ((juce::int64) raw.size())
-                        + " bytes, above the " + juce::String ((juce::int64) gc::core::kMaxPatternFileBytes)
+        outReason = juce::String ("the pattern file is ") + juce::String ((std::int64_t) raw.size())
+                        + " bytes, above the " + juce::String ((std::int64_t) gc::core::kMaxPatternFileBytes)
                         + "-byte cap";
         return false;
     }
@@ -397,8 +397,8 @@ io::PortStatus PatternFile::writePatternFile (io::IFileAccessPort& fs,
     const std::size_t bytes = (std::size_t) text.getNumBytesAsUTF8();
     if (bytes > gc::core::kMaxPatternFileBytes)
         return io::PortStatus::failure ("pattern file '" + logicalPath + "' is "
-                                        + juce::String ((juce::int64) bytes) + " bytes, above the "
-                                        + juce::String ((juce::int64) gc::core::kMaxPatternFileBytes) + "-byte cap");
+                                        + juce::String ((std::int64_t) bytes) + " bytes, above the "
+                                        + juce::String ((std::int64_t) gc::core::kMaxPatternFileBytes) + "-byte cap");
     if (auto status = writeAtomically (fs, logicalPath, text); ! status.ok)
         return io::PortStatus::failure ("pattern file write to '" + logicalPath + "': " + status.reason);
     return io::PortStatus::success();

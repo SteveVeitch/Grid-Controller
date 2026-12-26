@@ -503,12 +503,12 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     if ((std::int64_t) mixBytesSize != 44 + expectedFrames * 6)
     {
         services.log (gc::core::io::LogSeverity::error,
-                      "export smoke: the mix file is " + juce::String ((juce::int64) mixBytesSize) + " bytes, expected "
-                          + juce::String ((juce::int64) (44 + expectedFrames * 6)));
+                      "export smoke: the mix file is " + juce::String ((std::int64_t) mixBytesSize) + " bytes, expected "
+                          + juce::String ((std::int64_t) (44 + expectedFrames * 6)));
         return false;
     }
     services.log (gc::core::io::LogSeverity::info,
-                  "export smoke: the mix is 24-bit/48 kHz, " + juce::String ((juce::int64) expectedFrames)
+                  "export smoke: the mix is 24-bit/48 kHz, " + juce::String ((std::int64_t) expectedFrames)
                       + " frames (bar 0 to the arrangement's end + " + juce::String ((int) gc::core::kExportTailBars)
                       + "-bar tail)");
 
@@ -1237,12 +1237,12 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         const auto hasRt = engine->readRtTelemetry (rt);
         const auto hasEngine = engine->readEngineTelemetry (engineFrame);
         services.log (LogSeverity::info, juce::String ("engine smoke: ") + what
-            + " playhead=" + juce::String ((juce::int64) (hasRt ? rt.playheadSamples : -1))
+            + " playhead=" + juce::String ((std::int64_t) (hasRt ? rt.playheadSamples : -1))
             + " samples, playing=" + (hasRt && rt.playing ? "yes" : "no")
             + ", voices=" + juce::String (hasRt ? rt.activeVoices : -1)
             + "/" + juce::String (hasRt ? rt.maxVoicesSeen : -1)
-            + ", watermark=" + juce::String ((juce::uint64) (hasEngine ? engineFrame.lastAppliedSequence : 0))
-            + ", pool bytes=" + juce::String ((juce::int64) (hasEngine ? engineFrame.poolBytesUsed : 0)));
+            + ", watermark=" + juce::String ((std::uint64_t) (hasEngine ? engineFrame.lastAppliedSequence : 0))
+            + ", pool bytes=" + juce::String ((std::int64_t) (hasEngine ? engineFrame.poolBytesUsed : 0)));
     };
 
     const auto sleepMs = [&] (int milliseconds)
@@ -1316,7 +1316,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     }
     const auto positionAtStop = stopped.playheadSamples;
     services.log (LogSeverity::info, juce::String ("engine smoke: stop preserved position (")
-                                        + juce::String ((juce::int64) positionAtStop) + " samples)");
+                                        + juce::String ((std::int64_t) positionAtStop) + " samples)");
     sleepMs (400);
     if (! engine->readRtTelemetry (stopped) || stopped.playheadSamples != positionAtStop)
     {
@@ -1667,8 +1667,8 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         if (! waitForDocRevision (*engine, revisionBeforeTake + 1, engineFrame))
         {
             services.log (LogSeverity::error, juce::String ("engine smoke: the take commit did not move the doc revision (before ")
-                                                 + juce::String ((juce::int64) revisionBeforeTake) + ", after "
-                                                 + juce::String ((juce::int64) engineFrame.docRevision) + ")");
+                                                 + juce::String ((std::int64_t) revisionBeforeTake) + ", after "
+                                                 + juce::String ((std::int64_t) engineFrame.docRevision) + ")");
             audioPort.close();
             engine->stop();
             return false;
@@ -2311,7 +2311,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
             return fail14 ("the story-14 leg's captured clip did not appear in the session feed");
         clipId = frame.sessionFeed.tracks[0].slots[0].clipId;
         services.log (LogSeverity::info, juce::String ("engine smoke: the capture froze 'Clip 1' (id ")
-                                             + juce::String ((juce::int64) clipId) + ", the routed pad + its authored step)");
+                                             + juce::String ((std::int64_t) clipId) + ", the routed pad + its authored step)");
 
         // Play from the top; the launch queues and applies at the next bar
         // boundary (the playing outline; the queued outline showed the wait).
@@ -2423,7 +2423,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         if (cacheFrames <= 0)
             return fail15 ("the story-15 leg's stream cache mint produced no frames");
         services.log (LogSeverity::info, juce::String ("engine smoke: the stream cache minted (")
-                                           + juce::String ((juce::int64) cacheFrames) + " frames at "
+                                           + juce::String ((std::int64_t) cacheFrames) + " frames at "
                                            + juce::String (projectRate) + " Hz)");
 
         // The assign: ONE AddRegionCommand at the playhead's bar (0 — the
@@ -2538,7 +2538,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
         if (! regionRestored || reloadedStart != startAfter)
             return fail15 ("the reloaded region's bar-grid start sample diverged from the pre-save derivation");
         services.log (LogSeverity::info, juce::String ("engine smoke: the move-by-one-bar stays sample-aligned across the save/reload (start ")
-                                             + juce::String ((juce::int64) reloadedStart) + " samples)");
+                                             + juce::String ((std::int64_t) reloadedStart) + " samples)");
 
         if (! engine->transportStop().ok)
             return fail15 ("the story-15 leg's stop was refused");
@@ -2828,7 +2828,7 @@ private:
     // model (AD-4). The UI never synthesises musical time. The shell's
     // layer-count guard is defence in depth (the component owns the rule).
     //==========================================================================
-    void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
+    void padGridPlayHit (int bank, int pad, std::int64_t eventWallMs) override
     {
         const int padId = bank * gc::core::kPadsPerBank + pad;
         selectedPadId = padId;   // the last-touched pad drives the editor feed
@@ -2926,7 +2926,7 @@ private:
     // Story 21: the release's latency-model stamp, computed exactly as the hit
     // paths do (the ONE input-latency model, so a hold measures in the same
     // transport samples its press was stamped in).
-    [[nodiscard]] std::int64_t captureStampForEvent (juce::int64 eventWallMs) const
+    [[nodiscard]] std::int64_t captureStampForEvent (std::int64_t eventWallMs) const
     {
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
         gc::core::io::InputLatencyAnchor anchor;
@@ -2935,7 +2935,7 @@ private:
         return gc::core::io::captureStreamPosition (anchor, touchMs, currentRateHz());
     }
 
-    void padGridPadHeld (int padId, bool held, juce::int64 eventWallMs) override
+    void padGridPadHeld (int padId, bool held, std::int64_t eventWallMs) override
     {
         if (engine == nullptr)
             return;
@@ -2960,7 +2960,7 @@ private:
     // with the ONE input-latency model's stamp (AD-4); the hold pair carries
     // the note (the repeat's pitch identity + the release half's note-off).
     //==========================================================================
-    void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) override
+    void padGridNoteHit (int instrumentPadId, int note, std::int64_t eventWallMs) override
     {
         if (engine == nullptr)
             return;
@@ -2975,7 +2975,7 @@ private:
             mainView->editor().setMarkerVelocity (mirrors.captureTier);
     }
 
-    void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) override
+    void padGridNoteHeld (int instrumentPadId, int note, bool held, std::int64_t eventWallMs) override
     {
         if (engine == nullptr)
             return;
@@ -3834,7 +3834,7 @@ private:
     {
         if (engine == nullptr)
             return;
-        const juce::int64 frames = gc::core::engine::Transport::barStartSamples (
+        const std::int64_t frames = gc::core::engine::Transport::barStartSamples (
             juce::jlimit (0, gc::core::kMaxArrangementBars - 1, bar), 48000, mirrors.tempoMirrorMilli);
         if (auto status = engine->transportLocate (frames); ! status.ok)
             services.log (LogSeverity::warning, "transport locate refused: " + status.reason);
@@ -4016,7 +4016,7 @@ private:
             return;
         }
         services.log (LogSeverity::info, juce::String ("trim minted a new entry: ") + minted.hashHex
-                                             + " (" + juce::String ((juce::int64) minted.meta.lengthSamples)
+                                             + " (" + juce::String ((std::int64_t) minted.meta.lengthSamples)
                                              + " frames; the source blob is intact)");
         persistIndex();
         libraryRowOpened (minted.hashHex);   // the editor re-points at the mint
@@ -5070,10 +5070,10 @@ private:
 
         services.log (LogSeverity::info, juce::String ("the take committed as '") + name + "' ("
                                              + committed.hashHex.substring (0, 12) + "..., origin capture): "
-                                             + juce::String ((juce::int64) recorder.capturedFrames()) + " frames @ "
+                                             + juce::String ((std::int64_t) recorder.capturedFrames()) + " frames @ "
                                              + juce::String ((int) recorder.sampleRate()) + " Hz, "
                                              + juce::String (recorder.channels()) + " ch, dropped "
-                                             + juce::String ((juce::int64) recorder.droppedFrames())
+                                             + juce::String ((std::int64_t) recorder.droppedFrames())
                                              + " frames (" + why + ")");
         recorder.reset();
         persistIndex();
@@ -5100,7 +5100,7 @@ private:
             if (recorder.capReached())
             {
                 commitMicCapture (juce::String ("the 5-minute take cap was reached at ")
-                                      + juce::String ((juce::int64) recorder.capturedFrames()) + " frames");
+                                      + juce::String ((std::int64_t) recorder.capturedFrames()) + " frames");
             }
             else
             {
@@ -5423,7 +5423,7 @@ private:
                 && ! mirrors.programs[(std::size_t) padId].layers.empty())
                 routed.add (juce::String ("bank ") + juce::String (padId / gc::core::kPadsPerBank)
                                 + " pad " + juce::String (padId % gc::core::kPadsPerBank));
-        juce::String text = "Remove track " + juce::String ((juce::int64) trackId) + "? ";
+        juce::String text = "Remove track " + juce::String ((std::int64_t) trackId) + "? ";
         text << (routed.isEmpty() ? juce::String ("No pads are routed to it.")
                                   : juce::String ("Pads routed to it fall back to Master: ")
                                         + routed.joinIntoString (", ") + ".");
@@ -5906,7 +5906,7 @@ private:
         }
         const bool ok = exporter_->result().ok;
         exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) | "
-                                  + juce::String ((juce::int64) progress.framesTotal) + " frames | "
+                                  + juce::String ((std::int64_t) progress.framesTotal) + " frames | "
                                   + juce::String (exportBitDepth_) + "-bit / " + juce::String (exportRate_) + " Hz"
                             : exporter_->result().reason;
         finishExport (/* cancelled */ false);
@@ -6055,7 +6055,7 @@ private:
                 continue;
             }
             services.log (LogSeverity::info, "prewarm: the stream cache for '" + region.name + "' is ready ("
-                                               + juce::String ((juce::int64) cacheFrames) + " frames)");
+                                               + juce::String ((std::int64_t) cacheFrames) + " frames)");
             // The bounded peak cache (the story-11 readPeaks path, 64 buckets).
             std::vector<gc::core::project::Importer::PeakBucket> buckets;
             if (captureImporter().readPeaks (region.hashHex, 64, buckets).ok && (int) buckets.size() == 64)
@@ -6591,8 +6591,8 @@ private:
         int rateBufferFrames = 0;
         bool running = false;
         bool stalled = false;
-        juce::int64 startMs = 0;
-        juce::int64 pendingSinceMs = 0;
+        std::int64_t startMs = 0;
+        std::int64_t pendingSinceMs = 0;
         std::uint32_t lastObservedSequence = 0;
         int hitsIssued = 0;
         int pendingDeltas = 0;

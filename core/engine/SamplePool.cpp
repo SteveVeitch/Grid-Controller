@@ -187,8 +187,8 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
             {
                 juce::ignoreUnused (storeFs.close (handle));
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex + "': refused: the blob is "
-                                                + juce::String ((juce::int64) bytes.size()) + " bytes, above the "
-                                                + juce::String ((juce::int64) gc::core::kMaxImportBytes) + "-byte budget");
+                                                + juce::String ((std::int64_t) bytes.size()) + " bytes, above the "
+                                                + juce::String ((std::int64_t) gc::core::kMaxImportBytes) + "-byte budget");
             }
         }
         if (auto s = storeFs.close (handle); ! s.ok)
@@ -249,7 +249,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
                                  storage.get() + (std::size_t) outLen + (guarded.channels > 1 ? done : 0) };
             if (! guarded.reader->read (pointers, guarded.channels, done, chunk))
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex
-                                                + "': decode failed mid-stream at sample " + juce::String ((juce::int64) done));
+                                                + "': decode failed mid-stream at sample " + juce::String ((std::int64_t) done));
             done += chunk;
         }
     }
@@ -271,7 +271,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
                                  guarded.channels > 1 ? decoded.getWritePointer (1) + done : nullptr };
             if (! guarded.reader->read (pointers, guarded.channels, done, chunk))
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex
-                                                + "': decode failed mid-stream at sample " + juce::String ((juce::int64) done));
+                                                + "': decode failed mid-stream at sample " + juce::String ((std::int64_t) done));
             done += chunk;
         }
         const double speedRatio = (double) srcRate / (double) projectRateHz;   // input samples per output sample

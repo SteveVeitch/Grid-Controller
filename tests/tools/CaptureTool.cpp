@@ -156,7 +156,7 @@ void captureTextFormatting (const fs::path& out)
             add ("String(int) from int32 " + std::to_string (static_cast<int> (v)),
                  juce::String (static_cast<int> (v)));
             add ("String(int64) from int32 " + std::to_string (static_cast<int> (v)),
-                 juce::String (static_cast<juce::int64> (v)));
+                 juce::String (static_cast<std::int64_t> (v)));
         }
     }
     {
@@ -166,17 +166,17 @@ void captureTextFormatting (const fs::path& out)
             add ("String(unsigned int) from uint32 " + std::to_string (static_cast<unsigned> (v)),
                  juce::String (static_cast<unsigned int> (v)));
             add ("String(uint64) from uint32 " + std::to_string (static_cast<unsigned> (v)),
-                 juce::String (static_cast<juce::uint64> (v)));
+                 juce::String (static_cast<std::uint64_t> (v)));
         }
     }
     {
-        const juce::int64 values[] = { std::numeric_limits<juce::int64>::min(), -1000000000000LL, -1, 0, 1,
-                                       1000000000000LL, std::numeric_limits<juce::int64>::max() };
+        const std::int64_t values[] = { std::numeric_limits<std::int64_t>::min(), -1000000000000LL, -1, 0, 1,
+                                       1000000000000LL, std::numeric_limits<std::int64_t>::max() };
         for (const auto v : values)
             add ("String(int64) " + std::to_string (v), juce::String (v));
     }
     {
-        const juce::uint64 values[] = { 0, 1, 1000000000000ULL, std::numeric_limits<juce::uint64>::max() };
+        const std::uint64_t values[] = { 0, 1, 1000000000000ULL, std::numeric_limits<std::uint64_t>::max() };
         for (const auto v : values)
             add ("String(uint64) " + std::to_string (v), juce::String (v));
     }
@@ -265,12 +265,12 @@ void captureTextFormatting (const fs::path& out)
 
     // --- hex of bytes / integers ----------------------------------------
     {
-        const juce::int64 values[] = { 0, 1, -1, 255, 9007199254740993LL };
+        const std::int64_t values[] = { 0, 1, -1, 255, 9007199254740993LL };
         for (const auto v : values)
             add ("toHexString(int64) " + std::to_string (v), juce::String::toHexString (v));
 
         add ("toHexString(uint64) max",
-             juce::String::toHexString (static_cast<juce::uint64> (0xFFFFFFFFFFFFFFFFULL)));
+             juce::String::toHexString (static_cast<std::uint64_t> (0xFFFFFFFFFFFFFFFFULL)));
 
         const std::uint8_t bytes[] = { 0x00, 0x0f, 0x10, 0xff, 0xde, 0xad, 0xbe, 0xef };
         add ("toHexString(void*,8,1)", juce::String::toHexString (static_cast<const void*> (bytes), 8, 1));
@@ -295,7 +295,7 @@ void captureHashing (const fs::path& out)
         text += '\t';
         text += std::to_string (value.hashCode64());
         text += '\t';
-        text += std::to_string (static_cast<juce::uint32> (static_cast<std::uint32_t> (value.hashCode())));
+        text += std::to_string (static_cast<std::uint32_t> (static_cast<std::uint32_t> (value.hashCode())));
         text += '\n';
     };
 
@@ -411,10 +411,10 @@ void capturePaths (const fs::path& out)
 juce::var makeJsonTree()
 {
     auto* root = new juce::DynamicObject();
-    root->setProperty ("intPositive", static_cast<juce::int64> (42));
-    root->setProperty ("intNegative", static_cast<juce::int64> (-7));
-    root->setProperty ("intZero", static_cast<juce::int64> (0));
-    root->setProperty ("int64Large", static_cast<juce::int64> (9007199254740993LL));
+    root->setProperty ("intPositive", static_cast<std::int64_t> (42));
+    root->setProperty ("intNegative", static_cast<std::int64_t> (-7));
+    root->setProperty ("intZero", static_cast<std::int64_t> (0));
+    root->setProperty ("int64Large", static_cast<std::int64_t> (9007199254740993LL));
     root->setProperty ("boolTrue", true);
     root->setProperty ("boolFalse", false);
     root->setProperty ("emptyString", juce::String());
@@ -431,8 +431,8 @@ juce::var makeJsonTree()
                        juce::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\xb9"));
 
     juce::Array<juce::var> mixed;
-    mixed.add (static_cast<juce::int64> (1));
-    mixed.add (static_cast<juce::int64> (-2));
+    mixed.add (static_cast<std::int64_t> (1));
+    mixed.add (static_cast<std::int64_t> (-2));
     mixed.add ("three");
     mixed.add (true);
     root->setProperty ("mixedArray", mixed);
@@ -441,16 +441,16 @@ juce::var makeJsonTree()
     root->setProperty ("emptyArray", emptyArray);
 
     auto* nested = new juce::DynamicObject();
-    nested->setProperty ("innerInt", static_cast<juce::int64> (7));
+    nested->setProperty ("innerInt", static_cast<std::int64_t> (7));
     nested->setProperty ("innerString", "x");
     root->setProperty ("nestedObject", juce::var (nested));
 
     juce::Array<juce::var> objects;
     auto* first = new juce::DynamicObject();
-    first->setProperty ("id", static_cast<juce::int64> (1));
+    first->setProperty ("id", static_cast<std::int64_t> (1));
     first->setProperty ("name", "one");
     auto* second = new juce::DynamicObject();
-    second->setProperty ("id", static_cast<juce::int64> (2));
+    second->setProperty ("id", static_cast<std::int64_t> (2));
     second->setProperty ("name", "two");
     objects.add (juce::var (first));
     objects.add (juce::var (second));
@@ -461,8 +461,8 @@ juce::var makeJsonTree()
 
     juce::Array<juce::var> nestedArrays;
     juce::Array<juce::var> innerA;
-    innerA.add (static_cast<juce::int64> (1));
-    innerA.add (static_cast<juce::int64> (2));
+    innerA.add (static_cast<std::int64_t> (1));
+    innerA.add (static_cast<std::int64_t> (2));
     juce::Array<juce::var> innerB;
     innerB.add ("x");
     nestedArrays.add (innerA);
@@ -490,12 +490,12 @@ void captureJson (const fs::path& out)
     addScalar ("toString(var(), false)", juce::JSON::toString (juce::var(), false));
 
     juce::Array<juce::var> arrayRoot;
-    arrayRoot.add (static_cast<juce::int64> (1));
+    arrayRoot.add (static_cast<std::int64_t> (1));
     arrayRoot.add ("a");
     arrayRoot.add (false);
     addScalar ("toString(arrayRoot, true)", juce::JSON::toString (juce::var (arrayRoot), true));
     addScalar ("toString(arrayRoot, false)", juce::JSON::toString (juce::var (arrayRoot), false));
-    addScalar ("toString(int, true)", juce::JSON::toString (juce::var (static_cast<juce::int64> (42)), true));
+    addScalar ("toString(int, true)", juce::JSON::toString (juce::var (static_cast<std::int64_t> (42)), true));
     addScalar ("toString(string, true)", juce::JSON::toString (juce::var ("x"), true));
     addScalar ("toString(bool, true)", juce::JSON::toString (juce::var (true), true));
     writeText (out / "json" / "scalars.tsv", scalars);

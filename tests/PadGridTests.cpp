@@ -28,11 +28,11 @@ namespace
 // Records what the component hands its shell — never calls the engine.
 struct RecordingListener final : public gc::ui::PadGrid::Listener
 {
-    struct Hit { int bank; int pad; juce::int64 eventMs; };
+    struct Hit { int bank; int pad; std::int64_t eventMs; };
     struct Mute { int padId; bool enable; };
     struct Choice { int bank; int pad; juce::String hashHex; };
-    struct NoteHit { int padId; int note; juce::int64 eventMs; };
-    struct NoteHold { int padId; int note; bool held; juce::int64 eventMs; };
+    struct NoteHit { int padId; int note; std::int64_t eventMs; };
+    struct NoteHold { int padId; int note; bool held; std::int64_t eventMs; };
 
     std::vector<Hit> hits;
     std::vector<Mute> mutes;
@@ -43,12 +43,12 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
     // are unchanged).
     // The legacy .first/.second names stay so the story-10 assertions are
     // untouched; .eventMs is the story-21 event time the shell stamps with.
-    struct Hold { int first; bool second; juce::int64 eventMs; };
+    struct Hold { int first; bool second; std::int64_t eventMs; };
     std::vector<Hold> holds;                  // story 10: the hold/release pair
     std::vector<NoteHit> noteHits;             // story 12: the note-qualified hits
     std::vector<NoteHold> noteHolds;           // story 12: the note hold/release pairs
 
-    void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) override
+    void padGridPlayHit (int bank, int pad, std::int64_t eventWallMs) override
     {
         hits.push_back ({ bank, pad, eventWallMs });
     }
@@ -58,15 +58,15 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
         choices.push_back ({ bank, pad, hashHex });
     }
     void padGridTierChosen (int velocity) override { tierChoices.push_back (velocity); }
-    void padGridPadHeld (int padId, bool held, juce::int64 eventWallMs) override
+    void padGridPadHeld (int padId, bool held, std::int64_t eventWallMs) override
     {
         holds.push_back ({ padId, held, eventWallMs });
     }
-    void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) override
+    void padGridNoteHit (int instrumentPadId, int note, std::int64_t eventWallMs) override
     {
         noteHits.push_back ({ instrumentPadId, note, eventWallMs });
     }
-    void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) override
+    void padGridNoteHeld (int instrumentPadId, int note, bool held, std::int64_t eventWallMs) override
     {
         noteHolds.push_back ({ instrumentPadId, note, held, eventWallMs });
     }
@@ -126,7 +126,7 @@ struct GridGeometry
 // A synthetic left-button mouse event at a component-local position, carrying
 // the given event time — the same shape JUCE delivers for a real touch (the
 // primary button's modifier flag set, one event per touch source).
-[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, juce::int64 eventMs,
+[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, std::int64_t eventMs,
                                                juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
 {
     auto source = juce::Desktop::getInstance().getMainMouseSource();
@@ -143,7 +143,7 @@ struct GridFixture
 
     GridFixture() { grid.setBounds (0, 0, GridGeometry::width, GridGeometry::height); }
 
-    void mouseDownAt (juce::Point<float> position, juce::int64 eventMs = 1000,
+    void mouseDownAt (juce::Point<float> position, std::int64_t eventMs = 1000,
                       juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
     {
         grid.mouseDown (makeMouseEvent (grid, position, eventMs, mods));
@@ -740,15 +740,15 @@ struct EditorFixture
         editor.resized();
     }
 
-    void down (juce::Point<int> position, juce::int64 eventMs = 1000)
+    void down (juce::Point<int> position, std::int64_t eventMs = 1000)
     {
         editor.mouseDown (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void dragTo (juce::Point<int> position, juce::int64 eventMs = 1001)
+    void dragTo (juce::Point<int> position, std::int64_t eventMs = 1001)
     {
         editor.mouseDrag (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void up (juce::Point<int> position, juce::int64 eventMs = 1002)
+    void up (juce::Point<int> position, std::int64_t eventMs = 1002)
     {
         editor.mouseUp (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
@@ -1902,15 +1902,15 @@ struct MelodicFixture
 
     void feed (int zones = 2) { editor.setProgram (makeMelodicSummary (zones)); editor.resized(); }
 
-    void down (juce::Point<int> position, juce::int64 eventMs = 1000)
+    void down (juce::Point<int> position, std::int64_t eventMs = 1000)
     {
         editor.mouseDown (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void dragTo (juce::Point<int> position, juce::int64 eventMs = 1001)
+    void dragTo (juce::Point<int> position, std::int64_t eventMs = 1001)
     {
         editor.mouseDrag (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void up (juce::Point<int> position, juce::int64 eventMs = 1002)
+    void up (juce::Point<int> position, std::int64_t eventMs = 1002)
     {
         editor.mouseUp (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
@@ -2429,7 +2429,7 @@ struct SafeAreaFixture
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
 
-    void tap (juce::Point<int> centre, juce::int64 stamp)
+    void tap (juce::Point<int> centre, std::int64_t stamp)
     {
         view.mouseDown (makeMouseEvent (view, centre.toFloat(), stamp));
     }
@@ -3082,11 +3082,11 @@ TEST_CASE ("story 23: resizing with the manual open keeps it open and tracks the
 TEST_CASE ("every replaced raw colour literal equals its ui-framework token (retro A11 / F13)")
 {
     using namespace gc::ui;
-    CHECK (juce::Colour (PadUiColours::dangerRefusal).getARGB() == (juce::uint32) 0xffff6f61);
-    CHECK (juce::Colour (PadUiColours::background).getARGB() == (juce::uint32) 0xff101418);
-    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x80).getARGB() == (juce::uint32) 0x80ffb454);
-    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x40).getARGB() == (juce::uint32) 0x40ffb454);
-    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((juce::uint8) 0x1f).getARGB() == (juce::uint32) 0x1fffb454);
+    CHECK (juce::Colour (PadUiColours::dangerRefusal).getARGB() == (std::uint32_t) 0xffff6f61);
+    CHECK (juce::Colour (PadUiColours::background).getARGB() == (std::uint32_t) 0xff101418);
+    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x80).getARGB() == (std::uint32_t) 0x80ffb454);
+    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x40).getARGB() == (std::uint32_t) 0x40ffb454);
+    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x1f).getARGB() == (std::uint32_t) 0x1fffb454);
 }
 
 //==============================================================================

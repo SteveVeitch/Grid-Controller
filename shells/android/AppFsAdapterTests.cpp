@@ -114,7 +114,7 @@ int main()
 {
     setvbuf (stdout, nullptr, _IONBF, 0);
 
-    const juce::String root = "/data/local/tmp/gc-appfs-tests-" + juce::String ((juce::int64) juce::Time::currentTimeMillis());
+    const juce::String root = "/data/local/tmp/gc-appfs-tests-" + juce::String ((std::int64_t) juce::Time::currentTimeMillis());
     const juce::File rootDir (root);
     if (! rootDir.createDirectory().wasOk())
     {

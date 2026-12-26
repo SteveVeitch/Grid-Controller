@@ -65,7 +65,7 @@ struct InputLatencyAnchor
 // measures the truth; these guards only stop nonsense stamps from poisoning it.
 inline constexpr double kMaxEventAgeMs = 60000.0;   // a UI event older than this is not a stamp
 
-inline double eventMsToMonotonic (juce::int64 eventStampMs) noexcept
+inline double eventMsToMonotonic (std::int64_t eventStampMs) noexcept
 {
     const double monotonicNow = juce::Time::getMillisecondCounterHiRes();
     if (eventStampMs <= 0)

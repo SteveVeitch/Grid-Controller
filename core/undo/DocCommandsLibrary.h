@@ -372,14 +372,14 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
             if (existing.id == region.id)
             {
                 outReason = juce::String ("the asset record's region id ")
-                                + juce::String ((juce::int64) region.id) + " already exists";
+                                + juce::String ((std::int64_t) region.id) + " already exists";
                 return nullptr;
             }
         for (std::size_t j = 0; j < i; ++j)
             if (removedRegions[j].id == region.id)
             {
                 outReason = juce::String ("the asset record carries a duplicate region id ")
-                                + juce::String ((juce::int64) region.id);
+                                + juce::String ((std::int64_t) region.id);
                 return nullptr;
             }
         // The budgets (all-or-nothing, AD-5, named with the numbers).
@@ -393,7 +393,7 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
         if (trackRegions + 1 > gc::core::kMaxRegionsPerTrack)
         {
             outReason = juce::String ("refused region restore: track id ")
-                            + juce::String ((juce::int64) region.trackId) + " carries "
+                            + juce::String ((std::int64_t) region.trackId) + " carries "
                             + juce::String (trackRegions) + " regions and the restore would add one, above the "
                             + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
             return nullptr;

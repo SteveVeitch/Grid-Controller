@@ -325,7 +325,7 @@ public:
             g.drawText ("LENGTH (BARS)", lengthRow().removeFromLeft (110), juce::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
             g.drawText (juce::String (cardFeed.region.lengthBars), lengthRow(), juce::Justification::centred);
-            g.drawText (juce::String ((juce::int64) cardFeed.regionFramesTotal) + " f",
+            g.drawText (juce::String ((std::int64_t) cardFeed.regionFramesTotal) + " f",
                         lengthRow(), juce::Justification::centredRight);
 
             // 2026-12-10 (hands-check W91): the START/LENGTH steppers are DRAWN.
@@ -816,7 +816,7 @@ public:
             g.drawRect (getLocalBounds(), 1);
 
             const auto chip = [&] (juce::Rectangle<int> rect, const juce::String& text, bool active,
-                                   juce::uint32 activeColour)
+                                   std::uint32_t activeColour)
             {
                 g.setColour (juce::Colour (active ? activeColour : Pad::buttonIdle));
                 g.fillRect (rect);
@@ -870,12 +870,12 @@ public:
                                         ? (int) ((state.framesDone * 100) / state.framesTotal)
                                         : 0;
                 text = "RENDERING " + juce::String (percent) + " % | "
-                       + juce::String ((juce::int64) state.framesDone) + " / "
-                       + juce::String ((juce::int64) state.framesTotal) + " frames";
+                       + juce::String ((std::int64_t) state.framesDone) + " / "
+                       + juce::String ((std::int64_t) state.framesTotal) + " frames";
             }
             else if (state.done && text.isEmpty())
                 text = "wrote " + juce::String (state.filesWritten) + " file(s) | "
-                       + juce::String ((juce::int64) state.framesTotal) + " frames";
+                       + juce::String ((std::int64_t) state.framesTotal) + " frames";
             else if (text.isEmpty())
                 text = "bar 0 to the arrangement's end + tail | mix or stems | "
                        + juce::String (state.bitDepth) + "-bit | " + juce::String (state.sampleRateHz) + " Hz";

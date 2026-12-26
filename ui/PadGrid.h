@@ -96,7 +96,7 @@ public:
         // Play mode: a touch-down on a pad. `eventWallMs` is the event's own
         // juce::Time stamp in wall ms — the shell converts it into the
         // monotonic anchor timebase and through the model (AD-4).
-        virtual void padGridPlayHit (int bank, int pad, juce::int64 eventWallMs) = 0;
+        virtual void padGridPlayHit (int bank, int pad, std::int64_t eventWallMs) = 0;
         // Mute mode: the explicit target end-state (AD-22, never a bare
         // toggle) derived from the commanded-overlay mask (the loopback-1
         // mute design — see the comment at touchDown's mute branch).
@@ -115,7 +115,7 @@ public:
         // it released (the hit itself rides the ONE ingress path; the hold is
         // the note-repeat scheduler's input, an engine command of the
         // padMuteSet pattern). The shell fills the refire velocity.
-        virtual void padGridPadHeld (int padId, bool held, juce::int64 eventWallMs) = 0;
+        virtual void padGridPadHeld (int padId, bool held, std::int64_t eventWallMs) = 0;
         // Story 12: the note-qualified hit — PLAY mode on a melodic pad (the
         // touched pad is its own instrument) and NOTE mode's every touch (the
         // SELECTED pad is the instrument; the touched pad only the key
@@ -123,11 +123,11 @@ public:
         // identity; `note` is the chromatic key the touch maps to. The shell
         // converts the stamp with the ONE input-latency model (AD-4) and
         // enters through the note-qualified ingress (AD-23).
-        virtual void padGridNoteHit (int instrumentPadId, int note, juce::int64 eventWallMs) = 0;
+        virtual void padGridNoteHit (int instrumentPadId, int note, std::int64_t eventWallMs) = 0;
         // Story 12: the note hold/release pair — the note-repeat scheduler's
         // note-qualified input, and the release half is the note-off (the
         // loop's sustain ends; the shared amp envelope releases).
-        virtual void padGridNoteHeld (int instrumentPadId, int note, bool held, juce::int64 eventWallMs) = 0;
+        virtual void padGridNoteHeld (int instrumentPadId, int note, bool held, std::int64_t eventWallMs) = 0;
     };
 
     // The doc's program state for one pad, with its display name (the index's
@@ -288,7 +288,7 @@ public:
     // The one touch entry point (mouseDown routes here; the shells' automated
     // latency legs drive exactly this — never a bypass of the component).
     //==========================================================================
-    void touchDown (int bankIn, int padIn, juce::int64 eventWallMs)
+    void touchDown (int bankIn, int padIn, std::int64_t eventWallMs)
     {
         if (bankIn < 0 || bankIn >= gc::core::kPadBanks || padIn < 0 || padIn >= gc::core::kPadsPerBank)
             return;
@@ -484,7 +484,7 @@ public:
     void mouseUp (const juce::MouseEvent& event) override
     {
         const auto position = event.position.toInt();
-        const juce::int64 eventWallMs = event.eventTime.toMilliseconds();
+        const std::int64_t eventWallMs = event.eventTime.toMilliseconds();
         for (int p = 0; p < gc::core::kPadsPerBank; ++p)
             if (padCells[(std::size_t) p].contains (position))
             {
@@ -595,7 +595,7 @@ private:
     // mask; the repeats stop with it). Story 12: a NOTE hold's release also
     // carries the note + the instrument pad (the shell sends the note-off —
     // the loop's sustain ends and the shared amp envelope releases).
-    void releasePadHeld (int padId, juce::int64 eventWallMs = 0)
+    void releasePadHeld (int padId, std::int64_t eventWallMs = 0)
     {
         if (padId < 0 || padId >= gc::core::kPadCount || ! heldMask.test (padId))
             return;

@@ -42,13 +42,13 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
             if (length <= 0)
             {
                 outReason = juce::String ("the decode stage refused the source: it decodes to no samples (claimed length ")
-                                + juce::String ((juce::int64) length) + ")";
+                                + juce::String ((std::int64_t) length) + ")";
                 return io::PortStatus::failure (outReason);
             }
             if (length > maxDecodedSamples)
             {
-                outReason = juce::String ("the decode stage refused the source: ") + juce::String ((juce::int64) length)
-                                + " samples is above the " + juce::String ((juce::int64) maxDecodedSamples)
+                outReason = juce::String ("the decode stage refused the source: ") + juce::String ((std::int64_t) length)
+                                + " samples is above the " + juce::String ((std::int64_t) maxDecodedSamples)
                                 + "-sample decode budget";
                 return io::PortStatus::failure (outReason);
             }
@@ -57,7 +57,7 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
             if (reader->numChannels == 0 || reader->numChannels > (unsigned int) gc::core::kMaxImportChannels)
             {
                 outReason = juce::String ("the decode stage refused the source: ")
-                                + juce::String ((juce::int64) reader->numChannels) + " channels is outside 1.."
+                                + juce::String ((std::int64_t) reader->numChannels) + " channels is outside 1.."
                                 + juce::String (gc::core::kMaxImportChannels)
                                 + " (the app is mono/stereo end to end)";
                 return io::PortStatus::failure (outReason);

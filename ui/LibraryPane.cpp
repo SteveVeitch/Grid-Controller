@@ -22,7 +22,7 @@ LibraryPane::LibraryPane (Listener& listenerIn)
     searchField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
     searchField.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colour (Pad::tierActive));
     searchField.setColour (juce::TextEditor::textColourId, juce::Colour (Pad::text));
-    searchField.setColour (juce::TextEditor::highlightColourId, juce::Colour (Pad::tierActive).withAlpha ((juce::uint8) 0x1f));   // the §2 amber's soft bg
+    searchField.setColour (juce::TextEditor::highlightColourId, juce::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x1f));   // the §2 amber's soft bg
     searchField.setFont (juce::FontOptions (14.0f));
     searchField.setTextToShowWhenEmpty ("search the library", juce::Colour (Pad::detailText));
     searchField.onTextChange = [this] { searchTextChanged(); };
@@ -627,7 +627,7 @@ void LibraryPane::paint (juce::Graphics& g)
 
         const auto cell = recordCell();
         const char* recordLabel = "REC";
-        juce::uint32 recordFill = Pad::buttonIdle;
+        std::uint32_t recordFill = Pad::buttonIdle;
         if (capture_.phase == CaptureFeed::Phase::capturing)
         {
             recordLabel = "STOP";

@@ -467,7 +467,7 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
     const auto* row = findRow (feed, g.trackId);
     if (row == nullptr)
     {
-        outReason = "track row " + juce::String ((juce::int64) g.trackId) + " missing from the mixer feed";
+        outReason = "track row " + juce::String ((std::int64_t) g.trackId) + " missing from the mixer feed";
         return false;
     }
 

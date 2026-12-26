@@ -2696,9 +2696,9 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
         const double monoBefore = juce::Time::getMillisecondCounterHiRes();
         const double wallBefore = (double) juce::Time::currentTimeMillis();
         // A wall-base stamp 250 ms old.
-        const double convertedWall = eventMsToMonotonic ((juce::int64) wallBefore - 250);
+        const double convertedWall = eventMsToMonotonic ((std::int64_t) wallBefore - 250);
         // A monotonic-base stamp 250 ms old (the Fold7's shape).
-        const double convertedMono = eventMsToMonotonic ((juce::int64) monoBefore - 250);
+        const double convertedMono = eventMsToMonotonic ((std::int64_t) monoBefore - 250);
         const double monoAfter = juce::Time::getMillisecondCounterHiRes();
         for (const double converted : { convertedWall, convertedMono })
         {
@@ -2712,11 +2712,11 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
     {
         const double wallNow = (double) juce::Time::currentTimeMillis();
         const double monoNow = juce::Time::getMillisecondCounterHiRes();
-        CHECK (eventMsToMonotonic ((juce::int64) wallNow - 1000) - eventMsToMonotonic ((juce::int64) wallNow)
+        CHECK (eventMsToMonotonic ((std::int64_t) wallNow - 1000) - eventMsToMonotonic ((std::int64_t) wallNow)
                >= -1001.0);
-        CHECK (eventMsToMonotonic ((juce::int64) wallNow - 1000) - eventMsToMonotonic ((juce::int64) wallNow)
+        CHECK (eventMsToMonotonic ((std::int64_t) wallNow - 1000) - eventMsToMonotonic ((std::int64_t) wallNow)
                <= -999.0);
-        CHECK (eventMsToMonotonic ((juce::int64) monoNow - 1000) - eventMsToMonotonic ((juce::int64) monoNow)
+        CHECK (eventMsToMonotonic ((std::int64_t) monoNow - 1000) - eventMsToMonotonic ((std::int64_t) monoNow)
                >= -1001.0);
     }
 
@@ -2725,7 +2725,7 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
     // instant (delta 0), never decades in the past. Found by the Fold7 latency
     // leg (2026-12-10): a monotonic-base stamp was converted as if wall, giving
     // a -1.79e12 ms age and a published delta of +1,796,648,868,111 ms.
-    for (const juce::int64 missing : { (juce::int64) 0, (juce::int64) -1, (juce::int64) 12345 })
+    for (const std::int64_t missing : { (std::int64_t) 0, (std::int64_t) -1, (std::int64_t) 12345 })
     {
         const InputLatencyAnchor live { 48000, juce::Time::getMillisecondCounterHiRes() };
         const double guarded = eventMsToMonotonic (missing);
@@ -2741,8 +2741,8 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
     // Differences cancel the base: two stamps 1000 ms apart convert to values
     // 1000 ms apart (within the read skew).
     const double wallA = (double) juce::Time::currentTimeMillis();
-    const double later = eventMsToMonotonic ((juce::int64) wallA - 1000);
-    const double earlierNow = eventMsToMonotonic ((juce::int64) wallA);
+    const double later = eventMsToMonotonic ((std::int64_t) wallA - 1000);
+    const double earlierNow = eventMsToMonotonic ((std::int64_t) wallA);
     CHECK (earlierNow - later >= 999.0);
     CHECK (earlierNow - later <= 1001.0);
 }
@@ -5620,7 +5620,7 @@ TEST_CASE ("the deterministic scenario matches the cross-platform golden hash")
 {
     auto result = runDeterministicScenario (harnessServicesForScenario());
     REQUIRE (result.interleaved.size() > 0);
-    MESSAGE ("deterministic scenario hash: " << juce::String::toHexString ((juce::int64) result.hash)
+    MESSAGE ("deterministic scenario hash: " << juce::String::toHexString ((std::int64_t) result.hash)
              << " (" << result.interleaved.size() << " samples)");
     CHECK (result.hash == kGoldenScenarioHash);
 }
@@ -8483,7 +8483,7 @@ TEST_CASE ("story 21: the golden is unchanged because no length is active in the
     // hex — the same assertion the pre-story suite uses (EngineScenario.h).
     auto result = runDeterministicScenario (harnessServicesForScenario());
     REQUIRE (result.interleaved.size() > 0);
-    const juce::String hash = juce::String::toHexString ((juce::int64) result.hash);
+    const juce::String hash = juce::String::toHexString ((std::int64_t) result.hash);
     CHECK (hash == juce::String ("affb3e0eddf2a747"));
 }
 

@@ -155,7 +155,7 @@ io::PortStatus Engine::setTrackMute (std::int64_t trackId, bool enable)
         }
     if (! known)
         return io::PortStatus::failure (juce::String ("track mute refused: no track with id ")
-                                            + juce::String ((juce::int64) trackId));
+                                            + juce::String ((std::int64_t) trackId));
     EngineCommand command;
     command.kind = CommandKind::trackMuteSet;
     command.trackId = trackId;
@@ -177,7 +177,7 @@ io::PortStatus Engine::setTrackSolo (std::int64_t trackId, bool enable)
         }
     if (! known)
         return io::PortStatus::failure (juce::String ("track solo refused: no track with id ")
-                                            + juce::String ((juce::int64) trackId));
+                                            + juce::String ((std::int64_t) trackId));
     EngineCommand command;
     command.kind = CommandKind::trackSoloSet;
     command.trackId = trackId;
@@ -329,10 +329,10 @@ io::PortStatus Engine::setClipState (std::int64_t trackId, std::int64_t clipId)
     // it) and queues the change for the next bar boundary.
     if (trackId <= 0)
         return io::PortStatus::failure (juce::String ("clip state refused: track id ")
-                                            + juce::String ((juce::int64) trackId) + " is not a doc track id");
+                                            + juce::String ((std::int64_t) trackId) + " is not a doc track id");
     if (clipId < 0)
         return io::PortStatus::failure (juce::String ("clip state refused: clip id ")
-                                            + juce::String ((juce::int64) clipId) + " is not a doc clip id");
+                                            + juce::String ((std::int64_t) clipId) + " is not a doc clip id");
     EngineCommand command;
     command.kind = CommandKind::clipStateSet;
     command.trackId = trackId;
@@ -466,7 +466,7 @@ io::PortStatus Engine::setInsertPreview (std::int64_t target, int slot, int para
             }
         if (! known)
             return io::PortStatus::failure (juce::String ("insert preview refused: no track with id ")
-                                                + juce::String ((juce::int64) target));
+                                                + juce::String ((std::int64_t) target));
     }
     const int slotBudget = masterTarget ? kMaxMasterInserts : kMaxInsertsPerTrack;
     if (slot < 0 || slot >= slotBudget)
@@ -602,7 +602,7 @@ io::PortStatus Engine::releasePadNote (int padId, int note, std::int64_t capture
                                             + ".." + juce::String (kMaxNote));
     if (captureStreamPosition < -1)
         return io::PortStatus::failure (juce::String ("note release refused: capture position ")
-                                            + juce::String ((juce::int64) captureStreamPosition)
+                                            + juce::String ((std::int64_t) captureStreamPosition)
                                             + " is below -1 (unstamped)");
     NoteEvent event;
     event.padId = padId;
@@ -1407,8 +1407,8 @@ void Engine::rebuildSequencerWindow()
     {
         noteEngineRefusal (RefusalCode::commandRefused,
                            juce::String ("sequencer: refused to resolve at transport position ")
-                               + juce::String ((juce::int64) position) + ": the grid-safe bound at tempo "
-                               + juce::String (desired_.tempoMilliBpm) + " is " + juce::String ((juce::int64) safeMax));
+                               + juce::String ((std::int64_t) position) + ": the grid-safe bound at tempo "
+                               + juce::String (desired_.tempoMilliBpm) + " is " + juce::String ((std::int64_t) safeMax));
         desired_.seqWindow = seq::ResolvedWindow {};
         desired_.repeatWindow = seq::ResolvedWindow {};   // story 10: the repeat window shares the envelope
         seqResolvedFirstSixteenth_ = input.firstSixteenth;
@@ -1609,7 +1609,7 @@ void Engine::scheduleCountIn (const RtTelemetryFrame& rt)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
                            juce::String ("record: the count-in schedule was refused: the count's completion at transport ")
-                               + juce::String ((juce::int64) endBeatTime) + " is outside the grid-safe envelope");
+                               + juce::String ((std::int64_t) endBeatTime) + " is outside the grid-safe envelope");
         countInClickCount_ = 0;
         return;
     }
@@ -1623,7 +1623,7 @@ void Engine::scheduleCountIn (const RtTelemetryFrame& rt)
     services_.log (io::LogSeverity::info,
                    juce::String ("record: count-in scheduled — ") + juce::String (bars)
                        + " bar(s), " + juce::String (countInClickCount_)
-                       + " clicks, capture opens at the locate point " + juce::String ((juce::int64) locate));
+                       + " clicks, capture opens at the locate point " + juce::String ((std::int64_t) locate));
 }
 
 void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
@@ -1653,7 +1653,7 @@ void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
                            juce::String ("record: the next-bar launch was refused: the boundary at transport ")
-                               + juce::String ((juce::int64) boundaryTransport) + " is outside the grid-safe envelope");
+                               + juce::String ((std::int64_t) boundaryTransport) + " is outside the grid-safe envelope");
         return;
     }
     captureStartStream_ = rt.streamPosition + (boundaryTransport - playhead);
@@ -1666,7 +1666,7 @@ void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
     dirty_ = true;
     services_.log (io::LogSeverity::info,
                    juce::String ("record: armed mid-play — capture opens at the next bar boundary (transport ")
-                       + juce::String ((juce::int64) boundaryTransport) + ")");
+                       + juce::String ((std::int64_t) boundaryTransport) + ")");
 }
 
 void Engine::cancelCaptureSchedule()
@@ -1733,7 +1733,7 @@ void Engine::drainRecordedHits()
             // the hit's capture time is outside the grid math's safe domain.
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("record: a captured hit at transport ")
-                                   + juce::String ((juce::int64) hit.captureTransport)
+                                   + juce::String ((std::int64_t) hit.captureTransport)
                                    + " is outside the grid-safe envelope at tempo " + juce::String (tempo));
             continue;
         }
@@ -2163,7 +2163,7 @@ int Engine::findOrAddClipState (std::int64_t trackId)
         // AD-5: a full table refuses visibly — never a silent drop.
         noteEngineRefusal (RefusalCode::commandRefused,
                            juce::String ("engine: clip state refused for track ")
-                               + juce::String ((juce::int64) trackId) + ": all "
+                               + juce::String ((std::int64_t) trackId) + ": all "
                                + juce::String (kMaxTracks) + " state slots are in use");
         return -1;
     }
@@ -2228,10 +2228,10 @@ void Engine::applyClipPending (int slotIndex, std::int64_t currentBar)
     seqDirty_ = true;   // the composite re-scopes from the boundary on (D1)
     dirty_ = true;
     services_.log (io::LogSeverity::info,
-                   juce::String ("session: track ") + juce::String ((juce::int64) state.trackId)
+                   juce::String ("session: track ") + juce::String ((std::int64_t) state.trackId)
                        + (clipId == 0 ? juce::String (" stopped at bar ") : juce::String (" launched clip ")
-                                          + juce::String ((juce::int64) clipId) + juce::String (" at bar "))
-                       + juce::String ((juce::int64) currentBar));
+                                          + juce::String ((std::int64_t) clipId) + juce::String (" at bar "))
+                       + juce::String ((std::int64_t) currentBar));
 }
 
 void Engine::resolveFollowTarget (int slotIndex)
@@ -2287,9 +2287,9 @@ void Engine::scheduleFollowFor (int slotIndex, std::int64_t currentBar)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
                            juce::String ("session: the follow's target (clip id ")
-                               + juce::String ((juce::int64) state.followTargetId)
+                               + juce::String ((std::int64_t) state.followTargetId)
                                + ") was removed; the playing clip (id "
-                               + juce::String ((juce::int64) state.activeClipId) + ") continues");
+                               + juce::String ((std::int64_t) state.activeClipId) + ") continues");
         state.followTargetId = 0;   // the refusal resolves the follow (no re-fire loop)
         return;
     }
@@ -2341,7 +2341,7 @@ void Engine::applySpanSetAt (std::int64_t bar)
                     orphanSpanSkipLogged_ = true;
                     noteEngineRefusal (RefusalCode::commandRefused,
                                        juce::String ("session: the arrangement span names clip id ")
-                                           + juce::String ((juce::int64) span.clipId)
+                                           + juce::String ((std::int64_t) span.clipId)
                                            + ", which is not a doc clip; playback skips it");
                 }
                 continue;
@@ -2467,7 +2467,7 @@ void Engine::recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar
         // span — count it and skip (the stop path below clamps at commit).
         if (bar >= gc::core::kMaxArrangementBars)
         {
-            noteSpanTakeDrop ("passed the timeline's end at bar " + juce::String ((juce::int64) bar));
+            noteSpanTakeDrop ("passed the timeline's end at bar " + juce::String ((std::int64_t) bar));
             return;
         }
         if (openSpanLaunchCount_ >= kMaxClipsTotal)
@@ -2574,7 +2574,7 @@ void Engine::commitArrangementTake()
     if (trim.droppedSpans > 0 || trim.clampedSpans > 0)
         services_.log (io::LogSeverity::info,
                        juce::String ("session: the take ran past the timeline's end (bar ")
-                           + juce::String ((juce::int64) gc::core::kMaxArrangementBars) + "): "
+                           + juce::String ((std::int64_t) gc::core::kMaxArrangementBars) + "): "
                            + juce::String (trim.droppedSpans) + " span(s) dropped, "
                            + juce::String (trim.clampedSpans) + " clamped");
 
@@ -2710,8 +2710,8 @@ void Engine::rebuildClipStatesFromDoc()
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("session: the queued clip change for track ")
-                                       + juce::String ((juce::int64) state.trackId) + " was dropped: clip id "
-                                       + juce::String ((juce::int64) state.pendingClipId)
+                                       + juce::String ((std::int64_t) state.trackId) + " was dropped: clip id "
+                                       + juce::String ((std::int64_t) state.pendingClipId)
                                        + " is no longer a doc clip");
                 state.pending = false;
                 state.pendingClipId = 0;
@@ -2732,8 +2732,8 @@ void Engine::rebuildClipStatesFromDoc()
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
                                    juce::String ("session: the playing clip (id ")
-                                       + juce::String ((juce::int64) state.activeClipId) + ") on track "
-                                       + juce::String ((juce::int64) state.trackId)
+                                       + juce::String ((std::int64_t) state.activeClipId) + ") on track "
+                                       + juce::String ((std::int64_t) state.trackId)
                                        + " was removed; the track reverts to its base rows");
                 state.activeClipId = 0;
                 state.launchBar = 0;
@@ -3088,7 +3088,7 @@ void Engine::serviceStreamerPass (bool fixedOrigin, std::int64_t fixedOriginSamp
             lastMissingRegion_[strip] = row.activeRegionId;
             noteEngineRefusal (RefusalCode::commandRefused,
                                juce::String ("stream: the stream cache for region id ")
-                                   + juce::String ((juce::int64) row.activeRegionId)
+                                   + juce::String ((std::int64_t) row.activeRegionId)
                                    + " is missing — the track stays silent until the cache is prepared",
                                juce::String (row.activeRegionId).toRawUTF8());
         }

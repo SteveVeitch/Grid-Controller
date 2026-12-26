@@ -62,7 +62,7 @@ PortStatus SafWriteAdapter::write (FileHandle handle, const void* sourceBytes, s
     if (it == streams_.end())
         return PortStatus::failure ("SAF export adapter: write failed: unknown or closed file handle");
     if (numBytes > (std::size_t) std::numeric_limits<int>::max())
-        return PortStatus::failure ("SAF export adapter: write of " + juce::String ((juce::int64) numBytes)
+        return PortStatus::failure ("SAF export adapter: write of " + juce::String ((std::int64_t) numBytes)
                                     + " bytes exceeds the stream write limit");
     if (! it->second.stream->write (sourceBytes, numBytes))
         return PortStatus::failure ("SAF export adapter: the write to '" + it->second.path + "' failed");

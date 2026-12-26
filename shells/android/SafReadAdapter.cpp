@@ -45,7 +45,7 @@ PortStatus SafReadAdapter::read (FileHandle handle, void* destinationBytes, std:
     if (it == streams_.end())
         return PortStatus::failure ("SAF read adapter: read failed: unknown or closed file handle");
     if (maxBytes > (std::size_t) std::numeric_limits<int>::max())
-        return PortStatus::failure ("SAF read adapter: read of " + juce::String ((juce::int64) maxBytes) + " bytes exceeds the stream read limit");
+        return PortStatus::failure ("SAF read adapter: read of " + juce::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
     if (maxBytes == 0)
         return PortStatus::success();
 
@@ -61,7 +61,7 @@ PortStatus SafReadAdapter::read (FileHandle handle, void* destinationBytes, std:
             outBytesRead = 0;
             return PortStatus::success();
         }
-        return PortStatus::failure ("SAF read adapter: stream error after " + juce::String ((juce::int64) it->second->getPosition()) + " bytes");
+        return PortStatus::failure ("SAF read adapter: stream error after " + juce::String ((std::int64_t) it->second->getPosition()) + " bytes");
     }
     outBytesRead = (std::size_t) got;
     return PortStatus::success();

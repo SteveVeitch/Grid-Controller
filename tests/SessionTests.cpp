@@ -1022,7 +1022,7 @@ TEST_CASE ("hands-check S2: queued paints a dashed amber edge; playing paints th
     const auto sampleTopEdge = [&] (int slot)
     {
         const auto cell = geo.slotCell (0, slot);
-        std::vector<juce::uint32> pixels;
+        std::vector<std::uint32_t> pixels;
         for (int x = cell.getX() + 1; x < cell.getRight() - 1; ++x)
             pixels.push_back (image.getPixelAt (x, cell.getY() + 1).getARGB());
         return pixels;

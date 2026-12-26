@@ -52,7 +52,7 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
-        return juce::String ("add region '") + region.name + "' (track " + juce::String ((juce::int64) region.trackId)
+        return juce::String ("add region '") + region.name + "' (track " + juce::String ((std::int64_t) region.trackId)
                    + ", bar " + juce::String (region.startBar) + ", " + juce::String (region.lengthBars) + " bar(s))";
     }
 
@@ -88,7 +88,7 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
-        return juce::String ("set region ") + juce::String ((juce::int64) after.id) + " ('"
+        return juce::String ("set region ") + juce::String ((std::int64_t) after.id) + " ('"
                    + after.name + "', bar " + juce::String (after.startBar) + ")";
     }
 
@@ -107,10 +107,10 @@ public:
         if (before.id != after.id || before.trackId != after.trackId)
         {
             outReason = juce::String ("refused region edit: the before/after sides name different identities (")
-                            + juce::String ((juce::int64) before.id) + " on track "
-                            + juce::String ((juce::int64) before.trackId) + " vs "
-                            + juce::String ((juce::int64) after.id) + " on track "
-                            + juce::String ((juce::int64) after.trackId) + ")";
+                            + juce::String ((std::int64_t) before.id) + " on track "
+                            + juce::String ((std::int64_t) before.trackId) + " vs "
+                            + juce::String ((std::int64_t) after.id) + " on track "
+                            + juce::String ((std::int64_t) after.trackId) + ")";
             return nullptr;
         }
         if (before == after)
@@ -148,7 +148,7 @@ public:
                 continue;
             if (! (*it == before))
             {
-                outReason = juce::String ("region id ") + juce::String ((juce::int64) after.id)
+                outReason = juce::String ("region id ") + juce::String ((std::int64_t) after.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -173,7 +173,7 @@ public:
             *it = after;
             return std::make_unique<SetRegionCommand> (after, before);   // the exact inverse
         }
-        outReason = juce::String ("no region with id ") + juce::String ((juce::int64) after.id);
+        outReason = juce::String ("no region with id ") + juce::String ((std::int64_t) after.id);
         return nullptr;
     }
 
@@ -234,7 +234,7 @@ public:
                 continue;
             if (! (*it == region))
             {
-                outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+                outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -280,7 +280,7 @@ public:
             }
             return std::make_unique<AddRegionCommand> (region, removeAssetHex);   // the exact inverse
         }
-        outReason = juce::String ("no region with id ") + juce::String ((juce::int64) region.id);
+        outReason = juce::String ("no region with id ") + juce::String ((std::int64_t) region.id);
         return nullptr;
     }
 
@@ -315,7 +315,7 @@ inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc
     for (const auto& existing : doc.regions)
         if (existing.id == region.id)
         {
-            outReason = juce::String ("a region with id ") + juce::String ((juce::int64) region.id)
+            outReason = juce::String ("a region with id ") + juce::String ((std::int64_t) region.id)
                             + " already exists";
             return nullptr;
         }
@@ -327,7 +327,7 @@ inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc
     if (trackRegions + 1 > gc::core::kMaxRegionsPerTrack)
     {
         outReason = juce::String ("refused region add: track id ")
-                        + juce::String ((juce::int64) region.trackId) + " carries "
+                        + juce::String ((std::int64_t) region.trackId) + " carries "
                         + juce::String (trackRegions) + " regions, at the "
                         + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
         return nullptr;

@@ -145,7 +145,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
              && rt.lastTriggerPadId == 0 && rt.lastTriggerDeltaSamples == 0,
          "assigned pad hit plays through the ingress (RT mask, delta 0)",
          "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0)
-             + ", delta " + juce::String ((juce::int64) rt.lastTriggerDeltaSamples));
+             + ", delta " + juce::String ((std::int64_t) rt.lastTriggerDeltaSamples));
 
     // 2. The mute command (explicit target end-state) cuts the voice at the
     //    next buffer boundary and blocks the next hit, by design.
@@ -378,8 +378,8 @@ int main()
 
     // AD-7: bit-identity with the pinned Windows run.
     leg (result.hash == gc::testsupport::kGoldenScenarioHash, "determinism golden (bit-identical with Windows)",
-         "hash " + juce::String::toHexString ((juce::int64) result.hash)
-             + " != golden " + juce::String::toHexString ((juce::int64) gc::testsupport::kGoldenScenarioHash));
+         "hash " + juce::String::toHexString ((std::int64_t) result.hash)
+             + " != golden " + juce::String::toHexString ((std::int64_t) gc::testsupport::kGoldenScenarioHash));
 
     // AD-5: the budget refusal is visible in telemetry and every voice continued.
     leg (result.rtAfterBudget.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted
@@ -398,15 +398,15 @@ int main()
     // (a hash hit stomping the last pad hit's number) would show here.
     leg (result.rtAfterBudget.lastTriggerDeltaSamples == 0 && result.rtAfterBudget.lastTriggerPadId == -1,
          "hash-level scenario hits leave the measured-delta channel unpolluted",
-         "delta " + juce::String ((juce::int64) result.rtAfterBudget.lastTriggerDeltaSamples)
+         "delta " + juce::String ((std::int64_t) result.rtAfterBudget.lastTriggerDeltaSamples)
              + " for pad id " + juce::String (result.rtAfterBudget.lastTriggerPadId));
 
     // AD-4: stop preserves the position; the playhead is the derivation.
     leg (result.playheadAtStop == 21000 + 48 * 256, "stop preserves position",
-         "playhead at stop " + juce::String ((juce::int64) result.playheadAtStop)
+         "playhead at stop " + juce::String ((std::int64_t) result.playheadAtStop)
              + " != " + juce::String (21000 + 48 * 256));
     leg (result.playheadAtEnd == 59000 + (56 - 50) * 256, "playhead is the sample-position derivation",
-         "final playhead " + juce::String ((juce::int64) result.playheadAtEnd)
+         "final playhead " + juce::String ((std::int64_t) result.playheadAtEnd)
              + " != " + juce::String (59000 + (56 - 50) * 256));
 
     //==========================================================================
@@ -430,16 +430,16 @@ int main()
              "the exporter refused (see the LOG lines)");
         leg (exported.hash == gc::testsupport::kGoldenExportHash,
              "export golden (bit-identical with Windows)",
-             "hash " + juce::String::toHexString ((juce::int64) exported.hash) + " != golden "
-                 + juce::String::toHexString ((juce::int64) gc::testsupport::kGoldenExportHash));
+             "hash " + juce::String::toHexString ((std::int64_t) exported.hash) + " != golden "
+                 + juce::String::toHexString ((std::int64_t) gc::testsupport::kGoldenExportHash));
 
         const auto exported441 = gc::testsupport::runExportScenario (services, gc::core::kExportRate44100);
         leg (exported441.ok, "export scenario rendered (24-bit/44.1 kHz)",
              "the exporter refused the declared-rate conversion");
         leg (exported441.hash == gc::testsupport::kGoldenExportHash44100,
              "export golden at 44.1 kHz (bit-identical with Windows)",
-             "hash " + juce::String::toHexString ((juce::int64) exported441.hash) + " != golden "
-                 + juce::String::toHexString ((juce::int64) gc::testsupport::kGoldenExportHash44100));
+             "hash " + juce::String::toHexString ((std::int64_t) exported441.hash) + " != golden "
+                 + juce::String::toHexString ((std::int64_t) gc::testsupport::kGoldenExportHash44100));
     }
 
     std::printf ("%d legs, %d failed\n", legsRun, legsFailed);

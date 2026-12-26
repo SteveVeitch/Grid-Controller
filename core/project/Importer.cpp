@@ -44,8 +44,8 @@ io::PortStatus readChunked (io::IFileAccessPort& fs, const juce::String& sourceL
         {
             juce::ignoreUnused (fs.close (handle));
             return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': refused: the source is "
-                                            + juce::String ((juce::int64) (bytes.size())) + " bytes, above the "
-                                            + juce::String ((juce::int64) maxImportBytes) + "-byte import budget");
+                                            + juce::String ((std::int64_t) (bytes.size())) + " bytes, above the "
+                                            + juce::String ((std::int64_t) maxImportBytes) + "-byte import budget");
         }
     }
 
@@ -102,7 +102,7 @@ io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& ou
         float* const* pointers = window.getArrayOfWritePointers();
         if (! reader->read (pointers, channels, done, chunk))
             return io::PortStatus::failure (juce::String ("the decode stage failed mid-stream at sample ")
-                                                + juce::String ((juce::int64) done) + " of " + juce::String ((juce::int64) length));
+                                                + juce::String ((std::int64_t) done) + " of " + juce::String ((std::int64_t) length));
         done += chunk;
     }
 
@@ -218,7 +218,7 @@ io::PortStatus Importer::canonicalWavBytes (const float* const* planar, std::int
     const std::uint64_t dataBytesU64 = (std::uint64_t) frames * (std::uint64_t) channels * 4ull;
     if (dataBytesU64 > 0xFFFFFFFFull - 44ull)
         return io::PortStatus::failure ("canonical WAV refused: the container would be "
-                                            + juce::String ((juce::int64) dataBytesU64)
+                                            + juce::String ((std::int64_t) dataBytesU64)
                                             + " data bytes, past the RIFF 32-bit reach");
 
     const std::uint32_t dataBytes = (std::uint32_t) dataBytesU64;
@@ -368,8 +368,8 @@ io::PortStatus Importer::decodeBlobPcm (const juce::String& sourceHashHex,
             pointers[(std::size_t) ch] = outBlocks[(std::size_t) ch].get() + (std::size_t) done;
         if (! guarded.reader->read (pointers.data(), channels, done, (int) chunk))
         {
-            outReason = "the decode stage failed mid-stream at sample " + juce::String ((juce::int64) done)
-                            + " of " + juce::String ((juce::int64) frames);
+            outReason = "the decode stage failed mid-stream at sample " + juce::String ((std::int64_t) done)
+                            + " of " + juce::String ((std::int64_t) frames);
             return io::PortStatus::failure (outReason);
         }
     }
@@ -429,9 +429,9 @@ io::PortStatus Importer::trimMint (const juce::String& sourceHashHex, std::int64
     // bounds are validated against the take they will cut).
     if (inFrame < 0 || inFrame >= outFrame || outFrame > frames)
         return io::PortStatus::failure (what + " refused: the in/out bounds are inverted, empty, or past the take's "
-                                            + juce::String ((juce::int64) frames) + " frames (in "
-                                            + juce::String ((juce::int64) inFrame) + ", out "
-                                            + juce::String ((juce::int64) outFrame)
+                                            + juce::String ((std::int64_t) frames) + " frames (in "
+                                            + juce::String ((std::int64_t) inFrame) + ", out "
+                                            + juce::String ((std::int64_t) outFrame)
                                             + " — the range must satisfy 0 <= in < out <= frames)");
 
     // The range honored SAMPLE-EXACT at the stored (granted) rate: the trimmed
@@ -693,7 +693,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
             if (! guarded.reader->read (pointers, srcChannels, done, chunk))
             {
                 outReason = what + ": the decode stage failed mid-stream at frame "
-                                + juce::String ((juce::int64) done) + " of " + juce::String ((juce::int64) srcLength);
+                                + juce::String ((std::int64_t) done) + " of " + juce::String ((std::int64_t) srcLength);
                 return abandonTemp();
             }
             for (int i = 0; i < chunk; ++i)
@@ -776,7 +776,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
                 if (! guarded.reader->read (pointers.data(), srcChannels, srcDone, (int) take))
                 {
                     outReason = what + ": the decode stage failed mid-stream at frame "
-                                    + juce::String ((juce::int64) srcDone) + " of " + juce::String ((juce::int64) srcLength);
+                                    + juce::String ((std::int64_t) srcDone) + " of " + juce::String ((std::int64_t) srcLength);
                     return abandonTemp();
                 }
                 srcDone += take;
@@ -818,8 +818,8 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
 
     if (written != outLen)
     {
-        outReason = what + ": refused: the mint produced " + juce::String ((juce::int64) written)
-                        + " frames, not the expected " + juce::String ((juce::int64) outLen);
+        outReason = what + ": refused: the mint produced " + juce::String ((std::int64_t) written)
+                        + " frames, not the expected " + juce::String ((std::int64_t) outLen);
         return abandonTemp();
     }
 

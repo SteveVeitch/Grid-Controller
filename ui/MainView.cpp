@@ -175,7 +175,7 @@ void MainView::paint (juce::Graphics& g)
                                  : formatBufferMs (transport.bufferFrames, (double) transport.rateHz),
                         row.removeFromLeft (84), juce::Justification::centredLeft);
             // The save state (the controller's word, right-aligned).
-            juce::uint32 saveColour = Pad::text;
+            std::uint32_t saveColour = Pad::text;
             switch (transport.saveState)
             {
                 case 1: saveColour = Pad::tierActive; break;     // READ ONLY (amber: a state, not a refusal)
@@ -192,7 +192,7 @@ void MainView::paint (juce::Graphics& g)
                                    TransportButton::quantise, TransportButton::undo, TransportButton::metronome })
         {
             auto cell = transportButtonCell (button);
-            juce::uint32 fill = Pad::buttonIdle;
+            std::uint32_t fill = Pad::buttonIdle;
             const char* label = "";
             switch (button)
             {
@@ -248,7 +248,7 @@ void MainView::paint (juce::Graphics& g)
                 if (showHint)
                 {
                     const auto hintArea = cell.removeFromBottom (14);
-                    const juce::uint32 hintColour = undoHoldFired ? Pad::text : Pad::detailText;
+                    const std::uint32_t hintColour = undoHoldFired ? Pad::text : Pad::detailText;
                     g.setColour (juce::Colour (hintColour).withAlpha (transport.redoDepth == 0 ? 0.5f : 1.0f));
                     g.setFont (10.0f);
                     g.drawText ("hold: Redo", hintArea, juce::Justification::centred);
@@ -373,7 +373,7 @@ void MainView::paint (juce::Graphics& g)
         g.fillRect (drawer);
 
         auto paintCell = [&] (const juce::Rectangle<int>& cell, const juce::String& text,
-                              juce::uint32 fill, juce::uint32 textColour)
+                              std::uint32_t fill, std::uint32_t textColour)
         {
             g.setColour (juce::Colour (fill));
             g.fillRect (cell);

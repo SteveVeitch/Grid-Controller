@@ -132,7 +132,7 @@ public:
                 continue;
             if (! (*it == track))
             {
-                outReason = juce::String ("track ") + juce::String ((juce::int64) track.id) + " no longer matches the recorded pre-state";
+                outReason = juce::String ("track ") + juce::String ((std::int64_t) track.id) + " no longer matches the recorded pre-state";
                 return nullptr;
             }
             // D7: the routed pads fall back to master in the SAME command. The
@@ -201,7 +201,7 @@ public:
             removedRegions = std::move (regions);
             return std::make_unique<AddTrackCommand> (track, routedPrograms, removedClips, removedSpans, removedRegions);
         }
-        outReason = juce::String ("no track with id ") + juce::String ((juce::int64) track.id);
+        outReason = juce::String ("no track with id ") + juce::String ((std::int64_t) track.id);
         return nullptr;
     }
 
@@ -218,7 +218,7 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
     for (const auto& existing : doc.tracks)
         if (existing.id == track.id)
         {
-            outReason = juce::String ("a track with id ") + juce::String ((juce::int64) track.id) + " already exists";
+            outReason = juce::String ("a track with id ") + juce::String ((std::int64_t) track.id) + " already exists";
             return nullptr;
         }
     doc.tracks.push_back (track);
@@ -272,7 +272,7 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
         if (trackClips + (int) removedClips.size() > gc::core::kMaxClipsPerTrack)
         {
             outReason = juce::String ("refused track restore: track id ")
-                            + juce::String ((juce::int64) track.id) + " carries "
+                            + juce::String ((std::int64_t) track.id) + " carries "
                             + juce::String (trackClips) + " clips and the restore would add "
                             + juce::String ((int) removedClips.size()) + ", above the "
                             + juce::String (gc::core::kMaxClipsPerTrack) + "-slot budget (all-or-nothing)";
@@ -303,7 +303,7 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
             if (trackRegions + (int) removedRegions.size() > gc::core::kMaxRegionsPerTrack)
             {
                 outReason = juce::String ("refused track restore: track id ")
-                                + juce::String ((juce::int64) track.id) + " carries "
+                                + juce::String ((std::int64_t) track.id) + " carries "
                                 + juce::String (trackRegions) + " regions and the restore would add "
                                 + juce::String ((int) removedRegions.size()) + ", above the "
                                 + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget (all-or-nothing)";
@@ -317,7 +317,7 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
             if (existing.id == clip.id)
             {
                 outReason = juce::String ("the track-restore record's clip id ")
-                                + juce::String ((juce::int64) clip.id) + " already exists";
+                                + juce::String ((std::int64_t) clip.id) + " already exists";
                 return nullptr;
             }
         insertClipCanonical (doc.clips, clip);
@@ -334,7 +334,7 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
         if (! namesRestoredClip)
         {
             outReason = juce::String ("the track-restore record's span names clip id ")
-                            + juce::String ((juce::int64) span.clipId)
+                            + juce::String ((std::int64_t) span.clipId)
                             + ", which is not one of the record's clips";
             return nullptr;
         }
@@ -358,7 +358,7 @@ inline std::unique_ptr<UndoCommand> AddTrackCommand::apply (project::ProjectDoc&
             if (existing.id == region.id)
             {
                 outReason = juce::String ("the track-restore record's region id ")
-                                + juce::String ((juce::int64) region.id) + " already exists";
+                                + juce::String ((std::int64_t) region.id) + " already exists";
                 return nullptr;
             }
         insertRegionCanonical (doc.regions, region);

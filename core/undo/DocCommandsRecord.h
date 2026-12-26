@@ -398,11 +398,11 @@ public:
         object->setProperty ("strength", strength);
         juce::Array<juce::var> beforeArray;
         for (const auto offset : before)
-            beforeArray.add ((juce::int64) offset);
+            beforeArray.add ((std::int64_t) offset);
         object->setProperty ("before", beforeArray);
         juce::Array<juce::var> afterArray;
         for (const auto offset : after)
-            afterArray.add ((juce::int64) offset);
+            afterArray.add ((std::int64_t) offset);
         object->setProperty ("after", afterArray);
         return juce::var (object);
     }
@@ -466,9 +466,9 @@ public:
                 if (steps[i].offset != before[i])
                 {
                     outReason = juce::String ("refused quantise: record ") + juce::String ((int) i)
-                                    + "'s offset (" + juce::String ((juce::int64) steps[i].offset)
+                                    + "'s offset (" + juce::String ((std::int64_t) steps[i].offset)
                                     + ") no longer matches the recorded pre-state ("
-                                    + juce::String ((juce::int64) before[i]) + ")";
+                                    + juce::String ((std::int64_t) before[i]) + ")";
                     return nullptr;
                 }
         }

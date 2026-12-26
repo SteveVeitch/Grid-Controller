@@ -116,7 +116,7 @@ void SampleEditor::paint (juce::Graphics& g)
     paintStepper (outPlusCell(), "OUT +");
 
     // The buttons.
-    const auto paintButton = [&] (const juce::Rectangle<int>& cell, const char* label, juce::uint32 fill)
+    const auto paintButton = [&] (const juce::Rectangle<int>& cell, const char* label, std::uint32_t fill)
     {
         g.setColour (juce::Colour (fill));
         g.fillRect (cell);
@@ -217,9 +217,9 @@ juce::String SampleEditor::infoLineText() const
 {
     const std::int64_t lengthFrames = juce::jmax<std::int64_t> (0, outFrame - inFrame);
     return "IN " + formatFrames (inFrame, entry.sampleRate)
-           + " (" + juce::String ((juce::int64) inFrame) + ")"
+           + " (" + juce::String ((std::int64_t) inFrame) + ")"
            + "  OUT " + formatFrames (outFrame, entry.sampleRate)
-           + " (" + juce::String ((juce::int64) outFrame) + ")"
+           + " (" + juce::String ((std::int64_t) outFrame) + ")"
            + "  LEN " + formatFrames (lengthFrames, entry.sampleRate);
 }
 

@@ -21,7 +21,7 @@ void SessionGrid::paint (juce::Graphics& g)
     // ---- the header ----
     {
         const auto chip = g2.captureChip();
-        const juce::uint32 fill = feed.session.captureActive ? Pad::rtTeal
+        const std::uint32_t fill = feed.session.captureActive ? Pad::rtTeal
                                   : feed.session.captureArmed ? Pad::tierActive
                                                               : Pad::buttonIdle;
         g.setColour (juce::Colour (fill));
@@ -56,7 +56,7 @@ void SessionGrid::paint (juce::Graphics& g)
     for (int t = 0; t < g2.trackCount; ++t)
     {
         const auto& row = feed.session.tracks[(std::size_t) t];
-        const juce::uint32 trackColour = Pad::trackColours[(std::size_t) (t % 8)];
+        const std::uint32_t trackColour = Pad::trackColours[(std::size_t) (t % 8)];
 
         // The name cell (the track colour's edge + the name).
         auto nameCell = g2.nameCell (t);

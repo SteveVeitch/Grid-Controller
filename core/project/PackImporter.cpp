@@ -202,8 +202,8 @@ io::PortStatus PackImporter::readFileThroughPort (const juce::String& logicalPat
         if (bytes.size() > gc::core::kMaxImportBytes)
         {
             juce::ignoreUnused (sourceFs_.close (handle));
-            outReason = "'" + logicalPath + "' is " + juce::String ((juce::int64) bytes.size())
-                            + " bytes, above the " + juce::String ((juce::int64) gc::core::kMaxImportBytes)
+            outReason = "'" + logicalPath + "' is " + juce::String ((std::int64_t) bytes.size())
+                            + " bytes, above the " + juce::String ((std::int64_t) gc::core::kMaxImportBytes)
                             + "-byte read budget";
             return io::PortStatus::failure (outReason);
         }
@@ -748,11 +748,11 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
                 return false;
             }
             juce::MemoryOutputStream sink;
-            sink.writeFromInputStream (*entryStream, (juce::int64) gc::core::kMaxImportBytes + 1);
+            sink.writeFromInputStream (*entryStream, (std::int64_t) gc::core::kMaxImportBytes + 1);
             if ((std::size_t) sink.getDataSize() > gc::core::kMaxImportBytes)
             {
                 entryReason = "'" + bareName + "' expands past the "
-                                  + juce::String ((juce::int64) gc::core::kMaxImportBytes)
+                                  + juce::String ((std::int64_t) gc::core::kMaxImportBytes)
                                   + "-byte read budget";
                 return false;
             }
@@ -934,13 +934,13 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
                 }
                 juce::MemoryOutputStream sink;
                 // The DECOMPRESSED read is bounded (a zip bomb refuses, named).
-                sink.writeFromInputStream (*entryStream, (juce::int64) gc::core::kMaxImportBytes + 1);
+                sink.writeFromInputStream (*entryStream, (std::int64_t) gc::core::kMaxImportBytes + 1);
                 if ((std::size_t) sink.getDataSize() > gc::core::kMaxImportBytes)
                 {
                     out.refusals.push_back ({ bareName, "wav import", "the entry expands past the read budget" });
                     outReason = "pack commit refused at the wav-import stage: '" + bareName
                                     + "' — the entry expands past the "
-                                    + juce::String ((juce::int64) gc::core::kMaxImportBytes)
+                                    + juce::String ((std::int64_t) gc::core::kMaxImportBytes)
                                     + "-byte read budget; the command did not land";
                     return io::PortStatus::failure (outReason);
                 }

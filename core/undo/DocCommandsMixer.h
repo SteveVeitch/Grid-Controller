@@ -24,7 +24,7 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
-        return "mixer move on track " + juce::String ((juce::int64) id)
+        return "mixer move on track " + juce::String ((std::int64_t) id)
              + " (level " + juce::String (levelBefore) + " -> " + juce::String (levelAfter)
              + ", pan " + juce::String (panBefore) + " -> " + juce::String (panAfter) + ")";
     }
@@ -34,7 +34,7 @@ public:
     [[nodiscard]] juce::var record() const override
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("id", (juce::int64) id);
+        object->setProperty ("id", (std::int64_t) id);
         object->setProperty ("level_before", levelBefore);
         object->setProperty ("pan_before", panBefore);
         object->setProperty ("level_after", levelAfter);
@@ -50,12 +50,12 @@ public:
                 continue;
             if (track.level != levelBefore || track.pan != panBefore)
             {
-                outReason = juce::String ("track ") + juce::String ((juce::int64) id) + " no longer matches the recorded pre-state";
+                outReason = juce::String ("track ") + juce::String ((std::int64_t) id) + " no longer matches the recorded pre-state";
                 return nullptr;
             }
             if (levelAfter < kMinLevel || levelAfter > kMaxLevel || panAfter < kMinPan || panAfter > kMaxPan)
             {
-                outReason = juce::String ("refused mixer move on track ") + juce::String ((juce::int64) id)
+                outReason = juce::String ("refused mixer move on track ") + juce::String ((std::int64_t) id)
                                 + ": level " + juce::String (levelAfter) + " is outside " + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel)
                                 + " or pan " + juce::String (panAfter) + " is outside " + juce::String (kMinPan) + ".." + juce::String (kMaxPan);
                 return nullptr;
@@ -64,7 +64,7 @@ public:
             track.pan = panAfter;
             return std::make_unique<SetTrackMixerCommand> (id, levelAfter, panAfter, levelBefore, panBefore);
         }
-        outReason = juce::String ("no track with id ") + juce::String ((juce::int64) id);
+        outReason = juce::String ("no track with id ") + juce::String ((std::int64_t) id);
         return nullptr;
     }
 
@@ -93,7 +93,7 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
-        return juce::String ("set insert on ") + (target == gc::core::kNoTrackId ? juce::String ("master") : juce::String ("track ") + juce::String ((juce::int64) target))
+        return juce::String ("set insert on ") + (target == gc::core::kNoTrackId ? juce::String ("master") : juce::String ("track ") + juce::String ((std::int64_t) target))
              + " slot " + juce::String (slot) + " to type " + juce::String (after.type);
     }
 
@@ -102,7 +102,7 @@ public:
     [[nodiscard]] juce::var record() const override
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("target", (juce::int64) target);
+        object->setProperty ("target", (std::int64_t) target);
         object->setProperty ("slot", slot);
         object->setProperty ("before", project::insertToVar (before));
         object->setProperty ("after", project::insertToVar (after));
@@ -139,7 +139,7 @@ public:
                 }
             if (track == nullptr)
             {
-                outReason = juce::String ("refused insert: no track with id ") + juce::String ((juce::int64) target);
+                outReason = juce::String ("refused insert: no track with id ") + juce::String ((std::int64_t) target);
                 return nullptr;
             }
             if (slot >= gc::core::kMaxInsertsPerTrack)
@@ -245,7 +245,7 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
-        return juce::String ("set send ") + juce::String (bus) + " on track " + juce::String ((juce::int64) id)
+        return juce::String ("set send ") + juce::String (bus) + " on track " + juce::String ((std::int64_t) id)
              + " " + juce::String (before) + " -> " + juce::String (after);
     }
 
@@ -254,7 +254,7 @@ public:
     [[nodiscard]] juce::var record() const override
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("id", (juce::int64) id);
+        object->setProperty ("id", (std::int64_t) id);
         object->setProperty ("bus", bus);
         object->setProperty ("before", before);
         object->setProperty ("after", after);
@@ -297,7 +297,7 @@ public:
                 }
             if (currentAmount != before)
             {
-                outReason = juce::String ("track ") + juce::String ((juce::int64) id) + " send bus " + juce::String (bus)
+                outReason = juce::String ("track ") + juce::String ((std::int64_t) id) + " send bus " + juce::String (bus)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -322,7 +322,7 @@ public:
             }
             return std::make_unique<SetSendCommand> (id, bus, after, before);   // the exact inverse
         }
-        outReason = juce::String ("no track with id ") + juce::String ((juce::int64) id);
+        outReason = juce::String ("no track with id ") + juce::String ((std::int64_t) id);
         return nullptr;
     }
 

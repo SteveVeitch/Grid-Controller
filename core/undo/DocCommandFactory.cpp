@@ -159,7 +159,7 @@ namespace gc::core::undo::detail
                     if (existing.id == clip.id)
                     {
                         outReason = juce::String ("the story-14 record carries a duplicate clip id ")
-                                        + juce::String ((juce::int64) clip.id);
+                                        + juce::String ((std::int64_t) clip.id);
                         return false;
                     }
                 removedClips.push_back (std::move (clip));
@@ -191,7 +191,7 @@ namespace gc::core::undo::detail
                 if (! namesRecordClip)
                 {
                     outReason = juce::String ("the story-14 record's span names clip id ")
-                                    + juce::String ((juce::int64) span.clipId)
+                                    + juce::String ((std::int64_t) span.clipId)
                                     + ", which is not one of the record's clips";
                     return false;
                 }
@@ -199,7 +199,7 @@ namespace gc::core::undo::detail
                     if (existing == span)
                     {
                         outReason = juce::String ("the story-14 record carries a duplicate span for clip id ")
-                                        + juce::String ((juce::int64) span.clipId);
+                                        + juce::String ((std::int64_t) span.clipId);
                         return false;
                     }
                 removedSpans.push_back (std::move (span));
@@ -234,7 +234,7 @@ namespace gc::core::undo::detail
                     if (existing.id == region.id)
                     {
                         outReason = juce::String ("the story-15 record carries a duplicate region id ")
-                                        + juce::String ((juce::int64) region.id);
+                                        + juce::String ((std::int64_t) region.id);
                         return false;
                     }
                 removedRegions.push_back (std::move (region));
@@ -281,7 +281,7 @@ namespace gc::core::undo::detail
     const int slotBudget = masterSlot ? gc::core::kMaxMasterInserts : gc::core::kMaxInsertsPerTrack;
     if (target != gc::core::kNoTrackId && target < 1)
     {
-        outReason = juce::String ("setInsert record carries a non-track target id ") + juce::String ((juce::int64) target);
+        outReason = juce::String ("setInsert record carries a non-track target id ") + juce::String ((std::int64_t) target);
         return false;
     }
     if (slot < 0 || slot >= slotBudget)
@@ -350,7 +350,7 @@ namespace gc::core::undo::detail
     }
     if (id < 1)
     {
-        outReason = juce::String ("setSend record carries a non-track id ") + juce::String ((juce::int64) id);
+        outReason = juce::String ("setSend record carries a non-track id ") + juce::String ((std::int64_t) id);
         return false;
     }
     if (bus < 1 || bus > gc::core::kMaxSendBuses)
@@ -431,7 +431,7 @@ namespace gc::core::undo::detail
                 if (existing.id == region.id)
                 {
                     outReason = juce::String ("the asset record carries a duplicate region id ")
-                                    + juce::String ((juce::int64) region.id);
+                                    + juce::String ((std::int64_t) region.id);
                     return false;
                 }
             removedRegions.push_back (std::move (region));
@@ -1107,9 +1107,9 @@ namespace gc::core::undo::detail
             if (offset < -gc::core::kMaxStepOffsetAbsSamples || offset > gc::core::kMaxStepOffsetAbsSamples)
             {
                 reason = juce::String ("the quantise record's '") + key + "' carries offset "
-                                + juce::String ((juce::int64) offset) + " outside -"
-                                + juce::String ((juce::int64) gc::core::kMaxStepOffsetAbsSamples) + ".."
-                                + juce::String ((juce::int64) gc::core::kMaxStepOffsetAbsSamples);
+                                + juce::String ((std::int64_t) offset) + " outside -"
+                                + juce::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples) + ".."
+                                + juce::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples);
                 return false;
             }
             out.push_back (offset);
@@ -1390,8 +1390,8 @@ namespace gc::core::undo::detail
             if (span.clipId != clip.id)
             {
                 outReason = juce::String ("the clip record's span names clip id ")
-                                + juce::String ((juce::int64) span.clipId) + " but the record's clip is "
-                                + juce::String ((juce::int64) clip.id);
+                                + juce::String ((std::int64_t) span.clipId) + " but the record's clip is "
+                                + juce::String ((std::int64_t) clip.id);
                 return false;
             }
             for (const auto& existing : spans)

@@ -44,7 +44,7 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
-        return juce::String ("add clip '") + clip.name + "' (track " + juce::String ((juce::int64) clip.trackId)
+        return juce::String ("add clip '") + clip.name + "' (track " + juce::String ((std::int64_t) clip.trackId)
                    + ", " + juce::String (clip.lengthBars) + " bar(s))";
     }
 
@@ -85,7 +85,7 @@ public:
 
     [[nodiscard]] juce::String label() const override
     {
-        return juce::String ("set clip ") + juce::String ((juce::int64) after.id) + " ('"
+        return juce::String ("set clip ") + juce::String ((std::int64_t) after.id) + " ('"
                    + after.name + "', " + juce::String (after.lengthBars) + " bar(s))";
     }
 
@@ -104,10 +104,10 @@ public:
         if (before.id != after.id || before.trackId != after.trackId)
         {
             outReason = juce::String ("refused clip edit: the before/after sides name different identities (")
-                            + juce::String ((juce::int64) before.id) + " on track "
-                            + juce::String ((juce::int64) before.trackId) + " vs "
-                            + juce::String ((juce::int64) after.id) + " on track "
-                            + juce::String ((juce::int64) after.trackId) + ")";
+                            + juce::String ((std::int64_t) before.id) + " on track "
+                            + juce::String ((std::int64_t) before.trackId) + " vs "
+                            + juce::String ((std::int64_t) after.id) + " on track "
+                            + juce::String ((std::int64_t) after.trackId) + ")";
             return nullptr;
         }
         if (before == after)
@@ -132,14 +132,14 @@ public:
                 continue;
             if (! (*it == before))
             {
-                outReason = juce::String ("clip id ") + juce::String ((juce::int64) after.id)
+                outReason = juce::String ("clip id ") + juce::String ((std::int64_t) after.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
             *it = after;
             return std::make_unique<SetClipCommand> (after, before);   // the exact inverse
         }
-        outReason = juce::String ("no clip with id ") + juce::String ((juce::int64) after.id);
+        outReason = juce::String ("no clip with id ") + juce::String ((std::int64_t) after.id);
         return nullptr;
     }
 
@@ -188,7 +188,7 @@ public:
                 continue;
             if (! (*clipIt == clip))
             {
-                outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -234,7 +234,7 @@ public:
             doc.clips.erase (clipIt);
             return std::make_unique<AddClipCommand> (clip, std::move (collected));
         }
-        outReason = juce::String ("no clip with id ") + juce::String ((juce::int64) clip.id);
+        outReason = juce::String ("no clip with id ") + juce::String ((std::int64_t) clip.id);
         return nullptr;
     }
 
@@ -263,7 +263,7 @@ private:
             if (track == nullptr)
             {
                 outReason = juce::String ("refused clip capture: track id ")
-                                + juce::String ((juce::int64) trackId) + " is not a doc track";
+                                + juce::String ((std::int64_t) trackId) + " is not a doc track";
                 return nullptr;
             }
             std::vector<int> routed;
@@ -312,7 +312,7 @@ private:
         for (const auto& existing : doc.clips)
             if (existing.id == clip.id)
             {
-                outReason = juce::String ("refused clip: id ") + juce::String ((juce::int64) clip.id)
+                outReason = juce::String ("refused clip: id ") + juce::String ((std::int64_t) clip.id)
                                 + " already exists (ids are unique and never recycled)";
                 return nullptr;
             }
@@ -324,7 +324,7 @@ private:
         }
         if (trackClips >= gc::core::kMaxClipsPerTrack)
         {
-            outReason = juce::String ("refused clip: track id ") + juce::String ((juce::int64) clip.trackId)
+            outReason = juce::String ("refused clip: track id ") + juce::String ((std::int64_t) clip.trackId)
                             + " already carries " + juce::String (trackClips) + " clips, at the "
                             + juce::String (gc::core::kMaxClipsPerTrack) + "-slot budget";
             return nullptr;
@@ -357,8 +357,8 @@ private:
             if (span.clipId != clip.id)
             {
                 outReason = juce::String ("the clip restore span names clip id ")
-                                + juce::String ((juce::int64) span.clipId) + " but the command's clip is "
-                                + juce::String ((juce::int64) clip.id);
+                                + juce::String ((std::int64_t) span.clipId) + " but the command's clip is "
+                                + juce::String ((std::int64_t) clip.id);
                 return nullptr;
             }
             for (const auto& existing : doc.arrangement)
@@ -596,7 +596,7 @@ public:
                 if (spans[j] == spans[i])
                 {
                     outReason = juce::String ("refused arrangement commit: the take carries a duplicate span for clip id ")
-                                    + juce::String ((juce::int64) spans[i].clipId) + " bars "
+                                    + juce::String ((std::int64_t) spans[i].clipId) + " bars "
                                     + juce::String (spans[i].startBar) + ".." + juce::String (spans[i].endBar);
                     return nullptr;
                 }
@@ -618,7 +618,7 @@ public:
                 if (! known)
                 {
                     outReason = juce::String ("refused arrangement commit: span names clip id ")
-                                    + juce::String ((juce::int64) span.clipId) + ", which is not a doc clip";
+                                    + juce::String ((std::int64_t) span.clipId) + ", which is not a doc clip";
                     return nullptr;
                 }
                 for (const auto& existing : doc.arrangement)
@@ -702,12 +702,12 @@ public:
     [[nodiscard]] juce::String label() const override
     {
         if (! before.present && after.present)
-            return juce::String ("place span for clip ") + juce::String ((juce::int64) after.span.clipId)
+            return juce::String ("place span for clip ") + juce::String ((std::int64_t) after.span.clipId)
                        + " bars " + juce::String (after.span.startBar) + ".." + juce::String (after.span.endBar);
         if (before.present && ! after.present)
-            return juce::String ("remove span for clip ") + juce::String ((juce::int64) before.span.clipId)
+            return juce::String ("remove span for clip ") + juce::String ((std::int64_t) before.span.clipId)
                        + " bars " + juce::String (before.span.startBar) + ".." + juce::String (before.span.endBar);
-        return juce::String ("move/resize span for clip ") + juce::String ((juce::int64) after.span.clipId)
+        return juce::String ("move/resize span for clip ") + juce::String ((std::int64_t) after.span.clipId)
                    + " bars " + juce::String (before.span.startBar) + ".." + juce::String (before.span.endBar)
                    + " -> " + juce::String (after.span.startBar) + ".." + juce::String (after.span.endBar);
     }
@@ -749,7 +749,7 @@ public:
             if (! known)
             {
                 outReason = juce::String ("refused span edit: clip id ")
-                                + juce::String ((juce::int64) after.span.clipId) + " is not a doc clip";
+                                + juce::String ((std::int64_t) after.span.clipId) + " is not a doc clip";
                 return nullptr;
             }
         }

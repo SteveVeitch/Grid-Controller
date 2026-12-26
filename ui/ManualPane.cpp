@@ -498,10 +498,10 @@ void ManualPane::paint (juce::Graphics& g)
             g.fillRect (track);
 
             const int body = bodyHeight();
-            const int thumbH = juce::jmax (44, (int) ((juce::int64) vp.getHeight() * vp.getHeight() / juce::jmax (1, body)));
+            const int thumbH = juce::jmax (44, (int) ((std::int64_t) vp.getHeight() * vp.getHeight() / juce::jmax (1, body)));
             const int travel = vp.getHeight() - thumbH;
             const int range = juce::jmax (1, body - vp.getHeight());
-            const int thumbY = track.getY() + (int) ((juce::int64) juce::jlimit (0, range, scrollY) * travel / range);
+            const int thumbY = track.getY() + (int) ((std::int64_t) juce::jlimit (0, range, scrollY) * travel / range);
 
             g.setColour (juce::Colour (scrollDrag ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (track.getX() + 6, thumbY, scrollBarW - 12, thumbH);

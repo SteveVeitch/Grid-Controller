@@ -10,25 +10,25 @@ namespace gc::ui
 // drift. juce::Colour from a uint32 is constexpr in JUCE 9.
 struct PadUiColours
 {
-    static constexpr juce::uint32 background    = 0xff101418;
-    static constexpr juce::uint32 paneBackground = 0xff181c22;
-    static constexpr juce::uint32 rowStripe     = 0xff1d222a;
-    static constexpr juce::uint32 text          = 0xffe8ecf2;
-    static constexpr juce::uint32 detailText    = 0xff8a94a2;
-    static constexpr juce::uint32 padAssigned   = 0xff2e8b57;   // sea green: an assigned pad's body
-    static constexpr juce::uint32 padUnassigned = 0xff23282f;   // near-black: visibly unassigned
-    static constexpr juce::uint32 padMutedOverlay = 0xcc1a1e24;  // the mute flag's rendered veil
-    static constexpr juce::uint32 padPlaying    = 0xff39d353;   // bright border: the RT playing mask
-    static constexpr juce::uint32 padSelected   = 0xffe8a33d;   // orange border: UI-transient selection
-    static constexpr juce::uint32 buttonIdle    = 0xff23282f;
-    static constexpr juce::uint32 buttonActive  = 0xff2e8b57;
-    static constexpr juce::uint32 tierActive    = 0xffffb454;   // story 8: the Accent amber (ui-framework §2) on the TierRow's active segment
-    static constexpr juce::uint32 rtTeal        = 0xff4dd4c6;   // story 10: the ui-framework §2 Playing token — reserved exclusively for RT telemetry (the record button's capturing state)
-    static constexpr juce::uint32 dangerRefusal = 0xffff6f61;   // ui-framework §2: Danger / refusal
+    static constexpr std::uint32_t background    = 0xff101418;
+    static constexpr std::uint32_t paneBackground = 0xff181c22;
+    static constexpr std::uint32_t rowStripe     = 0xff1d222a;
+    static constexpr std::uint32_t text          = 0xffe8ecf2;
+    static constexpr std::uint32_t detailText    = 0xff8a94a2;
+    static constexpr std::uint32_t padAssigned   = 0xff2e8b57;   // sea green: an assigned pad's body
+    static constexpr std::uint32_t padUnassigned = 0xff23282f;   // near-black: visibly unassigned
+    static constexpr std::uint32_t padMutedOverlay = 0xcc1a1e24;  // the mute flag's rendered veil
+    static constexpr std::uint32_t padPlaying    = 0xff39d353;   // bright border: the RT playing mask
+    static constexpr std::uint32_t padSelected   = 0xffe8a33d;   // orange border: UI-transient selection
+    static constexpr std::uint32_t buttonIdle    = 0xff23282f;
+    static constexpr std::uint32_t buttonActive  = 0xff2e8b57;
+    static constexpr std::uint32_t tierActive    = 0xffffb454;   // story 8: the Accent amber (ui-framework §2) on the TierRow's active segment
+    static constexpr std::uint32_t rtTeal        = 0xff4dd4c6;   // story 10: the ui-framework §2 Playing token — reserved exclusively for RT telemetry (the record button's capturing state)
+    static constexpr std::uint32_t dangerRefusal = 0xffff6f61;   // ui-framework §2: Danger / refusal
     // Story 14: the eight track colours (ui-framework §2's shared palette —
     // the sequencer, the session grid, the arrange lanes and the mixer strips
     // read the same row; indexed by the track's doc position).
-    static constexpr juce::uint32 trackColours[8] =
+    static constexpr std::uint32_t trackColours[8] =
     {
         0xffffb454,   // Kick
         0xffff8f6b,   // Snare

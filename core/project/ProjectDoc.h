@@ -616,7 +616,7 @@ inline bool varToInt (const juce::var& v, std::int64_t& out)
         return false;
     // Two steps: a direct var->int64 cast is ambiguous under clang (var has
     // several numeric conversion operators).
-    out = v.isInt() ? (std::int64_t) (int) v : (std::int64_t) (juce::int64) v;
+    out = v.isInt() ? (std::int64_t) (int) v : (std::int64_t) (std::int64_t) v;
     return true;
 }
 
@@ -855,7 +855,7 @@ inline bool isContentHash64 (const juce::String& s)
 [[nodiscard]] inline juce::var trackToVar (const Track& track)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("id", (juce::int64) track.id);
+    object->setProperty ("id", (std::int64_t) track.id);
     object->setProperty ("name", track.name);
     object->setProperty ("level", track.level);
     object->setProperty ("pan", track.pan);
@@ -1033,8 +1033,8 @@ inline bool isContentHash64 (const juce::String& s)
     object->setProperty ("bandLow", zone.bandLow);
     object->setProperty ("bandHigh", zone.bandHigh);
     object->setProperty ("tune", zone.tune);
-    object->setProperty ("loopStart", (juce::int64) zone.loopStart);
-    object->setProperty ("loopEnd", (juce::int64) zone.loopEnd);
+    object->setProperty ("loopStart", (std::int64_t) zone.loopStart);
+    object->setProperty ("loopEnd", (std::int64_t) zone.loopEnd);
     return juce::var (object);
 }
 
@@ -1166,8 +1166,8 @@ inline bool isContentHash64 (const juce::String& s)
         if (program.outputTrackId < 0)
         {
             outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
-                            + " routes to a negative id (" + juce::String ((juce::int64) program.outputTrackId)
-                            + ", only " + juce::String ((juce::int64) gc::core::kNoTrackId) + " = master is legal)";
+                            + " routes to a negative id (" + juce::String ((std::int64_t) program.outputTrackId)
+                            + ", only " + juce::String ((std::int64_t) gc::core::kNoTrackId) + " = master is legal)";
             return false;
         }
         // The membership check runs when the caller passes a NON-NEGATIVE
@@ -1188,9 +1188,9 @@ inline bool isContentHash64 (const juce::String& s)
             if (! known)
             {
                 outReason = juce::String ("pad program ") + juce::String (program.bank) + "/" + juce::String (program.pad)
-                                + " routes to track id " + juce::String ((juce::int64) program.outputTrackId)
+                                + " routes to track id " + juce::String ((std::int64_t) program.outputTrackId)
                                 + ", which is not a doc track id (known tracks: " + juce::String (knownTrackIdCount)
-                                + "; " + juce::String ((juce::int64) gc::core::kNoTrackId) + " = master)";
+                                + "; " + juce::String ((std::int64_t) gc::core::kNoTrackId) + " = master)";
                 return false;
             }
         }
@@ -1413,8 +1413,8 @@ inline bool isContentHash64 (const juce::String& s)
         }
         if (zone.loopStart < 0 || zone.loopEnd < 0 || zone.loopEnd < zone.loopStart)
         {
-            outReason = which + juce::String ("loop points ") + juce::String ((juce::int64) zone.loopStart) + ".."
-                            + juce::String ((juce::int64) zone.loopEnd) + " must satisfy 0 <= loopStart <= loopEnd"
+            outReason = which + juce::String ("loop points ") + juce::String ((std::int64_t) zone.loopStart) + ".."
+                            + juce::String ((std::int64_t) zone.loopEnd) + " must satisfy 0 <= loopStart <= loopEnd"
                             + " (loopEnd 0 = no loop)";
             return false;
         }
@@ -1429,7 +1429,7 @@ inline bool isContentHash64 (const juce::String& s)
     object->setProperty ("pad", program.pad);
     // Story 13 (D5): the output field is a VALIDATED track id (kNoTrackId =
     // master; a doc track id otherwise) — the persisted shape is unchanged.
-    object->setProperty ("output", (juce::int64) program.outputTrackId);
+    object->setProperty ("output", (std::int64_t) program.outputTrackId);
     // Story 12: the kind discriminator + the exclusive payloads + the shared
     // filter/env. Both payload keys are always written (one empty by kind) so
     // the record's shape is uniform; the ONE validator's exclusivity rule
@@ -1750,9 +1750,9 @@ inline bool isContentHash64 (const juce::String& s)
     // loader, the commands and the persisted-history factory.
     if (step.offset < -gc::core::kMaxStepOffsetAbsSamples || step.offset > gc::core::kMaxStepOffsetAbsSamples)
     {
-        outReason = juce::String ("pattern step offset ") + juce::String ((juce::int64) step.offset)
-                        + " is outside -" + juce::String ((juce::int64) gc::core::kMaxStepOffsetAbsSamples)
-                        + ".." + juce::String ((juce::int64) gc::core::kMaxStepOffsetAbsSamples);
+        outReason = juce::String ("pattern step offset ") + juce::String ((std::int64_t) step.offset)
+                        + " is outside -" + juce::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples)
+                        + ".." + juce::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples);
         return false;
     }
     // Story 12 (AD-9): the note identity — the drum sentinel kNoteUnset (−1)
@@ -1827,7 +1827,7 @@ inline bool isContentHash64 (const juce::String& s)
     // Story 21: the note's sounding time (% of one 16th; 0 = natural decay).
     object->setProperty ("length", step.length);
     // Story 10: the recorded timing residual, musical time in int64 samples.
-    object->setProperty ("offset", (juce::int64) step.offset);
+    object->setProperty ("offset", (std::int64_t) step.offset);
     // Story 12: the note identity (the drum sentinel or the melodic key).
     object->setProperty ("note", step.note);
     return juce::var (object);
@@ -1966,7 +1966,7 @@ inline bool isContentHash64 (const juce::String& s)
     auto* object = new juce::DynamicObject();
     object->setProperty ("length", pattern.length);
     object->setProperty ("swing", pattern.swing);
-    object->setProperty ("seed", (juce::int64) pattern.seed);   // 64 bits of entropy, persisted as a signed int64
+    object->setProperty ("seed", (std::int64_t) pattern.seed);   // 64 bits of entropy, persisted as a signed int64
     juce::Array<juce::var> steps;
     for (const auto& step : pattern.steps)
         steps.add (patternStepToVar (step));
@@ -2059,8 +2059,8 @@ inline bool isContentHash64 (const juce::String& s)
             }
         if (! trackKnown)
         {
-            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
-                            + " names track id " + juce::String ((juce::int64) clip.trackId)
+            outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
+                            + " names track id " + juce::String ((std::int64_t) clip.trackId)
                             + ", which is not a doc track id (known tracks: "
                             + juce::String (knownTrackIdCount < 0 ? 0 : knownTrackIdCount) + ")";
             return false;
@@ -2068,8 +2068,8 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (clip.trackId <= 0)   // the lenient path still refuses a non-id
     {
-        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
-                        + " carries track id " + juce::String ((juce::int64) clip.trackId)
+        outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
+                        + " carries track id " + juce::String ((std::int64_t) clip.trackId)
                         + ", which is not a doc track id";
         return false;
     }
@@ -2080,7 +2080,7 @@ inline bool isContentHash64 (const juce::String& s)
     const int nameBytes = (int) clip.name.getNumBytesAsUTF8();
     if (clip.name.isEmpty() || nameBytes > gc::core::kMaxClipNameChars)
     {
-        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+        outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
                         + " carries a name of " + juce::String (nameBytes)
                         + " UTF-8 bytes, outside 1.." + juce::String (gc::core::kMaxClipNameChars)
                         + " (the feed slot's byte bound)";
@@ -2088,14 +2088,14 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (clip.lengthBars < gc::core::kMinClipLengthBars || clip.lengthBars > gc::core::kMaxArrangementBars)
     {
-        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+        outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
                         + " carries lengthBars " + juce::String (clip.lengthBars) + ", outside 1.."
                         + juce::String (gc::core::kMaxArrangementBars);
         return false;
     }
     if (clip.follow != gc::core::kClipFollowNone && clip.follow != gc::core::kClipFollowNextInTrack)
     {
-        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " carries follow "
+        outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id) + " carries follow "
                         + juce::String (clip.follow) + ", outside the locked kinds {"
                         + juce::String (gc::core::kClipFollowNone) + " none, "
                         + juce::String (gc::core::kClipFollowNextInTrack) + " nextInTrack}";
@@ -2103,7 +2103,7 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (clip.pads.empty() || clip.pads.size() > (std::size_t) gc::core::kPadCount)
     {
-        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " captures "
+        outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id) + " captures "
                         + juce::String ((int) clip.pads.size()) + " pads, outside 1.."
                         + juce::String (gc::core::kPadCount) + " (a clip with no routed pads is refused at capture)";
         return false;
@@ -2113,21 +2113,21 @@ inline bool isContentHash64 (const juce::String& s)
         const int padId = clip.pads[i];
         if (padId < 0 || padId >= gc::core::kPadCount)
         {
-            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " captures pad "
+            outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id) + " captures pad "
                             + juce::String (padId) + ", outside 0.." + juce::String (gc::core::kPadCount - 1);
             return false;
         }
         for (std::size_t j = 0; j < i; ++j)
             if (clip.pads[j] == padId)
             {
-                outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
                                 + " captures pad " + juce::String (padId) + " twice (the pad list is unique)";
                 return false;
             }
     }
     if (clip.steps.size() > (std::size_t) gc::core::kMaxPatternSteps)
     {
-        outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " carries "
+        outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id) + " carries "
                         + juce::String ((int) clip.steps.size()) + " step records, above the "
                         + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
         return false;
@@ -2137,7 +2137,7 @@ inline bool isContentHash64 (const juce::String& s)
         const auto& step = clip.steps[i];
         if (! isValidPatternStep (step, outReason))
         {
-            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " step: " + outReason;
+            outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id) + " step: " + outReason;
             return false;
         }
         const int stepPadId = step.bank * gc::core::kPadsPerBank + step.pad;
@@ -2150,7 +2150,7 @@ inline bool isContentHash64 (const juce::String& s)
             }
         if (! padCaptured)
         {
-            outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id) + " carries a step for bank "
+            outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id) + " carries a step for bank "
                             + juce::String (step.bank) + " pad " + juce::String (step.pad)
                             + ", which the clip does not capture (a clip's steps are its captured pads' records)";
             return false;
@@ -2159,7 +2159,7 @@ inline bool isContentHash64 (const juce::String& s)
             if (clip.steps[j].bank == step.bank && clip.steps[j].pad == step.pad
                 && clip.steps[j].step == step.step && clip.steps[j].note == step.note)
             {
-                outReason = juce::String ("clip id ") + juce::String ((juce::int64) clip.id)
+                outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
                                 + " carries a duplicate step for bank " + juce::String (step.bank)
                                 + " pad " + juce::String (step.pad) + " step " + juce::String (step.step)
                                 + " note " + juce::String (step.note);
@@ -2174,7 +2174,7 @@ inline bool isContentHash64 (const juce::String& s)
 {
     if (span.startBar < 0 || span.endBar <= span.startBar || span.endBar > gc::core::kMaxArrangementBars)
     {
-        outReason = juce::String ("arrangement span ") + juce::String ((juce::int64) span.clipId) + ": bars "
+        outReason = juce::String ("arrangement span ") + juce::String ((std::int64_t) span.clipId) + ": bars "
                         + juce::String (span.startBar) + ".." + juce::String (span.endBar)
                         + " is not a bar-aligned [startBar, endBar) inside 0.."
                         + juce::String (gc::core::kMaxArrangementBars) + " (endBar > startBar)";
@@ -2206,7 +2206,7 @@ inline bool isContentHash64 (const juce::String& s)
         for (std::size_t j = 0; j < i; ++j)
             if (clips[j].id == clip.id)
             {
-                outReason = juce::String ("duplicate clip id ") + juce::String ((juce::int64) clip.id);
+                outReason = juce::String ("duplicate clip id ") + juce::String ((std::int64_t) clip.id);
                 return false;
             }
         int trackSlot = -1;
@@ -2220,7 +2220,7 @@ inline bool isContentHash64 (const juce::String& s)
         {
             if (++perTrack[trackSlot] > gc::core::kMaxClipsPerTrack)
             {
-                outReason = juce::String ("track id ") + juce::String ((juce::int64) clip.trackId) + " carries "
+                outReason = juce::String ("track id ") + juce::String ((std::int64_t) clip.trackId) + " carries "
                                 + juce::String (perTrack[trackSlot]) + " clips, above the "
                                 + juce::String (gc::core::kMaxClipsPerTrack) + "-slot budget";
                 return false;
@@ -2249,14 +2249,14 @@ inline bool isContentHash64 (const juce::String& s)
         if (! known)
         {
             outReason = juce::String ("arrangement span names clip id ")
-                            + juce::String ((juce::int64) span.clipId) + ", which is not a doc clip";
+                            + juce::String ((std::int64_t) span.clipId) + ", which is not a doc clip";
             return false;
         }
         for (std::size_t j = 0; j < i; ++j)
             if (arrangement[j] == span)
             {
                 outReason = juce::String ("duplicate arrangement span for clip id ")
-                                + juce::String ((juce::int64) span.clipId) + " bars "
+                                + juce::String ((std::int64_t) span.clipId) + " bars "
                                 + juce::String (span.startBar) + ".." + juce::String (span.endBar);
                 return false;
             }
@@ -2300,8 +2300,8 @@ inline bool isContentHash64 (const juce::String& s)
             }
         if (! trackKnown)
         {
-            outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
-                            + " names track id " + juce::String ((juce::int64) region.trackId)
+            outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
+                            + " names track id " + juce::String ((std::int64_t) region.trackId)
                             + ", which is not a doc track id (known tracks: "
                             + juce::String (knownTrackIdCount < 0 ? 0 : knownTrackIdCount) + ")";
             return false;
@@ -2309,15 +2309,15 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (region.trackId <= 0)   // the lenient path still refuses a non-id
     {
-        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
-                        + " carries track id " + juce::String ((juce::int64) region.trackId)
+        outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
+                        + " carries track id " + juce::String ((std::int64_t) region.trackId)
                         + ", which is not a doc track id";
         return false;
     }
     const int nameBytes = (int) region.name.getNumBytesAsUTF8();
     if (region.name.isEmpty() || nameBytes > gc::core::kMaxRegionNameChars)
     {
-        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+        outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
                         + " carries a name of " + juce::String (nameBytes)
                         + " UTF-8 bytes, outside 1.." + juce::String (gc::core::kMaxRegionNameChars)
                         + " (the feed slot's byte bound)";
@@ -2325,14 +2325,14 @@ inline bool isContentHash64 (const juce::String& s)
     }
     if (! detail::isContentHash64 (region.hashHex))
     {
-        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+        outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
                         + " carries hash '" + region.hashHex
                         + "' which is not a 64-digit lowercase hex content hash (assets are hex hashes, never paths)";
         return false;
     }
     if (region.startBar < 0 || region.startBar >= gc::core::kMaxArrangementBars)
     {
-        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+        outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
                         + " carries startBar " + juce::String (region.startBar) + ", outside 0.."
                         + juce::String (gc::core::kMaxArrangementBars - 1) + " (the bar grid)";
         return false;
@@ -2340,7 +2340,7 @@ inline bool isContentHash64 (const juce::String& s)
     if (region.lengthBars < gc::core::kMinRegionLengthBars
         || region.startBar + region.lengthBars > gc::core::kMaxArrangementBars)
     {
-        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+        outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
                         + " carries lengthBars " + juce::String (region.lengthBars)
                         + " at startBar " + juce::String (region.startBar) + ", outside "
                         + juce::String (gc::core::kMinRegionLengthBars) + ".."
@@ -2352,11 +2352,11 @@ inline bool isContentHash64 (const juce::String& s)
     if (region.sourceOffsetFrames < 0 || region.sourceLengthFrames < 1
         || region.sourceOffsetFrames + region.sourceLengthFrames > gc::core::kMaxDecodedSamples)
     {
-        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
-                        + " carries trim frames " + juce::String ((juce::int64) region.sourceOffsetFrames)
-                        + "+" + juce::String ((juce::int64) region.sourceLengthFrames)
+        outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
+                        + " carries trim frames " + juce::String ((std::int64_t) region.sourceOffsetFrames)
+                        + "+" + juce::String ((std::int64_t) region.sourceLengthFrames)
                         + " outside 0 <= offset, 1 <= length, offset + length <= "
-                        + juce::String ((juce::int64) gc::core::kMaxDecodedSamples);
+                        + juce::String ((std::int64_t) gc::core::kMaxDecodedSamples);
         return false;
     }
     for (int side = 0; side < 2; ++side)
@@ -2364,16 +2364,16 @@ inline bool isContentHash64 (const juce::String& s)
         const std::int64_t fade = side == 0 ? region.fadeInFrames : region.fadeOutFrames;
         if (fade < 0 || fade > gc::core::kMaxRegionFadeFrames)
         {
-            outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+            outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
                             + " carries a " + (side == 0 ? juce::String ("fade-in") : juce::String ("fade-out"))
-                            + " of " + juce::String ((juce::int64) fade) + " frames, outside 0.."
-                            + juce::String ((juce::int64) gc::core::kMaxRegionFadeFrames) + " (the fade cap)";
+                            + " of " + juce::String ((std::int64_t) fade) + " frames, outside 0.."
+                            + juce::String ((std::int64_t) gc::core::kMaxRegionFadeFrames) + " (the fade cap)";
             return false;
         }
     }
     if (region.loop != 0 && region.loop != 1)
     {
-        outReason = juce::String ("region id ") + juce::String ((juce::int64) region.id)
+        outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
                         + " carries loop " + juce::String (region.loop) + ", outside {0, 1}";
         return false;
     }
@@ -2413,7 +2413,7 @@ inline bool isContentHash64 (const juce::String& s)
         for (std::size_t j = 0; j < i; ++j)
             if (regions[j].id == region.id)
             {
-                outReason = juce::String ("duplicate region id ") + juce::String ((juce::int64) region.id);
+                outReason = juce::String ("duplicate region id ") + juce::String ((std::int64_t) region.id);
                 return false;
             }
         if (! hashIsAsset (region.hashHex))
@@ -2434,7 +2434,7 @@ inline bool isContentHash64 (const juce::String& s)
         {
             if (++perTrack[trackSlot] > gc::core::kMaxRegionsPerTrack)
             {
-                outReason = juce::String ("track id ") + juce::String ((juce::int64) region.trackId) + " carries "
+                outReason = juce::String ("track id ") + juce::String ((std::int64_t) region.trackId) + " carries "
                                 + juce::String (perTrack[trackSlot]) + " regions, above the "
                                 + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
                 return false;
@@ -2466,8 +2466,8 @@ inline bool isContentHash64 (const juce::String& s)
 [[nodiscard]] inline juce::var clipToVar (const Clip& clip)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("id", (juce::int64) clip.id);
-    object->setProperty ("trackId", (juce::int64) clip.trackId);
+    object->setProperty ("id", (std::int64_t) clip.id);
+    object->setProperty ("trackId", (std::int64_t) clip.trackId);
     object->setProperty ("name", clip.name);
     object->setProperty ("lengthBars", clip.lengthBars);
     object->setProperty ("follow", clip.follow);
@@ -2559,7 +2559,7 @@ inline bool isContentHash64 (const juce::String& s)
 [[nodiscard]] inline juce::var arrangementSpanToVar (const ArrangementSpan& span)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("clipId", (juce::int64) span.clipId);
+    object->setProperty ("clipId", (std::int64_t) span.clipId);
     object->setProperty ("startBar", span.startBar);
     object->setProperty ("endBar", span.endBar);
     return juce::var (object);
@@ -2598,16 +2598,16 @@ inline bool isContentHash64 (const juce::String& s)
 [[nodiscard]] inline juce::var regionToVar (const AudioRegion& region)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("id", (juce::int64) region.id);
-    object->setProperty ("trackId", (juce::int64) region.trackId);
+    object->setProperty ("id", (std::int64_t) region.id);
+    object->setProperty ("trackId", (std::int64_t) region.trackId);
     object->setProperty ("name", region.name);
     object->setProperty ("hash", region.hashHex);
     object->setProperty ("startBar", region.startBar);
     object->setProperty ("lengthBars", region.lengthBars);
-    object->setProperty ("sourceOffsetFrames", (juce::int64) region.sourceOffsetFrames);
-    object->setProperty ("sourceLengthFrames", (juce::int64) region.sourceLengthFrames);
-    object->setProperty ("fadeInFrames", (juce::int64) region.fadeInFrames);
-    object->setProperty ("fadeOutFrames", (juce::int64) region.fadeOutFrames);
+    object->setProperty ("sourceOffsetFrames", (std::int64_t) region.sourceOffsetFrames);
+    object->setProperty ("sourceLengthFrames", (std::int64_t) region.sourceLengthFrames);
+    object->setProperty ("fadeInFrames", (std::int64_t) region.fadeInFrames);
+    object->setProperty ("fadeOutFrames", (std::int64_t) region.fadeOutFrames);
     object->setProperty ("loop", region.loop);
     return juce::var (object);
 }
@@ -2896,7 +2896,7 @@ inline bool isContentHash64 (const juce::String& s)
         for (const auto& existing : outDoc.tracks)
             if (existing.id == track.id)
             {
-                outReason = juce::String ("duplicate track id ") + juce::String ((juce::int64) track.id);
+                outReason = juce::String ("duplicate track id ") + juce::String ((std::int64_t) track.id);
                 return false;
             }
         outDoc.tracks.push_back (std::move (track));
