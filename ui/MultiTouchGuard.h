@@ -59,7 +59,7 @@ public:
     }
 
 private:
-    juce::Array<int> pointers;
+    gc::Array<int> pointers;
     bool pinching = false;
 };
 } // namespace gc::ui
