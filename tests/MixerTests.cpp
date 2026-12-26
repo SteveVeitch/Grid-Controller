@@ -4,13 +4,10 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_gui_basics/juce_gui_basics.h>
-
 #include "Constants.h"
 #include "ui/Mixer.h"
 #include "base/String.h"
 #include "base/Time.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -18,12 +15,9 @@ using namespace gc::core;
 
 // The event factory (the PadGridTests pattern: a synthesised event on the
 // component's own peer-less surface).
-juce::MouseEvent makeMixerMouseEvent (juce::Component& component, juce::Point<float> position)
+gc::MouseEvent makeMixerMouseEvent (gc::Component& component, gc::Point<float> position)
 {
-    const auto source = juce::Desktop::getInstance().getMainMouseSource();
-    return juce::MouseEvent (source, position, juce::ModifierKeys::leftButtonModifier, 1.0f,
-                             0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::ToolkitTime (3000), position, gc::ToolkitTime (3000), 1, false);
+    return gc::MouseEvent (position, position, component.getTopLeftInRoot(), 3000, 0, gc::ModifierKeys { true, false });
 }
 
 // The recorder: every gesture's listener call, recorded (never applied).
@@ -254,7 +248,7 @@ void checkMixerFitsWidth (gc::ui::Mixer& mixer, int width)
 {
     const auto& g = mixer.geometry_();
     CHECK (g.width == width);
-    auto inside = [width] (const juce::Rectangle<int>& r)
+    auto inside = [width] (const gc::Rect<int>& r)
     {
         return r.getX() >= 0 && r.getRight() <= width && r.getWidth() >= 44 && r.getHeight() >= 44;
     };
@@ -353,8 +347,8 @@ TEST_CASE ("the Mixer pane (story 17): the compact insert card selects a slot an
     const auto paramCell = g.insertCardParamCell (0);
     const auto start = paramCell.getCentre().toFloat();
     mixer.mouseDown (makeMixerMouseEvent (mixer, start));
-    mixer.mouseDrag (makeMixerMouseEvent (mixer, start - juce::Point<float> (0.0f, 5.0f)));
-    mixer.mouseUp (makeMixerMouseEvent (mixer, start - juce::Point<float> (0.0f, 5.0f)));
+    mixer.mouseDrag (makeMixerMouseEvent (mixer, start - gc::Point<float> (0.0f, 5.0f)));
+    mixer.mouseUp (makeMixerMouseEvent (mixer, start - gc::Point<float> (0.0f, 5.0f)));
     REQUIRE (listener.paramCommits.size() == 1);
     CHECK (listener.paramCommits[0].slot == 0);
     CHECK (listener.paramCommits[0].paramId == 0);

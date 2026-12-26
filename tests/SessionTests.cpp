@@ -7,8 +7,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_gui_basics/juce_gui_basics.h>
-
 #include <cstring>
 
 #include "Constants.h"
@@ -20,7 +18,6 @@
 #include "base/StringArray.h"
 #include "base/Time.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -28,12 +25,9 @@ using namespace gc::core;
 
 // The event factory (the MixerTests pattern: a synthesised event on the
 // component's own peer-less surface).
-juce::MouseEvent makeSessionMouseEvent (juce::Component& component, juce::Point<float> position)
+gc::MouseEvent makeSessionMouseEvent (gc::Component& component, gc::Point<float> position)
 {
-    const auto source = juce::Desktop::getInstance().getMainMouseSource();
-    return juce::MouseEvent (source, position, juce::ModifierKeys::leftButtonModifier, 1.0f,
-                             0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::ToolkitTime (3000), position, gc::ToolkitTime (3000), 1, false);
+    return gc::MouseEvent (position, position, component.getTopLeftInRoot(), 3000, 0, gc::ModifierKeys { true, false });
 }
 
 struct SessionListenerRecorder final : public gc::ui::SessionGrid::Listener
@@ -276,7 +270,7 @@ TEST_CASE ("the Arrange pane: place/move/resize/remove are one gesture each; unc
     // The place: a tap on an empty lane position places the selected clip's
     // lengthBars (ONE command).
     const auto body = geo.laneBody (0);
-    const juce::Point<float> placeAt ((float) geo.barToX (10) + 1, (float) body.getCentreY());
+    const gc::Point<float> placeAt ((float) geo.barToX (10) + 1, (float) body.getCentreY());
     timeline.mouseDown (makeSessionMouseEvent (timeline, placeAt));
     timeline.mouseUp (makeSessionMouseEvent (timeline, placeAt));
     REQUIRE (recorder.placeIds.size() == 1);
@@ -293,21 +287,21 @@ TEST_CASE ("the Arrange pane: place/move/resize/remove are one gesture each; unc
     // The move: a drag on the span's body commits ONE command; an unchanged
     // drag commits nothing.
     const auto spanRect = geo.spanRect (0, 10, 12);
-    const juce::Point<float> spanCentre ((float) spanRect.getCentreX(), (float) spanRect.getCentreY());
+    const gc::Point<float> spanCentre ((float) spanRect.getCentreX(), (float) spanRect.getCentreY());
     timeline.mouseDown (makeSessionMouseEvent (timeline, spanCentre));
     timeline.mouseUp (makeSessionMouseEvent (timeline, spanCentre));   // no drag: unchanged commits nothing
     CHECK (recorder.moveBars.empty());
 
     // The resize: a drag on the right edge (the selected span's).
     const auto edge = geo.spanRect (0, 10, 12).removeFromRight (8);
-    const juce::Point<float> edgeTop ((float) edge.getCentreX(), (float) edge.getCentreY());
+    const gc::Point<float> edgeTop ((float) edge.getCentreX(), (float) edge.getCentreY());
     timeline.mouseDown (makeSessionMouseEvent (timeline, edgeTop));
     timeline.mouseUp (makeSessionMouseEvent (timeline, edgeTop));
     CHECK (recorder.resizeEnds.empty());   // unchanged commits nothing
 
     // The remove zone (the selected span's left edge).
     const auto zone = geo.spanRect (0, 10, 12).removeFromLeft (14);
-    const juce::Point<float> zoneCentre ((float) zone.getCentreX(), (float) zone.getCentreY());
+    const gc::Point<float> zoneCentre ((float) zone.getCentreX(), (float) zone.getCentreY());
     timeline.mouseDown (makeSessionMouseEvent (timeline, zoneCentre));
     timeline.mouseUp (makeSessionMouseEvent (timeline, zoneCentre));
     REQUIRE (recorder.removals.size() == 1);
@@ -498,7 +492,7 @@ TEST_CASE ("story 15: the Arrange overview's region gestures - tap selects, a dr
     CHECK (pane.card().isVisible());
 
     // The whole-bar move (D2): ONE arrangeRegionMove.
-    const auto moved = position + juce::Point<float> ((float) geo.barWidth() * 3, 0);
+    const auto moved = position + gc::Point<float> ((float) geo.barWidth() * 3, 0);
     pane.mouseDown (makeSessionMouseEvent (pane, position));
     pane.mouseDrag (makeSessionMouseEvent (pane, moved));
     pane.mouseUp (makeSessionMouseEvent (pane, moved));
@@ -508,7 +502,7 @@ TEST_CASE ("story 15: the Arrange overview's region gestures - tap selects, a dr
 
     // The remove zone (the selected region's left-edge cross) removes.
     auto removeZone = geo.regionRect (0, 4, 40).removeFromLeft (gc::ui::ArrangeTimeline::Geometry::removeZonePx);
-    const juce::Point<float> removePosition (removeZone.getCentre().toFloat());
+    const gc::Point<float> removePosition (removeZone.getCentre().toFloat());
     pane.mouseDown (makeSessionMouseEvent (pane, removePosition));
     REQUIRE (listener.regionRemovals.size() == 1);
     CHECK (listener.regionRemovals[0].id == 1);
@@ -641,7 +635,7 @@ TEST_CASE ("story 16: the Export card is a card inside Arrange - one request per
     CHECK (card.isVisible());
 
     // The §5 geometry: every card cell clears the 44 dp floor and fits.
-    const juce::Rectangle<int> cells[] = { card.mixCell(), card.stemsCell(), card.depth16Cell(),
+    const gc::Rect<int> cells[] = { card.mixCell(), card.stemsCell(), card.depth16Cell(),
                                            card.depth24Cell(), card.rate44Cell(), card.rate48Cell(),
                                            card.exportCell(), card.closeCell() };
     for (const auto& cell : cells)
@@ -932,9 +926,9 @@ TEST_CASE ("the Arrange pane (story 17): the region/span/export cards fit the co
 
     // The card's cells are LOCAL to the card component; the card itself is
     // placed by the pane's geometry.
-    auto insideCard = [] (const juce::Rectangle<int>& card, const juce::Rectangle<int>& cell)
+    auto insideCard = [] (const gc::Rect<int>& card, const gc::Rect<int>& cell)
     {
-        const juce::Rectangle<int> local (0, 0, card.getWidth(), card.getHeight());
+        const gc::Rect<int> local (0, 0, card.getWidth(), card.getHeight());
         return cell.getWidth() >= 44 && cell.getHeight() >= 44
                && local.contains (cell);
     };
@@ -1014,13 +1008,13 @@ TEST_CASE ("hands-check S2: queued paints a dashed amber edge; playing paints th
     feed.session.tracks[0].slots[1].state = 1;   // queued
     grid.setFeed (feed);
 
-    juce::Image image (juce::Image::ARGB, 720, 480, true);
+    gc::Image image (720, 480);
     {
-        juce::Graphics graphics (image);
+        gc::Graphics graphics (image);
         grid.paint (graphics);
     }
 
-    const auto trackColour = juce::Colour (gc::ui::PadUiColours::trackColours[0]).getARGB();
+    const auto trackColour = gc::Colour (gc::ui::PadUiColours::trackColours[0]).getARGB();
     const auto geo = grid.geometry();
     // The top edge, inset 1 px: the solid 2 px stroke covers every sampled x;
     // the dashed one leaves 3 px gaps between its 5 px dashes.
@@ -1070,7 +1064,7 @@ TEST_CASE ("2026-12-10: a tap on the bar ruler locates the playhead to that bar"
 
     const auto geo = timeline.geometry();
     // A tap in the middle of bar 32's ruler cell asks for exactly bar 32.
-    const juce::Point<float> bar32 ((float) geo.barToX (32) + (float) geo.barWidth() * 0.5f,
+    const gc::Point<float> bar32 ((float) geo.barToX (32) + (float) geo.barWidth() * 0.5f,
                                     (float) geo.ruler().getCentreY());
     timeline.mouseDown (makeSessionMouseEvent (timeline, bar32));
     REQUIRE (recorder.locateBars.size() == 1);
@@ -1078,12 +1072,12 @@ TEST_CASE ("2026-12-10: a tap on the bar ruler locates the playhead to that bar"
     CHECK (recorder.placeIds.empty());          // a locate is never a span gesture
 
     // The first bar and the last bar are inside the same surface, clamped.
-    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (
+    timeline.mouseDown (makeSessionMouseEvent (timeline, gc::Point<float> (
         (float) geo.barToX (0) + 1.0f, (float) geo.ruler().getCentreY())));
     REQUIRE (recorder.locateBars.size() == 2);
     CHECK (recorder.locateBars[1] == 0);
 
-    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (
+    timeline.mouseDown (makeSessionMouseEvent (timeline, gc::Point<float> (
         (float) geo.width - 2.0f, (float) geo.ruler().getCentreY())));
     REQUIRE (recorder.locateBars.size() == 3);
     CHECK (recorder.locateBars[2] == gc::core::kMaxArrangementBars - 1);
@@ -1178,8 +1172,8 @@ TEST_CASE ("2026-12-10: a region's right edge on the lane resizes its span (one 
     // The edge zone lives in the WIDENED hit rect (a 16 px block still needs a
     // reachable edge), so aim at that rect's right edge.
     const auto hit = geo.hitRect (block, 0);
-    const juce::Point<float> edge ((float) (hit.getRight() - 3), (float) hit.getCentreY());
-    const juce::Point<float> target ((float) geo.barToX (region.startBar + 60), (float) block.getCentreY());
+    const gc::Point<float> edge ((float) (hit.getRight() - 3), (float) hit.getCentreY());
+    const gc::Point<float> target ((float) geo.barToX (region.startBar + 60), (float) block.getCentreY());
 
     pane.mouseDown (makeSessionMouseEvent (pane, edge));
     pane.mouseDrag (makeSessionMouseEvent (pane, target));
@@ -1265,8 +1259,8 @@ TEST_CASE ("story 24: an open card reflows the lane viewport and the lane scroll
         // Scroll to the max through the name-column handle; every lane's
         // bottom is then at or above the card top.
         const int nameY = g.laneViewport().getY() + 10;
-        const juce::Point<float> start (20.0f, (float) nameY);
-        const juce::Point<float> end (20.0f, (float) (nameY - 1000));
+        const gc::Point<float> start (20.0f, (float) nameY);
+        const gc::Point<float> end (20.0f, (float) (nameY - 1000));
         timeline.mouseDown (makeSessionMouseEvent (timeline, start));
         timeline.mouseDrag (makeSessionMouseEvent (timeline, end));
         timeline.mouseUp (makeSessionMouseEvent (timeline, end));
@@ -1318,8 +1312,8 @@ TEST_CASE ("story 24: the selected region's lane stays reachable while the regio
     // A drag on the lane's right edge resizes the selected region (one edit).
     const auto block = open.regionRect (7, region.startBar, region.lengthBars);
     const auto hit = open.hitRect (block, 7);
-    const juce::Point<float> edge ((float) (hit.getRight() - 3), (float) hit.getCentreY());
-    const juce::Point<float> target ((float) open.barToX (region.startBar + 60), (float) block.getCentreY());
+    const gc::Point<float> edge ((float) (hit.getRight() - 3), (float) hit.getCentreY());
+    const gc::Point<float> target ((float) open.barToX (region.startBar + 60), (float) block.getCentreY());
     timeline.mouseDown (makeSessionMouseEvent (timeline, edge));
     timeline.mouseDrag (makeSessionMouseEvent (timeline, target));
     timeline.mouseUp (makeSessionMouseEvent (timeline, target));
@@ -1344,37 +1338,37 @@ TEST_CASE ("story 24: the track-name column scrolls the lanes and a tap there pl
     const float nameX = 20.0f;
     const float insideY = (float) (timeline.geometry().laneViewport().getY() + 10);
     // A tap on the name cell places nothing (even with a clip selected).
-    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
-    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
+    timeline.mouseDown (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY)));
     CHECK (recorder.placeIds.empty());
     CHECK (recorder.moveBars.empty());
     CHECK (timeline.laneScroll() == 0);
 
     // A drag up scrolls and clamps at the max.
-    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
-    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
-    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
+    timeline.mouseDown (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY - 1000.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY - 1000.0f)));
     const int maxScroll = timeline.geometry().maxLaneScroll();
     CHECK (timeline.laneScroll() == maxScroll);
     CHECK (timeline.laneScroll() > 0);
     CHECK (recorder.placeIds.empty());
 
     // A drag down clamps back to 0.
-    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, 200.0f)));
-    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, 1200.0f)));
-    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, 1200.0f)));
+    timeline.mouseDown (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, 200.0f)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, 1200.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, 1200.0f)));
     CHECK (timeline.laneScroll() == 0);
 
     // The wheel scrolls (the sign matches the Sequencer's note axis).
-    juce::MouseWheelDetails wheel {};
+    gc::MouseWheelDetails wheel {};
     wheel.deltaY = -0.5f;
-    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, juce::Point<float> (200.0f, 300.0f)), wheel);
+    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, gc::Point<float> (200.0f, 300.0f)), wheel);
     CHECK (timeline.laneScroll() == 120);   // 0 + 0.5 * 240
     wheel.deltaY = -10.0f;
-    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, juce::Point<float> (200.0f, 300.0f)), wheel);
+    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, gc::Point<float> (200.0f, 300.0f)), wheel);
     CHECK (timeline.laneScroll() == maxScroll);
     wheel.deltaY = 10.0f;
-    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, juce::Point<float> (200.0f, 300.0f)), wheel);
+    timeline.mouseWheelMove (makeSessionMouseEvent (timeline, gc::Point<float> (200.0f, 300.0f)), wheel);
     CHECK (timeline.laneScroll() == 0);
 
     // With nothing to scroll, the drag is inert and places nothing.
@@ -1382,9 +1376,9 @@ TEST_CASE ("story 24: the track-name column scrolls the lanes and a tap there pl
     timeline.setFeed (feed);
     timeline.resized();
     REQUIRE (timeline.geometry().maxLaneScroll() == 0);
-    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
-    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 200.0f)));
-    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 200.0f)));
+    timeline.mouseDown (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY - 200.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY - 200.0f)));
     CHECK (timeline.laneScroll() == 0);
     CHECK (recorder.placeIds.empty());
 }
@@ -1409,9 +1403,9 @@ TEST_CASE ("story 24: the Export card keeps lane 8 reachable on the Fold7 pane")
 
     const float nameX = 20.0f;
     const float insideY = (float) (open.laneViewport().getY() + 10);
-    timeline.mouseDown (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY)));
-    timeline.mouseDrag (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
-    timeline.mouseUp (makeSessionMouseEvent (timeline, juce::Point<float> (nameX, insideY - 1000.0f)));
+    timeline.mouseDown (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY)));
+    timeline.mouseDrag (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY - 1000.0f)));
+    timeline.mouseUp (makeSessionMouseEvent (timeline, gc::Point<float> (nameX, insideY - 1000.0f)));
     const auto scrolled = timeline.geometry();
     CHECK (scrolled.laneScroll == 44);
     CHECK (scrolled.lane (7).getBottom() <= scrolled.laneViewport().getBottom());
@@ -1489,20 +1483,20 @@ TEST_CASE ("story 31: the region resize grip is painted where it is hit")
         CHECK_FALSE (raw.contains (grip));
 
         // The grip is painted in the amber token at the exact hit cell.
-        juce::Image image (juce::Image::ARGB, pin.w, pin.h, true);
+        gc::Image image (pin.w, pin.h);
         {
-            juce::Graphics graphics (image);
+            gc::Graphics graphics (image);
             timeline.paint (graphics);
         }
         CHECK (image.getPixelAt (grip.getCentreX(), grip.getCentreY()).getARGB()
-               == juce::Colour (gc::ui::PadUiColours::tierActive).getARGB());
+               == gc::Colour (gc::ui::PadUiColours::tierActive).getARGB());
 
         // A drag from the grip centre starts a resize (not a move).
-        const juce::Point<float> start (grip.getCentre().toFloat());
+        const gc::Point<float> start (grip.getCentre().toFloat());
         timeline.mouseDown (makeSessionMouseEvent (timeline, start));
         REQUIRE (timeline.regionResizeInProgress());
         CHECK_FALSE (timeline.draggedRegion() != nullptr);
-        const juce::Point<float> target ((float) geo.barToX (4 + 10 - 1), (float) raw.getCentreY());
+        const gc::Point<float> target ((float) geo.barToX (4 + 10 - 1), (float) raw.getCentreY());
         timeline.mouseDrag (makeSessionMouseEvent (timeline, target));
         timeline.mouseUp (makeSessionMouseEvent (timeline, target));
         REQUIRE (recorder.regionEdits.size() == 1);
@@ -1529,7 +1523,7 @@ TEST_CASE ("story 31: the selected region's X is live for a 2 px region")
     const auto raw = geo.regionRect (0, 4, 1);
     REQUIRE (raw.getWidth() == 2);
     CHECK (raw.getWidth() < gc::ui::ArrangeTimeline::Geometry::minHitW);
-    const juce::Point<float> press = raw.getTopLeft().toFloat();
+    const gc::Point<float> press = raw.getTopLeft().toFloat();
     timeline.mouseDown (makeSessionMouseEvent (timeline, press));
     timeline.mouseUp (makeSessionMouseEvent (timeline, press));
     REQUIRE (recorder.regionRemovals.size() == 1);
@@ -1562,8 +1556,8 @@ TEST_CASE ("story 31: the grip wins over a neighbouring region's widened rect")
 
     // The press sits inside the neighbour's raw and widened rect but inside
     // the selected region's grip: the grip wins.
-    const juce::Point<float> press ((float) grip.getCentreX(), (float) grip.getCentreY());
-    const juce::Point<float> pressF (press);
+    const gc::Point<float> press ((float) grip.getCentreX(), (float) grip.getCentreY());
+    const gc::Point<float> pressF (press);
     timeline.mouseDown (makeSessionMouseEvent (timeline, pressF));
     REQUIRE (timeline.regionResizeInProgress());
     CHECK_FALSE (timeline.draggedRegion() != nullptr);
@@ -1593,10 +1587,10 @@ TEST_CASE ("story 31: a neighbour's raw body still selects the neighbour")
     const auto geo = timeline.geometry();
     const auto grip = geo.regionGrip (geo.regionRect (0, 10, 1), 0);
     const auto rawNeighbour = geo.regionRect (0, 21, 4);
-    const juce::Point<int> body (gc::maxOf (rawNeighbour.getX(), grip.getRight()) + 1, rawNeighbour.getCentreY());
+    const gc::Point<int> body (gc::maxOf (rawNeighbour.getX(), grip.getRight()) + 1, rawNeighbour.getCentreY());
     REQUIRE (rawNeighbour.contains (body));
     REQUIRE_FALSE (grip.contains (body));
-    const juce::Point<float> press (body.toFloat());
+    const gc::Point<float> press (body.toFloat());
     timeline.mouseDown (makeSessionMouseEvent (timeline, press));
     REQUIRE (timeline.draggedRegion() != nullptr);
     CHECK (timeline.draggedRegion()->id == 2);
@@ -1639,13 +1633,13 @@ TEST_CASE ("story 31: the scroll bar appears only when the lanes scroll and its 
     CHECK (thumb.getBottom() <= track.getBottom());
 
     // The thumb paints in the detailText token at rest (pixel check).
-    juce::Image image (juce::Image::ARGB, 748, 604, true);
+    gc::Image image (748, 604);
     {
-        juce::Graphics graphics (image);
+        gc::Graphics graphics (image);
         timeline.paint (graphics);
     }
     CHECK (image.getPixelAt (thumb.getCentreX(), thumb.getCentreY()).getARGB()
-           == juce::Colour (gc::ui::PadUiColours::detailText).getARGB());
+           == gc::Colour (gc::ui::PadUiColours::detailText).getARGB());
 
     // Cover pane 355 x 595: still a thumb at least 44 px tall.
     timeline.setSize (355, 595);
@@ -1682,8 +1676,8 @@ TEST_CASE ("story 31: the thumb follows the lane scroll")
     REQUIRE (before.maxLaneScroll() > 0);
 
     const int nameY = before.laneViewport().getY() + 10;
-    const juce::Point<float> start (20.0f, (float) nameY);
-    const juce::Point<float> end (20.0f, (float) (nameY - 1000));
+    const gc::Point<float> start (20.0f, (float) nameY);
+    const gc::Point<float> end (20.0f, (float) (nameY - 1000));
     timeline.mouseDown (makeSessionMouseEvent (timeline, start));
     timeline.mouseDrag (makeSessionMouseEvent (timeline, end));
     timeline.mouseUp (makeSessionMouseEvent (timeline, end));

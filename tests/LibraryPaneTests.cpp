@@ -8,8 +8,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_gui_basics/juce_gui_basics.h>
-
 #include <cmath>
 #include <cstdint>
 #include <iterator>
@@ -22,19 +20,15 @@
 #include "base/StringArray.h"
 #include "base/Time.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
 // A synthetic left-button mouse event at a component-local position (the
 // PadGrid/Sequencer tests' shape).
-[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, std::int64_t eventMs,
-                                               juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+[[nodiscard]] gc::MouseEvent makeMouseEvent (gc::Component& component, gc::Point<float> position, std::int64_t eventMs,
+                                             gc::ModifierKeys mods = gc::ModifierKeys { true, false })
 {
-    auto source = juce::Desktop::getInstance().getMainMouseSource();
-    return juce::MouseEvent (source, position, mods, 1.0f,
-                             0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::ToolkitTime (eventMs), position, gc::ToolkitTime (eventMs), 1, false);
+    return gc::MouseEvent (position, position, component.getTopLeftInRoot(), eventMs, 0, mods);
 }
 
 // Records what the pane hands its shell — never calls the engine.
@@ -275,8 +269,8 @@ TEST_CASE ("the editor: an unchanged (full-range) TRIM commits nothing; a dragge
     // Drag the IN handle to 1/4 of the take (a tap grabs the nearest handle).
     const auto wave = editor.waveBounds();
     const int quarterX = wave.getX() + wave.getWidth() / 4;
-    editor.mouseDown (makeMouseEvent (editor, juce::Point<float> ((float) quarterX, (float) wave.getCentreY()), 1100));
-    editor.mouseUp (makeMouseEvent (editor, juce::Point<float> ((float) quarterX, (float) wave.getCentreY()), 1150));
+    editor.mouseDown (makeMouseEvent (editor, gc::Point<float> ((float) quarterX, (float) wave.getCentreY()), 1100));
+    editor.mouseUp (makeMouseEvent (editor, gc::Point<float> ((float) quarterX, (float) wave.getCentreY()), 1150));
     CHECK (editor.getInFrame() == 9600 / 4);
     CHECK (editor.getOutFrame() == 9600);
 
@@ -670,7 +664,7 @@ TEST_CASE ("story 35: the band cell reads PROJECTS at the RESET cell's rect and 
         const auto search = pane.searchCell();
         // The old RESET cell's exact rect: 80 px wide right of the manual
         // cell, 72 x 44 after the insets.
-        CHECK (projects == juce::Rectangle<int> (width - 152, 4, 72, 44));
+        CHECK (projects == gc::Rect<int> (width - 152, 4, 72, 44));
         CHECK (projects.getHeight() >= 44);
         CHECK (projects.getWidth() >= 44);
         CHECK (projects.getRight() <= width);
@@ -828,7 +822,7 @@ TEST_CASE ("story 37 spike: the sample editor's button cells fit the pane at 355
         editor.setSize (width, 700);
         editor.setEntry (makeEntryFeed ("Take 1"));
         INFO ("width = " << width);
-        const std::pair<const char*, juce::Rectangle<int>> cells[] = {
+        const std::pair<const char*, gc::Rect<int>> cells[] = {
             { "TRIM", editor.trimCell() },
             { "NORMALISE", editor.normCell() },
             { "BACK", editor.backCell() },
@@ -890,7 +884,7 @@ TEST_CASE ("story 37: frameAtX and xAtFrame round-trip at fit and at 4x zoom")
 
     // Pinch in 4x at the centre: framesPerPx is a quarter of fit.
     const int centreX = wave.getX() + wave.getWidth() / 2;
-    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) centreX, (float) wave.getCentreY()), 1000), 4.0f);
+    editor.mouseMagnify (makeMouseEvent (editor, gc::Point<float> ((float) centreX, (float) wave.getCentreY()), 1000), 4.0f);
     const auto fourX = editor.zoom();
     CHECK (fourX.framesPerPx == doctest::Approx (fit.framesPerPx / 4.0).epsilon (1e-6));
     CHECK (fourX.firstFrame > 0.0);
@@ -909,14 +903,14 @@ TEST_CASE ("story 37: a pinch keeps the frame under the fingers")
     {
         const int focalX = wave.getX() + wave.getWidth() / 3 + 17;
         const std::int64_t before = editor.frameAtX (focalX);
-        editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) focalX, (float) wave.getCentreY()), 1000), scale);
+        editor.mouseMagnify (makeMouseEvent (editor, gc::Point<float> ((float) focalX, (float) wave.getCentreY()), 1000), scale);
         const std::int64_t after = editor.frameAtX (focalX);
         CHECK (std::abs (after - before) <= 1);
     }
     CHECK (editor.zoom().framesPerPx < 9600.0 / (double) wave.getWidth());
 
     // The tightest pinch stops at one frame = 8 px wide.
-    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY()), 1100), 100000.0f);
+    editor.mouseMagnify (makeMouseEvent (editor, gc::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY()), 1100), 100000.0f);
     const auto zoom = editor.zoom();
     CHECK (zoom.framesPerPx >= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame - 1e-9);
     CHECK (zoom.framesPerPx <= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame + 1e-3);
@@ -930,7 +924,7 @@ TEST_CASE ("story 37: a pinch-out returns to fit and never zooms out past it")
     editor.setEntry (makeEntryFeed ("Take 1"));
     const auto wave = editor.waveBounds();
     const double fitFramesPerPx = 9600.0 / (double) wave.getWidth();
-    const auto centre = juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY());
+    const auto centre = gc::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY());
 
     editor.mouseMagnify (makeMouseEvent (editor, centre, 1000), 4.0f);
     REQUIRE (editor.zoom().framesPerPx < fitFramesPerPx);
@@ -956,11 +950,11 @@ TEST_CASE ("story 37 follow-up: a pinch cancels an armed handle preview and zoom
     const double fitFramesPerPx = 9600.0 / (double) wave.getWidth();
 
     // Press near the IN handle: the handle preview is armed.
-    editor.mouseDown (makeMouseEvent (editor, juce::Point<float> ((float) (wave.getX() + 4), (float) wave.getCentreY()), 1000));
+    editor.mouseDown (makeMouseEvent (editor, gc::Point<float> ((float) (wave.getX() + 4), (float) wave.getCentreY()), 1000));
 
     // 2026-12-25 (F166 hands-check): a pinch still zooms and cancels the armed
     // preview (a handle drag previews only - TRIM is the one commit).
-    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY()), 1100), 4.0f);
+    editor.mouseMagnify (makeMouseEvent (editor, gc::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY()), 1100), 4.0f);
     CHECK (editor.zoom().framesPerPx == doctest::Approx (fitFramesPerPx / 4.0).epsilon (1e-6));
     // Story 37 QA: the preview is RESTORED to the pre-pinch range (the handle
     // area tap never shifts the trim range), and the cancelled preview no
@@ -968,7 +962,7 @@ TEST_CASE ("story 37 follow-up: a pinch cancels an armed handle preview and zoom
     CHECK (editor.getInFrame() == 0);
     CHECK (editor.getOutFrame() == 9600);
     const std::int64_t inAfterPinch = editor.getInFrame();
-    editor.mouseDrag (makeMouseEvent (editor, juce::Point<float> ((float) (wave.getX() + wave.getWidth() / 2), (float) wave.getCentreY()), 1120));
+    editor.mouseDrag (makeMouseEvent (editor, gc::Point<float> ((float) (wave.getX() + wave.getWidth() / 2), (float) wave.getCentreY()), 1120));
     CHECK (editor.getInFrame() == inAfterPinch);
 
     // The metadata readout format (QA: the hoisted metaText helper).
@@ -983,7 +977,7 @@ TEST_CASE ("story 37: a drag on the waveform pans and commits nothing")
     editor.setSize (800, 700);
     editor.setEntry (makeEntryFeed ("Take 1"));
     const auto wave = editor.waveBounds();
-    const auto centre = juce::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY());
+    const auto centre = gc::Point<float> ((float) wave.getCentreX(), (float) wave.getCentreY());
 
     // Zoom 4x, then drag the body right: the visible window moves earlier.
     editor.mouseMagnify (makeMouseEvent (editor, centre, 1000), 4.0f);
@@ -991,11 +985,11 @@ TEST_CASE ("story 37: a drag on the waveform pans and commits nothing")
     REQUIRE (firstBefore > 0.0);
 
     const int startX = wave.getCentreX();
-    editor.mouseDown (makeMouseEvent (editor, juce::Point<float> ((float) startX, (float) wave.getCentreY()), 2000));
-    editor.mouseDrag (makeMouseEvent (editor, juce::Point<float> ((float) (startX + 2), (float) wave.getCentreY()), 2020));
+    editor.mouseDown (makeMouseEvent (editor, gc::Point<float> ((float) startX, (float) wave.getCentreY()), 2000));
+    editor.mouseDrag (makeMouseEvent (editor, gc::Point<float> ((float) (startX + 2), (float) wave.getCentreY()), 2020));
     CHECK (editor.zoom().firstFrame == doctest::Approx (firstBefore));   // inside the 3 px slop: no pan
-    editor.mouseDrag (makeMouseEvent (editor, juce::Point<float> ((float) (startX + 60), (float) wave.getCentreY()), 2040));
-    editor.mouseUp (makeMouseEvent (editor, juce::Point<float> ((float) (startX + 60), (float) wave.getCentreY()), 2060));
+    editor.mouseDrag (makeMouseEvent (editor, gc::Point<float> ((float) (startX + 60), (float) wave.getCentreY()), 2040));
+    editor.mouseUp (makeMouseEvent (editor, gc::Point<float> ((float) (startX + 60), (float) wave.getCentreY()), 2060));
 
     CHECK (editor.zoom().firstFrame < firstBefore);
     CHECK (editor.getInFrame() == 0);      // the handles never moved
@@ -1008,9 +1002,9 @@ TEST_CASE ("story 37: a drag on the waveform pans and commits nothing")
     fitted.setSize (800, 700);
     fitted.setEntry (makeEntryFeed ("Take 1"));
     const auto fitWave = fitted.waveBounds();
-    fitted.mouseDown (makeMouseEvent (fitted, juce::Point<float> ((float) fitWave.getCentreX(), (float) fitWave.getCentreY()), 3000));
-    fitted.mouseDrag (makeMouseEvent (fitted, juce::Point<float> ((float) (fitWave.getCentreX() + 60), (float) fitWave.getCentreY()), 3020));
-    fitted.mouseUp (makeMouseEvent (fitted, juce::Point<float> ((float) (fitWave.getCentreX() + 60), (float) fitWave.getCentreY()), 3040));
+    fitted.mouseDown (makeMouseEvent (fitted, gc::Point<float> ((float) fitWave.getCentreX(), (float) fitWave.getCentreY()), 3000));
+    fitted.mouseDrag (makeMouseEvent (fitted, gc::Point<float> ((float) (fitWave.getCentreX() + 60), (float) fitWave.getCentreY()), 3020));
+    fitted.mouseUp (makeMouseEvent (fitted, gc::Point<float> ((float) (fitWave.getCentreX() + 60), (float) fitWave.getCentreY()), 3040));
     CHECK (fitted.zoom().firstFrame == 0.0);
     CHECK (fitted.getInFrame() == 0);
     CHECK (fitted.getOutFrame() == 9600);
@@ -1047,7 +1041,7 @@ TEST_CASE ("story 37: the steppers move a handle by 10 ms and never past the oth
     editor.setSize (800, 700);
     editor.setEntry (makeEntryFeed ("Take 1"));   // 9600 frames at 48000: 10 ms = 480 frames
 
-    const auto tap = [&] (const juce::Rectangle<int>& cell, std::int64_t timeMs)
+    const auto tap = [&] (const gc::Rect<int>& cell, std::int64_t timeMs)
     {
         editor.mouseDown (makeMouseEvent (editor, cell.getCentre().toFloat(), timeMs));
         editor.mouseUp (makeMouseEvent (editor, cell.getCentre().toFloat(), timeMs + 10));
@@ -1115,7 +1109,7 @@ TEST_CASE ("story 37: every editor cell is at least 44 px at 355 and 748 px")
         editor.setEntry (makeEntryFeed ("Take 1"));
         INFO ("width = " << width);
 
-        const std::pair<const char*, juce::Rectangle<int>> cells[] = {
+        const std::pair<const char*, gc::Rect<int>> cells[] = {
             { "IN -", editor.inMinusCell() },
             { "IN +", editor.inPlusCell() },
             { "OUT -", editor.outMinusCell() },
@@ -1179,7 +1173,7 @@ TEST_CASE ("story 37 QA: a tap in an open chooser gap is inert (nothing behind i
     const auto a = editor.chooserPadCell (0, 0);
     const auto b = editor.chooserPadCell (0, 1);
     REQUIRE_FALSE (a.intersects (b));
-    const juce::Point<int> gap ((a.getRight() + b.getX()) / 2, a.getCentreY());
+    const gc::Point<int> gap ((a.getRight() + b.getX()) / 2, a.getCentreY());
     editor.mouseDown (makeMouseEvent (editor, gap.toFloat(), 1010));
     editor.mouseUp (makeMouseEvent (editor, gap.toFloat(), 1020));
     CHECK (listener.assigns.empty());
@@ -1195,7 +1189,7 @@ TEST_CASE ("story 37 QA: a resize re-clamps the zoom window to the new minimum s
     editor.setSize (400, 700);
     editor.setEntry (makeEntryFeed ("Take 1"));
     const auto wave = editor.waveBounds();
-    editor.mouseMagnify (makeMouseEvent (editor, juce::Point<float> ((float) wave.getCentreX(),
+    editor.mouseMagnify (makeMouseEvent (editor, gc::Point<float> ((float) wave.getCentreX(),
                                                                     (float) wave.getCentreY()), 1000), 100000.0f);
     const auto tight = editor.zoom();
     CHECK (tight.framesPerPx >= 1.0 / gc::ui::SampleEditor::kEditorMaxZoomPxPerFrame - 1e-9);

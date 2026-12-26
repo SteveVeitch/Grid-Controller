@@ -1116,6 +1116,28 @@ TEST_CASE ("text: drawText is clipped by reduceClipRegion")
     CHECK (ink.maxX <= 69);
 }
 
+TEST_CASE ("graphics: story 47 drawText does not leak clip depth and restoreState restores the saved clip")
+{
+    REQUIRE (ensureFonts());
+    gc::Image image (120, 60);
+    image.clear (gc::Colour (kWhite));
+    {
+        gc::Graphics g (image);
+        g.setColour (gc::Colour (kBlack));
+        g.setFont (gc::Font (18.0f));
+        g.saveState();
+        REQUIRE (g.reduceClipRegion (gc::Rect<int> (10, 10, 40, 40)));
+        g.drawText (gc::String ("TEXT"), gc::Rect<int> (0, 0, 120, 60), gc::Justification::centredLeft);
+        CHECK (image.canvas().clipDepth() == 1);
+        g.restoreState();
+        CHECK (image.canvas().clipDepth() == 0);
+        g.setColour (gc::Colour (kRed));
+        g.fillRect (gc::Rect<int> (0, 0, 120, 60));
+    }
+    CHECK (image.getPixelAt (80, 5).getARGB() == kRed);
+    CHECK (image.getPixelAt (115, 55).getARGB() == kRed);
+}
+
 TEST_CASE ("text: unloaded fonts paint nothing and re-install restores them")
 {
     REQUIRE (ensureFonts());

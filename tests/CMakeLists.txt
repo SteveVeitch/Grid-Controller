@@ -52,7 +52,8 @@ add_test (NAME gc_core_tests COMMAND gc_core_tests)
 # card's record tap and disabled refusal, the editor's commit-once-on-TRIM and
 # unchanged-commits-nothing, the assign gesture, the audition toggle, and the
 # 44 dp floor). The doctest main lives in PadGridTests.cpp; the other files are
-# case files. Links gc_ui for the components + juce_gui_basics.
+# case files. Links gc_ui for the components + gc_toolkit_bridge/juce_core for
+# the still-toolkit-typed fixtures (ShellOrchestrationTests, PlainFsAdapter).
 add_executable (gc_ui_tests
     PadGridTests.cpp
     SequencerTests.cpp
@@ -74,6 +75,8 @@ target_include_directories (gc_ui_tests PRIVATE
 target_link_libraries (gc_ui_tests
     PRIVATE
         gc_ui
+        gc_toolkit_bridge
+        juce::juce_core
         doctest::doctest)
 
 if (WIN32)

@@ -1716,12 +1716,21 @@ TEST_CASE ("story 47 text editor: focused IME range read and replace")
     CHECK (f.root->focusedTextForInput (text, start, end));
     CHECK (text == "Hi");
 
+    // The IME selects a range before replacing it (setHighlightedRegion then
+    // insertTextAtCaret on the Android peer).
+    f.root->setFocusedTextInputSelection (0, 1);
+    CHECK (f.root->focusedTextForInput (text, start, end));
+    CHECK (start == 0);
+    CHECK (end == 1);
+    f.root->replaceFocusedTextForInput (start, end, "Yo");
+    CHECK (editor.getText() == "Yoi");
+
     // No focus: the read refuses and the replace is inert.
     f.root->onPointerDown (0, 50.0f, 100.0f, 1000);
     f.root->onPointerUp (0, 50.0f, 100.0f, 1010);
     CHECK_FALSE (f.root->focusedTextForInput (text, start, end));
     f.root->replaceFocusedTextForInput (0, 2, "X");
-    CHECK (editor.getText() == "Hi");
+    CHECK (editor.getText() == "Yoi");
 }
 
 TEST_CASE ("story 47 text editor: replaceTextForInput replaces a middle range and notifies once")

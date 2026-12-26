@@ -6,8 +6,7 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_gui_basics/juce_gui_basics.h>
-
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,19 +17,14 @@
 #include "base/String.h"
 #include "base/Time.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
 // A synthetic left-button mouse event at a component-local position — the
 // same shape the other headless UI cases use to drive the real mouse handlers.
-juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, std::int64_t eventMs)
+gc::MouseEvent makeMouseEvent (gc::Component& component, gc::Point<float> position, std::int64_t eventMs)
 {
-    auto source = juce::Desktop::getInstance().getMainMouseSource();
-    const juce::ModifierKeys mods (juce::ModifierKeys::leftButtonModifier);
-    return juce::MouseEvent (source, position, mods, 1.0f,
-                             0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::ToolkitTime (eventMs), position, gc::ToolkitTime (eventMs), 1, false);
+    return gc::MouseEvent (position, position, component.getTopLeftInRoot(), eventMs, 0, gc::ModifierKeys { true, false });
 }
 
 struct ManualListener final : public gc::ui::ManualPane::Listener
@@ -139,7 +133,7 @@ TEST_CASE ("story 23: wrapWords keeps words in order, trims edges and never over
         CHECK (line.front() != ' ');
         CHECK (line.back() != ' ');
         CHECK (text.find (line) != std::string_view::npos);
-        const auto extent = juce::GlyphArrangement::getStringWidthInt (font, gc::toolkitText (gc::String (line.data(), (int) line.size())));
+        const auto extent = font.getStringWidthInt (gc::String (line.data(), (int) line.size()));
         // A single over-wide word is legal; a multi-word line is not.
         if (line.find (' ') != std::string_view::npos)
             CHECK (extent <= width);
@@ -268,7 +262,7 @@ TEST_CASE ("story 23: CLOSE notifies once; a contents-row tap opens; body taps d
 
     // While reading, a tap on the body (below the header) changes nothing and
     // issues no listener callback.
-    const juce::Point<float> bodyPoint ((float) (pane.getWidth() / 2), (float) (pane.headerH + 40));
+    const gc::Point<float> bodyPoint ((float) (pane.getWidth() / 2), (float) (pane.headerH + 40));
     pane.mouseDown (makeMouseEvent (pane, bodyPoint, 103));
     pane.mouseUp (makeMouseEvent (pane, bodyPoint, 104));
     CHECK (pane.currentChapter() == 4);

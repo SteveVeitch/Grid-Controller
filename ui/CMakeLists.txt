@@ -1,4 +1,4 @@
-# gc_ui - the shared JUCE component tree (AD-1). A client of the core: it
+# gc_ui - the shared ui/fw component tree (AD-1). A client of the core: it
 # issues nothing itself, it renders state and hands gestures to the shell
 # through its listener interfaces. Consumed by BOTH shells - no per-shell UI
 # forks. No platform code, no audio I/O, no storage: shell entry stays in
@@ -98,9 +98,9 @@ target_sources (gc_ui PRIVATE "${gc_manual_cpp}")
 target_include_directories (gc_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 # Story 44 (Epic 3): gc_core links no toolkit module; the transitional
-# ToolkitTextBridge.h now lives at the repository root and the ui/, shells/ and
+# ToolkitTextBridge.h now lives at the repository root and the shells/ and
 # test trees keep including it by name until stories 48-49 delete the last
-# toolkit-typed consumer.
+# toolkit-typed consumer. Story 47: gc_ui itself no longer needs it.
 add_library (gc_toolkit_bridge INTERFACE)
 target_include_directories (gc_toolkit_bridge INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
@@ -110,12 +110,12 @@ else()
     target_compile_options (gc_ui PRIVATE "-isystem${gc_repo_root}/third_party/stb")
 endif()
 
+# Story 47 (Epic 3 P3): the panes are drawn and driven by ui/fw only; gc_ui
+# links no toolkit module (the shells keep the old window until stories 48-49).
 target_link_libraries (gc_ui
     PUBLIC
         gc_core
-        gc_toolkit_bridge
-        gc_stb_truetype
-        juce::juce_gui_basics)   # the only GUI module the shared tree needs
+        gc_stb_truetype)
 
 # Story 41 (Epic 3 P1): the throwaway host-spike card. Story 46 pinned its
 # Root as SpikeRoot (ui/fw/SpikeRoot.{h,cpp}) so the measurements stay

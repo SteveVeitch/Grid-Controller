@@ -6,8 +6,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_gui_basics/juce_gui_basics.h>
-
 #include <memory>
 #include <vector>
 
@@ -17,7 +15,6 @@
 #include "base/String.h"
 #include "base/Time.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -130,13 +127,10 @@ struct PaneGeometry
 };
 
 // A synthetic left-button mouse event at a component-local position.
-[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position,
-                                               juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+[[nodiscard]] gc::MouseEvent makeMouseEvent (gc::Component& component, gc::Point<float> position,
+                                             gc::ModifierKeys mods = gc::ModifierKeys { true, false })
 {
-    auto source = juce::Desktop::getInstance().getMainMouseSource();
-    return juce::MouseEvent (source, position, mods, 1.0f,
-                             0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::ToolkitTime (1000), position, gc::ToolkitTime (1000), 1, false);
+    return gc::MouseEvent (position, position, component.getTopLeftInRoot(), 1000, 0, mods);
 }
 
 struct SequencerFixture
@@ -173,15 +167,15 @@ struct SequencerFixture
         sequencer.setPattern (summary);
     }
 
-    void mouseDownAt (juce::Point<float> position)
+    void mouseDownAt (gc::Point<float> position)
     {
         sequencer.mouseDown (makeMouseEvent (sequencer, position));
     }
-    void mouseUpAt (juce::Point<float> position)
+    void mouseUpAt (gc::Point<float> position)
     {
         sequencer.mouseUp (makeMouseEvent (sequencer, position));
     }
-    void clickAt (juce::Point<float> position) { mouseDownAt (position); mouseUpAt (position); }
+    void clickAt (gc::Point<float> position) { mouseDownAt (position); mouseUpAt (position); }
 };
 } // namespace
 
@@ -279,7 +273,7 @@ TEST_CASE ("the sequencer grid: an empty slot's tap commits on release; a progra
 
     // A right-click is never a tap (the PadGrid precedent).
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, f.geometry.gridCell (7, 7).toFloat().getCentre(),
-                                           juce::ModifierKeys::rightButtonModifier));
+                                           gc::ModifierKeys { false, false }));
     CHECK (f.listener.taps.size() == 1);
 }
 
@@ -318,8 +312,8 @@ TEST_CASE ("the velocity lane: one drag gesture commits one command; an empty sl
     const auto bar = f.geometry.laneBar (4).toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, bar.getCentre()));
     CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::lane);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -30.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -30.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + gc::Point<float> (0.0f, -30.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + gc::Point<float> (0.0f, -30.0f)));
     REQUIRE (f.listener.lanes.size() == 1);
     CHECK (f.listener.lanes[0].bank == 0);
     CHECK (f.listener.lanes[0].pad == 2);
@@ -329,7 +323,7 @@ TEST_CASE ("the velocity lane: one drag gesture commits one command; an empty sl
 
     // Downward past the floor clamps into the persisted range.
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, bar.getCentre()));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, 400.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + gc::Point<float> (0.0f, 400.0f)));
     REQUIRE (f.listener.lanes.size() == 2);
     CHECK (f.listener.lanes[1].velocity == gc::core::kMinStepVelocity);
 
@@ -370,7 +364,7 @@ TEST_CASE ("the step editor: the toggle and the field drags commit once per gest
     // The velocity cell's drag commits once with the final value.
     const auto velocityCell = f.geometry.editorCell (0).toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, velocityCell.getCentre()));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, velocityCell.getCentre() + juce::Point<float> (0.0f, -20.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, velocityCell.getCentre() + gc::Point<float> (0.0f, -20.0f)));
     REQUIRE (f.listener.edits.size() == 2);
     CHECK (f.listener.edits[1].field == (int) gc::ui::Sequencer::StepField::velocity);
     CHECK (f.listener.edits[1].value == 110);
@@ -389,7 +383,7 @@ TEST_CASE ("the pattern settings: one drag commits length/swing once; an unchang
     const auto lengthCell = f.geometry.lengthCell().toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lengthCell.getCentre()));
     CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::settingsLength);
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lengthCell.getCentre() + juce::Point<float> (0.0f, -40.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lengthCell.getCentre() + gc::Point<float> (0.0f, -40.0f)));
     REQUIRE (f.listener.lengths.size() == 1);
     CHECK (f.listener.lengths[0] == 26);   // 16 + 40/4
 
@@ -400,7 +394,7 @@ TEST_CASE ("the pattern settings: one drag commits length/swing once; an unchang
 
     const auto swingCell = f.geometry.swingCell().toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, swingCell.getCentre()));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, swingCell.getCentre() + juce::Point<float> (0.0f, -8.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, swingCell.getCentre() + gc::Point<float> (0.0f, -8.0f)));
     REQUIRE (f.listener.swings.size() == 1);
     CHECK (f.listener.swings[0] == 54);   // 50 + 8/2
 }
@@ -449,8 +443,8 @@ TEST_CASE ("the record row: the drag cells commit once per gesture; an unchanged
     const auto inCell = f.geometry.countInCell().toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, inCell.getCentre()));
     CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::settingsCountIn);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, inCell.getCentre() + juce::Point<float> (0.0f, -48.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, inCell.getCentre() + juce::Point<float> (0.0f, -48.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, inCell.getCentre() + gc::Point<float> (0.0f, -48.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, inCell.getCentre() + gc::Point<float> (0.0f, -48.0f)));
     REQUIRE (f.listener.countIns.size() == 1);
     CHECK (f.listener.countIns[0] == gc::core::kMaxCountInBars);   // 1 + 48/16 clamped into 0..2
 
@@ -470,8 +464,8 @@ TEST_CASE ("the record row: the drag cells commit once per gesture; an unchanged
     const auto strengthCell = f.geometry.strengthCell().toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, strengthCell.getCentre()));
     CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::settingsStrength);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, strengthCell.getCentre() + juce::Point<float> (0.0f, -100.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, strengthCell.getCentre() + juce::Point<float> (0.0f, -100.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, strengthCell.getCentre() + gc::Point<float> (0.0f, -100.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, strengthCell.getCentre() + gc::Point<float> (0.0f, -100.0f)));
     REQUIRE (f.listener.strengths.size() == 1);
     CHECK (f.listener.strengths[0] == gc::core::kMaxQuantiseStrength);   // 60 + 200/2 clamped to 100
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, strengthCell.getCentre()));
@@ -673,8 +667,8 @@ TEST_CASE ("story 19: a take's notes auto-scroll into the note window; the lane 
 
     // The touch scroll: a drag on the strip's label gutter moves the axis
     // through the ONE clamped path (mouseDrag -> scrollNoteAxisTo).
-    const juce::Point<float> start (18.0f, (float) (g.noteTop + 10));
-    const juce::Point<float> end (18.0f, (float) (g.noteTop + 10 - 100));
+    const gc::Point<float> start (18.0f, (float) (g.noteTop + 10));
+    const gc::Point<float> end (18.0f, (float) (g.noteTop + 10 - 100));
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, start));
     f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, end));
     f.sequencer.mouseUp (makeMouseEvent (f.sequencer, end));
@@ -707,8 +701,8 @@ TEST_CASE ("story 12: the note lane's velocity drag commits ONE note-qualified c
     const auto bar = f.geometry.laneBar (4).toFloat();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, bar.getCentre()));
     CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::noteLane);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -30.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -30.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + gc::Point<float> (0.0f, -30.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + gc::Point<float> (0.0f, -30.0f)));
     REQUIRE (f.listener.noteLanes.size() == 1);   // ONE command per gesture
     CHECK (f.listener.noteLanes[0].bank == 0);
     CHECK (f.listener.noteLanes[0].pad == 2);
@@ -731,8 +725,8 @@ TEST_CASE ("story 12: the note lane's velocity drag commits ONE note-qualified c
     f.mouseDownAt (cell72);
     f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell72));
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, bar.getCentre()));
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -20.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + juce::Point<float> (0.0f, -20.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, bar.getCentre() + gc::Point<float> (0.0f, -20.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, bar.getCentre() + gc::Point<float> (0.0f, -20.0f)));
     REQUIRE (f.listener.noteLanes.size() == 2);
     CHECK (f.listener.noteLanes[1].note == 72);
     CHECK (f.listener.noteLanes[1].velocity == 70);   // 50 + 20
@@ -753,8 +747,8 @@ TEST_CASE ("story 12: the note move - the cell's vertical drag hands the identit
                                       - f.geometry.noteH + 10);
     const auto cell60 = f.geometry.noteCell (4, 60, 60, f.sequencer.noteScrollYForTests()).toFloat().getCentre();
     f.mouseDownAt (cell60);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
     REQUIRE (f.listener.noteMoves.size() == 1);   // ONE command per gesture
     CHECK (f.listener.noteMoves[0].bank == 0);
     CHECK (f.listener.noteMoves[0].pad == 2);
@@ -778,9 +772,9 @@ TEST_CASE ("story 12: the note move - the cell's vertical drag hands the identit
     drum.sequencer.mouseDown (makeMouseEvent (drum.sequencer, drum.geometry.laneBar (4).toFloat().getCentre()));
     CHECK (drum.sequencer.dragKind() == gc::ui::Sequencer::Drag::lane);   // the drum lane, unchanged
     drum.sequencer.mouseDrag (makeMouseEvent (drum.sequencer, drum.geometry.laneBar (4).toFloat().getCentre()
-                                                  + juce::Point<float> (0.0f, -30.0f)));
+                                                  + gc::Point<float> (0.0f, -30.0f)));
     drum.sequencer.mouseUp (makeMouseEvent (drum.sequencer, drum.geometry.laneBar (4).toFloat().getCentre()
-                                                + juce::Point<float> (0.0f, -30.0f)));
+                                                + gc::Point<float> (0.0f, -30.0f)));
     REQUIRE (drum.listener.lanes.size() == 1);   // the drum lane's ONE command (the story-10 path, unchanged)
     CHECK (drum.listener.noteLanes.empty());
     CHECK (drum.listener.noteMoves.empty());
@@ -820,8 +814,8 @@ TEST_CASE ("story 24: a note move onto an occupied key calls the listener once a
     CHECK (f.sequencer.selectedNote() == 60);
     // Drag up 32 px: the target key 64 is occupied, so the listener is told
     // once and the selection stays on the source note (60).
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
     REQUIRE (f.listener.noteMoves.size() == 1);
     CHECK (f.listener.noteMoves[0].bank == 0);
     CHECK (f.listener.noteMoves[0].pad == 2);
@@ -832,8 +826,8 @@ TEST_CASE ("story 24: a note move onto an occupied key calls the listener once a
 
     // A move to a free key (62) still moves the selection.
     f.mouseDownAt (cell60);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -16.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -16.0f)));
     REQUIRE (f.listener.noteMoves.size() == 2);
     CHECK (f.listener.noteMoves[1].note == 60);
     CHECK (f.listener.noteMoves[1].newNote == 62);
@@ -1141,7 +1135,7 @@ TEST_CASE ("the grid zoom: a pinch keeps the focal column under the focal x")
     f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, { focalX, y }), 2.0f);
     CHECK (f.sequencer.firstVisibleColumn() == 4);
     CHECK (f.sequencer.sequencerGeometry().zoomed());
-    CHECK (f.sequencer.sequencerGeometry().gridCell (0, 7).toFloat().contains (juce::Point<float> (focalX, y)));
+    CHECK (f.sequencer.sequencerGeometry().gridCell (0, 7).toFloat().contains (gc::Point<float> (focalX, y)));
 
     f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, { focalX, y }), 0.5f);
     CHECK (f.sequencer.firstVisibleColumn() == 0);
@@ -1195,7 +1189,7 @@ TEST_CASE ("the grid zoom: a header drag pans with no command; at fit zoom the h
     const auto headerCentre = f.sequencer.sequencerGeometry().beatHeaderBounds().toFloat().getCentre();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, headerCentre));
     CHECK (f.sequencer.dragKind() == gc::ui::Sequencer::Drag::pan);
-    const auto dragged = headerCentre + juce::Point<float> (-3.0f * (float) colW, 0.0f);
+    const auto dragged = headerCentre + gc::Point<float> (-3.0f * (float) colW, 0.0f);
     f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, dragged));
     f.sequencer.mouseUp (makeMouseEvent (f.sequencer, dragged));
 
@@ -1227,20 +1221,20 @@ TEST_CASE ("the grid zoom: the wheel pans horizontally only when zoomed; the not
     f.sequencer.panColumns (0);
 
     const auto centre = f.sequencer.sequencerGeometry().gridBounds().toFloat().getCentre();
-    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false, false, false });
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false });
     CHECK (f.sequencer.firstVisibleColumn() == 1);
 
-    const juce::ModifierKeys shift (juce::ModifierKeys::shiftModifier);
-    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre, shift), { 0.0f, -1.0f, false, false, false });
+    const gc::ModifierKeys shift (gc::ModifierKeys { false, true });
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre, shift), { 0.0f, -1.0f, false });
     CHECK (f.sequencer.firstVisibleColumn() == 2);
 
     f.sequencer.setZoomFactor (1.0f);
-    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false, false, false });
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false });
     CHECK (f.sequencer.firstVisibleColumn() == 0);
 
     f.sequencer.setNoteEditorFeeds (true, 0);
     const int firstBefore = f.sequencer.firstVisibleColumn();
-    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { 0.0f, -1.0f, false, false, false });
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { 0.0f, -1.0f, false });
     CHECK (f.sequencer.noteScrollYForTests() == 240);
     CHECK (f.sequencer.firstVisibleColumn() == firstBefore);
 }
@@ -1362,7 +1356,7 @@ TEST_CASE ("the grid zoom: a pinch or a drag starting on an empty cell cancels t
     const auto resetCentre = f.sequencer.sequencerGeometry().gridCell (3, 5).toFloat().getCentre();
     f.mouseDownAt (resetCentre);
     CHECK (f.listener.taps.empty());
-    const auto dragged = resetCentre + juce::Point<float> (20.0f, 0.0f);
+    const auto dragged = resetCentre + gc::Point<float> (20.0f, 0.0f);
     f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, dragged));
     f.mouseUpAt (dragged);
     CHECK (f.listener.taps.empty());
@@ -1652,7 +1646,7 @@ TEST_CASE ("story 20: while the chooser is open no grid, lane, editor, settings,
     f.mouseDownAt ({ 7.0f, g.beatHeaderBounds().toFloat().getCentreY() });
     const auto centre = g.gridBounds().toFloat().getCentre();
     f.sequencer.mouseMagnify (makeMouseEvent (f.sequencer, centre), 2.0f);
-    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false, false, false });
+    f.sequencer.mouseWheelMove (makeMouseEvent (f.sequencer, centre), { -1.0f, 0.0f, false });
 
     CHECK (f.listener.taps.empty());
     CHECK (f.listener.lanes.empty());
@@ -1838,7 +1832,7 @@ TEST_CASE ("story 21: the LEN drag commits once per gesture - 2 px per percent i
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell.getCentre()));
     REQUIRE (f.sequencer.dragKind() == Seq::Drag::editorLength);
     // 50 px up from 90 %: axis(90) = 180 px, +50 = 230 -> the 4th whole 16th (400 %).
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell.getCentre() + juce::Point<float> (0.0f, -50.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell.getCentre() + gc::Point<float> (0.0f, -50.0f)));
     REQUIRE (f.listener.edits.size() == 1);
     CHECK (f.listener.edits[0].field == (int) Seq::StepField::length);
     CHECK (f.listener.edits[0].value == 400);
@@ -1945,7 +1939,7 @@ TEST_CASE ("story 21: a melodic record's editor drags and LEN toggle carry its n
     const auto lenCell = f.geometry.editorCell (3).toFloat().getCentre();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell));
     REQUIRE (f.sequencer.dragKind() == Seq::Drag::editorLength);
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell + juce::Point<float> (0.0f, -100.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell + gc::Point<float> (0.0f, -100.0f)));
     REQUIRE (f.listener.edits.size() == 1);
     CHECK (f.listener.edits[0].field == (int) Seq::StepField::length);
     CHECK (f.listener.edits[0].note == 60);
@@ -1953,21 +1947,21 @@ TEST_CASE ("story 21: a melodic record's editor drags and LEN toggle carry its n
     // The other field drags carry the same identity.
     const auto velCell = f.geometry.editorCell (0).toFloat().getCentre();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, velCell));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, velCell + juce::Point<float> (0.0f, -20.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, velCell + gc::Point<float> (0.0f, -20.0f)));
     REQUIRE (f.listener.edits.size() == 2);
     CHECK (f.listener.edits[1].field == (int) Seq::StepField::velocity);
     CHECK (f.listener.edits[1].note == 60);
 
     const auto probCell = f.geometry.editorCell (1).toFloat().getCentre();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, probCell));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, probCell + juce::Point<float> (0.0f, -20.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, probCell + gc::Point<float> (0.0f, -20.0f)));
     REQUIRE (f.listener.edits.size() == 3);
     CHECK (f.listener.edits[2].field == (int) Seq::StepField::probability);
     CHECK (f.listener.edits[2].note == 60);
 
     const auto ratchCell = f.geometry.editorCell (2).toFloat().getCentre();
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, ratchCell));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, ratchCell + juce::Point<float> (0.0f, -24.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, ratchCell + gc::Point<float> (0.0f, -24.0f)));
     REQUIRE (f.listener.edits.size() == 4);
     CHECK (f.listener.edits[3].field == (int) Seq::StepField::ratchet);
     CHECK (f.listener.edits[3].note == 60);
@@ -1999,7 +1993,7 @@ TEST_CASE ("story 21: a melodic record's editor drags and LEN toggle carry its n
     d.mouseDownAt (d.geometry.gridCell (1, 3).toFloat().getCentre());
     const auto drumLen = d.geometry.editorCell (3).toFloat().getCentre();
     d.sequencer.mouseDown (makeMouseEvent (d.sequencer, drumLen));
-    d.sequencer.mouseUp (makeMouseEvent (d.sequencer, drumLen + juce::Point<float> (0.0f, -100.0f)));
+    d.sequencer.mouseUp (makeMouseEvent (d.sequencer, drumLen + gc::Point<float> (0.0f, -100.0f)));
     REQUIRE (d.listener.edits.size() == 1);
     CHECK (d.listener.edits[0].field == (int) Seq::StepField::length);
     CHECK (d.listener.edits[0].note == gc::core::kNoteUnset);
@@ -2077,7 +2071,7 @@ TEST_CASE ("retro A7: a recorded drum length's notch-crossing LEN drag commits O
         const auto lenCell = f->geometry.editorCell (3).toFloat().getCentre();
         f->sequencer.mouseDown (makeMouseEvent (f->sequencer, lenCell));
         REQUIRE (f->sequencer.dragKind() == Seq::Drag::editorLength);
-        f->sequencer.mouseUp (makeMouseEvent (f->sequencer, lenCell + juce::Point<float> (0.0f, -11.0f)));
+        f->sequencer.mouseUp (makeMouseEvent (f->sequencer, lenCell + gc::Point<float> (0.0f, -11.0f)));
         REQUIRE (f->listener.edits.size() == 1);
         CHECK (f->listener.edits[0].bank == 0);
         CHECK (f->listener.edits[0].pad == 1);
@@ -2093,7 +2087,7 @@ TEST_CASE ("retro A7: a recorded drum length's notch-crossing LEN drag commits O
         const auto lenCell = f->geometry.editorCell (3).toFloat().getCentre();
         f->sequencer.mouseDown (makeMouseEvent (f->sequencer, lenCell));
         REQUIRE (f->sequencer.dragKind() == Seq::Drag::editorLength);
-        f->sequencer.mouseUp (makeMouseEvent (f->sequencer, lenCell + juce::Point<float> (0.0f, -11.0f)));
+        f->sequencer.mouseUp (makeMouseEvent (f->sequencer, lenCell + gc::Point<float> (0.0f, -11.0f)));
         REQUIRE (f->listener.edits.size() == 1);
         CHECK (f->listener.edits[0].field == (int) Seq::StepField::length);
         CHECK (f->listener.edits[0].value == 600);
@@ -2132,12 +2126,12 @@ TEST_CASE ("retro A7: a melodic note record's recorded length drags with its not
     // value (the pure helper preserves 233); it is inside the component's tap
     // slop, so the toggle-on-tap path owns that gesture (pinned in story 21).
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, lenCell));
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, lenCell + juce::Point<float> (0.0f, -3.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, lenCell + gc::Point<float> (0.0f, -3.0f)));
     CHECK (Seq::lengthAfterDrag (233, 3) == 233);
 
     // Continuing the same gesture past the slop to a real notch crossing
     // (+11 px) commits ONE note-qualified edit to 300.
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell + juce::Point<float> (0.0f, -11.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, lenCell + gc::Point<float> (0.0f, -11.0f)));
     REQUIRE (f.listener.edits.size() == 1);
     CHECK (f.listener.edits[0].bank == 0);
     CHECK (f.listener.edits[0].pad == 2);
@@ -2180,30 +2174,30 @@ TEST_CASE ("story 28.3: a refused note move names its reason; a successful move 
     CHECK (f.sequencer.noteMoveRefusal().isEmpty());
 
     // Drag up 32 px onto the occupied key 64: refused, the reason is visible.
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
     CHECK (f.sequencer.selectedNote() == 60);
     CHECK (f.sequencer.noteMoveRefusal() == "note move refused: note 64 already holds a note at step 5");
 
     // A move to a free key (62) succeeds and clears the reason.
     f.mouseDownAt (cell60);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -16.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -16.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -16.0f)));
     CHECK (f.sequencer.selectedNote() == 62);
     CHECK (f.sequencer.noteMoveRefusal().isEmpty());
 
     // Refuse again, then a grid tap (a selection change) clears it.
     f.mouseDownAt (cell60);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
     CHECK (f.sequencer.noteMoveRefusal().isNotEmpty());
     f.mouseDownAt (f.geometry.gridCell (2, 4).toFloat().getCentre());
     CHECK (f.sequencer.noteMoveRefusal().isEmpty());
 
     // Refuse again, then a bank change clears it.
     f.mouseDownAt (cell60);
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
-    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + juce::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
+    f.sequencer.mouseUp (makeMouseEvent (f.sequencer, cell60 + gc::Point<float> (0.0f, -32.0f)));
     CHECK (f.sequencer.noteMoveRefusal().isNotEmpty());
     f.sequencer.mouseDown (makeMouseEvent (f.sequencer, f.geometry.bankCell (1).toFloat().getCentre()));
     CHECK (f.sequencer.noteMoveRefusal().isEmpty());
@@ -2731,26 +2725,26 @@ TEST_CASE ("story 36 QA: the narrow-cell marks and the per-row note bar are pain
     REQUIRE (g.colWidthPx < 26);
     REQUIRE (g.colWidthPx >= 6);
 
-    juce::Image image (juce::Image::ARGB, 355, 667, true);
+    gc::Image image (355, 667);
     {
-        juce::Graphics graphics (image);
+        gc::Graphics graphics (image);
         f.sequencer.paint (graphics);
     }
     const auto colourAt = [&image] (int x, int y) { return image.getPixelAt (x, y); };
 
     const auto cell = g.gridCell (0, 1);
-    CHECK (colourAt (cell.getX() + 1, cell.getY() + 1) == juce::Colour (gc::ui::PadUiColours::tierActive));
+    CHECK (colourAt (cell.getX() + 1, cell.getY() + 1) == gc::Colour (gc::ui::PadUiColours::tierActive));
     CHECK (colourAt (cell.getX() + cell.getWidth() / 2, cell.getY() + 1)
-           == juce::Colour (gc::ui::PadUiColours::tierActive));
+           == gc::Colour (gc::ui::PadUiColours::tierActive));
     CHECK (colourAt (cell.getX() + (2 * cell.getWidth()) / 3 + 1, cell.getY() + 1)
-           == juce::Colour (gc::ui::PadUiColours::tierActive));
+           == gc::Colour (gc::ui::PadUiColours::tierActive));
 
     const auto melodicCell = g.gridCell (2, 4);
     const auto otherCell = g.gridCell (3, 4);
     CHECK (colourAt (melodicCell.getX() + 2, melodicCell.getBottom() - 2)
-           == juce::Colour (gc::ui::PadUiColours::text));
+           == gc::Colour (gc::ui::PadUiColours::text));
     CHECK (colourAt (otherCell.getX() + 2, otherCell.getBottom() - 2)
-           != juce::Colour (gc::ui::PadUiColours::text));
+           != gc::Colour (gc::ui::PadUiColours::text));
 }
 
 TEST_CASE ("story 30 QA: the LEN stepper commits on release inside its cell")
@@ -2759,8 +2753,8 @@ TEST_CASE ("story 30 QA: the LEN stepper commits on release inside its cell")
     const auto plus = f.sequencer.sequencerGeometry().lengthPlusCell().toFloat().getCentre();
     f.mouseDownAt (plus);
     CHECK (f.listener.lengths.empty());
-    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, plus + juce::Point<float> (0.0f, 40.0f)));
-    f.mouseUpAt (plus + juce::Point<float> (0.0f, 40.0f));
+    f.sequencer.mouseDrag (makeMouseEvent (f.sequencer, plus + gc::Point<float> (0.0f, 40.0f)));
+    f.mouseUpAt (plus + gc::Point<float> (0.0f, 40.0f));
     CHECK (f.listener.lengths.empty());
 
     f.clickAt (plus);
@@ -2796,7 +2790,7 @@ TEST_CASE ("story 39 QA: a synchronous shell result survives emitPatternSave and
     sequencer.setBounds (0, 0, 401, 667);
     sequencer.setPatternFiles ({ "Pattern-1" });
 
-    const auto tap = [&sequencer] (const juce::Rectangle<int>& cell)
+    const auto tap = [&sequencer] (const gc::Rect<int>& cell)
     {
         const auto p = cell.toFloat().getCentre();
         sequencer.mouseDown (makeMouseEvent (sequencer, p));

@@ -9,11 +9,9 @@
 // This is its own doctest executable (gc_ui_tests): the implementation TU and
 // main live here, the same way CoreTests.cpp carries them for gc_core_tests.
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 
 #include <doctest/doctest.h>
-
-#include <juce_gui_basics/juce_gui_basics.h>
 
 #include <vector>
 
@@ -26,7 +24,7 @@
 #include "base/StringArray.h"
 #include "base/Time.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
+#include "FwTestFonts.h"
 
 namespace
 {
@@ -106,22 +104,22 @@ struct GridGeometry
 
     // The whole remaining grid area below the three rows — the assign pane's
     // territory while shown (the comment in resized() matches this formula).
-    [[nodiscard]] juce::Rectangle<int> paneBounds() const
+    [[nodiscard]] gc::Rect<int> paneBounds() const
     {
-        return juce::Rectangle<int> (0, gridTop, width, height - gridTop);
+        return gc::Rect<int> (0, gridTop, width, height - gridTop);
     }
 
-    [[nodiscard]] juce::Point<float> modeCellCentre (int m) const
+    [[nodiscard]] gc::Point<float> modeCellCentre (int m) const
     {
         return { (float) (m * (modeCellWidth + 8) + modeCellWidth / 2), (float) (rowHeight / 2) };
     }
 
-    [[nodiscard]] juce::Point<float> bankCellCentre (int b) const
+    [[nodiscard]] gc::Point<float> bankCellCentre (int b) const
     {
         return { (float) (b * (bankCellWidth + 6) + bankCellWidth / 2), (float) (rowHeight + 4 + rowHeight / 2) };
     }
 
-    [[nodiscard]] juce::Point<float> tierCellCentre (int t) const
+    [[nodiscard]] gc::Point<float> tierCellCentre (int t) const
     {
         return { (float) (t * (tierCellWidth + 8) + tierCellWidth / 2),
                  (float) (2 * rowHeight + 4 + tierRowHeight / 2) };
@@ -131,13 +129,10 @@ struct GridGeometry
 // A synthetic left-button mouse event at a component-local position, carrying
 // the given event time — the same shape JUCE delivers for a real touch (the
 // primary button's modifier flag set, one event per touch source).
-[[nodiscard]] juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> position, std::int64_t eventMs,
-                                               juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+[[nodiscard]] gc::MouseEvent makeMouseEvent (gc::Component& component, gc::Point<float> position, std::int64_t eventMs,
+                                             gc::ModifierKeys mods = gc::ModifierKeys { true, false })
 {
-    auto source = juce::Desktop::getInstance().getMainMouseSource();
-    return juce::MouseEvent (source, position, mods, 1.0f,
-                             0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::ToolkitTime (eventMs), position, gc::ToolkitTime (eventMs), 1, false);
+    return gc::MouseEvent (position, position, component.getTopLeftInRoot(), eventMs, 0, mods);
 }
 
 struct GridFixture
@@ -148,8 +143,8 @@ struct GridFixture
 
     GridFixture() { grid.setBounds (0, 0, GridGeometry::width, GridGeometry::height); }
 
-    void mouseDownAt (juce::Point<float> position, std::int64_t eventMs = 1000,
-                      juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+    void mouseDownAt (gc::Point<float> position, std::int64_t eventMs = 1000,
+                      gc::ModifierKeys mods = gc::ModifierKeys { true, false })
     {
         grid.mouseDown (makeMouseEvent (grid, position, eventMs, mods));
     }
@@ -386,9 +381,9 @@ TEST_CASE ("the tier strip: the fed tier renders the amber accent on the active 
     // the pixel's truth.
     auto paintAndRead = [&] (int tierCell)
     {
-        juce::Image image (juce::Image::ARGB, GridGeometry::width, GridGeometry::height, true);
+        gc::Image image (GridGeometry::width, GridGeometry::height);
         {
-            juce::Graphics g (image);
+            gc::Graphics g (image);
             f.grid.paint (g);
         }
         const int x = (int) f.geometry.tierCellCentre (tierCell).x;
@@ -397,15 +392,15 @@ TEST_CASE ("the tier strip: the fed tier renders the amber accent on the active 
     };
 
     // Medium is the active segment before any feed (the project default).
-    CHECK (paintAndRead (1) == juce::Colour (gc::ui::PadUiColours::tierActive));
-    CHECK (paintAndRead (0) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
-    CHECK (paintAndRead (2) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
+    CHECK (paintAndRead (1) == gc::Colour (gc::ui::PadUiColours::tierActive));
+    CHECK (paintAndRead (0) == gc::Colour (gc::ui::PadUiColours::buttonIdle));
+    CHECK (paintAndRead (2) == gc::Colour (gc::ui::PadUiColours::buttonIdle));
 
     // The feed moves the amber accent to the newly active segment.
     f.grid.setCaptureTier (gc::core::kCaptureTierHardVelocity);
-    CHECK (paintAndRead (2) == juce::Colour (gc::ui::PadUiColours::tierActive));
-    CHECK (paintAndRead (1) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
-    CHECK (paintAndRead (0) == juce::Colour (gc::ui::PadUiColours::buttonIdle));
+    CHECK (paintAndRead (2) == gc::Colour (gc::ui::PadUiColours::tierActive));
+    CHECK (paintAndRead (1) == gc::Colour (gc::ui::PadUiColours::buttonIdle));
+    CHECK (paintAndRead (0) == gc::Colour (gc::ui::PadUiColours::buttonIdle));
 }
 
 //==============================================================================
@@ -420,16 +415,16 @@ TEST_CASE ("story 16a: the bank row renders the fed display names (empty renders
 
     const auto paint = [&] ()
     {
-        juce::Image image (juce::Image::ARGB, GridGeometry::width, GridGeometry::height, true);
-        juce::Graphics g (image);
+        gc::Image image (GridGeometry::width, GridGeometry::height);
+        gc::Graphics g (image);
         f.grid.paint (g);
         return image;
     };
 
     // Bank 0's cell (the second row), where its centred label is drawn.
-    const auto cell = juce::Rectangle<int> (0, f.geometry.rowHeight + 4,
+    const auto cell = gc::Rect<int> (0, f.geometry.rowHeight + 4,
                                             f.geometry.bankCellWidth, f.geometry.rowHeight);
-    const auto countDiffs = [&] (const juce::Image& a, const juce::Image& b)
+    const auto countDiffs = [&] (const gc::Image& a, const gc::Image& b)
     {
         int diffs = 0;
         for (int y = cell.getY(); y < cell.getBottom(); ++y)
@@ -465,14 +460,14 @@ TEST_CASE ("the pad grid: a non-left-button mouseDown raises nothing")
     // A right-button down over the ASSIGNED pad (bank 0 / pad 0's cell), in
     // play mode: silent.
     f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) },
-                   5000, juce::ModifierKeys::rightButtonModifier);
+                   5000, gc::ModifierKeys { false, false });
     CHECK (f.listener.hits.empty());
     CHECK (f.listener.mutes.empty());
 
     // The same silence in mute mode (a right-click must not command a mute).
     f.mouseDownAt (f.geometry.modeCellCentre (2));
     f.mouseDownAt ({ 100.0f, (float) (f.geometry.gridTop + 40) },
-                   5001, juce::ModifierKeys::rightButtonModifier);
+                   5001, gc::ModifierKeys { false, false });
     CHECK (f.listener.hits.empty());
     CHECK (f.listener.mutes.empty());
 }
@@ -519,27 +514,15 @@ TEST_CASE ("the pad grid: the assign pane's choice hands the selected pad and th
     f.mouseDownAt (f.geometry.modeCellCentre (1));   // the Assign cell
     f.grid.touchDown (2, 9, 7000);                   // select bank 2 / pad 9; the pane opens
 
-    // The pane's real click target: the JUCE hierarchy under the ListBox is
-    // ListBox → viewport → viewed wrapper → rows container → RowComponent
-    // (pinned here deliberately — if a JUCE upgrade moves the rows, these
-    // REQUIREs fail loudly and the descent follows). listBoxItemClicked
-    // fires on the mouse-UP.
-    auto* pane = f.grid.getChildComponent (0);
-    auto* list = dynamic_cast<juce::ListBox*> (pane->getChildComponent (0));
-    REQUIRE (list != nullptr);
-    auto* viewport = list->getChildComponent (0);
-    REQUIRE (viewport != nullptr);
-    auto* viewed = viewport->getChildComponent (0);
-    REQUIRE (viewed != nullptr);
-    auto* rowsContainer = viewed->getChildComponent (0);
-    REQUIRE (rowsContainer != nullptr);
-    REQUIRE (rowsContainer->getNumChildComponents() > 0);
-    auto* row = rowsContainer->getChildComponent (0);   // row 0: "kick one-shot"
-    REQUIRE (row != nullptr);
-    CHECK (row->getHeight() == 32);                     // a real row, not a container
-
-    row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 7100));
-    row->mouseUp   (makeMouseEvent (*row, { 10.0f, 16.0f }, 7101));
+    // The pane's real click target (story 47): the painted list body inside
+    // the viewport - 32 px rows, chosen on the mouse-UP over the pressed row.
+    auto* pane = dynamic_cast<gc::ui::AssignPane*> (f.grid.getChildComponent (0));
+    REQUIRE (pane != nullptr);
+    gc::Component& body = pane->listBody();
+    const gc::Rect<int> row0 = pane->entryRowBounds (0);   // row 0: "kick one-shot"
+    REQUIRE (row0.getHeight() == 32);                     // a real row, not a container
+    body.mouseDown (makeMouseEvent (body, row0.getCentre().toFloat(), 7100));
+    body.mouseUp   (makeMouseEvent (body, row0.getCentre().toFloat(), 7101));
 
     REQUIRE (f.listener.choices.size() == 1);
     CHECK (f.listener.choices[0].bank == 2);
@@ -745,15 +728,15 @@ struct EditorFixture
         editor.resized();
     }
 
-    void down (juce::Point<int> position, std::int64_t eventMs = 1000)
+    void down (gc::Point<int> position, std::int64_t eventMs = 1000)
     {
         editor.mouseDown (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void dragTo (juce::Point<int> position, std::int64_t eventMs = 1001)
+    void dragTo (gc::Point<int> position, std::int64_t eventMs = 1001)
     {
         editor.mouseDrag (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void up (juce::Point<int> position, std::int64_t eventMs = 1002)
+    void up (gc::Point<int> position, std::int64_t eventMs = 1002)
     {
         editor.mouseUp (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
@@ -819,9 +802,9 @@ TEST_CASE ("the program editor: a band-edge drag edits that edge and commits onc
     // Grab the LOW edge (within edgeGrabPx) and drag it right to velocity 40.
     const auto row = f.editor.editorGeometry().bandRow (0);
     const int lowX = f.editor.editorGeometry().velocityToX (0, 1);
-    const auto grab = juce::Point<int> (lowX + 4, row.getCentre().y);
+    const auto grab = gc::Point<int> (lowX + 4, row.getCentre().y);
     f.down (grab);
-    const auto target = juce::Point<int> (f.editor.editorGeometry().velocityToX (0, 40), row.getCentre().y);
+    const auto target = gc::Point<int> (f.editor.editorGeometry().velocityToX (0, 40), row.getCentre().y);
     f.dragTo (target);
     REQUIRE (f.listener.previews.size() == 1);      // the edge's live value
     CHECK (f.listener.previews[0].param == (int) gc::ui::ProgramEditor::bandLow);
@@ -839,7 +822,7 @@ TEST_CASE ("the program editor: a band-edge drag edits that edge and commits onc
     committed.layers[0].values[gc::ui::ProgramEditor::bandLow] = 40;
     f.editor.setProgram (committed);
     f.down (target);
-    const auto past = juce::Point<int> (f.editor.editorGeometry().velocityToX (0, 90), row.getCentre().y);
+    const auto past = gc::Point<int> (f.editor.editorGeometry().velocityToX (0, 90), row.getCentre().y);
     f.dragTo (past);
     CHECK (f.listener.previews.size() == 1);        // nothing new previewed while inverted
     f.up (past);
@@ -853,7 +836,7 @@ TEST_CASE ("the program editor: a plain band tap auditions at the band's midpoin
     EditorFixture f;
 
     const auto row = f.editor.editorGeometry().bandRow (0);
-    const auto mid = juce::Point<int> (f.editor.editorGeometry().velocityToX (0, 30), row.getCentre().y);
+    const auto mid = gc::Point<int> (f.editor.editorGeometry().velocityToX (0, 30), row.getCentre().y);
     f.down (mid);
     f.up (mid);
     REQUIRE (f.listener.auditions.size() == 1);     // one ingress hit, no doc mutation
@@ -899,21 +882,13 @@ TEST_CASE ("the program editor: add layer through the shared picker; remove hand
     REQUIRE (picker != nullptr);
     CHECK (picker->isVisible());
 
-    // The picker's real choice path: a left click on row 0 (the same JUCE
-    // hierarchy descent the pad grid's assign test pins).
-    auto* list = dynamic_cast<juce::ListBox*> (picker->getChildComponent (0));
-    REQUIRE (list != nullptr);
-    auto* viewport = list->getChildComponent (0);
-    REQUIRE (viewport != nullptr);
-    auto* viewed = viewport->getChildComponent (0);
-    REQUIRE (viewed != nullptr);
-    auto* rowsContainer = viewed->getChildComponent (0);
-    REQUIRE (rowsContainer != nullptr);
-    REQUIRE (rowsContainer->getNumChildComponents() > 0);
-    auto* row = rowsContainer->getChildComponent (0);
-    REQUIRE (row != nullptr);
-    row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 2000));
-    row->mouseUp (makeMouseEvent (*row, { 10.0f, 16.0f }, 2001));
+    // The picker's real choice path: a left click on row 0 of the painted
+    // list body (the same seam the pad grid's assign test pins).
+    gc::Component& body = picker->listBody();
+    const gc::Rect<int> row0 = picker->entryRowBounds (0);
+    REQUIRE (row0.getHeight() == 32);
+    body.mouseDown (makeMouseEvent (body, row0.getCentre().toFloat(), 2000));
+    body.mouseUp (makeMouseEvent (body, row0.getCentre().toFloat(), 2001));
     REQUIRE (f.listener.layerAdds.size() == 1);
     CHECK (f.listener.layerAdds[0] == gc::String::repeatedString ("b", 64));
     CHECK_FALSE (picker->isVisible());
@@ -1189,8 +1164,8 @@ TEST_CASE ("the main view (story 17): the cover widths are compact with every st
     mixerFeed.mixer.docRevision = 1;
     view.mixerPane().setFeed (mixerFeed);
 
-    for (const auto size : { juce::Point<int> (355, 795), juce::Point<int> (409, 795),
-                             juce::Point<int> (411, 960), juce::Point<int> (748, 804) })
+    for (const auto size : { gc::Point<int> (355, 795), gc::Point<int> (409, 795),
+                             gc::Point<int> (411, 960), gc::Point<int> (748, 804) })
     {
         view.setBounds (0, 0, size.x, size.y);
         view.resized();
@@ -1394,15 +1369,15 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     const int cellW = gc::maxOf (44, (drawerRow.getWidth() - 3 * 4) / 4);
     const auto drawerCell = [&] (int index)
     {
-        return juce::Rectangle<int> (drawerRow.getX() + index * (cellW + 4), drawerRow.getY(), cellW, drawerRow.getHeight());
+        return gc::Rect<int> (drawerRow.getX() + index * (cellW + 4), drawerRow.getY(), cellW, drawerRow.getHeight());
     };
 
     // The IN cell: a vertical drag commits ONE count-in command (clamped into
     // the persisted 0..2 range); an unchanged drag commits nothing.
     const auto inCentre = drawerCell (0).getCentre().toFloat();
     view.mouseDown (makeMouseEvent (view, inCentre, 4002));
-    view.mouseDrag (makeMouseEvent (view, inCentre + juce::Point<float> (0.0f, -48.0f), 4003));
-    view.mouseUp (makeMouseEvent (view, inCentre + juce::Point<float> (0.0f, -48.0f), 4004));
+    view.mouseDrag (makeMouseEvent (view, inCentre + gc::Point<float> (0.0f, -48.0f), 4003));
+    view.mouseUp (makeMouseEvent (view, inCentre + gc::Point<float> (0.0f, -48.0f), 4004));
     REQUIRE (mainListener.countIns.size() == 1);
     CHECK (mainListener.countIns[0] == gc::core::kMaxCountInBars);   // 1 + 48/16 clamped into 0..2
     view.mouseDown (makeMouseEvent (view, inCentre, 4005));
@@ -1417,8 +1392,8 @@ TEST_CASE ("the main view: the Q drawer opens over the strip and its cells issue
     view.setTransportState (fed);
     const auto strengthCentre = drawerCell (1).getCentre().toFloat();
     view.mouseDown (makeMouseEvent (view, strengthCentre, 4007));
-    view.mouseDrag (makeMouseEvent (view, strengthCentre + juce::Point<float> (0.0f, -100.0f), 4008));
-    view.mouseUp (makeMouseEvent (view, strengthCentre + juce::Point<float> (0.0f, -100.0f), 4009));
+    view.mouseDrag (makeMouseEvent (view, strengthCentre + gc::Point<float> (0.0f, -100.0f), 4008));
+    view.mouseUp (makeMouseEvent (view, strengthCentre + gc::Point<float> (0.0f, -100.0f), 4009));
     REQUIRE (mainListener.strengths.size() == 1);
     CHECK (mainListener.strengths[0] == gc::core::kMaxQuantiseStrength);   // 60 + 200/2 clamped to 100
 
@@ -1589,14 +1564,14 @@ TEST_CASE ("the main view: the tempo readout follows the fed value after an undo
 
     const auto paintCell = [&] ()
     {
-        juce::Image image (juce::Image::ARGB, view.getWidth(), view.getHeight(), true);
+        gc::Image image (view.getWidth(), view.getHeight());
         {
-            juce::Graphics g (image);
+            gc::Graphics g (image);
             view.paint (g);
         }
         return image;
     };
-    const auto countDiffs = [&] (const juce::Image& a, const juce::Image& b)
+    const auto countDiffs = [&] (const gc::Image& a, const gc::Image& b)
     {
         const auto cell = view.tempoCellBounds();
         int diffs = 0;
@@ -1907,15 +1882,15 @@ struct MelodicFixture
 
     void feed (int zones = 2) { editor.setProgram (makeMelodicSummary (zones)); editor.resized(); }
 
-    void down (juce::Point<int> position, std::int64_t eventMs = 1000)
+    void down (gc::Point<int> position, std::int64_t eventMs = 1000)
     {
         editor.mouseDown (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void dragTo (juce::Point<int> position, std::int64_t eventMs = 1001)
+    void dragTo (gc::Point<int> position, std::int64_t eventMs = 1001)
     {
         editor.mouseDrag (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
-    void up (juce::Point<int> position, std::int64_t eventMs = 1002)
+    void up (gc::Point<int> position, std::int64_t eventMs = 1002)
     {
         editor.mouseUp (makeMouseEvent (editor, position.toFloat(), eventMs));
     }
@@ -1941,19 +1916,11 @@ TEST_CASE ("story 12: the melodic card routes - the add-zone picker hands AddZon
 
     // The picker's real choice path routes to the ZONE add (the melodic
     // card's armed flag — never the layer add).
-    auto* list = dynamic_cast<juce::ListBox*> (picker->getChildComponent (0));
-    REQUIRE (list != nullptr);
-    auto* viewport = list->getChildComponent (0);
-    REQUIRE (viewport != nullptr);
-    auto* viewed = viewport->getChildComponent (0);
-    REQUIRE (viewed != nullptr);
-    auto* rowsContainer = viewed->getChildComponent (0);
-    REQUIRE (rowsContainer != nullptr);
-    REQUIRE (rowsContainer->getNumChildComponents() > 0);
-    auto* row = rowsContainer->getChildComponent (0);
-    REQUIRE (row != nullptr);
-    row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 2000));
-    row->mouseUp (makeMouseEvent (*row, { 10.0f, 16.0f }, 2001));
+    gc::Component& body = picker->listBody();
+    const gc::Rect<int> row0 = picker->entryRowBounds (0);
+    REQUIRE (row0.getHeight() == 32);
+    body.mouseDown (makeMouseEvent (body, row0.getCentre().toFloat(), 2000));
+    body.mouseUp (makeMouseEvent (body, row0.getCentre().toFloat(), 2001));
     REQUIRE (f.listener.zoneAdds.size() == 1);
     CHECK (f.listener.zoneAdds[0] == gc::String::repeatedString ("b", 64));
     CHECK (f.listener.layerAdds.empty());   // the layer add never fired (the kind's routing)
@@ -1977,7 +1944,7 @@ TEST_CASE ("story 12: the key-zone strip - the edge drags preview 21/22 and comm
     // The LOW edge of zone 0 (keyLow 60): a grab within edgeGrabPx of its x.
     const auto row = geometry.keyRow (0);
     const int lowX = geometry.keyToX (60);
-    const auto lowGrab = juce::Point<int> (lowX + 4, row.getCentre().y);
+    const auto lowGrab = gc::Point<int> (lowX + 4, row.getCentre().y);
     f.down (lowGrab);
     f.dragTo ({ geometry.keyToX (62), row.getCentre().y });   // drag the edge to key 62
     REQUIRE (f.listener.previews.size() == 1);                // the intermediate (non-undoable)
@@ -2295,9 +2262,10 @@ TEST_CASE ("story 18: the warning band fits the cover widths with no horizontal 
         // The text is drawn into band.reduced(8, 0) with the paint path's
         // 12.5 pt bold font — measure it with that exact font and require it
         // to fit the band's inner width (no clipped danger text on the cover).
-        juce::Font font (juce::FontOptions (12.5f, juce::Font::bold));
+        REQUIRE (gc::Font::systemFontsLoaded());
+        gc::Font font (12.5f, gc::Font::bold);
         const float innerWidth = (float) (band.getWidth() - 16);
-        CHECK (juce::GlyphArrangement::getStringWidth (font, gc::ui::MainView::warningText()) <= innerWidth);
+        CHECK (font.getStringWidth (gc::ui::MainView::warningText()) <= innerWidth);
     }
 }
 
@@ -2395,30 +2363,30 @@ struct SafeAreaFixture
     }
 
     // The app area after the OS inset (MainView::appBounds() mirrored).
-    [[nodiscard]] juce::Rectangle<int> app (int inset) const
+    [[nodiscard]] gc::Rect<int> app (int inset) const
     {
         return view.getLocalBounds().withTrimmedBottom (inset);
     }
 
-    [[nodiscard]] juce::Rectangle<int> tabBar (int inset) const
+    [[nodiscard]] gc::Rect<int> tabBar (int inset) const
     {
         return app (inset).removeFromBottom (48);
     }
 
-    [[nodiscard]] juce::Rectangle<int> tabCellAt (int inset, int index) const
+    [[nodiscard]] gc::Rect<int> tabCellAt (int inset, int index) const
     {
         auto bar = tabBar (inset);
         const int cellW = bar.getWidth() / gc::ui::MainView::tabCount;
         return bar.removeFromLeft (cellW * (index + 1)).removeFromRight (cellW).reduced (1, 1);
     }
 
-    [[nodiscard]] juce::Rectangle<int> transportStrip (int inset) const
+    [[nodiscard]] gc::Rect<int> transportStrip (int inset) const
     {
         return app (inset).withTrimmedBottom (48).removeFromBottom (72);
     }
 
     // The six transport cells (MainView::transportButtonCell mirrored).
-    [[nodiscard]] juce::Rectangle<int> transportCellAt (int inset, int index) const
+    [[nodiscard]] gc::Rect<int> transportCellAt (int inset, int index) const
     {
         const int buttonW = gc::core::kTransportStripButtonWidth;
         auto cells = transportStrip (inset).removeFromRight (6 * buttonW + 8);
@@ -2427,14 +2395,14 @@ struct SafeAreaFixture
 
     // The Q drawer's row (MainView::drawerCellRect mirrored; the tempo drawer
     // uses the SAME row formula — both are exposed via tempoDrawerCell()).
-    [[nodiscard]] juce::Rectangle<int> drawerCellAt (int inset, int index) const
+    [[nodiscard]] gc::Rect<int> drawerCellAt (int inset, int index) const
     {
         const auto row = app (inset).withTrimmedBottom (48 + 96).removeFromBottom (48).reduced (6, 2);
         const int cellW = gc::maxOf (44, (row.getWidth() - 3 * 4) / 4);
         return { row.getX() + index * (cellW + 4), row.getY(), cellW, row.getHeight() };
     }
 
-    void tap (juce::Point<int> centre, std::int64_t stamp)
+    void tap (gc::Point<int> centre, std::int64_t stamp)
     {
         view.mouseDown (makeMouseEvent (view, centre.toFloat(), stamp));
     }
@@ -2448,8 +2416,8 @@ TEST_CASE ("the main view: the OS bottom inset moves every strip and tab above i
 
     // The pinned cover/unfolded widths with BOTH device heights (the inset is
     // a vertical concern — the geometry must hold at either pane height).
-    for (const auto size : { juce::Point<int> (355, 667), juce::Point<int> (401, 832),
-                             juce::Point<int> (748, 832), juce::Point<int> (1180, 832) })
+    for (const auto size : { gc::Point<int> (355, 667), gc::Point<int> (401, 832),
+                             gc::Point<int> (748, 832), gc::Point<int> (1180, 832) })
     {
         f.resize (size.x, size.y);
         f.view.setTab (gc::ui::MainView::Tab::perform);
@@ -2533,8 +2501,8 @@ TEST_CASE ("the main view: inset 0 keeps the pre-inset layout exact")
 {
     SafeAreaFixture f;
 
-    for (const auto size : { juce::Point<int> (355, 667), juce::Point<int> (401, 832),
-                             juce::Point<int> (748, 832), juce::Point<int> (1180, 832) })
+    for (const auto size : { gc::Point<int> (355, 667), gc::Point<int> (401, 832),
+                             gc::Point<int> (748, 832), gc::Point<int> (1180, 832) })
     {
         f.resize (size.x, size.y);
         CHECK (f.view.safeAreaBottomForTests() == 0);
@@ -2557,7 +2525,7 @@ TEST_CASE ("the main view: inset 0 keeps the pre-inset layout exact")
         CHECK (tempoCell.getBottom() <= size.y - 48);
         // The wide/narrow cell formulas are unchanged by the inset.
         if (size.x >= 596)
-            CHECK (tempoCell == juce::Rectangle<int> (4, size.y - 48 - 72 + 4, 96, 64));
+            CHECK (tempoCell == gc::Rect<int> (4, size.y - 48 - 72 + 4, 96, 64));
         else
             CHECK (tempoCell.getBottom() == size.y - 48);   // the narrow cell is the strip's lower 44 px
 
@@ -2618,8 +2586,8 @@ TEST_CASE ("the main view: the inset moves the playback-only warning band and th
     // follows the inset-adjusted drawer row.
     const auto centre = f.drawerCellAt (inset, 0).getCentre().toFloat();
     f.view.mouseDown (makeMouseEvent (f.view, centre, 7001));
-    f.view.mouseDrag (makeMouseEvent (f.view, centre + juce::Point<float> (0.0f, -48.0f), 7002));
-    f.view.mouseUp (makeMouseEvent (f.view, centre + juce::Point<float> (0.0f, -48.0f), 7003));
+    f.view.mouseDrag (makeMouseEvent (f.view, centre + gc::Point<float> (0.0f, -48.0f), 7002));
+    f.view.mouseUp (makeMouseEvent (f.view, centre + gc::Point<float> (0.0f, -48.0f), 7003));
     REQUIRE (f.mainListener.countIns.size() == 1);
     CHECK (f.mainListener.countIns[0] == gc::core::kMaxCountInBars);
 }
@@ -2714,6 +2682,10 @@ struct ProjectViewFixture
     ProjectViewFixture (int width = 401, int height = 832)
     {
         mainListener.view = &view;
+        // Story 47: the headless harness shows the root like the host does
+        // (Root shows its root component); hiding a child pane then notifies its
+        // visibilityChanged, the same as the old toolkit window.
+        view.setVisible (true);
         view.setBounds (0, 0, width, height);
         view.resized();
         view.setTab (gc::ui::MainView::Tab::library);
@@ -2727,7 +2699,7 @@ struct ProjectViewFixture
         pane.mouseDown (makeMouseEvent (pane, pane.projectsCell().toFloat().getCentre(), 1));
     }
 
-    void tapProjectPane (juce::Point<int> p, int button = 2)
+    void tapProjectPane (gc::Point<int> p, int button = 2)
     {
         view.projects().mouseDown (makeMouseEvent (view.projects(), p.toFloat(), button));
     }
@@ -2841,7 +2813,7 @@ TEST_CASE ("story 35: OPEN is inert for the open project and RESET for any other
     CHECK (f.mainListener.projectOpens.empty());
 
     // Tap the second row to select Project-2: OPEN enabled, RESET dimmed.
-    f.tapProjectPane (juce::Point<int> (p.rowRect (1).getCentre().x, p.rowRect (1).getCentre().y));
+    f.tapProjectPane (gc::Point<int> (p.rowRect (1).getCentre().x, p.rowRect (1).getCentre().y));
     CHECK (p.selectedProject() == "Project-2");
     CHECK (p.actionEnabled (0));
     CHECK_FALSE (p.actionEnabled (4));
@@ -2978,7 +2950,7 @@ struct ManualViewFixture
     // The Library pane's ? cell is a child; drive it the way the pane cases do.
     void tapManualCell() { view.library().mouseDown (makeMouseEvent (view.library(), view.library().manualCell().toFloat().getCentre(), 1)); }
     void closeManual()   { view.manual().mouseDown (makeMouseEvent (view.manual(), view.manual().closeCell().toFloat().getCentre(), 2)); }
-    void tapView (juce::Point<int> centre) { view.mouseDown (makeMouseEvent (view, centre.toFloat(), 3)); }
+    void tapView (gc::Point<int> centre) { view.mouseDown (makeMouseEvent (view, centre.toFloat(), 3)); }
 };
 } // namespace
 
@@ -3079,7 +3051,7 @@ TEST_CASE ("story 23: resizing with the manual open keeps it open and tracks the
         f.view.setSize (width, 832);
         f.view.resized();
         CHECK (f.view.manualOpen());
-        CHECK (f.view.manual().getBounds() == juce::Rectangle<int> (0, 0, width, 832));
+        CHECK (f.view.manual().getBounds() == gc::Rect<int> (0, 0, width, 832));
     }
     CHECK (f.view.getTab() == gc::ui::MainView::Tab::library);
 }
@@ -3087,11 +3059,11 @@ TEST_CASE ("story 23: resizing with the manual open keeps it open and tracks the
 TEST_CASE ("every replaced raw colour literal equals its ui-framework token (retro A11 / F13)")
 {
     using namespace gc::ui;
-    CHECK (juce::Colour (PadUiColours::dangerRefusal).getARGB() == (std::uint32_t) 0xffff6f61);
-    CHECK (juce::Colour (PadUiColours::background).getARGB() == (std::uint32_t) 0xff101418);
-    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x80).getARGB() == (std::uint32_t) 0x80ffb454);
-    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x40).getARGB() == (std::uint32_t) 0x40ffb454);
-    CHECK (juce::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x1f).getARGB() == (std::uint32_t) 0x1fffb454);
+    CHECK (gc::Colour (PadUiColours::dangerRefusal).getARGB() == (std::uint32_t) 0xffff6f61);
+    CHECK (gc::Colour (PadUiColours::background).getARGB() == (std::uint32_t) 0xff101418);
+    CHECK (gc::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x80).getARGB() == (std::uint32_t) 0x80ffb454);
+    CHECK (gc::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x40).getARGB() == (std::uint32_t) 0x40ffb454);
+    CHECK (gc::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x1f).getARGB() == (std::uint32_t) 0x1fffb454);
 }
 
 //==============================================================================
@@ -3295,8 +3267,8 @@ TEST_CASE ("story 29: a 350 ms hold fires redo once and the release fires nothin
     CHECK (view.undoHoldPending());
     {
         // The active paint path renders without touching the engine.
-        juce::Image image (juce::Image::ARGB, view.getWidth(), view.getHeight(), true);
-        juce::Graphics g (image);
+        gc::Image image (view.getWidth(), view.getHeight());
+        gc::Graphics g (image);
         view.paint (g);
     }
     view.triggerUndoHold();                      // a duplicate tick is inert
@@ -3339,8 +3311,8 @@ TEST_CASE ("story 29: a release outside the cell cancels")
     CHECK_FALSE (view.undoHoldActive());
 
     // A release inside the cell but more than 10 px from the press also cancels.
-    const juce::Point<float> nearLeft ((float) undoCell.getX() + 3.0f, (float) undoCell.getCentreY());
-    const juce::Point<float> nearRight ((float) undoCell.getRight() - 3.0f, (float) undoCell.getCentreY());
+    const gc::Point<float> nearLeft ((float) undoCell.getX() + 3.0f, (float) undoCell.getCentreY());
+    const gc::Point<float> nearRight ((float) undoCell.getRight() - 3.0f, (float) undoCell.getCentreY());
     REQUIRE (nearLeft.getDistanceFrom (nearRight) > 10.0f);
     view.mouseDown (makeMouseEvent (view, nearLeft, 330));
     view.mouseUp (makeMouseEvent (view, nearRight, 340));
@@ -3436,7 +3408,7 @@ TEST_CASE ("story 32 spike: Program editor cell rects at 748 / 401 / 355 px")
 {
     auto checkRow = [] (const gc::ui::ProgramEditor::CellRects& r, bool melodic, int width, const char* what)
     {
-        std::vector<juce::Rectangle<int>> cells;
+        std::vector<gc::Rect<int>> cells;
         cells.push_back (r.name);
         if (! melodic)
         {
@@ -3568,7 +3540,7 @@ TEST_CASE ("story 32: at 355 and 401 px every Program cell is at least 44 x 44 p
 {
     auto checkCells = [] (const gc::ui::ProgramEditor::CellRects& r, bool melodic, int width)
     {
-        std::vector<juce::Rectangle<int>> cells;
+        std::vector<gc::Rect<int>> cells;
         cells.push_back (r.name);
         if (! melodic)
         {
@@ -3623,19 +3595,19 @@ TEST_CASE ("story 32: at 748 px the expanded layout is byte-identical to before"
 
     // The four-layer drum row rects recorded by the story-32 spike at 748 px.
     const auto row0 = f.editor.layerCellRects (0);
-    CHECK (row0.name == juce::Rectangle<int> (8, 50, 156, 48));
-    CHECK (row0.choke == juce::Rectangle<int> (544, 50, 56, 48));
-    CHECK (row0.mute == juce::Rectangle<int> (608, 50, 56, 48));
-    CHECK (row0.remove == juce::Rectangle<int> (690, 52, 48, 44));
-    CHECK (row0.value[0] == juce::Rectangle<int> (167, 49, 59, 22));
-    CHECK (row0.value[3] == juce::Rectangle<int> (356, 49, 59, 22));
-    CHECK (row0.value[5] == juce::Rectangle<int> (482, 49, 59, 22));
-    CHECK (row0.value[6] == juce::Rectangle<int> (167, 77, 59, 22));
-    CHECK (row0.value[9] == juce::Rectangle<int> (356, 77, 59, 22));
+    CHECK (row0.name == gc::Rect<int> (8, 50, 156, 48));
+    CHECK (row0.choke == gc::Rect<int> (544, 50, 56, 48));
+    CHECK (row0.mute == gc::Rect<int> (608, 50, 56, 48));
+    CHECK (row0.remove == gc::Rect<int> (690, 52, 48, 44));
+    CHECK (row0.value[0] == gc::Rect<int> (167, 49, 59, 22));
+    CHECK (row0.value[3] == gc::Rect<int> (356, 49, 59, 22));
+    CHECK (row0.value[5] == gc::Rect<int> (482, 49, 59, 22));
+    CHECK (row0.value[6] == gc::Rect<int> (167, 77, 59, 22));
+    CHECK (row0.value[9] == gc::Rect<int> (356, 77, 59, 22));
 
     const auto row1 = f.editor.layerCellRects (1);
-    CHECK (row1.name == juce::Rectangle<int> (8, 106, 156, 48));
-    CHECK (row1.value[0] == juce::Rectangle<int> (167, 105, 59, 22));
+    CHECK (row1.name == gc::Rect<int> (8, 106, 156, 48));
+    CHECK (row1.value[0] == gc::Rect<int> (167, 105, 59, 22));
 }
 
 TEST_CASE ("story 32: the compact drum card scrolls at 401 x 595 and its mute chips are reachable")
@@ -3699,7 +3671,7 @@ TEST_CASE ("story 29 QA: dragging off the Undo cell cancels the hold, and the ti
     CHECK (view.undoHoldPending());
 
     // Slide off the cell: the armed hold cancels even before the timer fires.
-    view.mouseDrag (makeMouseEvent (view, juce::Point<float> ((float) undoCell.getX() - 30.0f,
+    view.mouseDrag (makeMouseEvent (view, gc::Point<float> ((float) undoCell.getX() - 30.0f,
                                                               (float) undoCell.getCentreY()), 120));
     CHECK_FALSE (view.undoHoldPending());
     CHECK_FALSE (view.undoHoldTimerRunning());
@@ -3742,4 +3714,14 @@ TEST_CASE ("story 32 QA: the 646 px expanded threshold keeps 44 px value cells, 
     CHECK (compact.addRow().getY()
            == compact.header().getHeight() + compact.gap + 1 * (compact.rowHeight() + compact.gap));
     CHECK (editor.contentHeight() == compact.muteActivityRow().getBottom());
+}
+
+int main (int argc, char** argv)
+{
+    // Story 47: the pane pixel tests draw text with the own rasteriser, which
+    // needs the system fonts installed (the same faces the Windows shell loads).
+    gc::test::installTestFonts();
+    doctest::Context context;
+    context.applyCommandLine (argc, argv);
+    return context.run();
 }
