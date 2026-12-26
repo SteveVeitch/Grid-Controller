@@ -27,7 +27,7 @@ ProjectPane::ProjectPane (Listener& listenerIn)
     renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     renameField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
     renameField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
-    renameField.setFont (juce::FontOptions (14.0f));
+    renameField.setFont (gc::Font (14.0f));
     renameField.setTextToShowWhenEmpty ("new project name", gc::Colour (Pad::detailText));
     renameField.onTextChange = [this]
     {
@@ -407,7 +407,7 @@ void ProjectPane::paintList (juce::Graphics& g)
             g.drawRect (gc::Rect<int> (0, i * listRowH, listContent.getWidth(), listRowH), 2);
         }
         g.setColour (gc::Colour (Pad::text));
-        g.setFont (juce::Font (juce::FontOptions (15.0f, isActive ? juce::Font::bold : juce::Font::plain)));
+        g.setFont (juce::Font (gc::Font (15.0f, isActive ? juce::Font::bold : juce::Font::plain)));
         g.drawText (toolkitText (names_[i]), row.reduced (12, 0), gc::Justification::centredLeft, true);
     }
 }
@@ -425,7 +425,7 @@ void ProjectPane::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (h);
         g.setColour (gc::Colour (Pad::text));
-        g.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
+        g.setFont (juce::Font (gc::Font (16.0f, juce::Font::bold)));
         auto title = h.reduced (12, 0);
         title.removeFromRight (144);
         g.drawText (toolkitText (titleText()), title, gc::Justification::centredLeft);
@@ -499,11 +499,11 @@ void ProjectPane::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::dangerRefusal));
         g.drawRect (card, 2);
         g.setColour (gc::Colour (Pad::text));
-        g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
+        g.setFont (juce::Font (gc::Font (14.0f, juce::Font::bold)));
         auto body = card.reduced (10, 8);
         g.drawText (toolkitText (deleteTitleText()), body.removeFromTop (28), gc::Justification::centredLeft);
         g.setColour (gc::Colour (Pad::detailText));
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f,
+        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f,
                                                   juce::Font::plain)));
         g.drawFittedText (toolkitText (deleteBodyText (pendingDelete_)), body.withTrimmedBottom (rowH + 4),
                           gc::Justification::topLeft, 8, 1.0f);

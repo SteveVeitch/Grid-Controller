@@ -142,7 +142,7 @@ void MainView::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::dangerRefusal));
         g.fillRect (band);
         g.setColour (gc::Colour (Pad::background));
-        g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
+        g.setFont (juce::Font (gc::Font (12.5f, juce::Font::bold)));
         g.drawText (toolkitText (warningText()), band.reduced (8, 0), gc::Justification::centred);
     }
 
@@ -165,7 +165,7 @@ void MainView::paint (juce::Graphics& g)
                                                                          statusWhole / 60, statusWhole % 60, statusTenths));
             const gc::String statusRate (gc::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
             const gc::String statusVoices (gc::String (transport.activeVoices) + "/" + gc::String (transport.maxVoices));
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
             g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText (statusPosition), row.removeFromLeft (62), gc::Justification::centredLeft);
             g.drawText (toolkitText (statusRate), row.removeFromLeft (62), gc::Justification::centredLeft);
@@ -279,7 +279,7 @@ void MainView::paint (juce::Graphics& g)
             {
                 auto v = tempoCell.reduced (4, 4);
                 auto caption = v.removeFromBottom (18);
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::plain)));
+                g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::plain)));
                 g.drawText (toolkitText (value), v, gc::Justification::centred);
                 g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (11.0f);
@@ -290,7 +290,7 @@ void MainView::paint (juce::Graphics& g)
                 // Cover width: only the number fits (the unit and caption would
                 // clip) — the cell above the value names the control, and the
                 // drawer cells are BPM steps.
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+                g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
                 g.drawText (toolkitText (gc::String::formatted ("%.1f", (double) transport.tempoMilliBpm / 1000.0)),
                             tempoCell, gc::Justification::centred);
             }
@@ -335,7 +335,7 @@ void MainView::paint (juce::Graphics& g)
                 phase = "REC capture";
 
             g.setColour (gc::Colour (Pad::text));
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
             auto line1 = data.removeFromTop (transportH / 2 - 4);
             auto line2 = data;
             g.drawText (toolkitText (position), line1.removeFromLeft (110), gc::Justification::centredLeft);
@@ -381,7 +381,7 @@ void MainView::paint (juce::Graphics& g)
             g.setColour (gc::Colour (fill));
             g.fillRect (cell);
             g.setColour (gc::Colour (textColour));
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
             g.drawText (toolkitText (text), cell, gc::Justification::centred);
         };
 

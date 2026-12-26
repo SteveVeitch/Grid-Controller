@@ -64,7 +64,7 @@ void Sequencer::setupPatternNameField()
     patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     patternNameField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
     patternNameField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
-    patternNameField.setFont (juce::FontOptions (14.0f));
+    patternNameField.setFont (gc::Font (14.0f));
     patternNameField.setTextToShowWhenEmpty ("pattern name", gc::Colour (Pad::detailText));
     patternNameField.onTextChange = [this]
     {

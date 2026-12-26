@@ -181,7 +181,7 @@ public:
             setOpaque (false);
             setWantsKeyboardFocus (false);
             addAndMakeVisible (nameField);
-            nameField.setFont (juce::Font (juce::FontOptions (13.0f)));
+            nameField.setFont (juce::Font (gc::Font (13.0f)));
             nameField.onReturnKey = [this] { commitName(); };
             nameField.onFocusLost = [this] { commitName(); };
         }
@@ -321,13 +321,13 @@ public:
             // Start row (whole bars — the −/+ steppers; story 17's bar-precise
             // control for a 1 px-wide overview region).
             g.drawText (toolkitText ("START (BAR)"), startRow().removeFromLeft (110), gc::Justification::centredLeft);
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
             g.drawText (toolkitText (gc::String (cardFeed.region.startBar)), startRow(), gc::Justification::centred);
             g.setFont (12.0f);
 
             // Length row (whole bars, D2 — the −/+ steppers, ONE command per tap).
             g.drawText (toolkitText ("LENGTH (BARS)"), lengthRow().removeFromLeft (110), gc::Justification::centredLeft);
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
             g.drawText (toolkitText (gc::String (cardFeed.region.lengthBars)), lengthRow(), gc::Justification::centred);
             g.drawText (toolkitText (gc::String ((std::int64_t) cardFeed.regionFramesTotal) + " f"),
                         lengthRow(), gc::Justification::centredRight);
@@ -668,11 +668,11 @@ public:
             g.drawText (toolkitText ("CLOSE"), closeCell(), gc::Justification::centred);
 
             g.drawText (toolkitText ("START (BAR)"), row (1).removeFromLeft (110), gc::Justification::centredLeft);
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
             g.drawText (toolkitText (gc::String (cardFeed.span.startBar)), row (1), gc::Justification::centred);
             g.setFont (12.0f);
             g.drawText (toolkitText ("LENGTH (BARS)"), row (2).removeFromLeft (110), gc::Justification::centredLeft);
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
             g.drawText (toolkitText (gc::String (cardFeed.span.endBar - cardFeed.span.startBar)), row (2),
                         gc::Justification::centred);
         }
@@ -825,7 +825,7 @@ public:
                 g.setColour (gc::Colour (active ? activeColour : Pad::buttonIdle));
                 g.fillRect (rect);
                 g.setColour (gc::Colour (Pad::text));
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f,
+                g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f,
                                                           juce::Font::plain)));
                 g.drawText (toolkitText (text), rect, gc::Justification::centred);
             };
@@ -863,7 +863,7 @@ public:
             // refusal when done, the one-line explanation otherwise (mono
             // numbers, |3).
             auto message = messageRow();
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f,
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 11.0f,
                                                       juce::Font::plain)));
             g.setColour (gc::Colour (state.busy ? Pad::rtTeal
                                                   : state.done ? Pad::tierActive : Pad::detailText));

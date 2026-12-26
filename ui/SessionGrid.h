@@ -78,7 +78,7 @@ public:
         nameEditor.setColour (juce::TextEditor::textColourId, gc::Colour (PadUiColours::text));
         nameEditor.setColour (juce::TextEditor::highlightColourId,
                               gc::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x1f));
-        nameEditor.setFont (juce::Font (juce::FontOptions (14.0f)));
+        nameEditor.setFont (juce::Font (gc::Font (14.0f)));
         nameEditor.setIndents (4, 2);
         nameEditor.onReturnKey = [this] { commitEditorName(); };
         nameEditor.onFocusLost = [this] { commitEditorName(); };

@@ -26,7 +26,7 @@ void SampleEditor::paint (juce::Graphics& g)
     g.drawText (toolkitText (entry.name), titleBounds().removeFromLeft (titleBounds().getWidth() * 2 / 3),
                 gc::Justification::centredLeft);
 
-    g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+    g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
     g.setColour (gc::Colour (Pad::detailText));
     // Story 37 follow-up (cover hands-check): the duration was passed to %ds as
     // a double (format mismatch - the readout showed garbage like
@@ -100,7 +100,7 @@ void SampleEditor::paint (juce::Graphics& g)
 
     // The mono readout (story 37 D37-d): IN/OUT as time and frames, LEN as
     // time between them — §2's mono-data rule.
-    g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+    g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
     g.setColour (gc::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? Pad::dangerRefusal : Pad::text));
     g.drawFittedText (toolkitText (infoLineText()), infoBounds(), gc::Justification::centredLeft, 1, 0.6f);
 

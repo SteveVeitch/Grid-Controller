@@ -31,7 +31,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.drawText (toolkitText (feed.arrange.arrangementPlay ? "PLAY-ON" : "PLAY-OFF"), toggle, gc::Justification::centred);
 
         auto readout = geo.header().removeFromLeft (280).removeFromRight (160);
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
         gc::String capture = feed.captureActive ? "CAPTURING"
                                                     : feed.captureArmed ? "ARMED" : "CAP idle";
         // Story 31 follow-up (cover hands-check): at narrow widths the short
@@ -68,7 +68,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
     {
         g.setColour (gc::Colour (Pad::paneBackground));
         g.fillRect (geo.ruler());
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain)));
+        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain)));
         g.setColour (gc::Colour (Pad::detailText));
         for (int bar = 0; bar < gc::core::kMaxArrangementBars; bar += 16)
         {
@@ -109,7 +109,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                                            : Pad::detailText));
             g.fillRect (chip);
             g.setColour (gc::Colour (Pad::background));
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
             g.drawText (toolkitText (text), chip, gc::Justification::centred);
 
             // 2026-12-10 (CAP-11 honesty / hands-check W91): the counted
@@ -120,7 +120,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             if (drops > 0)
             {
                 g.setColour (gc::Colour (Pad::dangerRefusal));
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
+                g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
                 g.drawText (toolkitText (laneDropText (t)),
                             chip.translated (-(chip.getWidth() + 4), 0).withWidth (chip.getWidth() + 2),
                             gc::Justification::centredRight);

@@ -122,12 +122,12 @@ ManualPane::ManualPane (Listener& listenerIn)
 
 juce::Font ManualPane::bodyFont()
 {
-    return juce::Font (juce::FontOptions (15.0f, juce::Font::plain));
+    return juce::Font (gc::Font (15.0f, juce::Font::plain));
 }
 
 juce::Font ManualPane::boldBodyFont()
 {
-    return juce::Font (juce::FontOptions (15.0f, juce::Font::bold));
+    return juce::Font (gc::Font (15.0f, juce::Font::bold));
 }
 
 int ManualPane::chapterCount() const noexcept
@@ -290,8 +290,8 @@ void ManualPane::rebuildLayout()
     const int textWidthAvail = contentWidthFor (getWidth());
     const auto& chapter = manual::content().chapters[(std::size_t) chapterIndex];
 
-    const juce::Font titleFont (juce::FontOptions (24.0f, juce::Font::bold));
-    const juce::Font sectionFont (juce::FontOptions (17.0f, juce::Font::bold));
+    const juce::Font titleFont (gc::Font (24.0f, juce::Font::bold));
+    const juce::Font sectionFont (gc::Font (17.0f, juce::Font::bold));
     const juce::Font plainFont = bodyFont();
     const juce::Font boldFont = boldBodyFont();
 
@@ -438,12 +438,12 @@ void ManualPane::paint (juce::Graphics& g)
                 if (line.kind == ItemKind::chapterTitle)
                 {
                     g.setColour (gc::Colour (Pad::tierActive));
-                    g.setFont (juce::Font (juce::FontOptions (24.0f, juce::Font::bold)));
+                    g.setFont (juce::Font (gc::Font (24.0f, juce::Font::bold)));
                 }
                 else if (line.kind == ItemKind::sectionTitle)
                 {
                     g.setColour (gc::Colour (Pad::text));
-                    g.setFont (juce::Font (juce::FontOptions (17.0f, juce::Font::bold)));
+                    g.setFont (juce::Font (gc::Font (17.0f, juce::Font::bold)));
                 }
                 else
                 {
@@ -476,9 +476,9 @@ void ManualPane::paint (juce::Graphics& g)
                 for (const auto& run : line.runs)
                 {
                     g.setFont (run.bold ? boldFont : (line.kind == ItemKind::chapterTitle
-                                                          ? juce::Font (juce::FontOptions (24.0f, juce::Font::bold))
+                                                          ? juce::Font (gc::Font (24.0f, juce::Font::bold))
                                                       : line.kind == ItemKind::sectionTitle
-                                                          ? juce::Font (juce::FontOptions (17.0f, juce::Font::bold))
+                                                          ? juce::Font (gc::Font (17.0f, juce::Font::bold))
                                                           : plainFont));
                     if (run.bold && line.kind != ItemKind::chapterTitle && line.kind != ItemKind::sectionTitle)
                         g.setColour (gc::Colour (Pad::tierActive));

@@ -27,7 +27,7 @@ LibraryPane::LibraryPane (Listener& listenerIn)
     searchField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
     searchField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
     searchField.setColour (juce::TextEditor::highlightColourId, gc::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x1f));   // the §2 amber's soft bg
-    searchField.setFont (juce::FontOptions (14.0f));
+    searchField.setFont (gc::Font (14.0f));
     searchField.setTextToShowWhenEmpty ("search the library", gc::Colour (Pad::detailText));
     searchField.onTextChange = [this] { searchTextChanged(); };
     addAndMakeVisible (searchField);
@@ -38,7 +38,7 @@ LibraryPane::LibraryPane (Listener& listenerIn)
     tagAddField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     tagAddField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
     tagAddField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
-    tagAddField.setFont (juce::FontOptions (14.0f));
+    tagAddField.setFont (gc::Font (14.0f));
     tagAddField.setTextToShowWhenEmpty ("new tag", gc::Colour (Pad::detailText));
     addAndMakeVisible (tagAddField);
     tagAddField.setVisible (false);
@@ -206,7 +206,7 @@ void LibraryPane::rebuildDistinctTags()
 
     // The chips' painted widths (label-fit, bounded to the 56..140 cell span).
     chipWidths.clear();
-    juce::Font chipFont (juce::FontOptions (12.0f));
+    juce::Font chipFont (gc::Font (12.0f));
     for (const auto& tag : distinctTags_)
         chipWidths.push_back (gc::clamp (56, 140,
                                             juce::GlyphArrangement::getStringWidthInt (chipFont, toolkitText (tag)) + 22));
@@ -588,7 +588,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (cell);
         g.setColour (gc::Colour (Pad::text));
-        g.setFont (juce::Font (juce::FontOptions (18.0f, juce::Font::bold)));
+        g.setFont (juce::Font (gc::Font (18.0f, juce::Font::bold)));
         g.drawText (toolkitText (manualCellText()), cell, gc::Justification::centred);
     }
 
@@ -654,7 +654,7 @@ void LibraryPane::paint (juce::Graphics& g)
         auto line1 = lines.removeFromTop (lines.getHeight() / 2 - 2);
         auto line2 = lines;
 
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
         gc::String stateLine;
         if (capture_.phase == CaptureFeed::Phase::capturing)
             stateLine = gc::String::formatted ("CAPTURING %02d:%02d / cap %ds",
@@ -712,7 +712,7 @@ void LibraryPane::paint (juce::Graphics& g)
                         gc::Justification::centredLeft);
             if (import_.filesTotal > 0)
             {
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
+                g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
                 g.drawText (toolkitText (gc::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal)),
                             card.removeFromTop (24).reduced (8, 0), gc::Justification::centredLeft);
             }
@@ -721,7 +721,7 @@ void LibraryPane::paint (juce::Graphics& g)
                 auto lineRect = card.removeFromTop (18).reduced (8, 0);
                 if (lineRect.isEmpty())
                     break;
-                g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+                g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
                 g.setColour (gc::Colour (Pad::detailText));
                 g.drawText (toolkitText (line), lineRect, gc::Justification::centredLeft);
             }
@@ -749,7 +749,7 @@ void LibraryPane::paint (juce::Graphics& g)
                                                    : (import_.phase == ImportFeed::Phase::error ? "IMPORT REFUSED:" : "IMPORT SUMMARY:")),
                         text.removeFromTop (24).reduced (0, 0), gc::Justification::centredLeft);
             const auto& lines = import_.phase == ImportFeed::Phase::error ? import_.refusalLines : import_.summaryLines;
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
             for (const auto& line : lines)
             {
                 auto lineRect = text.removeFromTop (18);
@@ -805,7 +805,7 @@ void LibraryPane::paint (juce::Graphics& g)
         gc::String tags = entry.tags.joinIntoString (", ");
         if (tags.isNotEmpty())
             tags = "  - " + tags;
-        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
         g.setColour (gc::Colour (Pad::detailText));
         const double seconds = entry.sampleRate > 0 ? (double) entry.lengthSamples / (double) entry.sampleRate : 0.0;
         g.drawText (toolkitText (gc::String::formatted ("%.1fkHz %ds", (double) entry.sampleRate / 1000.0,
@@ -900,13 +900,13 @@ void LibraryPane::paint (juce::Graphics& g)
         {
             // Story 22: the reset names what it clears and what it keeps; the
             // body wraps to the overlay's width at any cover width.
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
             g.drawFittedText (toolkitText (resetBodyText()), overlayConfirmTextCell().withTrimmedTop (32).reduced (8, 0),
                               gc::Justification::topLeft, 8, 1.0f);
         }
         else
         {
-            g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
+            g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
             auto text = overlayConfirmTextCell().withTrimmedTop (32);
             for (const auto& line : gc::StringArray::fromLines (
                      overlay_ == Overlay::removeConfirm ? overlayCascadeText_ : overlayImportText_))
