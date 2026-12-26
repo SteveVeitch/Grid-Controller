@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_gui_basics/juce_gui_basics.h>
+#include "ui/fw/All.h"
 #include "base/String.h"
 #include "base/StringArray.h"
 
