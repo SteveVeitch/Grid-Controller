@@ -30,7 +30,7 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
 {
     struct Hit { int bank; int pad; std::int64_t eventMs; };
     struct Mute { int padId; bool enable; };
-    struct Choice { int bank; int pad; juce::String hashHex; };
+    struct Choice { int bank; int pad; gc::String hashHex; };
     struct NoteHit { int padId; int note; std::int64_t eventMs; };
     struct NoteHold { int padId; int note; bool held; std::int64_t eventMs; };
 
@@ -53,7 +53,7 @@ struct RecordingListener final : public gc::ui::PadGrid::Listener
         hits.push_back ({ bank, pad, eventWallMs });
     }
     void padGridMuteSet (int padId, bool enable) override { mutes.push_back ({ padId, enable }); }
-    void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) override
+    void padGridAssignChosen (int bank, int pad, const gc::String& hashHex) override
     {
         choices.push_back ({ bank, pad, hashHex });
     }
@@ -436,7 +436,7 @@ TEST_CASE ("story 16a: the bank row renders the fed display names (empty renders
 
     const auto defaultImage = paint();   // empty names render "Bank 0"
 
-    std::array<juce::String, gc::core::kPadBanks> names {};
+    std::array<gc::String, gc::core::kPadBanks> names {};
     names[0] = "Alpha Kit";
     f.grid.setBankNames (names);
     CHECK (countDiffs (defaultImage, paint()) > 0);   // the fed name reached the row
@@ -508,8 +508,8 @@ TEST_CASE ("the pad grid: assign mode shows the pane at full remaining-area boun
 TEST_CASE ("the pad grid: the assign pane's choice hands the selected pad and the picked hash to the shell")
 {
     GridFixture f;
-    f.grid.setLibraryEntries ({ { "kick one-shot", juce::String::repeatedString ("a", 64) },
-                                { "snare one-shot", juce::String::repeatedString ("b", 64) } });
+    f.grid.setLibraryEntries ({ { "kick one-shot", gc::String::repeatedString ("a", 64) },
+                                { "snare one-shot", gc::String::repeatedString ("b", 64) } });
 
     f.mouseDownAt (f.geometry.modeCellCentre (1));   // the Assign cell
     f.grid.touchDown (2, 9, 7000);                   // select bank 2 / pad 9; the pane opens
@@ -539,7 +539,7 @@ TEST_CASE ("the pad grid: the assign pane's choice hands the selected pad and th
     REQUIRE (f.listener.choices.size() == 1);
     CHECK (f.listener.choices[0].bank == 2);
     CHECK (f.listener.choices[0].pad == 9);
-    CHECK (f.listener.choices[0].hashHex == juce::String::repeatedString ("a", 64));
+    CHECK (f.listener.choices[0].hashHex == gc::String::repeatedString ("a", 64));
     CHECK (f.listener.hits.empty());                 // assign mode never plays
     CHECK (f.listener.mutes.empty());
     CHECK_FALSE (pane->isVisible());                 // the pane closes once the choice is handed over
@@ -646,7 +646,7 @@ struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
     int previewCancels = 0;
     std::vector<Band> bandCommits;
     std::vector<Audition> auditions;
-    std::vector<juce::String> layerAdds;
+    std::vector<gc::String> layerAdds;
     std::vector<int> layerRemoves;
     std::vector<std::pair<int, bool>> groupSets;
 
@@ -667,7 +667,7 @@ struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
     {
         auditions.push_back ({ layer, velocity });
     }
-    void programEditorAddLayerChosen (const juce::String& hashHex) override
+    void programEditorAddLayerChosen (const gc::String& hashHex) override
     {
         layerAdds.push_back (hashHex);
     }
@@ -677,7 +677,7 @@ struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
         groupSets.push_back ({ group, active });
     }
     // Story 12: the melodic card's listeners (recorded, never applied).
-    std::vector<juce::String> zoneAdds;
+    std::vector<gc::String> zoneAdds;
     std::vector<int> zoneRemoves;
     struct Range { int zone; int low; int high; };
     std::vector<Range> keyRangeCommits;
@@ -686,7 +686,7 @@ struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
     struct KeyAudition { int zone; int note; };
     std::vector<KeyAudition> keyAuditions;
 
-    void programEditorAddZoneChosen (const juce::String& hashHex) override { zoneAdds.push_back (hashHex); }
+    void programEditorAddZoneChosen (const gc::String& hashHex) override { zoneAdds.push_back (hashHex); }
     void programEditorRemoveZone (int zone) override { zoneRemoves.push_back (zone); }
     void programEditorKeyRangeCommit (int zone, int low, int high) override
     {
@@ -710,7 +710,7 @@ struct EditorRecorder final : public gc::ui::ProgramEditor::Listener
 gc::ui::ProgramEditor::LayerSummary makeLayerSummary (const char* name)
 {
     gc::ui::ProgramEditor::LayerSummary layer;
-    layer.hashHex = juce::String::repeatedString ("a", 64);
+    layer.hashHex = gc::String::repeatedString ("a", 64);
     layer.name = name;
     layer.values[gc::ui::ProgramEditor::level] = 500;
     layer.values[gc::ui::ProgramEditor::bandLow] = 1;
@@ -881,7 +881,7 @@ TEST_CASE ("the program editor: the mute ACTIVITY chips derive the explicit targ
 TEST_CASE ("the program editor: add layer through the shared picker; remove hands the layer index over")
 {
     EditorFixture f;
-    f.editor.setLibraryEntries ({ { "snare one-shot", juce::String::repeatedString ("b", 64) } });
+    f.editor.setLibraryEntries ({ { "snare one-shot", gc::String::repeatedString ("b", 64) } });
 
     // The add row opens the SHARED picker (no second picker anywhere).
     const auto addRow = f.editor.editorGeometry().addRow();
@@ -910,7 +910,7 @@ TEST_CASE ("the program editor: add layer through the shared picker; remove hand
     row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 2000));
     row->mouseUp (makeMouseEvent (*row, { 10.0f, 16.0f }, 2001));
     REQUIRE (f.listener.layerAdds.size() == 1);
-    CHECK (f.listener.layerAdds[0] == juce::String::repeatedString ("b", 64));
+    CHECK (f.listener.layerAdds[0] == gc::String::repeatedString ("b", 64));
     CHECK_FALSE (picker->isVisible());
 
     // An explicit remove hands the index over (the last layer's removal
@@ -992,16 +992,16 @@ struct ShellListener final : public gc::ui::MainView::Listener
     // Story 11: the Library pane's routed callbacks (the tests drive the pane
     // itself; the shell-side recorder is inert for these).
     void libraryRecordSet (bool) override {}
-    void libraryRowOpened (const juce::String&) override {}
-    void libraryTrimRequested (const juce::String&, std::int64_t, std::int64_t) override {}
-    void libraryNormaliseRequested (const juce::String&) override {}
-    void libraryAssignChosen (const juce::String&, int, int) override {}
-    void libraryAuditionSet (const juce::String&, bool) override {}
-    void libraryAssignToTrackChosen (const juce::String&, std::int64_t) override {}
+    void libraryRowOpened (const gc::String&) override {}
+    void libraryTrimRequested (const gc::String&, std::int64_t, std::int64_t) override {}
+    void libraryNormaliseRequested (const gc::String&) override {}
+    void libraryAssignChosen (const gc::String&, int, int) override {}
+    void libraryAuditionSet (const gc::String&, bool) override {}
+    void libraryAssignToTrackChosen (const gc::String&, std::int64_t) override {}
     void libraryImportRequested() override {}
-    void libraryTagsSet (const juce::String&, const gc::StringArray&) override {}
-    void libraryRemoveRequested (const juce::String&) override {}
-    void libraryRemoveConfirmed (const juce::String&) override {}
+    void libraryTagsSet (const gc::String&, const gc::StringArray&) override {}
+    void libraryRemoveRequested (const gc::String&) override {}
+    void libraryRemoveConfirmed (const gc::String&) override {}
     // Story 22: the reset confirmation routes through MainView to the shell.
     int resetConfirms = 0;
     void libraryResetConfirmed() override { ++resetConfirms; }
@@ -1009,17 +1009,17 @@ struct ShellListener final : public gc::ui::MainView::Listener
     gc::ui::MainView* view = nullptr;
     int projectsListRequests = 0;
     int projectCreates = 0;
-    std::vector<juce::String> projectOpens;
-    std::vector<juce::String> projectRenames;
+    std::vector<gc::String> projectOpens;
+    std::vector<gc::String> projectRenames;
     int projectDuplicates = 0;
-    std::vector<juce::String> projectDeletes;
+    std::vector<gc::String> projectDeletes;
     int projectResets = 0;
     void libraryProjectsRequested() override { ++projectsListRequests; }
     void projectCreateRequested() override { ++projectCreates; }
-    void projectOpenRequested (const juce::String& name) override { projectOpens.push_back (name); }
-    void projectRenameRequested (const juce::String& name) override { projectRenames.push_back (name); }
+    void projectOpenRequested (const gc::String& name) override { projectOpens.push_back (name); }
+    void projectRenameRequested (const gc::String& name) override { projectRenames.push_back (name); }
     void projectDuplicateRequested() override { ++projectDuplicates; }
-    void projectDeleteRequested (const juce::String& name) override { projectDeletes.push_back (name); }
+    void projectDeleteRequested (const gc::String& name) override { projectDeletes.push_back (name); }
     void projectResetRequested() override
     {
         ++projectResets;
@@ -1075,7 +1075,7 @@ struct SessionListenerStub final : public gc::ui::SessionGrid::Listener
     void sessionSlotTapped (int, int) override {}
     void sessionSlotCaptureRequested (int) override {}
     void sessionCaptureArmSet (bool) override {}
-    void sessionClipRenameCommit (std::int64_t, const juce::String&) override {}
+    void sessionClipRenameCommit (std::int64_t, const gc::String&) override {}
     void sessionClipLengthCommit (std::int64_t, int) override {}
     void sessionClipFollowCommit (std::int64_t, int) override {}
     void sessionClipLoadToLive (std::int64_t) override {}
@@ -1118,8 +1118,8 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     const gc::StringArray fixedTabNames ({ "Perform", "Steps", "Mix", "Program", "Session", "Arrange", "Library" });
     for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
     {
-        const juce::String expected = fixedTabNames[(std::size_t) t];
-        CHECK (juce::String (gc::ui::MainView::tabName (t)) == expected);
+        const gc::String expected = fixedTabNames[(std::size_t) t];
+        CHECK (gc::String (gc::ui::MainView::tabName (t)) == expected);
     }
 
     CHECK (view.getTab() == gc::ui::MainView::Tab::perform);
@@ -1878,8 +1878,8 @@ gc::ui::ProgramEditor::PadSummary makeMelodicSummary (int zones, int keyBase = 6
     for (int i = 0; i < zones; ++i)
     {
         gc::ui::ProgramEditor::LayerSummary zone;
-        zone.hashHex = juce::String::repeatedString ("a", 64);
-        zone.name = "zone " + juce::String (i);
+        zone.hashHex = gc::String::repeatedString ("a", 64);
+        zone.name = "zone " + gc::String (i);
         zone.values[gc::ui::ProgramEditor::zoneKeyLow] = keyBase + i * 12;
         zone.values[gc::ui::ProgramEditor::zoneKeyHigh] = keyBase + i * 12 + 11;
         zone.values[gc::ui::ProgramEditor::zoneBandLow] = 1;
@@ -1921,7 +1921,7 @@ TEST_CASE ("story 12: the melodic card routes - the add-zone picker hands AddZon
 {
     MelodicFixture f;
     f.feed (2);
-    f.editor.setLibraryEntries ({ { "piano C4", juce::String::repeatedString ("b", 64) } });
+    f.editor.setLibraryEntries ({ { "piano C4", gc::String::repeatedString ("b", 64) } });
     CHECK (f.editor.isMelodic());
 
     // The add row opens the SHARED picker (no second picker anywhere).
@@ -1950,7 +1950,7 @@ TEST_CASE ("story 12: the melodic card routes - the add-zone picker hands AddZon
     row->mouseDown (makeMouseEvent (*row, { 10.0f, 16.0f }, 2000));
     row->mouseUp (makeMouseEvent (*row, { 10.0f, 16.0f }, 2001));
     REQUIRE (f.listener.zoneAdds.size() == 1);
-    CHECK (f.listener.zoneAdds[0] == juce::String::repeatedString ("b", 64));
+    CHECK (f.listener.zoneAdds[0] == gc::String::repeatedString ("b", 64));
     CHECK (f.listener.layerAdds.empty());   // the layer add never fired (the kind's routing)
     CHECK_FALSE (picker->isVisible());
 
@@ -2246,7 +2246,7 @@ TEST_CASE ("story 18: the transport strip replaces the latency chip with a persi
     CHECK (band.getHeight() > 0);
     CHECK (band.getWidth() > 0);
     CHECK (view.getLocalBounds().contains (band));
-    CHECK (juce::String (gc::ui::MainView::warningText()).isNotEmpty());
+    CHECK (gc::String (gc::ui::MainView::warningText()).isNotEmpty());
 
     // The same state pushed again stays visible (a persistent warning, not a
     // one-shot toast) — and clearing the route restores the latency chip.
@@ -3445,7 +3445,7 @@ TEST_CASE ("story 32 spike: Program editor cell rects at 748 / 401 / 355 px")
         for (std::size_t i = 0; i < cells.size(); ++i)
             for (std::size_t j = i + 1; j < cells.size(); ++j)
             {
-                INFO ("width " << width << " " << juce::String (what) << " pair " << i << "/" << j);
+                INFO ("width " << width << " " << gc::String (what) << " pair " << i << "/" << j);
                 CHECK_FALSE (cells[i].intersects (cells[j]));
             }
     };

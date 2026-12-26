@@ -132,7 +132,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText (juce::String ("B") + juce::String (b), cell, juce::Justification::centred);
+        g.drawText (gc::String ("B") + gc::String (b), cell, juce::Justification::centred);
     }
 
     // ---- the pattern settings row: length + swing ----
@@ -143,7 +143,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int lengthValue = drag == Drag::settingsLength ? dragPreview : pattern.length;
-        g.drawText (juce::String::formatted ("LEN %d", lengthValue), lengthCell, juce::Justification::centred);
+        g.drawText (gc::String::formatted ("LEN %d", lengthValue), lengthCell, juce::Justification::centred);
 
         const auto swingCell = geometry.swingCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
@@ -151,7 +151,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int swingValue = drag == Drag::settingsSwing ? dragPreview : pattern.swing;
-        g.drawText (juce::String::formatted ("SWING %d%%", swingValue), swingCell, juce::Justification::centred);
+        g.drawText (gc::String::formatted ("SWING %d%%", swingValue), swingCell, juce::Justification::centred);
 
         // Story 30: the pattern-length stepper cells (- and +). A stepper that
         // cannot move further paints dimmed and issues nothing (the tempo
@@ -185,7 +185,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int countInValue = drag == Drag::settingsCountIn ? dragPreview : pattern.countInBars;
-        g.drawText (juce::String::formatted ("IN %d", countInValue), inCell, juce::Justification::centred);
+        g.drawText (gc::String::formatted ("IN %d", countInValue), inCell, juce::Justification::centred);
 
         const auto strengthCell = geometry.strengthCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
@@ -193,7 +193,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (14.0f));
         const int strengthValue = drag == Drag::settingsStrength ? dragPreview : pattern.quantiseStrength;
-        g.drawText (juce::String::formatted ("Q %d%%", strengthValue), strengthCell, juce::Justification::centred);
+        g.drawText (gc::String::formatted ("Q %d%%", strengthValue), strengthCell, juce::Justification::centred);
 
         const auto repeatCell = geometry.repeatCell();
         g.setColour (juce::Colour (pattern.noteRepeatEnabled ? Pad::tierActive : Pad::buttonIdle));
@@ -228,7 +228,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.fillRect (readout);
         g.setColour (juce::Colour (geometry.zoomed() ? Pad::text : Pad::detailText));
         g.setFont (monoFont (10.0f));
-        g.drawText (juce::String::formatted ("x%.1f", geometry.effectiveZoom()), readout,
+        g.drawText (gc::String::formatted ("x%.1f", geometry.effectiveZoom()), readout,
                     juce::Justification::centred);
 
         const auto header = geometry.beatHeaderBounds().withTrimmedLeft (Geometry::nameCellW);
@@ -243,7 +243,7 @@ void Sequencer::paint (juce::Graphics& g)
                 continue;
             g.setColour (juce::Colour (Geometry::isBarBoundary (start) ? Pad::text : Pad::detailText));
             g.setFont (monoFont (10.0f));
-            g.drawText (juce::String (Geometry::beatNumberForColumn (start)), cell.reduced (2, 0),
+            g.drawText (gc::String (Geometry::beatNumberForColumn (start)), cell.reduced (2, 0),
                         juce::Justification::centredLeft);
         }
         g.restoreState();
@@ -256,7 +256,7 @@ void Sequencer::paint (juce::Graphics& g)
         g.fillRect (geometry.rowLabel (row));
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (monoFont (12.0f));
-        g.drawText (juce::String (bank * gc::core::kPadsPerBank + row), geometry.rowLabel (row),
+        g.drawText (gc::String (bank * gc::core::kPadsPerBank + row), geometry.rowLabel (row),
                     juce::Justification::centred);
     }
 
@@ -299,11 +299,11 @@ void Sequencer::paint (juce::Graphics& g)
                 {
                     // The step's velocity badge (the lane's value, mono).
                     g.setFont (monoFont (cell.getHeight() >= 24 ? 11.0f : 9.0f));
-                    g.drawText (juce::String (step->velocity), cell.reduced (2),
+                    g.drawText (gc::String (step->velocity), cell.reduced (2),
                                 juce::Justification::bottomLeft);
                 }
                 // The non-default badges: probability / ratchet / length, top-right.
-                juce::String badges;
+                gc::String badges;
                 if (step->probability != gc::core::kDefaultStepProbability)
                     badges << "P" << step->probability << " ";
                 if (step->ratchet != gc::core::kDefaultRatchet)
@@ -344,7 +344,7 @@ void Sequencer::paint (juce::Graphics& g)
                 {
                     g.setFont (monoFont (9.0f));
                     auto textCell = cell.withBottom (cell.getBottom() - 3).reduced (2, 0);
-                    g.drawText (juce::String ("N") + juce::String (marks.noteCount), textCell,
+                    g.drawText (gc::String ("N") + gc::String (marks.noteCount), textCell,
                                 juce::Justification::bottomRight);
                 }
             }
@@ -387,7 +387,7 @@ void Sequencer::paint (juce::Graphics& g)
             g.setColour (juce::Colour (step->on != 0 ? Pad::text : Pad::detailText));
             g.setFont (monoFont (11.0f));
             const juce::Rectangle<int> label (bar.getX(), bar.getY(), bar.getWidth(), 14);
-            g.drawText (juce::String (velocity), label.reduced (2, 0), juce::Justification::centred);
+            g.drawText (gc::String (velocity), label.reduced (2, 0), juce::Justification::centred);
         }
     }
     g.restoreState();
@@ -427,22 +427,22 @@ void Sequencer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (13.0f));
 
-        juce::String text;
+        gc::String text;
         if (selected == nullptr)
             text = editorNames[i];
         else if (i == 0)
-            text = juce::String ("VEL ") + juce::String (drag == Drag::editorVelocity ? dragPreview : selected->velocity);
+            text = gc::String ("VEL ") + gc::String (drag == Drag::editorVelocity ? dragPreview : selected->velocity);
         else if (i == 1)
-            text = juce::String ("PROB ") + juce::String (drag == Drag::editorProbability ? dragPreview : selected->probability) + "%";
+            text = gc::String ("PROB ") + gc::String (drag == Drag::editorProbability ? dragPreview : selected->probability) + "%";
         else if (i == 2)
-            text = juce::String ("RATCH ") + juce::String (drag == Drag::editorRatchet ? dragPreview : selected->ratchet);
+            text = gc::String ("RATCH ") + gc::String (drag == Drag::editorRatchet ? dragPreview : selected->ratchet);
         else if (i == 3)
         {
             // Story 21: the LEN cell - natural reads FULL, otherwise the length
             // in percent of one 16th (which may exceed 100 across the bar line).
             const int shown = drag == Drag::editorLength ? dragPreview : selected->length;
-            text = shown == gc::core::kStepLengthNatural ? juce::String ("LEN FULL")
-                                                        : juce::String ("LEN ") + juce::String (shown) + "%";
+            text = shown == gc::core::kStepLengthNatural ? gc::String ("LEN FULL")
+                                                        : gc::String ("LEN ") + gc::String (shown) + "%";
         }
         else if (i == 4)
         {
@@ -510,7 +510,7 @@ void Sequencer::paint (juce::Graphics& g)
             g.drawRect (cell.toFloat(), 1.0f);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (monoFont (11.0f));
-            g.drawText (juce::String (renderedNote), cell.reduced (2), juce::Justification::topLeft);
+            g.drawText (gc::String (renderedNote), cell.reduced (2), juce::Justification::topLeft);
             if (isSelected && ! beingMoved)
             {
                 g.setColour (juce::Colour (Pad::tierActive));
@@ -1047,8 +1047,8 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
                 }
                 else
                 {
-                    noteMoveRefusal_ = juce::String ("note move refused: note ") + juce::String (value)
-                                       + " already holds a note at step " + juce::String (dragTargetStep + 1);
+                    noteMoveRefusal_ = gc::String ("note move refused: note ") + gc::String (value)
+                                       + " already holds a note at step " + gc::String (dragTargetStep + 1);
                 }
             }
             break;
@@ -1357,18 +1357,18 @@ juce::Rectangle<int> Sequencer::patternImportCell() const
     return cell;
 }
 
-bool Sequencer::isValidPatternName (const juce::String& name, juce::String& outReason)
+bool Sequencer::isValidPatternName (const gc::String& name, gc::String& outReason)
 {
     // One rule with the core format (story 39): letters, digits, '-' or '_',
     // 1..32 ASCII characters.
     return gc::core::project::PatternFile::isValidPatternFileName (name, outReason);
 }
 
-juce::String Sequencer::nextDefaultPatternName (const gc::StringArray& existing)
+gc::String Sequencer::nextDefaultPatternName (const gc::StringArray& existing)
 {
     for (int index = 1;; ++index)
     {
-        const juce::String candidate = "Pattern-" + juce::String (index);
+        const gc::String candidate = "Pattern-" + gc::String (index);
         bool used = false;
         for (const auto& other : existing)
             if (other.equalsIgnoreCase (candidate))
@@ -1400,7 +1400,7 @@ namespace
     return -1;
 }
 
-[[nodiscard]] juce::String familyLabel (gc::core::seq::StepPresetFamily family)
+[[nodiscard]] gc::String familyLabel (gc::core::seq::StepPresetFamily family)
 {
     switch (family)
     {
@@ -1412,21 +1412,21 @@ namespace
 }
 } // namespace
 
-juce::String Sequencer::presetStatusText() const
+gc::String Sequencer::presetStatusText() const
 {
     if (presetResult.outcome == PresetResult::Outcome::saved)
         return "Saved " + (presetResult.patternName.isNotEmpty() ? presetResult.patternName
-                                                                : juce::String ("pattern"));
+                                                                : gc::String ("pattern"));
     if (presetResult.outcome == PresetResult::Outcome::applied)
     {
         if (presetResult.patternName.isNotEmpty())
             return "Loaded " + presetResult.patternName;
         const auto* preset = gc::core::seq::stepPresetById (presetResult.presetId);
-        return juce::String ("Applied ") + (preset != nullptr ? juce::String (preset->label) : juce::String ("preset"));
+        return gc::String ("Applied ") + (preset != nullptr ? gc::String (preset->label) : gc::String ("preset"));
     }
     if (presetResult.outcome == PresetResult::Outcome::exported)
         return "Exported " + (presetResult.patternName.isNotEmpty() ? presetResult.patternName
-                                                                   : juce::String ("pattern"));
+                                                                   : gc::String ("pattern"));
     if (presetResult.outcome == PresetResult::Outcome::refused)
     {
         if (presetResult.patternName.isNotEmpty())
@@ -1440,11 +1440,11 @@ juce::String Sequencer::presetStatusText() const
         if (presetResult.patternName.isNotEmpty())
             return "Already matches " + presetResult.patternName;
         const auto* preset = gc::core::seq::stepPresetById (presetResult.presetId);
-        return juce::String ("Already matches ") + (preset != nullptr ? juce::String (preset->label) : juce::String ("this preset"));
+        return gc::String ("Already matches ") + (preset != nullptr ? gc::String (preset->label) : gc::String ("this preset"));
     }
     if (! presetKit.available)
-        return "Bank " + juce::String (getBank()) + ": no kit data";
-    return juce::String ((presetKit.padForRole[0] >= 0 ? 1 : 0)
+        return "Bank " + gc::String (getBank()) + ": no kit data";
+    return gc::String ((presetKit.padForRole[0] >= 0 ? 1 : 0)
                          + (presetKit.padForRole[1] >= 0 ? 1 : 0)
                          + (presetKit.padForRole[2] >= 0 ? 1 : 0)
                          + (presetKit.padForRole[3] >= 0 ? 1 : 0)
@@ -1454,7 +1454,7 @@ juce::String Sequencer::presetStatusText() const
            + " of 7 roles mapped";
 }
 
-juce::String Sequencer::presetMissingRoles() const
+gc::String Sequencer::presetMissingRoles() const
 {
     std::vector<int> roles;
     if (presetResult.outcome != PresetResult::Outcome::none && ! presetResult.unmatchedRoleIds.empty())
@@ -1464,30 +1464,30 @@ juce::String Sequencer::presetMissingRoles() const
             if (presetKit.padForRole[(std::size_t) r] < 0)
                 roles.push_back (r);
 
-    juce::String joined;
+    gc::String joined;
     for (std::size_t i = 0; i < roles.size(); ++i)
         joined << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName ((gc::core::seq::StepPresetRole) roles[i]);
     return joined;
 }
 
-juce::String Sequencer::patternConfirmSummaryText() const
+gc::String Sequencer::patternConfirmSummaryText() const
 {
     if (confirmKind == ConfirmKind::patternSaveOverwrite)
-        return juce::String ("Replace the stored pattern file '") + pendingPatternName
-               + "' with bank " + juce::String (getBank()) + "'s pattern.";
+        return gc::String ("Replace the stored pattern file '") + pendingPatternName
+               + "' with bank " + gc::String (getBank()) + "'s pattern.";
     if (confirmKind == ConfirmKind::patternLoad)
     {
         int bankRecords = 0;
         for (const auto& step : pattern.steps)
             if (step.bank == getBank())
                 ++bankRecords;
-        return pendingPatternName + ": " + juce::String (pendingPatternSteps) + " step(s) replace "
-               + juce::String (bankRecords) + " record(s).";
+        return pendingPatternName + ": " + gc::String (pendingPatternSteps) + " step(s) replace "
+               + gc::String (bankRecords) + " record(s).";
     }
     return {};
 }
 
-juce::String Sequencer::presetConfirmSummaryText() const
+gc::String Sequencer::presetConfirmSummaryText() const
 {
     if (confirmKind == ConfirmKind::patternSaveOverwrite || confirmKind == ConfirmKind::patternLoad)
         return patternConfirmSummaryText();
@@ -1501,12 +1501,12 @@ juce::String Sequencer::presetConfirmSummaryText() const
     gc::core::seq::RoleMapping mapping;
     mapping.pad = presetKit.padForRole;
 
-    juce::String text = (preset != nullptr ? juce::String (preset->label) : juce::String ("preset")) + ": ";
+    gc::String text = (preset != nullptr ? gc::String (preset->label) : gc::String ("preset")) + ": ";
     if (preset == nullptr)
-        return text + "0 step(s) replace " + juce::String (bankRecords) + " record(s).";
+        return text + "0 step(s) replace " + gc::String (bankRecords) + " record(s).";
 
     const int built = gc::core::seq::builtStepCount (*preset, mapping);
-    text << juce::String (built) << " step(s) replace " << juce::String (bankRecords) << " record(s)";
+    text << gc::String (built) << " step(s) replace " << gc::String (bankRecords) << " record(s)";
     std::array<bool, gc::core::seq::kStepPresetRoleCount> used {};
     for (int i = 0; i < (int) preset->stepCount; ++i)
         used[(std::size_t) preset->steps[(std::size_t) i].role] = true;
@@ -1515,7 +1515,7 @@ juce::String Sequencer::presetConfirmSummaryText() const
         if (used[(std::size_t) r] && mapping.pad[(std::size_t) r] < 0)
             ++silent;
     if (silent > 0)
-        text << ", " << juce::String (silent) << " role(s) silent";
+        text << ", " << gc::String (silent) << " role(s) silent";
     return text + ".";
 }
 
@@ -1547,8 +1547,8 @@ void Sequencer::openPatternSave()
 
 void Sequencer::commitPatternSave()
 {
-    const juce::String name = patternNameField.getText().trim();
-    juce::String reason;
+    const gc::String name = patternNameField.getText().trim();
+    gc::String reason;
     if (! isValidPatternName (name, reason))
     {
         patternSaveRefusal_ = reason;
@@ -1561,7 +1561,7 @@ void Sequencer::commitPatternSave()
     // Story 34/39: names are unique ignoring case - compare case-insensitively
     // and reuse the canonical stored name so the overwrite lands on that one
     // file (never a second case-variant file on Android).
-    juce::String existingName;
+    gc::String existingName;
     for (const auto& existing : patternFileNames)
         if (existing.equalsIgnoreCase (name))
         {
@@ -1581,7 +1581,7 @@ void Sequencer::commitPatternSave()
     emitPatternSave (name);
 }
 
-void Sequencer::emitPatternSave (const juce::String& name)
+void Sequencer::emitPatternSave (const gc::String& name)
 {
     // Clear BEFORE the synchronous listener: the shell pushes its result card
     // (Saved / Not saved) inside the callback; clearing after wiped it.
@@ -1592,7 +1592,7 @@ void Sequencer::emitPatternSave (const juce::String& name)
     repaint();
 }
 
-void Sequencer::emitPatternLoad (const juce::String& name)
+void Sequencer::emitPatternLoad (const gc::String& name)
 {
     presetResult = {};
     confirmKind = ConfirmKind::preset;
@@ -1698,7 +1698,7 @@ void Sequencer::handlePresetCardPress (juce::Point<int> position)
                 break;
             if (row.contains (position))
             {
-                const juce::String name = patternFileNames[i];
+                const gc::String name = patternFileNames[i];
                 selectedPatternName = name;
                 // Story 39 D39-d: the same question a preset asks - the shell
                 // answers through planPatternFile; a match emits straight
@@ -1801,7 +1801,7 @@ void Sequencer::paintPresetStatusBlock (juce::Graphics& g, int x, int y, int wid
     g.setFont (monoFont (12.0f));
     g.drawFittedText (presetStatusText(), { x, y, width, 26 },
                       juce::Justification::centredLeft, 1, 0.8f);
-    juce::String second;
+    gc::String second;
     if (presetResult.outcome == PresetResult::Outcome::refused
         || presetResult.outcome == PresetResult::Outcome::unchanged)
     {
@@ -1816,19 +1816,19 @@ void Sequencer::paintPresetStatusBlock (juce::Graphics& g, int x, int y, int wid
     }
     else if (presetResult.outcome == PresetResult::Outcome::saved)
         second = presetResult.reason.isNotEmpty() ? presetResult.reason
-                                                  : juce::String (presetResult.stepCount) + " step(s) saved";
+                                                  : gc::String (presetResult.stepCount) + " step(s) saved";
     else if (presetResult.outcome == PresetResult::Outcome::exported)
         second = presetResult.reason;
     else if (presetResult.outcome == PresetResult::Outcome::applied)
     {
         if (presetResult.patternName.isNotEmpty())
-            second = juce::String (presetResult.stepCount) + " step(s) loaded";
+            second = gc::String (presetResult.stepCount) + " step(s) loaded";
         else
-            second = juce::String (presetResult.stepCount) + " steps - silent: " + presetMissingRoles();
+            second = gc::String (presetResult.stepCount) + " steps - silent: " + presetMissingRoles();
     }
     else
         second = presetMissingRoles().isNotEmpty() ? "Missing: " + presetMissingRoles()
-                                                   : juce::String ("All roles mapped");
+                                                   : gc::String ("All roles mapped");
     g.drawFittedText (second, { x, y + 24, width, 26 },
                       juce::Justification::centredLeft, 1, 0.8f);
 }
@@ -1846,7 +1846,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     g.setColour (juce::Colour (Pad::detailText));
     g.drawRect (area, 2);
 
-    auto drawCell = [&] (juce::Rectangle<int> cell, const juce::String& text, bool active)
+    auto drawCell = [&] (juce::Rectangle<int> cell, const gc::String& text, bool active)
     {
         g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (cell.reduced (2));
@@ -1870,7 +1870,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
         {
             const auto family = (gc::core::seq::StepPresetFamily) i;
             drawCell (presetFamilyCell (i),
-                      familyLabel (family) + " (" + juce::String (presetCountInFamily (family)) + ")", false);
+                      familyLabel (family) + " (" + gc::String (presetCountInFamily (family)) + ")", false);
         }
         drawCell (patternSaveRowCell(), "SAVE FILE", false);
         drawCell (patternLoadRowCell(), "LOAD FILE", false);
@@ -1891,7 +1891,7 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
         {
             const int id = presetIdAtInFamily (presetFamily_, i);
             const auto* preset = gc::core::seq::stepPresetById (id);
-            drawCell (presetChipCell (i), preset != nullptr ? juce::String (preset->subgenre) : juce::String ("?"),
+            drawCell (presetChipCell (i), preset != nullptr ? gc::String (preset->subgenre) : gc::String ("?"),
                       id == presetPending);
         }
 
@@ -1950,15 +1950,15 @@ void Sequencer::paintPresetCard (juce::Graphics& g) const
     {
         g.setColour (juce::Colour (Pad::dangerRefusal));
         g.setFont (monoFont (15.0f));
-        const juce::String title =
+        const gc::String title =
             confirmKind == ConfirmKind::patternSaveOverwrite
-                ? juce::String ("OVERWRITE ") + pendingPatternName + "?"
-                : juce::String ("OVERWRITE BANK ") + juce::String (getBank()) + "?";
+                ? gc::String ("OVERWRITE ") + pendingPatternName + "?"
+                : gc::String ("OVERWRITE BANK ") + gc::String (getBank()) + "?";
         g.drawFittedText (title, { area.getX() + 12, area.getY(), area.getWidth() - 24, 52 },
                           juce::Justification::centredLeft, 1, 0.8f);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (monoFont (12.0f));
-        const juce::String summary = presetConfirmSummaryText();
+        const gc::String summary = presetConfirmSummaryText();
         g.drawFittedText (summary, { area.getX() + 12, area.getY() + 52, area.getWidth() - 24, 80 },
                           juce::Justification::centredLeft, 2, 0.8f);
         drawCell (presetConfirmCell(), "OVERWRITE", true);

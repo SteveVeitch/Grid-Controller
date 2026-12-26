@@ -36,7 +36,7 @@ public:
     // pool owns AD-6's decode-to-project-rate from story 5+). Refuses visibly
     // when the blob is missing or unreadable, not decodable, over the decode
     // budget, or while this source is still playing.
-    [[nodiscard]] PortStatus load (IFileAccessPort& fs, const juce::String& blobLogicalPath, double streamRate);
+    [[nodiscard]] PortStatus load (IFileAccessPort& fs, const gc::String& blobLogicalPath, double streamRate);
 
     // Off-RT (or any thread — it is one atomic store): the callback outputs
     // silence from the next block. The shell closes its stream before loading
@@ -55,7 +55,7 @@ public:
     void processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
 
 private:
-    [[nodiscard]] PortStatus decodeInto (IFileAccessPort& fs, const juce::String& blobLogicalPath, double streamRate);
+    [[nodiscard]] PortStatus decodeInto (IFileAccessPort& fs, const gc::String& blobLogicalPath, double streamRate);
 
     gc::AudioBuffer<float> pcm_;                 // preallocated at load(); read-only on the RT side
     std::atomic<std::int64_t> readPosition_ { 0 }; // RT-side only, atomic so stop() needs no lock

@@ -75,15 +75,15 @@ void LibraryPane::setImportFeed (const ImportFeed& feed)
     repaint();
 }
 
-void LibraryPane::setRemovalConfirmation (const juce::String& hashHex, const juce::String& cascadeText)
+void LibraryPane::setRemovalConfirmation (const gc::String& hashHex, const gc::String& cascadeText)
 {
     if (hashHex.isEmpty())
     {
         if (overlay_ == Overlay::removeConfirm)
         {
             overlay_ = Overlay::none;
-            overlayHash_ = juce::String();
-            overlayCascadeText_ = juce::String();
+            overlayHash_ = gc::String();
+            overlayCascadeText_ = gc::String();
         }
         repaint();
         return;
@@ -95,13 +95,13 @@ void LibraryPane::setRemovalConfirmation (const juce::String& hashHex, const juc
     repaint();
 }
 
-void LibraryPane::setImportConfirmation (const juce::String& confirmationText)
+void LibraryPane::setImportConfirmation (const gc::String& confirmationText)
 {
     if (confirmationText.isEmpty())
     {
         if (overlay_ == Overlay::importConfirm)
             overlay_ = Overlay::none;
-        overlayImportText_ = juce::String();
+        overlayImportText_ = gc::String();
         repaint();
         return;
     }
@@ -122,7 +122,7 @@ void LibraryPane::editorBackRequested()
     if (backStack_.empty())
     {
         // The chain's bottom: close the editor (back to the list).
-        currentEditorHash_ = juce::String();
+        currentEditorHash_ = gc::String();
         editorVisible_ = false;
         editor.setVisible (false);
         searchField.setVisible (true);   // story 37 follow-up: the editor's title band owns the top row
@@ -146,7 +146,7 @@ void LibraryPane::applyEditorFeed (const SampleEditor::EntryFeed& feed)
         if (editorVisible_ || ! backStack_.empty() || ! currentEditorHash_.isEmpty())
         {
             editorVisible_ = false;
-            currentEditorHash_ = juce::String();
+            currentEditorHash_ = gc::String();
             backStack_.clear();
             editor.setVisible (false);
             searchField.setVisible (true);
@@ -210,13 +210,13 @@ void LibraryPane::rebuildDistinctTags()
     // A filter naming a tag that no longer exists (a tag removal through the
     // editor) drops the filter — the list never lies empty on a stale chip.
     if (tagFilter_.isNotEmpty() && ! distinctTags_.contains (tagFilter_, true))
-        tagFilter_ = juce::String();
+        tagFilter_ = gc::String();
 }
 
 void LibraryPane::rebuildVisibleRows()
 {
     visibleRows_.clear();
-    const juce::String query = searchQuery_.trim();
+    const gc::String query = searchQuery_.trim();
     for (const auto& entry : rows_)
         if ((query.isEmpty() || entry.name.containsIgnoreCase (query))
             && (tagFilter_.isEmpty() || entry.tags.contains (tagFilter_, true)))
@@ -230,8 +230,8 @@ void LibraryPane::tapTagChip (int index)
 {
     if (index < 0 || index >= distinctTags_.size())
         return;
-    const juce::String tag = distinctTags_[(std::size_t) index];
-    tagFilter_ = tagFilter_.equalsIgnoreCase (tag) ? juce::String() : tag;
+    const gc::String tag = distinctTags_[(std::size_t) index];
+    tagFilter_ = tagFilter_.equalsIgnoreCase (tag) ? gc::String() : tag;
     rebuildVisibleRows();
     repaint();
 }
@@ -251,7 +251,7 @@ void LibraryPane::tapOverlayTagAdd()
     if (overlay_ != Overlay::tagEditor)
         return;
     const auto tag = tagAddField.getText().trim();
-    tagAddField.setText (juce::String(), false);
+    tagAddField.setText (gc::String(), false);
     if (tag.isEmpty() || overlayTags_.contains (tag, true))
         return;   // an empty or duplicate draft tag adds nothing (stated no-op)
     overlayTags_.add (tag);
@@ -262,11 +262,11 @@ void LibraryPane::tapOverlayDone()
 {
     if (overlay_ != Overlay::tagEditor)
         return;
-    const juce::String hash = overlayHash_;
+    const gc::String hash = overlayHash_;
     overlay_ = Overlay::none;
-    overlayHash_ = juce::String();
+    overlayHash_ = gc::String();
     tagAddField.setVisible (false);
-    tagAddField.setText (juce::String(), false);
+    tagAddField.setText (gc::String(), false);
     listener.libraryTagsSet (hash, overlayTags_);
     overlayTags_.clear();
     repaint();
@@ -276,14 +276,14 @@ void LibraryPane::tapOverlayRemoveEntry()
 {
     if (overlay_ != Overlay::tagEditor)
         return;
-    const juce::String hash = overlayHash_;
+    const gc::String hash = overlayHash_;
     // The tag editor closes (the removal confirmation — or the direct
     // removal — is the shell's; D9's confirmation names the cascade).
     overlay_ = Overlay::none;
-    overlayHash_ = juce::String();
+    overlayHash_ = gc::String();
     overlayTags_.clear();
     tagAddField.setVisible (false);
-    tagAddField.setText (juce::String(), false);
+    tagAddField.setText (gc::String(), false);
     listener.libraryRemoveRequested (hash);
     repaint();
 }
@@ -292,17 +292,17 @@ void LibraryPane::tapOverlayConfirm()
 {
     if (overlay_ == Overlay::removeConfirm)
     {
-        const juce::String hash = overlayHash_;
+        const gc::String hash = overlayHash_;
         overlay_ = Overlay::none;
-        overlayHash_ = juce::String();
-        overlayCascadeText_ = juce::String();
+        overlayHash_ = gc::String();
+        overlayCascadeText_ = gc::String();
         listener.libraryRemoveConfirmed (hash);
         repaint();
     }
     else if (overlay_ == Overlay::importConfirm)
     {
         overlay_ = Overlay::none;
-        overlayImportText_ = juce::String();
+        overlayImportText_ = gc::String();
         listener.libraryImportConfirmed();
         repaint();
     }
@@ -321,24 +321,24 @@ void LibraryPane::tapOverlayCancel()
     if (overlay_ == Overlay::removeConfirm)
     {
         overlay_ = Overlay::none;
-        overlayHash_ = juce::String();
-        overlayCascadeText_ = juce::String();
+        overlayHash_ = gc::String();
+        overlayCascadeText_ = gc::String();
         listener.libraryRemoveCancelled();
     }
     else if (overlay_ == Overlay::importConfirm)
     {
         overlay_ = Overlay::none;
-        overlayImportText_ = juce::String();
+        overlayImportText_ = gc::String();
         listener.libraryImportCancelled();
     }
     else if (overlay_ == Overlay::tagEditor)
     {
         // The tag editor's CANCEL: the draft is discarded (nothing is set).
         overlay_ = Overlay::none;
-        overlayHash_ = juce::String();
+        overlayHash_ = gc::String();
         overlayTags_.clear();
         tagAddField.setVisible (false);
-        tagAddField.setText (juce::String(), false);
+        tagAddField.setText (gc::String(), false);
     }
     else if (overlay_ == Overlay::resetConfirm)
     {
@@ -478,7 +478,7 @@ void LibraryPane::mouseDown (const juce::MouseEvent& event)
                 // stale telemetry. The editor's toggle shares the overlay
                 // (the pane pushes it into the editor on every feed).
                 const bool play = auditioningHash_ != entry.hashHex;
-                auditioningHash_ = play ? entry.hashHex : juce::String();
+                auditioningHash_ = play ? entry.hashHex : gc::String();
                 listener.libraryAuditionSet (entry.hashHex, play);
                 repaint();
                 return;
@@ -651,21 +651,21 @@ void LibraryPane::paint (juce::Graphics& g)
         auto line2 = lines;
 
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-        juce::String stateLine;
+        gc::String stateLine;
         if (capture_.phase == CaptureFeed::Phase::capturing)
-            stateLine = juce::String::formatted ("CAPTURING %02d:%02d / cap %ds",
+            stateLine = gc::String::formatted ("CAPTURING %02d:%02d / cap %ds",
                                                  (int) capture_.elapsedSeconds / 60, (int) capture_.elapsedSeconds % 60,
                                                  capture_.capSeconds);
         else if (capture_.phase == CaptureFeed::Phase::disabled)
             stateLine = "MIC DISABLED: " + capture_.disabledReason;
         else
-            stateLine = juce::String ("MIC READY - record a take (cap ") + juce::String (capture_.capSeconds) + "s)";
+            stateLine = gc::String ("MIC READY - record a take (cap ") + gc::String (capture_.capSeconds) + "s)";
         g.setColour (juce::Colour (capture_.phase == CaptureFeed::Phase::disabled ? Pad::dangerRefusal : Pad::text));
         g.drawText (stateLine, line1, juce::Justification::centredLeft);
 
-        juce::String dataLine;
+        gc::String dataLine;
         if (capture_.phase == CaptureFeed::Phase::capturing || capture_.capturedFrames > 0)
-            dataLine = juce::String::formatted ("%lld frames @%gHz %dch - dropped %lld",
+            dataLine = gc::String::formatted ("%lld frames @%gHz %dch - dropped %lld",
                                                 (long long) capture_.capturedFrames, capture_.grantedRateHz,
                                                 capture_.grantedChannels, (long long) capture_.droppedFrames);
         else
@@ -709,7 +709,7 @@ void LibraryPane::paint (juce::Graphics& g)
             if (import_.filesTotal > 0)
             {
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
-                g.drawText (juce::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal),
+                g.drawText (gc::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal),
                             card.removeFromTop (24).reduced (8, 0), juce::Justification::centredLeft);
             }
             for (const auto& line : import_.summaryLines)
@@ -787,7 +787,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (tagCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (11.0f);
-        g.drawText (entry.tags.isEmpty() ? "TAG" : juce::String ("T") + juce::String (entry.tags.size()),
+        g.drawText (entry.tags.isEmpty() ? "TAG" : gc::String ("T") + gc::String (entry.tags.size()),
                     tagCell, juce::Justification::centred);
 
         // The name + the mono meta line (rate/duration), then the tags.
@@ -798,13 +798,13 @@ void LibraryPane::paint (juce::Graphics& g)
         g.drawText (entry.name, textArea.removeFromTop (textArea.getHeight() / 2).reduced (8, 0),
                     juce::Justification::centredLeft);
 
-        juce::String tags = entry.tags.joinIntoString (", ");
+        gc::String tags = entry.tags.joinIntoString (", ");
         if (tags.isNotEmpty())
             tags = "  - " + tags;
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
         g.setColour (juce::Colour (Pad::detailText));
         const double seconds = entry.sampleRate > 0 ? (double) entry.lengthSamples / (double) entry.sampleRate : 0.0;
-        g.drawText (juce::String::formatted ("%.1fkHz %ds", (double) entry.sampleRate / 1000.0,
+        g.drawText (gc::String::formatted ("%.1fkHz %ds", (double) entry.sampleRate / 1000.0,
                                              (int) (seconds + 0.5)) + tags,
                     textArea.reduced (8, 0),
                     juce::Justification::centredLeft);
@@ -837,7 +837,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.drawRect (area);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText ("TAGS: " + (rows_.empty() ? juce::String() : [&] { for (const auto& r : rows_) if (r.hashHex == overlayHash_) return r.name; return juce::String(); }()),
+        g.drawText ("TAGS: " + (rows_.empty() ? gc::String() : [&] { for (const auto& r : rows_) if (r.hashHex == overlayHash_) return r.name; return gc::String(); }()),
                     area.removeFromTop (44).reduced (8, 0), juce::Justification::centredLeft);
 
         for (int i = 0; i < overlayTagCount(); ++i)

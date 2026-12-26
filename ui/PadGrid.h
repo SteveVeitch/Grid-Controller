@@ -104,7 +104,7 @@ public:
         // Assign mode: the owner picked a library entry for the pad. The shell
         // applies the SetPadProgramCommand (one layer with the documented
         // defaults) and feeds the doc's state back via setPrograms.
-        virtual void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) = 0;
+        virtual void padGridAssignChosen (int bank, int pad, const gc::String& hashHex) = 0;
         // Story 8: the owner tapped a tier segment. `velocity` is that
         // segment's LOCKED tier value (Constants.h — the component invents no
         // numbers); the shell applies the one undoable SetCaptureTierCommand
@@ -138,7 +138,7 @@ public:
         int bank = 0;
         int pad = 0;
         int layerCount = 0;      // 0 = the pad carries no program (unassigned)
-        juce::String name;
+        gc::String name;
         // The distinct choke/mute memberships across the pad's layers (the
         // badge's data; each value is 0..kChokeGroups/kMuteGroups, 0 excluded).
         std::vector<int> chokeGroups;
@@ -177,9 +177,9 @@ public:
         // last layer is removed) would compare against cleared arrays, set no
         // `changed`, and leave the grid painting stale state.
         const std::array<int, gc::core::kPadCount> previousLayerCount = assignedLayerCount;
-        const std::array<juce::String, gc::core::kPadCount> previousName = assignedName;
-        const std::array<juce::String, gc::core::kPadCount> previousChoke = assignedChokeGroups;
-        const std::array<juce::String, gc::core::kPadCount> previousMute = assignedMuteGroups;
+        const std::array<gc::String, gc::core::kPadCount> previousName = assignedName;
+        const std::array<gc::String, gc::core::kPadCount> previousChoke = assignedChokeGroups;
+        const std::array<gc::String, gc::core::kPadCount> previousMute = assignedMuteGroups;
         const std::array<int, gc::core::kPadCount> previousPayload = assignedPayloadCount;   // layers XOR zones
         const std::array<int, gc::core::kPadCount> previousKeyBase = assignedKeyBase;
 
@@ -196,8 +196,8 @@ public:
             if (program.bank < 0 || program.bank >= gc::core::kPadBanks || program.pad < 0 || program.pad >= gc::core::kPadsPerBank)
                 continue;
             const int padId = program.bank * gc::core::kPadsPerBank + program.pad;
-            const juce::String chokeJoined = joinedGroups (program.chokeGroups, gc::core::kChokeGroups);
-            const juce::String muteJoined = joinedGroups (program.muteGroups, gc::core::kMuteGroups);
+            const gc::String chokeJoined = joinedGroups (program.chokeGroups, gc::core::kChokeGroups);
+            const gc::String muteJoined = joinedGroups (program.muteGroups, gc::core::kMuteGroups);
             assignedLayerCount[(std::size_t) padId] = program.layerCount;
             assignedName[(std::size_t) padId] = program.name;
             assignedChokeGroups[(std::size_t) padId] = chokeJoined;
@@ -276,7 +276,7 @@ public:
     // shells (the doc-mirror; the pack import's ImportPadKitCommand wrote
     // them). An empty name renders "Bank N" (the BankRow's rule); a guarded
     // feed repaints only on a real change.
-    void setBankNames (const std::array<juce::String, gc::core::kPadBanks>& names)
+    void setBankNames (const std::array<gc::String, gc::core::kPadBanks>& names)
     {
         if (names == bankNames_)
             return;
@@ -401,7 +401,7 @@ public:
             }
 
             case Mode::assign:
-                assignPane.setCaption ("Assign bank " + juce::String (bankIn) + " pad " + juce::String (padIn)
+                assignPane.setCaption ("Assign bank " + gc::String (bankIn) + " pad " + gc::String (padIn)
                                            + (assignedLayerCount[(std::size_t) padId] > 0
                                                  ? " (now: " + assignedName[(std::size_t) padId] + ")"
                                                  : " (unassigned)"));
@@ -535,7 +535,7 @@ public:
                              keyBase + bankIn * gc::core::kPadsPerBank + padIn);
     }
     // The disabled tap's reason (the honesty rule's surface; empty when none).
-    [[nodiscard]] const juce::String& noteModeDisabledReason() const noexcept { return noteDisabledReason; }
+    [[nodiscard]] const gc::String& noteModeDisabledReason() const noexcept { return noteDisabledReason; }
     // Story 12: the touched KEY pad's local pressed echo (the notePressedMask's
     // observer — UI-transient, cleared on the release; the headless tests'
     // seam, the getSelectedPadId precedent).
@@ -554,19 +554,19 @@ private:
         // NAMES why right on the tap (the honesty rule — the disabled
         // segment's tap is never a silent no-op); any other transition clears.
         noteDisabledReason = (mode == Mode::note && ! isNoteModeAvailable())
-                                 ? noteDisabledReasonFor (selectedPadId) : juce::String();
+                                 ? noteDisabledReasonFor (selectedPadId) : gc::String();
         repaint();
     }
 
     // The disabled NOTE state's reason (built once — the touch path and the
     // mode-entry gate share it).
-    [[nodiscard]] juce::String noteDisabledReasonFor (int padId) const
+    [[nodiscard]] gc::String noteDisabledReasonFor (int padId) const
     {
-        return juce::String ("NOTE: pad ") + juce::String (padId)
+        return gc::String ("NOTE: pad ") + gc::String (padId)
                    + " has no melodic program ("
                    + (padId >= 0 && padId < gc::core::kPadCount
                           && assignedPayloadCount[(std::size_t) padId] > 0
-                              ? juce::String ("drum program") : juce::String ("unassigned"))
+                              ? gc::String ("drum program") : gc::String ("unassigned"))
                    + ") - assign zones in the Program pane first";
     }
 
@@ -616,23 +616,23 @@ private:
     // "M2"), reading the persisted range constants (AD-8: no hand-written
     // bound — a value outside 1..kMax can never appear because the loader and
     // the commands enforce the ranges).
-    [[nodiscard]] static juce::String joinedGroups (const std::vector<int>& groups, int maxGroup)
+    [[nodiscard]] static gc::String joinedGroups (const std::vector<int>& groups, int maxGroup)
     {
-        juce::String text;
+        gc::String text;
         for (int group : groups)
         {
             if (group <= 0 || group > maxGroup)   // the persisted 1..kMax range (0 = none)
                 continue;
             if (text.isNotEmpty())
                 text << ",";
-            text << juce::String (group);
+            text << gc::String (group);
         }
         return text;
     }
 
     // AssignPane::Listener (the pane lives inside the grid — AD-1: the shared
     // component tree owns all pane choreography).
-    void assignPaneChosen (const juce::String& hashHex) override
+    void assignPaneChosen (const gc::String& hashHex) override
     {
         assignPane.setVisible (false);
         if (selectedPadId < 0)
@@ -671,13 +671,13 @@ private:
     gc::core::engine::PadMask notePressedMask;
     // The disabled NOTE segment's tap reason (the honesty rule's visible
     // surface; cleared on a mode change or an enabled entry).
-    juce::String noteDisabledReason;
+    gc::String noteDisabledReason;
 
     // The flags' one homes ----
     std::array<int, gc::core::kPadCount> assignedLayerCount {};        // 0 = unassigned (doc)
-    std::array<juce::String, gc::core::kPadCount> assignedName {};
-    std::array<juce::String, gc::core::kPadCount> assignedChokeGroups {};
-    std::array<juce::String, gc::core::kPadCount> assignedMuteGroups {};
+    std::array<gc::String, gc::core::kPadCount> assignedName {};
+    std::array<gc::String, gc::core::kPadCount> assignedChokeGroups {};
+    std::array<gc::String, gc::core::kPadCount> assignedMuteGroups {};
     // Story 12: the kind/payload/key-base columns of the program feed — the
     // NOTE segment's enable truth, the melodic badge and the chromatic base.
     std::array<int, gc::core::kPadCount> assignedKind {};
@@ -692,7 +692,7 @@ private:
 
     // Story 16a (D6): the banks' display-name mirror (PROJECT state fed by
     // the shells — the BankRow renders it; empty renders "Bank N").
-    std::array<juce::String, gc::core::kPadBanks> bankNames_ {};
+    std::array<gc::String, gc::core::kPadBanks> bankNames_ {};
 
     // Geometry, computed once per resize (paint and hit-testing share it).
     juce::Rectangle<int> modeCells[4] {};   // story 12: the ModeRow's four segments

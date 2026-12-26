@@ -294,7 +294,7 @@ inline constexpr std::array<StepPreset, kStepPresetCount> kStepPresets {{
 }};
 
 //==============================================================================
-// The table's build gate (constexpr; no juce::String here so it can run in a
+// The table's build gate (constexpr; no gc::String here so it can run in a
 // static_assert).
 //==============================================================================
 [[nodiscard]] constexpr bool sameChars (const char* a, const char* b) noexcept
@@ -411,7 +411,7 @@ struct RoleMapping
 
 // names[p] is the library display name of the pad's assigned sample ("" = none);
 // eligible[p] excludes melodic programs and empty pads. Pure and deterministic.
-[[nodiscard]] RoleMapping mapPresetRoles (const std::array<juce::String, gc::core::kPadsPerBank>& names,
+[[nodiscard]] RoleMapping mapPresetRoles (const std::array<gc::String, gc::core::kPadsPerBank>& names,
                                          const std::array<bool, gc::core::kPadsPerBank>& eligible) noexcept;
 
 struct PresetStepBuild

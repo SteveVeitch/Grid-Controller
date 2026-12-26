@@ -135,7 +135,7 @@ TEST_CASE ("story 23: wrapWords keeps words in order, trims edges and never over
         CHECK (line.front() != ' ');
         CHECK (line.back() != ' ');
         CHECK (text.find (line) != std::string_view::npos);
-        const auto extent = juce::GlyphArrangement::getStringWidthInt (font, juce::String (line.data(), (int) line.size()));
+        const auto extent = juce::GlyphArrangement::getStringWidthInt (font, gc::String (line.data(), (int) line.size()));
         // A single over-wide word is legal; a multi-word line is not.
         if (line.find (' ') != std::string_view::npos)
             CHECK (extent <= width);

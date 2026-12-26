@@ -23,7 +23,7 @@ std::unique_ptr<juce::AudioFormatReader> probe (juce::AudioFormat& format, const
 } // namespace
 
 io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t maxDecodedSamples,
-                                  GuardedReader& out, juce::String& outReason)
+                                  GuardedReader& out, gc::String& outReason)
 {
     juce::WavAudioFormat wav;
     juce::AiffAudioFormat aiff;
@@ -32,7 +32,7 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
     struct Attempt { const char* name; juce::AudioFormat* format; };
     const Attempt attempts[] { { "wav", &wav }, { "aiff", &aiff }, { "mp3", &mp3 } };
 
-    juce::String probeReasons;
+    gc::String probeReasons;
     for (const auto& attempt : attempts)
     {
         auto reader = probe (*attempt.format, bytes);
@@ -41,14 +41,14 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
             const std::int64_t length = reader->lengthInSamples;
             if (length <= 0)
             {
-                outReason = juce::String ("the decode stage refused the source: it decodes to no samples (claimed length ")
-                                + juce::String ((std::int64_t) length) + ")";
+                outReason = gc::String ("the decode stage refused the source: it decodes to no samples (claimed length ")
+                                + gc::String ((std::int64_t) length) + ")";
                 return io::PortStatus::failure (outReason);
             }
             if (length > maxDecodedSamples)
             {
-                outReason = juce::String ("the decode stage refused the source: ") + juce::String ((std::int64_t) length)
-                                + " samples is above the " + juce::String ((std::int64_t) maxDecodedSamples)
+                outReason = gc::String ("the decode stage refused the source: ") + gc::String ((std::int64_t) length)
+                                + " samples is above the " + gc::String ((std::int64_t) maxDecodedSamples)
                                 + "-sample decode budget";
                 return io::PortStatus::failure (outReason);
             }
@@ -56,9 +56,9 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
             // visible refusal naming the count, never a gigabyte-scale allocation.
             if (reader->numChannels == 0 || reader->numChannels > (unsigned int) gc::core::kMaxImportChannels)
             {
-                outReason = juce::String ("the decode stage refused the source: ")
-                                + juce::String ((std::int64_t) reader->numChannels) + " channels is outside 1.."
-                                + juce::String (gc::core::kMaxImportChannels)
+                outReason = gc::String ("the decode stage refused the source: ")
+                                + gc::String ((std::int64_t) reader->numChannels) + " channels is outside 1.."
+                                + gc::String (gc::core::kMaxImportChannels)
                                 + " (the app is mono/stereo end to end)";
                 return io::PortStatus::failure (outReason);
             }
@@ -77,18 +77,18 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
             // the byte stream (not a header claim), so there is nothing to
             // compare — and its reader reports decoded-output bits (16), not
             // container payload bits.
-            if (juce::String (attempt.name) != "mp3")
+            if (gc::String (attempt.name) != "mp3")
             {
                 const std::int64_t bytesPerFrame = (std::int64_t) reader->numChannels
                                                       * (((std::int64_t) reader->bitsPerSample + 7) / 8);
                 const std::int64_t claimedPayloadBytes = length * bytesPerFrame;
                 if (claimedPayloadBytes > (std::int64_t) bytes.size())
                 {
-                    outReason = juce::String ("the decode stage refused the source: truncated — the container claims ")
-                                    + juce::String (length) + " samples ("
-                                    + juce::String (claimedPayloadBytes)
+                    outReason = gc::String ("the decode stage refused the source: truncated — the container claims ")
+                                    + gc::String (length) + " samples ("
+                                    + gc::String (claimedPayloadBytes)
                                     + " payload bytes) but the file holds only "
-                                    + juce::String ((std::int64_t) bytes.size()) + " bytes";
+                                    + gc::String ((std::int64_t) bytes.size()) + " bytes";
                     return io::PortStatus::failure (outReason);
                 }
             }
@@ -103,7 +103,7 @@ io::PortStatus openGuardedReader (const std::vector<char>& bytes, std::int64_t m
             outReason = {};
             return io::PortStatus::success();
         }
-        probeReasons += juce::String (probeReasons.isEmpty() ? "" : "; ") + attempt.name + " reader refused the bytes";
+        probeReasons += gc::String (probeReasons.isEmpty() ? "" : "; ") + attempt.name + " reader refused the bytes";
     }
 
     outReason = "the decode stage refused the source (" + probeReasons + ")";

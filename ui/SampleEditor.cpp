@@ -155,7 +155,7 @@ void SampleEditor::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (juce::String (bank), cell, juce::Justification::centred);
+            g.drawText (gc::String (bank), cell, juce::Justification::centred);
         }
         for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
         {
@@ -164,7 +164,7 @@ void SampleEditor::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (juce::String (pad), cell, juce::Justification::centred);
+            g.drawText (gc::String (pad), cell, juce::Justification::centred);
         }
     }
 
@@ -201,7 +201,7 @@ double SampleEditor::minVisibleSpan() const
 //==============================================================================
 // Story 37 (D37-d): the readout formatting and the 10 ms trim step.
 //==============================================================================
-juce::String SampleEditor::formatFrames (std::int64_t frames, int sampleRate)
+gc::String SampleEditor::formatFrames (std::int64_t frames, int sampleRate)
 {
     if (sampleRate <= 0 || frames <= 0)
         return "00:00.000";
@@ -209,17 +209,17 @@ juce::String SampleEditor::formatFrames (std::int64_t frames, int sampleRate)
     const std::int64_t minutes = totalMs / 60000;
     const std::int64_t seconds = (totalMs / 1000) % 60;
     const std::int64_t millis = totalMs % 1000;
-    return juce::String::formatted ("%02lld:%02lld.%03lld", (long long) minutes, (long long) seconds,
+    return gc::String::formatted ("%02lld:%02lld.%03lld", (long long) minutes, (long long) seconds,
                                     (long long) millis);
 }
 
-juce::String SampleEditor::infoLineText() const
+gc::String SampleEditor::infoLineText() const
 {
     const std::int64_t lengthFrames = gc::maxOf<std::int64_t> (0, outFrame - inFrame);
     return "IN " + formatFrames (inFrame, entry.sampleRate)
-           + " (" + juce::String ((std::int64_t) inFrame) + ")"
+           + " (" + gc::String ((std::int64_t) inFrame) + ")"
            + "  OUT " + formatFrames (outFrame, entry.sampleRate)
-           + " (" + juce::String ((std::int64_t) outFrame) + ")"
+           + " (" + gc::String ((std::int64_t) outFrame) + ")"
            + "  LEN " + formatFrames (lengthFrames, entry.sampleRate);
 }
 
@@ -242,11 +242,11 @@ std::int64_t SampleEditor::frameAtX (int x) const
     return (std::int64_t) (first + ratio * span + 0.5);
 }
 
-juce::String SampleEditor::metaText (int channels, int sampleRate, std::int64_t lengthSamples)
+gc::String SampleEditor::metaText (int channels, int sampleRate, std::int64_t lengthSamples)
 {
     const double durationSeconds = lengthSamples > 0 && sampleRate > 0
                                        ? (double) lengthSamples / (double) sampleRate : 0.0;
-    return juce::String::formatted ("%dch %dHz %.2fs", channels, sampleRate, durationSeconds);
+    return gc::String::formatted ("%dch %dHz %.2fs", channels, sampleRate, durationSeconds);
 }
 
 int SampleEditor::xAtFrame (std::int64_t frame) const
@@ -412,7 +412,7 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
         }
         if (inFrame >= outFrame && entry.lengthSamples > 0)
         {
-            refusal = juce::String::formatted ("refused: in (%lld) >= out (%lld) - the range must satisfy 0 <= in < out",
+            refusal = gc::String::formatted ("refused: in (%lld) >= out (%lld) - the range must satisfy 0 <= in < out",
                                                (long long) inFrame, (long long) outFrame);
             repaint();
             return;   // inverted range refused naming the bounds

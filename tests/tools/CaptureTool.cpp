@@ -65,7 +65,7 @@ void writeBytes (const fs::path& path, const void* data, const std::size_t size)
         throw std::runtime_error ("write failed: " + path.string());
 }
 
-std::string utf8 (const juce::String& s)
+std::string utf8 (const gc::String& s)
 {
     return s.toStdString();
 }
@@ -115,7 +115,7 @@ void captureTextFormatting (const fs::path& out)
 {
     std::string text;
 
-    const auto add = [&text] (const std::string& key, const juce::String& value)
+    const auto add = [&text] (const std::string& key, const gc::String& value)
     {
         text += key;
         text += '\t';
@@ -128,25 +128,25 @@ void captureTextFormatting (const fs::path& out)
         const std::int8_t values[] = { -128, -1, 0, 1, 127 };
         for (const auto v : values)
             add ("String(int) from int8 " + std::to_string (static_cast<int> (v)),
-                 juce::String (static_cast<int> (v)));
+                 gc::String (static_cast<int> (v)));
     }
     {
         const std::uint8_t values[] = { 0, 1, 127, 128, 255 };
         for (const auto v : values)
             add ("String(unsigned int) from uint8 " + std::to_string (static_cast<unsigned> (v)),
-                 juce::String (static_cast<unsigned int> (v)));
+                 gc::String (static_cast<unsigned int> (v)));
     }
     {
         const std::int16_t values[] = { -32768, -1, 0, 1, 32767 };
         for (const auto v : values)
             add ("String(int) from int16 " + std::to_string (static_cast<int> (v)),
-                 juce::String (static_cast<int> (v)));
+                 gc::String (static_cast<int> (v)));
     }
     {
         const std::uint16_t values[] = { 0, 1, 65535 };
         for (const auto v : values)
             add ("String(unsigned int) from uint16 " + std::to_string (static_cast<unsigned> (v)),
-                 juce::String (static_cast<unsigned int> (v)));
+                 gc::String (static_cast<unsigned int> (v)));
     }
     {
         const std::int32_t values[] = { std::numeric_limits<std::int32_t>::min(), -1, 0, 1,
@@ -154,9 +154,9 @@ void captureTextFormatting (const fs::path& out)
         for (const auto v : values)
         {
             add ("String(int) from int32 " + std::to_string (static_cast<int> (v)),
-                 juce::String (static_cast<int> (v)));
+                 gc::String (static_cast<int> (v)));
             add ("String(int64) from int32 " + std::to_string (static_cast<int> (v)),
-                 juce::String (static_cast<std::int64_t> (v)));
+                 gc::String (static_cast<std::int64_t> (v)));
         }
     }
     {
@@ -164,21 +164,21 @@ void captureTextFormatting (const fs::path& out)
         for (const auto v : values)
         {
             add ("String(unsigned int) from uint32 " + std::to_string (static_cast<unsigned> (v)),
-                 juce::String (static_cast<unsigned int> (v)));
+                 gc::String (static_cast<unsigned int> (v)));
             add ("String(uint64) from uint32 " + std::to_string (static_cast<unsigned> (v)),
-                 juce::String (static_cast<std::uint64_t> (v)));
+                 gc::String (static_cast<std::uint64_t> (v)));
         }
     }
     {
         const std::int64_t values[] = { std::numeric_limits<std::int64_t>::min(), -1000000000000LL, -1, 0, 1,
                                        1000000000000LL, std::numeric_limits<std::int64_t>::max() };
         for (const auto v : values)
-            add ("String(int64) " + std::to_string (v), juce::String (v));
+            add ("String(int64) " + std::to_string (v), gc::String (v));
     }
     {
         const std::uint64_t values[] = { 0, 1, 1000000000000ULL, std::numeric_limits<std::uint64_t>::max() };
         for (const auto v : values)
-            add ("String(uint64) " + std::to_string (v), juce::String (v));
+            add ("String(uint64) " + std::to_string (v), gc::String (v));
     }
 
     // --- doubles: default text, fixed decimal places, scientific -------
@@ -217,48 +217,48 @@ void captureTextFormatting (const fs::path& out)
 
         for (const auto& entry : values)
         {
-            add ("String(double) " + entry.first, juce::String (entry.second));
-            add ("String(double,0) " + entry.first, juce::String (entry.second, 0));
-            add ("String(double,2) " + entry.first, juce::String (entry.second, 2));
-            add ("String(double,17) " + entry.first, juce::String (entry.second, 17));
-            add ("String(double,2,true) " + entry.first, juce::String (entry.second, 2, true));
+            add ("String(double) " + entry.first, gc::String (entry.second));
+            add ("String(double,0) " + entry.first, gc::String (entry.second, 0));
+            add ("String(double,2) " + entry.first, gc::String (entry.second, 2));
+            add ("String(double,17) " + entry.first, gc::String (entry.second, 17));
+            add ("String(double,2,true) " + entry.first, gc::String (entry.second, 2, true));
         }
     }
 
     // --- formatted: the specifier shapes the project actually uses ------
     {
-        add ("formatted %03d 7", juce::String::formatted ("%03d", 7));
-        add ("formatted %03d -7", juce::String::formatted ("%03d", -7));
-        add ("formatted %d -42", juce::String::formatted ("%d", -42));
-        add ("formatted %02d:%02d.%03d", juce::String::formatted ("%02d:%02d.%03d", 1, 2, 9));
-        add ("formatted %02d:%02d.%03d carry", juce::String::formatted ("%02d:%02d.%03d", 59, 59, 999));
-        add ("formatted %.1f 120.0", juce::String::formatted ("%.1f", 120.0));
-        add ("formatted %.1fkHz 44.1", juce::String::formatted ("%.1fkHz", 44.1));
-        add ("formatted %.1f BPM 120.0", juce::String::formatted ("%.1f BPM", 120.0));
-        add ("formatted %.2f 0.0", juce::String::formatted ("%.2f", 0.0));
-        add ("formatted %.2f -0.005", juce::String::formatted ("%.2f", -0.005));
-        add ("formatted %.2f 2.675", juce::String::formatted ("%.2f", 2.675));
-        add ("formatted %.3f 1.23456", juce::String::formatted ("%.3f", 1.23456));
-        add ("formatted %.10f 0.1", juce::String::formatted ("%.10f", 0.1));
-        add ("formatted %g 0.0001234", juce::String::formatted ("%g", 0.0001234));
-        add ("formatted %g 120000.0", juce::String::formatted ("%g", 120000.0));
-        add ("formatted %g 44100.0", juce::String::formatted ("%g", 44100.0));
-        add ("formatted %g 0.00000441", juce::String::formatted ("%g", 0.00000441));
-        add ("formatted %lld big", juce::String::formatted ("%lld", static_cast<long long> (9007199254740993LL)));
-        add ("formatted %lld negative", juce::String::formatted ("%lld", static_cast<long long> (-9007199254740993LL)));
-        add ("formatted %x 255", juce::String::formatted ("%x", 255u));
-        add ("formatted %X 255", juce::String::formatted ("%X", 255u));
-        add ("formatted %08X 255", juce::String::formatted ("%08X", 255u));
-        add ("formatted %u max", juce::String::formatted ("%u", 4294967295u));
-        add ("formatted %5d 42", juce::String::formatted ("%5d", 42));
-        add ("formatted %-5d 42", juce::String::formatted ("%-5d|", 42));
-        add ("formatted %+d 5", juce::String::formatted ("%+d", 5));
-        add ("formatted percent 100%%", juce::String::formatted ("100%%"));
-        add ("formatted percent %d%%", juce::String::formatted ("%d%%", 50));
-        add ("formatted %d.%03d BPM", juce::String::formatted ("%d.%03d BPM", 120, 500));
-        add ("formatted %d / %d files", juce::String::formatted ("%d / %d files", 3, 10));
+        add ("formatted %03d 7", gc::String::formatted ("%03d", 7));
+        add ("formatted %03d -7", gc::String::formatted ("%03d", -7));
+        add ("formatted %d -42", gc::String::formatted ("%d", -42));
+        add ("formatted %02d:%02d.%03d", gc::String::formatted ("%02d:%02d.%03d", 1, 2, 9));
+        add ("formatted %02d:%02d.%03d carry", gc::String::formatted ("%02d:%02d.%03d", 59, 59, 999));
+        add ("formatted %.1f 120.0", gc::String::formatted ("%.1f", 120.0));
+        add ("formatted %.1fkHz 44.1", gc::String::formatted ("%.1fkHz", 44.1));
+        add ("formatted %.1f BPM 120.0", gc::String::formatted ("%.1f BPM", 120.0));
+        add ("formatted %.2f 0.0", gc::String::formatted ("%.2f", 0.0));
+        add ("formatted %.2f -0.005", gc::String::formatted ("%.2f", -0.005));
+        add ("formatted %.2f 2.675", gc::String::formatted ("%.2f", 2.675));
+        add ("formatted %.3f 1.23456", gc::String::formatted ("%.3f", 1.23456));
+        add ("formatted %.10f 0.1", gc::String::formatted ("%.10f", 0.1));
+        add ("formatted %g 0.0001234", gc::String::formatted ("%g", 0.0001234));
+        add ("formatted %g 120000.0", gc::String::formatted ("%g", 120000.0));
+        add ("formatted %g 44100.0", gc::String::formatted ("%g", 44100.0));
+        add ("formatted %g 0.00000441", gc::String::formatted ("%g", 0.00000441));
+        add ("formatted %lld big", gc::String::formatted ("%lld", static_cast<long long> (9007199254740993LL)));
+        add ("formatted %lld negative", gc::String::formatted ("%lld", static_cast<long long> (-9007199254740993LL)));
+        add ("formatted %x 255", gc::String::formatted ("%x", 255u));
+        add ("formatted %X 255", gc::String::formatted ("%X", 255u));
+        add ("formatted %08X 255", gc::String::formatted ("%08X", 255u));
+        add ("formatted %u max", gc::String::formatted ("%u", 4294967295u));
+        add ("formatted %5d 42", gc::String::formatted ("%5d", 42));
+        add ("formatted %-5d 42", gc::String::formatted ("%-5d|", 42));
+        add ("formatted %+d 5", gc::String::formatted ("%+d", 5));
+        add ("formatted percent 100%%", gc::String::formatted ("100%%"));
+        add ("formatted percent %d%%", gc::String::formatted ("%d%%", 50));
+        add ("formatted %d.%03d BPM", gc::String::formatted ("%d.%03d BPM", 120, 500));
+        add ("formatted %d / %d files", gc::String::formatted ("%d / %d files", 3, 10));
         add ("formatted frames line",
-             juce::String::formatted ("%lld frames @%gHz %dch - dropped %lld",
+             gc::String::formatted ("%lld frames @%gHz %dch - dropped %lld",
                                       static_cast<long long> (48000LL), 44100.0, 2,
                                       static_cast<long long> (0LL)));
     }
@@ -267,15 +267,15 @@ void captureTextFormatting (const fs::path& out)
     {
         const std::int64_t values[] = { 0, 1, -1, 255, 9007199254740993LL };
         for (const auto v : values)
-            add ("toHexString(int64) " + std::to_string (v), juce::String::toHexString (v));
+            add ("toHexString(int64) " + std::to_string (v), gc::String::toHexString (v));
 
         add ("toHexString(uint64) max",
-             juce::String::toHexString (static_cast<std::uint64_t> (0xFFFFFFFFFFFFFFFFULL)));
+             gc::String::toHexString (static_cast<std::uint64_t> (0xFFFFFFFFFFFFFFFFULL)));
 
         const std::uint8_t bytes[] = { 0x00, 0x0f, 0x10, 0xff, 0xde, 0xad, 0xbe, 0xef };
-        add ("toHexString(void*,8,1)", juce::String::toHexString (static_cast<const void*> (bytes), 8, 1));
-        add ("toHexString(void*,8,2)", juce::String::toHexString (static_cast<const void*> (bytes), 8, 2));
-        add ("toHexString(void*,8,4)", juce::String::toHexString (static_cast<const void*> (bytes), 8, 4));
+        add ("toHexString(void*,8,1)", gc::String::toHexString (static_cast<const void*> (bytes), 8, 1));
+        add ("toHexString(void*,8,2)", gc::String::toHexString (static_cast<const void*> (bytes), 8, 2));
+        add ("toHexString(void*,8,4)", gc::String::toHexString (static_cast<const void*> (bytes), 8, 4));
     }
 
     writeText (out / "text" / "formatting.tsv", text);
@@ -289,7 +289,7 @@ void captureTextFormatting (const fs::path& out)
 void captureHashing (const fs::path& out)
 {
     std::string text;
-    const auto add = [&text] (const std::string& key, const juce::String& value)
+    const auto add = [&text] (const std::string& key, const gc::String& value)
     {
         text += key;
         text += '\t';
@@ -299,7 +299,7 @@ void captureHashing (const fs::path& out)
         text += '\n';
     };
 
-    add ("empty", juce::String());
+    add ("empty", gc::String());
     add ("A", "A");
     add ("ab", "ab");
     add ("hello", "hello");
@@ -309,12 +309,12 @@ void captureHashing (const fs::path& out)
     add ("123", "123");
     add ("windows-path", "C:\\Users\\steve\\AppData\\Roaming\\GridController\\projects\\Project-1.gcp");
     add ("posix-path", "/data/user/0/uk.steveveitch.gridcontroller/files/projects/Project-1.gcp");
-    add ("utf8", juce::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac"));
+    add ("utf8", gc::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac"));
     std::string longText;
     for (int i = 0; i < 300; ++i)
         longText += static_cast<char> ('a' + (i % 26));
-    add ("long-300", juce::String::fromUTF8 (longText.data(), (int) longText.size()));
-    add ("controls", juce::String ("a\tb\nc\rd"));
+    add ("long-300", gc::String::fromUTF8 (longText.data(), (int) longText.size()));
+    add ("controls", gc::String ("a\tb\nc\rd"));
     add ("mixed", "Track 1 / pad 2");
     add ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
@@ -325,7 +325,7 @@ void captureHashing (const fs::path& out)
 void capturePaths (const fs::path& out)
 {
     std::string text;
-    const auto add = [&text] (const std::string& key, const juce::String& value)
+    const auto add = [&text] (const std::string& key, const gc::String& value)
     {
         text += key;
         text += '\t';
@@ -417,18 +417,18 @@ juce::var makeJsonTree()
     root->setProperty ("int64Large", static_cast<std::int64_t> (9007199254740993LL));
     root->setProperty ("boolTrue", true);
     root->setProperty ("boolFalse", false);
-    root->setProperty ("emptyString", juce::String());
+    root->setProperty ("emptyString", gc::String());
     root->setProperty ("plain", "hello world");
     root->setProperty ("quoted", "say \"hi\"");
     root->setProperty ("backslash", "a\\b");
     root->setProperty ("newline", "line1\nline2");
     root->setProperty ("crlf", "line1\r\nline2");
     root->setProperty ("tab", "a\tb");
-    root->setProperty ("controlChars", juce::String ("\x01\x08\x0c\x1f"));
-    root->setProperty ("del", juce::String ("a\x7f" "b"));
+    root->setProperty ("controlChars", gc::String ("\x01\x08\x0c\x1f"));
+    root->setProperty ("del", gc::String ("a\x7f" "b"));
     root->setProperty ("slash", "a/b");
     root->setProperty ("nonAscii",
-                       juce::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\xb9"));
+                       gc::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\xb9"));
 
     juce::Array<juce::var> mixed;
     mixed.add (static_cast<std::int64_t> (1));
@@ -482,7 +482,7 @@ void captureJson (const fs::path& out)
 
     // Scalar / top-level shapes.
     std::string scalars;
-    const auto addScalar = [&scalars] (const std::string& key, const juce::String& value)
+    const auto addScalar = [&scalars] (const std::string& key, const gc::String& value)
     {
         scalars += key + "\t" + escapeForTsv (value.toStdString()) + "\n";
     };
@@ -517,7 +517,7 @@ void captureJson (const fs::path& out)
     push (std::make_unique<gc::core::undo::SetSwingCommand> (gc::core::kDefaultSwingPercent, 58));
     push (std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (100, 75));
 
-    const juce::String pushesText = gc::core::project::Container::serialise (doc, &stack);
+    const gc::String pushesText = gc::core::project::Container::serialise (doc, &stack);
     writeText (out / "json" / "container-pushes.json", utf8 (pushesText) + "\n");
     writeText (out / "json" / "container-pushes-indented.json",
                utf8 (juce::JSON::toString (juce::JSON::parse (pushesText), false)) + "\n");
@@ -778,7 +778,7 @@ void captureXml (const fs::path& out)
         writeText (out / "xml" / fixture.name, fixture.text);
 
         report += "== " + fixture.name + " ==\n";
-        const auto parsed = juce::XmlDocument::parse (juce::String::fromUTF8 (fixture.text.data(),
+        const auto parsed = juce::XmlDocument::parse (gc::String::fromUTF8 (fixture.text.data(),
                                                                              (int) fixture.text.size()));
         if (parsed == nullptr)
         {
@@ -1043,7 +1043,7 @@ void captureAudio (const fs::path& out)
         const std::vector<char> charBytes (fixture.bytes.begin(), fixture.bytes.end());
 
         gc::core::project::GuardedReader guarded;
-        juce::String reason;
+        gc::String reason;
         if (! gc::core::project::openGuardedReader (charBytes, 10'000'000, guarded, reason).ok)
         {
             // A refusal is behaviour too: record it verbatim (the guarded decode

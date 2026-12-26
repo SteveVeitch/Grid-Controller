@@ -22,7 +22,7 @@ public:
 
 private:
     const AaudioAudioPort& port;
-    juce::String lastRouteKey_;
+    gc::String lastRouteKey_;
     bool firstPoll_ = true;
 };
 } // namespace gc::shell::android

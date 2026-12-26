@@ -10,7 +10,7 @@ namespace
 {
 // Lowercase, unify separators to spaces, pad with spaces so token checks are
 // exact ("hat" never matches inside "what").
-[[nodiscard]] juce::String normalisedName (const juce::String& raw)
+[[nodiscard]] gc::String normalisedName (const gc::String& raw)
 {
     auto s = raw.toLowerCase();
     s = s.replaceCharacter ('_', ' ').replaceCharacter ('-', ' ').replaceCharacter ('.', ' ');
@@ -19,19 +19,19 @@ namespace
     return " " + s.trim() + " ";
 }
 
-[[nodiscard]] bool hasToken (const juce::String& padded, const char* alias)
+[[nodiscard]] bool hasToken (const gc::String& padded, const char* alias)
 {
-    return padded.contains (juce::String (" ") + alias + " ");
+    return padded.contains (gc::String (" ") + alias + " ");
 }
 
-[[nodiscard]] bool hasSub (const juce::String& normalised, const char* alias)
+[[nodiscard]] bool hasSub (const gc::String& normalised, const char* alias)
 {
     return normalised.contains (alias);
 }
 
 // The role a sample name claims, or -1. Rules run specific -> generic, so
 // "open hat" wins before "hat" and "bass drum" wins before "bass".
-[[nodiscard]] int roleForName (const juce::String& raw)
+[[nodiscard]] int roleForName (const gc::String& raw)
 {
     if (raw.trim().isEmpty())
         return -1;
@@ -65,7 +65,7 @@ namespace
 }
 } // namespace
 
-RoleMapping mapPresetRoles (const std::array<juce::String, gc::core::kPadsPerBank>& names,
+RoleMapping mapPresetRoles (const std::array<gc::String, gc::core::kPadsPerBank>& names,
                             const std::array<bool, gc::core::kPadsPerBank>& eligible) noexcept
 {
     RoleMapping mapping;

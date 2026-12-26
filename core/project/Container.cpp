@@ -9,7 +9,7 @@
 
 namespace gc::core::project
 {
-juce::String Container::serialise (const ProjectDoc& doc, const undo::UndoStack* undoHistory)
+gc::String Container::serialise (const ProjectDoc& doc, const undo::UndoStack* undoHistory)
 {
     juce::var root = docToVar (doc);
     if (undoHistory != nullptr)
@@ -24,7 +24,7 @@ juce::String Container::serialise (const ProjectDoc& doc, const undo::UndoStack*
 }
 
 io::PortStatus Container::save (io::IFileAccessPort& fs,
-                                const juce::String& logicalPath,
+                                const gc::String& logicalPath,
                                 const ProjectDoc& doc,
                                 const undo::UndoStack* undoHistory)
 {
@@ -35,10 +35,10 @@ io::PortStatus Container::save (io::IFileAccessPort& fs,
 }
 
 io::PortStatus Container::load (io::IFileAccessPort& fs,
-                                const juce::String& logicalPath,
+                                const gc::String& logicalPath,
                                 ProjectDoc& outDoc,
                                 juce::var* outUndoHistory,
-                                juce::String& outReason)
+                                gc::String& outReason)
 {
     bool exists = false;
     if (auto s = fs.exists (logicalPath, exists); ! s.ok)
@@ -52,7 +52,7 @@ io::PortStatus Container::load (io::IFileAccessPort& fs,
         return io::PortStatus::failure (outReason);
     }
 
-    juce::String jsonText;
+    gc::String jsonText;
     if (auto s = readAllUtf8 (fs, logicalPath, jsonText); ! s.ok)
     {
         outReason = "container load from '" + logicalPath + "': " + s.reason;
@@ -84,7 +84,7 @@ io::PortStatus Container::load (io::IFileAccessPort& fs,
     if (version < 1 || version > kCurrentFormatVersion)
     {
         outReason = "container load from '" + logicalPath + "': unsupported format_version (found "
-                        + juce::String (version) + ", supported 1.." + juce::String (kCurrentFormatVersion) + ")";
+                        + gc::String (version) + ", supported 1.." + gc::String (kCurrentFormatVersion) + ")";
         return io::PortStatus::failure (outReason);
     }
 

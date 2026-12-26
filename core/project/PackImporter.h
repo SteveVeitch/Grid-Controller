@@ -63,7 +63,7 @@ public:
     // verbatim).
     struct UnsupportedKind
     {
-        juce::String kind;
+        gc::String kind;
         int count = 0;
 
         bool operator== (const UnsupportedKind&) const = default;
@@ -73,7 +73,7 @@ public:
     // imported hash; level/pan/tune/band/choke carry the D4 mapping).
     struct KitLayer
     {
-        juce::String sampleName;                 // the .xpm <SampleName> — display name + lookup key
+        gc::String sampleName;                 // the .xpm <SampleName> — display name + lookup key
         int level = gc::core::kDefaultLevel;     // layer Volume ×1000, clamped 0..1000
         int pan = gc::core::kDefaultPan;         // layer Pan (0..1, 0.5 centre) → -100..100
         int tune = gc::core::kDefaultTune;       // layer TuneCoarse, clamped ±24
@@ -95,7 +95,7 @@ public:
 
     struct Kit
     {
-        juce::String programName;        // the .xpm <ProgramName> — the bank's display name
+        gc::String programName;        // the .xpm <ProgramName> — the bank's display name
         int banksNeeded = 1;             // ceil(populatedInstruments / kPadsPerBank)
         std::vector<KitPad> pads;
         std::vector<UnsupportedKind> unsupported;   // this kit's stated counts
@@ -106,32 +106,32 @@ public:
     // The analysis result (the Design Notes' shape, code-owned field names).
     struct Analysis
     {
-        juce::String packTitle;          // Expansion.xml <title>
-        juce::String packIdentifier;     // Expansion.xml <identifier>
+        gc::String packTitle;          // Expansion.xml <title>
+        gc::String packIdentifier;     // Expansion.xml <identifier>
         std::vector<Kit> kits;           // ≤ kMaxKitsPerPackImport
         gc::StringArray wavFiles;      // the samples to import (excluding [Previews])
         gc::StringArray recognizedPatterns;   // .mpcpattern/.sxq filenames (deferred, F4)
         // The TagsCache tags, keyed by the bare sample name's uppercase form
         // (the commit lands them on newly-created entries — D7).
-        std::map<juce::String, gc::StringArray> sampleTags;
+        std::map<gc::String, gc::StringArray> sampleTags;
         bool fromArchive = false;        // the .xpa zip path (the commit resolves bytes from it)
 
         // The analyzed source state the commit needs, CARRIED IN THE ANALYSIS
         // (not on the importer instance): the shells run the analyze and the
         // commit on two DIFFERENT PackImporter objects (a fresh one per thread),
         // so the pack root / archive bytes must travel with the result.
-        juce::String packRoot;                       // folder mode: the resolved pack root
+        gc::String packRoot;                       // folder mode: the resolved pack root
         std::vector<char> archiveBytes;              // archive mode: the port-read .xpa bytes
-        juce::String archivePath;                    // archive mode: the .xpa logical path
+        gc::String archivePath;                    // archive mode: the .xpa logical path
         bool folderHadSubdirectories = false;        // folder mode: a subdir exists (the flat-layout hint)
     };
 
     // One per-file refusal (the error state's list: path + stage + reason).
     struct FileRefusal
     {
-        juce::String path;
-        juce::String stage;
-        juce::String reason;
+        gc::String path;
+        gc::String stage;
+        gc::String reason;
 
         bool operator== (const FileRefusal&) const = default;
     };
@@ -143,7 +143,7 @@ public:
         std::vector<AssetRef> assets;            // every pack sample's hash (lowercase)
         std::vector<PadProgram> programs;        // one per (bank, pad) slot — hash refs only
         std::vector<int> banksNamed;             // the banks whose display name is set
-        std::vector<juce::String> bankNames;     // parallel to banksNamed
+        std::vector<gc::String> bankNames;     // parallel to banksNamed
         int kitsImported = 0;
         int banksTargeted = 0;
         int wavsImported = 0;
@@ -163,8 +163,8 @@ public:
     // file (the zip layout, read through the port — never a raw path).
     // Refusals name what is missing (no Expansion.xml / no .xpm), the caps
     // (kits, files, instruments), and the corrupt/foreign archive stage.
-    [[nodiscard]] io::PortStatus analyze (const juce::String& rootLogicalPath, Analysis& out,
-                                          juce::String& outReason);
+    [[nodiscard]] io::PortStatus analyze (const gc::String& rootLogicalPath, Analysis& out,
+                                          gc::String& outReason);
 
     // Commits the analysed pack: imports every WAV through the ONE importer
     // (tags: pack title + TagsCache tags on newly-created entries; existing
@@ -178,7 +178,7 @@ public:
     // `onProgress` (filesDone, filesTotal) fires per WAV — the busy state's
     // feed (D8); it may be null.
     [[nodiscard]] io::PortStatus commit (const Analysis& analysis, const std::vector<int>& targetBanks,
-                                         LibraryIndex& index, Commit& out, juce::String& outReason,
+                                         LibraryIndex& index, Commit& out, gc::String& outReason,
                                          const std::function<void (int filesDone, int filesTotal)>& onProgress = {});
 
     // The overwrite-targeting helper (D5 — the shells call it before the
@@ -187,10 +187,10 @@ public:
 
     // Truncates a bank display name to the byte bound (D10: truncation is
     // STATED — the caller counts the truncations this helper performs).
-    [[nodiscard]] static juce::String truncateBankName (const juce::String& name);
+    [[nodiscard]] static gc::String truncateBankName (const gc::String& name);
 
     // True when the name needed truncating (the shell states the count).
-    [[nodiscard]] static bool bankNameNeedsTruncation (const juce::String& name);
+    [[nodiscard]] static bool bankNameNeedsTruncation (const gc::String& name);
 
 private:
     // The .xpa path: the archive's bytes (bounded by kMaxImportBytes, read
@@ -198,28 +198,28 @@ private:
     // commit resolves zip entry bytes from them. The folder path holds the
     // analyzed pack root in the Analysis (the commit resolves the cache's bare
     // names against it).
-    [[nodiscard]] io::PortStatus readArchiveBytes (const juce::String& logicalPath,
-                                                   std::vector<char>& outBytes, juce::String& outReason);
+    [[nodiscard]] io::PortStatus readArchiveBytes (const gc::String& logicalPath,
+                                                   std::vector<char>& outBytes, gc::String& outReason);
 
-    [[nodiscard]] io::PortStatus analyzeFolder (const juce::String& rootLogicalPath, Analysis& out,
-                                                juce::String& outReason);
-    [[nodiscard]] io::PortStatus analyzeArchive (const juce::String& logicalPath, Analysis& out,
-                                                 juce::String& outReason);
+    [[nodiscard]] io::PortStatus analyzeFolder (const gc::String& rootLogicalPath, Analysis& out,
+                                                gc::String& outReason);
+    [[nodiscard]] io::PortStatus analyzeArchive (const gc::String& logicalPath, Analysis& out,
+                                                 gc::String& outReason);
 
-    [[nodiscard]] io::PortStatus readFileThroughPort (const juce::String& logicalPath,
+    [[nodiscard]] io::PortStatus readFileThroughPort (const gc::String& logicalPath,
                                                       std::vector<char>& outBytes,
-                                                      juce::String& outReason);
+                                                      gc::String& outReason);
 
     // THE one .xpm parse (both layouts share it): one program's bytes → one
     // Kit. Refusals name the program and the field/stage.
-    [[nodiscard]] static io::PortStatus parseProgramBytes (const juce::String& programName,
+    [[nodiscard]] static io::PortStatus parseProgramBytes (const gc::String& programName,
                                                            const std::vector<char>& bytes,
-                                                           Kit& outKit, juce::String& outReason);
+                                                           Kit& outKit, gc::String& outReason);
 
     // The TagsCache parse (both layouts share it): the cache's bytes → the
     // fileName→flat-tags map (the value0..5 slots concatenated).
     static void parseTagsCacheBytes (const std::vector<char>& bytes,
-                                     std::map<juce::String, gc::StringArray>& outTags);
+                                     std::map<gc::String, gc::StringArray>& outTags);
 
     io::IFileAccessPort& sourceFs_;
     Importer& importer_;
@@ -227,7 +227,7 @@ private:
     // The TagsCache tags for one sample (the commit's helper — the analysis
     // carries the map; empty when the cache has none).
     [[nodiscard]] gc::StringArray sampleTagsOf (const Analysis& analysis,
-                                                  const juce::String& upperSampleName) const
+                                                  const gc::String& upperSampleName) const
     {
         const auto it = analysis.sampleTags.find (upperSampleName);
         return it != analysis.sampleTags.end() ? it->second : gc::StringArray();

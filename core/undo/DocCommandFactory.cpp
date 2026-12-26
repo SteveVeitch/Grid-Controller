@@ -5,8 +5,8 @@
 namespace gc::core::undo::detail
 {
 
-[[nodiscard]] bool rebuildSetTempoRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetTempoRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -18,7 +18,7 @@ namespace gc::core::undo::detail
     }
     if (before < kMinPersistedTempoMilliBpm || after < kMinPersistedTempoMilliBpm)
     {
-        outReason = juce::String ("setTempo record carries a tempo outside the persisted range (must be >= ") + juce::String (kMinPersistedTempoMilliBpm) + ")";
+        outReason = gc::String ("setTempo record carries a tempo outside the persisted range (must be >= ") + gc::String (kMinPersistedTempoMilliBpm) + ")";
         return false;
     }
     outPair.forward = std::make_unique<SetTempoCommand> (before, after);
@@ -26,8 +26,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetCaptureTierRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetCaptureTierRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -42,11 +42,11 @@ namespace gc::core::undo::detail
     // rule (the :14-24 discipline — a rebuilt command must never produce a
     // doc this build's own loader refuses). Both sides must be locked
     // tier values; the refusal names them.
-    juce::String tierReason;
+    gc::String tierReason;
     if (! project::isValidCaptureVelocity (before, tierReason)
         || ! project::isValidCaptureVelocity (after, tierReason))
     {
-        outReason = juce::String ("setCaptureTier record carries a tier outside the locked set: ") + tierReason;
+        outReason = gc::String ("setCaptureTier record carries a tier outside the locked set: ") + tierReason;
         return false;
     }
     outPair.forward = std::make_unique<SetCaptureTierCommand> (before, after);
@@ -54,8 +54,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetTrackMixerRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetTrackMixerRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -71,8 +71,8 @@ namespace gc::core::undo::detail
     if (lb < kMinLevel || lb > kMaxLevel || la < kMinLevel || la > kMaxLevel
         || pb < kMinPan || pb > kMaxPan || pa < kMinPan || pa > kMaxPan)
     {
-        outReason = juce::String ("setTrackMixer record carries a level outside ") + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel)
-                        + " or a pan outside " + juce::String (kMinPan) + ".." + juce::String (kMaxPan);
+        outReason = gc::String ("setTrackMixer record carries a level outside ") + gc::String (kMinLevel) + ".." + gc::String (kMaxLevel)
+                        + " or a pan outside " + gc::String (kMinPan) + ".." + gc::String (kMaxPan);
         return false;
     }
     outPair.forward = std::make_unique<SetTrackMixerCommand> (id, lb, pb, la, pa);
@@ -80,8 +80,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddTrackRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildAddTrackRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 13 (D7): the record may carry the wrapped shape
@@ -120,8 +120,8 @@ namespace gc::core::undo::detail
             }
             if (program.outputTrackId != track.id)
             {
-                outReason = juce::String ("the D7 record's routed program (bank ")
-                                + juce::String (program.bank) + " pad " + juce::String (program.pad)
+                outReason = gc::String ("the D7 record's routed program (bank ")
+                                + gc::String (program.bank) + " pad " + gc::String (program.pad)
                                 + ") does not name the record's track id";
                 return false;
             }
@@ -151,15 +151,15 @@ namespace gc::core::undo::detail
                 }
                 if (clip.trackId != track.id)
                 {
-                    outReason = juce::String ("the story-14 record's clip '") + clip.name
+                    outReason = gc::String ("the story-14 record's clip '") + clip.name
                                     + "' does not name the record's track id";
                     return false;
                 }
                 for (const auto& existing : removedClips)
                     if (existing.id == clip.id)
                     {
-                        outReason = juce::String ("the story-14 record carries a duplicate clip id ")
-                                        + juce::String ((std::int64_t) clip.id);
+                        outReason = gc::String ("the story-14 record carries a duplicate clip id ")
+                                        + gc::String ((std::int64_t) clip.id);
                         return false;
                     }
                 removedClips.push_back (std::move (clip));
@@ -190,16 +190,16 @@ namespace gc::core::undo::detail
                     }
                 if (! namesRecordClip)
                 {
-                    outReason = juce::String ("the story-14 record's span names clip id ")
-                                    + juce::String ((std::int64_t) span.clipId)
+                    outReason = gc::String ("the story-14 record's span names clip id ")
+                                    + gc::String ((std::int64_t) span.clipId)
                                     + ", which is not one of the record's clips";
                     return false;
                 }
                 for (const auto& existing : removedSpans)
                     if (existing == span)
                     {
-                        outReason = juce::String ("the story-14 record carries a duplicate span for clip id ")
-                                        + juce::String ((std::int64_t) span.clipId);
+                        outReason = gc::String ("the story-14 record carries a duplicate span for clip id ")
+                                        + gc::String ((std::int64_t) span.clipId);
                         return false;
                     }
                 removedSpans.push_back (std::move (span));
@@ -226,15 +226,15 @@ namespace gc::core::undo::detail
                 }
                 if (region.trackId != track.id)
                 {
-                    outReason = juce::String ("the story-15 record's region '") + region.name
+                    outReason = gc::String ("the story-15 record's region '") + region.name
                                     + "' does not name the record's track id";
                     return false;
                 }
                 for (const auto& existing : removedRegions)
                     if (existing.id == region.id)
                     {
-                        outReason = juce::String ("the story-15 record carries a duplicate region id ")
-                                        + juce::String ((std::int64_t) region.id);
+                        outReason = gc::String ("the story-15 record carries a duplicate region id ")
+                                        + gc::String ((std::int64_t) region.id);
                         return false;
                     }
                 removedRegions.push_back (std::move (region));
@@ -253,8 +253,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetInsertRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetInsertRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 13: the insert command's record — target (a track id or
@@ -281,13 +281,13 @@ namespace gc::core::undo::detail
     const int slotBudget = masterSlot ? gc::core::kMaxMasterInserts : gc::core::kMaxInsertsPerTrack;
     if (target != gc::core::kNoTrackId && target < 1)
     {
-        outReason = juce::String ("setInsert record carries a non-track target id ") + juce::String ((std::int64_t) target);
+        outReason = gc::String ("setInsert record carries a non-track target id ") + gc::String ((std::int64_t) target);
         return false;
     }
     if (slot < 0 || slot >= slotBudget)
     {
-        outReason = juce::String ("setInsert record's slot ") + juce::String (slot) + " is outside 0.."
-                        + juce::String (slotBudget - 1);
+        outReason = gc::String ("setInsert record's slot ") + gc::String (slot) + " is outside 0.."
+                        + gc::String (slotBudget - 1);
         return false;
     }
     if (before == after)
@@ -300,8 +300,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetMasterMixerRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetMasterMixerRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 13 (D6): the master level's record — the SetTempo clone over
@@ -317,8 +317,8 @@ namespace gc::core::undo::detail
     if (before < kMinLevel || before > kMaxLevel
         || after < kMinLevel || after > kMaxLevel)
     {
-        outReason = juce::String ("setMasterMixer record carries a level outside ")
-                        + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel);
+        outReason = gc::String ("setMasterMixer record carries a level outside ")
+                        + gc::String (kMinLevel) + ".." + gc::String (kMaxLevel);
         return false;
     }
     if (before == after)
@@ -331,8 +331,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetSendRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetSendRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 13 (D2): the send amount's record — a track id, the fixed bus
@@ -350,18 +350,18 @@ namespace gc::core::undo::detail
     }
     if (id < 1)
     {
-        outReason = juce::String ("setSend record carries a non-track id ") + juce::String ((std::int64_t) id);
+        outReason = gc::String ("setSend record carries a non-track id ") + gc::String ((std::int64_t) id);
         return false;
     }
     if (bus < 1 || bus > gc::core::kMaxSendBuses)
     {
-        outReason = juce::String ("setSend record carries a bus outside 1..") + juce::String (gc::core::kMaxSendBuses);
+        outReason = gc::String ("setSend record carries a bus outside 1..") + gc::String (gc::core::kMaxSendBuses);
         return false;
     }
     if (before < 0 || before > 127 || after < 0 || after > 127)
     {
-        outReason = juce::String ("setSend record carries an amount outside 0..127 (")
-                        + juce::String (before) + " / " + juce::String (after) + ")";
+        outReason = gc::String ("setSend record carries an amount outside 0..127 (")
+                        + gc::String (before) + " / " + gc::String (after) + ")";
         return false;
     }
     if (before == after)
@@ -374,8 +374,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddAssetRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildAddAssetRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     project::AssetRef asset;
@@ -422,7 +422,7 @@ namespace gc::core::undo::detail
             }
             if (region.hashHex != asset.hashHex)
             {
-                outReason = juce::String ("the asset record's region '") + region.name
+                outReason = gc::String ("the asset record's region '") + region.name
                                 + "' names hash '" + region.hashHex + "' but the record's asset is '"
                                 + asset.hashHex + "'";
                 return false;
@@ -430,8 +430,8 @@ namespace gc::core::undo::detail
             for (const auto& existing : removedRegions)
                 if (existing.id == region.id)
                 {
-                    outReason = juce::String ("the asset record carries a duplicate region id ")
-                                    + juce::String ((std::int64_t) region.id);
+                    outReason = gc::String ("the asset record carries a duplicate region id ")
+                                    + gc::String ((std::int64_t) region.id);
                     return false;
                 }
             removedRegions.push_back (std::move (region));
@@ -460,8 +460,8 @@ namespace gc::core::undo::detail
             for (const auto& layer : program.layers)
                 if (layer.hashHex != asset.hashHex)
                 {
-                    outReason = juce::String ("the asset record's whole program (bank ")
-                                    + juce::String (program.bank) + " pad " + juce::String (program.pad)
+                    outReason = gc::String ("the asset record's whole program (bank ")
+                                    + gc::String (program.bank) + " pad " + gc::String (program.pad)
                                     + ") names hash '" + layer.hashHex + "' but the record's asset is '"
                                     + asset.hashHex + "'";
                     return false;
@@ -469,8 +469,8 @@ namespace gc::core::undo::detail
             for (const auto& zone : program.zones)
                 if (zone.hashHex != asset.hashHex)
                 {
-                    outReason = juce::String ("the asset record's whole program (bank ")
-                                    + juce::String (program.bank) + " pad " + juce::String (program.pad)
+                    outReason = gc::String ("the asset record's whole program (bank ")
+                                    + gc::String (program.bank) + " pad " + gc::String (program.pad)
                                     + ") names zone hash '" + zone.hashHex + "' but the record's asset is '"
                                     + asset.hashHex + "'";
                     return false;
@@ -501,15 +501,15 @@ namespace gc::core::undo::detail
             for (const auto& existing : patches)
                 if (existing.bank == patch.bank && existing.pad == patch.pad)
                 {
-                    outReason = juce::String ("the asset record carries a duplicate patch for bank ")
-                                    + juce::String (patch.bank) + " pad " + juce::String (patch.pad);
+                    outReason = gc::String ("the asset record carries a duplicate patch for bank ")
+                                    + gc::String (patch.bank) + " pad " + gc::String (patch.pad);
                     return false;
                 }
             if (patch.bank < 0 || patch.bank >= gc::core::kPadBanks || patch.pad < 0 || patch.pad >= gc::core::kPadsPerBank)
             {
-                outReason = juce::String ("the asset record's patch carries a bank/pad outside 0..")
-                                + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                                + juce::String (gc::core::kPadsPerBank - 1);
+                outReason = gc::String ("the asset record's patch carries a bank/pad outside 0..")
+                                + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                                + gc::String (gc::core::kPadsPerBank - 1);
                 return false;
             }
             // The PATCHED side lost the removed hash by construction;
@@ -523,16 +523,16 @@ namespace gc::core::undo::detail
             for (const auto& layer : to.layers)
                 if (layer.hashHex == asset.hashHex)
                 {
-                    outReason = juce::String ("the asset record's patched program (bank ")
-                                    + juce::String (patch.bank) + " pad " + juce::String (patch.pad)
+                    outReason = gc::String ("the asset record's patched program (bank ")
+                                    + gc::String (patch.bank) + " pad " + gc::String (patch.pad)
                                     + ") still references the removed hash '" + asset.hashHex + "'";
                     return false;
                 }
             for (const auto& zone : to.zones)
                 if (zone.hashHex == asset.hashHex)
                 {
-                    outReason = juce::String ("the asset record's patched program (bank ")
-                                    + juce::String (patch.bank) + " pad " + juce::String (patch.pad)
+                    outReason = gc::String ("the asset record's patched program (bank ")
+                                    + gc::String (patch.bank) + " pad " + gc::String (patch.pad)
                                     + ") still references the removed hash '" + asset.hashHex + "' (a zone)";
                     return false;
                 }
@@ -570,9 +570,9 @@ namespace gc::core::undo::detail
             }
             if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank)
             {
-                outReason = juce::String ("the asset record carries a bank/pad outside 0..")
-                                + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                                + juce::String (gc::core::kPadsPerBank - 1);
+                outReason = gc::String ("the asset record carries a bank/pad outside 0..")
+                                + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                                + gc::String (gc::core::kPadsPerBank - 1);
                 return false;
             }
             // The loader's duplicate-(bank, pad) refusal, mirrored (triage
@@ -582,8 +582,8 @@ namespace gc::core::undo::detail
             for (const auto& existing : wholePrograms)
                 if (existing.bank == bank && existing.pad == pad)
                 {
-                    outReason = juce::String ("the asset record carries a duplicate pad assignment for bank ")
-                                    + juce::String (bank) + " pad " + juce::String (pad);
+                    outReason = gc::String ("the asset record carries a duplicate pad assignment for bank ")
+                                    + gc::String (bank) + " pad " + gc::String (pad);
                     return false;
                 }
             // The restored entries reference the record's OWN asset (the
@@ -595,8 +595,8 @@ namespace gc::core::undo::detail
             const auto hash = padObject->getProperty ("hash").toString().toLowerCase();
             if (hash != asset.hashHex)
             {
-                outReason = juce::String ("the asset record's pad entry (bank ") + juce::String (bank)
-                                + " pad " + juce::String (pad) + ") names hash '" + hash
+                outReason = gc::String ("the asset record's pad entry (bank ") + gc::String (bank)
+                                + " pad " + gc::String (pad) + ") names hash '" + hash
                                 + "' but the record's asset is '" + asset.hashHex + "'";
                 return false;
             }
@@ -619,8 +619,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetPadProgramRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetPadProgramRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -633,9 +633,9 @@ namespace gc::core::undo::detail
     }
     if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank)
     {
-        outReason = juce::String ("setPadProgram record carries a bank/pad outside 0..")
-                        + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                        + juce::String (gc::core::kPadsPerBank - 1);
+        outReason = gc::String ("setPadProgram record carries a bank/pad outside 0..")
+                        + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                        + gc::String (gc::core::kPadsPerBank - 1);
         return false;
     }
     SetPadProgramCommand::Slot before, after;
@@ -669,15 +669,15 @@ namespace gc::core::undo::detail
         if (slot->present
             && (slot->program.bank != bank || slot->program.pad != pad))
         {
-            outReason = juce::String ("the setPadProgram record's program names bank ")
-                            + juce::String (slot->program.bank) + " pad " + juce::String (slot->program.pad)
-                            + " but the command targets bank " + juce::String (bank) + " pad " + juce::String (pad);
+            outReason = gc::String ("the setPadProgram record's program names bank ")
+                            + gc::String (slot->program.bank) + " pad " + gc::String (slot->program.pad)
+                            + " but the command targets bank " + gc::String (bank) + " pad " + gc::String (pad);
             return false;
         }
     // An identity record (before == after) that claims to have added
     // assets would rebuild an inverse that removes assets the pad still
     // references — refused here, loudly, instead of at undo time.
-    std::vector<juce::String> addedAssets;
+    std::vector<gc::String> addedAssets;
     const juce::var addedVar = object->getProperty ("addedAssets");
     // A PRESENT addedAssets key must be an array — a silently-skipped
     // non-array would drop the remove-if-added facts and the rebuilt
@@ -700,7 +700,7 @@ namespace gc::core::undo::detail
         }
     if (before == after && ! addedAssets.empty())
     {
-        outReason = juce::String ("the setPadProgram record is an identity (before == after) yet claims it added assets; such a record would remove assets the pad still references");
+        outReason = gc::String ("the setPadProgram record is an identity (before == after) yet claims it added assets; such a record would remove assets the pad still references");
         return false;
     }
     outPair.forward = std::make_unique<SetPadProgramCommand> (bank, pad, before, after);
@@ -708,8 +708,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetStepRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetStepRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -737,10 +737,10 @@ namespace gc::core::undo::detail
     if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
         || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
     {
-        outReason = juce::String ("setStep record carries a bank/pad/step outside 0..")
-                        + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                        + juce::String (gc::core::kPadsPerBank - 1) + "/0.."
-                        + juce::String (gc::core::kMaxPatternLength - 1);
+        outReason = gc::String ("setStep record carries a bank/pad/step outside 0..")
+                        + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                        + gc::String (gc::core::kPadsPerBank - 1) + "/0.."
+                        + gc::String (gc::core::kMaxPatternLength - 1);
         return false;
     }
     SetStepCommand::Slot before, after;
@@ -771,25 +771,25 @@ namespace gc::core::undo::detail
             && (slot->step.bank != bank || slot->step.pad != pad || slot->step.step != stepIndex
                 || slot->step.note != note))
         {
-            outReason = juce::String ("the setStep record names bank ")
-                            + juce::String (slot->step.bank) + " pad " + juce::String (slot->step.pad)
-                            + " step " + juce::String (slot->step.step) + " note " + juce::String (slot->step.note)
-                            + " but the command targets bank " + juce::String (bank)
-                            + " pad " + juce::String (pad) + " step " + juce::String (stepIndex)
-                            + " note " + juce::String (note);
+            outReason = gc::String ("the setStep record names bank ")
+                            + gc::String (slot->step.bank) + " pad " + gc::String (slot->step.pad)
+                            + " step " + gc::String (slot->step.step) + " note " + gc::String (slot->step.note)
+                            + " but the command targets bank " + gc::String (bank)
+                            + " pad " + gc::String (pad) + " step " + gc::String (stepIndex)
+                            + " note " + gc::String (note);
             return false;
         }
     // A rebuilt record must pass the ONE validator's per-step rule — a
     // rebuilt command can never produce a doc this build's loader refuses.
-    juce::String stepReason;
+    gc::String stepReason;
     if (before.present && ! project::isValidPatternStep (before.step, stepReason))
     {
-        outReason = juce::String ("setStep record's before step is outside its persisted range: ") + stepReason;
+        outReason = gc::String ("setStep record's before step is outside its persisted range: ") + stepReason;
         return false;
     }
     if (after.present && ! project::isValidPatternStep (after.step, stepReason))
     {
-        outReason = juce::String ("setStep record's after step is outside its persisted range: ") + stepReason;
+        outReason = gc::String ("setStep record's after step is outside its persisted range: ") + stepReason;
         return false;
     }
     if (before == after)
@@ -802,8 +802,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetStepNoteRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetStepNoteRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -820,17 +820,17 @@ namespace gc::core::undo::detail
     if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
         || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
     {
-        outReason = juce::String ("setStepNote record carries a bank/pad/step outside 0..")
-                        + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                        + juce::String (gc::core::kPadsPerBank - 1) + "/0.."
-                        + juce::String (gc::core::kMaxPatternLength - 1);
+        outReason = gc::String ("setStepNote record carries a bank/pad/step outside 0..")
+                        + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                        + gc::String (gc::core::kPadsPerBank - 1) + "/0.."
+                        + gc::String (gc::core::kMaxPatternLength - 1);
         return false;
     }
     if (note < gc::core::kMinNote || note > gc::core::kMaxNote
         || newNote < gc::core::kMinNote || newNote > gc::core::kMaxNote)
     {
-        outReason = juce::String ("setStepNote record carries a note outside ")
-                        + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote)
+        outReason = gc::String ("setStepNote record carries a note outside ")
+                        + gc::String (gc::core::kMinNote) + ".." + gc::String (gc::core::kMaxNote)
                         + " (a drum record has no note to move)";
         return false;
     }
@@ -844,8 +844,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetPatternLengthRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetPatternLengthRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -853,7 +853,7 @@ namespace gc::core::undo::detail
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("before"), before)
         || ! project::detail::varToInt (object->getProperty ("after"), after))
     {
-        outReason = juce::String (op) + " record lacks integer before/after";
+        outReason = gc::String (op) + " record lacks integer before/after";
         return false;
     }
     // Both sides through the LOADER'S ONE persisted ranges (the
@@ -867,15 +867,15 @@ namespace gc::core::undo::detail
     if (! inRange)
     {
         outReason = op == "setPatternLength"
-                        ? juce::String ("setPatternLength record carries a length outside ")
-                              + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength)
-                        : juce::String ("setSwing record carries a swing outside ")
-                              + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+                        ? gc::String ("setPatternLength record carries a length outside ")
+                              + gc::String (gc::core::kMinPatternLength) + ".." + gc::String (gc::core::kMaxPatternLength)
+                        : gc::String ("setSwing record carries a swing outside ")
+                              + gc::String (gc::core::kMinSwingPercent) + ".." + gc::String (gc::core::kMaxSwingPercent);
         return false;
     }
     if (before == after)
     {
-        outReason = juce::String (op) + " record is an identity (before == after); such a record is not a command";
+        outReason = gc::String (op) + " record is an identity (before == after); such a record is not a command";
         return false;
     }
     if (op == "setPatternLength")
@@ -891,8 +891,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetCountInBarsRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetCountInBarsRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 10: the settings clones' factory branch — the same shape as
@@ -902,7 +902,7 @@ namespace gc::core::undo::detail
     if (object == nullptr || ! project::detail::varToInt (object->getProperty ("before"), before)
         || ! project::detail::varToInt (object->getProperty ("after"), after))
     {
-        outReason = juce::String (op) + " record lacks integer before/after";
+        outReason = gc::String (op) + " record lacks integer before/after";
         return false;
     }
     const bool inRange = op == "setCountInBars"
@@ -913,15 +913,15 @@ namespace gc::core::undo::detail
     if (! inRange)
     {
         outReason = op == "setCountInBars"
-                        ? juce::String ("setCountInBars record carries a count-in outside ")
-                              + juce::String (gc::core::kMinCountInBars) + ".." + juce::String (gc::core::kMaxCountInBars)
-                        : juce::String ("setQuantiseStrength record carries a strength outside ")
-                              + juce::String (gc::core::kMinQuantiseStrength) + ".." + juce::String (gc::core::kMaxQuantiseStrength);
+                        ? gc::String ("setCountInBars record carries a count-in outside ")
+                              + gc::String (gc::core::kMinCountInBars) + ".." + gc::String (gc::core::kMaxCountInBars)
+                        : gc::String ("setQuantiseStrength record carries a strength outside ")
+                              + gc::String (gc::core::kMinQuantiseStrength) + ".." + gc::String (gc::core::kMaxQuantiseStrength);
         return false;
     }
     if (before == after)
     {
-        outReason = juce::String (op) + " record is an identity (before == after); such a record is not a command";
+        outReason = gc::String (op) + " record is an identity (before == after); such a record is not a command";
         return false;
     }
     if (op == "setCountInBars")
@@ -937,8 +937,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildCommitTakeRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildCommitTakeRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 10: the take commit's persisted record — the entry list
@@ -974,17 +974,17 @@ namespace gc::core::undo::detail
                      && (entry.note < gc::core::kMinNote || entry.note > gc::core::kMaxNote)))
         {
             outReason = "the commitTake entry carries a note that is neither the drum sentinel ("
-                            + juce::String (gc::core::kNoteUnset) + ") nor a key inside "
-                            + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote);
+                            + gc::String (gc::core::kNoteUnset) + ") nor a key inside "
+                            + gc::String (gc::core::kMinNote) + ".." + gc::String (gc::core::kMaxNote);
             return false;
         }
         if (entry.bank < 0 || entry.bank >= gc::core::kPadBanks || entry.pad < 0 || entry.pad >= gc::core::kPadsPerBank
             || entry.stepIndex < 0 || entry.stepIndex >= gc::core::kMaxPatternLength)
         {
-            outReason = juce::String ("the commitTake entry carries a bank/pad/step outside 0..")
-                            + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                            + juce::String (gc::core::kPadsPerBank - 1) + "/0.."
-                            + juce::String (gc::core::kMaxPatternLength - 1);
+            outReason = gc::String ("the commitTake entry carries a bank/pad/step outside 0..")
+                            + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                            + gc::String (gc::core::kPadsPerBank - 1) + "/0.."
+                            + gc::String (gc::core::kMaxPatternLength - 1);
             return false;
         }
         if (entryObject->hasProperty ("before"))
@@ -1009,23 +1009,23 @@ namespace gc::core::undo::detail
             if (side->present && (side->step.bank != entry.bank || side->step.pad != entry.pad
                                   || side->step.step != entry.stepIndex || side->step.note != entry.note))
             {
-                outReason = juce::String ("the commitTake entry names bank ")
-                                + juce::String (side->step.bank) + " pad " + juce::String (side->step.pad)
-                                + " step " + juce::String (side->step.step) + " note " + juce::String (side->step.note)
+                outReason = gc::String ("the commitTake entry names bank ")
+                                + gc::String (side->step.bank) + " pad " + gc::String (side->step.pad)
+                                + " step " + gc::String (side->step.step) + " note " + gc::String (side->step.note)
                                 + " but targets bank "
-                                + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
-                                + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
+                                + gc::String (entry.bank) + " pad " + gc::String (entry.pad)
+                                + " step " + gc::String (entry.stepIndex) + " note " + gc::String (entry.note);
                 return false;
             }
-        juce::String stepReason;
+        gc::String stepReason;
         if (entry.before.present && ! project::isValidPatternStep (entry.before.step, stepReason))
         {
-            outReason = juce::String ("the commitTake entry's before step is outside its persisted range: ") + stepReason;
+            outReason = gc::String ("the commitTake entry's before step is outside its persisted range: ") + stepReason;
             return false;
         }
         if (entry.after.present && ! project::isValidPatternStep (entry.after.step, stepReason))
         {
-            outReason = juce::String ("the commitTake entry's after step is outside its persisted range: ") + stepReason;
+            outReason = gc::String ("the commitTake entry's after step is outside its persisted range: ") + stepReason;
             return false;
         }
         if (! entry.after.present || entry.before == entry.after)
@@ -1037,9 +1037,9 @@ namespace gc::core::undo::detail
             if (existing.bank == entry.bank && existing.pad == entry.pad && existing.stepIndex == entry.stepIndex
                 && existing.note == entry.note)
             {
-                outReason = juce::String ("the commitTake record carries a duplicate entry for bank ")
-                                + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
-                                + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
+                outReason = gc::String ("the commitTake record carries a duplicate entry for bank ")
+                                + gc::String (entry.bank) + " pad " + gc::String (entry.pad)
+                                + " step " + gc::String (entry.stepIndex) + " note " + gc::String (entry.note);
                 return false;
             }
         forwardEntries.push_back (std::move (entry));
@@ -1067,8 +1067,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildQuantiseRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildQuantiseRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 10: the quantise's persisted record — the exact captured
@@ -1083,17 +1083,17 @@ namespace gc::core::undo::detail
     }
     if (strength < gc::core::kMinQuantiseStrength || strength > gc::core::kMaxQuantiseStrength)
     {
-        outReason = juce::String ("the quantise record carries a strength outside ")
-                        + juce::String (gc::core::kMinQuantiseStrength) + ".."
-                        + juce::String (gc::core::kMaxQuantiseStrength);
+        outReason = gc::String ("the quantise record carries a strength outside ")
+                        + gc::String (gc::core::kMinQuantiseStrength) + ".."
+                        + gc::String (gc::core::kMaxQuantiseStrength);
         return false;
     }
-    const auto readList = [&] (const char* key, std::vector<std::int64_t>& out, juce::String& reason) -> bool
+    const auto readList = [&] (const char* key, std::vector<std::int64_t>& out, gc::String& reason) -> bool
     {
         const auto listVar = object->getProperty (key);
         if (! listVar.isArray())
         {
-            reason = juce::String ("the quantise record's '") + key + "' is not an array";
+            reason = gc::String ("the quantise record's '") + key + "' is not an array";
             return false;
         }
         for (const auto& offsetVar : *listVar.getArray())
@@ -1101,15 +1101,15 @@ namespace gc::core::undo::detail
             std::int64_t offset = 0;
             if (! project::detail::varToInt (offsetVar, offset))
             {
-                reason = juce::String ("the quantise record's '") + key + "' carries a non-integer offset";
+                reason = gc::String ("the quantise record's '") + key + "' carries a non-integer offset";
                 return false;
             }
             if (offset < -gc::core::kMaxStepOffsetAbsSamples || offset > gc::core::kMaxStepOffsetAbsSamples)
             {
-                reason = juce::String ("the quantise record's '") + key + "' carries offset "
-                                + juce::String ((std::int64_t) offset) + " outside -"
-                                + juce::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples) + ".."
-                                + juce::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples);
+                reason = gc::String ("the quantise record's '") + key + "' carries offset "
+                                + gc::String ((std::int64_t) offset) + " outside -"
+                                + gc::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples) + ".."
+                                + gc::String ((std::int64_t) gc::core::kMaxStepOffsetAbsSamples);
                 return false;
             }
             out.push_back (offset);
@@ -1141,8 +1141,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildImportPadKitRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildImportPadKitRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 16a (D6): the composite pack-import record — the assets, the
@@ -1176,12 +1176,12 @@ namespace gc::core::undo::detail
         for (const auto& existing : assets)
             if (existing.hashHex == hash)
             {
-                outReason = juce::String ("the importPadKit record carries a duplicate asset '") + hash + "'";
+                outReason = gc::String ("the importPadKit record carries a duplicate asset '") + hash + "'";
                 return false;
             }
         assets.push_back (project::AssetRef { hash });
     }
-    std::vector<juce::String> addedAssets;
+    std::vector<gc::String> addedAssets;
     const auto addedVar = object->getProperty ("addedAssets");
     if (! addedVar.isVoid())
     {
@@ -1221,9 +1221,9 @@ namespace gc::core::undo::detail
         if (slot.bank < 0 || slot.bank >= gc::core::kPadBanks
             || slot.pad < 0 || slot.pad >= gc::core::kPadsPerBank)
         {
-            outReason = juce::String ("the importPadKit record's slot carries a bank/pad outside 0..")
-                            + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                            + juce::String (gc::core::kPadsPerBank - 1);
+            outReason = gc::String ("the importPadKit record's slot carries a bank/pad outside 0..")
+                            + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                            + gc::String (gc::core::kPadsPerBank - 1);
             return false;
         }
         if (slotObject->hasProperty ("before"))
@@ -1249,13 +1249,13 @@ namespace gc::core::undo::detail
         for (const auto& existing : slots)
             if (existing.bank == slot.bank && existing.pad == slot.pad)
             {
-                outReason = juce::String ("the importPadKit record carries a duplicate slot for bank ")
-                                + juce::String (slot.bank) + " pad " + juce::String (slot.pad);
+                outReason = gc::String ("the importPadKit record carries a duplicate slot for bank ")
+                                + gc::String (slot.bank) + " pad " + gc::String (slot.pad);
                 return false;
             }
         slots.push_back (std::move (slot));
     }
-    std::array<juce::String, gc::core::kPadBanks> namesBefore, namesAfter;
+    std::array<gc::String, gc::core::kPadBanks> namesBefore, namesAfter;
     if (! project::bankNamesFromVar (object->getProperty ("bankNamesBefore"), namesBefore,
                                      /* strict v11 */ 11, outReason)
         || ! project::bankNamesFromVar (object->getProperty ("bankNamesAfter"), namesAfter,
@@ -1290,8 +1290,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetPadAssignmentRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetPadAssignmentRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // The legacy (story-6) runtime op, persisted by v2-era builds. Both
@@ -1309,9 +1309,9 @@ namespace gc::core::undo::detail
     }
     if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank)
     {
-        outReason = juce::String ("setPadAssignment record carries a bank/pad outside 0..")
-                        + juce::String (gc::core::kPadBanks - 1) + "/0.."
-                        + juce::String (gc::core::kPadsPerBank - 1);
+        outReason = gc::String ("setPadAssignment record carries a bank/pad outside 0..")
+                        + gc::String (gc::core::kPadBanks - 1) + "/0.."
+                        + gc::String (gc::core::kPadsPerBank - 1);
         return false;
     }
     const auto beforeHash = object->getProperty ("before").toString().toLowerCase();
@@ -1332,7 +1332,7 @@ namespace gc::core::undo::detail
     // references — refused here, loudly, instead of at undo time.
     if (beforeHash == afterHash && addedAsset != 0)
     {
-        outReason = juce::String ("setPadAssignment record is an identity (before == after '") + afterHash
+        outReason = gc::String ("setPadAssignment record is an identity (before == after '") + afterHash
                         + "') yet claims it added the asset; such a record would remove an asset the pad still references";
         return false;
     }
@@ -1347,7 +1347,7 @@ namespace gc::core::undo::detail
         after.present = true;
         after.program = project::migrateLegacyPadProgram (bank, pad, afterHash);
     }
-    std::vector<juce::String> addedAssets;
+    std::vector<gc::String> addedAssets;
     if (addedAsset != 0 && afterHash.isNotEmpty())
         addedAssets.push_back (afterHash);
     outPair.forward = std::make_unique<SetPadProgramCommand> (bank, pad, before, after);
@@ -1355,8 +1355,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddClipRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildAddClipRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 14: the clip record (the lenient read — the membership
@@ -1389,16 +1389,16 @@ namespace gc::core::undo::detail
             }
             if (span.clipId != clip.id)
             {
-                outReason = juce::String ("the clip record's span names clip id ")
-                                + juce::String ((std::int64_t) span.clipId) + " but the record's clip is "
-                                + juce::String ((std::int64_t) clip.id);
+                outReason = gc::String ("the clip record's span names clip id ")
+                                + gc::String ((std::int64_t) span.clipId) + " but the record's clip is "
+                                + gc::String ((std::int64_t) clip.id);
                 return false;
             }
             for (const auto& existing : spans)
                 if (existing == span)
                 {
-                    outReason = juce::String ("the clip record carries a duplicate span (bars ")
-                                    + juce::String (span.startBar) + ".." + juce::String (span.endBar) + ")";
+                    outReason = gc::String ("the clip record carries a duplicate span (bars ")
+                                    + gc::String (span.startBar) + ".." + gc::String (span.endBar) + ")";
                     return false;
                 }
             spans.push_back (std::move (span));
@@ -1411,8 +1411,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetClipRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetClipRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -1440,8 +1440,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildLoadClipRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildLoadClipRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 14 (D7/D10): the load-to-live record — the clip and the exact
@@ -1489,8 +1489,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildCommitArrangementRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildCommitArrangementRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 14 (D4): the take commit's record — the exact span list
@@ -1520,8 +1520,8 @@ namespace gc::core::undo::detail
         for (const auto& existing : spans)
             if (existing == span)
             {
-                outReason = juce::String ("the commitArrangement record carries a duplicate span (bars ")
-                                + juce::String (span.startBar) + ".." + juce::String (span.endBar) + ")";
+                outReason = gc::String ("the commitArrangement record carries a duplicate span (bars ")
+                                + gc::String (span.startBar) + ".." + gc::String (span.endBar) + ")";
                 return false;
             }
         spans.push_back (std::move (span));
@@ -1536,8 +1536,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetSpanRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetSpanRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 14 (D6): the place/move/resize/remove record — the optional
@@ -1577,8 +1577,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildAddRegionRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildAddRegionRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 15: the region record (the lenient read — the membership
@@ -1592,10 +1592,10 @@ namespace gc::core::undo::detail
         return false;
     }
     const auto addedVar = object->getProperty (op == "addRegion" ? "addedAsset" : "removeAsset");
-    const juce::String addedHash = addedVar.isVoid() ? juce::String() : addedVar.toString().toLowerCase();
+    const gc::String addedHash = addedVar.isVoid() ? gc::String() : addedVar.toString().toLowerCase();
     if (addedHash.isNotEmpty() && ! project::detail::isContentHash64 (addedHash))
     {
-        outReason = juce::String (op) + " record carries an added-asset hash that is not a 64-digit lowercase hex content hash";
+        outReason = gc::String (op) + " record carries an added-asset hash that is not a 64-digit lowercase hex content hash";
         return false;
     }
     if (op == "addRegion")
@@ -1611,8 +1611,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildSetRegionRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildSetRegionRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     // Story 15 (D7): the place/move/trim/fade/loop/rename record — the
@@ -1641,8 +1641,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildApplyStepPresetRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildApplyStepPresetRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -1664,8 +1664,8 @@ namespace gc::core::undo::detail
         for (const auto& step : state->bankSteps)
             if (step.bank != bank)
             {
-                outReason = juce::String ("the applyStepPreset record targets bank ") + juce::String (bank)
-                                + " but carries a step on bank " + juce::String (step.bank);
+                outReason = gc::String ("the applyStepPreset record targets bank ") + gc::String (bank)
+                                + " but carries a step on bank " + gc::String (step.bank);
                 return false;
             }
     if (before == after)
@@ -1678,8 +1678,8 @@ namespace gc::core::undo::detail
     return true;
 }
 
-[[nodiscard]] bool rebuildImportPatternRecord (const juce::String& op, const juce::var& record,
-                          CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool rebuildImportPatternRecord (const gc::String& op, const juce::var& record,
+                          CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     auto* object = record.getDynamicObject();
@@ -1701,8 +1701,8 @@ namespace gc::core::undo::detail
         for (const auto& step : state->bankSteps)
             if (step.bank != bank)
             {
-                outReason = juce::String ("the importPattern record targets bank ") + juce::String (bank)
-                                + " but carries a step on bank " + juce::String (step.bank);
+                outReason = gc::String ("the importPattern record targets bank ") + gc::String (bank)
+                                + " but carries a step on bank " + gc::String (step.bank);
                 return false;
             }
     if (before == after)
@@ -1718,15 +1718,15 @@ namespace gc::core::undo::detail
 
 namespace gc::core::undo
 {
-[[nodiscard]] bool makeCommandPairFromRecord (const juce::String& op, const juce::var& record,
-                                              CommandPair& outPair, juce::String& outReason)
+[[nodiscard]] bool makeCommandPairFromRecord (const gc::String& op, const juce::var& record,
+                                              CommandPair& outPair, gc::String& outReason)
 {
     gc::ignoreUnused (op);
     for (const auto& handler : kDocCommandRecordHandlers)
         if (op == handler.op)
             return handler.rebuild (op, record, outPair, outReason);
 
-    outReason = juce::String ("unknown undo op '") + op + "' in the persisted history";
+    outReason = gc::String ("unknown undo op '") + op + "' in the persisted history";
     return false;
 }
 } // namespace gc::core::undo

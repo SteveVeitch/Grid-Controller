@@ -22,14 +22,14 @@ public:
     SetTrackMixerCommand (std::int64_t trackId, int levelBeforeIn, int panBeforeIn, int levelAfterIn, int panAfterIn)
         : id (trackId), levelBefore (levelBeforeIn), panBefore (panBeforeIn), levelAfter (levelAfterIn), panAfter (panAfterIn) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return "mixer move on track " + juce::String ((std::int64_t) id)
-             + " (level " + juce::String (levelBefore) + " -> " + juce::String (levelAfter)
-             + ", pan " + juce::String (panBefore) + " -> " + juce::String (panAfter) + ")";
+        return "mixer move on track " + gc::String ((std::int64_t) id)
+             + " (level " + gc::String (levelBefore) + " -> " + gc::String (levelAfter)
+             + ", pan " + gc::String (panBefore) + " -> " + gc::String (panAfter) + ")";
     }
 
-    [[nodiscard]] juce::String op() const override { return "setTrackMixer"; }
+    [[nodiscard]] gc::String op() const override { return "setTrackMixer"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -42,7 +42,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         for (auto& track : doc.tracks)
         {
@@ -50,21 +50,21 @@ public:
                 continue;
             if (track.level != levelBefore || track.pan != panBefore)
             {
-                outReason = juce::String ("track ") + juce::String ((std::int64_t) id) + " no longer matches the recorded pre-state";
+                outReason = gc::String ("track ") + gc::String ((std::int64_t) id) + " no longer matches the recorded pre-state";
                 return nullptr;
             }
             if (levelAfter < kMinLevel || levelAfter > kMaxLevel || panAfter < kMinPan || panAfter > kMaxPan)
             {
-                outReason = juce::String ("refused mixer move on track ") + juce::String ((std::int64_t) id)
-                                + ": level " + juce::String (levelAfter) + " is outside " + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel)
-                                + " or pan " + juce::String (panAfter) + " is outside " + juce::String (kMinPan) + ".." + juce::String (kMaxPan);
+                outReason = gc::String ("refused mixer move on track ") + gc::String ((std::int64_t) id)
+                                + ": level " + gc::String (levelAfter) + " is outside " + gc::String (kMinLevel) + ".." + gc::String (kMaxLevel)
+                                + " or pan " + gc::String (panAfter) + " is outside " + gc::String (kMinPan) + ".." + gc::String (kMaxPan);
                 return nullptr;
             }
             track.level = levelAfter;
             track.pan = panAfter;
             return std::make_unique<SetTrackMixerCommand> (id, levelAfter, panAfter, levelBefore, panBefore);
         }
-        outReason = juce::String ("no track with id ") + juce::String ((std::int64_t) id);
+        outReason = gc::String ("no track with id ") + gc::String ((std::int64_t) id);
         return nullptr;
     }
 
@@ -91,13 +91,13 @@ public:
     SetInsertCommand (std::int64_t target, int slot, project::InsertSlot beforeIn, project::InsertSlot afterIn)
         : target (target), slot (slot), before (std::move (beforeIn)), after (std::move (afterIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set insert on ") + (target == gc::core::kNoTrackId ? juce::String ("master") : juce::String ("track ") + juce::String ((std::int64_t) target))
-             + " slot " + juce::String (slot) + " to type " + juce::String (after.type);
+        return gc::String ("set insert on ") + (target == gc::core::kNoTrackId ? gc::String ("master") : gc::String ("track ") + gc::String ((std::int64_t) target))
+             + " slot " + gc::String (slot) + " to type " + gc::String (after.type);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setInsert"; }
+    [[nodiscard]] gc::String op() const override { return "setInsert"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -109,11 +109,11 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (slot < 0)
         {
-            outReason = juce::String ("refused insert: slot ") + juce::String (slot) + " is negative";
+            outReason = gc::String ("refused insert: slot ") + gc::String (slot) + " is negative";
             return nullptr;
         }
         project::MasterBus* master = nullptr;
@@ -123,9 +123,9 @@ public:
             master = &doc.master;
             if (slot >= gc::core::kMaxMasterInserts)
             {
-                outReason = juce::String ("refused insert: master slot ") + juce::String (slot) + " is outside 0.."
-                                + juce::String (gc::core::kMaxMasterInserts - 1) + " (the "
-                                + juce::String (gc::core::kMaxMasterInserts) + "-slot master budget)";
+                outReason = gc::String ("refused insert: master slot ") + gc::String (slot) + " is outside 0.."
+                                + gc::String (gc::core::kMaxMasterInserts - 1) + " (the "
+                                + gc::String (gc::core::kMaxMasterInserts) + "-slot master budget)";
                 return nullptr;
             }
         }
@@ -139,14 +139,14 @@ public:
                 }
             if (track == nullptr)
             {
-                outReason = juce::String ("refused insert: no track with id ") + juce::String ((std::int64_t) target);
+                outReason = gc::String ("refused insert: no track with id ") + gc::String ((std::int64_t) target);
                 return nullptr;
             }
             if (slot >= gc::core::kMaxInsertsPerTrack)
             {
-                outReason = juce::String ("refused insert: track slot ") + juce::String (slot) + " is outside 0.."
-                                + juce::String (gc::core::kMaxInsertsPerTrack - 1) + " (the "
-                                + juce::String (gc::core::kMaxInsertsPerTrack) + "-slot budget)";
+                outReason = gc::String ("refused insert: track slot ") + gc::String (slot) + " is outside 0.."
+                                + gc::String (gc::core::kMaxInsertsPerTrack - 1) + " (the "
+                                + gc::String (gc::core::kMaxInsertsPerTrack) + "-slot budget)";
                 return nullptr;
             }
             // The loader canonicalises the four-slot row; a directly-constructed
@@ -174,7 +174,7 @@ public:
         project::InsertSlot& current = masterSlot ? master->inserts[(std::size_t) slot] : track->inserts[(std::size_t) slot];
         if (! (current == before))
         {
-            outReason = juce::String ("the insert slot ") + juce::String (slot) + " no longer matches the recorded pre-state";
+            outReason = gc::String ("the insert slot ") + gc::String (slot) + " no longer matches the recorded pre-state";
             return nullptr;
         }
         current = after;
@@ -194,12 +194,12 @@ public:
     SetMasterMixerCommand (int beforeLevel, int afterLevel)
         : before (beforeLevel), after (afterLevel) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set master level ") + juce::String (before) + " -> " + juce::String (after);
+        return gc::String ("set master level ") + gc::String (before) + " -> " + gc::String (after);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setMasterMixer"; }
+    [[nodiscard]] gc::String op() const override { return "setMasterMixer"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -209,18 +209,18 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (doc.master.level != before)
         {
-            outReason = juce::String ("the doc's master level (") + juce::String (doc.master.level)
-                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            outReason = gc::String ("the doc's master level (") + gc::String (doc.master.level)
+                            + ") no longer matches the recorded pre-state (" + gc::String (before) + ")";
             return nullptr;
         }
         if (after < kMinLevel || after > kMaxLevel)
         {
-            outReason = juce::String ("refused master level ") + juce::String (after) + ": outside "
-                            + juce::String (kMinLevel) + ".." + juce::String (kMaxLevel);
+            outReason = gc::String ("refused master level ") + gc::String (after) + ": outside "
+                            + gc::String (kMinLevel) + ".." + gc::String (kMaxLevel);
             return nullptr;
         }
         if (before == after)
@@ -243,13 +243,13 @@ public:
     SetSendCommand (std::int64_t trackId, int bus, int beforeAmount, int afterAmount)
         : id (trackId), bus (bus), before (beforeAmount), after (afterAmount) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set send ") + juce::String (bus) + " on track " + juce::String ((std::int64_t) id)
-             + " " + juce::String (before) + " -> " + juce::String (after);
+        return gc::String ("set send ") + gc::String (bus) + " on track " + gc::String ((std::int64_t) id)
+             + " " + gc::String (before) + " -> " + gc::String (after);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setSend"; }
+    [[nodiscard]] gc::String op() const override { return "setSend"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -261,17 +261,17 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (bus < 1 || bus > gc::core::kMaxSendBuses)
         {
-            outReason = juce::String ("refused send: bus ") + juce::String (bus) + " is outside 1.."
-                            + juce::String (gc::core::kMaxSendBuses);
+            outReason = gc::String ("refused send: bus ") + gc::String (bus) + " is outside 1.."
+                            + gc::String (gc::core::kMaxSendBuses);
             return nullptr;
         }
         if (after < 0 || after > 127)
         {
-            outReason = juce::String ("refused send: amount ") + juce::String (after) + " is outside 0..127";
+            outReason = gc::String ("refused send: amount ") + gc::String (after) + " is outside 0..127";
             return nullptr;
         }
         if (before == after)
@@ -297,7 +297,7 @@ public:
                 }
             if (currentAmount != before)
             {
-                outReason = juce::String ("track ") + juce::String ((std::int64_t) id) + " send bus " + juce::String (bus)
+                outReason = gc::String ("track ") + gc::String ((std::int64_t) id) + " send bus " + gc::String (bus)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -322,7 +322,7 @@ public:
             }
             return std::make_unique<SetSendCommand> (id, bus, after, before);   // the exact inverse
         }
-        outReason = juce::String ("no track with id ") + juce::String ((std::int64_t) id);
+        outReason = gc::String ("no track with id ") + gc::String ((std::int64_t) id);
         return nullptr;
     }
 

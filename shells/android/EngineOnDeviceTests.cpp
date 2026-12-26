@@ -42,7 +42,7 @@ using gc::core::engine::RtTelemetryFrame;
 int legsRun = 0;
 int legsFailed = 0;
 
-void leg (bool ok, const char* name, const juce::String& detail = {})
+void leg (bool ok, const char* name, const gc::String& detail = {})
 {
     ++legsRun;
     if (ok)
@@ -60,13 +60,13 @@ void leg (bool ok, const char* name, const juce::String& detail = {})
 class StdoutServices final : public gc::core::io::IPlatformServicesPort
 {
 public:
-    void log (gc::core::io::LogSeverity, const juce::String& message) override
+    void log (gc::core::io::LogSeverity, const gc::String& message) override
     {
         std::printf ("LOG %s\n", message.toRawUTF8());
         std::fflush (stdout);
     }
 
-    [[nodiscard]] juce::String appDataDirectory() const override { return "appdata"; }
+    [[nodiscard]] gc::String appDataDirectory() const override { return "appdata"; }
 };
 
 //==============================================================================
@@ -144,8 +144,8 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
     leg (engine->readRtTelemetry (rt) && rt.padActiveMask.test (0) && rt.activeVoices == 1
              && rt.lastTriggerPadId == 0 && rt.lastTriggerDeltaSamples == 0,
          "assigned pad hit plays through the ingress (RT mask, delta 0)",
-         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0)
-             + ", delta " + juce::String ((std::int64_t) rt.lastTriggerDeltaSamples));
+         "activeVoices " + gc::String (rt.activeVoices) + ", mask bit " + gc::String (rt.padActiveMask.test (0) ? 1 : 0)
+             + ", delta " + gc::String ((std::int64_t) rt.lastTriggerDeltaSamples));
 
     // 2. The mute command (explicit target end-state) cuts the voice at the
     //    next buffer boundary and blocks the next hit, by design.
@@ -158,7 +158,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
     pull (frames);
     leg (engine->readRtTelemetry (rt) && ! rt.padActiveMask.test (0) && rt.activeVoices == 0,
          "muted pad's voice cuts at the next buffer",
-         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0));
+         "activeVoices " + gc::String (rt.activeVoices) + ", mask bit " + gc::String (rt.padActiveMask.test (0) ? 1 : 0));
 
     if (! engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, 0, 2 * frames).ok)
     {
@@ -168,12 +168,12 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
     pull (2 * frames);
     leg (engine->readRtTelemetry (rt) && rt.activeVoices == 0 && ! rt.padActiveMask.test (0),
          "a hit on the muted pad is dropped by design",
-         "activeVoices " + juce::String (rt.activeVoices));
+         "activeVoices " + gc::String (rt.activeVoices));
 
     EngineTelemetryFrame engineFrame;
     leg (engine->readEngineTelemetry (engineFrame) && engineFrame.padMuteMask.test (0),
          "the mute flag is visible in the engine telemetry mask",
-         "mute mask bit " + juce::String (engineFrame.padMuteMask.test (0) ? 1 : 0));
+         "mute mask bit " + gc::String (engineFrame.padMuteMask.test (0) ? 1 : 0));
 
     // 3. Unmute restores triggering.
     if (! engine->setPadMute (0, false).ok)
@@ -190,7 +190,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
     pull (3 * frames);
     leg (engine->readRtTelemetry (rt) && rt.padActiveMask.test (0) && rt.activeVoices == 1,
          "unmute restores triggering",
-         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit " + juce::String (rt.padActiveMask.test (0) ? 1 : 0));
+         "activeVoices " + gc::String (rt.activeVoices) + ", mask bit " + gc::String (rt.padActiveMask.test (0) ? 1 : 0));
 
     // 4. Out-of-range pad ids refuse visibly at both ports.
     leg (! engine->triggerSample (hashHex, gc::core::kNoTrackId, gc::core::kDefaultCaptureVelocity, gc::core::kPadCount, 0).ok
@@ -306,7 +306,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
     stream = frames;
     leg (engine->readRtTelemetry (rt) && rt.activeVoices == 3 && rt.padActiveMask.test (0),
          "a three-layer hit starts one voice per layer",
-         "activeVoices " + juce::String (rt.activeVoices));
+         "activeVoices " + gc::String (rt.activeVoices));
 
     // 2. The choke cut: pad 1 (group 1) triggers; pad 0's three voices cut
     //    within the buffer and pad 1 starts (AD-18).
@@ -319,9 +319,9 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
     stream += frames;
     leg (engine->readRtTelemetry (rt) && rt.activeVoices == 1 && ! rt.padActiveMask.test (0) && rt.padActiveMask.test (1),
          "a choke-group trigger cuts the sounding voices within one buffer",
-         "activeVoices " + juce::String (rt.activeVoices) + ", pad0 bit "
-             + juce::String (rt.padActiveMask.test (0) ? 1 : 0) + ", pad1 bit "
-             + juce::String (rt.padActiveMask.test (1) ? 1 : 0));
+         "activeVoices " + gc::String (rt.activeVoices) + ", pad0 bit "
+             + gc::String (rt.padActiveMask.test (0) ? 1 : 0) + ", pad1 bit "
+             + gc::String (rt.padActiveMask.test (1) ? 1 : 0));
 
     ringOut (stream);
 
@@ -342,7 +342,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
     stream += frames;
     leg (engine->readRtTelemetry (rt) && rt.activeVoices == 0,
          "a hit on a mute-group member pad is dropped by design",
-         "activeVoices " + juce::String (rt.activeVoices));
+         "activeVoices " + gc::String (rt.activeVoices));
 
     if (! engine->setMuteGroup (2, false).ok)
     {
@@ -359,8 +359,8 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
     stream += frames;
     leg (engine->readRtTelemetry (rt) && rt.activeVoices == 1 && rt.padActiveMask.test (3),
          "disabling a mute group never resurrects; fresh hits play",
-         "activeVoices " + juce::String (rt.activeVoices) + ", mask bit "
-             + juce::String (rt.padActiveMask.test (3) ? 1 : 0));
+         "activeVoices " + gc::String (rt.activeVoices) + ", mask bit "
+             + gc::String (rt.padActiveMask.test (3) ? 1 : 0));
 }
 } // namespace
 
@@ -378,8 +378,8 @@ int main()
 
     // AD-7: bit-identity with the pinned Windows run.
     leg (result.hash == gc::testsupport::kGoldenScenarioHash, "determinism golden (bit-identical with Windows)",
-         "hash " + juce::String::toHexString ((std::int64_t) result.hash)
-             + " != golden " + juce::String::toHexString ((std::int64_t) gc::testsupport::kGoldenScenarioHash));
+         "hash " + gc::String::toHexString ((std::int64_t) result.hash)
+             + " != golden " + gc::String::toHexString ((std::int64_t) gc::testsupport::kGoldenScenarioHash));
 
     // AD-5: the budget refusal is visible in telemetry and every voice continued.
     leg (result.rtAfterBudget.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted
@@ -388,8 +388,8 @@ int main()
     leg (result.rtAfterBudget.activeVoices == gc::core::kMaxVoices
              && result.rtAfterBudget.maxVoicesSeen == gc::core::kMaxVoices,
          "all 64 voices unaffected", "active voices "
-             + juce::String (result.rtAfterBudget.activeVoices) + "/"
-             + juce::String (result.rtAfterBudget.maxVoicesSeen));
+             + gc::String (result.rtAfterBudget.activeVoices) + "/"
+             + gc::String (result.rtAfterBudget.maxVoicesSeen));
 
     // Story 6: the scenario's triggers all carry capture = consuming boundary,
     // and they are hash-level hits (padId -1), which never publish the
@@ -398,16 +398,16 @@ int main()
     // (a hash hit stomping the last pad hit's number) would show here.
     leg (result.rtAfterBudget.lastTriggerDeltaSamples == 0 && result.rtAfterBudget.lastTriggerPadId == -1,
          "hash-level scenario hits leave the measured-delta channel unpolluted",
-         "delta " + juce::String ((std::int64_t) result.rtAfterBudget.lastTriggerDeltaSamples)
-             + " for pad id " + juce::String (result.rtAfterBudget.lastTriggerPadId));
+         "delta " + gc::String ((std::int64_t) result.rtAfterBudget.lastTriggerDeltaSamples)
+             + " for pad id " + gc::String (result.rtAfterBudget.lastTriggerPadId));
 
     // AD-4: stop preserves the position; the playhead is the derivation.
     leg (result.playheadAtStop == 21000 + 48 * 256, "stop preserves position",
-         "playhead at stop " + juce::String ((std::int64_t) result.playheadAtStop)
-             + " != " + juce::String (21000 + 48 * 256));
+         "playhead at stop " + gc::String ((std::int64_t) result.playheadAtStop)
+             + " != " + gc::String (21000 + 48 * 256));
     leg (result.playheadAtEnd == 59000 + (56 - 50) * 256, "playhead is the sample-position derivation",
-         "final playhead " + juce::String ((std::int64_t) result.playheadAtEnd)
-             + " != " + juce::String (59000 + (56 - 50) * 256));
+         "final playhead " + gc::String ((std::int64_t) result.playheadAtEnd)
+             + " != " + gc::String (59000 + (56 - 50) * 256));
 
     //==========================================================================
     // Story 6 pad legs (the pad-ingress/mute-mask subset, ARM64).
@@ -430,16 +430,16 @@ int main()
              "the exporter refused (see the LOG lines)");
         leg (exported.hash == gc::testsupport::kGoldenExportHash,
              "export golden (bit-identical with Windows)",
-             "hash " + juce::String::toHexString ((std::int64_t) exported.hash) + " != golden "
-                 + juce::String::toHexString ((std::int64_t) gc::testsupport::kGoldenExportHash));
+             "hash " + gc::String::toHexString ((std::int64_t) exported.hash) + " != golden "
+                 + gc::String::toHexString ((std::int64_t) gc::testsupport::kGoldenExportHash));
 
         const auto exported441 = gc::testsupport::runExportScenario (services, gc::core::kExportRate44100);
         leg (exported441.ok, "export scenario rendered (24-bit/44.1 kHz)",
              "the exporter refused the declared-rate conversion");
         leg (exported441.hash == gc::testsupport::kGoldenExportHash44100,
              "export golden at 44.1 kHz (bit-identical with Windows)",
-             "hash " + juce::String::toHexString ((std::int64_t) exported441.hash) + " != golden "
-                 + juce::String::toHexString ((std::int64_t) gc::testsupport::kGoldenExportHash44100));
+             "hash " + gc::String::toHexString ((std::int64_t) exported441.hash) + " != golden "
+                 + gc::String::toHexString ((std::int64_t) gc::testsupport::kGoldenExportHash44100));
     }
 
     std::printf ("%d legs, %d failed\n", legsRun, legsFailed);

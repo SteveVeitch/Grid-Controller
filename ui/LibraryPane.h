@@ -54,8 +54,8 @@ public:
     // duration/rate, tags, audition, the recorded-source marking).
     struct Row
     {
-        juce::String name;
-        juce::String hashHex;
+        gc::String name;
+        gc::String hashHex;
         bool recorded = false;          // origin "capture" — the recorded-source chip
         int sampleRate = 0;
         std::int64_t lengthSamples = 0;  // per channel
@@ -69,7 +69,7 @@ public:
     {
         enum class Phase : int { idle = 0, capturing, disabled };
         Phase phase = Phase::idle;
-        juce::String disabledReason;    // the visible refusal naming permission/gate/open stage
+        gc::String disabledReason;    // the visible refusal naming permission/gate/open stage
         bool commitRetryPending = false;   // the disabled state IS a kept-PCM commit retry — the record tap goes through
         double elapsedSeconds = 0.0;
         std::int64_t capturedFrames = 0;
@@ -77,7 +77,7 @@ public:
         int capSeconds = gc::core::kMaxCaptureSeconds;
         double grantedRateHz = 0.0;
         int grantedChannels = 0;
-        juce::String modeReason;        // exclusive/shared + why (the honesty rules)
+        gc::String modeReason;        // exclusive/shared + why (the honesty rules)
 
         bool operator== (const CaptureFeed&) const = default;
     };
@@ -94,8 +94,8 @@ public:
         int filesTotal = 0;             // the busy state's total (mono)
         gc::StringArray summaryLines; // the pack summary (kits→banks, mapped/unsupported counts, refusals)
         gc::StringArray refusalLines; // the error state's per-file list (path + stage)
-        juce::String busyWhat;          // what the busy state is doing ("importing samples" / "analyzing pack")
-        juce::String title;             // the card's heading; empty = the import default (epic-1 retro A3: reset cards)
+        gc::String busyWhat;          // what the busy state is doing ("importing samples" / "analyzing pack")
+        gc::String title;             // the card's heading; empty = the import default (epic-1 retro A3: reset cards)
 
         bool operator== (const ImportFeed&) const = default;
     };
@@ -111,22 +111,22 @@ public:
         virtual void libraryRecordSet (bool recording) = 0;
         // A row tap (or a BACK re-point): the shell opens/feeds that entry's
         // editor (the peaks read is the shell's, off-RT).
-        virtual void libraryRowOpened (const juce::String& hashHex) = 0;
+        virtual void libraryRowOpened (const gc::String& hashHex) = 0;
         // The editor's TRIM commit (one mint: a new hash — AD-19).
-        virtual void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) = 0;
+        virtual void libraryTrimRequested (const gc::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) = 0;
         // The editor's NORMALISE commit (one mint to the fixed −1 dBFS target).
-        virtual void libraryNormaliseRequested (const juce::String& hashHex) = 0;
+        virtual void libraryNormaliseRequested (const gc::String& hashHex) = 0;
         // The editor's assign gesture (the inverse chooser: pad TARGET). ONE
         // undoable SetPadProgramCommand in the shell (the padGridAssignChosen
         // template).
-        virtual void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) = 0;
+        virtual void libraryAssignChosen (const gc::String& hashHex, int bank, int pad) = 0;
         // Story 15 (D9/CAP-3's ledgered leg): the chooser's TRACK target — ONE
         // AddRegionCommand in the shell (a region at the playhead's bar,
         // whole-source trim, loop off; the cache mints first).
-        virtual void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) = 0;
+        virtual void libraryAssignToTrackChosen (const gc::String& hashHex, std::int64_t trackId) = 0;
         // The audition toggle's target state (trigger via the hash-level
         // ingress / stop via stopHashVoices — the shell's side).
-        virtual void libraryAuditionSet (const juce::String& hashHex, bool play) = 0;
+        virtual void libraryAuditionSet (const gc::String& hashHex, bool play) = 0;
         //======================================================================
         // Story 16a (D1/D7/D9): the import control, the tag editor and the
         // removal gesture — the shell owns the platform pickers, the index
@@ -142,14 +142,14 @@ public:
         virtual void libraryImportCancelled() {}
         // The tag editor's DONE commit (D7): the shell applies the ONE
         // LibraryIndex::setTags and persists the index.
-        virtual void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) = 0;
+        virtual void libraryTagsSet (const gc::String& hashHex, const gc::StringArray& tags) = 0;
         // The removal gesture (D9): the shell computes the cascade and either
         // shows the confirmation back (setRemovalConfirmation) or — for an
         // un-referenced entry — applies the ONE RemoveAssetCommand directly.
-        virtual void libraryRemoveRequested (const juce::String& hashHex) = 0;
+        virtual void libraryRemoveRequested (const gc::String& hashHex) = 0;
         // The removal confirmation's explicit proceed (the cascade is the
         // ONE RemoveAssetCommand in the shell).
-        virtual void libraryRemoveConfirmed (const juce::String& hashHex) = 0;
+        virtual void libraryRemoveConfirmed (const gc::String& hashHex) = 0;
         virtual void libraryRemoveCancelled() {}
         // Story 22 (owner request 2026-12-15): RESET PROJECT confirmed — the
         // shell issues the engine's project-reset command and shows the result.
@@ -181,11 +181,11 @@ public:
     // Story 16a (D9): the removal confirmation's feed — the cascade text the
     // shell computed ("this clears pad 3/1 'Kick' and 2 region(s)..."). An
     // empty hash cancels any pending removal overlay.
-    void setRemovalConfirmation (const juce::String& hashHex, const juce::String& cascadeText);
+    void setRemovalConfirmation (const gc::String& hashHex, const gc::String& cascadeText);
     // Story 16a (D5): the pack import's overwrite confirmation feed — the
     // ONE confirmation naming every bank and pad that would be overwritten
     // (with the current pad's sample names). An empty text cancels it.
-    void setImportConfirmation (const juce::String& confirmationText);
+    void setImportConfirmation (const gc::String& confirmationText);
 
     // Story 15 (D9): the chooser's track targets (the shells' 8 doc tracks —
     // forwarded to the open editor's chooser).
@@ -198,17 +198,17 @@ public:
     // Queryable state for the headless tests.
     //==========================================================================
     [[nodiscard]] int numVisibleRows() const { return (int) visibleRows_.size(); }
-    [[nodiscard]] juce::String visibleRowHash (int row) const
+    [[nodiscard]] gc::String visibleRowHash (int row) const
     {
-        return row >= 0 && row < (int) visibleRows_.size() ? visibleRows_[(std::size_t) row].hashHex : juce::String();
+        return row >= 0 && row < (int) visibleRows_.size() ? visibleRows_[(std::size_t) row].hashHex : gc::String();
     }
     [[nodiscard]] bool visibleRowRecorded (int row) const
     {
         return row >= 0 && row < (int) visibleRows_.size() && visibleRows_[(std::size_t) row].recorded;
     }
-    [[nodiscard]] const juce::String& searchQuery() const { return searchQuery_; }
+    [[nodiscard]] const gc::String& searchQuery() const { return searchQuery_; }
     [[nodiscard]] bool editorIsOpen() const { return editorVisible_; }
-    [[nodiscard]] bool isAuditioning (const juce::String& hashHex) const { return auditioningHash_ == hashHex && ! auditioningHash_.isEmpty(); }
+    [[nodiscard]] bool isAuditioning (const gc::String& hashHex) const { return auditioningHash_ == hashHex && ! auditioningHash_.isEmpty(); }
     [[nodiscard]] std::size_t backStackSize() const { return backStack_.size(); }
     // The editor child (the tests drive its gestures through the pane's
     // hosting — the component IS the surface).
@@ -228,7 +228,7 @@ public:
 
     // Story 16a queryables (the states' headless seams).
     [[nodiscard]] ImportFeed importFeed() const { return import_; }
-    [[nodiscard]] const juce::String& tagFilter() const { return tagFilter_; }
+    [[nodiscard]] const gc::String& tagFilter() const { return tagFilter_; }
     [[nodiscard]] bool tagEditorIsOpen() const { return overlay_ == Overlay::tagEditor; }
     [[nodiscard]] bool removalConfirmIsOpen() const { return overlay_ == Overlay::removeConfirm; }
     [[nodiscard]] bool importConfirmIsOpen() const { return overlay_ == Overlay::importConfirm; }
@@ -250,11 +250,11 @@ public:
         overlay_ = Overlay::resetConfirm;
         repaint();
     }
-    [[nodiscard]] const juce::String& overlayHash() const { return overlayHash_; }
+    [[nodiscard]] const gc::String& overlayHash() const { return overlayHash_; }
     [[nodiscard]] int overlayTagCount() const { return (int) overlayTags_.size(); }
-    [[nodiscard]] juce::String overlayTag (int index) const
+    [[nodiscard]] gc::String overlayTag (int index) const
     {
-        return index >= 0 && index < (int) overlayTags_.size() ? overlayTags_[(std::size_t) index] : juce::String();
+        return index >= 0 && index < (int) overlayTags_.size() ? overlayTags_[(std::size_t) index] : gc::String();
     }
     [[nodiscard]] int numTagChips() const { return (int) distinctTags_.size(); }
     // The tag editor's add-field (the tests drive its real text-change path).
@@ -473,7 +473,7 @@ private:
     {
         // The audition overlay's one home is the pane (the row's cell and the
         // editor's toggle share it — loopback-1).
-        auditioningHash_ = play && currentEditorHash_.isNotEmpty() ? currentEditorHash_ : juce::String();
+        auditioningHash_ = play && currentEditorHash_.isNotEmpty() ? currentEditorHash_ : gc::String();
         listener.libraryAuditionSet (currentEditorHash_, play);
         repaint();
     }
@@ -481,7 +481,7 @@ private:
     Listener& listener;
     std::vector<Row> rows_;
     std::vector<Row> visibleRows_;
-    juce::String searchQuery_;           // the filter's mirror (kept in step with searchField)
+    gc::String searchQuery_;           // the filter's mirror (kept in step with searchField)
     juce::TextEditor searchField;        // the token-styled search input (the soft keyboard's host)
     int scrollOffset_ = 0;
 
@@ -490,12 +490,12 @@ private:
 
     // Story 16a (D7): the tag chips + the tag editor's state (UI-transient).
     gc::StringArray distinctTags_;     // the filter chips' list (rebuilt from the rows)
-    juce::String tagFilter_;             // the active chip's tag (empty = no tag filter)
+    gc::String tagFilter_;             // the active chip's tag (empty = no tag filter)
     std::vector<int> chipWidths;         // the chips' painted widths (label-fit)
     Overlay overlay_ = Overlay::none;
-    juce::String overlayHash_;           // the tag editor's / removal's entry
-    juce::String overlayCascadeText_;    // the removal confirmation's cascade text
-    juce::String overlayImportText_;     // the import overwrite confirmation's text
+    gc::String overlayHash_;           // the tag editor's / removal's entry
+    gc::String overlayCascadeText_;    // the removal confirmation's cascade text
+    gc::String overlayImportText_;     // the import overwrite confirmation's text
     gc::StringArray overlayTags_;      // the tag editor's working draft (committed on DONE)
     juce::TextEditor tagAddField;        // the tag editor's add-field (the soft keyboard's host)
 
@@ -505,14 +505,14 @@ private:
     bool editorVisible_ = false;
     struct BackFrame
     {
-        juce::String hashHex;
+        gc::String hashHex;
         std::int64_t inFrame = 0;
         std::int64_t outFrame = 0;
     };
     std::vector<BackFrame> backStack_;
-    juce::String currentEditorHash_;
+    gc::String currentEditorHash_;
     std::optional<std::pair<std::int64_t, std::int64_t>> pendingHandles_;   // a BACK re-point's restored handles
-    juce::String auditioningHash_;       // the commanded audition overlay (loopback-1)
+    gc::String auditioningHash_;       // the commanded audition overlay (loopback-1)
 
     // The scroll gesture (touch lists): a drag on the rows area scrolls; a tap
     // (below the move threshold) opens the row.

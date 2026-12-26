@@ -74,8 +74,8 @@ public:
     // srcLength * projectRate / srcRate, per-channel Catmull-Rom — this call
     // implements it verbatim.
     // An already-hydrated entry is re-marked present instead of re-decoded.
-    [[nodiscard]] io::PortStatus hydrate (io::IFileAccessPort& storeFs, const juce::String& storeDirectory,
-                                          const juce::String& hashHex, int projectRateHz);
+    [[nodiscard]] io::PortStatus hydrate (io::IFileAccessPort& storeFs, const gc::String& storeDirectory,
+                                          const gc::String& hashHex, int projectRateHz);
 
     // Engine thread. Keeps exactly the given hash keys in the map; every other
     // hydrated entry leaves the map at `removalGeneration` (the generation of the

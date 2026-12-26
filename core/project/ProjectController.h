@@ -55,21 +55,21 @@ public:
     // A fresh doc at a logical path. The lock is acquired immediately; nothing is
     // written until the first save (serialization writes post-command state).
     // Refused visibly when the project file already exists or the lock is held.
-    [[nodiscard]] io::PortStatus create (const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus create (const gc::String& logicalPath);
 
     // Lock protocol + version-gated load + relink. Refusal carries a visible
     // reason (a second instance gets one naming the held lock — its read-only
     // fallback is openReadonly).
-    [[nodiscard]] io::PortStatus open (const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus open (const gc::String& logicalPath);
 
     // Read-only fallback (AD-11): no lock, no autosave, no save — and visible.
-    [[nodiscard]] io::PortStatus openReadonly (const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus openReadonly (const gc::String& logicalPath);
 
     // CAP-1 process-death restore: prefers the last autosave whenever one exists
     // (it is only present while newer than the last explicit save), loading the
     // project file when the autosave is absent and falling back to it with a
     // visible log when the autosave is corrupt; refused when neither exists.
-    [[nodiscard]] io::PortStatus openOrRestore (const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus openOrRestore (const gc::String& logicalPath);
 
     // Explicit save: the project's own logical path, quiescence-gated. A request
     // mid-command is deferred at the gate (logged with a reason) and applied at
@@ -119,42 +119,42 @@ public:
     // file (same directory) — the project file's name plus the source path's
     // hash (no absolute paths ever enter the doc or the container; same-named
     // projects in different directories never share a slot).
-    [[nodiscard]] static juce::String autosavePathFor (io::IPlatformServicesPort& services, const juce::String& projectLogicalPath);
-    [[nodiscard]] juce::String autosavePathFor (const juce::String& projectLogicalPath) const;
+    [[nodiscard]] static gc::String autosavePathFor (io::IPlatformServicesPort& services, const gc::String& projectLogicalPath);
+    [[nodiscard]] gc::String autosavePathFor (const gc::String& projectLogicalPath) const;
 
     // Story 34 (D34-a/D34-b): the named projects store. The shell creates the
     // projects directory (the file port has no mkdir, the library-store
     // precedent). A project's name is its file stem: letters, digits, '-' and
     // '_', 1..32 characters, unique ignoring case.
-    [[nodiscard]] static juce::String projectsDirectoryFor (io::IPlatformServicesPort& services);
-    [[nodiscard]] static juce::String registryPathFor (io::IPlatformServicesPort& services);
-    [[nodiscard]] static juce::String projectPathFor (io::IPlatformServicesPort& services, const juce::String& name);
-    [[nodiscard]] static bool isValidProjectName (const juce::String& name, juce::String& outReason);
-    [[nodiscard]] static juce::String nextDefaultProjectName (const std::vector<juce::String>& existing);
+    [[nodiscard]] static gc::String projectsDirectoryFor (io::IPlatformServicesPort& services);
+    [[nodiscard]] static gc::String registryPathFor (io::IPlatformServicesPort& services);
+    [[nodiscard]] static gc::String projectPathFor (io::IPlatformServicesPort& services, const gc::String& name);
+    [[nodiscard]] static bool isValidProjectName (const gc::String& name, gc::String& outReason);
+    [[nodiscard]] static gc::String nextDefaultProjectName (const std::vector<gc::String>& existing);
     // Enumerates the projects store: keeps '.gcp' entries that are files, sorted
     // case-insensitively. A missing directory is an empty list.
-    [[nodiscard]] io::PortStatus listProjects (std::vector<juce::String>& outNames) const;
+    [[nodiscard]] io::PortStatus listProjects (std::vector<gc::String>& outNames) const;
     // The open project's stem (empty when none is open).
-    [[nodiscard]] const juce::String& projectName() const { return projectName_; }
+    [[nodiscard]] const gc::String& projectName() const { return projectName_; }
 
     // The registry file <appData>/projects.json:
     // { "format": 1, "active": "<name>", "recent": ["<name>", ...] }.
     // activeProjectName() loads the registry once.
-    [[nodiscard]] const juce::String& activeProjectName() const;
+    [[nodiscard]] const gc::String& activeProjectName() const;
 
     // Story 34 (D34-h): move the legacy single project (and its autosave) into
     // the projects store as Project-1 on first launch. Idempotent; a failed
     // rename leaves the legacy files in place and reports the reason.
-    [[nodiscard]] io::PortStatus migrateLegacyProject (const juce::String& legacyLogicalPath);
+    [[nodiscard]] io::PortStatus migrateLegacyProject (const gc::String& legacyLogicalPath);
 
     // Story 34 (D34-f): create a named project in the store, written at once
     // (fresh container via stage+commit), then the in-memory default state;
     // registry active = name.
-    [[nodiscard]] io::PortStatus createNamed (const juce::String& name, bool makeRegistryActive = true);
+    [[nodiscard]] io::PortStatus createNamed (const gc::String& name, bool makeRegistryActive = true);
 
     // Story 34: remember a project as registry active/recent (the launch
     // fallback and any shell-side open path use this one entry point).
-    void rememberProjectUsed (const juce::String& name);
+    void rememberProjectUsed (const gc::String& name);
 
     // Story 34 (D34-d): switch the open project to a named project in the
     // store, under serializationMutex_. The outgoing project is saved as an
@@ -163,11 +163,11 @@ public:
     // failure the previous project is re-opened so the user is never left with
     // nothing open, and the refusal is returned. The registry's active project
     // follows the switch.
-    [[nodiscard]] io::PortStatus switchTo (const juce::String& name);
+    [[nodiscard]] io::PortStatus switchTo (const gc::String& name);
     // The path form the engine's projectOpen handler calls (D34-g): the same
     // switch body, without the name validation. A path inside the projects
     // store updates the registry.
-    [[nodiscard]] io::PortStatus switchToPath (const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus switchToPath (const gc::String& logicalPath);
 
     // Story 34.3: the open-project management operations, under
     // serializationMutex_. Rename writes the current state to the new path
@@ -176,40 +176,40 @@ public:
     // new path with the source left open (registry active unchanged); delete
     // refuses the open project (D34-e) and otherwise removes the project file,
     // its autosave and a stale lock, updating the registry.
-    [[nodiscard]] io::PortStatus renameOpenProject (const juce::String& newName);
-    [[nodiscard]] io::PortStatus duplicateOpenProject (const juce::String& newName);
-    [[nodiscard]] io::PortStatus deleteProject (const juce::String& name);
+    [[nodiscard]] io::PortStatus renameOpenProject (const gc::String& newName);
+    [[nodiscard]] io::PortStatus duplicateOpenProject (const gc::String& newName);
+    [[nodiscard]] io::PortStatus deleteProject (const gc::String& name);
 
     // AD-26: the app-scoped library index path and the blob store directory —
     // the two homes story 4's importer and the shells place their data (the
     // shell owns creating the directories; the file port has no mkdir). Static
     // forms mirror autosavePathFor: usable before any controller exists.
-    [[nodiscard]] static juce::String libraryIndexPathFor (io::IPlatformServicesPort& services);
-    [[nodiscard]] juce::String libraryIndexPath() const;
-    [[nodiscard]] static juce::String libraryStoreDirectoryFor (io::IPlatformServicesPort& services);
-    [[nodiscard]] juce::String libraryStoreDirectory() const;
+    [[nodiscard]] static gc::String libraryIndexPathFor (io::IPlatformServicesPort& services);
+    [[nodiscard]] gc::String libraryIndexPath() const;
+    [[nodiscard]] static gc::String libraryStoreDirectoryFor (io::IPlatformServicesPort& services);
+    [[nodiscard]] gc::String libraryStoreDirectory() const;
 
     // Releases the lock (close the handle, then remove the lock file).
     [[nodiscard]] io::PortStatus close();
 
 private:
-    [[nodiscard]] io::PortStatus loadFrom (const juce::String& logicalPath, bool acquireLock);
+    [[nodiscard]] io::PortStatus loadFrom (const gc::String& logicalPath, bool acquireLock);
     [[nodiscard]] io::PortStatus closeLocked();
-    [[nodiscard]] io::PortStatus switchToPathLocked (const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus switchToPathLocked (const gc::String& logicalPath);
     // Callers hold serializationMutex_.
-    [[nodiscard]] io::PortStatus saveTo (const juce::String& logicalPath, const juce::String& what);
-    [[nodiscard]] io::PortStatus acquireLockFor (const juce::String& projectLogicalPath);
+    [[nodiscard]] io::PortStatus saveTo (const gc::String& logicalPath, const gc::String& what);
+    [[nodiscard]] io::PortStatus acquireLockFor (const gc::String& projectLogicalPath);
     void releaseLock();
     void resolveAssetsAndLog();
-    void log (io::LogSeverity severity, const juce::String& message) const;
+    void log (io::LogSeverity severity, const gc::String& message) const;
 
     // Story 34 registry helpers (under serializationMutex_ or message-thread
     // only): load once, stage+commit write, and remember a project as active.
     void loadRegistry() const;
     [[nodiscard]] io::PortStatus writeRegistry();
-    void noteProjectUsed (const juce::String& name);
-    [[nodiscard]] static juce::String legacyAutosavePathFor (io::IPlatformServicesPort& services, const juce::String& projectLogicalPath);
-    [[nodiscard]] static juce::String stemForProjectPath (const juce::String& projectLogicalPath);
+    void noteProjectUsed (const gc::String& name);
+    [[nodiscard]] static gc::String legacyAutosavePathFor (io::IPlatformServicesPort& services, const gc::String& projectLogicalPath);
+    [[nodiscard]] static gc::String stemForProjectPath (const gc::String& projectLogicalPath);
 
     // Epic-1 retro A5 (F3): serialises tick()/save()/resetToNewProject()/close()
     // across the engine thread (reset) and the message thread (tick). Non-RT
@@ -224,9 +224,9 @@ private:
     ProjectDoc doc_;
     undo::UndoStack undo_ { doc_ };   // declared after doc_: the stack operates on it
     Container::RelinkReport relinkReport_;
-    juce::String projectPath_;
-    juce::String projectName_;
-    juce::String lockPath_;
+    gc::String projectPath_;
+    gc::String projectName_;
+    gc::String lockPath_;
     io::FileHandle lockHandle_ = io::kInvalidFileHandle;
     bool isOpen_ = false;
     bool readOnly_ = false;
@@ -239,7 +239,7 @@ private:
     std::atomic<bool> lastWriteWasAutosave_ { false };
     // Story 34: the registry mirror (mutable so activeProjectName() is const).
     mutable bool registryLoaded_ = false;
-    mutable juce::String activeProject_;
-    mutable std::vector<juce::String> recentProjects_;
+    mutable gc::String activeProject_;
+    mutable std::vector<gc::String> recentProjects_;
 };
 } // namespace gc::core::project

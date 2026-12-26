@@ -109,7 +109,7 @@ public:
     // first; on success the engine clears its performance/clip state, stops at
     // bar 0, cuts voices and bumps resetGeneration; a refusal leaves everything
     // untouched.
-    [[nodiscard]] io::PortStatus openProject (const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus openProject (const gc::String& logicalPath);
     // Explicit target end-state, never a bare toggle (AD-22).
     [[nodiscard]] io::PortStatus setMetronome (bool enabled);
     // Story 13 (D4/AD-22/AD-24): track mute and solo are ENGINE state — the
@@ -207,7 +207,7 @@ public:
     // boundary (the pad-mute cut mechanism class) and only for that hash's
     // voices; a stop with nothing playing is a silent no-op. The hash is the
     // 64-digit hex content hash (case-insensitive; canonicalised here).
-    [[nodiscard]] io::PortStatus stopHashVoices (const juce::String& hashHex);
+    [[nodiscard]] io::PortStatus stopHashVoices (const gc::String& hashHex);
     // Story 10 (AD-10): the undo/redo ops — applied ON the engine thread (the
     // same single-doc-mutator discipline as executeDocCommand); an empty side
     // refuses visibly (telemetry). The revision notice re-scopes the
@@ -245,7 +245,7 @@ public:
     // boundary) is not clamped or bounded: the hit still triggers, and its
     // staleness — unbounded by design; the ring bounds waiting, not stamp age —
     // is exactly what the published delta shows (triage #10).
-    [[nodiscard]] io::PortStatus triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity,
+    [[nodiscard]] io::PortStatus triggerSample (const gc::String& hashHex, std::int64_t trackId, int velocity,
                                                 int padId, std::int64_t captureStreamPosition,
                                                 IngressSource source = IngressSource::performance);
 
@@ -567,7 +567,7 @@ private:
     // Story 22: the project reset's one implementation (engine thread only).
     void applyProjectReset (std::uint64_t sequence);
     // Story 34: the project switch's one implementation (engine thread only).
-    void applyProjectOpen (std::uint64_t sequence, const juce::String& logicalPath);
+    void applyProjectOpen (std::uint64_t sequence, const gc::String& logicalPath);
     // Story 34: the post-success swap teardown shared by reset and open (the
     // controller has already replaced the project).
     void clearStateForProjectSwap (std::uint64_t sequence);
@@ -625,7 +625,7 @@ private:
     void walkArrangementSpans (std::int64_t curBar);
     void applySpanSetAt (std::int64_t bar);
     void recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar);
-    void noteSpanTakeDrop (const juce::String& why);
+    void noteSpanTakeDrop (const gc::String& why);
     void commitArrangementTake();
     void syncSessionTakeHold();
     void rebuildClipStatesFromDoc();
@@ -709,7 +709,7 @@ private:
     void recordRelease (int padId, int note, std::int64_t captureTransport);
 
     [[nodiscard]] io::PortStatus pushCommand (EngineCommand&& command);
-    void noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail = "");
+    void noteEngineRefusal (RefusalCode code, const gc::String& reason, const char* detail = "");
 
     // Story 26.4 (Epic 1 retro A11): the per-command-kind bodies of
     // applyCommand, one private handler each - defined in EngineApply.cpp.
@@ -785,7 +785,7 @@ private:
     project::ProjectController& controller_;
     io::IFileAccessPort& storeFs_;
     io::IPlatformServicesPort& services_;
-    juce::String storeDirectory_;
+    gc::String storeDirectory_;
 
     SpscQueue<EngineCommand, kCommandQueueCapacity> commands_;
     SpscQueue<NoteEvent, kNoteIngressCapacity> ingress_;
@@ -850,7 +850,7 @@ private:
     bool locateAnchorPending_ = false;
     // Story 33 D33-d: the pending slow-apply measurement (engine thread only).
     std::chrono::steady_clock::time_point slowApplyStart_ {};
-    juce::String slowApplyLabel_;
+    gc::String slowApplyLabel_;
     bool slowApplyPending_ = false;
 
     // ---- story-14 engine-thread clip/arrangement state (AD-24: engine state
@@ -907,7 +907,7 @@ private:
     // their cache paths (the ONE importer's streamCachePathFor — parallel
     // arrays; engine-thread only).
     TrackStreamer::RegionRow regionRows_[kMaxTracks][kMaxRegionsTotal] {};
-    juce::String regionCachePaths_[kMaxTracks][kMaxRegionsTotal] {};
+    gc::String regionCachePaths_[kMaxTracks][kMaxRegionsTotal] {};
     int regionRowCount_[kMaxTracks] {};
     std::int64_t lastMissingRegion_[kMaxTracks] {};   // the named missing-cache refusal's latch
 

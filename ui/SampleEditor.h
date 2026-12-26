@@ -95,8 +95,8 @@ public:
     struct EntryFeed
     {
         bool open = false;              // false: the editor is closed (the list shows)
-        juce::String hashHex;
-        juce::String name;
+        gc::String hashHex;
+        gc::String name;
         int sampleRate = 0;
         int channels = 0;
         std::int64_t lengthSamples = 0;
@@ -168,7 +168,7 @@ public:
     //==========================================================================
     [[nodiscard]] std::int64_t getInFrame() const noexcept { return inFrame; }
     [[nodiscard]] std::int64_t getOutFrame() const noexcept { return outFrame; }
-    [[nodiscard]] const juce::String& lastRefusal() const noexcept { return refusal; }
+    [[nodiscard]] const gc::String& lastRefusal() const noexcept { return refusal; }
     [[nodiscard]] bool chooserOpen() const noexcept { return showChooser; }
     [[nodiscard]] bool isAuditioning() const noexcept { return auditioning; }
     [[nodiscard]] int selectedChooserBank() const noexcept { return chooserBank; }
@@ -180,9 +180,9 @@ public:
     [[nodiscard]] int xAtFrame (std::int64_t frame) const;
     // Story 37 (D37-d): pure readout formatting - mm:ss.mmm from frames at
     // the entry's stored sample rate, and the full info line.
-    [[nodiscard]] static juce::String formatFrames (std::int64_t frames, int sampleRate);
-    [[nodiscard]] static juce::String metaText (int channels, int sampleRate, std::int64_t lengthSamples);
-    [[nodiscard]] juce::String infoLineText() const;
+    [[nodiscard]] static gc::String formatFrames (std::int64_t frames, int sampleRate);
+    [[nodiscard]] static gc::String metaText (int channels, int sampleRate, std::int64_t lengthSamples);
+    [[nodiscard]] gc::String infoLineText() const;
 
     //==========================================================================
     // Geometry (public so the headless tests can assert the 44 dp floor and
@@ -361,7 +361,7 @@ private:
     bool showChooser = false;
     bool auditioning = false;      // the commanded overlay (loopback-1)
     int chooserBank = 0;
-    juce::String refusal;          // the visible reason (transient, replaced on the next gesture)
+    gc::String refusal;          // the visible reason (transient, replaced on the next gesture)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SampleEditor)
 };

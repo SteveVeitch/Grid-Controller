@@ -378,7 +378,7 @@ private:
         return type >= 0 && type <= gc::core::kEffectTypeCount ? names[type] : "?";
     }
 
-    [[nodiscard]] static juce::String paramLabel (int type, int paramId)
+    [[nodiscard]] static gc::String paramLabel (int type, int paramId)
     {
         static const char* filterNames[2] = { "CUT", "RES" };
         static const char* eqNames[4] = { "LO", "MID", "HI", "F" };
@@ -398,7 +398,7 @@ private:
             case gc::core::kEffectSaturation: names = satNames; count = 2; break;
             default: break;
         }
-        return paramId < count ? juce::String (names[paramId]) : juce::String();
+        return paramId < count ? gc::String (names[paramId]) : gc::String();
     }
 
     Listener& listener;

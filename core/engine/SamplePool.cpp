@@ -142,10 +142,10 @@ SamplePool::Entry* SamplePool::findFreeSlot() noexcept
     return nullptr;
 }
 
-io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::String& storeDirectory,
-                                    const juce::String& hashHexIn, int projectRateHz)
+io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const gc::String& storeDirectory,
+                                    const gc::String& hashHexIn, int projectRateHz)
 {
-    const juce::String hashHex = hashHexIn.toLowerCase();
+    const gc::String hashHex = hashHexIn.toLowerCase();
     if (hashHex.length() != 64)
         return io::PortStatus::failure ("sample pool hydration refused: '" + hashHex
                                             + "' is not a 64-digit hex content hash (AD-9: assets are hex hashes, never paths)");
@@ -164,7 +164,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
 
     // Bounded blob read through the port (the blob was written by the importer
     // from validated source bytes; the budget guard is defence in depth).
-    const juce::String blobPath = gc::Path (storeDirectory).getChildFile (hashHex).getFullPathName();
+    const gc::String blobPath = gc::Path (storeDirectory).getChildFile (hashHex).getFullPathName();
     std::vector<char> bytes;
     {
         io::FileHandle handle = io::kInvalidFileHandle;
@@ -187,8 +187,8 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
             {
                 gc::ignoreUnused (storeFs.close (handle));
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex + "': refused: the blob is "
-                                                + juce::String ((std::int64_t) bytes.size()) + " bytes, above the "
-                                                + juce::String ((std::int64_t) gc::core::kMaxImportBytes) + "-byte budget");
+                                                + gc::String ((std::int64_t) bytes.size()) + " bytes, above the "
+                                                + gc::String ((std::int64_t) gc::core::kMaxImportBytes) + "-byte budget");
             }
         }
         if (auto s = storeFs.close (handle); ! s.ok)
@@ -198,7 +198,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
         return io::PortStatus::failure ("sample pool hydration of '" + hashHex + "': refused: the blob is empty");
 
     project::GuardedReader guarded;
-    juce::String reason;
+    gc::String reason;
     if (auto s = project::openGuardedReader (bytes, gc::core::kMaxDecodedSamples, guarded, reason); ! s.ok)
         return io::PortStatus::failure ("sample pool hydration of '" + hashHex + "': " + reason);
 
@@ -213,7 +213,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
     const std::int64_t outLen = srcLength * projectRateHz / srcRate;
     if (outLen <= 0)
         return io::PortStatus::failure ("sample pool hydration of '" + hashHex + "': refused: converts to no samples at "
-                                        + juce::String (projectRateHz) + " Hz");
+                                        + gc::String (projectRateHz) + " Hz");
     const std::size_t pcmBytes = (std::size_t) outLen * (std::size_t) guarded.channels * sizeof (float);
 
     // The kSamplePoolBytes gate, with the numbers, BEFORE any allocation: the
@@ -221,15 +221,15 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
     if (bytesUsed_ + (std::int64_t) pcmBytes > (std::int64_t) maxBytes_)
     {
         return io::PortStatus::failure ("sample pool: refusing '" + hashHex + "': "
-                                        + juce::String (bytesUsed_) + " hydrated bytes + "
-                                        + juce::String ((std::int64_t) pcmBytes) + " needed exceed the "
-                                        + juce::String ((std::int64_t) maxBytes_) + "-byte pool budget");
+                                        + gc::String (bytesUsed_) + " hydrated bytes + "
+                                        + gc::String ((std::int64_t) pcmBytes) + " needed exceed the "
+                                        + gc::String ((std::int64_t) maxBytes_) + "-byte pool budget");
     }
 
     Entry* slot = findFreeSlot();
     if (slot == nullptr)
-        return io::PortStatus::failure (juce::String ("sample pool: refusing '") + hashHex + "': all "
-                                        + juce::String (kMaxSamplePoolEntries) + " pool entries are in use");
+        return io::PortStatus::failure (gc::String ("sample pool: refusing '") + hashHex + "': all "
+                                        + gc::String (kMaxSamplePoolEntries) + " pool entries are in use");
 
     // Planar storage: ch0[0..outLen), then ch1[0..outLen) for stereo.
     auto storage = std::make_unique<float[]> ((std::size_t) outLen * (std::size_t) guarded.channels);
@@ -249,7 +249,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
                                  storage.get() + (std::size_t) outLen + (guarded.channels > 1 ? done : 0) };
             if (! guarded.reader->read (pointers, guarded.channels, done, chunk))
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex
-                                                + "': decode failed mid-stream at sample " + juce::String ((std::int64_t) done));
+                                                + "': decode failed mid-stream at sample " + gc::String ((std::int64_t) done));
             done += chunk;
         }
     }
@@ -271,7 +271,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
                                  guarded.channels > 1 ? decoded.getWritePointer (1) + done : nullptr };
             if (! guarded.reader->read (pointers, guarded.channels, done, chunk))
                 return io::PortStatus::failure ("sample pool hydration of '" + hashHex
-                                                + "': decode failed mid-stream at sample " + juce::String ((std::int64_t) done));
+                                                + "': decode failed mid-stream at sample " + gc::String ((std::int64_t) done));
             done += chunk;
         }
         const double speedRatio = (double) srcRate / (double) projectRateHz;   // input samples per output sample

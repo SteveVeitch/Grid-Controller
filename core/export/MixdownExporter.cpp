@@ -97,14 +97,14 @@ inline io::PortStatus writeAll (io::IFileAccessPort& fs, io::FileHandle handle, 
 } // namespace
 
 //==============================================================================
-juce::String MixdownExporter::stemFileNameFor (int index, const juce::String& trackName)
+gc::String MixdownExporter::stemFileNameFor (int index, const gc::String& trackName)
 {
-    juce::String safe;
+    gc::String safe;
     for (const auto character : trackName)
     {
         if (juce::CharacterFunctions::isLetterOrDigit (character) || character == ' ' || character == '-'
             || character == '_')
-            safe += juce::String::charToString (character);
+            safe += gc::String::charToString (character);
         else
             safe += "_";
         if (safe.length() >= gc::core::kExportStemNameChars)
@@ -113,7 +113,7 @@ juce::String MixdownExporter::stemFileNameFor (int index, const juce::String& tr
     safe = safe.trim();
     if (safe.isEmpty())
         safe = "Track";
-    return "Stem " + juce::String (index + 1) + " - " + safe + ".wav";
+    return "Stem " + gc::String (index + 1) + " - " + safe + ".wav";
 }
 
 MixdownExporter::MixdownExporter (project::ProjectController& controller, io::IFileAccessPort& storeFs,
@@ -153,7 +153,7 @@ std::int64_t MixdownExporter::exportFrames (int bars, int rateHz, int tempoMilli
 }
 
 //==============================================================================
-io::PortStatus MixdownExporter::failResult (const juce::String& reason)
+io::PortStatus MixdownExporter::failResult (const gc::String& reason)
 {
     running_ = false;
     result_ = io::PortStatus::failure (reason);
@@ -161,8 +161,8 @@ io::PortStatus MixdownExporter::failResult (const juce::String& reason)
     return result_;
 }
 
-io::PortStatus MixdownExporter::begin (const ExportRequest& request, const juce::String& outputPath,
-                                       const juce::String& stemDirectory)
+io::PortStatus MixdownExporter::begin (const ExportRequest& request, const gc::String& outputPath,
+                                       const gc::String& stemDirectory)
 {
     result_ = io::PortStatus::success();
     running_ = false;
@@ -177,10 +177,10 @@ io::PortStatus MixdownExporter::begin (const ExportRequest& request, const juce:
     if (! controller_.isOpen())
         return failResult ("export refused: no project is open");
     if (request.bitDepth != kExportBitDepth16 && request.bitDepth != kExportBitDepth24)
-        return failResult ("export refused: the bit depth " + juce::String (request.bitDepth)
+        return failResult ("export refused: the bit depth " + gc::String (request.bitDepth)
                            + " is not in the declared set (16 or 24)");
     if (request.sampleRateHz != kExportRate44100 && request.sampleRateHz != kExportRate48000)
-        return failResult ("export refused: the sample rate " + juce::String (request.sampleRateHz)
+        return failResult ("export refused: the sample rate " + gc::String (request.sampleRateHz)
                            + " is not in the declared set (44100 or 48000)");
     // AD-17: serialization and export begin only at command-quiescent points.
     auto& gate = controller_.undo().gate();
@@ -284,7 +284,7 @@ io::PortStatus MixdownExporter::begin (const ExportRequest& request, const juce:
     return io::PortStatus::success();
 }
 
-io::PortStatus MixdownExporter::openWriter (Writer& writer, const juce::String& path)
+io::PortStatus MixdownExporter::openWriter (Writer& writer, const gc::String& path)
 {
     const auto& doc = controller_.doc();
     writer = Writer {};
@@ -297,7 +297,7 @@ io::PortStatus MixdownExporter::openWriter (Writer& writer, const juce::String& 
     const std::int64_t dataBytes = writer.outExpected * 2 * (std::int64_t) writer.bytesPerSample;
     if (dataBytes + 36 > (std::int64_t) 0xFFFFFFFFll)
         return io::PortStatus::failure ("export refused: '" + path + "' would hold "
-                                        + juce::String ((std::int64_t) writer.outExpected)
+                                        + gc::String ((std::int64_t) writer.outExpected)
                                         + " frames, past the WAV container's 32-bit RIFF reach");
 
     if (auto status = outputFs_.open (path, io::FileAccessMode::write, writer.handle); ! status.ok)
@@ -462,7 +462,7 @@ void MixdownExporter::closeAndRemoveAll()
 {
     for (auto& writer : writers_)
     {
-        const juce::String path = writer.path;
+        const gc::String path = writer.path;
         closeWriter (writer);
         if (path.isNotEmpty())
             gc::ignoreUnused (outputFs_.remove (path));
@@ -537,10 +537,10 @@ bool MixdownExporter::renderChunk (std::int64_t maxFrames, ExportProgress& outPr
         progress_.filesWritten = (int) writers_.size();
         result_ = io::PortStatus::success();
         services_.log (io::LogSeverity::info,
-                       "export: wrote " + juce::String (progress_.filesWritten) + " file(s), "
-                           + juce::String ((std::int64_t) progress_.framesTotal) + " frames at "
-                           + juce::String (request_.sampleRateHz) + " Hz/"
-                           + juce::String (request_.bitDepth) + "-bit");
+                       "export: wrote " + gc::String (progress_.filesWritten) + " file(s), "
+                           + gc::String ((std::int64_t) progress_.framesTotal) + " frames at "
+                           + gc::String (request_.sampleRateHz) + " Hz/"
+                           + gc::String (request_.bitDepth) + "-bit");
         outProgress = progress_;
         return true;
     }

@@ -66,7 +66,7 @@ struct ExportFixture
     gc::testsupport::MemoryFs fs;
     gc::testsupport::LogRecorder services;
     ProjectController controller { fs, services };
-    juce::String hashHex;
+    gc::String hashHex;
 
     bool build (int trackCount = 1, int stepLength = gc::core::kStepLengthNatural)
     {
@@ -280,9 +280,9 @@ bool renderToEnd (MixdownExporter& exporter)
     return false;
 }
 
-std::vector<juce::String> stemPaths (const gc::testsupport::MemoryFs& fs)
+std::vector<gc::String> stemPaths (const gc::testsupport::MemoryFs& fs)
 {
-    std::vector<juce::String> paths;
+    std::vector<gc::String> paths;
     for (const auto& entry : fs.files)
         if (entry.first.contains ("Stem "))
             paths.push_back (entry.first);
@@ -519,7 +519,7 @@ TEST_CASE ("story 16: stems tap each strip post-fader, before the master (one fi
 
     // The Kick stem carries the routed pad's hit; the master level halves the
     // mix only — 2 × the mix's PCM tracks the stem's (± the two quantizations).
-    juce::String kickPath;
+    gc::String kickPath;
     for (const auto& path : paths)
         if (path.contains ("Kick"))
             kickPath = path;
@@ -649,7 +649,7 @@ TEST_CASE ("story 16: exportEndBar spans and regions - region-only, max, and the
         gc::core::project::AudioRegion region;
         region.id = 1;
         region.trackId = 1;
-        region.hashHex = juce::String::repeatedString ("a", 64);
+        region.hashHex = gc::String::repeatedString ("a", 64);
         region.startBar = 3;
         region.lengthBars = 5;
         doc.regions.push_back (region);
@@ -667,7 +667,7 @@ TEST_CASE ("story 16: exportEndBar spans and regions - region-only, max, and the
         gc::core::project::AudioRegion region;
         region.id = 1;
         region.trackId = 1;
-        region.hashHex = juce::String::repeatedString ("a", 64);
+        region.hashHex = gc::String::repeatedString ("a", 64);
         region.startBar = 4;
         region.lengthBars = 3;   // ends at 7 — the span's 11 wins
         doc.regions.push_back (region);
@@ -772,7 +772,7 @@ TEST_CASE ("story 16: stemFileNameFor sanitises once (the ONE naming home)")
     CHECK (MixdownExporter::stemFileNameFor (4, "") == "Stem 5 - Track.wav");
     CHECK (MixdownExporter::stemFileNameFor (0, "Kick") != MixdownExporter::stemFileNameFor (1, "Kick"));
     // The bound: never longer than the fixed name budget's chars + the suffix.
-    const auto longName = MixdownExporter::stemFileNameFor (0, juce::String::repeatedString ("x", 200));
+    const auto longName = MixdownExporter::stemFileNameFor (0, gc::String::repeatedString ("x", 200));
     CHECK (longName.length() <= (std::size_t) gc::core::kExportStemNameChars + 13);
 }
 
@@ -832,7 +832,7 @@ TEST_CASE ("story 16: tiny render chunks produce byte-identical output")
     for (const std::int64_t chunk : { 256, 512 })
     {
         MixdownExporter exporter (fixture.controller, fixture.fs, fixture.services);
-        const auto path = juce::String ("/out/chunk-") + juce::String ((int) chunk) + ".wav";
+        const auto path = gc::String ("/out/chunk-") + gc::String ((int) chunk) + ".wav";
         REQUIRE (exporter.begin (request, path, {}).ok);
         REQUIRE (renderToEndWithChunk (exporter, chunk));
         REQUIRE (exporter.result().ok);
@@ -937,7 +937,7 @@ TEST_CASE ("story 16: a stem per track exists even when one track has no routed 
 
     const auto paths = stemPaths (fixture.fs);
     REQUIRE (paths.size() == 2);
-    juce::String quietPath;
+    gc::String quietPath;
     for (const auto& path : paths)
         if (path.contains ("Snare"))
             quietPath = path;

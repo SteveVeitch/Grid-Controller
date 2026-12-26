@@ -18,7 +18,7 @@ SafReadAdapter::~SafReadAdapter()
     streams_.clear(); // stream destructors close their descriptors
 }
 
-PortStatus SafReadAdapter::open (const juce::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
+PortStatus SafReadAdapter::open (const gc::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     if (mode != FileAccessMode::read)
@@ -45,7 +45,7 @@ PortStatus SafReadAdapter::read (FileHandle handle, void* destinationBytes, std:
     if (it == streams_.end())
         return PortStatus::failure ("SAF read adapter: read failed: unknown or closed file handle");
     if (maxBytes > (std::size_t) std::numeric_limits<int>::max())
-        return PortStatus::failure ("SAF read adapter: read of " + juce::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
+        return PortStatus::failure ("SAF read adapter: read of " + gc::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
     if (maxBytes == 0)
         return PortStatus::success();
 
@@ -61,7 +61,7 @@ PortStatus SafReadAdapter::read (FileHandle handle, void* destinationBytes, std:
             outBytesRead = 0;
             return PortStatus::success();
         }
-        return PortStatus::failure ("SAF read adapter: stream error after " + juce::String ((std::int64_t) it->second->getPosition()) + " bytes");
+        return PortStatus::failure ("SAF read adapter: stream error after " + gc::String ((std::int64_t) it->second->getPosition()) + " bytes");
     }
     outBytesRead = (std::size_t) got;
     return PortStatus::success();
@@ -84,7 +84,7 @@ PortStatus SafReadAdapter::close (FileHandle handle)
     return PortStatus::success();
 }
 
-PortStatus SafReadAdapter::enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames)
+PortStatus SafReadAdapter::enumerate (const gc::String& logicalDirectory, std::vector<gc::String>& outEntryNames)
 {
     gc::ignoreUnused (outEntryNames);
     // The adapter is bound to one document; a directory listing (for a library
@@ -100,14 +100,14 @@ PortStatus SafReadAdapter::flush (FileHandle handle)
     return PortStatus::success(); // read streams have nothing to flush
 }
 
-PortStatus SafReadAdapter::exists (const juce::String& logicalPath, bool& outExists)
+PortStatus SafReadAdapter::exists (const gc::String& logicalPath, bool& outExists)
 {
     outExists = document_.hasValue() && document_.getInfo().exists();
     gc::ignoreUnused (logicalPath);
     return PortStatus::success();
 }
 
-PortStatus SafReadAdapter::entryType (const juce::String& logicalPath, EntryType& outType)
+PortStatus SafReadAdapter::entryType (const gc::String& logicalPath, EntryType& outType)
 {
     outType = EntryType::none;
     if (! document_.hasValue())
@@ -120,18 +120,18 @@ PortStatus SafReadAdapter::entryType (const juce::String& logicalPath, EntryType
     return PortStatus::success();
 }
 
-PortStatus SafReadAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
+PortStatus SafReadAdapter::rename (const gc::String& fromLogicalPath, const gc::String& toLogicalPath)
 {
     gc::ignoreUnused (toLogicalPath);
     return PortStatus::failure ("SAF read adapter: rename of '" + fromLogicalPath + "' refused — the import source is read-only and never altered (AD-11)");
 }
 
-PortStatus SafReadAdapter::remove (const juce::String& logicalPath)
+PortStatus SafReadAdapter::remove (const gc::String& logicalPath)
 {
     return PortStatus::failure ("SAF read adapter: remove of '" + logicalPath + "' refused — the import source is read-only and never altered (AD-11)");
 }
 
-PortStatus SafReadAdapter::openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle)
+PortStatus SafReadAdapter::openExclusiveCreate (const gc::String& logicalPath, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     return PortStatus::failure ("SAF read adapter: exclusive-create for '" + logicalPath + "' refused - the adapter is read-only (the app-scoped lock protocol lives in AppFsAdapter)");

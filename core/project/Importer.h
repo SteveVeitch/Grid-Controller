@@ -64,7 +64,7 @@ public:
 
     struct Result
     {
-        juce::String hashHex;          // lowercase canonical (AD-9)
+        gc::String hashHex;          // lowercase canonical (AD-9)
         Meta meta;
         bool alreadyInStore = false;   // idempotent re-import: the blob existed
         bool alreadyInIndex = false;
@@ -74,12 +74,12 @@ public:
     // owns the app-scoped blob store and the index persistence side. Usually
     // the same adapter instance; they differ when the source is a SAF document
     // (the store stays app-scoped).
-    Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, juce::String storeDirectory);
+    Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, gc::String storeDirectory);
 
     // The caps default to the core budgets (AD-8 — defined once in
     // Constants.h); the injection points exist only so tests can exercise the
     // oversize matrix rows without a quarter-gigabyte fixture.
-    Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, juce::String storeDirectory,
+    Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, gc::String storeDirectory,
               std::size_t maxImportBytesIn, std::int64_t maxDecodedSamplesIn);
 
     // Imports one source file: chunked read to EOF through the port, SHA-256
@@ -89,7 +89,7 @@ public:
     // <storeDirectory>/<hash>, registration in the index (name updated, tags
     // preserved). Idempotent: identical bytes re-imported through any path land
     // on the same blob and the same entry. The caller persists the index.
-    [[nodiscard]] io::PortStatus import (const juce::String& sourceLogicalPath, const juce::String& displayName,
+    [[nodiscard]] io::PortStatus import (const gc::String& sourceLogicalPath, const gc::String& displayName,
                                          LibraryIndex& index, Result& outResult);
 
     //==========================================================================
@@ -103,9 +103,9 @@ public:
     // `sourceDescription` names the source honestly (the archive path + the
     // zip entry) for refusals; everything else matches import() exactly.
     //==========================================================================
-    [[nodiscard]] io::PortStatus importBytes (const juce::String& sourceDescription,
+    [[nodiscard]] io::PortStatus importBytes (const gc::String& sourceDescription,
                                               const std::vector<char>& sourceBytes,
-                                              const juce::String& displayName,
+                                              const gc::String& displayName,
                                               LibraryIndex& index, Result& outResult);
 
     //==========================================================================
@@ -131,7 +131,7 @@ public:
     // on the same blob and the same entry. The caller persists the index.
     [[nodiscard]] io::PortStatus importCapturedAudio (const float* const* planar, std::int64_t frames,
                                                       int channels, int sampleRate,
-                                                      const juce::String& displayName,
+                                                      const gc::String& displayName,
                                                       LibraryIndex& index, Result& outResult);
 
     // The trim mint (AD-19): guarded decode of the source blob → the
@@ -140,8 +140,8 @@ public:
     // (origin inherited from the source entry). Never in place: the source
     // blob stays byte-identical. `inFrame >= outFrame` is refused naming the
     // bounds.
-    [[nodiscard]] io::PortStatus trimMint (const juce::String& sourceHashHex, std::int64_t inFrame,
-                                           std::int64_t outFrame, const juce::String& mintName,
+    [[nodiscard]] io::PortStatus trimMint (const gc::String& sourceHashHex, std::int64_t inFrame,
+                                           std::int64_t outFrame, const gc::String& mintName,
                                            LibraryIndex& index, Result& outResult);
 
     // The normalise mint (AD-19): the peak scanned off-RT, the whole take
@@ -150,14 +150,14 @@ public:
     // container → hash → atomic blob → index registration (origin inherited).
     // A silent take (peak 0) is refused naming the reason — no gain exists to
     // compute.
-    [[nodiscard]] io::PortStatus normaliseMint (const juce::String& sourceHashHex, const juce::String& mintName,
+    [[nodiscard]] io::PortStatus normaliseMint (const gc::String& sourceHashHex, const gc::String& mintName,
                                                 LibraryIndex& index, Result& outResult);
 
     // The editor's peaks read path: guarded decode of the blob → bucketed
     // min/max over `bucketCount` equal frame spans (1..kMaxPeaksBuckets).
     // Refused visibly for an unreadable/undecodable blob (naming the blob) or
     // a bucket count outside 1..kMaxPeaksBuckets.
-    [[nodiscard]] io::PortStatus readPeaks (const juce::String& hashHex, int bucketCount,
+    [[nodiscard]] io::PortStatus readPeaks (const gc::String& hashHex, int bucketCount,
                                             std::vector<PeakBucket>& outPeaks);
 
     static constexpr int kMaxPeaksBuckets = 4096;   // the editor's waveform resolution ceiling
@@ -190,21 +190,21 @@ public:
     // mkdir, the blob-store precedent); a missing directory is a visible
     // refusal naming the path. `outLogicalPath` carries the cache's logical
     // path; `outFrames` the minted (or reused) frame count.
-    [[nodiscard]] io::PortStatus mintStreamCache (const juce::String& hashHex, int projectRateHz,
-                                                  juce::String& outLogicalPath, std::int64_t& outFrames,
-                                                  juce::String& outReason);
+    [[nodiscard]] io::PortStatus mintStreamCache (const gc::String& hashHex, int projectRateHz,
+                                                  gc::String& outLogicalPath, std::int64_t& outFrames,
+                                                  gc::String& outReason);
 
     // The cache's logical path for a hash at one rate (the story-4 path-form
     // precedent: blobPathFor). Hashes are validated hex so the path cannot
     // traverse.
-    [[nodiscard]] static juce::String streamCachePathFor (const juce::String& storeDirectory,
-                                                          const juce::String& hashHex, int rateHz);
+    [[nodiscard]] static gc::String streamCachePathFor (const gc::String& storeDirectory,
+                                                          const gc::String& hashHex, int rateHz);
 
     static constexpr const char* kStreamCacheDirName = "stream";   // under the store directory
 
     // The blob's logical path for a hash (the flat content-addressed store —
     // no subdirectories; hashes are validated hex so the path cannot traverse).
-    [[nodiscard]] juce::String blobPathFor (const juce::String& hashHex) const;
+    [[nodiscard]] gc::String blobPathFor (const gc::String& hashHex) const;
 
 private:
     [[nodiscard]] io::PortStatus decodeBounded (const std::vector<char>& bytes, Meta& outMeta) const;
@@ -213,21 +213,21 @@ private:
     // through the SAME guarded machinery (every guard intact), and returns
     // the planar PCM at the stored rate. The planar buffers are owned by the
     // returned blocks (outPlanar holds raw pointers into them).
-    [[nodiscard]] io::PortStatus decodeBlobPcm (const juce::String& sourceHashHex,
+    [[nodiscard]] io::PortStatus decodeBlobPcm (const gc::String& sourceHashHex,
                                                 std::vector<std::unique_ptr<float[]>>& outBlocks,
                                                 std::vector<const float*>& outPlanar,
                                                 std::int64_t& outFrames, int& outChannels, int& outRate,
-                                                juce::String& outReason) const;
+                                                gc::String& outReason) const;
 
     // The mints' shared commit: container bytes → hash → atomic blob → index
     // registration with the inherited origin (the trim/normalise template).
     [[nodiscard]] io::PortStatus commitMint (const std::vector<char>& containerBytes, const Meta& meta,
-                                             const juce::String& origin, const juce::String& mintName,
-                                             const juce::String& what, LibraryIndex& index, Result& outResult);
+                                             const gc::String& origin, const gc::String& mintName,
+                                             const gc::String& what, LibraryIndex& index, Result& outResult);
 
     io::IFileAccessPort& sourceFs_;
     io::IFileAccessPort& storeFs_;
-    juce::String storeDirectory_;
+    gc::String storeDirectory_;
     std::size_t maxImportBytes_;
     std::int64_t maxDecodedSamples_;
 };

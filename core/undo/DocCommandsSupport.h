@@ -68,11 +68,11 @@ inline void insertRegionCanonical (std::vector<project::AudioRegion>& regions, c
     regions.insert (point, region);
 }
 
-[[nodiscard]] inline juce::String nextRegionAutoName (const project::ProjectDoc& doc)
+[[nodiscard]] inline gc::String nextRegionAutoName (const project::ProjectDoc& doc)
 {
     for (int n = 1;; ++n)
     {
-        const juce::String candidate = juce::String ("Region ") + juce::String (n);
+        const gc::String candidate = gc::String ("Region ") + gc::String (n);
         bool taken = false;
         for (const auto& region : doc.regions)
             if (region.name == candidate)

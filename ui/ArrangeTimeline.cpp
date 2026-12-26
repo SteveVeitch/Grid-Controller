@@ -29,7 +29,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
 
         auto readout = geo.header().removeFromLeft (280).removeFromRight (160);
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-        juce::String capture = feed.captureActive ? "CAPTURING"
+        gc::String capture = feed.captureActive ? "CAPTURING"
                                                     : feed.captureArmed ? "ARMED" : "CAP idle";
         // Story 31 follow-up (cover hands-check): at narrow widths the short
         // hint and the capture readout share the same header band and would
@@ -71,7 +71,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         {
             const int x = geo.barToX (bar);
             const juce::Rectangle<int> label (x, geo.ruler().getY(), gc::maxOf (16, geo.barWidth() * 16), geo.rulerH);
-            g.drawText (juce::String (bar), label, juce::Justification::centredLeft);
+            g.drawText (gc::String (bar), label, juce::Justification::centredLeft);
         }
     }
 

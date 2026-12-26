@@ -28,19 +28,19 @@ public:
     AppFsAdapter() = default;
     ~AppFsAdapter() override;
 
-    [[nodiscard]] gc::core::io::PortStatus open (const juce::String& logicalPath, gc::core::io::FileAccessMode mode, gc::core::io::FileHandle& outHandle) override;
+    [[nodiscard]] gc::core::io::PortStatus open (const gc::String& logicalPath, gc::core::io::FileAccessMode mode, gc::core::io::FileHandle& outHandle) override;
     [[nodiscard]] gc::core::io::PortStatus read (gc::core::io::FileHandle handle, void* destinationBytes, std::size_t maxBytes, std::size_t& outBytesRead) override;
     [[nodiscard]] gc::core::io::PortStatus write (gc::core::io::FileHandle handle, const void* sourceBytes, std::size_t numBytes) override;
     [[nodiscard]] gc::core::io::PortStatus close (gc::core::io::FileHandle handle) override;
-    [[nodiscard]] gc::core::io::PortStatus enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames) override;
+    [[nodiscard]] gc::core::io::PortStatus enumerate (const gc::String& logicalDirectory, std::vector<gc::String>& outEntryNames) override;
 
     // Story 3 additions (atomicity + lock protocol) — see IFileAccessPort.h.
     [[nodiscard]] gc::core::io::PortStatus flush (gc::core::io::FileHandle handle) override;
-    [[nodiscard]] gc::core::io::PortStatus exists (const juce::String& logicalPath, bool& outExists) override;
-    [[nodiscard]] gc::core::io::PortStatus entryType (const juce::String& logicalPath, gc::core::io::EntryType& outType) override;
-    [[nodiscard]] gc::core::io::PortStatus rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath) override;
-    [[nodiscard]] gc::core::io::PortStatus remove (const juce::String& logicalPath) override;
-    [[nodiscard]] gc::core::io::PortStatus openExclusiveCreate (const juce::String& logicalPath, gc::core::io::FileHandle& outHandle) override;
+    [[nodiscard]] gc::core::io::PortStatus exists (const gc::String& logicalPath, bool& outExists) override;
+    [[nodiscard]] gc::core::io::PortStatus entryType (const gc::String& logicalPath, gc::core::io::EntryType& outType) override;
+    [[nodiscard]] gc::core::io::PortStatus rename (const gc::String& fromLogicalPath, const gc::String& toLogicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus remove (const gc::String& logicalPath) override;
+    [[nodiscard]] gc::core::io::PortStatus openExclusiveCreate (const gc::String& logicalPath, gc::core::io::FileHandle& outHandle) override;
 
     // Story 15 (CAP-11): arbitrary-offset reads (AD-6 — the streamer's open +
     // seek + sequential reads). Read handles only.

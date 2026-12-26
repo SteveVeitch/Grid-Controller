@@ -37,23 +37,23 @@ juce::Rectangle<int> MainView::tempoDrawerCell (int index) const
 // Story 28.2 (Epic 1 retro A14): the chrome honesty cells' ONE formatters -
 // the exact painted strings (pinned by the headless tests).
 //==============================================================================
-juce::String MainView::formatOutputRoute (int route, const juce::String& name)
+gc::String MainView::formatOutputRoute (int route, const gc::String& name)
 {
     if (route == 2)   // io::OutputRoute::bluetooth
-        return name.isNotEmpty() ? juce::String ("BT: ") + name : juce::String ("BT route");
+        return name.isNotEmpty() ? gc::String ("BT: ") + name : gc::String ("BT route");
     if (route == 1)   // io::OutputRoute::wired
-        return name.isNotEmpty() ? name : juce::String ("wired output");
+        return name.isNotEmpty() ? name : gc::String ("wired output");
     return "output unknown";
 }
 
-juce::String MainView::formatBufferMs (int bufferFrames, double sampleRateHz)
+gc::String MainView::formatBufferMs (int bufferFrames, double sampleRateHz)
 {
     if (bufferFrames <= 0 || sampleRateHz <= 0.0)
         return "buf --";
-    return juce::String::formatted ("buf %.1fms", (double) bufferFrames * 1000.0 / sampleRateHz);
+    return gc::String::formatted ("buf %.1fms", (double) bufferFrames * 1000.0 / sampleRateHz);
 }
 
-juce::String MainView::formatSaveState (int saveState)
+gc::String MainView::formatSaveState (int saveState)
 {
     switch (saveState)
     {
@@ -158,10 +158,10 @@ void MainView::paint (juce::Graphics& g)
             const double statusSeconds = (double) transport.playheadSamples / (double) gc::maxOf (1, transport.rateHz);
             const int statusWhole = (int) statusSeconds;
             const int statusTenths = gc::clamp (0, 9, (int) ((statusSeconds - (double) statusWhole) * 10.0));
-            const juce::String statusPosition (juce::String::formatted ("%02d:%02d.%d",
+            const gc::String statusPosition (gc::String::formatted ("%02d:%02d.%d",
                                                                          statusWhole / 60, statusWhole % 60, statusTenths));
-            const juce::String statusRate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
-            const juce::String statusVoices (juce::String (transport.activeVoices) + "/" + juce::String (transport.maxVoices));
+            const gc::String statusRate (gc::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
+            const gc::String statusVoices (gc::String (transport.activeVoices) + "/" + gc::String (transport.maxVoices));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
             g.setColour (juce::Colour (Pad::text));
             g.drawText (statusPosition, row.removeFromLeft (62), juce::Justification::centredLeft);
@@ -171,7 +171,7 @@ void MainView::paint (juce::Graphics& g)
             // granted device buffer in ms (ONE buffer, never a latency).
             const bool statusBt = transport.playbackOnly;
             g.setColour (juce::Colour (statusBt ? Pad::dangerRefusal : Pad::text));
-            g.drawText (statusBt ? juce::String ("BT route")
+            g.drawText (statusBt ? gc::String ("BT route")
                                  : formatBufferMs (transport.bufferFrames, (double) transport.rateHz),
                         row.removeFromLeft (84), juce::Justification::centredLeft);
             // The save state (the controller's word, right-aligned).
@@ -271,7 +271,7 @@ void MainView::paint (juce::Graphics& g)
             g.setColour (juce::Colour (isTempoDrawerOpen() ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (tempoCell);
             g.setColour (juce::Colour (Pad::text));
-            const juce::String value (juce::String::formatted ("%.1f BPM", (double) transport.tempoMilliBpm / 1000.0));
+            const gc::String value (gc::String::formatted ("%.1f BPM", (double) transport.tempoMilliBpm / 1000.0));
             if (tempoWide)
             {
                 auto v = tempoCell.reduced (4, 4);
@@ -288,7 +288,7 @@ void MainView::paint (juce::Graphics& g)
                 // clip) — the cell above the value names the control, and the
                 // drawer cells are BPM steps.
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
-                g.drawText (juce::String::formatted ("%.1f", (double) transport.tempoMilliBpm / 1000.0),
+                g.drawText (gc::String::formatted ("%.1f", (double) transport.tempoMilliBpm / 1000.0),
                             tempoCell, juce::Justification::centred);
             }
         }
@@ -312,22 +312,22 @@ void MainView::paint (juce::Graphics& g)
             const int minutes = wholeSeconds / 60;
             const int secs = wholeSeconds % 60;
             const int ms = (int) ((seconds - (double) wholeSeconds) * 1000.0);
-            juce::String position (juce::String::formatted ("%02d:%02d.%03d", minutes, secs, ms));
-            juce::String rate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
-            juce::String latency = transport.playbackOnly
-                                       ? juce::String ("BT route")
+            gc::String position (gc::String::formatted ("%02d:%02d.%03d", minutes, secs, ms));
+            gc::String rate (gc::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));
+            gc::String latency = transport.playbackOnly
+                                       ? gc::String ("BT route")
                                        : transport.hasTouchDelta
-                                             ? juce::String::formatted ("touch %.1fms", transport.lastTouchDeltaMs)
-                                             : juce::String ("touch --");
+                                             ? gc::String::formatted ("touch %.1fms", transport.lastTouchDeltaMs)
+                                             : gc::String ("touch --");
             // Story 28.2 (A14): the output route name replaces the hardcoded
             // "Master" - the classified device the app is playing to.
-            const juce::String outputName = formatOutputRoute (transport.outputRoute, transport.outputRouteName);
+            const gc::String outputName = formatOutputRoute (transport.outputRoute, transport.outputRouteName);
             // Story 10: the record/count-in phase readout (RT telemetry, mono).
-            juce::String phase ("REC --");
+            gc::String phase ("REC --");
             if (transport.capturePhase == (int) gc::core::engine::CapturePhase::countIn)
                 phase = transport.countInBeat > 0
-                            ? juce::String::formatted ("REC count-in %d", transport.countInBeat)
-                            : juce::String ("REC armed");
+                            ? gc::String::formatted ("REC count-in %d", transport.countInBeat)
+                            : gc::String ("REC armed");
             else if (transport.capturePhase == (int) gc::core::engine::CapturePhase::capturing)
                 phase = "REC capture";
 
@@ -352,7 +352,7 @@ void MainView::paint (juce::Graphics& g)
             // latched for 3 s); then the engine refusal readout (the visible
             // reason — stale-but-honest until the next refusal replaces it,
             // matching the story-6 telemetry honesty).
-            const juce::String message = transport.noticeText.isNotEmpty() ? transport.noticeText
+            const gc::String message = transport.noticeText.isNotEmpty() ? transport.noticeText
                                         : transport.paneRefusalText.isNotEmpty() ? transport.paneRefusalText
                                                                                  : transport.refusalText;
             if (transport.noticeText.isNotEmpty())
@@ -372,7 +372,7 @@ void MainView::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::rowStripe));
         g.fillRect (drawer);
 
-        auto paintCell = [&] (const juce::Rectangle<int>& cell, const juce::String& text,
+        auto paintCell = [&] (const juce::Rectangle<int>& cell, const gc::String& text,
                               std::uint32_t fill, std::uint32_t textColour)
         {
             g.setColour (juce::Colour (fill));
@@ -386,9 +386,9 @@ void MainView::paint (juce::Graphics& g)
         {
             const int countInValue = drawerDrag == DrawerDrag::countIn ? drawerPreview : transport.countInBars;
             const int strengthValue = drawerDrag == DrawerDrag::strength ? drawerPreview : transport.quantiseStrength;
-            paintCell (drawerCountInCell(), juce::String::formatted ("IN %d", countInValue),
+            paintCell (drawerCountInCell(), gc::String::formatted ("IN %d", countInValue),
                        Pad::buttonIdle, Pad::text);
-            paintCell (drawerStrengthCell(), juce::String::formatted ("Q %d%%", strengthValue),
+            paintCell (drawerStrengthCell(), gc::String::formatted ("Q %d%%", strengthValue),
                        Pad::buttonIdle, Pad::text);
             paintCell (drawerRepeatCell(), "REPEAT",
                        transport.noteRepeat ? Pad::tierActive : Pad::buttonIdle, Pad::text);
@@ -407,7 +407,7 @@ void MainView::paint (juce::Graphics& g)
             {
                 const int base = transport.tempoMilliBpm;
                 const bool inert = gc::core::nudgedTempoMilliBpm (base, deltas[i]) == base;
-                paintCell (tempoDrawerCell (i), juce::String::formatted ("%+d", deltas[i] / 1000),
+                paintCell (tempoDrawerCell (i), gc::String::formatted ("%+d", deltas[i] / 1000),
                            Pad::buttonIdle, inert ? Pad::detailText : Pad::text);
             }
         }

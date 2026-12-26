@@ -77,7 +77,7 @@ void eraseStep (gc::core::project::Pattern& pattern, int bank, int pad, int step
 // string from telemetry - never on RT). The code names the budget; the
 // numbers carry the 64/32 story-7 pair for the voice budget, and the story-9
 // pair (attempted/capacity) for the sequencer window.
-[[nodiscard]] juce::String refusalTextFor (const gc::core::engine::Refusal& refusal);
+[[nodiscard]] gc::String refusalTextFor (const gc::core::engine::Refusal& refusal);
 
 //==============================================================================
 // Section 27-B: the shell mirrors (the doc mirrors the shells re-sync from
@@ -93,7 +93,7 @@ struct ShellMirrors
     // Story 16a (D6): the banks' display-name mirror - PROJECT state, seeded
     // before the engine starts and updated only from accepted
     // ImportPadKitCommands (the story-7 mirror pattern).
-    std::array<juce::String, gc::core::kPadBanks> bankNamesMirror {};
+    std::array<gc::String, gc::core::kPadBanks> bankNamesMirror {};
     // Story 13: the tracks mirror (the Out selector's feed and the mixer
     // commands' doc rows; re-seeded with the pattern feed's revision).
     std::vector<gc::core::project::Track> tracksMirror;
@@ -120,7 +120,7 @@ struct ShellMirrors
     // Story 28.2 (Epic 1 retro A14): the last classified output route and its
     // device name - the transport strip's output cell feed (serviceOutputRoute).
     gc::core::io::OutputRoute lastOutputRoute = gc::core::io::OutputRoute::unknown;
-    juce::String lastOutputRouteName;
+    gc::String lastOutputRouteName;
 };
 
 // Story 10 (AD-24): the mirror re-sync - the engine's pattern feed is the
@@ -158,7 +158,7 @@ void serviceTempoMirror (ShellMirrors& mirrors, int feedMilliBpm, gc::core::io::
 struct SampleNameLookup
 {
     virtual ~SampleNameLookup() = default;
-    [[nodiscard]] virtual juce::String sampleNameFor (const juce::String& hashHex) const = 0;
+    [[nodiscard]] virtual gc::String sampleNameFor (const gc::String& hashHex) const = 0;
 };
 
 // The shell-side adapter over its LibraryIndex (nameFor), templated so the
@@ -168,7 +168,7 @@ struct IndexSampleNameLookup final : SampleNameLookup
 {
     explicit IndexSampleNameLookup (const IndexT& indexIn) : index (indexIn) {}
 
-    [[nodiscard]] juce::String sampleNameFor (const juce::String& hashHex) const override
+    [[nodiscard]] gc::String sampleNameFor (const gc::String& hashHex) const override
     {
         return index.nameFor (hashHex);
     }
@@ -187,7 +187,7 @@ struct PresetPlan
     gc::core::seq::PresetStepBuild build {};
     gc::core::undo::ApplyStepPresetCommand::State before, after;
     bool identity = false;
-    juce::String refusal;   // non-empty: the bank has no matched role
+    gc::String refusal;   // non-empty: the bank has no matched role
 };
 
 // Story 20: the selected bank's role mapping from the assigned sample names
@@ -222,7 +222,7 @@ struct PresetApplyPending
     int beforeTempo = gc::core::kDefaultTempoMilliBpm;
     // Story 39: non-empty for a pattern-file load (the same watcher serves
     // both); empty for a preset apply.
-    juce::String patternName;
+    gc::String patternName;
 };
 
 enum class PresetVerdict { none, applied, refused, timedOut };
@@ -244,7 +244,7 @@ struct ResetVerdictPending
     // Story 35: the same watcher and verdict rule serve a project open (the
     // engine's projectOpen command bumps resetGeneration on success and sets
     // commandRefused on refusal). An empty projectName = a project reset.
-    juce::String projectName;
+    gc::String projectName;
     bool projectCreated = false;    // the open created the project (Created vs Opened)
 };
 
@@ -280,9 +280,9 @@ private:
 // Story 22 / retro A3: the reset cards ride the import card's feed path. The
 // title strings stay shell-side literals (the callers pass "PROJECT RESET:" /
 // "RESET REFUSED:", exactly as the card has always shown them).
-[[nodiscard]] LibraryPane::ImportFeed makeResetFeed (bool ok, const juce::String& reason,
-                                                     const juce::String& okTitle,
-                                                     const juce::String& refusedTitle);
+[[nodiscard]] LibraryPane::ImportFeed makeResetFeed (bool ok, const gc::String& reason,
+                                                     const gc::String& okTitle,
+                                                     const gc::String& refusedTitle);
 
 // Story 16a: the pane application of a feed. A terminal feed (done/error)
 // clears the pending snapshot in the same step that shows the terminal state
@@ -313,12 +313,12 @@ struct ProjectSwapJobs
     bool micCapturing = false;
     std::function<void()> cancelExport;
     std::function<void()> cancelImport;
-    std::function<void (const juce::String&)> commitMicCapture;
+    std::function<void (const gc::String&)> commitMicCapture;
 };
 
 // Returns true when an open microphone take was committed (the caller folds
 // in its own captureCommitFailed_ flag for the verdict note).
-[[nodiscard]] bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const juce::String& micCommitReason);
+[[nodiscard]] bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const gc::String& micCommitReason);
 
 // Lists through the controller and pushes the names plus the open project's
 // name into the pane (selection follows the active project).
@@ -327,10 +327,10 @@ void refreshProjectList (const gc::core::project::ProjectController& controller,
 // Builds a project result card feed (the makeResetFeed shape): a refused
 // title yields the error phase and its line in refusalLines, otherwise the
 // done phase and summaryLines.
-[[nodiscard]] LibraryPane::ImportFeed makeProjectFeed (const juce::String& title, const juce::String& line);
+[[nodiscard]] LibraryPane::ImportFeed makeProjectFeed (const gc::String& title, const gc::String& line);
 
-void showProjectPending (MainView* mainView, ImportFeedGate& gate, const juce::String& what);
-void showProjectResult (MainView* mainView, ImportFeedGate& gate, bool ok, const juce::String& line);
+void showProjectPending (MainView* mainView, ImportFeedGate& gate, const gc::String& what);
+void showProjectResult (MainView* mainView, ImportFeedGate& gate, bool ok, const gc::String& line);
 
 // Samples the verdict watermarks, arms the shared watcher and enqueues the
 // engine's ONE projectOpen command (D34-g) for `name`. `created` makes the
@@ -339,7 +339,7 @@ void showProjectResult (MainView* mainView, ImportFeedGate& gate, bool ok, const
                                                            gc::core::engine::Engine& engine,
                                                            gc::core::io::IPlatformServicesPort& services,
                                                            ResetVerdictPending& pending,
-                                                           const juce::String& name,
+                                                           const gc::String& name,
                                                            bool created,
                                                            bool micTakeCommitted,
                                                            std::uint32_t lastSeenResetGeneration,
@@ -369,14 +369,14 @@ void projectShellOpen (gc::core::project::ProjectController* controller,
                        std::uint32_t lastSeenResetGeneration,
                        std::uint64_t lastRefusalStamp,
                        const ProjectSwapJobs& jobs,
-                       const juce::String& name);
+                       const gc::String& name);
 
 void projectShellRename (gc::core::project::ProjectController* controller,
                          gc::core::io::IPlatformServicesPort& services,
                          MainView* mainView,
                          ImportFeedGate& gate,
                          const ResetVerdictPending& pending,
-                         const juce::String& newName);
+                         const gc::String& newName);
 
 void projectShellDuplicate (gc::core::project::ProjectController* controller,
                             gc::core::io::IPlatformServicesPort& services,
@@ -389,7 +389,7 @@ void projectShellDelete (gc::core::project::ProjectController* controller,
                          MainView* mainView,
                          ImportFeedGate& gate,
                          const ResetVerdictPending& pending,
-                         const juce::String& name);
+                         const gc::String& name);
 
 // Story 34/35 QA: the launch/resume open composition (migration, registry
 // active lookup, stored-project fallback, first-run create) - one shared body
@@ -397,14 +397,14 @@ void projectShellDelete (gc::core::project::ProjectController* controller,
 struct ProjectLaunchResult
 {
     bool ok = false;
-    juce::String projectLogicalPath;
+    gc::String projectLogicalPath;
     bool createdNewProject = false;
-    juce::String reason;
+    gc::String reason;
 };
 
 [[nodiscard]] ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& controller,
                                                      gc::core::io::IPlatformServicesPort& services,
-                                                     const juce::String& legacyLogicalPath);
+                                                     const gc::String& legacyLogicalPath);
 
 // The full verdict side effects for the shared watcher (reset and project
 // open): refresh the project list and show the project card for an open, or
@@ -418,7 +418,7 @@ void applyResetVerdict (ResetVerdictPending& pending,
                         MainView* mainView,
                         ImportFeedGate& gate,
                         gc::core::project::ProjectController* controller,
-                        const std::function<void (bool, const juce::String&)>& showResetResult,
+                        const std::function<void (bool, const gc::String&)>& showResetResult,
                         gc::core::io::IPlatformServicesPort& services);
 
 //==============================================================================
@@ -455,7 +455,7 @@ void pushLibraryFeeds (MainView* mainView,
                        const gc::core::io::CaptureRecorder& recorder,
                        const gc::core::engine::Engine* engine,
                        bool captureCommitFailed,
-                       const juce::String& captureOpenRefusal);
+                       const gc::String& captureOpenRefusal);
 
 // The Arrange pane's feed completion: the clips (from the session feed's
 // rows), the doc's regions (the full records + the shells' peak cache), the
@@ -467,7 +467,7 @@ void completeArrangeFeed (const gc::core::project::ProjectController* controller
                           const std::map<std::int64_t, std::int64_t>& regionSourceTotals,
                           std::int64_t selectedSessionClipId,
                           std::int64_t selectedArrangeRegionId,
-                          const juce::String& sessionHintText,
+                          const gc::String& sessionHintText,
                           const ArrangeTimeline::Feed::ExportState& exportFeedState);
 
 // Story 28.2 (Epic 1 retro A14): copies the chrome honesty cells into the
@@ -476,7 +476,7 @@ void completeArrangeFeed (const gc::core::project::ProjectController* controller
 // controller's save state (ProjectController::saveState, story 28.1). One home
 // so the two shells cannot drift on the cell feed.
 void fillStreamCells (MainView::TransportState& state,
-                      gc::core::io::OutputRoute route, const juce::String& routeName,
+                      gc::core::io::OutputRoute route, const gc::String& routeName,
                       int bufferFrames, std::int64_t docRevision,
                       const gc::core::project::ProjectController* controller);
 
@@ -509,7 +509,7 @@ void serviceOutputRoute (gc::core::io::IPlatformServicesPort& services,
 // reason into the transport strip's message slot for three seconds (30 ticks
 // at the 10 Hz tick - the assign notice's countdown). Returns the text to feed
 // into TransportState::paneRefusalText.
-juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, juce::String& refusalText);
+gc::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, gc::String& refusalText);
 
 // Story 37 (D37-c): the sample editor's waveform buckets - min/max aggregation
 // of `peaks` into exactly `count` buckets (identity when the source already
@@ -532,7 +532,7 @@ juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, 
 // one role-name rule (via mapPresetRoles per pad), empty when unmatched; the
 // file's name is `name`.
 [[nodiscard]] gc::core::project::PatternFileData patternFileFromMirror (const ShellMirrors& mirrors,
-                                                                        int bank, const juce::String& name,
+                                                                        int bank, const gc::String& name,
                                                                         const SampleNameLookup& names);
 
 // Story 39 (D39-d): the ONE pattern-file identity rule (the PresetPlan rule):
@@ -542,9 +542,9 @@ juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, 
                                     const gc::core::project::PatternFileData& file);
 
 // Story 39 (D39-b): saved pattern files live in <appData>/patterns/<name>.gcpat.
-[[nodiscard]] juce::String patternsDirectoryFor (const gc::core::io::IPlatformServicesPort& services);
-[[nodiscard]] juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& services,
-                                               const juce::String& name);
+[[nodiscard]] gc::String patternsDirectoryFor (const gc::core::io::IPlatformServicesPort& services);
+[[nodiscard]] gc::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& services,
+                                               const gc::String& name);
 
 // Story 39: creates the patterns directory (the projects store's precedent),
 // lists the stored .gcpat file names sorted and pushes them into the Steps
@@ -560,7 +560,7 @@ void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
 void patternShellSave (MainView* mainView, const ShellMirrors& mirrors,
                        gc::core::io::IFileAccessPort& fs,
                        gc::core::io::IPlatformServicesPort& services,
-                       const SampleNameLookup& names, const juce::String& name);
+                       const SampleNameLookup& names, const gc::String& name);
 
 void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
                        gc::core::engine::Engine* engine,
@@ -569,27 +569,27 @@ void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
                        const SampleNameLookup& names,
                        PresetApplyPending& pending, int selectedPadId, bool commandedNoteRepeat,
                        std::int64_t lastDocRevision, std::uint64_t lastRefusalStamp,
-                       const juce::String& name);
+                       const gc::String& name);
 
 [[nodiscard]] bool patternShellAlreadyMatches (MainView* mainView, const ShellMirrors& mirrors,
                                                gc::core::io::IFileAccessPort& fs,
                                                gc::core::io::IPlatformServicesPort& services,
-                                               const juce::String& name);
+                                               const gc::String& name);
 
 [[nodiscard]] int patternShellStepCount (gc::core::io::IFileAccessPort& fs,
                                          gc::core::io::IPlatformServicesPort& services,
-                                         const juce::String& name);
+                                         const gc::String& name);
 
 // Story 39.2: the shared export/import bodies. The platform picker supplies
 // the chosen destination/source as a port + logical path; the store side is
 // always the shell's app-scoped port.
 void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& storeFs,
-                           gc::core::io::IPlatformServicesPort& services, const juce::String& name,
-                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath,
+                           gc::core::io::IPlatformServicesPort& services, const gc::String& name,
+                           gc::core::io::IFileAccessPort& destFs, const gc::String& destLogicalPath,
                            bool atomicDestination = false);
 
 void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& sourceFs,
-                             const juce::String& sourceLogicalPath,
+                             const gc::String& sourceLogicalPath,
                              gc::core::io::IFileAccessPort& storeFs,
                              gc::core::io::IPlatformServicesPort& services);
 

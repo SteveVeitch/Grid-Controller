@@ -19,10 +19,10 @@ using gc::core::io::PortStatus;
 
 namespace
 {
-juce::String errnoText (const juce::String& what, const juce::String& path)
+gc::String errnoText (const gc::String& what, const gc::String& path)
 {
-    return juce::String (what) + " failed for '" + path + "' (errno " + juce::String (errno) + ": "
-             + juce::String (std::strerror (errno)) + ")";
+    return gc::String (what) + " failed for '" + path + "' (errno " + gc::String (errno) + ": "
+             + gc::String (std::strerror (errno)) + ")";
 }
 } // namespace
 
@@ -40,7 +40,7 @@ AppFsAdapter::~AppFsAdapter()
     files_.clear(); // stream destructors flush and close
 }
 
-PortStatus AppFsAdapter::open (const juce::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
+PortStatus AppFsAdapter::open (const gc::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     try
@@ -83,7 +83,7 @@ PortStatus AppFsAdapter::open (const juce::String& logicalPath, FileAccessMode m
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("open failed: exception while opening '") + logicalPath + "': " + e.what());
+        return PortStatus::failure (gc::String ("open failed: exception while opening '") + logicalPath + "': " + e.what());
     }
     catch (...)
     {
@@ -99,7 +99,7 @@ PortStatus AppFsAdapter::read (FileHandle handle, void* destinationBytes, std::s
         if (maxBytes > 0 && destinationBytes == nullptr)
             return PortStatus::failure ("read failed: null destination buffer");
         if (maxBytes > (std::size_t) std::numeric_limits<int>::max())
-            return PortStatus::failure ("read failed: request of " + juce::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
+            return PortStatus::failure ("read failed: request of " + gc::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
 
         const auto it = files_.find (handle);
         if (it == files_.end())
@@ -111,13 +111,13 @@ PortStatus AppFsAdapter::read (FileHandle handle, void* destinationBytes, std::s
 
         const int got = it->second.reader->read (destinationBytes, (int) maxBytes);
         if (got < 0)
-            return PortStatus::failure ("read failed: stream error after " + juce::String ((std::int64_t) it->second.reader->getPosition()) + " bytes");
+            return PortStatus::failure ("read failed: stream error after " + gc::String ((std::int64_t) it->second.reader->getPosition()) + " bytes");
         outBytesRead = (std::size_t) got;
         return PortStatus::success();
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("read failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("read failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -132,7 +132,7 @@ PortStatus AppFsAdapter::write (FileHandle handle, const void* sourceBytes, std:
         if (numBytes > 0 && sourceBytes == nullptr)
             return PortStatus::failure ("write failed: null source buffer");
         if (numBytes > (std::size_t) std::numeric_limits<int>::max())
-            return PortStatus::failure ("write failed: request of " + juce::String ((std::int64_t) numBytes) + " bytes exceeds the stream write limit");
+            return PortStatus::failure ("write failed: request of " + gc::String ((std::int64_t) numBytes) + " bytes exceeds the stream write limit");
 
         const auto it = files_.find (handle);
         if (it == files_.end())
@@ -143,12 +143,12 @@ PortStatus AppFsAdapter::write (FileHandle handle, const void* sourceBytes, std:
             return PortStatus::success();
 
         if (! it->second.writer->write (sourceBytes, (int) numBytes))
-            return PortStatus::failure ("write failed: could not write " + juce::String ((int) numBytes) + " bytes");
+            return PortStatus::failure ("write failed: could not write " + gc::String ((int) numBytes) + " bytes");
         return PortStatus::success();
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("write failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("write failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -186,7 +186,7 @@ PortStatus AppFsAdapter::close (FileHandle handle)
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("close failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("close failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -194,7 +194,7 @@ PortStatus AppFsAdapter::close (FileHandle handle)
     }
 }
 
-PortStatus AppFsAdapter::enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames)
+PortStatus AppFsAdapter::enumerate (const gc::String& logicalDirectory, std::vector<gc::String>& outEntryNames)
 {
     outEntryNames.clear();
     try
@@ -212,7 +212,7 @@ PortStatus AppFsAdapter::enumerate (const juce::String& logicalDirectory, std::v
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("enumerate failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("enumerate failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -241,7 +241,7 @@ PortStatus AppFsAdapter::flush (FileHandle handle)
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("flush failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("flush failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -249,7 +249,7 @@ PortStatus AppFsAdapter::flush (FileHandle handle)
     }
 }
 
-PortStatus AppFsAdapter::exists (const juce::String& logicalPath, bool& outExists)
+PortStatus AppFsAdapter::exists (const gc::String& logicalPath, bool& outExists)
 {
     outExists = false;
     try
@@ -261,7 +261,7 @@ PortStatus AppFsAdapter::exists (const juce::String& logicalPath, bool& outExist
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("exists failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("exists failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -269,7 +269,7 @@ PortStatus AppFsAdapter::exists (const juce::String& logicalPath, bool& outExist
     }
 }
 
-PortStatus AppFsAdapter::entryType (const juce::String& logicalPath, gc::core::io::EntryType& outType)
+PortStatus AppFsAdapter::entryType (const gc::String& logicalPath, gc::core::io::EntryType& outType)
 {
     outType = gc::core::io::EntryType::none;
     try
@@ -286,7 +286,7 @@ PortStatus AppFsAdapter::entryType (const juce::String& logicalPath, gc::core::i
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("entryType failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("entryType failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -294,7 +294,7 @@ PortStatus AppFsAdapter::entryType (const juce::String& logicalPath, gc::core::i
     }
 }
 
-PortStatus AppFsAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
+PortStatus AppFsAdapter::rename (const gc::String& fromLogicalPath, const gc::String& toLogicalPath)
 {
     try
     {
@@ -310,7 +310,7 @@ PortStatus AppFsAdapter::rename (const juce::String& fromLogicalPath, const juce
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("rename failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("rename failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -318,7 +318,7 @@ PortStatus AppFsAdapter::rename (const juce::String& fromLogicalPath, const juce
     }
 }
 
-PortStatus AppFsAdapter::remove (const juce::String& logicalPath)
+PortStatus AppFsAdapter::remove (const gc::String& logicalPath)
 {
     try
     {
@@ -332,7 +332,7 @@ PortStatus AppFsAdapter::remove (const juce::String& logicalPath)
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("remove failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("remove failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -349,21 +349,21 @@ PortStatus AppFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
     try
     {
         if (offsetBytes < 0)
-            return PortStatus::failure (juce::String ("seek failed: negative offset ")
-                                            + juce::String ((std::int64_t) offsetBytes));
+            return PortStatus::failure (gc::String ("seek failed: negative offset ")
+                                            + gc::String ((std::int64_t) offsetBytes));
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("seek failed: unknown or closed file handle");
         if (it->second.reader == nullptr)
             return PortStatus::failure ("seek failed: handle is not open for reading");
         if (! it->second.reader->setPosition (offsetBytes))
-            return PortStatus::failure (juce::String ("seek failed: could not reach byte ")
-                                            + juce::String ((std::int64_t) offsetBytes));
+            return PortStatus::failure (gc::String ("seek failed: could not reach byte ")
+                                            + gc::String ((std::int64_t) offsetBytes));
         return PortStatus::success();
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("seek failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("seek failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -371,7 +371,7 @@ PortStatus AppFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
     }
 }
 
-PortStatus AppFsAdapter::openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle)
+PortStatus AppFsAdapter::openExclusiveCreate (const gc::String& logicalPath, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     try
@@ -428,7 +428,7 @@ PortStatus AppFsAdapter::openExclusiveCreate (const juce::String& logicalPath, F
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("openExclusiveCreate failed: exception while opening '") + logicalPath + "': " + e.what());
+        return PortStatus::failure (gc::String ("openExclusiveCreate failed: exception while opening '") + logicalPath + "': " + e.what());
     }
     catch (...)
     {

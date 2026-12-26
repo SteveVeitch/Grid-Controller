@@ -36,34 +36,34 @@ namespace
 struct PaneListener : public gc::ui::LibraryPane::Listener
 {
     std::vector<bool> recordSets;
-    std::vector<juce::String> rowOpens;
-    struct Trim { juce::String hashHex; std::int64_t inFrame; std::int64_t outFrame; };
+    std::vector<gc::String> rowOpens;
+    struct Trim { gc::String hashHex; std::int64_t inFrame; std::int64_t outFrame; };
     std::vector<Trim> trims;
-    std::vector<juce::String> normalises;
-    struct Assign { juce::String hashHex; int bank; int pad; };
+    std::vector<gc::String> normalises;
+    struct Assign { gc::String hashHex; int bank; int pad; };
     std::vector<Assign> assigns;
-    struct Audition { juce::String hashHex; bool play; };
+    struct Audition { gc::String hashHex; bool play; };
     std::vector<Audition> auditions;
 
     void libraryRecordSet (bool recording) override { recordSets.push_back (recording); }
-    void libraryRowOpened (const juce::String& hashHex) override { rowOpens.push_back (hashHex); }
-    void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
+    void libraryRowOpened (const gc::String& hashHex) override { rowOpens.push_back (hashHex); }
+    void libraryTrimRequested (const gc::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
     {
         trims.push_back ({ hashHex, inFrame, outFrame });
     }
-    void libraryNormaliseRequested (const juce::String& hashHex) override { normalises.push_back (hashHex); }
-    void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) override
+    void libraryNormaliseRequested (const gc::String& hashHex) override { normalises.push_back (hashHex); }
+    void libraryAssignChosen (const gc::String& hashHex, int bank, int pad) override
     {
         assigns.push_back ({ hashHex, bank, pad });
     }
-    void libraryAuditionSet (const juce::String& hashHex, bool play) override
+    void libraryAuditionSet (const gc::String& hashHex, bool play) override
     {
         auditions.push_back ({ hashHex, play });
     }
     // Story 15 (D9): the chooser's track targets.
-    struct TrackAssign { juce::String hashHex; std::int64_t trackId; };
+    struct TrackAssign { gc::String hashHex; std::int64_t trackId; };
     std::vector<TrackAssign> trackAssigns;
-    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    void libraryAssignToTrackChosen (const gc::String& hashHex, std::int64_t trackId) override
     {
         trackAssigns.push_back ({ hashHex, trackId });
     }
@@ -71,16 +71,16 @@ struct PaneListener : public gc::ui::LibraryPane::Listener
     // Story 16a (D1/D7/D9): the import control, the tag editor and the removal
     // gesture — recorded (the pane surface is the test's subject).
     int importRequests = 0;
-    std::vector<std::pair<juce::String, gc::StringArray>> tagSets;
-    std::vector<juce::String> removeRequests;
-    std::vector<juce::String> removeConfirms;
+    std::vector<std::pair<gc::String, gc::StringArray>> tagSets;
+    std::vector<gc::String> removeRequests;
+    std::vector<gc::String> removeConfirms;
     void libraryImportRequested() override { ++importRequests; }
-    void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) override { tagSets.push_back ({ hashHex, tags }); }
-    void libraryRemoveRequested (const juce::String& hashHex) override { removeRequests.push_back (hashHex); }
-    void libraryRemoveConfirmed (const juce::String& hashHex) override { removeConfirms.push_back (hashHex); }
+    void libraryTagsSet (const gc::String& hashHex, const gc::StringArray& tags) override { tagSets.push_back ({ hashHex, tags }); }
+    void libraryRemoveRequested (const gc::String& hashHex) override { removeRequests.push_back (hashHex); }
+    void libraryRemoveConfirmed (const gc::String& hashHex) override { removeConfirms.push_back (hashHex); }
 };
 
-gc::ui::LibraryPane::Row makeRow (const juce::String& name, const juce::String& hash, bool recorded, int rate, std::int64_t frames)
+gc::ui::LibraryPane::Row makeRow (const gc::String& name, const gc::String& hash, bool recorded, int rate, std::int64_t frames)
 {
     gc::ui::LibraryPane::Row row;
     row.name = name;
@@ -103,12 +103,12 @@ TEST_CASE ("the library rows feed, the search filter, and the recorded-origin ch
     pane.setSize (800, 900);
 
     std::vector<gc::ui::LibraryPane::Row> rows;
-    rows.push_back (makeRow ("kick one-shot", juce::String::repeatedString ("a", 64), false, 48000, 24000));
-    rows.push_back (makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600));
-    rows.push_back (makeRow ("snare one-shot", juce::String::repeatedString ("c", 64), false, 44100, 12000));
+    rows.push_back (makeRow ("kick one-shot", gc::String::repeatedString ("a", 64), false, 48000, 24000));
+    rows.push_back (makeRow ("Take 1", gc::String::repeatedString ("b", 64), true, 48000, 9600));
+    rows.push_back (makeRow ("snare one-shot", gc::String::repeatedString ("c", 64), false, 44100, 12000));
     pane.setEntries (rows);
     CHECK (pane.numVisibleRows() == 3);
-    CHECK (pane.visibleRowHash (1) == juce::String::repeatedString ("b", 64));
+    CHECK (pane.visibleRowHash (1) == gc::String::repeatedString ("b", 64));
     CHECK (pane.visibleRowRecorded (1));   // the MIC chip's marking
     CHECK_FALSE (pane.visibleRowRecorded (0));
 
@@ -120,7 +120,7 @@ TEST_CASE ("the library rows feed, the search filter, and the recorded-origin ch
     pane.searchTextChanged();
     CHECK (pane.searchQuery().equalsIgnoreCase ("kick"));
     CHECK (pane.numVisibleRows() == 1);
-    CHECK (pane.visibleRowHash (0) == juce::String::repeatedString ("a", 64));
+    CHECK (pane.visibleRowHash (0) == gc::String::repeatedString ("a", 64));
 
     pane.searchEditor().setText ("", true);
     pane.searchTextChanged();
@@ -196,7 +196,7 @@ TEST_CASE ("a row tap opens the entry; the audition cell toggles its target")
     pane.setSize (800, 900);
 
     std::vector<gc::ui::LibraryPane::Row> rows;
-    rows.push_back (makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600));
+    rows.push_back (makeRow ("Take 1", gc::String::repeatedString ("b", 64), true, 48000, 9600));
     pane.setEntries (rows);
 
     // The audition cell: TRIG then STOP (the overlay flips — loopback-1).
@@ -204,18 +204,18 @@ TEST_CASE ("a row tap opens the entry; the audition cell toggles its target")
     pane.mouseDown (makeMouseEvent (pane, audition.getCentre().toFloat(), 1000));
     REQUIRE (listener.auditions.size() == 1);
     CHECK (listener.auditions[0].play);
-    CHECK (pane.isAuditioning (juce::String::repeatedString ("b", 64)));
+    CHECK (pane.isAuditioning (gc::String::repeatedString ("b", 64)));
     pane.mouseDown (makeMouseEvent (pane, audition.getCentre().toFloat(), 1100));
     REQUIRE (listener.auditions.size() == 2);
     CHECK_FALSE (listener.auditions[1].play);
-    CHECK_FALSE (pane.isAuditioning (juce::String::repeatedString ("b", 64)));
+    CHECK_FALSE (pane.isAuditioning (gc::String::repeatedString ("b", 64)));
 
     // A tap on the row's body opens the entry (the shell feeds the editor).
     const auto row = pane.rowRect (0);
     pane.mouseDown (makeMouseEvent (pane, row.getCentre().toFloat(), 1200));
     pane.mouseUp (makeMouseEvent (pane, row.getCentre().toFloat(), 1250));   // the tap gesture (sub-threshold)
     REQUIRE (listener.rowOpens.size() == 1);
-    CHECK (listener.rowOpens[0] == juce::String::repeatedString ("b", 64));
+    CHECK (listener.rowOpens[0] == gc::String::repeatedString ("b", 64));
 }
 
 //==============================================================================
@@ -245,7 +245,7 @@ gc::ui::SampleEditor::EntryFeed makeEntryFeed (const char* name)
 {
     gc::ui::SampleEditor::EntryFeed feed;
     feed.open = true;
-    feed.hashHex = juce::String::repeatedString ("b", 64);
+    feed.hashHex = gc::String::repeatedString ("b", 64);
     feed.name = name;
     feed.sampleRate = 48000;
     feed.channels = 1;
@@ -366,7 +366,7 @@ TEST_CASE ("the pane's back stack: a mint's re-feed pushes; BACK re-points at th
     PaneListener listener;
     gc::ui::LibraryPane pane (listener);
     pane.setSize (800, 900);
-    pane.setEntries ({ makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600) });
+    pane.setEntries ({ makeRow ("Take 1", gc::String::repeatedString ("b", 64), true, 48000, 9600) });
 
     // Open the raw take.
     gc::ui::SampleEditor::EntryFeed raw = makeEntryFeed ("Take 1");
@@ -375,7 +375,7 @@ TEST_CASE ("the pane's back stack: a mint's re-feed pushes; BACK re-points at th
 
     // The mint's re-feed (a NEW hash) pushes the raw take onto the stack.
     gc::ui::SampleEditor::EntryFeed mint = makeEntryFeed ("Take 1 (trimmed)");
-    mint.hashHex = juce::String::repeatedString ("c", 64);
+    mint.hashHex = gc::String::repeatedString ("c", 64);
     mint.lengthSamples = 4800;
     pane.setEditorEntry (mint);
     CHECK (pane.backStackSize() == 1);
@@ -383,7 +383,7 @@ TEST_CASE ("the pane's back stack: a mint's re-feed pushes; BACK re-points at th
     // BACK re-points at the raw take: the shell is asked to re-feed it.
     pane.sampleEditor().mouseDown (makeMouseEvent (pane.sampleEditor(), pane.sampleEditor().backCell().getCentre().toFloat(), 1000));
     REQUIRE (listener.rowOpens.size() == 1);
-    CHECK (listener.rowOpens[0] == juce::String::repeatedString ("b", 64));
+    CHECK (listener.rowOpens[0] == gc::String::repeatedString ("b", 64));
     CHECK (pane.backStackSize() == 0);
 
     // The re-feed of the re-pointed entry arrives; the editor keeps showing.
@@ -400,7 +400,7 @@ TEST_CASE ("story 37: the search field hides while the sample editor is open")
     PaneListener listener;
     gc::ui::LibraryPane pane (listener);
     pane.setSize (800, 900);
-    pane.setEntries ({ makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600) });
+    pane.setEntries ({ makeRow ("Take 1", gc::String::repeatedString ("b", 64), true, 48000, 9600) });
     pane.resized();
     CHECK (pane.searchEditor().isVisible());
 
@@ -435,11 +435,11 @@ TEST_CASE ("the audition overlay's one home: the row's toggle re-appears in the 
     PaneListener listener;
     gc::ui::LibraryPane pane (listener);
     pane.setSize (800, 900);
-    pane.setEntries ({ makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600) });
+    pane.setEntries ({ makeRow ("Take 1", gc::String::repeatedString ("b", 64), true, 48000, 9600) });
 
     // The row's toggle sets the pane's overlay (the editor is closed).
     pane.mouseDown (makeMouseEvent (pane, pane.rowAuditionCell (0).getCentre().toFloat(), 1000));
-    CHECK (pane.isAuditioning (juce::String::repeatedString ("b", 64)));
+    CHECK (pane.isAuditioning (gc::String::repeatedString ("b", 64)));
 
     // Opening the entry pushes the overlay into the editor.
     pane.mouseDown (makeMouseEvent (pane, pane.rowRect (0).getCentre().toFloat(), 1100));
@@ -475,9 +475,9 @@ TEST_CASE ("story 16a: the import control, the tag chips + filter, the tag edito
     // The rows (two imported, one captured) — the tag chips list the distinct
     // tags and the filter narrows by tag.
     std::vector<gc::ui::LibraryPane::Row> rows;
-    rows.push_back (makeRow ("kick one-shot", juce::String::repeatedString ("a", 64), false, 48000, 24000));
-    rows.push_back (makeRow ("Take 1", juce::String::repeatedString ("b", 64), true, 48000, 9600));
-    rows.push_back (makeRow ("snare one-shot", juce::String::repeatedString ("c", 64), false, 44100, 12000));
+    rows.push_back (makeRow ("kick one-shot", gc::String::repeatedString ("a", 64), false, 48000, 24000));
+    rows.push_back (makeRow ("Take 1", gc::String::repeatedString ("b", 64), true, 48000, 9600));
+    rows.push_back (makeRow ("snare one-shot", gc::String::repeatedString ("c", 64), false, 44100, 12000));
     pane.setEntries (rows);
     REQUIRE (pane.numTagChips() == 2);   // "imported" + "take"
 
@@ -493,10 +493,10 @@ TEST_CASE ("story 16a: the import control, the tag chips + filter, the tag edito
     // and adding a new one then DONE commits the ONE setTags (D7).
     pane.mouseDown (makeMouseEvent (pane, pane.rowTagCell (0).getCentre().toFloat(), 1100));
     REQUIRE (pane.tagEditorIsOpen());
-    REQUIRE (pane.overlayHash() == juce::String::repeatedString ("a", 64));
+    REQUIRE (pane.overlayHash() == gc::String::repeatedString ("a", 64));
     const int draftTags = pane.overlayTagCount();
     REQUIRE (draftTags > 0);
-    const juce::String removedTag = pane.overlayTag (0);
+    const gc::String removedTag = pane.overlayTag (0);
     pane.tapOverlayTagRemove (0);
     CHECK (pane.overlayTagCount() == draftTags - 1);
     bool stillThere = false;
@@ -517,7 +517,7 @@ TEST_CASE ("story 16a: the import control, the tag chips + filter, the tag edito
     pane.tapOverlayDone();
     CHECK_FALSE (pane.tagEditorIsOpen());
     REQUIRE (listener.tagSets.size() == 1);
-    CHECK (listener.tagSets[0].first == juce::String::repeatedString ("a", 64));
+    CHECK (listener.tagSets[0].first == gc::String::repeatedString ("a", 64));
     CHECK (listener.tagSets[0].second.contains ("snares", true));
 
     // The entry's REMOVE gesture inside the tag editor leaves through the
@@ -527,19 +527,19 @@ TEST_CASE ("story 16a: the import control, the tag chips + filter, the tag edito
     pane.tapOverlayRemoveEntry();
     CHECK_FALSE (pane.tagEditorIsOpen());
     REQUIRE (listener.removeRequests.size() == 1);
-    CHECK (listener.removeRequests[0] == juce::String::repeatedString ("a", 64));
+    CHECK (listener.removeRequests[0] == gc::String::repeatedString ("a", 64));
 
     // The removal gesture: the confirmation overlay (the cascade text is the
     // shell's feed), CANCEL commits nothing, CONFIRM is the explicit proceed
     // (D9).
-    pane.setRemovalConfirmation (juce::String::repeatedString ("a", 64), "this clears pad 0/0 ('kick one-shot')");
+    pane.setRemovalConfirmation (gc::String::repeatedString ("a", 64), "this clears pad 0/0 ('kick one-shot')");
     REQUIRE (pane.removalConfirmIsOpen());
     pane.mouseDown (makeMouseEvent (pane, pane.overlayCancelCell().getCentre().toFloat(), 1200));
     CHECK_FALSE (pane.removalConfirmIsOpen());
-    pane.setRemovalConfirmation (juce::String::repeatedString ("a", 64), "this clears pad 0/0 ('kick one-shot')");
+    pane.setRemovalConfirmation (gc::String::repeatedString ("a", 64), "this clears pad 0/0 ('kick one-shot')");
     pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().getCentre().toFloat(), 1250));
     REQUIRE (listener.removeConfirms.size() == 1);
-    CHECK (listener.removeConfirms[0] == juce::String::repeatedString ("a", 64));
+    CHECK (listener.removeConfirms[0] == gc::String::repeatedString ("a", 64));
 
     // The ui-framework §5 floors: the new controls clear the 44 dp touch
     // target (no horizontal scroll anywhere — every overlay cell fits the
@@ -621,16 +621,16 @@ TEST_CASE ("story 16a: the honest states - empty, busy (mono progress), error + 
 
     // The removal confirmation's feed (the cascade text) opens the overlay;
     // an empty hash cancels it.
-    pane.setRemovalConfirmation (juce::String::repeatedString ("d", 64), "this clears 1 pad layer(s)");
+    pane.setRemovalConfirmation (gc::String::repeatedString ("d", 64), "this clears 1 pad layer(s)");
     CHECK (pane.removalConfirmIsOpen());
-    pane.setRemovalConfirmation (juce::String(), juce::String());
+    pane.setRemovalConfirmation (gc::String(), gc::String());
     CHECK_FALSE (pane.removalConfirmIsOpen());
 
     // The import overwrite confirmation (D5) opens its overlay; an empty
     // text cancels it.
     pane.setImportConfirmation ("bank 0 pad 0 ('Kit A'): now 'kick' would be overwritten.");
     CHECK (pane.importConfirmIsOpen());
-    pane.setImportConfirmation (juce::String());
+    pane.setImportConfirmation (gc::String());
     CHECK_FALSE (pane.importConfirmIsOpen());
 }
 } // namespace
@@ -723,7 +723,7 @@ TEST_CASE ("story 23: the ? cell sits left of PROJECTS and a tap asks MainView t
         CHECK_FALSE (manual.intersects (import));
         CHECK_FALSE (manual.intersects (search));
         CHECK (search.getWidth() >= 120);
-        CHECK (juce::String (gc::ui::LibraryPane::manualCellText()) == "?");
+        CHECK (gc::String (gc::ui::LibraryPane::manualCellText()) == "?");
 
         // An idle tap only notifies - no confirmation overlay, no second pane.
         pane.mouseDown (makeMouseEvent (pane, manual.toFloat().getCentre(), 1));
@@ -782,7 +782,7 @@ TEST_CASE ("story 35: the reset confirmation still opens from the project screen
     // story-22 card and its confirm still reaches the shell's reset command.
     pane.showResetConfirm();
     REQUIRE (pane.resetConfirmIsOpen());
-    CHECK (juce::String (gc::ui::LibraryPane::resetTitleText()) == "RESET PROJECT?");
+    CHECK (gc::String (gc::ui::LibraryPane::resetTitleText()) == "RESET PROJECT?");
     pane.mouseDown (makeMouseEvent (pane, pane.overlayConfirmCell().toFloat().getCentre(), 1));
     CHECK_FALSE (pane.resetConfirmIsOpen());
     CHECK (listener.resetConfirms == 1);
@@ -791,8 +791,8 @@ TEST_CASE ("story 35: the reset confirmation still opens from the project screen
 
 TEST_CASE ("story 22: the reset copy is ASCII-only and names what it clears and what it keeps")
 {
-    const juce::String title (gc::ui::LibraryPane::resetTitleText());
-    const juce::String body (gc::ui::LibraryPane::resetBodyText());
+    const gc::String title (gc::ui::LibraryPane::resetTitleText());
+    const gc::String body (gc::ui::LibraryPane::resetBodyText());
     CHECK (title == "RESET PROJECT?");
     for (const auto* text : { gc::ui::LibraryPane::resetTitleText(), gc::ui::LibraryPane::resetBodyText() })
         for (const char* c = text; *c != 0; ++c)

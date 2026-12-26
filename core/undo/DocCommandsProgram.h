@@ -63,7 +63,7 @@ public:
     // exactly those (and only when the doc still matches the recorded history).
     static std::unique_ptr<SetPadProgramCommand> inverseOf (int bankIn, int padIn,
                                                             Slot fromSlotIn, Slot toSlotIn,
-                                                            std::vector<juce::String> addedAssetsIn)
+                                                            std::vector<gc::String> addedAssetsIn)
     {
         auto command = std::make_unique<SetPadProgramCommand> (bankIn, padIn, std::move (fromSlotIn), std::move (toSlotIn));
         command->inverseRole = true;
@@ -71,15 +71,15 @@ public:
         return command;
     }
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
         const bool melodic = after.present && after.program.kind == gc::core::kPadProgramKindMelodic;
-        return juce::String ("set pad program ") + juce::String (bank) + "/" + juce::String (pad)
-             + (melodic ? juce::String (" (") + juce::String ((int) after.program.zones.size()) + " zones)"
-                        : juce::String (" (") + juce::String ((int) after.program.layers.size()) + " layers)");
+        return gc::String ("set pad program ") + gc::String (bank) + "/" + gc::String (pad)
+             + (melodic ? gc::String (" (") + gc::String ((int) after.program.zones.size()) + " zones)"
+                        : gc::String (" (") + gc::String ((int) after.program.layers.size()) + " layers)");
     }
 
-    [[nodiscard]] juce::String op() const override { return "setPadProgram"; }
+    [[nodiscard]] gc::String op() const override { return "setPadProgram"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -102,13 +102,13 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank)
         {
-            outReason = juce::String ("refused pad program: bank/pad ") + juce::String (bank) + "/" + juce::String (pad)
-                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
-                            + "/0.." + juce::String (gc::core::kPadsPerBank - 1);
+            outReason = gc::String ("refused pad program: bank/pad ") + gc::String (bank) + "/" + gc::String (pad)
+                            + " is outside 0.." + gc::String (gc::core::kPadBanks - 1)
+                            + "/0.." + gc::String (gc::core::kPadsPerBank - 1);
             return nullptr;
         }
         if (after.present)
@@ -127,7 +127,7 @@ public:
         // let the inverse remove assets the pad still references.
         if (before == after)
         {
-            outReason = juce::String ("refused pad program: bank ") + juce::String (bank) + " pad " + juce::String (pad)
+            outReason = gc::String ("refused pad program: bank ") + gc::String (bank) + " pad " + gc::String (pad)
                             + ": the before and after programs are identical (a no-op is not a command)";
             return nullptr;
         }
@@ -145,7 +145,7 @@ public:
         if (currentPresent != before.present
             || (currentPresent && ! (doc.pads[(std::size_t) currentIndex] == before.program)))
         {
-            outReason = juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
+            outReason = gc::String ("pad ") + gc::String (bank) + "/" + gc::String (pad)
                             + " no longer matches the recorded pre-state";
             return nullptr;
         }
@@ -174,16 +174,16 @@ public:
                     for (const auto& layer : existing.layers)
                         if (layer.hashHex == hash)
                         {
-                            outReason = juce::String ("cannot undo: pad ") + juce::String (existing.bank) + "/"
-                                            + juce::String (existing.pad) + " still references '" + hash
+                            outReason = gc::String ("cannot undo: pad ") + gc::String (existing.bank) + "/"
+                                            + gc::String (existing.pad) + " still references '" + hash
                                             + "'; the doc no longer matches the recorded history";
                             return nullptr;
                         }
                     for (const auto& zone : existing.zones)
                         if (zone.hashHex == hash)
                         {
-                            outReason = juce::String ("cannot undo: pad ") + juce::String (existing.bank) + "/"
-                                            + juce::String (existing.pad) + " still references '" + hash
+                            outReason = gc::String ("cannot undo: pad ") + gc::String (existing.bank) + "/"
+                                            + gc::String (existing.pad) + " still references '" + hash
                                             + "' (a zone); the doc no longer matches the recorded history";
                             return nullptr;
                         }
@@ -231,7 +231,7 @@ public:
         // undo). Inverse role: normally a no-op (the invariant already held
         // for the revert target); if the doc somehow diverged, this restores
         // the invariant instead of persisting a violation.
-        std::vector<juce::String> addedAssetsThisApply;
+        std::vector<gc::String> addedAssetsThisApply;
         if (after.present)
         {
             for (const auto& hash : zoneAndLayerHashes (after.program))
@@ -306,9 +306,9 @@ private:
     // invariant walk's subject — a melodic program carries zones only, a drum
     // program layers only, but the walk reads both so a kind transition
     // command can never skip a side).
-    [[nodiscard]] static std::vector<juce::String> zoneAndLayerHashes (const project::PadProgram& program)
+    [[nodiscard]] static std::vector<gc::String> zoneAndLayerHashes (const project::PadProgram& program)
     {
-        std::vector<juce::String> hashes;
+        std::vector<gc::String> hashes;
         hashes.reserve (program.layers.size() + program.zones.size());
         for (const auto& layer : program.layers)
             hashes.push_back (layer.hashHex);
@@ -322,6 +322,6 @@ private:
     Slot before;    // the verified pre-state (absent = unassigned)
     Slot after;     // the target end-state (absent = unassigned)
     bool inverseRole = false;                 // set only on apply()-constructed inverses
-    std::vector<juce::String> removeAssetsIfAdded;   // the assets the forward added
+    std::vector<gc::String> removeAssetsIfAdded;   // the assets the forward added
 };
 } // namespace gc::core::undo

@@ -86,7 +86,7 @@ public:
     // command's target (story 33, D33-b).
     //==========================================================================
     void service (io::IFileAccessPort& fs,
-                  const juce::String* cachePaths, const RegionRow* rows, int count,
+                  const gc::String* cachePaths, const RegionRow* rows, int count,
                   std::int64_t originSample, int rateHz, int tempoMilliBpm);
 
     // ENGINE THREAD: a transport op (play/stop/locate) re-anchors the reads —
@@ -136,7 +136,7 @@ private:
     };
 
     // ---- producer side (engine thread only) ----
-    void openCache (io::IFileAccessPort& fs, const juce::String& cachePath);
+    void openCache (io::IFileAccessPort& fs, const gc::String& cachePath);
     void closeCache (io::IFileAccessPort& fs);
     [[nodiscard]] bool readSourceFrames (io::IFileAccessPort& fs, std::int64_t firstFrame,
                                          std::int64_t count);   // into sourceScratch_
@@ -177,13 +177,13 @@ private:
     bool hasRegions_ = false;            // this track has at least one audio region (underruns gate it)
     bool cacheMissing_ = false;         // the named refusal's latch (re-checked periodically)
     int missingRecheck_ = 0;            // the missing-state re-check cadence
-    juce::String requestedCachePath_ {};   // the ACTIVE row's real cache path (survives a failed open —
+    gc::String requestedCachePath_ {};   // the ACTIVE row's real cache path (survives a failed open —
                                            // the missing-state re-check re-opens THIS path)
     bool producerGapOpen_ = false;      // the producer's read-failure per-gap edge (the RT's pattern)
     std::int64_t fileCursorBytes_ = -1; // the open handle's byte cursor (seeks only on a real jump)
     bool fileOpen_ = false;
     io::FileHandle fileHandle_ = io::kInvalidFileHandle;
-    juce::String openPath_;
+    gc::String openPath_;
     std::int64_t scratchStartFrame_ = 0;   // the source frame of sourceScratch_[0]
     std::int64_t scratchCount_ = 0;        // valid frames in the scratch
     std::vector<float> sourceScratch_;     // preallocated (kStreamCacheChunkFrames × kStreamChannels)

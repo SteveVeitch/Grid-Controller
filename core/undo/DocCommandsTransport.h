@@ -31,12 +31,12 @@ public:
     SetTempoCommand (int beforeMilliBpm, int afterMilliBpm)
         : before (beforeMilliBpm), after (afterMilliBpm) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String::formatted ("set tempo to %d.%03d BPM", after / 1000, after % 1000);
+        return gc::String::formatted ("set tempo to %d.%03d BPM", after / 1000, after % 1000);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setTempo"; }
+    [[nodiscard]] gc::String op() const override { return "setTempo"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -46,16 +46,16 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (doc.tempoMilliBpm != before)
         {
-            outReason = juce::String ("the doc's tempo (") + juce::String (doc.tempoMilliBpm) + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            outReason = gc::String ("the doc's tempo (") + gc::String (doc.tempoMilliBpm) + ") no longer matches the recorded pre-state (" + gc::String (before) + ")";
             return nullptr;
         }
         if (after < kMinPersistedTempoMilliBpm)
         {
-            outReason = juce::String ("refused tempo ") + juce::String (after) + ": the persisted tempo must be a positive integer";
+            outReason = gc::String ("refused tempo ") + gc::String (after) + ": the persisted tempo must be a positive integer";
             return nullptr;
         }
         doc.tempoMilliBpm = after;
@@ -81,12 +81,12 @@ public:
     SetCaptureTierCommand (int beforeVelocity, int afterVelocity)
         : before (beforeVelocity), after (afterVelocity) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set capture tier to ") + juce::String (after);
+        return gc::String ("set capture tier to ") + gc::String (after);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setCaptureTier"; }
+    [[nodiscard]] gc::String op() const override { return "setCaptureTier"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -96,12 +96,12 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (doc.captureVelocity != before)
         {
-            outReason = juce::String ("the doc's capture tier (") + juce::String (doc.captureVelocity)
-                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            outReason = gc::String ("the doc's capture tier (") + gc::String (doc.captureVelocity)
+                            + ") no longer matches the recorded pre-state (" + gc::String (before) + ")";
             return nullptr;
         }
         if (! project::isValidCaptureVelocity (after, outReason))

@@ -34,7 +34,7 @@ struct AudioCaptureInfo
     double sampleRate = 0.0;         // actual granted rate
     int    bufferFrames = 0;         // actual device buffer size in frames
     int    inputChannels = 0;
-    juce::String modeReason;
+    gc::String modeReason;
 };
 
 // Result of an open attempt: a visible status plus the live stream's info.

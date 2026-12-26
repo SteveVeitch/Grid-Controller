@@ -36,10 +36,10 @@ struct PatternFileStep
 
 struct PatternFileData
 {
-    juce::String name;
+    gc::String name;
     int length = gc::core::kDefaultPatternLength;
     int swing = gc::core::kDefaultSwingPercent;
-    juce::String padRoles[16];
+    gc::String padRoles[16];
     std::vector<PatternFileStep> steps;
 
     bool operator== (const PatternFileData&) const = default;
@@ -52,12 +52,12 @@ public:
 
     // The ONE pattern-file / project name rule (story 34 / 39): 1..32 ASCII
     // letters, digits, '-' or '_'. No path separators, no spaces, no whitespace.
-    [[nodiscard]] static bool isValidPatternFileName (const juce::String& name, juce::String& outReason);
+    [[nodiscard]] static bool isValidPatternFileName (const gc::String& name, gc::String& outReason);
 
     // The strict data rule shared by the writer and the parser: name rule,
     // range fields, non-ASCII / over-long roles, the 512-record budget, valid
     // step ranges and unique (pad, step, note).
-    [[nodiscard]] static bool validatePatternFileData (const PatternFileData& data, juce::String& outReason);
+    [[nodiscard]] static bool validatePatternFileData (const PatternFileData& data, gc::String& outReason);
 
     // The file JSON:
     // { "format": "grid-controller-pattern", "format_version": 1,
@@ -66,25 +66,25 @@ public:
     //   "steps": [ { "pad": 0, "step": 4, "note": -1, "velocity": 90,
     //                "offset": 0, "probability": 100, "ratchet": 1,
     //                "length": 0, "on": 1 }, ... ] }
-    [[nodiscard]] static juce::String serialisePatternFile (const PatternFileData& data);
+    [[nodiscard]] static gc::String serialisePatternFile (const PatternFileData& data);
 
     // Strict parse: ASCII only, size cap, object shape, every key required,
     // unknown keys refused, every field in range, duplicate (pad, step, note)
     // refused. outReason names the first bad field.
-    [[nodiscard]] static bool parsePatternFile (const juce::String& text,
+    [[nodiscard]] static bool parsePatternFile (const gc::String& text,
                                                 PatternFileData& out,
-                                                juce::String& outReason);
+                                                gc::String& outReason);
 
     // Atomic write (stage + flush + rename over the target).
     [[nodiscard]] static io::PortStatus writePatternFile (io::IFileAccessPort& fs,
-                                                          const juce::String& logicalPath,
+                                                          const gc::String& logicalPath,
                                                           const PatternFileData& data);
 
     // Bounded read: refuses a file above kMaxPatternFileBytes through the
     // load guard before the text is parsed.
     [[nodiscard]] static io::PortStatus readPatternFile (io::IFileAccessPort& fs,
-                                                         const juce::String& logicalPath,
+                                                         const gc::String& logicalPath,
                                                          PatternFileData& out,
-                                                         juce::String& outReason);
+                                                         gc::String& outReason);
 };
 } // namespace gc::core::project

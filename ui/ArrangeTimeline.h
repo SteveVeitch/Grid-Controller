@@ -119,7 +119,7 @@ public:
     std::vector<std::int32_t> trackUnderruns;   // 2026-12-10: the counted starvation spans per lane (D12 honesty)
         std::int64_t barFrames = 0;            // Transport::barLengthSamples at the current rate/tempo
         std::int64_t selectedRegionId = 0;     // UI-transient (AD-24)
-        juce::String hint;                     // the shell's refusal/hint line (empty = none)
+        gc::String hint;                     // the shell's refusal/hint line (empty = none)
 
         // Story 16: the Export card's shell-owned state — the busy/progress/
         // result line (the choice and the card's open state are the pane's
@@ -131,7 +131,7 @@ public:
             std::int64_t framesDone = 0;
             std::int64_t framesTotal = 0;
             int filesWritten = 0;
-            juce::String message;              // result/refusal text (empty while busy)
+            gc::String message;              // result/refusal text (empty while busy)
 
             bool operator== (const ExportState&) const = default;
         };
@@ -318,14 +318,14 @@ public:
             // control for a 1 px-wide overview region).
             g.drawText ("START (BAR)", startRow().removeFromLeft (110), juce::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-            g.drawText (juce::String (cardFeed.region.startBar), startRow(), juce::Justification::centred);
+            g.drawText (gc::String (cardFeed.region.startBar), startRow(), juce::Justification::centred);
             g.setFont (12.0f);
 
             // Length row (whole bars, D2 — the −/+ steppers, ONE command per tap).
             g.drawText ("LENGTH (BARS)", lengthRow().removeFromLeft (110), juce::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-            g.drawText (juce::String (cardFeed.region.lengthBars), lengthRow(), juce::Justification::centred);
-            g.drawText (juce::String ((std::int64_t) cardFeed.regionFramesTotal) + " f",
+            g.drawText (gc::String (cardFeed.region.lengthBars), lengthRow(), juce::Justification::centred);
+            g.drawText (gc::String ((std::int64_t) cardFeed.regionFramesTotal) + " f",
                         lengthRow(), juce::Justification::centredRight);
 
             // 2026-12-10 (hands-check W91): the START/LENGTH steppers are DRAWN.
@@ -612,7 +612,7 @@ public:
         struct Feed
         {
             gc::core::project::ArrangementSpan span {};
-            juce::String clipName;
+            gc::String clipName;
 
             bool operator== (const Feed& other) const
             {
@@ -665,11 +665,11 @@ public:
 
             g.drawText ("START (BAR)", row (1).removeFromLeft (110), juce::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
-            g.drawText (juce::String (cardFeed.span.startBar), row (1), juce::Justification::centred);
+            g.drawText (gc::String (cardFeed.span.startBar), row (1), juce::Justification::centred);
             g.setFont (12.0f);
             g.drawText ("LENGTH (BARS)", row (2).removeFromLeft (110), juce::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
-            g.drawText (juce::String (cardFeed.span.endBar - cardFeed.span.startBar), row (2),
+            g.drawText (gc::String (cardFeed.span.endBar - cardFeed.span.startBar), row (2),
                         juce::Justification::centred);
         }
 
@@ -739,7 +739,7 @@ public:
             std::int64_t framesDone = 0;
             std::int64_t framesTotal = 0;
             int filesWritten = 0;
-            juce::String message;
+            gc::String message;
 
             bool operator== (const State&) const = default;
         };
@@ -815,7 +815,7 @@ public:
             g.setColour (juce::Colour (Pad::detailText));
             g.drawRect (getLocalBounds(), 1);
 
-            const auto chip = [&] (juce::Rectangle<int> rect, const juce::String& text, bool active,
+            const auto chip = [&] (juce::Rectangle<int> rect, const gc::String& text, bool active,
                                    std::uint32_t activeColour)
             {
                 g.setColour (juce::Colour (active ? activeColour : Pad::buttonIdle));
@@ -825,7 +825,7 @@ public:
                                                           juce::Font::plain)));
                 g.drawText (text, rect, juce::Justification::centred);
             };
-            const auto label = [&] (juce::Rectangle<int> rect, const juce::String& text)
+            const auto label = [&] (juce::Rectangle<int> rect, const gc::String& text)
             {
                 g.setColour (juce::Colour (Pad::detailText));
                 g.setFont (12.0f);
@@ -863,22 +863,22 @@ public:
                                                       juce::Font::plain)));
             g.setColour (juce::Colour (state.busy ? Pad::rtTeal
                                                   : state.done ? Pad::tierActive : Pad::detailText));
-            juce::String text = state.message;
+            gc::String text = state.message;
             if (state.busy)
             {
                 const int percent = state.framesTotal > 0
                                         ? (int) ((state.framesDone * 100) / state.framesTotal)
                                         : 0;
-                text = "RENDERING " + juce::String (percent) + " % | "
-                       + juce::String ((std::int64_t) state.framesDone) + " / "
-                       + juce::String ((std::int64_t) state.framesTotal) + " frames";
+                text = "RENDERING " + gc::String (percent) + " % | "
+                       + gc::String ((std::int64_t) state.framesDone) + " / "
+                       + gc::String ((std::int64_t) state.framesTotal) + " frames";
             }
             else if (state.done && text.isEmpty())
-                text = "wrote " + juce::String (state.filesWritten) + " file(s) | "
-                       + juce::String ((std::int64_t) state.framesTotal) + " frames";
+                text = "wrote " + gc::String (state.filesWritten) + " file(s) | "
+                       + gc::String ((std::int64_t) state.framesTotal) + " frames";
             else if (text.isEmpty())
                 text = "bar 0 to the arrangement's end + tail | mix or stems | "
-                       + juce::String (state.bitDepth) + "-bit | " + juce::String (state.sampleRateHz) + " Hz";
+                       + gc::String (state.bitDepth) + "-bit | " + gc::String (state.sampleRateHz) + " Hz";
             g.drawText (text, message, juce::Justification::centredLeft, true);
         }
 
@@ -996,12 +996,12 @@ public:
     // 2026-12-10 (CAP-11/D12): the lane's counted-dropout readout. Empty when
     // the lane has never starved; "<n> DROP" once it has - a dropout is never
     // silent (the engine counts one per contiguous starvation span).
-    [[nodiscard]] juce::String laneDropText (int index) const
+    [[nodiscard]] gc::String laneDropText (int index) const
     {
         if (index < 0 || index >= (int) feed.trackUnderruns.size())
             return {};
         const auto drops = feed.trackUnderruns[(std::size_t) index];
-        return drops > 0 ? juce::String ((int) drops) + " DROP" : juce::String();
+        return drops > 0 ? gc::String ((int) drops) + " DROP" : gc::String();
     }
 
 private:
@@ -1295,7 +1295,7 @@ public:
     // Story 31 (D31-e): the header hint text - the full hint when it fits
     // (748 px and wider), the short hint on narrow widths when the lanes
     // scroll, otherwise nothing.
-    [[nodiscard]] juce::String headerHintText() const
+    [[nodiscard]] gc::String headerHintText() const
     {
         // Story 31 QA: the full hint is ~90 characters; the story-24/31 hint
         // rect is width - 416 (reduced 4) wide. The short hint takes over
@@ -1310,12 +1310,12 @@ public:
             if (feed.hint.isNotEmpty())
                 return feed.hint;
             if (geometry().lanesScrollable() && ! (feed.captureActive || feed.captureArmed))
-                return juce::String ("drag names to scroll");
+                return gc::String ("drag names to scroll");
             return {};
         }
         return feed.hint.isNotEmpty()
                    ? feed.hint
-                   : juce::String ("tap a lane to place the selected clip | drag to move | drag the edge to resize | X removes");
+                   : gc::String ("tap a lane to place the selected clip | drag to move | drag the edge to resize | X removes");
     }
 
     // Story 31 follow-up (cover hands-check): the hint's paint rect and whether
@@ -1854,7 +1854,7 @@ private:
         return 1;
     }
 
-    [[nodiscard]] juce::String clipName (std::int64_t clipId) const
+    [[nodiscard]] gc::String clipName (std::int64_t clipId) const
     {
         for (std::size_t i = 0; i < feed.clipIds.size(); ++i)
             if (feed.clipIds[i] == clipId)

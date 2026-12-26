@@ -87,7 +87,7 @@ public:
         // mutation — the story-8 velocity capture does not exist yet).
         virtual void programEditorAudition (int layer, int velocity) = 0;
         // Add a layer with the documented defaults naming the chosen sample.
-        virtual void programEditorAddLayerChosen (const juce::String& hashHex) = 0;
+        virtual void programEditorAddLayerChosen (const gc::String& hashHex) = 0;
         // Remove one layer (the last one leaves the pad unassigned — the same
         // command).
         virtual void programEditorRemoveLayer (int layer) = 0;
@@ -97,7 +97,7 @@ public:
         // Story 12 (the melodic card): the zone twins. `zone` is the zone row
         // index; the shell builds the SetPadProgramCommand over the whole
         // melodic program (one undoable command per gesture, AD-10).
-        virtual void programEditorAddZoneChosen (const juce::String& hashHex) = 0;
+        virtual void programEditorAddZoneChosen (const gc::String& hashHex) = 0;
         virtual void programEditorRemoveZone (int zone) = 0;
         // The key-zone strip's edge release: the two key edges as they stand
         // (the low<=high invariant is the COMMIT's rule — an inverted release
@@ -126,8 +126,8 @@ public:
     // One layer's persisted values + its display name (the index's — AD-26).
     struct LayerSummary
     {
-        juce::String hashHex;
-        juce::String name;
+        gc::String hashHex;
+        gc::String name;
         int values[28] {};   // indexed by Param (the story-12 ids included)
     };
 
@@ -146,7 +146,7 @@ public:
         // Story 13 (D5): the Out selector's feed — Master plus the doc's
         // tracks (id + name pairs, doc order).
         std::vector<std::int64_t> trackIds;
-        std::vector<juce::String> trackNames;
+        std::vector<gc::String> trackNames;
 
         [[nodiscard]] int sharedValue (int paramId) const
         {
@@ -783,7 +783,7 @@ public:
         // The add-layer row (the shared picker) and the remove cells.
         if (geometry.addRow().contains (position) && (int) program.layers.size() < gc::core::kMaxLayersPerPad)
         {
-            picker.setCaption ("Add layer bank " + juce::String (program.bank) + " pad " + juce::String (program.pad));
+            picker.setCaption ("Add layer bank " + gc::String (program.bank) + " pad " + gc::String (program.pad));
             picker.setVisible (true);
             picker.toFront (false);
             return;
@@ -1245,7 +1245,7 @@ private:
         listener.programEditorAudition (layer, midpoint);
     }
 
-    [[nodiscard]] static juce::String valueText (Param param, int value)
+    [[nodiscard]] static gc::String valueText (Param param, int value)
     {
         switch (param)
         {
@@ -1254,55 +1254,55 @@ private:
                 if (value <= 0)
                     return "-inf";
                 const double db = 20.0 * std::log10 ((double) value / 1000.0);
-                return juce::String (db, 1) + "dB";
+                return gc::String (db, 1) + "dB";
             }
             case pan:
                 if (value == 0) return "C";
-                return value < 0 ? "L" + juce::String (-value) : "R" + juce::String (value);
+                return value < 0 ? "L" + gc::String (-value) : "R" + gc::String (value);
             case tune:
-                return (value >= 0 ? "+" : "") + juce::String (value) + "st";
+                return (value >= 0 ? "+" : "") + gc::String (value) + "st";
             case filterType:  return value == 1 ? "LP" : value == 2 ? "HP" : "off";
             case cutoffStep:
             {
                 const float hz = gc::core::kFilterCutoffHz[gc::clamp (0, gc::core::kMaxFilterCutoffStep, value)];
-                return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + "k" : juce::String ((int) hz);
+                return hz >= 1000.0f ? gc::String (hz / 1000.0f, 1) + "k" : gc::String ((int) hz);
             }
-            case resonance:   return juce::String (value);
-            case attack:      return juce::String (value) + "ms";
-            case decay:       return juce::String (value) + "ms";
-            case sustain:     return juce::String (value) + "%";
-            case release:     return juce::String (value) + "ms";
-            case chokeGroup:  return value == 0 ? juce::String ("-") : "C" + juce::String (value);
-            case muteGroup:   return value == 0 ? juce::String ("-") : "M" + juce::String (value);
+            case resonance:   return gc::String (value);
+            case attack:      return gc::String (value) + "ms";
+            case decay:       return gc::String (value) + "ms";
+            case sustain:     return gc::String (value) + "%";
+            case release:     return gc::String (value) + "ms";
+            case chokeGroup:  return value == 0 ? gc::String ("-") : "C" + gc::String (value);
+            case muteGroup:   return value == 0 ? gc::String ("-") : "M" + gc::String (value);
             case bandLow:
-            case bandHigh:    return juce::String (value);
+            case bandHigh:    return gc::String (value);
             // Story 12: the melodic card's fields (the same mono-number face).
             case sharedFilter:  return value == 1 ? "LP" : value == 2 ? "HP" : "off";
             case sharedCutoff:
             {
                 const float hz = gc::core::kFilterCutoffHz[gc::clamp (0, gc::core::kMaxFilterCutoffStep, value)];
-                return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + "k" : juce::String ((int) hz);
+                return hz >= 1000.0f ? gc::String (hz / 1000.0f, 1) + "k" : gc::String ((int) hz);
             }
-            case sharedRes:     return juce::String (value);
-            case sharedAttack:  return juce::String (value) + "ms";
-            case sharedDecay:   return juce::String (value) + "ms";
-            case sharedSustain: return juce::String (value) + "%";
-            case sharedRelease: return juce::String (value) + "ms";
+            case sharedRes:     return gc::String (value);
+            case sharedAttack:  return gc::String (value) + "ms";
+            case sharedDecay:   return gc::String (value) + "ms";
+            case sharedSustain: return gc::String (value) + "%";
+            case sharedRelease: return gc::String (value) + "ms";
             case zoneKeyLow:
-            case zoneKeyHigh:   return juce::String (value);
+            case zoneKeyHigh:   return gc::String (value);
             case zoneBandLow:
-            case zoneBandHigh:  return juce::String (value);
-            case zoneTune:      return (value >= 0 ? "+" : "") + juce::String (value) + "st";
+            case zoneBandHigh:  return gc::String (value);
+            case zoneTune:      return (value >= 0 ? "+" : "") + gc::String (value) + "st";
             case zoneLoopStart:
-            case zoneLoopEnd:   return value == 0 && param == zoneLoopEnd ? juce::String ("none")
-                                                                          : juce::String (value);
+            case zoneLoopEnd:   return value == 0 && param == zoneLoopEnd ? gc::String ("none")
+                                                                          : gc::String (value);
             default:          return {};
         }
     }
 
     // AssignPane::Listener — the shared picker, reused as the layer-sample
     // chooser (no second picker).
-    void assignPaneChosen (const juce::String& hashHex) override
+    void assignPaneChosen (const gc::String& hashHex) override
     {
         picker.setVisible (false);
         // Story 12: the picker serves BOTH add rows — the caption names which
@@ -1336,7 +1336,7 @@ private:
         // The add-zone row (the shared picker, the add-zone flag armed).
         if (geometry.zoneAddRow().contains (position) && (int) program.zones.size() < gc::core::kMaxInstrumentZones)
         {
-            picker.setCaption ("Add zone bank " + juce::String (program.bank) + " pad " + juce::String (program.pad));
+            picker.setCaption ("Add zone bank " + gc::String (program.bank) + " pad " + gc::String (program.pad));
             zoneAddArmed = true;
             picker.setVisible (true);
             picker.toFront (false);

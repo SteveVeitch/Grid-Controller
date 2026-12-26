@@ -64,7 +64,7 @@ private:
 
     void stopRtThread();
     void teardownStream();
-    [[nodiscard]] bool ensureEnumerator (juce::String& reason);
+    [[nodiscard]] bool ensureEnumerator (gc::String& reason);
     void rtLoop (RtSession session);
     void renderChunk (RtSession& session, std::uint32_t frames);
 
@@ -93,8 +93,8 @@ private:
     bool clientAttached_ = false;        // false during probe bring-ups: the pump renders digital silence
 
     gc::core::io::AudioStreamInfo info_;
-    juce::String defaultEndpointId_;
-    juce::String deviceName_;
+    gc::String defaultEndpointId_;
+    gc::String deviceName_;
     double lastOpenAttemptMilliseconds_ = 0.0; // retry cadence for failed opens
 };
 } // namespace gc::shell::windows

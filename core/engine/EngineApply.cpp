@@ -99,8 +99,8 @@ void Engine::applyTransportLocateCommand (EngineCommand& command)
         if (command.positionSamples < 0 || command.positionSamples > kMaxLocateSamples)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               "engine: refused locate to " + juce::String ((std::int64_t) command.positionSamples)
-                                   + " samples: the target is outside 0.." + juce::String ((std::int64_t) kMaxLocateSamples));
+                               "engine: refused locate to " + gc::String ((std::int64_t) command.positionSamples)
+                                   + " samples: the target is outside 0.." + gc::String ((std::int64_t) kMaxLocateSamples));
             return;
         }
         // Story 10: a locate during the count-in invalidates the pre-roll
@@ -138,9 +138,9 @@ void Engine::applyPadMuteSetCommand (EngineCommand& command)
         if (command.padId < 0 || command.padId >= kPadCount)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused pad mute for pad id ")
-                                   + juce::String (command.padId) + ": outside 0.."
-                                   + juce::String (kPadCount - 1));
+                               gc::String ("engine: refused pad mute for pad id ")
+                                   + gc::String (command.padId) + ": outside 0.."
+                                   + gc::String (kPadCount - 1));
             return;
         }
         if (command.enable)
@@ -159,9 +159,9 @@ void Engine::applySetMuteGroupCommand (EngineCommand& command)
         if (command.group < 1 || command.group > kMuteGroups)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused mute group ")
-                                   + juce::String (command.group) + ": outside 1.."
-                                   + juce::String (kMuteGroups));
+                               gc::String ("engine: refused mute group ")
+                                   + gc::String (command.group) + ": outside 1.."
+                                   + gc::String (kMuteGroups));
             return;
         }
         if (command.enable)
@@ -228,10 +228,10 @@ void Engine::applyPadHeldSetCommand (EngineCommand& command)
             || (command.enable && command.note != kNoteUnset && (command.note < kMinNote || command.note > kMaxNote)))
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused pad held for pad id ")
-                                   + juce::String (command.padId) + " velocity "
-                                   + juce::String (command.velocity) + " note "
-                                   + juce::String (command.note));
+                               gc::String ("engine: refused pad held for pad id ")
+                                   + gc::String (command.padId) + " velocity "
+                                   + gc::String (command.velocity) + " note "
+                                   + gc::String (command.note));
             return;
         }
         if (command.enable)
@@ -300,10 +300,10 @@ void Engine::applyPlaybackOnlySetCommand (EngineCommand& command)
         }
         refreshMicGate();
         services_.log (io::LogSeverity::info,
-                       juce::String ("output mode: ")
+                       gc::String ("output mode: ")
                            + (command.enable ? "playback-only (Bluetooth) - performance and recording disabled"
                                              : "full (Bluetooth cleared) - performance and recording restored")
-                           + " (engine state, generation " + juce::String (desired_.playbackOnlyGeneration) + ")");
+                           + " (engine state, generation " + gc::String (desired_.playbackOnlyGeneration) + ")");
         dirty_ = true;
         return;
     }
@@ -350,8 +350,8 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
             if (! trackKnown)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("engine: refused clip state for track id ")
-                                       + juce::String ((std::int64_t) command.trackId)
+                                   gc::String ("engine: refused clip state for track id ")
+                                       + gc::String ((std::int64_t) command.trackId)
                                        + ": it is not a doc track");
                 return;
             }
@@ -367,8 +367,8 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
             if (targetClip == nullptr)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("engine: refused clip launch: clip id ")
-                                       + juce::String ((std::int64_t) command.clipId) + " is not a doc clip");
+                                   gc::String ("engine: refused clip launch: clip id ")
+                                       + gc::String ((std::int64_t) command.clipId) + " is not a doc clip");
                 return;
             }
             // The ownership: a clip plays on its OWN track â€” launching it
@@ -376,10 +376,10 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
             if (targetClip->trackId != command.trackId)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("engine: refused clip launch: clip id ")
-                                       + juce::String ((std::int64_t) command.clipId) + " belongs to track "
-                                       + juce::String ((std::int64_t) targetClip->trackId) + ", not track "
-                                       + juce::String ((std::int64_t) command.trackId));
+                                   gc::String ("engine: refused clip launch: clip id ")
+                                       + gc::String ((std::int64_t) command.clipId) + " belongs to track "
+                                       + gc::String ((std::int64_t) targetClip->trackId) + ", not track "
+                                       + gc::String ((std::int64_t) command.trackId));
                 return;
             }
         }
@@ -407,8 +407,8 @@ void Engine::applyClipStateSetCommand (EngineCommand& command)
         if (! rtTelemetry_.read (rt))
         {
             services_.log (io::LogSeverity::info,
-                           juce::String ("session: the clip change for track ")
-                               + juce::String ((std::int64_t) command.trackId)
+                           gc::String ("session: the clip change for track ")
+                               + gc::String ((std::int64_t) command.trackId)
                                + " waits: the RT telemetry read was unstable this pass (the next tap retries)");
             return;
         }
@@ -496,11 +496,11 @@ void Engine::applyPadProgramPreviewSetCommand (EngineCommand& command)
             || ! project::isLayerFieldInRange (command.paramId, command.value))
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused program preview for pad ")
-                                   + juce::String (command.padId) + " layer "
-                                   + juce::String (command.layerIndex) + " parameter "
-                                   + juce::String (command.paramId) + " value "
-                                   + juce::String (command.value));
+                               gc::String ("engine: refused program preview for pad ")
+                                   + gc::String (command.padId) + " layer "
+                                   + gc::String (command.layerIndex) + " parameter "
+                                   + gc::String (command.paramId) + " value "
+                                   + gc::String (command.value));
             return;
         }
         const bool sharedPreview = command.paramId >= 14 && command.paramId <= 20;
@@ -510,11 +510,11 @@ void Engine::applyPadProgramPreviewSetCommand (EngineCommand& command)
                           : command.layerIndex >= kMaxLayersPerPad)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused program preview for pad ")
-                                   + juce::String (command.padId) + " layer "
-                                   + juce::String (command.layerIndex) + " parameter "
-                                   + juce::String (command.paramId) + " value "
-                                   + juce::String (command.value));
+                               gc::String ("engine: refused program preview for pad ")
+                                   + gc::String (command.padId) + " layer "
+                                   + gc::String (command.layerIndex) + " parameter "
+                                   + gc::String (command.paramId) + " value "
+                                   + gc::String (command.value));
             return;
         }
         bool stored = false;
@@ -541,9 +541,9 @@ void Engine::applyPadProgramPreviewSetCommand (EngineCommand& command)
         {
             // AD-5: a full table refuses visibly â€” never a silent drop.
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: program preview refused for pad ")
-                                   + juce::String (command.padId) + ": all "
-                                   + juce::String (kMaxLayerPreviews) + " preview slots are in use");
+                               gc::String ("engine: program preview refused for pad ")
+                                   + gc::String (command.padId) + ": all "
+                                   + gc::String (kMaxLayerPreviews) + " preview slots are in use");
         }
         dirty_ = true;
         return;
@@ -586,9 +586,9 @@ void Engine::applyMixerPreviewSetCommand (EngineCommand& command)
         {
             // AD-5: a full table refuses visibly â€” never a silent drop.
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: mixer preview refused for track ")
-                                   + juce::String ((std::int64_t) command.trackId) + ": all "
-                                   + juce::String (kMaxPreviews) + " preview slots are in use");
+                               gc::String ("engine: mixer preview refused for track ")
+                                   + gc::String ((std::int64_t) command.trackId) + ": all "
+                                   + gc::String (kMaxPreviews) + " preview slots are in use");
         }
         dirty_ = true;
         return;
@@ -612,8 +612,8 @@ void Engine::applyTrackMuteSetCommand (EngineCommand& command)
         if (command.trackId <= 0)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused track mute for id ")
-                                   + juce::String ((std::int64_t) command.trackId));
+                               gc::String ("engine: refused track mute for id ")
+                                   + gc::String ((std::int64_t) command.trackId));
             return;
         }
         bool found = false;
@@ -634,8 +634,8 @@ void Engine::applyTrackMuteSetCommand (EngineCommand& command)
         }
         if (! found)
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: track mute refused: all ")
-                                   + juce::String (kMaxTracks) + " flag slots are in use");
+                               gc::String ("engine: track mute refused: all ")
+                                   + gc::String (kMaxTracks) + " flag slots are in use");
         // The RT reads the STRIP's muted flag: the flag table alone only
         // lights the telemetry. Apply it to the desired strips before the
         // snapshot exchange (the missing call was the mute-did-nothing bug).
@@ -654,8 +654,8 @@ void Engine::applyTrackSoloSetCommand (EngineCommand& command)
         if (command.trackId <= 0)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused track solo for id ")
-                                   + juce::String ((std::int64_t) command.trackId));
+                               gc::String ("engine: refused track solo for id ")
+                                   + gc::String ((std::int64_t) command.trackId));
             return;
         }
         {
@@ -678,8 +678,8 @@ void Engine::applyTrackSoloSetCommand (EngineCommand& command)
                 }
                 else
                     noteEngineRefusal (RefusalCode::commandRefused,
-                                       juce::String ("engine: track solo refused: all ")
-                                           + juce::String (kMaxTracks) + " flag slots are in use");
+                                       gc::String ("engine: track solo refused: all ")
+                                           + gc::String (kMaxTracks) + " flag slots are in use");
             }
             applyTrackFlagsToDesired();   // the RT reads the strip's soloed flag (the mute fix's twin)
             dirty_ = true;
@@ -713,9 +713,9 @@ void Engine::applyMixerSendPreviewSetCommand (EngineCommand& command)
             }
         if (! stored)
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: send preview refused for track ")
-                                   + juce::String ((std::int64_t) command.trackId) + ": all "
-                                   + juce::String (kMaxPreviews) + " preview slots are in use");
+                               gc::String ("engine: send preview refused for track ")
+                                   + gc::String ((std::int64_t) command.trackId) + ": all "
+                                   + gc::String (kMaxPreviews) + " preview slots are in use");
         dirty_ = true;
         return;
     }
@@ -751,11 +751,11 @@ void Engine::applyInsertPreviewSetCommand (EngineCommand& command)
         if (! rangeOk)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: refused insert preview for target ")
-                                   + juce::String ((std::int64_t) command.trackId) + " slot "
-                                   + juce::String (command.layerIndex) + " parameter "
-                                   + juce::String (command.paramId) + " value "
-                                   + juce::String (command.value));
+                               gc::String ("engine: refused insert preview for target ")
+                                   + gc::String ((std::int64_t) command.trackId) + " slot "
+                                   + gc::String (command.layerIndex) + " parameter "
+                                   + gc::String (command.paramId) + " value "
+                                   + gc::String (command.value));
             return;
         }
         bool stored = false;
@@ -778,9 +778,9 @@ void Engine::applyInsertPreviewSetCommand (EngineCommand& command)
             }
         if (! stored)
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: insert preview refused for target ")
-                                   + juce::String ((std::int64_t) command.trackId) + ": all "
-                                   + juce::String (kMaxPreviews) + " preview slots are in use");
+                               gc::String ("engine: insert preview refused for target ")
+                                   + gc::String ((std::int64_t) command.trackId) + ": all "
+                                   + gc::String (kMaxPreviews) + " preview slots are in use");
         dirty_ = true;
         return;
     }
@@ -819,7 +819,7 @@ void Engine::applyDocCommandCommand (EngineCommand& command)
         // once the rebuild has finished (finishSlowApplyLog) so a slow
         // rebuild is measured too, and a refused command is never logged as a
         // slow apply.
-        const juce::String opLabel = command.doc->label() + " (" + command.doc->op() + ")";
+        const gc::String opLabel = command.doc->label() + " (" + command.doc->op() + ")";
         const auto applyStart = std::chrono::steady_clock::now();
         // The QuiescenceGate discipline inside push is unchanged; the engine
         // thread is the single doc mutator while it runs.
@@ -845,7 +845,7 @@ void Engine::finishSlowApplyLog()
     const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds> (elapsed).count();
     services_.log (io::LogSeverity::info,
                    "engine: slow doc command apply " + slowApplyLabel_ + " took "
-                       + juce::String ((std::int64_t) elapsedMs) + " ms (threshold "
-                       + juce::String (gc::core::kSlowApplyLogMs) + " ms)");
+                       + gc::String ((std::int64_t) elapsedMs) + " ms (threshold "
+                       + gc::String (gc::core::kSlowApplyLogMs) + " ms)");
 }
 } // namespace gc::core::engine

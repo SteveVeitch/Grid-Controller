@@ -33,13 +33,13 @@ void SessionGrid::paint (juce::Graphics& g)
         // The capture state readout (mono - the honesty rules).
         auto readout = g2.header().removeFromLeft (260).removeFromRight (150);
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-        juce::String state = "idle";
+        gc::String state = "idle";
         if (feed.session.captureActive)
             state = "capturing";
         else if (feed.session.captureArmed)
             state = "armed";
         if (feed.session.droppedSpanEvents > 0)
-            state += juce::String::formatted (" (%d dropped)", feed.session.droppedSpanEvents);
+            state += gc::String::formatted (" (%d dropped)", feed.session.droppedSpanEvents);
         g.setColour (juce::Colour (Pad::detailText));
         g.drawText (state, readout, juce::Justification::centredLeft);
 
@@ -47,7 +47,7 @@ void SessionGrid::paint (juce::Graphics& g)
         // - the hint names why).
         g.setFont (12.0f);
         g.drawText (feed.hint.isNotEmpty() ? feed.hint
-                                           : juce::String ("tap a slot: launch/stop/cancel | hold empty: capture | hold filled: edit"),
+                                           : gc::String ("tap a slot: launch/stop/cancel | hold empty: capture | hold filled: edit"),
                     g2.header().withTrimmedLeft (280).reduced (4, 0),
                     juce::Justification::centredRight);
     }
@@ -66,7 +66,7 @@ void SessionGrid::paint (juce::Graphics& g)
         g.fillRect (nameCell.removeFromLeft (4));
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (juce::String::fromUTF8 (row.name), nameCell.reduced (4, 0), juce::Justification::centredLeft);
+        g.drawText (gc::String::fromUTF8 (row.name), nameCell.reduced (4, 0), juce::Justification::centredLeft);
 
         // The slots.
         for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
@@ -115,14 +115,14 @@ void SessionGrid::paint (juce::Graphics& g)
                 g.setColour (juce::Colour (Pad::text));
                 g.setFont (12.0f);
                 auto textArea = cellBounds.reduced (3, 2);
-                g.drawText (juce::String::fromUTF8 (cell.name), textArea.removeFromTop (16),
+                g.drawText (gc::String::fromUTF8 (cell.name), textArea.removeFromTop (16),
                             juce::Justification::centred, 1);
                 // The follow chip + the mono length (the §5 mono-numbers rule).
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain)));
                 g.setColour (juce::Colour (Pad::detailText));
-                juce::String bottom = juce::String (cell.lengthBars) + "b";
+                gc::String bottom = gc::String (cell.lengthBars) + "b";
                 if (cell.follow == gc::core::kClipFollowNextInTrack)
-                    bottom += juce::String (" ->") + (cell.followTargetId != 0 ? "N" : "X");
+                    bottom += gc::String (" ->") + (cell.followTargetId != 0 ? "N" : "X");
                 g.drawText (bottom, textArea.removeFromBottom (14), juce::Justification::centred);
             }
         }
@@ -159,7 +159,7 @@ void SessionGrid::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
         g.setColour (juce::Colour (Pad::text));
         const int lengthValue = lengthPreview > 0 ? lengthPreview : editorLengthBars;
-        g.drawText (juce::String::formatted ("LEN %db", lengthValue), lengthCell, juce::Justification::centred);
+        g.drawText (gc::String::formatted ("LEN %db", lengthValue), lengthCell, juce::Justification::centred);
 
         // The follow chip (tap cycles none/nextInTrack - D12's locked set).
         auto followCell = editorFollowCell();

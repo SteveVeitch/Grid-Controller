@@ -53,8 +53,8 @@ io::PortStatus Engine::pushCommand (EngineCommand&& command)
 {
     command.sequence = sequenceCounter_.fetch_add (1, std::memory_order_relaxed) + 1;
     if (! commands_.push (std::move (command)))
-        return io::PortStatus::failure (juce::String ("engine command channel full (")
-                                            + juce::String ((int) kCommandQueueCapacity)
+        return io::PortStatus::failure (gc::String ("engine command channel full (")
+                                            + gc::String ((int) kCommandQueueCapacity)
                                             + " commands) - back off and retry (AD-3/AD-22)");
     return io::PortStatus::success();
 }
@@ -90,7 +90,7 @@ io::PortStatus Engine::resetProject()
     return pushCommand (std::move (command));
 }
 
-io::PortStatus Engine::openProject (const juce::String& logicalPath)
+io::PortStatus Engine::openProject (const gc::String& logicalPath)
 {
     // Story 34 (D34-g): one engine command switches the project; the engine
     // thread calls the controller first and clears engine state on success.
@@ -119,10 +119,10 @@ io::PortStatus Engine::setMixerPreview (std::int64_t trackId, int level, int pan
     // Story 13 (D6): the master level drag previews through the same channel
     // with target kNoTrackId.
     if (level != -1 && (level < 0 || level > 1000))
-        return io::PortStatus::failure ("mixer preview refused: level " + juce::String (level)
+        return io::PortStatus::failure ("mixer preview refused: level " + gc::String (level)
                                             + " is outside the persisted 0..1000 range");
     if (pan != -101 && (pan < -100 || pan > 100))
-        return io::PortStatus::failure ("mixer preview refused: pan " + juce::String (pan)
+        return io::PortStatus::failure ("mixer preview refused: pan " + gc::String (pan)
                                             + " is outside the persisted -100..100 range");
 
     EngineCommand command;
@@ -154,8 +154,8 @@ io::PortStatus Engine::setTrackMute (std::int64_t trackId, bool enable)
             break;
         }
     if (! known)
-        return io::PortStatus::failure (juce::String ("track mute refused: no track with id ")
-                                            + juce::String ((std::int64_t) trackId));
+        return io::PortStatus::failure (gc::String ("track mute refused: no track with id ")
+                                            + gc::String ((std::int64_t) trackId));
     EngineCommand command;
     command.kind = CommandKind::trackMuteSet;
     command.trackId = trackId;
@@ -176,8 +176,8 @@ io::PortStatus Engine::setTrackSolo (std::int64_t trackId, bool enable)
             break;
         }
     if (! known)
-        return io::PortStatus::failure (juce::String ("track solo refused: no track with id ")
-                                            + juce::String ((std::int64_t) trackId));
+        return io::PortStatus::failure (gc::String ("track solo refused: no track with id ")
+                                            + gc::String ((std::int64_t) trackId));
     EngineCommand command;
     command.kind = CommandKind::trackSoloSet;
     command.trackId = trackId;
@@ -190,10 +190,10 @@ io::PortStatus Engine::setSendPreview (std::int64_t trackId, int bus, int amount
     // Story 13 (AD-10): the send drag's non-undoable preview — the doc's
     // persisted ranges, validated at the port (a full ring refuses visibly).
     if (bus < 1 || bus > kMaxSendBuses)
-        return io::PortStatus::failure (juce::String ("send preview refused: bus ") + juce::String (bus)
-                                            + " is outside 1.." + juce::String (kMaxSendBuses));
+        return io::PortStatus::failure (gc::String ("send preview refused: bus ") + gc::String (bus)
+                                            + " is outside 1.." + gc::String (kMaxSendBuses));
     if (amount < 0 || amount > 127)
-        return io::PortStatus::failure (juce::String ("send preview refused: amount ") + juce::String (amount)
+        return io::PortStatus::failure (gc::String ("send preview refused: amount ") + gc::String (amount)
                                             + " is outside the persisted 0..127 range");
     EngineCommand command;
     command.kind = CommandKind::mixerSendPreviewSet;
@@ -216,9 +216,9 @@ io::PortStatus Engine::setPadMute (int padId, bool enable)
     // The same constant the loader and the UI read (AD-8): a pad outside the
     // 128-pad id space is refused visibly, nothing changes.
     if (padId < 0 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("pad mute refused: pad id ")
-                                            + juce::String (padId) + " is outside 0.."
-                                            + juce::String (kPadCount - 1));
+        return io::PortStatus::failure (gc::String ("pad mute refused: pad id ")
+                                            + gc::String (padId) + " is outside 0.."
+                                            + gc::String (kPadCount - 1));
     EngineCommand command;
     command.kind = CommandKind::padMuteSet;
     command.padId = padId;
@@ -231,9 +231,9 @@ io::PortStatus Engine::setMuteGroup (int group, bool enable)
     // The same constant the loader and the editor read (AD-8): group ids are
     // 1..kMuteGroups — 0 is "no group" and is never a command target.
     if (group < 1 || group > kMuteGroups)
-        return io::PortStatus::failure (juce::String ("mute group refused: group ")
-                                            + juce::String (group) + " is outside 1.."
-                                            + juce::String (kMuteGroups));
+        return io::PortStatus::failure (gc::String ("mute group refused: group ")
+                                            + gc::String (group) + " is outside 1.."
+                                            + gc::String (kMuteGroups));
     EngineCommand command;
     command.kind = CommandKind::setMuteGroup;
     command.group = group;
@@ -263,17 +263,17 @@ io::PortStatus Engine::setPadHeld (int padId, bool held, int velocity, int note)
     // 128-pad space, the velocity inside the 1..127 convention, the note the
     // drum sentinel or a key inside 0..127.
     if (padId < 0 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("pad held refused: pad id ")
-                                            + juce::String (padId) + " is outside 0.."
-                                            + juce::String (kPadCount - 1));
+        return io::PortStatus::failure (gc::String ("pad held refused: pad id ")
+                                            + gc::String (padId) + " is outside 0.."
+                                            + gc::String (kPadCount - 1));
     if (held && (velocity < 1 || velocity > kMaxVelocity))
-        return io::PortStatus::failure (juce::String ("pad held refused: velocity ")
-                                            + juce::String (velocity)
-                                            + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
+        return io::PortStatus::failure (gc::String ("pad held refused: velocity ")
+                                            + gc::String (velocity)
+                                            + " is outside the 1.." + gc::String (kMaxVelocity) + " convention");
     if (held && note != kNoteUnset && (note < kMinNote || note > kMaxNote))
-        return io::PortStatus::failure (juce::String ("pad held refused: note ")
-                                            + juce::String (note) + " is outside " + juce::String (kMinNote)
-                                            + ".." + juce::String (kMaxNote));
+        return io::PortStatus::failure (gc::String ("pad held refused: note ")
+                                            + gc::String (note) + " is outside " + gc::String (kMinNote)
+                                            + ".." + gc::String (kMaxNote));
     EngineCommand command;
     command.kind = CommandKind::padHeldSet;
     command.padId = padId;
@@ -315,10 +315,10 @@ void Engine::refreshMicGate()
     desired_.micCaptureAllowed = published;
     ++desired_.micCaptureGateGeneration;
     services_.log (io::LogSeverity::info,
-                   juce::String ("mic capture gate ")
+                   gc::String ("mic capture gate ")
                        + (published ? "opened (capture allowed)" : "closed (capture disabled)")
                        + " (engine state, explicit target end-state, generation "
-                       + juce::String (desired_.micCaptureGateGeneration)
+                       + gc::String (desired_.micCaptureGateGeneration)
                        + (desired_.playbackOnly ? "; playback-only output mode is active)" : ")"));
 }
 
@@ -328,11 +328,11 @@ io::PortStatus Engine::setClipState (std::int64_t trackId, std::int64_t clipId)
     // the track/clip ids against the doc (an unknown clip id refuses naming
     // it) and queues the change for the next bar boundary.
     if (trackId <= 0)
-        return io::PortStatus::failure (juce::String ("clip state refused: track id ")
-                                            + juce::String ((std::int64_t) trackId) + " is not a doc track id");
+        return io::PortStatus::failure (gc::String ("clip state refused: track id ")
+                                            + gc::String ((std::int64_t) trackId) + " is not a doc track id");
     if (clipId < 0)
-        return io::PortStatus::failure (juce::String ("clip state refused: clip id ")
-                                            + juce::String ((std::int64_t) clipId) + " is not a doc clip id");
+        return io::PortStatus::failure (gc::String ("clip state refused: clip id ")
+                                            + gc::String ((std::int64_t) clipId) + " is not a doc clip id");
     EngineCommand command;
     command.kind = CommandKind::clipStateSet;
     command.trackId = trackId;
@@ -356,11 +356,11 @@ io::PortStatus Engine::setArrangementPlay (bool enabled)
     return pushCommand (std::move (command));
 }
 
-io::PortStatus Engine::stopHashVoices (const juce::String& hashHex)
+io::PortStatus Engine::stopHashVoices (const gc::String& hashHex)
 {
     // The same validation the ingress port runs (the hash is the identity;
     // canonicalised lowercase — AD-9).
-    const juce::String canonical = hashHex.toLowerCase();
+    const gc::String canonical = hashHex.toLowerCase();
     if (canonical.length() != 64)
         return io::PortStatus::failure ("stop-voices refused: '" + canonical
                                             + "' is not a 64-digit hex content hash (AD-9)");
@@ -397,9 +397,9 @@ io::PortStatus Engine::setPadProgramPreview (int padId, int layerIndex, int para
     // nothing (the editor skips it), so nothing here can flow unchecked into
     // the derivation.
     if (padId < 0 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("program preview refused: pad id ")
-                                            + juce::String (padId) + " is outside 0.."
-                                            + juce::String (kPadCount - 1));
+        return io::PortStatus::failure (gc::String ("program preview refused: pad id ")
+                                            + gc::String (padId) + " is outside 0.."
+                                            + gc::String (kPadCount - 1));
     // Story 12: the melodic card's row slots — the zone fields (21..27) carry
     // a zone index inside kMaxInstrumentZones; the SHARED card's ids (14..20)
     // carry layerIndex -1 (the program level owns them — no zone row); the
@@ -407,24 +407,24 @@ io::PortStatus Engine::setPadProgramPreview (int padId, int layerIndex, int para
     if (layerIndex < 0)
     {
         if (paramId < 14 || paramId > 20)
-            return io::PortStatus::failure (juce::String ("program preview refused: layer index ")
-                                                + juce::String (layerIndex) + " carries no row for parameter "
-                                                + juce::String (paramId));
+            return io::PortStatus::failure (gc::String ("program preview refused: layer index ")
+                                                + gc::String (layerIndex) + " carries no row for parameter "
+                                                + gc::String (paramId));
     }
     else if (paramId >= 21 && paramId <= 27)
     {
         if (layerIndex >= kMaxInstrumentZones)
-            return io::PortStatus::failure (juce::String ("program preview refused: zone index ")
-                                                + juce::String (layerIndex) + " is outside 0.."
-                                                + juce::String (kMaxInstrumentZones - 1));
+            return io::PortStatus::failure (gc::String ("program preview refused: zone index ")
+                                                + gc::String (layerIndex) + " is outside 0.."
+                                                + gc::String (kMaxInstrumentZones - 1));
     }
     else if (layerIndex >= kMaxLayersPerPad)
-        return io::PortStatus::failure (juce::String ("program preview refused: layer index ")
-                                            + juce::String (layerIndex) + " is outside 0.."
-                                            + juce::String (kMaxLayersPerPad - 1));
+        return io::PortStatus::failure (gc::String ("program preview refused: layer index ")
+                                            + gc::String (layerIndex) + " is outside 0.."
+                                            + gc::String (kMaxLayersPerPad - 1));
     if (! project::isLayerFieldInRange (paramId, value))
-        return io::PortStatus::failure (juce::String ("program preview refused: parameter ")
-                                            + juce::String (paramId) + " value " + juce::String (value)
+        return io::PortStatus::failure (gc::String ("program preview refused: parameter ")
+                                            + gc::String (paramId) + " value " + gc::String (value)
                                             + " is outside its persisted range");
 
     EngineCommand command;
@@ -439,9 +439,9 @@ io::PortStatus Engine::setPadProgramPreview (int padId, int layerIndex, int para
 io::PortStatus Engine::clearPadProgramPreview (int padId)
 {
     if (padId < 0 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("program preview clear refused: pad id ")
-                                            + juce::String (padId) + " is outside 0.."
-                                            + juce::String (kPadCount - 1));
+        return io::PortStatus::failure (gc::String ("program preview clear refused: pad id ")
+                                            + gc::String (padId) + " is outside 0.."
+                                            + gc::String (kPadCount - 1));
     EngineCommand command;
     command.kind = CommandKind::padProgramPreviewClear;
     command.padId = padId;
@@ -465,27 +465,27 @@ io::PortStatus Engine::setInsertPreview (std::int64_t target, int slot, int para
                 break;
             }
         if (! known)
-            return io::PortStatus::failure (juce::String ("insert preview refused: no track with id ")
-                                                + juce::String ((std::int64_t) target));
+            return io::PortStatus::failure (gc::String ("insert preview refused: no track with id ")
+                                                + gc::String ((std::int64_t) target));
     }
     const int slotBudget = masterTarget ? kMaxMasterInserts : kMaxInsertsPerTrack;
     if (slot < 0 || slot >= slotBudget)
-        return io::PortStatus::failure (juce::String ("insert preview refused: slot ") + juce::String (slot)
-                                            + " is outside 0.." + juce::String (slotBudget - 1));
+        return io::PortStatus::failure (gc::String ("insert preview refused: slot ") + gc::String (slot)
+                                            + " is outside 0.." + gc::String (slotBudget - 1));
     if (paramId == -1)
     {
         if (value < gc::core::kEffectNone
             || (value != gc::core::kEffectNone
                 && (value < 1 || value > gc::core::kEffectTypeCount)))
-            return io::PortStatus::failure (juce::String ("insert preview refused: type ") + juce::String (value)
+            return io::PortStatus::failure (gc::String ("insert preview refused: type ") + gc::String (value)
                                                 + " is outside the built-in set {0 none, 1..6}");
     }
     else
     {
         if (paramId < 0 || paramId >= gc::core::kInsertParamCount)
-            return io::PortStatus::failure (juce::String ("insert preview refused: parameter id ")
-                                                + juce::String (paramId) + " is outside 0.."
-                                                + juce::String (gc::core::kInsertParamCount - 1));
+            return io::PortStatus::failure (gc::String ("insert preview refused: parameter id ")
+                                                + gc::String (paramId) + " is outside 0.."
+                                                + gc::String (gc::core::kInsertParamCount - 1));
     }
     EngineCommand command;
     command.kind = CommandKind::insertPreviewSet;
@@ -514,10 +514,10 @@ io::PortStatus Engine::executeDocCommand (std::unique_ptr<undo::UndoCommand> com
     return pushCommand (std::move (engineCommand));
 }
 
-io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t trackId, int velocity,
+io::PortStatus Engine::triggerSample (const gc::String& hashHex, std::int64_t trackId, int velocity,
                                       int padId, std::int64_t captureStreamPosition, IngressSource source)
 {
-    const juce::String canonical = hashHex.toLowerCase();
+    const gc::String canonical = hashHex.toLowerCase();
     if (canonical.length() != 64)
         return io::PortStatus::failure ("note ingress refused: '" + canonical
                                             + "' is not a 64-digit hex content hash (AD-9: assets are hashes, never paths)");
@@ -525,15 +525,15 @@ io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t 
         if (! ((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')))
             return io::PortStatus::failure ("note ingress refused: '" + canonical + "' is not lowercase hex");
     if (velocity < 1 || velocity > kMaxVelocity)
-        return io::PortStatus::failure ("note ingress refused: velocity " + juce::String (velocity)
-                                            + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
+        return io::PortStatus::failure ("note ingress refused: velocity " + gc::String (velocity)
+                                            + " is outside the 1.." + gc::String (kMaxVelocity) + " convention");
     // Story 6: the pad identity is -1 (a hash-level hit, e.g. the smoke legs) or
     // a pad id in the 0..kPadCount-1 space — the same constants the loader and
     // the UI read (AD-8). Anything else is refused visibly, on both bounds.
     if (padId < -1 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("note ingress refused: pad id ")
-                                            + juce::String (padId) + " is outside -1.."
-                                            + juce::String (kPadCount - 1));
+        return io::PortStatus::failure (gc::String ("note ingress refused: pad id ")
+                                            + gc::String (padId) + " is outside -1.."
+                                            + gc::String (kPadCount - 1));
 
     NoteEvent event;
     copyHashHex (event.hashHex, canonical.toRawUTF8());
@@ -544,8 +544,8 @@ io::PortStatus Engine::triggerSample (const juce::String& hashHex, std::int64_t 
     event.audition = source == IngressSource::audition;   // story 18: playback preview, never refused
 
     if (! ingress_.push (event))
-        return io::PortStatus::failure (juce::String ("note ingress ring full (")
-                                            + juce::String ((int) kNoteIngressCapacity)
+        return io::PortStatus::failure (gc::String ("note ingress ring full (")
+                                            + gc::String ((int) kNoteIngressCapacity)
                                             + " hits) - back off and retry (AD-23)");
     return io::PortStatus::success();
 }
@@ -558,16 +558,16 @@ io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity,
     // no note, so -1 is refused here), the note a key inside 0..127, the
     // velocity the capture tier's 1..127.
     if (padId < 0 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("note ingress refused: instrument pad id ")
-                                            + juce::String (padId) + " is outside 0.."
-                                            + juce::String (kPadCount - 1));
+        return io::PortStatus::failure (gc::String ("note ingress refused: instrument pad id ")
+                                            + gc::String (padId) + " is outside 0.."
+                                            + gc::String (kPadCount - 1));
     if (note < kMinNote || note > kMaxNote)
-        return io::PortStatus::failure (juce::String ("note ingress refused: note ")
-                                            + juce::String (note) + " is outside " + juce::String (kMinNote)
-                                            + ".." + juce::String (kMaxNote));
+        return io::PortStatus::failure (gc::String ("note ingress refused: note ")
+                                            + gc::String (note) + " is outside " + gc::String (kMinNote)
+                                            + ".." + gc::String (kMaxNote));
     if (velocity < 1 || velocity > kMaxVelocity)
-        return io::PortStatus::failure ("note ingress refused: velocity " + juce::String (velocity)
-                                            + " is outside the 1.." + juce::String (kMaxVelocity) + " convention");
+        return io::PortStatus::failure ("note ingress refused: velocity " + gc::String (velocity)
+                                            + " is outside the 1.." + gc::String (kMaxVelocity) + " convention");
 
     NoteEvent event;
     event.trackId = kNoTrackId;   // story 13: a NOTE-qualified hit routes through the PROGRAM's strip (the program's output field is the route's one home)
@@ -579,8 +579,8 @@ io::PortStatus Engine::triggerPadNote (int padId, int note, int velocity,
     event.audition = source == IngressSource::audition;   // story 18: playback preview, never refused
 
     if (! ingress_.push (event))
-        return io::PortStatus::failure (juce::String ("note ingress ring full (")
-                                            + juce::String ((int) kNoteIngressCapacity)
+        return io::PortStatus::failure (gc::String ("note ingress ring full (")
+                                            + gc::String ((int) kNoteIngressCapacity)
                                             + " hits) - back off and retry (AD-23)");
     return io::PortStatus::success();
 }
@@ -593,16 +593,16 @@ io::PortStatus Engine::releasePadNote (int padId, int note, std::int64_t capture
     // voice) and the touch-up's stamp rides the event so the take can measure
     // the hold.
     if (padId < 0 || padId >= kPadCount)
-        return io::PortStatus::failure (juce::String ("note release refused: instrument pad id ")
-                                            + juce::String (padId) + " is outside 0.."
-                                            + juce::String (kPadCount - 1));
+        return io::PortStatus::failure (gc::String ("note release refused: instrument pad id ")
+                                            + gc::String (padId) + " is outside 0.."
+                                            + gc::String (kPadCount - 1));
     if (note != kNoteUnset && (note < kMinNote || note > kMaxNote))
-        return io::PortStatus::failure (juce::String ("note release refused: note ")
-                                            + juce::String (note) + " is outside " + juce::String (kMinNote)
-                                            + ".." + juce::String (kMaxNote));
+        return io::PortStatus::failure (gc::String ("note release refused: note ")
+                                            + gc::String (note) + " is outside " + gc::String (kMinNote)
+                                            + ".." + gc::String (kMaxNote));
     if (captureStreamPosition < -1)
-        return io::PortStatus::failure (juce::String ("note release refused: capture position ")
-                                            + juce::String ((std::int64_t) captureStreamPosition)
+        return io::PortStatus::failure (gc::String ("note release refused: capture position ")
+                                            + gc::String ((std::int64_t) captureStreamPosition)
                                             + " is below -1 (unstamped)");
     NoteEvent event;
     event.padId = padId;
@@ -611,8 +611,8 @@ io::PortStatus Engine::releasePadNote (int padId, int note, std::int64_t capture
     event.captureStreamPosition = captureStreamPosition;
 
     if (! ingress_.push (event))
-        return io::PortStatus::failure (juce::String ("note ingress ring full (")
-                                            + juce::String ((int) kNoteIngressCapacity)
+        return io::PortStatus::failure (gc::String ("note ingress ring full (")
+                                            + gc::String ((int) kNoteIngressCapacity)
                                             + " events) - back off and retry (AD-23)");
     return io::PortStatus::success();
 }
@@ -704,7 +704,7 @@ namespace
 {
 // A fixed-slot name copy (the MixerFeed row's pattern; ASCII-safe UTF-8 bytes,
 // never a heap string on the feed side).
-void copyFixedName (char* out, std::size_t capacity, const juce::String& name)
+void copyFixedName (char* out, std::size_t capacity, const gc::String& name)
 {
     const char* utf8 = name.toRawUTF8();
     std::size_t length = 0;
@@ -780,11 +780,11 @@ void Engine::applyProjectReset (std::uint64_t sequence)
     clearStateForProjectSwap (sequence);
 
     services_.log (io::LogSeverity::info,
-                   juce::String ("project reset: a fresh empty project is open (engine state cleared, generation ")
-                       + juce::String (desired_.resetGeneration) + ")");
+                   gc::String ("project reset: a fresh empty project is open (engine state cleared, generation ")
+                       + gc::String (desired_.resetGeneration) + ")");
 }
 
-void Engine::applyProjectOpen (std::uint64_t sequence, const juce::String& logicalPath)
+void Engine::applyProjectOpen (std::uint64_t sequence, const gc::String& logicalPath)
 {
     // Story 34 (D34-g): the switch runs the story-22 reset's teardown and
     // verdict, in the A2 order: the fallible controller switch runs FIRST;
@@ -800,10 +800,10 @@ void Engine::applyProjectOpen (std::uint64_t sequence, const juce::String& logic
 
     clearStateForProjectSwap (sequence);
 
-    const juce::String openedName = controller_.projectName();
-    juce::String message;
+    const gc::String openedName = controller_.projectName();
+    gc::String message;
     message << "project open: switched to '" << openedName
-            << "' (engine state cleared, generation " << juce::String ((int) desired_.resetGeneration) << ")";
+            << "' (engine state cleared, generation " << gc::String ((int) desired_.resetGeneration) << ")";
     services_.log (io::LogSeverity::info, message);
 }
 
@@ -921,9 +921,9 @@ void Engine::rebuildStripsFromDoc()
         if (desired_.stripCount >= kMaxTracks)
         {
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: track '") + track.name + "' has no strip: the doc carries "
-                                   + juce::String ((int) doc.tracks.size()) + " tracks, above the "
-                                   + juce::String (kMaxTracks) + "-strip budget (AD-5)");
+                               gc::String ("engine: track '") + track.name + "' has no strip: the doc carries "
+                                   + gc::String ((int) doc.tracks.size()) + " tracks, above the "
+                                   + gc::String (kMaxTracks) + "-strip budget (AD-5)");
             break;
         }
 
@@ -1069,7 +1069,7 @@ void Engine::computeLayerDerived (const project::PadLayer& layer, int rateHz, Sn
     // pool entry from this key (rebuildProgramsFromDoc after the hydration
     // walk; the preview overlay reuses the desired row's pointer — a preview
     // never changes the hash, so the key is unchanged).
-    const juce::String canonical = layer.hashHex.toLowerCase();
+    const gc::String canonical = layer.hashHex.toLowerCase();
     copyHashHex (out.hashHex, canonical.toRawUTF8());
     out.hashKey = fnv1a64 (out.hashHex);
 
@@ -1146,7 +1146,7 @@ void Engine::computeLayerDerived (const project::PadLayer& layer, int rateHz, Sn
 void Engine::computeZoneDerived (const project::InstrumentZone& zone, const project::PadProgram& program,
                                  int rateHz, const SamplePool::Entry* entry, SnapshotLayer& out)
 {
-    const juce::String canonical = zone.hashHex.toLowerCase();
+    const gc::String canonical = zone.hashHex.toLowerCase();
     copyHashHex (out.hashHex, canonical.toRawUTF8());
     out.hashKey = fnv1a64 (out.hashHex);
 
@@ -1304,8 +1304,8 @@ bool Engine::noticeDocRevision()
         // AD-5: a full table refuses visibly with the numbers — assets beyond it
         // would be silently absent from the RT's pool map.
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("engine: the doc carries ") + juce::String ((int) doc.assets.size())
-                               + " assets, above the " + juce::String (kMaxSamplePoolEntries)
+                           gc::String ("engine: the doc carries ") + gc::String ((int) doc.assets.size())
+                               + " assets, above the " + gc::String (kMaxSamplePoolEntries)
                                + "-entry pool map capacity; assets beyond it are not hydrated",
                            "");
     }
@@ -1313,7 +1313,7 @@ bool Engine::noticeDocRevision()
     {
         if (keepCount >= kMaxSamplePoolEntries)
             break;
-        const juce::String canonical = asset.hashHex.toLowerCase();
+        const gc::String canonical = asset.hashHex.toLowerCase();
         keepKeys[keepCount++] = fnv1a64 (canonical.toRawUTF8());
         hydrateHash (canonical.toRawUTF8());
     }
@@ -1406,9 +1406,9 @@ void Engine::rebuildSequencerWindow()
     if (position < 0 || position > safeMax)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("sequencer: refused to resolve at transport position ")
-                               + juce::String ((std::int64_t) position) + ": the grid-safe bound at tempo "
-                               + juce::String (desired_.tempoMilliBpm) + " is " + juce::String ((std::int64_t) safeMax));
+                           gc::String ("sequencer: refused to resolve at transport position ")
+                               + gc::String ((std::int64_t) position) + ": the grid-safe bound at tempo "
+                               + gc::String (desired_.tempoMilliBpm) + " is " + gc::String ((std::int64_t) safeMax));
         desired_.seqWindow = seq::ResolvedWindow {};
         desired_.repeatWindow = seq::ResolvedWindow {};   // story 10: the repeat window shares the envelope
         seqResolvedFirstSixteenth_ = input.firstSixteenth;
@@ -1432,9 +1432,9 @@ void Engine::rebuildSequencerWindow()
         // AD-5 posture: an overflowing window is refused with the numbers —
         // never a partial pattern, never a silent truncation.
         noteEngineRefusal (RefusalCode::seqWindowOverflow,
-                           juce::String ("sequencer: the resolved window refused ")
-                               + juce::String (window.attempted) + " events against the "
-                               + juce::String (kSeqResolvedWindowCapacity) + "-event capacity");
+                           gc::String ("sequencer: the resolved window refused ")
+                               + gc::String (window.attempted) + " events against the "
+                               + gc::String (kSeqResolvedWindowCapacity) + "-event capacity");
         desired_.seqWindow = seq::ResolvedWindow {};
     }
     else
@@ -1496,9 +1496,9 @@ void Engine::rebuildSequencerWindow()
         if (repeat.overflow)
         {
             noteEngineRefusal (RefusalCode::repeatWindowOverflow,
-                               juce::String ("note-repeat: the resolved window refused ")
-                                   + juce::String (repeat.attempted) + " events against the "
-                                   + juce::String (gc::core::kMaxNoteRepeatWindowEvents) + "-event capacity");
+                               gc::String ("note-repeat: the resolved window refused ")
+                                   + gc::String (repeat.attempted) + " events against the "
+                                   + gc::String (gc::core::kMaxNoteRepeatWindowEvents) + "-event capacity");
             desired_.repeatWindow = seq::ResolvedWindow {};
         }
     }
@@ -1584,9 +1584,9 @@ void Engine::scheduleCountIn (const RtTelemetryFrame& rt)
         || playhead < 0 || playhead > safeMax)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("record: the count-in schedule was refused (bars ")
-                               + juce::String (bars) + ", rate " + juce::String (rateHz)
-                               + ", tempo " + juce::String (tempo)
+                           gc::String ("record: the count-in schedule was refused (bars ")
+                               + gc::String (bars) + ", rate " + gc::String (rateHz)
+                               + ", tempo " + gc::String (tempo)
                                + ", or the locate point is outside the grid-safe envelope)");
         return;
     }
@@ -1608,8 +1608,8 @@ void Engine::scheduleCountIn (const RtTelemetryFrame& rt)
     if (endBeatTime > safeMax)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("record: the count-in schedule was refused: the count's completion at transport ")
-                               + juce::String ((std::int64_t) endBeatTime) + " is outside the grid-safe envelope");
+                           gc::String ("record: the count-in schedule was refused: the count's completion at transport ")
+                               + gc::String ((std::int64_t) endBeatTime) + " is outside the grid-safe envelope");
         countInClickCount_ = 0;
         return;
     }
@@ -1621,9 +1621,9 @@ void Engine::scheduleCountIn (const RtTelemetryFrame& rt)
     setCapturePhase (CapturePhase::countIn);
     dirty_ = true;
     services_.log (io::LogSeverity::info,
-                   juce::String ("record: count-in scheduled — ") + juce::String (bars)
-                       + " bar(s), " + juce::String (countInClickCount_)
-                       + " clicks, capture opens at the locate point " + juce::String ((std::int64_t) locate));
+                   gc::String ("record: count-in scheduled — ") + gc::String (bars)
+                       + " bar(s), " + gc::String (countInClickCount_)
+                       + " clicks, capture opens at the locate point " + gc::String ((std::int64_t) locate));
 }
 
 void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
@@ -1641,8 +1641,8 @@ void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
     if (rateHz <= 0 || tempo <= 0 || playhead < 0 || playhead > safeMax)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("record: the next-bar launch was refused (rate ")
-                               + juce::String (rateHz) + ", tempo " + juce::String (tempo)
+                           gc::String ("record: the next-bar launch was refused (rate ")
+                               + gc::String (rateHz) + ", tempo " + gc::String (tempo)
                                + ", or the playhead is outside the grid-safe envelope)");
         return;
     }
@@ -1652,8 +1652,8 @@ void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
     if (boundaryTransport > safeMax)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("record: the next-bar launch was refused: the boundary at transport ")
-                               + juce::String ((std::int64_t) boundaryTransport) + " is outside the grid-safe envelope");
+                           gc::String ("record: the next-bar launch was refused: the boundary at transport ")
+                               + gc::String ((std::int64_t) boundaryTransport) + " is outside the grid-safe envelope");
         return;
     }
     captureStartStream_ = rt.streamPosition + (boundaryTransport - playhead);
@@ -1665,8 +1665,8 @@ void Engine::scheduleNextBarLaunch (const RtTelemetryFrame& rt)
     setCapturePhase (CapturePhase::countIn);   // the pending-boundary wait
     dirty_ = true;
     services_.log (io::LogSeverity::info,
-                   juce::String ("record: armed mid-play — capture opens at the next bar boundary (transport ")
-                       + juce::String ((std::int64_t) boundaryTransport) + ")");
+                   gc::String ("record: armed mid-play — capture opens at the next bar boundary (transport ")
+                       + gc::String ((std::int64_t) boundaryTransport) + ")");
 }
 
 void Engine::cancelCaptureSchedule()
@@ -1732,9 +1732,9 @@ void Engine::drainRecordedHits()
             // The envelope refusal (the ring-full path's visible posture):
             // the hit's capture time is outside the grid math's safe domain.
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("record: a captured hit at transport ")
-                                   + juce::String ((std::int64_t) hit.captureTransport)
-                                   + " is outside the grid-safe envelope at tempo " + juce::String (tempo));
+                               gc::String ("record: a captured hit at transport ")
+                                   + gc::String ((std::int64_t) hit.captureTransport)
+                                   + " is outside the grid-safe envelope at tempo " + gc::String (tempo));
             continue;
         }
 
@@ -1921,9 +1921,9 @@ void Engine::commitTake()
         // AD-5, all-or-nothing with the numbers: the take carried more
         // distinct slots than the persisted budget can ever hold.
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("refused take commit: the take carries ")
-                               + juce::String (takeDistinctCount_) + " distinct slots, above the "
-                               + juce::String ((int) kMaxPatternSteps) + "-record budget (all-or-nothing)");
+                           gc::String ("refused take commit: the take carries ")
+                               + gc::String (takeDistinctCount_) + " distinct slots, above the "
+                               + gc::String ((int) kMaxPatternSteps) + "-record budget (all-or-nothing)");
         clearTake();
         cancelCaptureSchedule();
         return;
@@ -1935,14 +1935,14 @@ void Engine::commitTake()
         // The all-or-nothing refusal (the budget, a drifted pre-state, an
         // out-of-range record) surfaces with its numbers in telemetry AND the
         // log — the take is discarded either way: the capture session is over.
-        const juce::String reason = "engine: the take commit was refused: " + result.reason;
+        const gc::String reason = "engine: the take commit was refused: " + result.reason;
         noteEngineRefusal (RefusalCode::commandRefused, reason, reason.toRawUTF8());
     }
     else
     {
         services_.log (io::LogSeverity::info,
-                       juce::String ("record: take committed as ONE undoable command (")
-                           + juce::String (takeCount_) + " hit(s) captured)");
+                       gc::String ("record: take committed as ONE undoable command (")
+                           + gc::String (takeCount_) + " hit(s) captured)");
     }
     clearTake();
     cancelCaptureSchedule();   // the session ends; the AD-17 hold releases after the commit landed
@@ -2008,7 +2008,7 @@ void Engine::refreshPatternFeed()
                 foldByte (word >> (8 * b));
         };
         auto foldInt = [&] (int value) { foldWord ((std::uint64_t) (std::int64_t) value); };
-        auto foldText = [&] (const juce::String& text)
+        auto foldText = [&] (const gc::String& text)
         {
             for (const auto character : text)
                 foldByte ((std::uint64_t) (std::uint8_t) character);
@@ -2077,7 +2077,7 @@ void Engine::refreshMixerFeed()
         row.trackId = track.id;
         // The fixed name slot (ASCII-safe copy from the UTF-8 bytes; the strip
         // label is the doc's automatic "Track N" name, D8).
-        const juce::String name = track.name;
+        const gc::String name = track.name;
         const char* utf8 = name.toRawUTF8();
         int nameLength = 0;
         while (nameLength < (int) sizeof (row.name) - 1 && utf8[nameLength] != '\0')
@@ -2162,9 +2162,9 @@ int Engine::findOrAddClipState (std::int64_t trackId)
     {
         // AD-5: a full table refuses visibly — never a silent drop.
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("engine: clip state refused for track ")
-                               + juce::String ((std::int64_t) trackId) + ": all "
-                               + juce::String (kMaxTracks) + " state slots are in use");
+                           gc::String ("engine: clip state refused for track ")
+                               + gc::String ((std::int64_t) trackId) + ": all "
+                               + gc::String (kMaxTracks) + " state slots are in use");
         return -1;
     }
     const int index = clipStateCount_++;
@@ -2228,10 +2228,10 @@ void Engine::applyClipPending (int slotIndex, std::int64_t currentBar)
     seqDirty_ = true;   // the composite re-scopes from the boundary on (D1)
     dirty_ = true;
     services_.log (io::LogSeverity::info,
-                   juce::String ("session: track ") + juce::String ((std::int64_t) state.trackId)
-                       + (clipId == 0 ? juce::String (" stopped at bar ") : juce::String (" launched clip ")
-                                          + juce::String ((std::int64_t) clipId) + juce::String (" at bar "))
-                       + juce::String ((std::int64_t) currentBar));
+                   gc::String ("session: track ") + gc::String ((std::int64_t) state.trackId)
+                       + (clipId == 0 ? gc::String (" stopped at bar ") : gc::String (" launched clip ")
+                                          + gc::String ((std::int64_t) clipId) + gc::String (" at bar "))
+                       + gc::String ((std::int64_t) currentBar));
 }
 
 void Engine::resolveFollowTarget (int slotIndex)
@@ -2286,10 +2286,10 @@ void Engine::scheduleFollowFor (int slotIndex, std::int64_t currentBar)
     if (findClipById (doc, state.followTargetId) == nullptr)
     {
         noteEngineRefusal (RefusalCode::commandRefused,
-                           juce::String ("session: the follow's target (clip id ")
-                               + juce::String ((std::int64_t) state.followTargetId)
+                           gc::String ("session: the follow's target (clip id ")
+                               + gc::String ((std::int64_t) state.followTargetId)
                                + ") was removed; the playing clip (id "
-                               + juce::String ((std::int64_t) state.activeClipId) + ") continues");
+                               + gc::String ((std::int64_t) state.activeClipId) + ") continues");
         state.followTargetId = 0;   // the refusal resolves the follow (no re-fire loop)
         return;
     }
@@ -2340,8 +2340,8 @@ void Engine::applySpanSetAt (std::int64_t bar)
                 {
                     orphanSpanSkipLogged_ = true;
                     noteEngineRefusal (RefusalCode::commandRefused,
-                                       juce::String ("session: the arrangement span names clip id ")
-                                           + juce::String ((std::int64_t) span.clipId)
+                                       gc::String ("session: the arrangement span names clip id ")
+                                           + gc::String ((std::int64_t) span.clipId)
                                            + ", which is not a doc clip; playback skips it");
                 }
                 continue;
@@ -2467,12 +2467,12 @@ void Engine::recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar
         // span — count it and skip (the stop path below clamps at commit).
         if (bar >= gc::core::kMaxArrangementBars)
         {
-            noteSpanTakeDrop ("passed the timeline's end at bar " + juce::String ((std::int64_t) bar));
+            noteSpanTakeDrop ("passed the timeline's end at bar " + gc::String ((std::int64_t) bar));
             return;
         }
         if (openSpanLaunchCount_ >= kMaxClipsTotal)
         {
-            noteSpanTakeDrop ("is full (" + juce::String (kMaxClipsTotal) + " open launches)");
+            noteSpanTakeDrop ("is full (" + gc::String (kMaxClipsTotal) + " open launches)");
             return;
         }
         openSpanLaunches_[openSpanLaunchCount_++] = OpenSpanLaunch { clipId, bar };
@@ -2496,7 +2496,7 @@ void Engine::recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar
             ++takenSpanCount_;
         }
         else
-            noteSpanTakeDrop ("is full (" + juce::String (kMaxArrangementSpans) + " spans)");
+            noteSpanTakeDrop ("is full (" + gc::String (kMaxArrangementSpans) + " spans)");
         syncSessionTakeHold();
         return;
     }
@@ -2504,15 +2504,15 @@ void Engine::recordSpanEvent (bool launch, std::int64_t clipId, std::int64_t bar
     // the arm — its span is not part of this take).
 }
 
-void Engine::noteSpanTakeDrop (const juce::String& why)
+void Engine::noteSpanTakeDrop (const gc::String& why)
 {
     ++droppedSpanEvents_;
     if (spanTakeDropLogged_)
         return;
     spanTakeDropLogged_ = true;
     noteEngineRefusal (RefusalCode::commandRefused,
-                       juce::String ("session: the capture take ") + why + " ("
-                           + juce::String (droppedSpanEvents_) + " dropped so far)");
+                       gc::String ("session: the capture take ") + why + " ("
+                           + gc::String (droppedSpanEvents_) + " dropped so far)");
 }
 
 std::vector<project::ArrangementSpan>
@@ -2573,10 +2573,10 @@ void Engine::commitArrangementTake()
     const auto sanitized = sanitizeArrangementTake (taken, trim);
     if (trim.droppedSpans > 0 || trim.clampedSpans > 0)
         services_.log (io::LogSeverity::info,
-                       juce::String ("session: the take ran past the timeline's end (bar ")
-                           + juce::String ((std::int64_t) gc::core::kMaxArrangementBars) + "): "
-                           + juce::String (trim.droppedSpans) + " span(s) dropped, "
-                           + juce::String (trim.clampedSpans) + " clamped");
+                       gc::String ("session: the take ran past the timeline's end (bar ")
+                           + gc::String ((std::int64_t) gc::core::kMaxArrangementBars) + "): "
+                           + gc::String (trim.droppedSpans) + " span(s) dropped, "
+                           + gc::String (trim.clampedSpans) + " clamped");
 
     // The state-equivalent spans: a span the doc ALREADY carries identically
     // (an undone take's re-capture) drops from the take — pushing it would
@@ -2605,7 +2605,7 @@ void Engine::commitArrangementTake()
     }
     if (alreadyCaptured > 0)
         services_.log (io::LogSeverity::info,
-                       juce::String ("session: ") + juce::String (alreadyCaptured)
+                       gc::String ("session: ") + gc::String (alreadyCaptured)
                            + " span(s) already in the arrangement (state-equivalent) — dropped from the take");
     if (spans.empty())
     {
@@ -2615,8 +2615,8 @@ void Engine::commitArrangementTake()
         // silence would read as a successful capture.
         if (trim.droppedSpans > 0 || droppedSpanEvents_ > 0)
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("engine: the arrangement take: nothing committed (")
-                                   + juce::String (gc::maxOf (trim.droppedSpans, droppedSpanEvents_))
+                               gc::String ("engine: the arrangement take: nothing committed (")
+                                   + gc::String (gc::maxOf (trim.droppedSpans, droppedSpanEvents_))
                                    + " event(s) dropped - past the timeline's end or over the take table's limit)");
         droppedSpanEvents_ = 0;
         spanTakeDropLogged_ = false;
@@ -2631,17 +2631,17 @@ void Engine::commitArrangementTake()
         // The all-or-nothing refusal (the span budget, a drifted pre-state)
         // surfaces with its numbers in telemetry AND the log — the take is
         // discarded either way: the capture session is over.
-        const juce::String reason = "engine: the arrangement commit was refused: " + result.reason;
+        const gc::String reason = "engine: the arrangement commit was refused: " + result.reason;
         noteEngineRefusal (RefusalCode::commandRefused, reason, reason.toRawUTF8());
     }
     else
     {
         services_.log (io::LogSeverity::info,
-                       juce::String ("session: the take committed as ONE undoable command (")
-                           + juce::String (capturedCount) + " span(s) captured"
+                       gc::String ("session: the take committed as ONE undoable command (")
+                           + gc::String (capturedCount) + " span(s) captured"
                            + (droppedSpanEvents_ > 0
-                                  ? juce::String (", ") + juce::String (droppedSpanEvents_) + " dropped"
-                                  : juce::String(""))
+                                  ? gc::String (", ") + gc::String (droppedSpanEvents_) + " dropped"
+                                  : gc::String(""))
                            + ")");
     }
     takenSpanCount_ = 0;
@@ -2709,9 +2709,9 @@ void Engine::rebuildClipStatesFromDoc()
             if (! known)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("session: the queued clip change for track ")
-                                       + juce::String ((std::int64_t) state.trackId) + " was dropped: clip id "
-                                       + juce::String ((std::int64_t) state.pendingClipId)
+                                   gc::String ("session: the queued clip change for track ")
+                                       + gc::String ((std::int64_t) state.trackId) + " was dropped: clip id "
+                                       + gc::String ((std::int64_t) state.pendingClipId)
                                        + " is no longer a doc clip");
                 state.pending = false;
                 state.pendingClipId = 0;
@@ -2731,9 +2731,9 @@ void Engine::rebuildClipStatesFromDoc()
             if (! known)
             {
                 noteEngineRefusal (RefusalCode::commandRefused,
-                                   juce::String ("session: the playing clip (id ")
-                                       + juce::String ((std::int64_t) state.activeClipId) + ") on track "
-                                       + juce::String ((std::int64_t) state.trackId)
+                                   gc::String ("session: the playing clip (id ")
+                                       + gc::String ((std::int64_t) state.activeClipId) + ") on track "
+                                       + gc::String ((std::int64_t) state.trackId)
                                        + " was removed; the track reverts to its base rows");
                 state.activeClipId = 0;
                 state.launchBar = 0;
@@ -3087,10 +3087,10 @@ void Engine::serviceStreamerPass (bool fixedOrigin, std::int64_t fixedOriginSamp
         {
             lastMissingRegion_[strip] = row.activeRegionId;
             noteEngineRefusal (RefusalCode::commandRefused,
-                               juce::String ("stream: the stream cache for region id ")
-                                   + juce::String ((std::int64_t) row.activeRegionId)
+                               gc::String ("stream: the stream cache for region id ")
+                                   + gc::String ((std::int64_t) row.activeRegionId)
                                    + " is missing — the track stays silent until the cache is prepared",
-                               juce::String (row.activeRegionId).toRawUTF8());
+                               gc::String (row.activeRegionId).toRawUTF8());
         }
         else if (row.state == StreamState::ready)
             lastMissingRegion_[strip] = 0;
@@ -3156,17 +3156,17 @@ bool Engine::drainHydrateRequests()
 
 bool Engine::hydrateHash (const char* hashHex)
 {
-    if (pool_.hydrate (storeFs_, storeDirectory_, juce::String (hashHex), desired_.streamRateHz).ok)
+    if (pool_.hydrate (storeFs_, storeDirectory_, gc::String (hashHex), desired_.streamRateHz).ok)
         return true;
     // hydrate() already built the full visible reason; the telemetry slot names
     // the hash (the UI materialises the string from it — never on RT).
     noteEngineRefusal (RefusalCode::hydrationFailed,
-                       "sample pool hydration of '" + juce::String (hashHex) + "' failed (see the pool's refusal reason)",
+                       "sample pool hydration of '" + gc::String (hashHex) + "' failed (see the pool's refusal reason)",
                        hashHex);
     return false;
 }
 
-void Engine::noteEngineRefusal (RefusalCode code, const juce::String& reason, const char* detail)
+void Engine::noteEngineRefusal (RefusalCode code, const gc::String& reason, const char* detail)
 {
     ++refusalStamp_;
     lastRefusal_ = Refusal {};

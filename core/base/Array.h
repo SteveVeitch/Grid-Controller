@@ -1,5 +1,5 @@
-// Story 42 (Epic 3): a simple value-semantic array, replacing juce::Array for
-// the core's own uses (the toolkit's var arrays stay until story 43).
+// Story 42 (Epic 3): a simple value-semantic array, replacing the toolkit array
+// for the core's own uses (its var arrays stay until story 43).
 #pragma once
 
 #include <algorithm>

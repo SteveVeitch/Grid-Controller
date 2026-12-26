@@ -134,7 +134,7 @@ project::Track makeTrack (std::int64_t id, const char* name)
     return track;
 }
 
-project::PadProgram makeDrumProgram (int pad, const juce::String& hash, std::int64_t trackId)
+project::PadProgram makeDrumProgram (int pad, const gc::String& hash, std::int64_t trackId)
 {
     project::PadProgram program;
     program.bank = 0;
@@ -152,7 +152,7 @@ project::PadProgram makeDrumProgram (int pad, const juce::String& hash, std::int
     return program;
 }
 
-project::PadProgram makeMelodicProgram (int pad, const juce::String& hash, std::int64_t trackId,
+project::PadProgram makeMelodicProgram (int pad, const gc::String& hash, std::int64_t trackId,
                                         int keyLow, int keyHigh)
 {
     project::PadProgram program;
@@ -231,7 +231,7 @@ project::InsertSlot insertWithParam (int slot, int type, int param, int value)
     return s;
 }
 
-project::AudioRegion makeRegion (std::int64_t trackId, const char* name, const juce::String& hash,
+project::AudioRegion makeRegion (std::int64_t trackId, const char* name, const gc::String& hash,
                                  int startBar, int lengthBars, std::int64_t sourceFrames,
                                  bool loop, std::int64_t fadeFrames)
 {
@@ -252,15 +252,15 @@ project::AudioRegion makeRegion (std::int64_t trackId, const char* name, const j
 std::int64_t fixtureFramesAtProjectRate (const char* name)
 {
     for (const auto& f : kFixtures)
-        if (juce::String (f.name) == juce::String (name))
+        if (gc::String (f.name) == gc::String (name))
             return (std::int64_t) std::llround (f.seconds * (double) kProjectRate);
     return 1;
 }
 
-juce::String hashFor (const Hashes& hashes, const char* name)
+gc::String hashFor (const Hashes& hashes, const char* name)
 {
-    const auto it = hashes.find (juce::String (name));
-    return it == hashes.end() ? juce::String() : it->second;
+    const auto it = hashes.find (gc::String (name));
+    return it == hashes.end() ? gc::String() : it->second;
 }
 
 // The whole pattern: 48 drum records, 16 bass notes, 24 chord notes (88 total).
@@ -362,7 +362,7 @@ int setupCommandCount()
 {
     Hashes empty;
     for (const auto& f : kFixtures)
-        empty[juce::String (f.name)] = juce::String::repeatedString ("a", 64);
+        empty[gc::String (f.name)] = gc::String::repeatedString ("a", 64);
     return (int) makeSetupCommands (empty).size();
 }
 
@@ -418,7 +418,7 @@ const engine::MixerFeedRow* findRow (const engine::MixerFeed& feed, std::int64_t
 }
 } // namespace
 
-bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool after, juce::String& outReason)
+bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool after, gc::String& outReason)
 {
     const bool takeAfter = after;
     if (g.kind == GestureKind::masterLevel)
@@ -426,7 +426,7 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
         const int expected = takeAfter ? g.masterAfter : g.masterBefore;
         if (feed.masterLevel != expected)
         {
-            outReason = "master level expected " + juce::String (expected) + " got " + juce::String (feed.masterLevel);
+            outReason = "master level expected " + gc::String (expected) + " got " + gc::String (feed.masterLevel);
             return false;
         }
         return true;
@@ -458,7 +458,7 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
         const int expected = takeAfter ? g.afterType : g.beforeType;
         if (actual != expected)
         {
-            outReason = "insert type expected " + juce::String (expected) + " got " + juce::String (actual);
+            outReason = "insert type expected " + gc::String (expected) + " got " + gc::String (actual);
             return false;
         }
         return true;
@@ -467,7 +467,7 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
     const auto* row = findRow (feed, g.trackId);
     if (row == nullptr)
     {
-        outReason = "track row " + juce::String ((std::int64_t) g.trackId) + " missing from the mixer feed";
+        outReason = "track row " + gc::String ((std::int64_t) g.trackId) + " missing from the mixer feed";
         return false;
     }
 
@@ -479,8 +479,8 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
             const int pan = takeAfter ? g.afterPan : g.beforePan;
             if (row->level != lvl || row->pan != pan)
             {
-                outReason = "level/pan expected " + juce::String (lvl) + "/" + juce::String (pan)
-                                + " got " + juce::String (row->level) + "/" + juce::String (row->pan);
+                outReason = "level/pan expected " + gc::String (lvl) + "/" + gc::String (pan)
+                                + " got " + gc::String (row->level) + "/" + gc::String (row->pan);
                 return false;
             }
             return true;
@@ -495,8 +495,8 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
             const int expected = takeAfter ? g.afterParam : g.beforeParam;
             if (row->sends[g.bus - 1] != expected)
             {
-                outReason = "send expected " + juce::String (expected) + " got "
-                                + juce::String (row->sends[g.bus - 1]);
+                outReason = "send expected " + gc::String (expected) + " got "
+                                + gc::String (row->sends[g.bus - 1]);
                 return false;
             }
             return true;
@@ -513,7 +513,7 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
             const int actual = row->inserts[g.slot].params[g.param];
             if (actual != expected)
             {
-                outReason = "insert param expected " + juce::String (expected) + " got " + juce::String (actual);
+                outReason = "insert param expected " + gc::String (expected) + " got " + gc::String (actual);
                 return false;
             }
             return true;
@@ -525,35 +525,35 @@ bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& g, bool a
     return false;
 }
 
-bool sameMixerState (const engine::MixerFeed& a, const engine::MixerFeed& b, juce::String& outReason)
+bool sameMixerState (const engine::MixerFeed& a, const engine::MixerFeed& b, gc::String& outReason)
 {
     if (a.trackCount != b.trackCount)
     {
-        outReason = "track count " + juce::String (a.trackCount) + " vs " + juce::String (b.trackCount);
+        outReason = "track count " + gc::String (a.trackCount) + " vs " + gc::String (b.trackCount);
         return false;
     }
     for (int i = 0; i < a.trackCount; ++i)
         if (! (a.tracks[(std::size_t) i] == b.tracks[(std::size_t) i]))
         {
-            outReason = "mixer row " + juce::String (i) + " differs";
+            outReason = "mixer row " + gc::String (i) + " differs";
             return false;
         }
     if (a.masterLevel != b.masterLevel)
     {
-        outReason = "master level " + juce::String (a.masterLevel) + " vs " + juce::String (b.masterLevel);
+        outReason = "master level " + gc::String (a.masterLevel) + " vs " + gc::String (b.masterLevel);
         return false;
     }
     for (int i = 0; i < gc::core::kMaxMasterInserts; ++i)
         if (! (a.masterInserts[i] == b.masterInserts[i]))
         {
-            outReason = "master insert " + juce::String (i) + " differs";
+            outReason = "master insert " + gc::String (i) + " differs";
             return false;
         }
     return true;
 }
 
 bool sameArrangement (const engine::EngineTelemetryFrame& a, const engine::EngineTelemetryFrame& b,
-                      juce::String& outReason)
+                      gc::String& outReason)
 {
     if (a.arrangeFeed.spanCount != b.arrangeFeed.spanCount)
     {
@@ -563,7 +563,7 @@ bool sameArrangement (const engine::EngineTelemetryFrame& a, const engine::Engin
     for (int i = 0; i < a.arrangeFeed.spanCount; ++i)
         if (! (a.arrangeFeed.spans[(std::size_t) i] == b.arrangeFeed.spans[(std::size_t) i]))
         {
-            outReason = "span " + juce::String (i) + " differs";
+            outReason = "span " + gc::String (i) + " differs";
             return false;
         }
     if (a.arrangeFeed.regionCount != b.arrangeFeed.regionCount)
@@ -574,7 +574,7 @@ bool sameArrangement (const engine::EngineTelemetryFrame& a, const engine::Engin
     for (int i = 0; i < a.arrangeFeed.regionCount; ++i)
         if (! (a.arrangeFeed.regions[(std::size_t) i] == b.arrangeFeed.regions[(std::size_t) i]))
         {
-            outReason = "region " + juce::String (i) + " differs";
+            outReason = "region " + gc::String (i) + " differs";
             return false;
         }
 
@@ -595,7 +595,7 @@ bool sameArrangement (const engine::EngineTelemetryFrame& a, const engine::Engin
             if (sa.clipId != sb.clipId || sa.lengthBars != sb.lengthBars || sa.follow != sb.follow
                 || std::strncmp (sa.name, sb.name, sizeof (sa.name)) != 0)
             {
-                outReason = "session clip slot " + juce::String (t) + "/" + juce::String (s) + " differs";
+                outReason = "session clip slot " + gc::String (t) + "/" + gc::String (s) + " differs";
                 return false;
             }
         }
@@ -613,7 +613,7 @@ bool sameArrangement (const engine::EngineTelemetryFrame& a, const engine::Engin
     for (int i = 0; i < pa.stepCount; ++i)
         if (! (pa.steps[(std::size_t) i] == pb.steps[(std::size_t) i]))
         {
-            outReason = "pattern step " + juce::String (i) + " differs";
+            outReason = "pattern step " + gc::String (i) + " differs";
             return false;
         }
     if (a.tempoMilliBpm != b.tempoMilliBpm)
@@ -624,7 +624,7 @@ bool sameArrangement (const engine::EngineTelemetryFrame& a, const engine::Engin
     return true;
 }
 
-bool buildExpectedDoc (const Hashes& hashes, project::ProjectDoc& out, juce::String& outReason)
+bool buildExpectedDoc (const Hashes& hashes, project::ProjectDoc& out, gc::String& outReason)
 {
     project::ProjectDoc doc;
     undo::UndoStack stack (doc);
@@ -646,7 +646,7 @@ bool buildExpectedDoc (const Hashes& hashes, project::ProjectDoc& out, juce::Str
         }
         if (auto status = stack.push (std::move (command)); ! status.ok)
         {
-            outReason = juce::String ("gesture '") + gesture.label + "' refused: " + status.reason;
+            outReason = gc::String ("gesture '") + gesture.label + "' refused: " + status.reason;
             return false;
         }
     }

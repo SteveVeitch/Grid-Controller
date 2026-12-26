@@ -78,9 +78,9 @@ public:
             }
     }
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        juce::String text = "add asset '" + asset.hashHex + "'";
+        gc::String text = "add asset '" + asset.hashHex + "'";
         if (! wholePrograms.empty() || ! patches.empty() || ! removedRegions.empty())
             text << " (restores " << (int) wholePrograms.size() << " whole pad programs and "
                  << (int) patches.size() << " layer patches and "
@@ -88,7 +88,7 @@ public:
         return text;
     }
 
-    [[nodiscard]] juce::String op() const override { return "addAsset"; }
+    [[nodiscard]] gc::String op() const override { return "addAsset"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -124,7 +124,7 @@ public:
 
     // Defined out-of-line below: it mints a RemoveAssetCommand, which must be
     // a complete type there (the derived-to-base unique_ptr conversion needs it).
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override;
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override;
 
 private:
     static project::PadProgram* findPad (project::ProjectDoc& doc, int bank, int pad)
@@ -150,9 +150,9 @@ public:
         asset.hashHex = asset.hashHex.toLowerCase(); // AD-9 canonical form at the mutation boundary
     }
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        juce::String text = "remove asset '" + asset.hashHex + "'";
+        gc::String text = "remove asset '" + asset.hashHex + "'";
         if (! wholeProgramsCleared.empty() || ! patchesCleared.empty() || ! regionsCleared.empty())
             text << " (clears " << (int) wholeProgramsCleared.size() << " whole pad programs and "
                  << (int) patchesCleared.size() << " layer patches and "
@@ -160,7 +160,7 @@ public:
         return text;
     }
 
-    [[nodiscard]] juce::String op() const override { return "removeAsset"; }
+    [[nodiscard]] gc::String op() const override { return "removeAsset"; }
 
     // record() runs post-apply (the stack serialises pushed commands), so the
     // entries apply() cleared are what gets persisted and restored.
@@ -195,7 +195,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         bool found = false;
         for (auto it = doc.assets.begin(); it != doc.assets.end(); ++it)
@@ -293,7 +293,7 @@ private:
     std::vector<project::AudioRegion> regionsCleared;   // story 15: the cleared regions
 };
 
-inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
+inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc& doc, gc::String& outReason)
 {
     for (const auto& existing : doc.assets)
         if (existing.hashHex == asset.hashHex)
@@ -311,14 +311,14 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
         for (std::size_t j = 0; j < i; ++j)
             if (wholePrograms[j].bank == entry.bank && wholePrograms[j].pad == entry.pad)
             {
-                outReason = juce::String ("the asset record carries duplicate whole programs for bank ")
-                                + juce::String (entry.bank) + " pad " + juce::String (entry.pad);
+                outReason = gc::String ("the asset record carries duplicate whole programs for bank ")
+                                + gc::String (entry.bank) + " pad " + gc::String (entry.pad);
                 return nullptr;
             }
         for (const auto& existing : doc.pads)
             if (existing.bank == entry.bank && existing.pad == entry.pad)
             {
-                outReason = juce::String ("pad ") + juce::String (entry.bank) + "/" + juce::String (entry.pad)
+                outReason = gc::String ("pad ") + gc::String (entry.bank) + "/" + gc::String (entry.pad)
                                 + " is occupied; the doc no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -332,7 +332,7 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
         const project::PadProgram* current = findPad (doc, patch.bank, patch.pad);
         if (current == nullptr || ! (*current == patch.to))
         {
-            outReason = juce::String ("pad ") + juce::String (patch.bank) + "/" + juce::String (patch.pad)
+            outReason = gc::String ("pad ") + gc::String (patch.bank) + "/" + gc::String (patch.pad)
                             + " no longer matches the recorded post-removal shape; the doc diverged from the recorded pre-state";
             return nullptr;
         }
@@ -371,15 +371,15 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
         for (const auto& existing : doc.regions)
             if (existing.id == region.id)
             {
-                outReason = juce::String ("the asset record's region id ")
-                                + juce::String ((std::int64_t) region.id) + " already exists";
+                outReason = gc::String ("the asset record's region id ")
+                                + gc::String ((std::int64_t) region.id) + " already exists";
                 return nullptr;
             }
         for (std::size_t j = 0; j < i; ++j)
             if (removedRegions[j].id == region.id)
             {
-                outReason = juce::String ("the asset record carries a duplicate region id ")
-                                + juce::String ((std::int64_t) region.id);
+                outReason = gc::String ("the asset record carries a duplicate region id ")
+                                + gc::String ((std::int64_t) region.id);
                 return nullptr;
             }
         // The budgets (all-or-nothing, AD-5, named with the numbers).
@@ -392,18 +392,18 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
                 ++trackRegions;
         if (trackRegions + 1 > gc::core::kMaxRegionsPerTrack)
         {
-            outReason = juce::String ("refused region restore: track id ")
-                            + juce::String ((std::int64_t) region.trackId) + " carries "
-                            + juce::String (trackRegions) + " regions and the restore would add one, above the "
-                            + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
+            outReason = gc::String ("refused region restore: track id ")
+                            + gc::String ((std::int64_t) region.trackId) + " carries "
+                            + gc::String (trackRegions) + " regions and the restore would add one, above the "
+                            + gc::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
             return nullptr;
         }
         if (doc.regions.size() + i + 1 > (std::size_t) gc::core::kMaxRegionsTotal)
         {
-            outReason = juce::String ("refused region restore: the doc carries ")
-                            + juce::String ((int) doc.regions.size()) + " regions and the restore would add "
-                            + juce::String ((int) (i + 1)) + ", above the "
-                            + juce::String (gc::core::kMaxRegionsTotal) + "-region budget";
+            outReason = gc::String ("refused region restore: the doc carries ")
+                            + gc::String ((int) doc.regions.size()) + " regions and the restore would add "
+                            + gc::String ((int) (i + 1)) + ", above the "
+                            + gc::String (gc::core::kMaxRegionsTotal) + "-region budget";
             return nullptr;
         }
         // The D6 overlap rule vs the current doc AND the batch's earlier entries.
@@ -414,11 +414,11 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
             if (existing.startBar < region.startBar + region.lengthBars
                 && region.startBar < existing.startBar + existing.lengthBars)
             {
-                outReason = juce::String ("refused region restore: '") + existing.name + "' (bars "
-                                + juce::String (existing.startBar) + ".."
-                                + juce::String (existing.startBar + existing.lengthBars) + ") and '"
-                                + region.name + "' (bars " + juce::String (region.startBar) + ".."
-                                + juce::String (region.startBar + region.lengthBars)
+                outReason = gc::String ("refused region restore: '") + existing.name + "' (bars "
+                                + gc::String (existing.startBar) + ".."
+                                + gc::String (existing.startBar + existing.lengthBars) + ") and '"
+                                + region.name + "' (bars " + gc::String (region.startBar) + ".."
+                                + gc::String (region.startBar + region.lengthBars)
                                 + ") would overlap on one track";
                 return nullptr;
             }
@@ -431,11 +431,11 @@ inline std::unique_ptr<UndoCommand> AddAssetCommand::apply (project::ProjectDoc&
             if (other.startBar < region.startBar + region.lengthBars
                 && region.startBar < other.startBar + other.lengthBars)
             {
-                outReason = juce::String ("refused region restore: '") + other.name + "' (bars "
-                                + juce::String (other.startBar) + ".."
-                                + juce::String (other.startBar + other.lengthBars) + ") and '"
-                                + region.name + "' (bars " + juce::String (region.startBar) + ".."
-                                + juce::String (region.startBar + region.lengthBars)
+                outReason = gc::String ("refused region restore: '") + other.name + "' (bars "
+                                + gc::String (other.startBar) + ".."
+                                + gc::String (other.startBar + other.lengthBars) + ") and '"
+                                + region.name + "' (bars " + gc::String (region.startBar) + ".."
+                                + gc::String (region.startBar + region.lengthBars)
                                 + ") would overlap on one track";
                 return nullptr;
             }
@@ -483,20 +483,20 @@ public:
     // program slots and the banks' display names before/after.
     ImportPadKitCommand (std::vector<project::AssetRef> assetsIn,
                          std::vector<Slot> slotsIn,
-                         std::array<juce::String, gc::core::kPadBanks> bankNamesBeforeIn,
-                         std::array<juce::String, gc::core::kPadBanks> bankNamesAfterIn)
+                         std::array<gc::String, gc::core::kPadBanks> bankNamesBeforeIn,
+                         std::array<gc::String, gc::core::kPadBanks> bankNamesAfterIn)
         : assets (std::move (assetsIn)),
           slots (std::move (slotsIn)),
           bankNamesBefore (std::move (bankNamesBeforeIn)),
           bankNamesAfter (std::move (bankNamesAfterIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("import pad kit pack (") + juce::String ((int) slots.size())
-                   + " pad slot(s), " + juce::String ((int) assets.size()) + " asset(s))";
+        return gc::String ("import pad kit pack (") + gc::String ((int) slots.size())
+                   + " pad slot(s), " + gc::String ((int) assets.size()) + " asset(s))";
     }
 
-    [[nodiscard]] juce::String op() const override { return "importPadKit"; }
+    [[nodiscard]] gc::String op() const override { return "importPadKit"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -534,7 +534,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         // The bank names' ONE rule (the loader's — a rebuilt command can never
         // produce a doc this build's own loader refuses).
@@ -545,7 +545,7 @@ public:
                 || ! project::isValidBankName (inverseRole ? bankNamesBefore[(std::size_t) b]
                                                            : bankNamesAfter[(std::size_t) b], outReason))
             {
-                outReason = juce::String ("refused pack import: bank ") + juce::String (b) + ": " + outReason;
+                outReason = gc::String ("refused pack import: bank ") + gc::String (b) + ": " + outReason;
                 return nullptr;
             }
         }
@@ -560,31 +560,31 @@ public:
             if (slot.bank < 0 || slot.bank >= gc::core::kPadBanks
                 || slot.pad < 0 || slot.pad >= gc::core::kPadsPerBank)
             {
-                outReason = juce::String ("refused pack import: slot bank/pad ")
-                                + juce::String (slot.bank) + "/" + juce::String (slot.pad)
-                                + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
-                                + "/0.." + juce::String (gc::core::kPadsPerBank - 1);
+                outReason = gc::String ("refused pack import: slot bank/pad ")
+                                + gc::String (slot.bank) + "/" + gc::String (slot.pad)
+                                + " is outside 0.." + gc::String (gc::core::kPadBanks - 1)
+                                + "/0.." + gc::String (gc::core::kPadsPerBank - 1);
                 return nullptr;
             }
             if (slot.beforePresent
                 && (slot.before.bank != slot.bank || slot.before.pad != slot.pad))
             {
-                outReason = juce::String ("the pack-import record's before program names bank ")
-                                + juce::String (slot.before.bank) + " pad " + juce::String (slot.before.pad)
-                                + " but the slot targets bank " + juce::String (slot.bank)
-                                + " pad " + juce::String (slot.pad);
+                outReason = gc::String ("the pack-import record's before program names bank ")
+                                + gc::String (slot.before.bank) + " pad " + gc::String (slot.before.pad)
+                                + " but the slot targets bank " + gc::String (slot.bank)
+                                + " pad " + gc::String (slot.pad);
                 return nullptr;
             }
             if (slot.afterPresent
                 && (slot.after.bank != slot.bank || slot.after.pad != slot.pad))
             {
-                outReason = juce::String ("the pack-import record's after program names bank ")
-                                + juce::String (slot.after.bank) + " pad " + juce::String (slot.after.pad)
-                                + " but the slot targets bank " + juce::String (slot.bank)
-                                + " pad " + juce::String (slot.pad);
+                outReason = gc::String ("the pack-import record's after program names bank ")
+                                + gc::String (slot.after.bank) + " pad " + gc::String (slot.after.pad)
+                                + " but the slot targets bank " + gc::String (slot.bank)
+                                + " pad " + gc::String (slot.pad);
                 return nullptr;
             }
-            juce::String validatorReason;
+            gc::String validatorReason;
             if (slot.beforePresent && ! project::isValidPadProgram (slot.before, validatorReason,
                                                                     knownTrackIds.data(), (int) knownTrackIds.size()))
             {
@@ -603,8 +603,8 @@ public:
             for (std::size_t j = 0; j < i; ++j)
                 if (slots[j].bank == slot.bank && slots[j].pad == slot.pad)
                 {
-                    outReason = juce::String ("the pack-import record carries a duplicate slot for bank ")
-                                    + juce::String (slot.bank) + " pad " + juce::String (slot.pad);
+                    outReason = gc::String ("the pack-import record carries a duplicate slot for bank ")
+                                    + gc::String (slot.bank) + " pad " + gc::String (slot.pad);
                     return nullptr;
                 }
         }
@@ -666,7 +666,7 @@ public:
             if (currentPresent != sidePresent
                 || (currentPresent && ! (current == side)))
             {
-                outReason = juce::String ("pad ") + juce::String (slot.bank) + "/" + juce::String (slot.pad)
+                outReason = gc::String ("pad ") + gc::String (slot.bank) + "/" + gc::String (slot.pad)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -677,7 +677,7 @@ public:
 
             if (doc.bankNames[(std::size_t) b] != expected)
             {
-                outReason = juce::String ("bank ") + juce::String (b)
+                outReason = gc::String ("bank ") + gc::String (b)
                                 + " display name no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -720,16 +720,16 @@ public:
                     for (const auto& layer : program.layers)
                         if (layer.hashHex == hash)
                         {
-                            outReason = juce::String ("cannot undo: pad ") + juce::String (program.bank)
-                                            + "/" + juce::String (program.pad) + " still references '" + hash
+                            outReason = gc::String ("cannot undo: pad ") + gc::String (program.bank)
+                                            + "/" + gc::String (program.pad) + " still references '" + hash
                                             + "'; the doc no longer matches the recorded history";
                             return nullptr;
                         }
                     for (const auto& zone : program.zones)
                         if (zone.hashHex == hash)
                         {
-                            outReason = juce::String ("cannot undo: pad ") + juce::String (program.bank)
-                                            + "/" + juce::String (program.pad) + " still references '" + hash
+                            outReason = gc::String ("cannot undo: pad ") + gc::String (program.bank)
+                                            + "/" + gc::String (program.pad) + " still references '" + hash
                                             + "' (a zone); the doc no longer matches the recorded history";
                             return nullptr;
                         }
@@ -737,7 +737,7 @@ public:
                 for (const auto& region : doc.regions)
                     if (region.hashHex == hash)
                     {
-                        outReason = juce::String ("cannot undo: region '") + region.name
+                        outReason = gc::String ("cannot undo: region '") + region.name
                                         + "' still references '" + hash
                                         + "'; the doc no longer matches the recorded history";
                         return nullptr;
@@ -745,7 +745,7 @@ public:
             }
 
         // The mutation: assets, slots, bank names.
-        std::vector<juce::String> addedAssetsThisApply;
+        std::vector<gc::String> addedAssetsThisApply;
         if (! inverseRole)
             for (const auto& asset : assets)
             {
@@ -847,8 +847,8 @@ public:
     // remove-if-added fact travels through this seam).
     [[nodiscard]] static std::unique_ptr<ImportPadKitCommand> makeRebuiltForward (
         std::vector<project::AssetRef> assetsIn, std::vector<Slot> slotsIn,
-        std::array<juce::String, gc::core::kPadBanks> bankNamesBeforeIn,
-        std::array<juce::String, gc::core::kPadBanks> bankNamesAfterIn)
+        std::array<gc::String, gc::core::kPadBanks> bankNamesBeforeIn,
+        std::array<gc::String, gc::core::kPadBanks> bankNamesAfterIn)
     {
         return std::make_unique<ImportPadKitCommand> (std::move (assetsIn), std::move (slotsIn),
                                                       std::move (bankNamesBeforeIn),
@@ -857,9 +857,9 @@ public:
 
     [[nodiscard]] static std::unique_ptr<ImportPadKitCommand> makeRebuiltInverse (
         std::vector<project::AssetRef> assetsIn, std::vector<Slot> slotsIn,
-        std::array<juce::String, gc::core::kPadBanks> bankNamesBeforeIn,
-        std::array<juce::String, gc::core::kPadBanks> bankNamesAfterIn,
-        std::vector<juce::String> removeAssetsIfAddedIn)
+        std::array<gc::String, gc::core::kPadBanks> bankNamesBeforeIn,
+        std::array<gc::String, gc::core::kPadBanks> bankNamesAfterIn,
+        std::vector<gc::String> removeAssetsIfAddedIn)
     {
         auto command = std::make_unique<ImportPadKitCommand> (std::move (assetsIn), std::move (slotsIn),
                                                               std::move (bankNamesBeforeIn),
@@ -890,10 +890,10 @@ private:
 
     std::vector<project::AssetRef> assets;
     std::vector<Slot> slots;
-    std::array<juce::String, gc::core::kPadBanks> bankNamesBefore;
-    std::array<juce::String, gc::core::kPadBanks> bankNamesAfter;
+    std::array<gc::String, gc::core::kPadBanks> bankNamesBefore;
+    std::array<gc::String, gc::core::kPadBanks> bankNamesAfter;
     bool inverseRole = false;                    // set only on apply()-constructed inverses
-    std::vector<juce::String> removeAssetsIfAdded;   // the assets the forward added
-    std::vector<juce::String> addedAssetsIfForward;  // filled by the forward's apply; persisted through record()
+    std::vector<gc::String> removeAssetsIfAdded;   // the assets the forward added
+    std::vector<gc::String> addedAssetsIfForward;  // filled by the forward's apply; persisted through record()
 };
 } // namespace gc::core::undo

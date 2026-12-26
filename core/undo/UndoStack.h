@@ -38,7 +38,7 @@ public:
             return io::PortStatus::failure ("undo stack: refused a null command");
 
         QuiescenceGate::ScopedCommand scope (gate_);
-        juce::String reason;
+        gc::String reason;
         auto inverse = command->apply (doc, reason);
         if (inverse == nullptr)
             return io::PortStatus::failure ("command refused: " + reason);
@@ -60,7 +60,7 @@ public:
 
         QuiescenceGate::ScopedCommand scope (gate_);
         auto& entry = undoEntries_.back();
-        juce::String reason;
+        gc::String reason;
         auto forwardBack = entry.inverse->apply (doc, reason);
         if (forwardBack == nullptr)
             return io::PortStatus::failure ("undo of '" + entry.inverse->label() + "' refused: " + reason);
@@ -77,7 +77,7 @@ public:
 
         QuiescenceGate::ScopedCommand scope (gate_);
         auto& entry = redoEntries_.back();
-        juce::String reason;
+        gc::String reason;
         auto inverseBack = entry.forward->apply (doc, reason);
         if (inverseBack == nullptr)
             return io::PortStatus::failure ("redo of '" + entry.forward->label() + "' refused: " + reason);
@@ -141,7 +141,7 @@ public:
     // Rebuilds the stack from a persisted history. Reconstructing a pair never
     // touches the doc; an unknown op or a malformed record is a visible refusal.
     // The depth bound applies (the oldest entries beyond it are dropped).
-    [[nodiscard]] io::PortStatus restoreHistory (const juce::var& historyVar, juce::String& outReason)
+    [[nodiscard]] io::PortStatus restoreHistory (const juce::var& historyVar, gc::String& outReason)
     {
         auto* object = historyVar.getDynamicObject();
         if (object == nullptr)
@@ -212,10 +212,10 @@ private:
         return juce::var (object);
     }
 
-    [[nodiscard]] static bool entryFromVar (const juce::var& entryVar, Entry& outEntry, juce::String& outReason)
+    [[nodiscard]] static bool entryFromVar (const juce::var& entryVar, Entry& outEntry, gc::String& outReason)
     {
         auto* object = entryVar.getDynamicObject();
-        const juce::String op = object != nullptr ? object->getProperty ("op").toString() : juce::String();
+        const gc::String op = object != nullptr ? object->getProperty ("op").toString() : gc::String();
         if (op.isEmpty())
         {
             outReason = "a history entry has no op tag";

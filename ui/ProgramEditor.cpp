@@ -59,7 +59,7 @@ void ProgramEditor::paint (juce::Graphics& g)
         g.setFont (16.0f);
         g.drawText ((int) program.layers.size() == 0
                         ? "Program - no pad selected"
-                        : "Program bank " + juce::String (program.bank) + " pad " + juce::String (program.pad),
+                        : "Program bank " + gc::String (program.bank) + " pad " + gc::String (program.pad),
                     header.removeFromLeft (header.getWidth() / 2).reduced (8, 0),
                     juce::Justification::centredLeft);
 
@@ -83,7 +83,7 @@ void ProgramEditor::paint (juce::Graphics& g)
         g.fillRect (chip);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        juce::String label = "Out: Master";
+        gc::String label = "Out: Master";
         if (! master)
             for (std::size_t i = 0; i < program.trackIds.size(); ++i)
                 if (program.trackIds[i] == program.outputTrackId)
@@ -103,7 +103,7 @@ void ProgramEditor::paint (juce::Graphics& g)
         g.fillRect (nameCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawFittedText ("L" + juce::String (layer + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft, 1, 0.7f);
+        g.drawFittedText ("L" + gc::String (layer + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft, 1, 0.7f);
         g.setFont (12.0f);
         g.setColour (juce::Colour (Pad::detailText));
         g.drawFittedText (summary.name.isNotEmpty() ? summary.name : summary.hashHex,
@@ -185,7 +185,7 @@ void ProgramEditor::paint (juce::Graphics& g)
             g.fillRect (bandRect);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (10.0f);
-            g.drawText (juce::String (low) + "-" + juce::String (high), bandRect.reduced (4, 0),
+            g.drawText (gc::String (low) + "-" + gc::String (high), bandRect.reduced (4, 0),
                         juce::Justification::centredLeft);
         }
 
@@ -226,7 +226,7 @@ void ProgramEditor::paint (juce::Graphics& g)
             }
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText ("G" + juce::String (group), chip, juce::Justification::centred);
+            g.drawText ("G" + gc::String (group), chip, juce::Justification::centred);
         }
     }
 }
@@ -250,8 +250,8 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
         g.setFont (16.0f);
         g.drawText ((int) program.zones.size() == 0
                         ? "Program - no melodic pad selected"
-                        : "Program bank " + juce::String (program.bank) + " pad " + juce::String (program.pad)
-                              + " - melodic (" + juce::String ((int) program.zones.size()) + " zones)",
+                        : "Program bank " + gc::String (program.bank) + " pad " + gc::String (program.pad)
+                              + " - melodic (" + gc::String ((int) program.zones.size()) + " zones)",
                     header.removeFromLeft (header.getWidth() / 2).reduced (8, 0),
                     juce::Justification::centredLeft);
 
@@ -264,7 +264,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
         g.fillRect (chip);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        juce::String label = "Out: Master";
+        gc::String label = "Out: Master";
         if (! master)
             for (std::size_t i = 0; i < program.trackIds.size(); ++i)
                 if (program.trackIds[i] == program.outputTrackId)
@@ -284,7 +284,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
         g.fillRect (nameCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawFittedText ("Z" + juce::String (zone + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft, 1, 0.7f);
+        g.drawFittedText ("Z" + gc::String (zone + 1), nameCell.removeFromLeft (24), juce::Justification::centredLeft, 1, 0.7f);
         g.setFont (12.0f);
         g.setColour (juce::Colour (Pad::detailText));
         g.drawFittedText (summary.name.isNotEmpty() ? summary.name : summary.hashHex,
@@ -324,7 +324,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
         g.fillRect (addRow);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText ("+ Add zone (up to " + juce::String (gc::core::kMaxInstrumentZones) + ")",
+        g.drawText ("+ Add zone (up to " + gc::String (gc::core::kMaxInstrumentZones) + ")",
                     addRow.reduced (8, 0), juce::Justification::centredLeft);
     }
 
@@ -346,7 +346,7 @@ void ProgramEditor::paintMelodic (juce::Graphics& g)
             g.fillRect (keyRect);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (10.0f);
-            g.drawText (juce::String (low) + "-" + juce::String (high), keyRect.reduced (4, 0),
+            g.drawText (gc::String (low) + "-" + gc::String (high), keyRect.reduced (4, 0),
                         juce::Justification::centredLeft);
         }
 

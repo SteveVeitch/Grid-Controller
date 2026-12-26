@@ -69,7 +69,7 @@ private:
 
     void stopRtThread();
     void teardownStream();
-    [[nodiscard]] bool ensureEnumerator (juce::String& reason);
+    [[nodiscard]] bool ensureEnumerator (gc::String& reason);
     void rtLoop (RtSession session);
 
     gc::core::io::IPlatformServicesPort& services_;
@@ -93,8 +93,8 @@ private:
     bool formatIsFloat_ = true;
 
     gc::core::io::AudioCaptureInfo info_;
-    juce::String defaultEndpointId_;
-    juce::String deviceName_;
+    gc::String defaultEndpointId_;
+    gc::String deviceName_;
     double lastOpenAttemptMilliseconds_ = 0.0; // retry cadence for failed opens
 };
 } // namespace gc::shell::windows

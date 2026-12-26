@@ -49,7 +49,7 @@ public:
         virtual void sessionCaptureArmSet (bool armed) = 0;
         // The editor card's edits (one command per commit; unchanged commits
         // nothing — the shell filters the identity).
-        virtual void sessionClipRenameCommit (std::int64_t clipId, const juce::String& name) = 0;
+        virtual void sessionClipRenameCommit (std::int64_t clipId, const gc::String& name) = 0;
         virtual void sessionClipLengthCommit (std::int64_t clipId, int lengthBars) = 0;
         virtual void sessionClipFollowCommit (std::int64_t clipId, int follow) = 0;
         virtual void sessionClipLoadToLive (std::int64_t clipId) = 0;
@@ -62,7 +62,7 @@ public:
     {
         gc::core::engine::SessionFeed session {};
         std::int64_t selectedClipId = 0;   // the last-touched slot's clip (UI-transient, AD-24)
-        juce::String hint;
+        gc::String hint;
     };
 
     explicit SessionGrid (Listener& listenerIn)
@@ -194,7 +194,7 @@ public:
             {
                 if (cell.clipId == 0)
                     continue;
-                const juce::String name = juce::String::fromUTF8 (cell.name);
+                const gc::String name = gc::String::fromUTF8 (cell.name);
                 if (name.startsWith ("Clip "))
                 {
                     const int index = name.fromFirstOccurrenceOf ("Clip ", false, false).getIntValue();
@@ -411,7 +411,7 @@ private:
         editorClipId_ = cell.clipId;
         editorTrackIndex = trackIndex;
         editorSlotIndex = slotIndex;
-        editorNameDraft = juce::String::fromUTF8 (cell.name);
+        editorNameDraft = gc::String::fromUTF8 (cell.name);
         editorLengthBars = cell.lengthBars;
         editorFollow = cell.follow;
         lengthPreview = 0;
@@ -440,7 +440,7 @@ private:
     {
         if (! editorOpen)
             return;
-        const juce::String typed = nameEditor.getText().trim();
+        const gc::String typed = nameEditor.getText().trim();
         if (typed.isNotEmpty() && typed != editorNameDraft)
         {
             editorNameDraft = typed;
@@ -525,7 +525,7 @@ private:
     int editorTrackIndex = -1;
     int editorSlotIndex = -1;
     std::int64_t editorClipId_ = 0;
-    juce::String editorNameDraft;
+    gc::String editorNameDraft;
     int editorLengthBars = 1;
     int editorFollow = gc::core::kClipFollowNone;
     bool lengthDragArmed = false;

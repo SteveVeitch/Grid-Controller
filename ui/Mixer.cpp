@@ -24,7 +24,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (full ? Pad::buttonIdle : Pad::buttonActive));
         g.fillRect (add);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (full ? juce::String ("Add (8)") : juce::String ("+ Track"),
+        g.drawText (full ? gc::String ("Add (8)") : gc::String ("+ Track"),
                     add, juce::Justification::centred);
     }
 
@@ -60,14 +60,14 @@ void Mixer::paint (juce::Graphics& g)
 
         // The name (the doc's automatic "Track N", D8) + the level/pan.
         g.setColour (juce::Colour (Pad::detailText));
-        g.drawText (juce::String::fromUTF8 (row.name), geometry.nameCell (i), juce::Justification::centredLeft);
+        g.drawText (gc::String::fromUTF8 (row.name), geometry.nameCell (i), juce::Justification::centredLeft);
 
         const bool draggingLevel = drag == Drag::level && dragTrackId == row.trackId;
         auto level = geometry.levelCell (i);
         g.setColour (juce::Colour (draggingLevel ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (level);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (draggingLevel ? juce::String (dragPreview) : juce::String (row.level),
+        g.drawText (draggingLevel ? gc::String (dragPreview) : gc::String (row.level),
                     level, juce::Justification::centred);
 
         const bool draggingPan = drag == Drag::pan && dragTrackId == row.trackId;
@@ -75,7 +75,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (draggingPan ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (pan);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (draggingPan ? juce::String (dragPreview) : juce::String (row.pan),
+        g.drawText (draggingPan ? gc::String (dragPreview) : gc::String (row.pan),
                     pan, juce::Justification::centred);
 
         // Sends A–D (D2: the amount 0..127 is the only send control).
@@ -87,10 +87,10 @@ void Mixer::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::detailText));
             g.setFont (9.0f);
-            g.drawText (juce::String::charToString ((juce::char32_t) ('A' + b)), cell.removeFromTop (12), juce::Justification::centred);
+            g.drawText (gc::String::charToString ((juce::char32_t) ('A' + b)), cell.removeFromTop (12), juce::Justification::centred);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (draggingHere ? juce::String (dragPreview) : juce::String (row.sends[b]),
+            g.drawText (draggingHere ? gc::String (dragPreview) : gc::String (row.sends[b]),
                         cell, juce::Justification::centred);
         }
 
@@ -123,7 +123,7 @@ void Mixer::paint (juce::Graphics& g)
                         g.drawText (paramLabel (type, p), cell.removeFromTop (12), juce::Justification::centred);
                         g.setColour (juce::Colour (Pad::text));
                         g.setFont (13.0f);
-                        g.drawText (juce::String (row.inserts[slot].params[p]), cell, juce::Justification::centred);
+                        g.drawText (gc::String (row.inserts[slot].params[p]), cell, juce::Justification::centred);
                     }
                 }
             }
@@ -138,7 +138,7 @@ void Mixer::paint (juce::Graphics& g)
             if (feed.digest[padId].layerCount > 0 && feed.digest[padId].outputTrackId == row.trackId)
                 ++routedCount;
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (juce::String (routedCount) + " pads", routing, juce::Justification::centred);
+        g.drawText (gc::String (routedCount) + " pads", routing, juce::Justification::centred);
     }
 
     // ---- the master strip (D6: level + the two insert slots; no pan) ----
@@ -151,7 +151,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (level);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (draggingHere ? juce::String (dragPreview) : juce::String (feed.mixer.masterLevel),
+        g.drawText (draggingHere ? gc::String (dragPreview) : gc::String (feed.mixer.masterLevel),
                     level, juce::Justification::centred);
         for (int slot = 0; slot < gc::core::kMaxMasterInserts; ++slot)
         {
@@ -195,7 +195,7 @@ void Mixer::paint (juce::Graphics& g)
                                       return gc::core::kEffectNone;
                                   }();
 
-        auto paintCell = [&] (juce::Rectangle<int> cell, const juce::String& text, bool active)
+        auto paintCell = [&] (juce::Rectangle<int> cell, const gc::String& text, bool active)
         {
             g.setColour (juce::Colour (active ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
@@ -208,7 +208,7 @@ void Mixer::paint (juce::Graphics& g)
         paintCell (geometry.insertSlotPrev(), "< SLOT", false);
         paintCell (geometry.insertSlotNext(), "SLOT >", false);
         paintCell (geometry.insertTypeCell(),
-                   juce::String (master ? "MASTER " : "") + typeName (type) + "  (tap = next type)", true);
+                   gc::String (master ? "MASTER " : "") + typeName (type) + "  (tap = next type)", true);
 
         const int paramCount = type >= 1 && type <= gc::core::kEffectTypeCount
                                    ? gc::core::kEffectParamCounts[type - 1]
@@ -234,7 +234,7 @@ void Mixer::paint (juce::Graphics& g)
                                                        return feed.mixer.tracks[i].inserts[insertSelSlot].params[p];
                                                return 0;
                                            }();
-                g.drawText (draggingHere ? juce::String (dragPreview) : juce::String (value),
+                g.drawText (draggingHere ? gc::String (dragPreview) : gc::String (value),
                             cell, juce::Justification::centred);
             }
             else

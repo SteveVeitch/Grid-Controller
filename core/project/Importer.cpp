@@ -20,7 +20,7 @@ namespace
 // Read side of the import: chunked reads to EOF through the port (the file port
 // has no size/stream method until the audio-track stories, so EOF is a zero-byte
 // read). The whole source lands in memory — bounded by the import budget.
-io::PortStatus readChunked (io::IFileAccessPort& fs, const juce::String& sourceLogicalPath,
+io::PortStatus readChunked (io::IFileAccessPort& fs, const gc::String& sourceLogicalPath,
                             std::size_t maxImportBytes, std::vector<char>& outBytes)
 {
     io::FileHandle handle = io::kInvalidFileHandle;
@@ -44,8 +44,8 @@ io::PortStatus readChunked (io::IFileAccessPort& fs, const juce::String& sourceL
         {
             gc::ignoreUnused (fs.close (handle));
             return io::PortStatus::failure ("import of '" + sourceLogicalPath + "': refused: the source is "
-                                            + juce::String ((std::int64_t) (bytes.size())) + " bytes, above the "
-                                            + juce::String ((std::int64_t) maxImportBytes) + "-byte import budget");
+                                            + gc::String ((std::int64_t) (bytes.size())) + " bytes, above the "
+                                            + gc::String ((std::int64_t) maxImportBytes) + "-byte import budget");
         }
     }
 
@@ -60,15 +60,15 @@ io::PortStatus readChunked (io::IFileAccessPort& fs, const juce::String& sourceL
 }
 } // namespace
 
-Importer::Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, juce::String storeDirectory)
+Importer::Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, gc::String storeDirectory)
     : Importer (sourceFs, storeFs, std::move (storeDirectory), gc::core::kMaxImportBytes, gc::core::kMaxDecodedSamples) {}
 
-Importer::Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, juce::String storeDirectory,
+Importer::Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs, gc::String storeDirectory,
                     std::size_t maxImportBytesIn, std::int64_t maxDecodedSamplesIn)
     : sourceFs_ (sourceFs), storeFs_ (storeFs), storeDirectory_ (std::move (storeDirectory)),
       maxImportBytes_ (maxImportBytesIn), maxDecodedSamples_ (maxDecodedSamplesIn) {}
 
-juce::String Importer::blobPathFor (const juce::String& hashHex) const
+gc::String Importer::blobPathFor (const gc::String& hashHex) const
 {
     return gc::Path (storeDirectory_).getChildFile (hashHex).getFullPathName();
 }
@@ -84,7 +84,7 @@ io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& ou
     // engine's pool hydration reuses the identical machinery — the extraction is
     // behaviour-preserving for the importer.
     GuardedReader guarded;
-    juce::String guardReason;
+    gc::String guardReason;
     if (auto s = openGuardedReader (bytes, maxDecodedSamples_, guarded, guardReason); ! s.ok)
         return io::PortStatus::failure (guardReason);
 
@@ -101,8 +101,8 @@ io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& ou
         const int chunk = (int) std::min<std::int64_t> (window.getNumSamples(), length - done);
         float* const* pointers = window.getArrayOfWritePointers();
         if (! reader->read (pointers, channels, done, chunk))
-            return io::PortStatus::failure (juce::String ("the decode stage failed mid-stream at sample ")
-                                                + juce::String ((std::int64_t) done) + " of " + juce::String ((std::int64_t) length));
+            return io::PortStatus::failure (gc::String ("the decode stage failed mid-stream at sample ")
+                                                + gc::String ((std::int64_t) done) + " of " + gc::String ((std::int64_t) length));
         done += chunk;
     }
 
@@ -114,7 +114,7 @@ io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& ou
     return io::PortStatus::success();
 }
 
-io::PortStatus Importer::import (const juce::String& sourceLogicalPath, const juce::String& displayName,
+io::PortStatus Importer::import (const gc::String& sourceLogicalPath, const gc::String& displayName,
                                  LibraryIndex& index, Result& outResult)
 {
     outResult = {};
@@ -138,9 +138,9 @@ io::PortStatus Importer::import (const juce::String& sourceLogicalPath, const ju
     return importBytes (sourceLogicalPath, bytes, displayName, index, outResult);
 }
 
-io::PortStatus Importer::importBytes (const juce::String& sourceDescription,
+io::PortStatus Importer::importBytes (const gc::String& sourceDescription,
                                       const std::vector<char>& bytes,
-                                      const juce::String& displayName,
+                                      const gc::String& displayName,
                                       LibraryIndex& index, Result& outResult)
 {
     outResult = {};
@@ -150,7 +150,7 @@ io::PortStatus Importer::importBytes (const juce::String& sourceDescription,
 
     // AD-9: the hash is computed only here, over the raw source bytes, in the
     // one canonical form: lowercase hex (64 digits, matching the doc codec).
-    const juce::String hashHex = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
+    const gc::String hashHex = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure ("import of '" + sourceDescription + "': the digest did not produce a 64-digit hex hash");
 
@@ -159,7 +159,7 @@ io::PortStatus Importer::importBytes (const juce::String& sourceDescription,
         return io::PortStatus::failure ("import of '" + sourceDescription + "': " + s.reason
                                             + " — no blob written, no index entry created");
 
-    const juce::String blobPath = blobPathFor (hashHex);
+    const gc::String blobPath = blobPathFor (hashHex);
 
     bool blobExists = false;
     if (auto s = storeFs_.exists (blobPath, blobExists); ! s.ok)
@@ -207,9 +207,9 @@ io::PortStatus Importer::canonicalWavBytes (const float* const* planar, std::int
     if (! (sampleRate > 0))
         return io::PortStatus::failure ("canonical WAV refused: the sample rate must be positive");
     if (channels < 1 || channels > kMaxImportChannels)
-        return io::PortStatus::failure (juce::String ("canonical WAV refused: ")
-                                            + juce::String (channels) + " channels is outside the app's 1.."
-                                            + juce::String (kMaxImportChannels) + " mono/stereo convention");
+        return io::PortStatus::failure (gc::String ("canonical WAV refused: ")
+                                            + gc::String (channels) + " channels is outside the app's 1.."
+                                            + gc::String (kMaxImportChannels) + " mono/stereo convention");
     if (frames <= 0)
         return io::PortStatus::failure ("canonical WAV refused: a take with no frames has nothing to store");
     if (planar == nullptr)
@@ -218,7 +218,7 @@ io::PortStatus Importer::canonicalWavBytes (const float* const* planar, std::int
     const std::uint64_t dataBytesU64 = (std::uint64_t) frames * (std::uint64_t) channels * 4ull;
     if (dataBytesU64 > 0xFFFFFFFFull - 44ull)
         return io::PortStatus::failure ("canonical WAV refused: the container would be "
-                                            + juce::String ((std::int64_t) dataBytesU64)
+                                            + gc::String ((std::int64_t) dataBytesU64)
                                             + " data bytes, past the RIFF 32-bit reach");
 
     const std::uint32_t dataBytes = (std::uint32_t) dataBytesU64;
@@ -269,7 +269,7 @@ io::PortStatus Importer::canonicalWavBytes (const float* const* planar, std::int
 
 io::PortStatus Importer::importCapturedAudio (const float* const* planar, std::int64_t frames,
                                               int channels, int sampleRate,
-                                              const juce::String& displayName,
+                                              const gc::String& displayName,
                                               LibraryIndex& index, Result& outResult)
 {
     outResult = {};
@@ -291,12 +291,12 @@ io::PortStatus Importer::importCapturedAudio (const float* const* planar, std::i
 
     // Stage 2 — the hash, over the CORE-PRODUCED container, evaluated BEFORE
     // any trim/normalise (AD-9). The one canonical form: lowercase hex.
-    const juce::String hashHex = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
+    const gc::String hashHex = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure ("capture commit: the digest did not produce a 64-digit hex hash");
 
     // Stage 3 — the atomic blob (temp + rename, AD-9); idempotent.
-    const juce::String blobPath = blobPathFor (hashHex);
+    const gc::String blobPath = blobPathFor (hashHex);
     bool blobExists = false;
     if (auto s = storeFs_.exists (blobPath, blobExists); ! s.ok)
         return io::PortStatus::failure ("capture commit: " + s.reason);
@@ -315,7 +315,7 @@ io::PortStatus Importer::importCapturedAudio (const float* const* planar, std::i
     meta.lengthSamples = frames;
 
     outResult.alreadyInIndex = index.lookup (hashHex);
-    if (auto s = index.registerImported (hashHex, displayName, meta, juce::String (LibraryIndex::kOriginCapture)); ! s.ok)
+    if (auto s = index.registerImported (hashHex, displayName, meta, gc::String (LibraryIndex::kOriginCapture)); ! s.ok)
         return io::PortStatus::failure ("capture commit (index stage): " + s.reason);
 
     outResult.hashHex = hashHex;
@@ -323,15 +323,15 @@ io::PortStatus Importer::importCapturedAudio (const float* const* planar, std::i
     return io::PortStatus::success();
 }
 
-io::PortStatus Importer::decodeBlobPcm (const juce::String& sourceHashHex,
+io::PortStatus Importer::decodeBlobPcm (const gc::String& sourceHashHex,
                                         std::vector<std::unique_ptr<float[]>>& outBlocks,
                                         std::vector<const float*>& outPlanar,
                                         std::int64_t& outFrames, int& outChannels, int& outRate,
-                                        juce::String& outReason) const
+                                        gc::String& outReason) const
 {
     // The blob read: bounded like an import read (a stored capture's container
     // is at most the take cap × channels × 4 bytes — inside the import budget).
-    const juce::String blobPath = blobPathFor (sourceHashHex);
+    const gc::String blobPath = blobPathFor (sourceHashHex);
     std::vector<char> bytes;
     if (auto s = readChunked (storeFs_, blobPath, maxImportBytes_, bytes); ! s.ok)
     {
@@ -342,7 +342,7 @@ io::PortStatus Importer::decodeBlobPcm (const juce::String& sourceHashHex,
     // The guarded decode — the SAME machinery, every guard intact (the
     // decode-reuse discipline the pool hydration set).
     GuardedReader guarded;
-    juce::String guardReason;
+    gc::String guardReason;
     if (auto s = openGuardedReader (bytes, maxDecodedSamples_, guarded, guardReason); ! s.ok)
     {
         outReason = "the source blob does not decode: " + guardReason;
@@ -368,8 +368,8 @@ io::PortStatus Importer::decodeBlobPcm (const juce::String& sourceHashHex,
             pointers[(std::size_t) ch] = outBlocks[(std::size_t) ch].get() + (std::size_t) done;
         if (! guarded.reader->read (pointers.data(), channels, done, (int) chunk))
         {
-            outReason = "the decode stage failed mid-stream at sample " + juce::String ((std::int64_t) done)
-                            + " of " + juce::String ((std::int64_t) frames);
+            outReason = "the decode stage failed mid-stream at sample " + gc::String ((std::int64_t) done)
+                            + " of " + gc::String ((std::int64_t) frames);
             return io::PortStatus::failure (outReason);
         }
     }
@@ -384,15 +384,15 @@ io::PortStatus Importer::decodeBlobPcm (const juce::String& sourceHashHex,
 }
 
 io::PortStatus Importer::commitMint (const std::vector<char>& containerBytes, const Meta& meta,
-                                     const juce::String& origin, const juce::String& mintName,
-                                     const juce::String& what, LibraryIndex& index, Result& outResult)
+                                     const gc::String& origin, const gc::String& mintName,
+                                     const gc::String& what, LibraryIndex& index, Result& outResult)
 {
     // AD-9: the hash over the mint's own container, computed only here.
-    const juce::String hashHex = juce::SHA256 (containerBytes.data(), containerBytes.size()).toHexString();
+    const gc::String hashHex = juce::SHA256 (containerBytes.data(), containerBytes.size()).toHexString();
     if (! detail::isHexString (hashHex) || hashHex.length() != 64)
         return io::PortStatus::failure (what + ": the digest did not produce a 64-digit hex hash");
 
-    const juce::String blobPath = blobPathFor (hashHex);
+    const gc::String blobPath = blobPathFor (hashHex);
     bool blobExists = false;
     if (auto s = storeFs_.exists (blobPath, blobExists); ! s.ok)
         return io::PortStatus::failure (what + ": " + s.reason);
@@ -410,18 +410,18 @@ io::PortStatus Importer::commitMint (const std::vector<char>& containerBytes, co
     return io::PortStatus::success();
 }
 
-io::PortStatus Importer::trimMint (const juce::String& sourceHashHex, std::int64_t inFrame,
-                                   std::int64_t outFrame, const juce::String& mintName,
+io::PortStatus Importer::trimMint (const gc::String& sourceHashHex, std::int64_t inFrame,
+                                   std::int64_t outFrame, const gc::String& mintName,
                                    LibraryIndex& index, Result& outResult)
 {
     outResult = {};
-    const juce::String what = "trim of " + sourceHashHex;
+    const gc::String what = "trim of " + sourceHashHex;
 
     std::vector<std::unique_ptr<float[]>> blocks;
     std::vector<const float*> planar;
     std::int64_t frames = 0;
     int channels = 0, rate = 0;
-    juce::String reason;
+    gc::String reason;
     if (auto s = decodeBlobPcm (sourceHashHex, blocks, planar, frames, channels, rate, reason); ! s.ok)
         return io::PortStatus::failure (what + ": " + reason + " — no mint created");
 
@@ -429,9 +429,9 @@ io::PortStatus Importer::trimMint (const juce::String& sourceHashHex, std::int64
     // bounds are validated against the take they will cut).
     if (inFrame < 0 || inFrame >= outFrame || outFrame > frames)
         return io::PortStatus::failure (what + " refused: the in/out bounds are inverted, empty, or past the take's "
-                                            + juce::String ((std::int64_t) frames) + " frames (in "
-                                            + juce::String ((std::int64_t) inFrame) + ", out "
-                                            + juce::String ((std::int64_t) outFrame)
+                                            + gc::String ((std::int64_t) frames) + " frames (in "
+                                            + gc::String ((std::int64_t) inFrame) + ", out "
+                                            + gc::String ((std::int64_t) outFrame)
                                             + " — the range must satisfy 0 <= in < out <= frames)");
 
     // The range honored SAMPLE-EXACT at the stored (granted) rate: the trimmed
@@ -458,17 +458,17 @@ io::PortStatus Importer::trimMint (const juce::String& sourceHashHex, std::int64
     return commitMint (containerBytes, meta, index.originFor (sourceHashHex), mintName, what, index, outResult);
 }
 
-io::PortStatus Importer::normaliseMint (const juce::String& sourceHashHex, const juce::String& mintName,
+io::PortStatus Importer::normaliseMint (const gc::String& sourceHashHex, const gc::String& mintName,
                                         LibraryIndex& index, Result& outResult)
 {
     outResult = {};
-    const juce::String what = "normalise of " + sourceHashHex;
+    const gc::String what = "normalise of " + sourceHashHex;
 
     std::vector<std::unique_ptr<float[]>> blocks;
     std::vector<const float*> planar;
     std::int64_t frames = 0;
     int channels = 0, rate = 0;
-    juce::String reason;
+    gc::String reason;
     if (auto s = decodeBlobPcm (sourceHashHex, blocks, planar, frames, channels, rate, reason); ! s.ok)
         return io::PortStatus::failure (what + ": " + reason + " — no mint created");
 
@@ -526,11 +526,11 @@ io::PortStatus Importer::normaliseMint (const juce::String& sourceHashHex, const
     return commitMint (containerBytes, meta, index.originFor (sourceHashHex), mintName, what, index, outResult);
 }
 
-juce::String Importer::streamCachePathFor (const juce::String& storeDirectory,
-                                           const juce::String& hashHex, int rateHz)
+gc::String Importer::streamCachePathFor (const gc::String& storeDirectory,
+                                           const gc::String& hashHex, int rateHz)
 {
     return gc::Path (storeDirectory).getChildFile (kStreamCacheDirName)
-               .getChildFile (hashHex + "-" + juce::String (rateHz) + ".pcm")
+               .getChildFile (hashHex + "-" + gc::String (rateHz) + ".pcm")
                .getFullPathName();
 }
 
@@ -541,14 +541,14 @@ juce::String Importer::streamCachePathFor (const juce::String& storeDirectory,
 // convert/interleave walk (peak RAM bounded by the source file, never the
 // decoded length), the atomic temp + rename. Idempotent by byte length.
 //==============================================================================
-io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int projectRateHz,
-                                          juce::String& outLogicalPath, std::int64_t& outFrames,
-                                          juce::String& outReason)
+io::PortStatus Importer::mintStreamCache (const gc::String& hashHexIn, int projectRateHz,
+                                          gc::String& outLogicalPath, std::int64_t& outFrames,
+                                          gc::String& outReason)
 {
     outLogicalPath = {};
     outFrames = 0;
-    const juce::String hashHex = hashHexIn.toLowerCase();
-    const juce::String what = "stream cache mint of " + hashHex;
+    const gc::String hashHex = hashHexIn.toLowerCase();
+    const gc::String what = "stream cache mint of " + hashHex;
 
     if (! detail::isContentHash64 (hashHex))
     {
@@ -561,7 +561,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
         return io::PortStatus::failure (outReason);
     }
 
-    const juce::String cachePath = streamCachePathFor (storeDirectory_, hashHex, projectRateHz);
+    const gc::String cachePath = streamCachePathFor (storeDirectory_, hashHex, projectRateHz);
     outLogicalPath = cachePath;
 
     // Idempotence (D3): an existing cache of the EXPECTED byte length is
@@ -572,7 +572,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
 
     // Bounded blob read (the decodeBlobPcm read: the blob was written by the
     // importer from validated source bytes).
-    const juce::String blobPath = blobPathFor (hashHex);
+    const gc::String blobPath = blobPathFor (hashHex);
     std::vector<char> bytes;
     if (auto s = readChunked (storeFs_, blobPath, maxImportBytes_, bytes); ! s.ok)
     {
@@ -581,7 +581,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     }
 
     project::GuardedReader guarded;
-    juce::String guardReason;
+    gc::String guardReason;
     if (auto s = openGuardedReader (bytes, maxDecodedSamples_, guarded, guardReason); ! s.ok)
     {
         outReason = what + ": the source blob does not decode: " + guardReason;
@@ -602,7 +602,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     const std::int64_t outLen = srcLength * (std::int64_t) projectRateHz / (std::int64_t) srcRate;
     if (outLen <= 0)
     {
-        outReason = what + ": refused: converts to no frames at " + juce::String (projectRateHz) + " Hz";
+        outReason = what + ": refused: converts to no frames at " + gc::String (projectRateHz) + " Hz";
         return io::PortStatus::failure (outReason);
     }
     const std::int64_t expectedBytes = outLen * (std::int64_t) gc::core::kStreamChannels * 4;
@@ -644,7 +644,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     // The stream directory is the shell-owned directory creation (the file
     // port has no mkdir — the blob-store precedent); a missing directory is a
     // visible refusal naming the path.
-    const juce::String streamDir = gc::Path (storeDirectory_).getChildFile (kStreamCacheDirName).getFullPathName();
+    const gc::String streamDir = gc::Path (storeDirectory_).getChildFile (kStreamCacheDirName).getFullPathName();
     io::EntryType dirType = io::EntryType::none;
     if (auto s = storeFs_.entryType (streamDir, dirType); ! s.ok)
     {
@@ -660,7 +660,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
 
     // The atomic chunked write: open the temp beside the target, decode +
     // convert + interleave chunk by chunk, flush, close, rename (AD-9).
-    const juce::String tempPath = cachePath + kAtomicTempSuffix;
+    const gc::String tempPath = cachePath + kAtomicTempSuffix;
     io::FileHandle outHandle = io::kInvalidFileHandle;
     if (auto s = storeFs_.open (tempPath, io::FileAccessMode::write, outHandle); ! s.ok)
     {
@@ -693,7 +693,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
             if (! guarded.reader->read (pointers, srcChannels, done, chunk))
             {
                 outReason = what + ": the decode stage failed mid-stream at frame "
-                                + juce::String ((std::int64_t) done) + " of " + juce::String ((std::int64_t) srcLength);
+                                + gc::String ((std::int64_t) done) + " of " + gc::String ((std::int64_t) srcLength);
                 return abandonTemp();
             }
             for (int i = 0; i < chunk; ++i)
@@ -776,7 +776,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
                 if (! guarded.reader->read (pointers.data(), srcChannels, srcDone, (int) take))
                 {
                     outReason = what + ": the decode stage failed mid-stream at frame "
-                                    + juce::String ((std::int64_t) srcDone) + " of " + juce::String ((std::int64_t) srcLength);
+                                    + gc::String ((std::int64_t) srcDone) + " of " + gc::String ((std::int64_t) srcLength);
                     return abandonTemp();
                 }
                 srcDone += take;
@@ -818,8 +818,8 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
 
     if (written != outLen)
     {
-        outReason = what + ": refused: the mint produced " + juce::String ((std::int64_t) written)
-                        + " frames, not the expected " + juce::String ((std::int64_t) outLen);
+        outReason = what + ": refused: the mint produced " + gc::String ((std::int64_t) written)
+                        + " frames, not the expected " + gc::String ((std::int64_t) outLen);
         return abandonTemp();
     }
 
@@ -845,20 +845,20 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     return io::PortStatus::success();
 }
 
-io::PortStatus Importer::readPeaks (const juce::String& hashHex, int bucketCount,
+io::PortStatus Importer::readPeaks (const gc::String& hashHex, int bucketCount,
                                     std::vector<PeakBucket>& outPeaks)
 {
     outPeaks.clear();
     if (bucketCount < 1 || bucketCount > kMaxPeaksBuckets)
-        return io::PortStatus::failure (juce::String ("peaks read refused: ")
-                                            + juce::String (bucketCount) + " buckets is outside 1.."
-                                            + juce::String (kMaxPeaksBuckets));
+        return io::PortStatus::failure (gc::String ("peaks read refused: ")
+                                            + gc::String (bucketCount) + " buckets is outside 1.."
+                                            + gc::String (kMaxPeaksBuckets));
 
     std::vector<std::unique_ptr<float[]>> blocks;
     std::vector<const float*> planar;
     std::int64_t frames = 0;
     int channels = 0, rate = 0;
-    juce::String reason;
+    gc::String reason;
     if (auto s = decodeBlobPcm (hashHex, blocks, planar, frames, channels, rate, reason); ! s.ok)
         return io::PortStatus::failure ("peaks of " + hashHex + ": " + reason);
 

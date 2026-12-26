@@ -54,15 +54,15 @@ class AssignPane final : public juce::Component
 public:
     struct Entry
     {
-        juce::String name;
-        juce::String hashHex;
+        gc::String name;
+        gc::String hashHex;
     };
 
     class Listener
     {
     public:
         virtual ~Listener() = default;
-        virtual void assignPaneChosen (const juce::String& hashHex) = 0;
+        virtual void assignPaneChosen (const gc::String& hashHex) = 0;
         virtual void assignPaneCancelled() = 0;
     };
 
@@ -94,7 +94,7 @@ public:
         repaint();
     }
 
-    void setCaption (const juce::String& captionIn)
+    void setCaption (const gc::String& captionIn)
     {
         if (caption != captionIn)
         {
@@ -162,7 +162,7 @@ private:
     }
 
     Listener& listener;
-    juce::String caption;
+    gc::String caption;
     std::vector<Entry> entries;
     juce::ListBox list;
     juce::TextButton cancelButton { "Cancel" };

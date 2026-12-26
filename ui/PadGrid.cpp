@@ -147,7 +147,7 @@ void PadGrid::paint (juce::Graphics& g)
         // names, truncation already applied at the commit.
         const auto& name = bankNames_[(std::size_t) b];
         const auto label = name.isEmpty()
-                               ? juce::String ("Bank ") + juce::String (b)
+                               ? gc::String ("Bank ") + gc::String (b)
                                : name;
         g.drawText (label, bankCells[(std::size_t) b], juce::Justification::centred);
     }
@@ -158,9 +158,9 @@ void PadGrid::paint (juce::Graphics& g)
     // Accent on the active segment. Selecting a tier is a command through the
     // shell — the paint invents nothing and changing the tier never alters
     // recorded notes (velocity-model.md §1).
-    const juce::String tierNames[3] { juce::String ("Soft ") + juce::String (gc::core::kCaptureTierSoftVelocity),
-                                      juce::String ("Medium ") + juce::String (gc::core::kCaptureTierMediumVelocity),
-                                      juce::String ("Hard ") + juce::String (gc::core::kCaptureTierHardVelocity) };
+    const gc::String tierNames[3] { gc::String ("Soft ") + gc::String (gc::core::kCaptureTierSoftVelocity),
+                                      gc::String ("Medium ") + gc::String (gc::core::kCaptureTierMediumVelocity),
+                                      gc::String ("Hard ") + gc::String (gc::core::kCaptureTierHardVelocity) };
     for (int t = 0; t < 3; ++t)
     {
         const bool active = PadGrid::tierVelocities[(std::size_t) t] == captureTierVelocity;
@@ -226,20 +226,20 @@ void PadGrid::paint (juce::Graphics& g)
 
         g.setColour (juce::Colour (Pad::text));
         g.setFont (12.0f);
-        g.drawText (juce::String (padId), cell.reduced (5), juce::Justification::topLeft);
+        g.drawText (gc::String (padId), cell.reduced (5), juce::Justification::topLeft);
 
         // The program badge: the layer count and the distinct choke/mute
         // memberships (the program feed's data) — the grid shows what the pad
         // will sound, never just a hash. Story 12: a melodic pad's badge
         // names the kind and its zone count (the NOTE segment's visible why).
-        juce::String badge;
+        gc::String badge;
         if (assigned)
         {
             if (assignedKind[(std::size_t) padId] == gc::core::kPadProgramKindMelodic)
                 badge << "MEL " << assignedPayloadCount[(std::size_t) padId] << "Z";
             else
             {
-                badge << juce::String (assignedLayerCount[(std::size_t) padId]) << "L";
+                badge << gc::String (assignedLayerCount[(std::size_t) padId]) << "L";
                 if (assignedChokeGroups[(std::size_t) padId].isNotEmpty())
                     badge << " C" << assignedChokeGroups[(std::size_t) padId];
                 if (assignedMuteGroups[(std::size_t) padId].isNotEmpty())
@@ -248,7 +248,7 @@ void PadGrid::paint (juce::Graphics& g)
         }
 
         g.setFont (13.0f);
-        g.drawText (assigned ? assignedName[(std::size_t) padId] : juce::String ("unassigned"),
+        g.drawText (assigned ? assignedName[(std::size_t) padId] : gc::String ("unassigned"),
                     cell.reduced (5, 3), juce::Justification::bottomLeft);
         if (badge.isNotEmpty())
         {

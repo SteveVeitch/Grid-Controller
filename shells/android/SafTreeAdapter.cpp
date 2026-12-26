@@ -17,7 +17,7 @@ namespace
 // document when absent. Absolute/joined paths (the pack flow's
 // File::getChildFile form) resolve tolerantly by their trailing segments,
 // because the pack layout is flat.
-juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const juce::String& logicalPath)
+juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const gc::String& logicalPath)
 {
     if (! tree.hasValue())
         return juce::AndroidDocument();
@@ -29,7 +29,7 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const juc
     // Normalise separators and strip any absolute/drive prefix: the tree's
     // logical namespace starts at its root, so only the trailing segments
     // are meaningful.
-    juce::String relative = logicalPath.replaceCharacter ('\\', '/');
+    gc::String relative = logicalPath.replaceCharacter ('\\', '/');
     while (relative.startsWith ("/"))
         relative = relative.substring (1);
     if (relative.length() > 1 && relative[1] == ':')
@@ -49,8 +49,8 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const juc
         const int slash = relative.indexOfChar ('/');
         if (slash > 0)
         {
-            const juce::String dirName = relative.substring (0, slash);
-            const juce::String fileName = relative.substring (slash + 1);
+            const gc::String dirName = relative.substring (0, slash);
+            const gc::String fileName = relative.substring (slash + 1);
             if (fileName.isNotEmpty() && ! fileName.containsChar ('/'))
                 for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
                 {
@@ -69,7 +69,7 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const juc
     // the last two segments, against the tree's children — an absolute path
     // whose leading components are not part of the tree still resolves.
     const int lastSlash = relative.lastIndexOfChar ('/');
-    const juce::String lastSegment = lastSlash >= 0 ? relative.substring (lastSlash + 1) : relative;
+    const gc::String lastSegment = lastSlash >= 0 ? relative.substring (lastSlash + 1) : relative;
     if (lastSegment.isNotEmpty())
         for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
             if (child.hasValue() && child.getInfo().getName() == lastSegment)
@@ -77,7 +77,7 @@ juce::AndroidDocument resolveChild (const juce::AndroidDocument& tree, const juc
     if (lastSlash > 0)
     {
         const int prevSlash = relative.substring (0, lastSlash).lastIndexOfChar ('/');
-        const juce::String parentSegment = relative.substring (prevSlash + 1, lastSlash);
+        const gc::String parentSegment = relative.substring (prevSlash + 1, lastSlash);
         if (parentSegment.isNotEmpty())
             for (const auto& child : juce::AndroidDocumentIterator::makeNonRecursive (tree))
             {
@@ -102,7 +102,7 @@ SafTreeAdapter::~SafTreeAdapter()
     streams_.clear(); // stream destructors close their descriptors
 }
 
-PortStatus SafTreeAdapter::open (const juce::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
+PortStatus SafTreeAdapter::open (const gc::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     if (mode != FileAccessMode::read)
@@ -134,13 +134,13 @@ PortStatus SafTreeAdapter::read (FileHandle handle, void* destinationBytes, std:
     if (it == streams_.end())
         return PortStatus::failure ("SAF tree adapter: read failed: unknown or closed file handle");
     if (maxBytes > (std::size_t) std::numeric_limits<int>::max())
-        return PortStatus::failure ("SAF tree adapter: read of " + juce::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
+        return PortStatus::failure ("SAF tree adapter: read of " + gc::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
     if (maxBytes == 0)
         return PortStatus::success();
 
     const int got = it->second->read (destinationBytes, (int) maxBytes);
     if (got < 0)
-        return PortStatus::failure ("SAF tree adapter: stream error after " + juce::String ((std::int64_t) it->second->getPosition()) + " bytes");
+        return PortStatus::failure ("SAF tree adapter: stream error after " + gc::String ((std::int64_t) it->second->getPosition()) + " bytes");
     outBytesRead = (std::size_t) got;
     return PortStatus::success();
 }
@@ -162,7 +162,7 @@ PortStatus SafTreeAdapter::close (FileHandle handle)
     return PortStatus::success();
 }
 
-PortStatus SafTreeAdapter::enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames)
+PortStatus SafTreeAdapter::enumerate (const gc::String& logicalDirectory, std::vector<gc::String>& outEntryNames)
 {
     outEntryNames.clear();
     if (! tree_.hasValue())
@@ -185,13 +185,13 @@ PortStatus SafTreeAdapter::flush (FileHandle handle)
     return PortStatus::success(); // read streams have nothing to flush
 }
 
-PortStatus SafTreeAdapter::exists (const juce::String& logicalPath, bool& outExists)
+PortStatus SafTreeAdapter::exists (const gc::String& logicalPath, bool& outExists)
 {
     outExists = resolveChild (tree_, logicalPath).hasValue();
     return PortStatus::success();
 }
 
-PortStatus SafTreeAdapter::entryType (const juce::String& logicalPath, EntryType& outType)
+PortStatus SafTreeAdapter::entryType (const gc::String& logicalPath, EntryType& outType)
 {
     outType = EntryType::none;
     const auto doc = resolveChild (tree_, logicalPath);
@@ -204,18 +204,18 @@ PortStatus SafTreeAdapter::entryType (const juce::String& logicalPath, EntryType
     return PortStatus::success();
 }
 
-PortStatus SafTreeAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
+PortStatus SafTreeAdapter::rename (const gc::String& fromLogicalPath, const gc::String& toLogicalPath)
 {
     gc::ignoreUnused (toLogicalPath);
     return PortStatus::failure ("SAF tree adapter: rename of '" + fromLogicalPath + "' refused — the import source is read-only and never altered (AD-11)");
 }
 
-PortStatus SafTreeAdapter::remove (const juce::String& logicalPath)
+PortStatus SafTreeAdapter::remove (const gc::String& logicalPath)
 {
     return PortStatus::failure ("SAF tree adapter: remove of '" + logicalPath + "' refused — the import source is read-only and never altered (AD-11)");
 }
 
-PortStatus SafTreeAdapter::openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle)
+PortStatus SafTreeAdapter::openExclusiveCreate (const gc::String& logicalPath, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     return PortStatus::failure ("SAF tree adapter: exclusive-create for '" + logicalPath + "' refused - the adapter is read-only (the app-scoped lock protocol lives in AppFsAdapter)");
@@ -228,7 +228,7 @@ PortStatus SafTreeAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
     return PortStatus::failure ("SAF tree adapter: seek refused — the adapter is import-only (the streaming reads live in AppFsAdapter, story 15)");
 }
 
-juce::AndroidDocument SafTreeAdapter::resolve (const juce::String& logicalPath) const
+juce::AndroidDocument SafTreeAdapter::resolve (const gc::String& logicalPath) const
 {
     return resolveChild (tree_, logicalPath);
 }

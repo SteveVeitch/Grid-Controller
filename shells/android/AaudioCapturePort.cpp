@@ -15,9 +15,9 @@ namespace
 // input streams too; MEDIA is the ordinary recording attribution).
 constexpr aaudio_usage_t kCaptureUsage = AAUDIO_USAGE_MEDIA;
 
-[[nodiscard]] juce::String sharingModeName (aaudio_sharing_mode_t mode)
+[[nodiscard]] gc::String sharingModeName (aaudio_sharing_mode_t mode)
 {
-    return mode == AAUDIO_SHARING_MODE_EXCLUSIVE ? juce::String ("exclusive") : juce::String ("shared");
+    return mode == AAUDIO_SHARING_MODE_EXCLUSIVE ? gc::String ("exclusive") : gc::String ("shared");
 }
 } // namespace
 
@@ -32,9 +32,9 @@ AaudioCapturePort::~AaudioCapturePort()
     close();
 }
 
-juce::String AaudioCapturePort::resultToReason (aaudio_result_t result)
+gc::String AaudioCapturePort::resultToReason (aaudio_result_t result)
 {
-    return juce::String::formatted ("AAudio result %d (%s)", (int) result,
+    return gc::String::formatted ("AAudio result %d (%s)", (int) result,
                                     AAudio_convertResultToText (result));
 }
 
@@ -44,7 +44,7 @@ juce::String AaudioCapturePort::resultToReason (aaudio_result_t result)
 // Sizes the RT scratch before the client can ever be attached. Fills info_
 // except modeReason on success.
 //==============================================================================
-bool AaudioCapturePort::buildAndStartStream (bool exclusiveAttempt, juce::String& failure)
+bool AaudioCapturePort::buildAndStartStream (bool exclusiveAttempt, gc::String& failure)
 {
     AAudioStreamBuilder* builder = nullptr;
     const aaudio_result_t builderResult = AAudio_createStreamBuilder (&builder);
@@ -106,7 +106,7 @@ bool AaudioCapturePort::buildAndStartStream (bool exclusiveAttempt, juce::String
     const int actualChannels = (int) AAudioStream_getChannelCount (stream_);
     if (actualChannels != config_.inputChannels)
     {
-        failure << juce::String::formatted ("requested %d input channels but the device granted %d",
+        failure << gc::String::formatted ("requested %d input channels but the device granted %d",
                                             config_.inputChannels, actualChannels);
         return false;
     }
@@ -170,7 +170,7 @@ CaptureStreamOpenResult AaudioCapturePort::open (const AudioCaptureConfig& confi
     config_.inputChannels = gc::clamp (1, gc::core::kMaxImportChannels, config.inputChannels);
 
     CaptureStreamOpenResult result;
-    juce::String exclusiveFailure;
+    gc::String exclusiveFailure;
 
     //==========================================================================
     // Exclusive-first (AD-13/AD-12): the low-latency input attempt.
@@ -179,8 +179,8 @@ CaptureStreamOpenResult AaudioCapturePort::open (const AudioCaptureConfig& confi
     {
         attachClient (/*exclusiveAttempt=*/true);
 
-        info_.modeReason = juce::String ("exclusive MMAP input accepted: float32, low-latency performance mode")
-            + juce::String::formatted (", device burst %d frames",
+        info_.modeReason = gc::String ("exclusive MMAP input accepted: float32, low-latency performance mode")
+            + gc::String::formatted (", device burst %d frames",
                                        (int) AAudioStream_getFramesPerBurst (stream_));
 
         logGrants (true);
@@ -195,7 +195,7 @@ CaptureStreamOpenResult AaudioCapturePort::open (const AudioCaptureConfig& confi
     // Visible shared fallback — never silent (the output adapter's platform
     // obligation, held to the input side).
     //==========================================================================
-    juce::String sharedFailure;
+    gc::String sharedFailure;
     if (! buildAndStartStream (/*exclusiveAttempt=*/false, sharedFailure))
     {
         teardownStream();
@@ -210,15 +210,15 @@ CaptureStreamOpenResult AaudioCapturePort::open (const AudioCaptureConfig& confi
     const int burst = (int) AAudioStream_getFramesPerBurst (stream_);
     const double burstMilliseconds = burst * 1000.0 / info_.sampleRate;
 
-    info_.modeReason = juce::String ("exclusive input unavailable: ") + exclusiveFailure.trimEnd()
+    info_.modeReason = gc::String ("exclusive input unavailable: ") + exclusiveFailure.trimEnd()
         + "; using the shared low-latency fallback";
 
     services_.log (LogSeverity::warning,
-                   juce::String ("AAudio exclusive/low-latency input unavailable (")
+                   gc::String ("AAudio exclusive/low-latency input unavailable (")
                        + exclusiveFailure.trimEnd()
                        + ") - using shared mode: input latency increases (device burst "
-                       + juce::String (burst) + " frames ~= "
-                       + juce::String (burstMilliseconds, 1)
+                       + gc::String (burst) + " frames ~= "
+                       + gc::String (burstMilliseconds, 1)
                        + " ms plus mixer overhead), outside the AD-13 envelope; this fallback is never silent");
 
     logGrants (false);
@@ -236,16 +236,16 @@ void AaudioCapturePort::logGrants (bool exclusiveAttempt)
     const int capacity = stream_ != nullptr ? (int) AAudioStream_getBufferCapacityInFrames (stream_) : 0;
 
     services_.log (LogSeverity::info,
-                   juce::String ("capture stream opened: mode=") + (exclusiveAttempt ? "exclusive" : "shared")
-                       + juce::String::formatted (" rate=%.0f Hz buffer=%d frames (capacity %d, burst %d) channels=%d",
+                   gc::String ("capture stream opened: mode=") + (exclusiveAttempt ? "exclusive" : "shared")
+                       + gc::String::formatted (" rate=%.0f Hz buffer=%d frames (capacity %d, burst %d) channels=%d",
                                                   info_.sampleRate, info_.bufferFrames, capacity, burst, info_.inputChannels));
 
     if (info_.bufferFrames < gc::core::kMinBufferFrames || info_.bufferFrames > gc::core::kMaxBufferFrames)
-        services_.log (LogSeverity::warning, juce::String::formatted ("capture device granted a %d-frame buffer - outside the %d-%d frame budget (AD-13); the requested size is a target, never a silent clamp",
+        services_.log (LogSeverity::warning, gc::String::formatted ("capture device granted a %d-frame buffer - outside the %d-%d frame budget (AD-13); the requested size is a target, never a silent clamp",
                                                                           info_.bufferFrames, gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames));
 
     if (info_.sampleRate != gc::core::kDefaultSampleRateHz)
-        services_.log (LogSeverity::warning, juce::String::formatted ("capture device runs at %.0f Hz, not the %.0f Hz default (AD-8); the take stores at the granted rate",
+        services_.log (LogSeverity::warning, gc::String::formatted ("capture device runs at %.0f Hz, not the %.0f Hz default (AD-8); the take stores at the granted rate",
                                                                           info_.sampleRate, gc::core::kDefaultSampleRateHz));
 }
 
@@ -257,12 +257,12 @@ void AaudioCapturePort::close()
     teardownStream();
 
     if (wasStreaming)
-        services_.log (LogSeverity::info, juce::String ("capture stream closed: ")
-                           + juce::String ((std::int64_t) sessionCallbackPasses_.load (std::memory_order_relaxed))
+        services_.log (LogSeverity::info, gc::String ("capture stream closed: ")
+                           + gc::String ((std::int64_t) sessionCallbackPasses_.load (std::memory_order_relaxed))
                                + " data-callback passes in the last session, "
-                           + juce::String ((std::int64_t) lifetimeDeviceErrorCount_.load (std::memory_order_relaxed))
+                           + gc::String ((std::int64_t) lifetimeDeviceErrorCount_.load (std::memory_order_relaxed))
                                + " device errors (lifetime)"
-                           + juce::String::formatted ("; continuous captured position: %lld samples",
+                           + gc::String::formatted ("; continuous captured position: %lld samples",
                                                       (long long) capturedSamplePosition()));
 
     client_ = nullptr;   // the owner closed the stream: a later pollDeviceChange() must not silently reopen it
@@ -310,7 +310,7 @@ PortStatus AaudioCapturePort::pollDeviceChange()
         return PortStatus { true, "no capture stream open: nothing to poll for device changes yet" }; // the shell owns the first open
 
     bool flagged = errorFlagged_.load (std::memory_order_acquire);
-    juce::String flagReason;
+    gc::String flagReason;
 
     if (flagged)
         flagReason = "AAudio input error callback fired (" + resultToReason (flaggedError_.load (std::memory_order_relaxed)) + ")";
@@ -323,7 +323,7 @@ PortStatus AaudioCapturePort::pollDeviceChange()
         if (state == AAUDIO_STREAM_STATE_DISCONNECTED || state == AAUDIO_STREAM_STATE_UNINITIALIZED)
         {
             flagged = true;
-            flagReason = juce::String::formatted ("input stream state is %d (disconnected or uninitialized)", (int) state);
+            flagReason = gc::String::formatted ("input stream state is %d (disconnected or uninitialized)", (int) state);
         }
     }
 
@@ -350,7 +350,7 @@ PortStatus AaudioCapturePort::pollDeviceChange()
     errorFlagged_.store (false, std::memory_order_release);
     flaggedError_.store (AAUDIO_OK, std::memory_order_relaxed);
 
-    PortStatus reopenedStatus { true, juce::String ("reopened capture stream after device change: ") + reopened.info.modeReason };
+    PortStatus reopenedStatus { true, gc::String ("reopened capture stream after device change: ") + reopened.info.modeReason };
     return reopenedStatus;
 }
 

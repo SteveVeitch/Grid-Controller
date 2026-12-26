@@ -34,7 +34,7 @@ using gc::shell::windows::PlainFsAdapter;
 juce::File scratchPackDir (const char* name)
 {
     auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                   .getChildFile (juce::String ("gc-story16a-") + name + "-" + juce::String (juce::Random::getSystemRandom().nextInt()));
+                   .getChildFile (gc::String ("gc-story16a-") + name + "-" + gc::String (juce::Random::getSystemRandom().nextInt()));
     dir.deleteRecursively();
     dir.createDirectory();
     return dir;
@@ -99,22 +99,22 @@ struct FixturePack
         gc::ignoreUnused (writeAtomically (fs, previews.getChildFile ("Preview One.WAV").getFullPathName(),
                                              bytes[0].data(), bytes[0].size()));
         gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Alpha Kit.mpcpattern").getFullPathName(),
-                                             juce::String ("pattern")));
+                                             gc::String ("pattern")));
         gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Expansion.xml").getFullPathName(),
-                                             juce::String ("<?xml version=\"1.0\"?>\n"
+                                             gc::String ("<?xml version=\"1.0\"?>\n"
                                                            "<expansion version=\"2.0.0.0\"><identifier>com.test.pack</identifier>"
                                                            "<title>Test Pack</title><type>drum</type></expansion>")));
         gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Cache.json").getFullPathName(),
-                                             juce::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\", \"Beta Kit.xpm\" ], "
+                                             gc::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\", \"Beta Kit.xpm\" ], "
                                                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\", \"Tom One.WAV\" ] } }")));
         gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("TagsCache.json").getFullPathName(),
-                                             juce::String ("{ \"value0\": { \"items\": ["
+                                             gc::String ("{ \"value0\": { \"items\": ["
                                                            "{ \"type\": 0, \"name\": \"Kick One\", \"fileName\": \"Kick One.WAV\","
                                                            "  \"tags\": { \"value0\": [], \"value1\": [], \"value2\": [],"
                                                            "             \"value3\": [\"Drum\"], \"value4\": [\"Test\"], \"value5\": [] } }"
                                                            "] } }")));
         gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Alpha Kit.xpm").getFullPathName(),
-                                             juce::String ("<?xml version=\"1.0\"?>\n"
+                                             gc::String ("<?xml version=\"1.0\"?>\n"
                                                            "<MPCVObject>\n  <Program type=\"Drum\">\n    <ProgramName>Alpha Kit</ProgramName>\n"
                                                            "    <Instrument number=\"1\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
                                                            "      <Layers>\n"
@@ -143,7 +143,7 @@ struct FixturePack
                                                            "    </Instrument>\n"
                                                            "  </Program>\n</MPCVObject>")));
         gc::ignoreUnused (writeAtomically (fs, dir.getChildFile ("Beta Kit.xpm").getFullPathName(),
-                                             juce::String ("<?xml version=\"1.0\"?>\n"
+                                             gc::String ("<?xml version=\"1.0\"?>\n"
                                                            "<MPCVObject>\n  <Program type=\"Drum\">\n"
                                                            "    <ProgramName>Beta Kit With A Deliberately Overlong Program Name</ProgramName>\n"
                                                            "    <Instrument number=\"17\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
@@ -161,8 +161,8 @@ struct SmokeHarness
 {
     struct HarnessServices final : public gc::core::io::IPlatformServicesPort
     {
-        void log (gc::core::io::LogSeverity, const juce::String&) override {}
-        [[nodiscard]] juce::String appDataDirectory() const override
+        void log (gc::core::io::LogSeverity, const gc::String&) override {}
+        [[nodiscard]] gc::String appDataDirectory() const override
         {
             return juce::File::getSpecialLocation (juce::File::tempDirectory)
                        .getChildFile ("gc-story16a-appdata").getFullPathName();
@@ -197,7 +197,7 @@ TEST_CASE ("story 16a: the manifest parse - all five formats, [Previews] skipped
 {
     SmokeHarness h ("manifest");
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (h.pack.analyze (h.fixture.dir.getFullPathName(), analysis, reason).ok, reason);
 
     CHECK (analysis.packTitle == "Test Pack");
@@ -258,7 +258,7 @@ TEST_CASE ("story 16a: the .xpa zip-over-port path lands the same kits; a corrup
     }
 
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (h.pack.analyze (xpaFile.getFullPathName(), analysis, reason).ok, reason);
     CHECK (analysis.fromArchive);
     CHECK (analysis.packTitle == "Test Pack");
@@ -279,7 +279,7 @@ TEST_CASE ("story 16a: the .xpa zip-over-port path lands the same kits; a corrup
     const auto corrupt = h.dir.getChildFile ("corrupt.xpa");
     gc::ignoreUnused (gc::core::project::writeAtomically (h.fs, corrupt.getFullPathName(), "not a zip", 9));
     PackImporter::Analysis refused;
-    juce::String refusedReason;
+    gc::String refusedReason;
     CHECK_FALSE (h.pack.analyze (corrupt.getFullPathName(), refused, refusedReason).ok);
     CHECK (refusedReason.contains ("archive"));
 
@@ -290,14 +290,14 @@ TEST_CASE ("story 16a: the composite command - one undoable import, undo/redo ex
 {
     SmokeHarness h ("command");
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (h.pack.analyze (h.fixture.dir.getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit commit;
     REQUIRE (h.pack.commit (analysis, { 0, 1 }, h.index, commit, reason).ok);
 
     ProjectDoc doc;
     UndoStack stack (doc);
-    std::array<juce::String, kPadBanks> namesBefore {};
+    std::array<gc::String, kPadBanks> namesBefore {};
     std::vector<ImportPadKitCommand::Slot> slots;
     for (const auto& program : commit.programs)
     {
@@ -308,11 +308,11 @@ TEST_CASE ("story 16a: the composite command - one undoable import, undo/redo ex
         slot.after = program;
         slots.push_back (slot);
     }
-    std::array<juce::String, kPadBanks> namesAfter {};
+    std::array<gc::String, kPadBanks> namesAfter {};
     for (std::size_t i = 0; i < commit.banksNamed.size() && i < commit.bankNames.size(); ++i)
         namesAfter[(std::size_t) commit.banksNamed[i]] = commit.bankNames[i];
     CHECK (namesAfter[0] == "Alpha Kit");
-    CHECK (namesAfter[1] == juce::String ("Beta Kit With A Deliberately Overlong Program Name").substring (0, 32));
+    CHECK (namesAfter[1] == gc::String ("Beta Kit With A Deliberately Overlong Program Name").substring (0, 32));
 
     const ProjectDoc pre = doc;
     REQUIRE (stack.push (std::make_unique<ImportPadKitCommand> (commit.assets, slots, namesBefore, namesAfter)).ok);
@@ -361,9 +361,9 @@ TEST_CASE ("story 16a: the mid-pack abort - no partial project state, the earlie
     broken.createDirectory();
     auto fs = PlainFsAdapter();
     gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Expansion.xml").getFullPathName(),
-                                         juce::String ("<expansion><identifier>x</identifier><title>Broken</title></expansion>")));
+                                         gc::String ("<expansion><identifier>x</identifier><title>Broken</title></expansion>")));
     gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Alpha Kit.xpm").getFullPathName(),
-                                         juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Alpha Kit</ProgramName>"
+                                         gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Alpha Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
                                                        "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
@@ -373,13 +373,13 @@ TEST_CASE ("story 16a: the mid-pack abort - no partial project state, the earlie
                                                        "<SampleName>Snare One</SampleName></Layer>"
                                                        "</Layers></Instrument></Program></MPCVObject>")));
     gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Cache.json").getFullPathName(),
-                                         juce::String ("{ \"value0\": { \"programs\": [ \"Alpha Kit.xpm\" ], "
+                                         gc::String ("{ \"value0\": { \"programs\": [ \"Alpha Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\" ] } }")));
     const auto kick = wavBytes (4800);
     gc::ignoreUnused (writeAtomically (fs, broken.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (h.pack.analyze (broken.getFullPathName(), analysis, reason).ok, reason);
     REQUIRE (analysis.kits.size() == 1);
 
@@ -403,14 +403,14 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
     // 9 .xpm programs refuse (the 8-kit budget).
     auto fs = PlainFsAdapter();
     for (int i = 0; i < 9; ++i)
-        gc::ignoreUnused (writeAtomically (fs, h.fixture.dir.getChildFile (juce::String ("Kit") + juce::String (i) + ".xpm").getFullPathName(),
-                                             juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>K" + juce::String (i)
+        gc::ignoreUnused (writeAtomically (fs, h.fixture.dir.getChildFile (gc::String ("Kit") + gc::String (i) + ".xpm").getFullPathName(),
+                                             gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>K" + gc::String (i)
                                                               + "</ProgramName><Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                               "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
                                                               "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
                                                               "<SampleName>Kick One</SampleName></Layer></Layers></Instrument>"
                                                               "</Program></MPCVObject>")));
-    juce::String reason;
+    gc::String reason;
     PackImporter::Analysis refused;
     CHECK_FALSE (h.pack.analyze (h.fixture.dir.getFullPathName(), refused, reason).ok);
     CHECK (reason.contains ("-kit import budget"));
@@ -419,8 +419,8 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
     const auto big = h.dir.getChildFile ("big");
     big.createDirectory();
     gc::ignoreUnused (writeAtomically (fs, big.getChildFile ("Expansion.xml").getFullPathName(),
-                                         juce::String ("<expansion><identifier>x</identifier><title>Big</title></expansion>")));
-    juce::String xpm = "<MPCVObject><Program type=\"Drum\"><ProgramName>Big</ProgramName>";
+                                         gc::String ("<expansion><identifier>x</identifier><title>Big</title></expansion>")));
+    gc::String xpm = "<MPCVObject><Program type=\"Drum\"><ProgramName>Big</ProgramName>";
     for (int n = 1; n <= 129; ++n)
         xpm << "<Instrument number=\"" << n << "\"><MuteGroup>0</MuteGroup><Layers>"
             << "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -432,18 +432,18 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
     gc::ignoreUnused (writeAtomically (fs, big.getChildFile ("Kick One.WAV").getFullPathName(),
                                          bigKick.data(), bigKick.size()));
     PackImporter::Analysis bigAnalysis;
-    juce::String bigReason;
+    gc::String bigReason;
     const auto refusedOk = h.pack.analyze (big.getFullPathName(), bigAnalysis, bigReason);
     CHECK_FALSE (refusedOk.ok);
     CHECK (bigReason.contains ("the MPC pad count"));
 
     // The name truncation helper (the byte bound; whole characters).
-    const juce::String longName = "Beta Kit With A Deliberately Overlong Program Name";
+    const gc::String longName = "Beta Kit With A Deliberately Overlong Program Name";
     CHECK (PackImporter::bankNameNeedsTruncation (longName));
     const auto truncated = PackImporter::truncateBankName (longName);
     CHECK ((int) truncated.getNumBytesAsUTF8() <= kMaxBankNameChars);
     CHECK (truncated == longName.substring (0, 32));
-    CHECK_FALSE (PackImporter::bankNameNeedsTruncation (juce::String ("Alpha Kit")));
+    CHECK_FALSE (PackImporter::bankNameNeedsTruncation (gc::String ("Alpha Kit")));
 
     h.dir.deleteRecursively();
 }
@@ -452,14 +452,14 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
 {
     SmokeHarness h ("v11");
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (h.pack.analyze (h.fixture.dir.getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit commit;
     REQUIRE (h.pack.commit (analysis, { 0, 1 }, h.index, commit, reason).ok);
 
     ProjectDoc doc;
     UndoStack stack (doc);
-    std::array<juce::String, kPadBanks> namesBefore {};
+    std::array<gc::String, kPadBanks> namesBefore {};
     std::vector<ImportPadKitCommand::Slot> slots;
     for (const auto& program : commit.programs)
     {
@@ -470,7 +470,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
         slot.after = program;
         slots.push_back (slot);
     }
-    std::array<juce::String, kPadBanks> namesAfter {};
+    std::array<gc::String, kPadBanks> namesAfter {};
     for (std::size_t i = 0; i < commit.banksNamed.size() && i < commit.bankNames.size(); ++i)
         namesAfter[(std::size_t) commit.banksNamed[i]] = commit.bankNames[i];
     REQUIRE (stack.push (std::make_unique<ImportPadKitCommand> (commit.assets, slots, namesBefore, namesAfter)).ok);
@@ -486,7 +486,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
     // The v10 migration: strip the key, stamp 10 — the names read empty and
     // the doc is content-identical apart from them.
     {
-        juce::String fileText;
+        gc::String fileText;
         io::FileHandle handle = io::kInvalidFileHandle;
         std::vector<char> bytes;
         std::size_t got = 0;
@@ -501,7 +501,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
             }
             gc::ignoreUnused (h.fs.close (handle));
         }
-        fileText = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+        fileText = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
         const auto parsed = juce::JSON::parse (fileText);
         auto* object = parsed.getDynamicObject();
         REQUIRE (object != nullptr);
@@ -520,7 +520,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
         ProjectDoc expected = doc;
         expected.formatVersion = 10;
         for (auto& name : expected.bankNames)
-            name = juce::String();
+            name = gc::String();
         CHECK (v10Loaded == expected);
     }
 
@@ -528,7 +528,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
     {
         const auto parsed = juce::JSON::parse ([&]
         {
-            juce::String text;
+            gc::String text;
             io::FileHandle handle = io::kInvalidFileHandle;
             std::vector<char> bytes;
             std::size_t got = 0;
@@ -543,7 +543,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
                 }
                 gc::ignoreUnused (h.fs.close (handle));
             }
-            return juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+            return gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
         }());
         auto* object = parsed.getDynamicObject();
         REQUIRE (object != nullptr);
@@ -552,7 +552,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
         const auto strictText = juce::JSON::toString (parsed, true);
         REQUIRE (gc::core::project::writeAtomically (h.fs, path, strictText.toRawUTF8(), strictText.getNumBytesAsUTF8()).ok);
         ProjectDoc refused;
-        juce::String refusedReason;
+        gc::String refusedReason;
         CHECK_FALSE (Container::load (h.fs, path, refused, nullptr, refusedReason).ok);
         CHECK (refusedReason.contains ("bank_names"));
     }
@@ -570,7 +570,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
 TEST_CASE ("story 16a: analyze and commit on different instances (the shells' two-phase flow)")
 {
     SmokeHarness h ("twophase");
-    juce::String reason;
+    gc::String reason;
     PackImporter::Analysis analysis;
     REQUIRE_MESSAGE (h.pack.analyze (h.fixture.dir.getFullPathName(), analysis, reason).ok, reason);
 
@@ -600,7 +600,7 @@ TEST_CASE ("story 16a: analyze and commit on different instances (the shells' tw
     }
 
     PackImporter::Analysis archiveAnalysis;
-    juce::String archiveReason;
+    gc::String archiveReason;
     REQUIRE_MESSAGE (h.pack.analyze (xpaFile.getFullPathName(), archiveAnalysis, archiveReason).ok, archiveReason);
     PackImporter freshArchive (h.fs, h.importer);
     PackImporter::Commit archiveCommit;
@@ -620,7 +620,7 @@ TEST_CASE ("story 16a: analyze and commit on different instances (the shells' tw
 TEST_CASE ("story 16a: a re-import preserves the user's tags")
 {
     SmokeHarness h ("tags");
-    juce::String reason;
+    gc::String reason;
     PackImporter::Analysis analysis;
     REQUIRE_MESSAGE (h.pack.analyze (h.fixture.dir.getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit first;
@@ -661,12 +661,12 @@ TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
     dup.createDirectory();
     auto fs = PlainFsAdapter();
     gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Expansion.xml").getFullPathName(),
-                                         juce::String ("<expansion><identifier>x</identifier><title>Dup</title></expansion>")));
+                                         gc::String ("<expansion><identifier>x</identifier><title>Dup</title></expansion>")));
     gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Cache.json").getFullPathName(),
-                                         juce::String ("{ \"value0\": { \"programs\": [ \"Dup Kit.xpm\" ], "
+                                         gc::String ("{ \"value0\": { \"programs\": [ \"Dup Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\" ] } }")));
     gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Dup Kit.xpm").getFullPathName(),
-                                         juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Dup Kit</ProgramName>"
+                                         gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Dup Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
                                                        "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
@@ -680,7 +680,7 @@ TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
     gc::ignoreUnused (writeAtomically (fs, dup.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (h.pack.analyze (dup.getFullPathName(), analysis, reason).ok);
     CHECK (reason.contains ("duplicate instrument number"));
 
@@ -698,12 +698,12 @@ TEST_CASE ("story 16a: a SampleName carrying the file extension resolves by its 
     ext.createDirectory();
     auto fs = PlainFsAdapter();
     gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Expansion.xml").getFullPathName(),
-                                         juce::String ("<expansion><identifier>x</identifier><title>Ext</title></expansion>")));
+                                         gc::String ("<expansion><identifier>x</identifier><title>Ext</title></expansion>")));
     gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Cache.json").getFullPathName(),
-                                         juce::String ("{ \"value0\": { \"programs\": [ \"Ext Kit.xpm\" ], "
+                                         gc::String ("{ \"value0\": { \"programs\": [ \"Ext Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\" ] } }")));
     gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Ext Kit.xpm").getFullPathName(),
-                                         juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Ext Kit</ProgramName>"
+                                         gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Ext Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
                                                        "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
@@ -713,7 +713,7 @@ TEST_CASE ("story 16a: a SampleName carrying the file extension resolves by its 
     gc::ignoreUnused (writeAtomically (fs, ext.getChildFile ("Kick One.WAV").getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (h.pack.analyze (ext.getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit commit;
     REQUIRE_MESSAGE (h.pack.commit (analysis, { 0 }, h.index, commit, reason).ok, reason);
@@ -736,7 +736,7 @@ TEST_CASE ("story 16a: the composite command refuses malformed slots")
 {
     ProjectDoc doc;
     UndoStack stack (doc);
-    const juce::String hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";   // 64 hex
+    const gc::String hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";   // 64 hex
     project::PadProgram program;
     program.bank = 0;
     program.pad = 0;
@@ -746,7 +746,7 @@ TEST_CASE ("story 16a: the composite command refuses malformed slots")
     layer.hashHex = hash;
     program.layers.push_back (layer);
     const std::vector<project::AssetRef> assets { { hash } };
-    const std::array<juce::String, kPadBanks> names {};
+    const std::array<gc::String, kPadBanks> names {};
 
     ImportPadKitCommand::Slot slot;
     slot.bank = 0;
@@ -791,13 +791,13 @@ TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing
     auto fs = PlainFsAdapter();
 
     gc::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Expansion.xml").getFullPathName(),
-                                         juce::String ("<expansion><identifier>x</identifier><title>Nested Pack</title></expansion>")));
+                                         gc::String ("<expansion><identifier>x</identifier><title>Nested Pack</title></expansion>")));
     gc::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Cache.json").getFullPathName(),
-                                         juce::String ("{ \"value0\": { \"programs\": [ \"Nested Kit.xpm\" ], "
+                                         gc::String ("{ \"value0\": { \"programs\": [ \"Nested Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick .WAV\" ] } }")));
     // MPC 2.x shape: <Instruments><Instrument number="1"><Layers><Layer ...
     gc::ignoreUnused (writeAtomically (fs, nested.getChildFile ("Nested Kit.xpm").getFullPathName(),
-                                         juce::String ("<?xml version=\"1.0\"?>\n"
+                                         gc::String ("<?xml version=\"1.0\"?>\n"
                                                        "<MPCVObject><Program type=\"Drum\">"
                                                        "<ProgramName>Nested Kit</ProgramName>"
                                                        "<Instruments>"
@@ -815,7 +815,7 @@ TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing
                                          kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (h.pack.analyze (nested.getFullPathName(), analysis, reason).ok, reason);
 
     // The nested layout must produce the same kit as the flat fixture: 1 kit,

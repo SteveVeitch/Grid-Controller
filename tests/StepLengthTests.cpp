@@ -38,11 +38,11 @@ juce::File scratchDir (const char* name)
 // fields are the given gate/length keys. `extra` is spliced into the step
 // object so the strict-missing-key cases can delete a field without duplicating
 // the whole prologue.
-[[nodiscard]] juce::String docJson (int formatVersion, const juce::String& stepKeys,
-                                    const juce::String& clips = R"([])",
-                                    const juce::String& arrangement = R"([])")
+[[nodiscard]] gc::String docJson (int formatVersion, const gc::String& stepKeys,
+                                    const gc::String& clips = R"([])",
+                                    const gc::String& arrangement = R"([])")
 {
-    juce::String json = R"({ "format_version": )" + juce::String (formatVersion)
+    gc::String json = R"({ "format_version": )" + gc::String (formatVersion)
         + R"(, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                "count_in_bars": 1, "quantise_strength": 100,
                "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
@@ -58,11 +58,11 @@ juce::File scratchDir (const char* name)
 
 // The mandatory fields of a v7+ step record, with the caller's length/gate
 // key(s) appended.
-[[nodiscard]] juce::String stepJson (const juce::String& lengthKey, int pad = 0, int step = 0)
+[[nodiscard]] gc::String stepJson (const gc::String& lengthKey, int pad = 0, int step = 0)
 {
-    return juce::String (R"({ "bank": 0, "pad": )") + juce::String (pad)
-        + R"(, "step": )" + juce::String (step) + R"(, "on": 1, "velocity": 90,
-                             "probability": 100, "ratchet": 1)" + (lengthKey.isEmpty() ? juce::String() : ", " + lengthKey)
+    return gc::String (R"({ "bank": 0, "pad": )") + gc::String (pad)
+        + R"(, "step": )" + gc::String (step) + R"(, "on": 1, "velocity": 90,
+                             "probability": 100, "ratchet": 1)" + (lengthKey.isEmpty() ? gc::String() : ", " + lengthKey)
         + R"(, "offset": 0, "note": -1 })";
 }
 
@@ -79,7 +79,7 @@ juce::File scratchDir (const char* name)
 }
 
 [[nodiscard]] bool saveAndLoad (gc::shell::windows::PlainFsAdapter& fs, const juce::File& file,
-                                const ProjectDoc& doc, ProjectDoc& out, juce::String& reason)
+                                const ProjectDoc& doc, ProjectDoc& out, gc::String& reason)
 {
     return gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok
         && gc::core::project::Container::load (fs, file.getFullPathName(), out, nullptr, reason).ok;
@@ -87,7 +87,7 @@ juce::File scratchDir (const char* name)
 
 // An AUTHENTIC v11 clip fixture: the clip's step carries a legacy gate key,
 // proving clipFromVar threads the container version through to the step codec.
-[[nodiscard]] juce::String clipJson()
+[[nodiscard]] gc::String clipJson()
 {
     return R"([ { "id": 1, "trackId": 1, "name": "Clip 1", "lengthBars": 2, "follow": 0,
                   "pads": [0], "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 90,
@@ -109,7 +109,7 @@ TEST_CASE ("story 21: the v11 to v12 migration maps gate 100 to natural and gate
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v11).ok);
 
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     INFO (reason);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     REQUIRE (doc.pattern.steps.size() == 4);
@@ -123,7 +123,7 @@ TEST_CASE ("story 21: the v11 to v12 migration maps gate 100 to natural and gate
     // an exact doc equality (the migrated lengths are the persisted truth).
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     const auto savedBytes = gc::testsupport::readFileBytes (fs, file.getFullPathName());
-    const juce::String saved = juce::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
+    const gc::String saved = gc::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
     CHECK (saved.contains ("\"length\""));
     CHECK_FALSE (saved.contains ("\"gate\""));
     ProjectDoc reloaded;
@@ -146,7 +146,7 @@ TEST_CASE ("story 21: a v12 container round-trips step lengths exactly - zero is
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
 
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     INFO (reason);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     REQUIRE (loaded.pattern.steps.size() == doc.pattern.steps.size());
@@ -165,13 +165,13 @@ TEST_CASE ("story 21: the strict v12 step record requires an integer length; the
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v12-strict-step");
     const auto file = dir.getChildFile ("proj.gcp");
-    const auto tryLoad = [&] (const juce::String& json, juce::String& reason)
+    const auto tryLoad = [&] (const gc::String& json, gc::String& reason)
     {
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
         ProjectDoc doc;
         return gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok;
     };
-    juce::String reason;
+    gc::String reason;
 
     // 1. A v12 step with no length and no gate is refused naming the field.
     CHECK_FALSE (tryLoad (docJson (12, stepJson ("")), reason));
@@ -221,12 +221,12 @@ TEST_CASE ("story 21: a legacy gate outside 1..100 still refuses naming the fiel
     const auto file = dir.getChildFile ("proj.gcp");
     for (int bad : { 0, 101, 500 })
     {
-        const auto json = docJson (11, stepJson (R"("gate": )" + juce::String (bad)));
+        const auto json = docJson (11, stepJson (R"("gate": )" + gc::String (bad)));
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
         ProjectDoc doc;
-        juce::String reason;
+        gc::String reason;
         CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
-        CHECK (reason.contains ("pattern step gate " + juce::String (bad)));
+        CHECK (reason.contains ("pattern step gate " + gc::String (bad)));
         CHECK (reason.contains ("is outside 1..100"));
     }
     dir.deleteRecursively();
@@ -242,7 +242,7 @@ TEST_CASE ("story 21: clip steps thread the container version - a v11 clip with 
     REQUIRE (gc::core::project::writeAtomically (
                  fs, file.getFullPathName(), docJson (11, stepJson (R"("gate": 100)"), clipJson())).ok);
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     REQUIRE (loaded.clips.size() == 1);
     REQUIRE (loaded.clips[0].steps.size() == 1);
@@ -276,7 +276,7 @@ TEST_CASE ("story 21: the persisted history reads pre-v12 step records through t
 
     // The saved record uses the new key and rebuilds exactly.
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     ProjectDoc loaded;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
     gc::core::undo::UndoStack restored (loaded);

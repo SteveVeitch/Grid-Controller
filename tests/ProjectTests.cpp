@@ -73,7 +73,7 @@ using ProgramSlot = gc::core::undo::SetPadProgramCommand::Slot;
     return {};
 }
 
-[[nodiscard]] gc::core::project::PadProgram layeredProgram (int bank, int pad, const std::vector<juce::String>& hashes)
+[[nodiscard]] gc::core::project::PadProgram layeredProgram (int bank, int pad, const std::vector<gc::String>& hashes)
 {
     gc::core::project::PadProgram program = gc::core::project::migrateLegacyPadProgram (bank, pad, hashes.front());
     for (std::size_t i = 1; i < hashes.size(); ++i)
@@ -242,7 +242,7 @@ TEST_CASE ("atomic save: a flush or rename failure keeps the original file intac
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     const auto replacedBytes = readFileBytes (fs, file.getFullPathName());
     CHECK (replacedBytes != originalBytes);
-    CHECK (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String ("x")).ok);
+    CHECK (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String ("x")).ok);
 
     dir.deleteRecursively();
 }
@@ -281,12 +281,12 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     // one (AD-10) — no direct doc mutation, even in a test fixture.
     gc::core::undo::UndoStack fixtureStack (doc);
     REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
-                 gc::core::project::AssetRef { juce::String::repeatedString ("a", 64) })).ok);
+                 gc::core::project::AssetRef { gc::String::repeatedString ("a", 64) })).ok);
     // Story 7: the pad program rides the same round trip (project state; its
     // layer hash is the asset the command above added — the invariant holds in
     // fixtures too).
     gc::core::project::PadProgram program = gc::core::project::migrateLegacyPadProgram (
-        2, 3, juce::String::repeatedString ("a", 64));
+        2, 3, gc::String::repeatedString ("a", 64));
     REQUIRE (fixtureStack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
                  2, 3,
                  gc::core::undo::SetPadProgramCommand::Slot {},
@@ -302,7 +302,7 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
 
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     CHECK (loaded.captureVelocity == gc::core::kCaptureTierHardVelocity);   // the tier round-trips exactly
@@ -319,27 +319,27 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
 
     // Story 21: the current format is 12, and the gate accepts 1..12 (AD-9, the
     // LibraryIndex pattern); v13 and beyond refuse visibly.
-    const juce::String newer = R"({ "format_version": 13, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    const gc::String newer = R"({ "format_version": 13, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
 
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("13"));
     CHECK (reason.contains ("supported"));
     CHECK (reason.contains ("12"));
 
     // A v2 file loads through the same gate (the migration reads it).
-    const juce::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
+    const gc::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v2).ok);
     CHECK (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
 
     // No format_version at all, and a non-JSON file, are refusals too.
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (R"({ "sample_rate": 48000 })")).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (R"({ "sample_rate": 48000 })")).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.isNotEmpty());
 
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String ("this is not json")).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String ("this is not json")).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.isNotEmpty());
 
@@ -359,7 +359,7 @@ TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stam
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v1).ok);
 
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 1);                  // the loaded file's provenance
     CHECK (doc.tracks.size() == 1);
@@ -373,7 +373,7 @@ TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stam
     // any field fixup — the across-reload comparison is the proof.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     const auto bytes = readFileBytes (fs, file.getFullPathName());
-    const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
     const auto parsed = juce::JSON::parse (text);
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
 
@@ -390,7 +390,7 @@ TEST_CASE ("a v2 container migrates: single-hash pads become one-layer programs 
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v2-migration");
     const auto file = dir.getChildFile ("proj.gcp");
-    const auto hash = juce::String::repeatedString ("a", 64);
+    const auto hash = gc::String::repeatedString ("a", 64);
 
     // A story-6 v2 file: single-hash pad entries.
     const auto v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 132000, "tracks": [],
@@ -399,7 +399,7 @@ TEST_CASE ("a v2 container migrates: single-hash pads become one-layer programs 
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v2).ok);
 
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     REQUIRE (doc.pads.size() == 1);
     const auto& program = doc.pads[0];
@@ -455,7 +455,7 @@ TEST_CASE ("a v3 container migrates: the absent capture tier reads as Medium 90;
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v3).ok);
 
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 3);   // the loaded file's provenance
     REQUIRE (doc.pads.size() == 1);
@@ -467,7 +467,7 @@ TEST_CASE ("a v3 container migrates: the absent capture tier reads as Medium 90;
     // persisted capture key and pattern record are REQUIRED on reload.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     const auto bytes = readFileBytes (fs, file.getFullPathName());
-    const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
     const auto parsed = juce::JSON::parse (text);
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
     CHECK ((int) parsed.getProperty ("capture_velocity", juce::var (0)) == gc::core::kDefaultCaptureVelocity);
@@ -492,7 +492,7 @@ TEST_CASE ("a v4 container round-trips the capture tier; out-of-set and non-inte
     const auto outOfSet = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 87, "tracks": [], "assets": [] })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), outOfSet).ok);
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("87"));
     CHECK (reason.contains ("locked tiers {50, 90, 120}"));
@@ -515,11 +515,11 @@ TEST_CASE ("a v4 container round-trips the capture tier; out-of-set and non-inte
                             gc::core::kCaptureTierMediumVelocity,
                             gc::core::kCaptureTierHardVelocity })
     {
-        const auto tierFile = juce::String (R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": )")
-                                  + juce::String (tier) + juce::String (R"(, "tracks": [], "assets": [] })");
+        const auto tierFile = gc::String (R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": )")
+                                  + gc::String (tier) + gc::String (R"(, "tracks": [], "assets": [] })");
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), tierFile).ok);
         ProjectDoc loaded;
-        juce::String tierReason;
+        gc::String tierReason;
         REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, tierReason).ok);
         CHECK (loaded.captureVelocity == tier);
         CHECK (loaded.formatVersion == 4);
@@ -532,9 +532,9 @@ TEST_CASE ("relink report: hashes resolve through the index or are listed as mis
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("relink");
-    const juce::String hashA = juce::String::repeatedString ("a", 64);
-    const juce::String hashUpper = juce::String::repeatedString ("A", 64); // case is never identity
-    const juce::String hashB = juce::String::repeatedString ("b", 64);
+    const gc::String hashA = gc::String::repeatedString ("a", 64);
+    const gc::String hashUpper = gc::String::repeatedString ("A", 64); // case is never identity
+    const gc::String hashB = gc::String::repeatedString ("b", 64);
 
     gc::core::project::LibraryIndex index;
     REQUIRE (index.registerHash (hashA, "kick one-shot").ok);
@@ -562,8 +562,8 @@ TEST_CASE ("relink report: hashes resolve through the index or are listed as mis
     CHECK (loaded.nameFor (hashA) == "kick one-shot");
     CHECK_FALSE (index.registerHash ("not-a-hash", "x").ok);    // A version-gated index load names found vs supported.
     const auto versioned = dir.getChildFile ("index-v9.json");
-    REQUIRE (gc::core::project::writeAtomically (fs, versioned.getFullPathName(), juce::String (R"({ "format_version": 9, "entries": [] })")).ok);
-    juce::String versionReason;
+    REQUIRE (gc::core::project::writeAtomically (fs, versioned.getFullPathName(), gc::String (R"({ "format_version": 9, "entries": [] })")).ok);
+    gc::String versionReason;
     auto versionRefusal = loaded.load (fs, versioned.getFullPathName());
     CHECK_FALSE (versionRefusal.ok);
     CHECK (versionRefusal.reason.contains ("9"));
@@ -731,7 +731,7 @@ TEST_CASE ("the capture tier command refuses out-of-set proposals and drifted pr
 TEST_CASE ("the capture tier command: the factory rebuilds the pair from its record and refuses out-of-set records")
 {
     gc::core::undo::CommandPair pair;
-    juce::String reason;
+    gc::String reason;
 
     auto* record = new juce::DynamicObject();
     record->setProperty ("before", gc::core::kDefaultCaptureVelocity);
@@ -778,7 +778,7 @@ TEST_CASE ("the persisted history rebuilds capture-tier commands; the boundary r
 
     ProjectDoc loadedDoc;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc.captureVelocity == gc::core::kCaptureTierHardVelocity);   // the tier persisted
 
@@ -806,9 +806,9 @@ TEST_CASE ("program codec: the layer record's strict required-field rule; a drop
     using gc::core::project::layerFromVar;
     using gc::core::project::layerToVar;
 
-    juce::String reason;
+    gc::String reason;
     gc::core::project::PadLayer layer;
-    layer.hashHex = juce::String::repeatedString ("a", 64);
+    layer.hashHex = gc::String::repeatedString ("a", 64);
     layer.level = 500;
     layer.bandHigh = 60;
     REQUIRE (layerFromVar (layerToVar (layer), layer, reason));
@@ -840,10 +840,10 @@ TEST_CASE ("program codec: sparse programs round-trip; the one range rule refuse
 {
     using gc::core::project::programFromVar;
     using gc::core::project::programToVar;
-    const auto hash = juce::String::repeatedString ("a", 64);
+    const auto hash = gc::String::repeatedString ("a", 64);
 
-    juce::String reason;
-    auto program = layeredProgram (3, 7, { hash, juce::String::repeatedString ("b", 64) });
+    gc::String reason;
+    auto program = layeredProgram (3, 7, { hash, gc::String::repeatedString ("b", 64) });
     program.layers[1].level = 500;
     program.layers[1].pan = -30;
     program.layers[1].tune = -12;
@@ -864,16 +864,16 @@ TEST_CASE ("program codec: sparse programs round-trip; the one range rule refuse
     CHECK (out == program);   // every parameter round-trips exactly
 
     // The uppercase hash canonicalises at the codec (AD-9's canonical form).
-    program.layers[0].hashHex = juce::String::repeatedString ("A", 64);
+    program.layers[0].hashHex = gc::String::repeatedString ("A", 64);
     REQUIRE (programFromVar (programToVar (program), out, reason));
     CHECK (out.layers[0].hashHex == hash);
 
     // The one whole-record rule (the loader's and the command's one rule):
     const auto refused = [&] (gc::core::project::PadProgram bad, const char* fragment)
     {
-        juce::String r;
+        gc::String r;
         const bool ok = programFromVar (programToVar (bad), out, r);
-        const juce::String message = juce::String ("case '") + fragment + "': " + r;
+        const gc::String message = gc::String ("case '") + fragment + "': " + r;
         CHECK_FALSE_MESSAGE (ok, message);
         CHECK_MESSAGE (r.contains (fragment), message);
     };
@@ -943,8 +943,8 @@ TEST_CASE ("program commands: replace over an occupied pad - undo restores the p
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
-    const auto hashA = juce::String::repeatedString ("a", 64);
-    const auto hashB = juce::String::repeatedString ("b", 64);
+    const auto hashA = gc::String::repeatedString ("a", 64);
+    const auto hashB = gc::String::repeatedString ("b", 64);
 
     auto first = layeredProgram (0, 0, { hashA });
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (first))).ok);
@@ -982,8 +982,8 @@ TEST_CASE ("the layered assignment-asset invariant: the command auto-adds missin
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
-    const auto hashA = juce::String::repeatedString ("a", 64);
-    const auto hashB = juce::String::repeatedString ("b", 64);
+    const auto hashA = gc::String::repeatedString ("a", 64);
+    const auto hashB = gc::String::repeatedString ("b", 64);
 
     // Assigning a two-layer program whose assets are NOT in the doc: the SAME
     // command adds both AssetRefs (the engine's pool keep-set is the doc's
@@ -1020,7 +1020,7 @@ TEST_CASE ("program commands refuse bad bank/pad - malformed values - identity a
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
-    const auto hashA = juce::String::repeatedString ("a", 64);
+    const auto hashA = gc::String::repeatedString ("a", 64);
 
     // Out-of-range bank/pad.
     auto refused = stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
@@ -1081,12 +1081,12 @@ TEST_CASE ("program commands refuse bad bank/pad - malformed values - identity a
     CHECK (doc.pads.empty());   // still untouched
 
     // Uppercase is canonicalised lowercase at the mutation boundary (AD-9).
-    auto upper = layeredProgram (0, 0, { juce::String::repeatedString ("A", 64) });
+    auto upper = layeredProgram (0, 0, { gc::String::repeatedString ("A", 64) });
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 0, emptySlot(), programSlot (upper))).ok);
     CHECK (doc.pads[0].layers[0].hashHex == hashA);
 
     // Pre-state drift: the doc mutated outside a command, the undo refuses.
-    doc.pads[0].layers[0].hashHex = juce::String::repeatedString ("b", 64);
+    doc.pads[0].layers[0].hashHex = gc::String::repeatedString ("b", 64);
     auto drifted = stack.undo();
     CHECK_FALSE (drifted.ok);
     CHECK (drifted.reason.contains ("no longer matches"));
@@ -1096,9 +1096,9 @@ TEST_CASE ("RemoveAssetCommand's layer cascade: whole programs re-insert sorted;
 {
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
-    const auto hashA = juce::String::repeatedString ("a", 64);
-    const auto hashB = juce::String::repeatedString ("b", 64);
-    const auto hashC = juce::String::repeatedString ("c", 64);
+    const auto hashA = gc::String::repeatedString ("a", 64);
+    const auto hashB = gc::String::repeatedString ("b", 64);
+    const auto hashC = gc::String::repeatedString ("c", 64);
 
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashA })).ok);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (gc::core::project::AssetRef { hashB })).ok);
@@ -1168,7 +1168,7 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("program-loader");
     const auto file = dir.getChildFile ("proj.gcp");
-    juce::String reason;
+    gc::String reason;
 
     const auto hash = std::string (64, 'a');
     const auto record = [&] (const std::string& layers)
@@ -1185,7 +1185,7 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                    " \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0, \"cutoff\": 0, \"res\": 0,"
                                    " \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
                                    " \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (assetLess)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (assetLess)).ok);
     ProjectDoc doc;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("bbbbbbbb"));
@@ -1202,7 +1202,7 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                    " [ { \"hash\": \"" + hash + "\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0,"
                                    " \"cutoff\": 0, \"res\": 0, \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
                                    " \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (duplicate)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (duplicate)).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("duplicate pad assignment"));
 
@@ -1211,20 +1211,20 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                   " [ { \"hash\": \"" + hash + "\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0,"
                                   " \"cutoff\": 0, \"res\": 0, \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
                                   " \"bandLow\": 90, \"bandHigh\": 40, \"choke\": 0, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (inverted)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (inverted)).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("band"));
 
     // A non-master output refuses: story 13's routing validator reads the
     // doc's tracks (this fixture has none), so the unknown id is named.
     const auto routed = record ("{ \"bank\": 1, \"pad\": 2, \"output\": 4, \"layers\": [] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (routed)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (routed)).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("is not a doc track id"));
 
     // An empty layers list refuses (no empty program ever persists).
     const auto emptyProgram = record ("{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\": [] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (emptyProgram)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (emptyProgram)).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("outside 1.."));
 
@@ -1233,7 +1233,7 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                " [ { \"hash\": \"" + hash + "\", \"level\": 700, \"pan\": -20, \"tune\": -2, \"filter\": 1,"
                                " \"cutoff\": 33, \"res\": 40, \"attack\": 5, \"decay\": 100, \"sustain\": 30, \"release\": 50,"
                                " \"bandLow\": 1, \"bandHigh\": 60, \"choke\": 2, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String (valid)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (valid)).ok);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     REQUIRE (doc.pads.size() == 1);
     CHECK (doc.pads[0].bank == 1);
@@ -1250,7 +1250,7 @@ TEST_CASE ("the persisted history rebuilds program commands; the boundary replay
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("program-history");
     const auto file = dir.getChildFile ("proj.gcp");
-    const auto hashA = juce::String::repeatedString ("a", 64);
+    const auto hashA = gc::String::repeatedString ("a", 64);
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -1261,7 +1261,7 @@ TEST_CASE ("the persisted history rebuilds program commands; the boundary replay
 
     ProjectDoc loadedDoc;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
 
     gc::core::undo::UndoStack restored (loadedDoc);
@@ -1289,8 +1289,8 @@ TEST_CASE ("the persisted history rebuilds program commands; the boundary replay
 TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguous or malformed ones")
 {
     gc::core::undo::CommandPair pair;
-    juce::String reason;
-    const auto hash = juce::String::repeatedString ("a", 64);
+    gc::String reason;
+    const auto hash = gc::String::repeatedString ("a", 64);
 
     // Story-4 legacy shape: a bare asset record (no cascade entries).
     const auto legacyRecord = gc::core::project::assetToVar ({ hash });
@@ -1337,8 +1337,8 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         auto* patchObject = new juce::DynamicObject();
         patchObject->setProperty ("bank", 0);
         patchObject->setProperty ("pad", 1);
-        patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, juce::String::repeatedString ("b", 64) })));
-        patchObject->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { juce::String::repeatedString ("b", 64) })));
+        patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, gc::String::repeatedString ("b", 64) })));
+        patchObject->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { gc::String::repeatedString ("b", 64) })));
         juce::Array<juce::var> patches;
         patches.add (juce::var (patchObject));
         auto* story7 = new juce::DynamicObject();
@@ -1352,8 +1352,8 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         // is its verified pre-state, and the from side's other hash (hashB —
         // the surviving layer's asset) is still a doc asset, exactly as the
         // real runtime doc carried it.
-        doc.assets.push_back ({ juce::String::repeatedString ("b", 64) });
-        doc.pads.push_back (layeredProgram (0, 1, { juce::String::repeatedString ("b", 64) }));
+        doc.assets.push_back ({ gc::String::repeatedString ("b", 64) });
+        doc.pads.push_back (layeredProgram (0, 1, { gc::String::repeatedString ("b", 64) }));
         REQUIRE (pair.inverse->apply (doc, reason) != nullptr);   // the add restores both shapes
         REQUIRE (doc.assets.size() == 2);   // hashB (seeded) + the record's asset (restored)
         REQUIRE (doc.pads.size() == 2);
@@ -1365,7 +1365,7 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         REQUIRE (pair.forward->apply (doc, reason) != nullptr);
         REQUIRE (doc.pads.size() == 1);
         REQUIRE (doc.pads[0].layers.size() == 1);
-        CHECK (doc.pads[0].layers[0].hashHex == juce::String::repeatedString ("b", 64));
+        CHECK (doc.pads[0].layers[0].hashHex == gc::String::repeatedString ("b", 64));
     }
 
     // The two shapes together are ambiguous — refused, loudly (the record
@@ -1394,7 +1394,7 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         auto* legacyAssignment = new juce::DynamicObject();
         legacyAssignment->setProperty ("bank", 0);
         legacyAssignment->setProperty ("pad", 0);
-        legacyAssignment->setProperty ("before", juce::String());
+        legacyAssignment->setProperty ("before", gc::String());
         legacyAssignment->setProperty ("after", hash);
         legacyAssignment->setProperty ("addedAsset", 1);
         REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (legacyAssignment), pair, reason));
@@ -1446,7 +1446,7 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         auto* patchObject = new juce::DynamicObject();
         patchObject->setProperty ("bank", 0);
         patchObject->setProperty ("pad", 1);
-        patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, juce::String::repeatedString ("e", 64) })));
+        patchObject->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { hash, gc::String::repeatedString ("e", 64) })));
         patchObject->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { hash })));
         patches.add (juce::var (patchObject));
         mismatched->setProperty ("patches", patches);
@@ -1461,8 +1461,8 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         auto* foreignPatch = new juce::DynamicObject();
         foreignPatch->setProperty ("bank", 0);
         foreignPatch->setProperty ("pad", 1);
-        foreignPatch->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { juce::String::repeatedString ("e", 64) })));
-        foreignPatch->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { juce::String::repeatedString ("e", 64) })));
+        foreignPatch->setProperty ("from", gc::core::project::programToVar (layeredProgram (0, 1, { gc::String::repeatedString ("e", 64) })));
+        foreignPatch->setProperty ("to", gc::core::project::programToVar (layeredProgram (0, 1, { gc::String::repeatedString ("e", 64) })));
         foreignPatches.add (juce::var (foreignPatch));
         foreign->setProperty ("patches", foreignPatches);
         CHECK (gc::core::undo::makeCommandPairFromRecord ("removeAsset", juce::var (foreign), pair, reason));
@@ -1520,7 +1520,7 @@ TEST_CASE ("container round trip restores the doc and the same undo/redo boundar
     // A fresh port-worth of bytes: new doc, new stack, restore the boundary.
     ProjectDoc loadedDoc;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc == doc);
 
@@ -1690,8 +1690,8 @@ TEST_CASE ("open relinks by hash through the app-scoped index and reports missin
 
     gc::shell::windows::PlainFsAdapter fs;
     const auto project = dir.getChildFile ("proj.gcp");
-    const juce::String hashPresent = juce::String::repeatedString ("a", 64);
-    const juce::String hashMissing = juce::String::repeatedString ("b", 64);
+    const gc::String hashPresent = gc::String::repeatedString ("a", 64);
+    const gc::String hashMissing = gc::String::repeatedString ("b", 64);
 
     {
         gc::core::project::ProjectController controller (fs, services);
@@ -1720,7 +1720,7 @@ TEST_CASE ("open relinks by hash through the app-scoped index and reports missin
 
     // No absolute paths anywhere in the container bytes (AD-9).
     const auto bytes = readFileBytes (fs, project.getFullPathName());
-    const juce::String text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    const gc::String text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
     CHECK_FALSE (text.contains (project.getFullPathName()));
     CHECK_FALSE (text.contains (services.appData));
 
@@ -1738,7 +1738,7 @@ TEST_CASE ("the container always saves the build's current format_version")
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
 
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
 
@@ -1758,7 +1758,7 @@ TEST_CASE ("a container with invalid UTF-8 bytes is refused - never silently sub
     REQUIRE (fs.close (handle).ok);
 
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (reason.contains ("UTF-8"));
     CHECK (reason.contains ("proj.gcp"));
@@ -1772,7 +1772,7 @@ TEST_CASE ("atomic save refuses a logical path that already ends in the temp suf
     const auto dir = scratchDir ("tmp-suffix");
     const auto file = dir.getChildFile ("proj.gcp.tmp"); // collides with its own temp path
 
-    auto refused = gc::core::project::writeAtomically (fs, file.getFullPathName(), juce::String ("x"));
+    auto refused = gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String ("x"));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("temp suffix"));
     CHECK_FALSE (fileExists (fs, file.getFullPathName())); // the sibling was never touched
@@ -1813,7 +1813,7 @@ TEST_CASE ("readAllUtf8's load guard is injectable and refuses oversized reads")
     const auto file = dir.getChildFile ("proj.gcp");
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), ProjectDoc {}, nullptr).ok);
 
-    juce::String text;
+    gc::String text;
     auto refused = gc::core::project::readAllUtf8 (fs, file.getFullPathName(), text, 16);
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("load guard"));
@@ -1839,7 +1839,7 @@ TEST_CASE ("a persisted history with an unknown op is refused visibly and leaves
     history->setProperty ("entries", entries);
     history->setProperty ("redo", juce::Array<juce::var>());
 
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (stack.restoreHistory (juce::var (history), reason).ok);
     CHECK (reason.contains ("unknown undo op"));
     CHECK (stack.depth() == 1); // the refused restore changed nothing
@@ -1917,7 +1917,7 @@ TEST_CASE ("openOrRestore prefers the newer autosave and falls back visibly when
 
     // A corrupt autosave: the project file is the visible fallback.
     const auto autosavePath = gc::core::project::ProjectController::autosavePathFor (services, project.getFullPathName());
-    REQUIRE (gc::core::project::writeAtomically (fs, autosavePath, juce::String ("corrupt bytes")).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, autosavePath, gc::String ("corrupt bytes")).ok);
     {
         gc::core::project::ProjectController relaunched (fs, services);
         REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
@@ -2009,7 +2009,7 @@ TEST_CASE ("a v4 container migrates: the absent pattern reads as the default emp
                                 "tracks": [], "assets": [], "patterns": {} })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v4WithKey).ok);
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 4);   // the loaded file's provenance
     CHECK (doc.pattern == gc::core::project::Pattern {});   // the migration default (empty pattern)
@@ -2026,7 +2026,7 @@ TEST_CASE ("a v4 container migrates: the absent pattern reads as the default emp
     // record is REQUIRED on reload.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc2, nullptr).ok);
     const auto bytes = readFileBytes (fs, file.getFullPathName());
-    const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
     const auto parsed = juce::JSON::parse (text);
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
     const auto patterns = parsed.getProperty ("patterns", juce::var());
@@ -2067,7 +2067,7 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     }
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);   // exact per-field round trip
     REQUIRE (loaded.pattern.steps.size() == 2);
@@ -2081,20 +2081,20 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
 
     // The corrupt-field matrix: each refusal names the field (the ONE
     // validator's reason travels through the loader).
-    const auto stepFixture = [] (const juce::String& overrides)
+    const auto stepFixture = [] (const gc::String& overrides)
     {
-        return juce::String (R"({ "format_version": 5, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+        return gc::String (R"({ "format_version": 5, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                   "tracks": [], "assets": [],
                                   "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { )")
-                   + overrides + juce::String (R"( } ] } })");
+                   + overrides + gc::String (R"( } ] } })");
     };
-    const auto patternFixture = [] (const juce::String& patternsJson)
+    const auto patternFixture = [] (const gc::String& patternsJson)
     {
-        return juce::String (R"({ "format_version": 5, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+        return gc::String (R"({ "format_version": 5, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                   "tracks": [], "assets": [], "patterns": )")
-                   + patternsJson + juce::String (R"( })");
+                   + patternsJson + gc::String (R"( })");
     };
-    struct CorruptCase { const juce::String json; const juce::String names; };
+    struct CorruptCase { const gc::String json; const gc::String names; };
     const CorruptCase cases[] =
     {
         { stepFixture ("\"bank\": 0, \"pad\": 0, \"step\": 0, \"on\": 1, \"velocity\": 0, \"probability\": 100, \"ratchet\": 1, \"gate\": 100"), "velocity 0" },
@@ -2302,7 +2302,7 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
 
     ProjectDoc loaded;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
     CHECK (loaded.pattern.steps.empty());   // the deletion is the saved state
 
@@ -2497,7 +2497,7 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
 
     ProjectDoc loadedDoc;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc.pattern.steps.size() == 1);
     CHECK (loadedDoc.pattern.length == 5);
@@ -2636,7 +2636,7 @@ TEST_CASE ("lane survival (CAP-5): a step edited to 127 in the lane is still exa
     const auto savedDoc = doc;
     ProjectDoc loadedDoc;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
     REQUIRE (loadedDoc.pattern.steps.size() == 1);
     CHECK (loadedDoc.pattern.steps[0].velocity == 127);   // the lane value's one home holds
@@ -2667,7 +2667,7 @@ TEST_CASE ("a v5 container migrates: offsets read 0 and the v6 defaults apply; t
                                                     "probability": 100, "ratchet": 1, "gate": 100 } ] } })";
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v5).ok);
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 5);   // the loaded file's provenance
     REQUIRE (doc.pattern.steps.size() == 1);
@@ -2679,7 +2679,7 @@ TEST_CASE ("a v5 container migrates: offsets read 0 and the v6 defaults apply; t
     // the v6 defaults.
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     const auto bytes = readFileBytes (fs, file.getFullPathName());
-    const auto text = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
     const auto parsed = juce::JSON::parse (text);
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
     CHECK ((int) parsed.getProperty ("count_in_bars", juce::var (-1)) == gc::core::kDefaultCountInBars);
@@ -2719,7 +2719,7 @@ TEST_CASE ("a v6 container round-trips the recorded offsets exactly; corrupt fie
     }
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);   // the exact per-field round trip, offsets included
     REQUIRE (loaded.pattern.steps.size() == 2);
@@ -2731,21 +2731,21 @@ TEST_CASE ("a v6 container round-trips the recorded offsets exactly; corrupt fie
 
     // The corrupt-field matrix: each refusal names the field (the ONE
     // validator's reason travels through the loader).
-    const auto stepFixture = [] (const juce::String& overrides)
+    const auto stepFixture = [] (const gc::String& overrides)
     {
-        return juce::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+        return gc::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                   "count_in_bars": 1, "quantise_strength": 100,
                                   "tracks": [], "assets": [],
                                   "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { )")
-                   + overrides + juce::String (R"( } ] } })");
+                   + overrides + gc::String (R"( } ] } })");
     };
-    const auto docFixture = [] (const juce::String& topLevel, const juce::String& patternsJson)
+    const auto docFixture = [] (const gc::String& topLevel, const gc::String& patternsJson)
     {
-        return juce::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90, )")
-                   + topLevel + juce::String (R"("tracks": [], "assets": [], "patterns": )")
-                   + patternsJson + juce::String (R"( })");
+        return gc::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90, )")
+                   + topLevel + gc::String (R"("tracks": [], "assets": [], "patterns": )")
+                   + patternsJson + gc::String (R"( })");
     };
-    struct CorruptCase { const juce::String json; const juce::String names; };
+    struct CorruptCase { const gc::String json; const gc::String names; };
     const CorruptCase cases[] =
     {
         { stepFixture ("\"bank\": 0, \"pad\": 0, \"step\": 0, \"on\": 1, \"velocity\": 90, \"probability\": 100, \"ratchet\": 1, \"gate\": 100, \"offset\": 805306368000"), "offset 805306368000" },   // ~745x the bound
@@ -3029,7 +3029,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
 
     ProjectDoc loadedDoc;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
     gc::core::undo::UndoStack restored (loadedDoc);
     REQUIRE (restored.restoreHistory (history, reason).ok);
@@ -3172,8 +3172,8 @@ TEST_CASE ("a v7 container round-trips the melodic program: kind, zones, the sha
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-melodic");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hashA = juce::String::repeatedString ("a", 64);
-    const juce::String hashB = juce::String::repeatedString ("b", 64);
+    const gc::String hashA = gc::String::repeatedString ("a", 64);
+    const gc::String hashB = gc::String::repeatedString ("b", 64);
 
     ProjectDoc doc;
     doc.assets.push_back ({ hashA });
@@ -3228,7 +3228,7 @@ TEST_CASE ("a v7 container round-trips the melodic program: kind, zones, the sha
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
@@ -3260,11 +3260,11 @@ TEST_CASE ("a v6 container migrates: every program reads drum kind, every step n
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v6-to-v7");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // A story-10 v6 file: layered drum programs, note-less steps (no kind, no
     // note, no zones, no shared keys).
-    juce::String v6 = juce::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String v6 = gc::String (R"({ "format_version": 6, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                        "count_in_bars": 1, "quantise_strength": 100,
                                        "tracks": [],
                                        "assets": [ { "hash": "HASH" } ],
@@ -3280,7 +3280,7 @@ TEST_CASE ("a v6 container migrates: every program reads drum kind, every step n
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v6).ok);
 
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 6);   // the loaded file's provenance
     REQUIRE (doc.pads.size() == 1);
@@ -3308,24 +3308,24 @@ TEST_CASE ("the v7 kind rules: a dropped kind, a mixed payload and a bad kind va
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-kind-rules");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // The pad-record fragments (escaped literals — no lone-quote raw strings).
-    const juce::String layerJson =
+    const gc::String layerJson =
         "\"layers\": [ { \"hash\": \"HASH\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0, \"cutoff\": 0, \"res\": 0,"
         " \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10, \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ]";
-    const juce::String zoneJson =
+    const gc::String zoneJson =
         "\"zones\": [ { \"hash\": \"HASH\", \"keyLow\": 48, \"keyHigh\": 59, \"bandLow\": 1, \"bandHigh\": 127,"
         " \"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0 } ]";
-    const juce::String sharedJson =
+    const gc::String sharedJson =
         "\"sharedFilter\": 0, \"sharedCutoff\": 0, \"sharedRes\": 0, \"sharedAttack\": 0, \"sharedDecay\": 0,"
         " \"sharedSustain\": 100, \"sharedRelease\": 10";
 
-    struct Case { juce::String pads; juce::String names; };
+    struct Case { gc::String pads; gc::String names; };
     std::vector<Case> cases;
-    auto padsRecord = [] (const juce::String& inner)
+    auto padsRecord = [] (const gc::String& inner)
     {
-        return juce::String ("[ { \"bank\": 0, \"pad\": 0, \"output\": -1, ") + inner + " } ]";
+        return gc::String ("[ { \"bank\": 0, \"pad\": 0, \"output\": -1, ") + inner + " } ]";
     };
     // The kind key DROPPED from a v7 record: malformed, never defaulted.
     cases.push_back ({ padsRecord (layerJson + ", " + sharedJson), "requires the kind" });
@@ -3346,14 +3346,14 @@ TEST_CASE ("the v7 kind rules: a dropped kind, a mixed payload and a bad kind va
 
     for (const auto& corrupt : cases)
     {
-        juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+        gc::String json = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": PADS,
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
         json = json.replace ("PADS", corrupt.pads).replace ("HASH", hash);   // PADS first: its fragments carry HASH placeholders too
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
         ProjectDoc refused;
-        juce::String reason;
+        gc::String reason;
         CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
         INFO ("the kind-rules case's refusal was: " << reason);
         CHECK (reason.contains (corrupt.names));
@@ -3367,18 +3367,18 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-zone-rules");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // The zone record (escaped literals, the fields parameterized).
-    const auto zoneJson = [] (const juce::String& hashValue, const juce::String& fields)
+    const auto zoneJson = [] (const gc::String& hashValue, const gc::String& fields)
     {
-        return juce::String ("\"zones\": [ { \"hash\": \"") + hashValue + "\", " + fields + " } ]";
+        return gc::String ("\"zones\": [ { \"hash\": \"") + hashValue + "\", " + fields + " } ]";
     };
-    const juce::String keys48_59 = "\"keyLow\": 48, \"keyHigh\": 59";
-    const juce::String bandFull = "\"bandLow\": 1, \"bandHigh\": 127";
-    const juce::String noLoop = "\"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0";
+    const gc::String keys48_59 = "\"keyLow\": 48, \"keyHigh\": 59";
+    const gc::String bandFull = "\"bandLow\": 1, \"bandHigh\": 127";
+    const gc::String noLoop = "\"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0";
 
-    struct Case { juce::String zones; juce::String names; };
+    struct Case { gc::String zones; gc::String names; };
     std::vector<Case> cases;
     cases.push_back ({ zoneJson (hash, keys48_59 + ", \"bandLow\": 1, \"bandHigh\": 127, " + noLoop),
                        "is not inside 0..127" });   // replaced below with the inverted range
@@ -3397,12 +3397,12 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
     // THE ASSET INVARIANT: an asset-less zone is refused naming the hash —
     // a WELL-FORMED hash that is not an asset (the format check passes; the
     // membership check refuses).
-    cases.push_back ({ zoneJson (juce::String::repeatedString ("c", 64), keys48_59 + ", " + bandFull + ", " + noLoop),
+    cases.push_back ({ zoneJson (gc::String::repeatedString ("c", 64), keys48_59 + ", " + bandFull + ", " + noLoop),
                        "not a project asset" });
 
     for (const auto& corrupt : cases)
     {
-        juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+        gc::String json = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [ { "hash": "HASH" } ],
                                               "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [], ZONES, SHARED } ],
@@ -3413,7 +3413,7 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
                        .replace ("HASH", hash);
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
         ProjectDoc refused;
-        juce::String reason;
+        gc::String reason;
         CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
         INFO ("the zone-rules case's refusal was: " << reason);
         CHECK (reason.contains (corrupt.names));
@@ -3421,7 +3421,7 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
 
     // Overlapping key ranges are LEGAL (containment order decides) and
     // zero-width (low == high) is legal too.
-    juce::String legal = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String legal = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                           "count_in_bars": 1, "quantise_strength": 100,
                                           "tracks": [], "assets": [ { "hash": "HASH" } ],
                                           "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [],
@@ -3432,7 +3432,7 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
     legal = legal.replace ("HASH", hash);
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), legal).ok);
     ProjectDoc legalDoc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), legalDoc, nullptr, reason).ok);
     REQUIRE (legalDoc.pads.size() == 1);
     REQUIRE (legalDoc.pads[0].zones.size() == 2);
@@ -3447,22 +3447,22 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-note-rules");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // The note range: −1 (the drum sentinel) and 0..127 are legal; −2 and
     // 128 are not.
-    const auto noteFixture = [&] (const juce::String& noteValue, int version)
+    const auto noteFixture = [&] (const gc::String& noteValue, int version)
     {
-        juce::String json = juce::String (R"({ "format_version": VERSION, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+        gc::String json = gc::String (R"({ "format_version": VERSION, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": [],
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1,
                                                               "velocity": 90, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": NOTE } ] } })");
-        return json.replace ("VERSION", juce::String (version)).replace ("HASH", hash).replace ("NOTE", noteValue);
+        return json.replace ("VERSION", gc::String (version)).replace ("HASH", hash).replace ("NOTE", noteValue);
     };
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noteFixture ("-1", 7)).ok);
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     REQUIRE (doc.pattern.steps.size() == 1);
     CHECK (doc.pattern.steps[0].note == gc::core::kNoteUnset);
@@ -3481,7 +3481,7 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
 
     // The STRICT v7 rule: a step record missing the note key refuses (a
     // dropped key is malformed, never defaulted).
-    juce::String v7NoNote = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String v7NoNote = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": [],
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1,
@@ -3494,7 +3494,7 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
 
     // The v6 LENIENCY: the same record without the note key reads the
     // sentinel (the migration).
-    juce::String v6NoNote = v7NoNote.replace ("\"format_version\": 7", "\"format_version\": 6");
+    gc::String v6NoNote = v7NoNote.replace ("\"format_version\": 7", "\"format_version\": 6");
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v6NoNote).ok);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 6);
@@ -3505,13 +3505,13 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
     // notes are legal; the same note twice refuses.
     auto chord = [&] (int note0, int note1)
     {
-        juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+        gc::String json = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": [],
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [
                                                               { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 90, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": N0 },
                                                               { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 50, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": N1 } ] } })");
-        return json.replace ("HASH", hash).replace ("N0", juce::String (note0)).replace ("N1", juce::String (note1));
+        return json.replace ("HASH", hash).replace ("N0", gc::String (note0)).replace ("N1", gc::String (note1));
     };
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), chord (60, 67)).ok);
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
@@ -3531,7 +3531,7 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
 TEST_CASE ("the story-12 commands: the note-qualified SetStepCommand and the note-keyed take commit round-trip")
 {
     ProjectDoc doc;
-    doc.assets.push_back ({ juce::String::repeatedString ("a", 64) });
+    doc.assets.push_back ({ gc::String::repeatedString ("a", 64) });
     gc::core::undo::UndoStack stack (doc);
 
     // A chord: TWO note-keyed records on the same slot, each ONE command.
@@ -3597,7 +3597,7 @@ TEST_CASE ("the story-12 commands: the note-qualified SetStepCommand and the not
 
     // The persisted history round-trips: the note-qualified records rebuild
     // through the factory (the strict round-trip).
-    juce::String reason;
+    gc::String reason;
     gc::core::undo::CommandPair pair;
     auto* recordObject = new juce::DynamicObject();
     recordObject->setProperty ("bank", 0);
@@ -3614,21 +3614,21 @@ TEST_CASE ("the v7 zone budget: a 9-zone melodic program refuses naming the 8-zo
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-zone-budget");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // NINE zones: one past the budget — the refusal names the 8-zone cap
     // (AD-5: the numbers, never a silent truncation).
-    juce::String zones;
+    gc::String zones;
     for (int i = 0; i < 9; ++i)
     {
         const int keyLow = 12 + i * 10;   // well-formed, distinct, non-overlapping ranges
-        zones += juce::String ("{ \"hash\": \"HASH\", \"keyLow\": ") + juce::String (keyLow)
-                     + ", \"keyHigh\": " + juce::String (keyLow + 9)
+        zones += gc::String ("{ \"hash\": \"HASH\", \"keyLow\": ") + gc::String (keyLow)
+                     + ", \"keyHigh\": " + gc::String (keyLow + 9)
                      + ", \"bandLow\": 1, \"bandHigh\": 127, \"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0 }";
         if (i < 8)
             zones += ", ";
     }
-    juce::String json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String json = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                           "count_in_bars": 1, "quantise_strength": 100,
                                           "tracks": [], "assets": [ { "hash": "HASH" } ],
                                           "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [], "zones": [ ZONES ],
@@ -3639,7 +3639,7 @@ TEST_CASE ("the v7 zone budget: a 9-zone melodic program refuses naming the 8-zo
 
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
     ProjectDoc refused;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
     INFO ("the 9-zone refusal was: " << reason);
     CHECK (reason.contains ("carries 9 zones"));
@@ -3647,17 +3647,17 @@ TEST_CASE ("the v7 zone budget: a 9-zone melodic program refuses naming the 8-zo
 
     // EIGHT zones load (the budget's own edge is legal): the same fixture
     // generator over 8 records (keys 12..91).
-    juce::String eightZones;
+    gc::String eightZones;
     for (int i = 0; i < 8; ++i)
     {
         const int keyLow = 12 + i * 10;
-        eightZones += juce::String ("{ \"hash\": \"HASH\", \"keyLow\": ") + juce::String (keyLow)
-                          + ", \"keyHigh\": " + juce::String (keyLow + 9)
+        eightZones += gc::String ("{ \"hash\": \"HASH\", \"keyLow\": ") + gc::String (keyLow)
+                          + ", \"keyHigh\": " + gc::String (keyLow + 9)
                           + ", \"bandLow\": 1, \"bandHigh\": 127, \"tune\": 0, \"loopStart\": 0, \"loopEnd\": 0 }";
         if (i < 7)
             eightZones += ", ";
     }
-    json = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    json = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                              "count_in_bars": 1, "quantise_strength": 100,
                              "tracks": [], "assets": [ { "hash": "HASH" } ],
                              "pads": [ { "bank": 0, "pad": 0, "output": -1, "kind": 1, "layers": [], "zones": [ ZONES ],
@@ -3679,7 +3679,7 @@ TEST_CASE ("a melodic program's undo history survives save/load/restore: the len
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-melodic-history");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hashA = juce::String::repeatedString ("a", 64);
+    const gc::String hashA = gc::String::repeatedString ("a", 64);
 
     // A melodic program (the shared filter/env values NON-default — they
     // must survive the history round trip) + a note-keyed take commit.
@@ -3725,7 +3725,7 @@ TEST_CASE ("a melodic program's undo history survives save/load/restore: the len
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
     ProjectDoc loadedDoc;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
     gc::core::undo::UndoStack restored (loadedDoc);
     REQUIRE (restored.restoreHistory (history, reason).ok);
@@ -3767,8 +3767,8 @@ TEST_CASE ("a melodic program's undo history survives save/load/restore: the len
 TEST_CASE ("the asset cascade extends to melodic zones: the partial patch and the whole removal restore exactly")
 {
     ProjectDoc doc;
-    const juce::String hashA = juce::String::repeatedString ("a", 64);
-    const juce::String hashB = juce::String::repeatedString ("b", 64);
+    const gc::String hashA = gc::String::repeatedString ("a", 64);
+    const gc::String hashB = gc::String::repeatedString ("b", 64);
     doc.assets.push_back ({ hashA });
     doc.assets.push_back ({ hashB });
 
@@ -3880,7 +3880,7 @@ TEST_CASE ("a v8 container round-trips the typed inserts and the master block; t
     // pad program routed to the track (outputTrackId = the track id, D5),
     // persisted through the same container (the assignment⇔asset invariant
     // holds in fixtures, so the layer's hash rides the asset list).
-    const juce::String routedHash = juce::String::repeatedString ("a", 64);
+    const gc::String routedHash = gc::String::repeatedString ("a", 64);
     doc.assets.push_back ({ routedHash });
     gc::core::project::PadProgram routed = gc::core::project::migrateLegacyPadProgram (2, 3, routedHash);
     routed.outputTrackId = 1;
@@ -3888,7 +3888,7 @@ TEST_CASE ("a v8 container round-trips the typed inserts and the master block; t
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     REQUIRE (loaded.tracks.size() == 1);
@@ -3912,10 +3912,10 @@ TEST_CASE ("a v7 container migrates: the placeholder inserts read as empty slots
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-to-v8-mixer");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     // A v7 file: a placeholder insert string (story 3's free typeName never
     // named a real effect), no master key, one track.
-    juce::String v7 = juce::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String v7 = gc::String (R"({ "format_version": 7, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                        "count_in_bars": 1, "quantise_strength": 100,
                                        "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [],
                                                      "inserts": [ { "slot": 0, "type": "placeholder" } ] } ],
@@ -3925,7 +3925,7 @@ TEST_CASE ("a v7 container migrates: the placeholder inserts read as empty slots
     v7 = v7.replace ("HASH", hash);
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v7).ok);
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 7);
     REQUIRE (doc.tracks.size() == 1);
@@ -3948,21 +3948,21 @@ TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-ran
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-strict");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // A v8 container WITHOUT the master key: malformed, never defaulted.
-    juce::String noMaster = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String noMaster = gc::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [],
                                               "pads": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noMaster).ok);
     ProjectDoc refused;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
     CHECK (reason.contains ("master"));
 
     // An insert with a type outside the built-in set.
-    juce::String badType = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String badType = gc::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [ { "id": 1, "name": "T", "level": 1000, "pan": 0, "sends": [],
                                                            "inserts": [ { "slot": 0, "type": 7, "params": [0, 0, 0, 0] } ] } ],
@@ -3974,7 +3974,7 @@ TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-ran
     CHECK (reason.contains ("outside the built-in set"));
 
     // An insert parameter outside its type's range (a filter cutoff step 64).
-    juce::String badParam = badType.replace ("\"type\": 7, \"params\": [0, 0, 0, 0]",
+    gc::String badParam = badType.replace ("\"type\": 7, \"params\": [0, 0, 0, 0]",
                                              "\"type\": 1, \"params\": [64, 0, 0, 0]");
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), badParam).ok);
     CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
@@ -3982,7 +3982,7 @@ TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-ran
 
     // A program routed to a track id that is not a doc track (routing needs
     // the track to exist first, D1).
-    juce::String routed = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String routed = gc::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [ { "hash": "HASH" } ],
                                               "pads": [ { "bank": 0, "pad": 0, "output": 5, "kind": 0,
@@ -4011,8 +4011,8 @@ TEST_CASE ("the story-13 commands: insert/master/send undo exactly and the D7 re
     for (int i = 0; i < gc::core::kMaxInsertsPerTrack; ++i)
         doc.tracks[0].inserts.push_back (gc::core::project::InsertSlot {});
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
-                 gc::core::project::AssetRef { juce::String::repeatedString ("a", 64) })).ok);
-    gc::core::project::PadProgram program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+                 gc::core::project::AssetRef { gc::String::repeatedString ("a", 64) })).ok);
+    gc::core::project::PadProgram program = gc::core::project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
     program.outputTrackId = 1;
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (
                  0, 0, gc::core::undo::SetPadProgramCommand::Slot {},
@@ -4119,7 +4119,7 @@ TEST_CASE ("the story-13 commands refuse out-of-range targets: a 5th track inser
 
 TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records rebuild both directions")
 {
-    juce::String reason;
+    gc::String reason;
     gc::core::undo::CommandPair pair;
 
     auto* insertRecord = new juce::DynamicObject();
@@ -4218,7 +4218,7 @@ TEST_CASE ("a v9 container round-trips the typed clips and the arrangement; the 
 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     REQUIRE (loaded.clips.size() == 2);
@@ -4249,10 +4249,10 @@ TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects re
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-to-v9-clips");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     // A v8 file: the placeholder clip/arrangement OBJECTS (story 3's sketch
     // shape) — they never carried content.
-    juce::String v8 = juce::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String v8 = gc::String (R"({ "format_version": 8, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                         "count_in_bars": 1, "quantise_strength": 100,
                                         "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
                                         "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0,0,0,0] },
@@ -4264,7 +4264,7 @@ TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects re
     v8 = v8.replace ("HASH", hash);
     REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v8).ok);
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 8);
     CHECK (doc.clips.empty());
@@ -4284,28 +4284,28 @@ TEST_CASE ("the v9 strict rules: a dropped key, an out-of-range value, a duplica
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v9-strict-clips");
-    const auto tryLoad = [&] (const juce::String& json, juce::String& reason)
+    const auto tryLoad = [&] (const gc::String& json, gc::String& reason)
     {
         const auto file = dir.getChildFile ("probe.gcp");
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
         ProjectDoc doc;
         return gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok;
     };
-    const juce::String prologue = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    const gc::String prologue = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                        "count_in_bars": 1, "quantise_strength": 100,
                                        "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
                                        "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0,0,0,0] },
                                                                                 { "slot": 1, "type": 0, "params": [0,0,0,0] } ] },
                                        "assets": [], "pads": [],
                                        "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] }, )";
-    const juce::String epilogue = " }";
-    const juce::String clipRecord = R"({ "id": 1, "trackId": 1, "name": "Clip 1", "lengthBars": 2, "follow": 0,
+    const gc::String epilogue = " }";
+    const gc::String clipRecord = R"({ "id": 1, "trackId": 1, "name": "Clip 1", "lengthBars": 2, "follow": 0,
                                        "pads": [0], "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 100,
                                                                  "probability": 100, "ratchet": 1, "gate": 100, "offset": 0,
                                                                  "note": -1 } ] })";
 
     // A dropped clips key (the v9 container requires both arrays).
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (tryLoad (prologue + R"("tracks_missing_marker": 0, "arrangement": [])" + epilogue, reason));
     CHECK (reason.contains ("clips"));
     // A dropped clip field (the strict layer-record rule).
@@ -4317,12 +4317,12 @@ TEST_CASE ("the v9 strict rules: a dropped key, an out-of-range value, a duplica
     CHECK_FALSE (tryLoad (prologue + R"("clips": [ { "id": 1, "trackId": 1, "name": "C", "lengthBars": 1, "follow": 5, "pads": [0], "steps": [] } ], "arrangement": [])" + epilogue, reason));
     CHECK (reason.contains ("follow"));
     // Duplicate clip ids refuse.
-    const juce::String duplicateJson = prologue + juce::String (R"("clips": [)") + clipRecord
-                                           + juce::String (", ") + clipRecord + R"(], "arrangement": [])" + epilogue;
+    const gc::String duplicateJson = prologue + gc::String (R"("clips": [)") + clipRecord
+                                           + gc::String (", ") + clipRecord + R"(], "arrangement": [])" + epilogue;
     CHECK_FALSE (tryLoad (duplicateJson, reason));
     CHECK (reason.contains ("duplicate clip id"));
     // An orphan span refuses (it names an unknown clip).
-    const juce::String orphanJson = prologue + juce::String (R"("clips": [)") + clipRecord
+    const gc::String orphanJson = prologue + gc::String (R"("clips": [)") + clipRecord
                                         + R"(], "arrangement": [ { "clipId": 99, "startBar": 0, "endBar": 2 } ])" + epilogue;
     CHECK_FALSE (tryLoad (orphanJson, reason));
     CHECK (reason.contains ("not a doc clip"));
@@ -4331,7 +4331,7 @@ TEST_CASE ("the v9 strict rules: a dropped key, an out-of-range value, a duplica
 
 TEST_CASE ("the ONE clip/span validators refuse naming the bound")
 {
-    juce::String reason;
+    gc::String reason;
     const std::int64_t knownIds[2] = { 1, 2 };
     auto clip = makeStory14Clip (1, 1);
     REQUIRE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
@@ -4347,7 +4347,7 @@ TEST_CASE ("the ONE clip/span validators refuse naming the bound")
     CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
     CHECK (reason.contains ("name"));
     clip = makeStory14Clip (1, 1);
-    clip.name = juce::String::repeatedString ("x", gc::core::kMaxClipNameChars + 1);
+    clip.name = gc::String::repeatedString ("x", gc::core::kMaxClipNameChars + 1);
     CHECK_FALSE (gc::core::project::isValidClip (clip, reason, knownIds, 2));
     CHECK (reason.contains ("name"));
     clip = makeStory14Clip (1, 1);
@@ -4380,7 +4380,7 @@ TEST_CASE ("the ONE clip/span validators refuse naming the bound")
     // and the span-reference rule.
     std::vector<gc::core::project::Clip> clips;
     for (int i = 1; i <= gc::core::kMaxClipsPerTrack + 1; ++i)
-        clips.push_back (makeStory14Clip (i, 1, ("C" + juce::String (i)).toRawUTF8()));
+        clips.push_back (makeStory14Clip (i, 1, ("C" + gc::String (i)).toRawUTF8()));
     CHECK_FALSE (gc::core::project::isValidClipsAndArrangement (clips, {}, knownIds, 2, reason));
     CHECK (reason.contains ("-slot budget"));
     clips.pop_back();
@@ -4398,7 +4398,7 @@ TEST_CASE ("the story-14 commands: capture, edit, cascade removal, load-to-live,
     doc.tracks.push_back (makeTrack (1, "Kick"));
     doc.tracks.push_back (makeTrack (2, "Snare"));
     // A routed pad with an authored step (the capture snapshot's source).
-    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
     program.outputTrackId = 1;
     doc.pads.push_back (program);
     gc::core::project::PatternStep authored;
@@ -4411,7 +4411,7 @@ TEST_CASE ("the story-14 commands: capture, edit, cascade removal, load-to-live,
     gc::core::undo::UndoStack stack (doc);
 
     // The capture: ONE AddClipCommand computes the routed pads' rows at apply.
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, gc::String ("Clip 1"))).ok);
     REQUIRE (doc.clips.size() == 1);
     CHECK (doc.clips[0].id == 1);
     CHECK (doc.clips[0].trackId == 1);
@@ -4555,7 +4555,7 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
 {
     ProjectDoc doc;
     doc.tracks.push_back (makeTrack (1, "Kick"));
-    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
     program.outputTrackId = 1;
     doc.pads.push_back (program);
     gc::core::project::PatternStep authored;
@@ -4566,7 +4566,7 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
     doc.pattern.steps.push_back (authored);
     gc::core::undo::UndoStack stack (doc);
 
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, gc::String ("Clip 1"))).ok);
     const std::vector<gc::core::project::ArrangementSpan> oneSpan { { 1, 0, 3 } };
     REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (oneSpan)).ok);
 
@@ -4588,13 +4588,13 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
         auto* entryObject = (*entries)[(std::int64_t) i].getDynamicObject();
         REQUIRE (entryObject != nullptr);
         gc::core::undo::CommandPair pair;
-        juce::String reason;
+        gc::String reason;
         REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
                                                            entryObject->getProperty ("record"), pair, reason));
         pairs.push_back (std::move (pair));
     }
     const auto pre = doc;
-    juce::String applyReason;
+    gc::String applyReason;
     for (int i = (int) pairs.size() - 1; i >= 0; --i)
     {
         auto inverseBack = pairs[(std::size_t) i].inverse->apply (doc, applyReason);
@@ -4609,7 +4609,7 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
 
     // A malformed record refuses: an identity setClip and an unknown op.
     gc::core::undo::CommandPair pair;
-    juce::String reason;
+    gc::String reason;
     auto* identityClip = new juce::DynamicObject();
     identityClip->setProperty ("before", gc::core::project::clipToVar (makeStory14Clip (1, 1)));
     identityClip->setProperty ("after", gc::core::project::clipToVar (makeStory14Clip (1, 1)));
@@ -4623,11 +4623,11 @@ TEST_CASE ("the track removal cascades the track's clips and their spans; undo r
     ProjectDoc doc;
     doc.tracks.push_back (makeTrack (1, "Kick"));
     doc.tracks.push_back (makeTrack (2, "Snare"));
-    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
     program.outputTrackId = 1;
     doc.pads.push_back (program);
     gc::core::undo::UndoStack stack (doc);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, gc::String ("Clip 1"))).ok);
     const std::vector<gc::core::project::ArrangementSpan> oneSpan { { 1, 0, 4 } };
     REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (oneSpan)).ok);
     REQUIRE (doc.clips.size() == 1);
@@ -4663,7 +4663,7 @@ TEST_CASE ("the AddClip budget refusals: a 7th clip on one track and the 49th to
     doc.tracks.push_back (makeTrack (1, "Kick"));
     doc.tracks.push_back (makeTrack (2, "Snare"));
     // The routing: pad 0/0 → track 1 (the fresh capture's snapshot source).
-    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
     program.outputTrackId = 1;
     doc.pads.push_back (program);
     gc::core::project::PatternStep authored;
@@ -4677,14 +4677,14 @@ TEST_CASE ("the AddClip budget refusals: a 7th clip on one track and the 49th to
     // Six clips on track 1 (the fresh capture's per-track maximum).
     for (int i = 1; i <= gc::core::kMaxClipsPerTrack; ++i)
         REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1,
-            juce::String ("Clip ") + juce::String (i))).ok);
+            gc::String ("Clip ") + gc::String (i))).ok);
     const int depthAtSix = stack.depth();
 
     // The 7th clip on the track refuses naming the 6-slot budget.
     const auto perTrackRefused = stack.push (std::make_unique<gc::core::undo::AddClipCommand> (
-        (std::int64_t) 1, juce::String ("Clip 7")));
+        (std::int64_t) 1, gc::String ("Clip 7")));
     CHECK_FALSE (perTrackRefused.ok);
-    CHECK (perTrackRefused.reason.contains (juce::String (gc::core::kMaxClipsPerTrack) + "-slot budget"));
+    CHECK (perTrackRefused.reason.contains (gc::String (gc::core::kMaxClipsPerTrack) + "-slot budget"));
     CHECK (stack.depth() == depthAtSix);   // the refusal commits nothing
 
     // The 49th total: 48 clips spread across the 8 tracks (the rebuilt form
@@ -4694,7 +4694,7 @@ TEST_CASE ("the AddClip budget refusals: a 7th clip on one track and the 49th to
     for (int i = 1; i <= gc::core::kMaxClipsTotal; ++i)
     {
         const std::int64_t trackId = (std::int64_t) (((i - 1) / gc::core::kMaxClipsPerTrack) + 1);
-        auto clip = makeStory14Clip (i, trackId <= 2 ? trackId : 2, ("C" + juce::String (i)).toRawUTF8());
+        auto clip = makeStory14Clip (i, trackId <= 2 ? trackId : 2, ("C" + gc::String (i)).toRawUTF8());
         doc.clips.push_back (clip);
     }
     // The rebuilt form with a valid clip on track 1 (5 clips there).
@@ -4711,7 +4711,7 @@ TEST_CASE ("the AddClip budget refusals: a 7th clip on one track and the 49th to
         }
     const auto totalRefused = stack.push (std::make_unique<gc::core::undo::AddClipCommand> (fortyNinth));
     CHECK_FALSE (totalRefused.ok);
-    CHECK (totalRefused.reason.contains (juce::String (gc::core::kMaxClipsTotal) + "-clip budget"));
+    CHECK (totalRefused.reason.contains (gc::String (gc::core::kMaxClipsTotal) + "-clip budget"));
     CHECK (doc.clips.size() == (std::size_t) gc::core::kMaxClipsTotal);   // nothing landed
 }
 
@@ -4721,7 +4721,7 @@ TEST_CASE ("the loadClip record rebuilds both directions through the factory (th
     doc.tracks.push_back (makeTrack (1, "Kick"));
     // The routing: pad 0/0 → track 1 (the capture's source) — plus a
     // NON-captured pad's step (1/2) the load must not touch.
-    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
     program.outputTrackId = 1;
     doc.pads.push_back (program);
     gc::core::project::PatternStep captured;
@@ -4740,7 +4740,7 @@ TEST_CASE ("the loadClip record rebuilds both directions through the factory (th
     doc.pattern.steps.push_back (other);
     gc::core::undo::UndoStack stack (doc);
 
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, gc::String ("Clip 1"))).ok);
     // The clip's frozen rows differ from the pattern's (the load moves
     // something): slot 3 / velocity 55.
     doc.clips[0].steps.clear();
@@ -4777,12 +4777,12 @@ TEST_CASE ("the loadClip record rebuilds both directions through the factory (th
     REQUIRE (entryObject != nullptr);
     CHECK (entryObject->getProperty ("op").toString() == "loadClip");
     gc::core::undo::CommandPair pair;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
                                                        entryObject->getProperty ("record"), pair, reason));
     // The rebuilt inverse restores the EXACT prior full vector; the rebuilt
     // forward re-applies the load.
-    juce::String applyReason;
+    gc::String applyReason;
     auto inverseBack = pair.inverse->apply (doc, applyReason);
     REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
     CHECK (doc == pre);
@@ -4798,11 +4798,11 @@ TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factor
     ProjectDoc doc;
     doc.tracks.push_back (makeTrack (1, "Kick"));
     doc.tracks.push_back (makeTrack (2, "Snare"));
-    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+    auto program = gc::core::project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
     program.outputTrackId = 1;
     doc.pads.push_back (program);
     gc::core::undo::UndoStack stack (doc);
-    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok);
+    REQUIRE (stack.push (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, gc::String ("Clip 1"))).ok);
     const std::vector<gc::core::project::ArrangementSpan> oneSpan { { 1, 0, 4 } };
     REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitArrangementCommand> (oneSpan)).ok);
 
@@ -4829,14 +4829,14 @@ TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factor
     CHECK (recordObject->hasProperty ("removedClips"));
     CHECK (recordObject->hasProperty ("removedSpans"));
     gc::core::undo::CommandPair pair;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
                               entryObject->getProperty ("record"), pair, reason), reason);
     // The rebuilt inverse restores the track + routes + clips + spans; the
     // rebuilt forward re-removes them. (The tracks vector's ORDER differs —
     // the restore appends the track after its survivors, the story-3
     // restore's documented shape — so the leg asserts the restored STATE.)
-    juce::String applyReason;
+    gc::String applyReason;
     auto inverseBack = pair.inverse->apply (doc, applyReason);
     REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
     REQUIRE (doc.tracks.size() == 2);
@@ -4866,13 +4866,13 @@ TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factor
 
 namespace
 {
-gc::core::project::AudioRegion makeRegion (std::int64_t id, std::int64_t trackId, const juce::String& hash,
+gc::core::project::AudioRegion makeRegion (std::int64_t id, std::int64_t trackId, const gc::String& hash,
                                            int startBar = 0, int lengthBars = 1)
 {
     gc::core::project::AudioRegion region;
     region.id = id;
     region.trackId = trackId;
-    region.name = juce::String ("Region ") + juce::String ((int) id);
+    region.name = gc::String ("Region ") + gc::String ((int) id);
     region.hashHex = hash;
     region.startBar = startBar;
     region.lengthBars = lengthBars;
@@ -4885,7 +4885,7 @@ gc::core::project::AudioRegion makeRegion (std::int64_t id, std::int64_t trackId
 }
 
 // A minimal doc with one track and one asset — the commands' context.
-void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash)
+void seedRegionDoc (gc::core::project::ProjectDoc& doc, const gc::String& hash)
 {
     doc.tracks.push_back (makeTrack (1, "Kick"));
     doc.assets.push_back (gc::core::project::AssetRef { hash });
@@ -4893,7 +4893,7 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const juce::String& hash
 
 // A minimal but COMPLETE v10 container JSON around the given regions (the
 // load-level refusal legs' fixture; the codec's own writer is the other path).
-[[nodiscard]] juce::String regionContainerJson (const juce::String& hash, const juce::Array<juce::var>& regions)
+[[nodiscard]] gc::String regionContainerJson (const gc::String& hash, const juce::Array<juce::var>& regions)
 {
     auto* object = new juce::DynamicObject();
     object->setProperty ("format_version", 10);
@@ -4964,7 +4964,7 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v10-regions");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
 
     ProjectDoc doc;
     seedRegionDoc (doc, hash);
@@ -4975,14 +4975,14 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
 
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     REQUIRE (loaded.regions.size() == 1);
     CHECK (loaded.regions[0] == doc.regions[0]);   // structural round-trip
 
     // A v9 file (no regions key) reads EMPTY and the next save stamps the current version.
-    juce::String v9 = juce::String (R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
+    gc::String v9 = gc::String (R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                               "count_in_bars": 1, "quantise_strength": 100,
                               "tracks": [ { "id": 1, "name": "Kick", "level": 1000, "pan": 0, "sends": [], "inserts": [] } ],
                               "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0,0,0,0] },
@@ -5168,7 +5168,7 @@ TEST_CASE ("A1/F11: a note move survives save, reload and a strict persisted-his
 
     ProjectDoc loaded;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
     REQUIRE (loaded.pattern.steps.size() == 3);
     CHECK (loaded.pattern.steps[0].note == 64);
@@ -5195,7 +5195,7 @@ TEST_CASE ("A1/F11: a note move survives save, reload and a strict persisted-his
 
 TEST_CASE ("A1/F11: the persisted setStepNote factory rebuilds the pair and refuses malformed records")
 {
-    juce::String reason;
+    gc::String reason;
     const auto makeRecord = [] (int bank, int pad, int step, int note, int newNote)
     {
         auto* object = new juce::DynamicObject();
@@ -5266,9 +5266,9 @@ TEST_CASE ("A1/F11: the persisted setStepNote factory rebuilds the pair and refu
 
 TEST_CASE ("story 15: the strict v10 codec and the ONE validators refuse, naming the field")
 {
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     const auto region = makeRegion (1, 1, hash);
-    juce::String reason;
+    gc::String reason;
 
     // The strict read: a dropped key is malformed, never defaulted.
     auto dropped = gc::core::project::regionToVar (region);
@@ -5313,7 +5313,7 @@ TEST_CASE ("story 15: the strict v10 codec and the ONE validators refuse, naming
     CHECK_FALSE (gc::core::project::isValidRegions (orphanList, assets, trackIds, 1, reason));
     CHECK (reason.contains ("not a doc track"));
 
-    std::vector<gc::core::project::AudioRegion> orphanHashList { makeRegion (1, 1, juce::String::repeatedString ("b", 64)) };
+    std::vector<gc::core::project::AudioRegion> orphanHashList { makeRegion (1, 1, gc::String::repeatedString ("b", 64)) };
     CHECK_FALSE (gc::core::project::isValidRegions (orphanHashList, assets, trackIds, 1, reason));
     CHECK (reason.contains ("not a project asset"));
 
@@ -5331,7 +5331,7 @@ TEST_CASE ("story 15: the strict v10 codec and the ONE validators refuse, naming
 
 TEST_CASE ("story 15: the region commands - undo/redo identity, the unchanged edit commits nothing, the budgets and the overlaps refuse")
 {
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     ProjectDoc doc;
     seedRegionDoc (doc, hash);
     gc::core::undo::UndoStack stack (doc);
@@ -5355,7 +5355,7 @@ TEST_CASE ("story 15: the region commands - undo/redo identity, the unchanged ed
 
     // The AUTO-ADD path: a region whose hash is NOT yet an asset adds it in
     // the SAME command, and the single undo removes exactly that asset.
-    const juce::String freshHash = juce::String::repeatedString ("b", 64);
+    const gc::String freshHash = gc::String::repeatedString ("b", 64);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, freshHash, 4, 1))).ok);
     REQUIRE (doc.assets.size() == 2);
     CHECK (doc.assets[1].hashHex == freshHash);
@@ -5369,7 +5369,7 @@ TEST_CASE ("story 15: the region commands - undo/redo identity, the unchanged ed
     // An unchanged edit commits nothing.
     const auto before = doc.regions[0];
     auto identity = std::make_unique<gc::core::undo::SetRegionCommand> (before, before);
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (stack.push (std::move (identity)).ok);
 
     // The move by one bar: ONE command, the undo restores exactly.
@@ -5405,7 +5405,7 @@ TEST_CASE ("story 15: the region commands - undo/redo identity, the unchanged ed
 
 TEST_CASE ("story 15: the track and asset removals cascade the regions in the SAME command; one undo restores all")
 {
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     ProjectDoc doc;
     seedRegionDoc (doc, hash);
     gc::core::undo::UndoStack stack (doc);
@@ -5435,7 +5435,7 @@ TEST_CASE ("story 15: the track and asset removals cascade the regions in the SA
 
 TEST_CASE ("story 15: the region records rebuild through the factory and survive save/reload")
 {
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     ProjectDoc doc;
     seedRegionDoc (doc, hash);
     gc::core::undo::UndoStack stack (doc);
@@ -5454,7 +5454,7 @@ TEST_CASE ("story 15: the region records rebuild through the factory and survive
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
     ProjectDoc reloaded;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, &history, reason).ok);
     REQUIRE (reloaded.regions.size() == 1);
     CHECK (reloaded.regions[0] == after);
@@ -5472,7 +5472,7 @@ TEST_CASE ("story 15: the region records rebuild through the factory and survive
 
 TEST_CASE ("story 15: the wrapped cascade records rebuild through the factory; the rebuilt sides replay the cascade")
 {
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     ProjectDoc doc;
     seedRegionDoc (doc, hash);
     gc::core::undo::UndoStack stack (doc);
@@ -5481,7 +5481,7 @@ TEST_CASE ("story 15: the wrapped cascade records rebuild through the factory; t
     // The track removal's wrapped record carries removedRegions.
     REQUIRE (stack.push (std::make_unique<gc::core::undo::RemoveTrackCommand> (doc.tracks[0])).ok);
     CHECK (doc.regions.empty());
-    juce::String reason;
+    gc::String reason;
     {
         // The stack's persisted history: the wrapped removeTrack record.
         const auto historyVar = stack.historyToVar();
@@ -5506,7 +5506,7 @@ TEST_CASE ("story 15: the wrapped cascade records rebuild through the factory; t
         REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeTrack", record, pair, reason));
         REQUIRE (pair.inverse != nullptr);
         REQUIRE (pair.forward != nullptr);
-        juce::String applyReason;
+        gc::String applyReason;
         auto inverseBack = pair.inverse->apply (doc, applyReason);
         REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
         CHECK (doc.tracks.size() == 1);
@@ -5541,7 +5541,7 @@ TEST_CASE ("story 15: the wrapped cascade records rebuild through the factory; t
 
         gc::core::undo::CommandPair pair;
         REQUIRE (gc::core::undo::makeCommandPairFromRecord ("removeAsset", record, pair, reason));
-        juce::String applyReason;
+        gc::String applyReason;
         auto inverseBack = pair.inverse->apply (doc, applyReason);
         REQUIRE_MESSAGE (inverseBack != nullptr, applyReason);
         CHECK (doc.assets.size() == 1);
@@ -5556,9 +5556,9 @@ TEST_CASE ("story 15: the wrapped cascade records rebuild through the factory; t
 
 TEST_CASE ("story 15: an addRegion record's addedAsset round-trips save/reload; the rebuilt undo removes exactly the auto-added asset")
 {
-    const juce::String fresh = juce::String::repeatedString ("b", 64);
+    const gc::String fresh = gc::String::repeatedString ("b", 64);
     ProjectDoc doc;
-    seedRegionDoc (doc, juce::String::repeatedString ("a", 64));   // the doc's asset is NOT the region's hash
+    seedRegionDoc (doc, gc::String::repeatedString ("a", 64));   // the doc's asset is NOT the region's hash
     gc::core::undo::UndoStack stack (doc);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::AddRegionCommand> (makeRegion (0, 1, fresh, 0, 1))).ok);
     REQUIRE (doc.assets.size() == 2);
@@ -5570,7 +5570,7 @@ TEST_CASE ("story 15: an addRegion record's addedAsset round-trips save/reload; 
     REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
     ProjectDoc reloaded;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, &history, reason).ok);
 
     gc::core::undo::UndoStack restoredStack (reloaded);
@@ -5580,7 +5580,7 @@ TEST_CASE ("story 15: an addRegion record's addedAsset round-trips save/reload; 
     REQUIRE (restoredStack.undo().ok);
     CHECK (reloaded.regions.empty());
     REQUIRE (reloaded.assets.size() == 1);
-    CHECK (reloaded.assets[0].hashHex == juce::String::repeatedString ("a", 64));
+    CHECK (reloaded.assets[0].hashHex == gc::String::repeatedString ("a", 64));
     // The rebuilt redo re-adds both.
     REQUIRE (restoredStack.redo().ok);
     REQUIRE (reloaded.regions.size() == 1);
@@ -5620,14 +5620,14 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v10-region-refusals");
     const auto file = dir.getChildFile ("proj.gcp");
-    const juce::String hash = juce::String::repeatedString ("a", 64);
+    const gc::String hash = gc::String::repeatedString ("a", 64);
     const auto regionVar = [] (std::int64_t id, int startBar)
     {
         auto* object = new juce::DynamicObject();
         object->setProperty ("id", (std::int64_t) id);
         object->setProperty ("trackId", (std::int64_t) 1);
-        object->setProperty ("name", juce::String ("Region ") + juce::String ((int) id));
-        object->setProperty ("hash", juce::String::repeatedString ("a", 64));
+        object->setProperty ("name", gc::String ("Region ") + gc::String ((int) id));
+        object->setProperty ("hash", gc::String::repeatedString ("a", 64));
         object->setProperty ("startBar", startBar);
         object->setProperty ("lengthBars", 2);
         object->setProperty ("sourceOffsetFrames", (std::int64_t) 0);
@@ -5646,7 +5646,7 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
         auto container = regionContainerJson (hash, regions);
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), container).ok);
         ProjectDoc doc;
-        juce::String reason;
+        gc::String reason;
         CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
         CHECK (reason.contains ("overlap"));
         CHECK (reason.contains ("Region 1"));
@@ -5660,7 +5660,7 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
         auto container = regionContainerJson (hash, regions);
         REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), container).ok);
         ProjectDoc doc;
-        juce::String reason;
+        gc::String reason;
         CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
         CHECK (reason.contains ("16-region budget"));
     }
@@ -5715,7 +5715,7 @@ TEST_CASE ("story 22: resetToNewProject opens a fresh default doc, clears the un
     const auto storeDir = juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
     REQUIRE (storeDir.createDirectory().wasOk());
     REQUIRE (gc::core::project::writeAtomically (fs, storeDir.getChildFile ("kept-blob").getFullPathName(),
-                                                 juce::String ("library bytes")).ok);
+                                                 gc::String ("library bytes")).ok);
 
     gc::core::project::ProjectController controller (fs, services);
     REQUIRE (controller.create (project.getFullPathName()).ok);
@@ -5740,7 +5740,7 @@ TEST_CASE ("story 22: resetToNewProject opens a fresh default doc, clears the un
     // cannot restore the replaced project.
     ProjectDoc loaded;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, project.getFullPathName(), loaded, &history, reason).ok);
     CHECK (loaded == ProjectDoc {});
     {
@@ -5821,7 +5821,7 @@ TEST_CASE ("story 22: a write failure leaves the old project and autosave intact
         CHECK (controller.undo().depth() == 1);          // the history stands
         failing.failWrite = false;
         ProjectDoc loaded;
-        juce::String reason;
+        gc::String reason;
         REQUIRE (gc::core::project::Container::load (fs, failedProject.getFullPathName(), loaded, nullptr, reason).ok);
         CHECK (loaded == before);                        // the old project file stands
     }
@@ -5920,7 +5920,7 @@ TEST_CASE ("story 22/A5: a commit failure after the autosave removal refuses, ke
     CHECK_FALSE (controller.doc() == ProjectDoc {});   // the old doc is still live
     CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
     ProjectDoc loaded;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (realFs, project.getFullPathName(), loaded, nullptr, reason).ok);
     CHECK (loaded == savedDoc);                    // the explicit save stands
 
@@ -5963,7 +5963,7 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
         const auto autosavePath = controller->autosavePathFor (project.getFullPathName());
         std::atomic<bool> parked { false };
         std::atomic<bool> release { false };
-        eventsFs.onEvent = [&] (const juce::String& path)
+        eventsFs.onEvent = [&] (const gc::String& path)
         {
             if (path == autosavePath + ".tmp")
             {
@@ -6018,7 +6018,7 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
         const auto autosavePath = controller->autosavePathFor (project.getFullPathName());
         std::atomic<bool> parked { false };
         std::atomic<bool> release { false };
-        eventsFs.onEvent = [&] (const juce::String& path)
+        eventsFs.onEvent = [&] (const gc::String& path)
         {
             if (path == project.getFullPathName() + ".tmp")
             {
@@ -6053,7 +6053,7 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
         CHECK_FALSE (fileExists (realFs, autosavePath));
         CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
         ProjectDoc loaded;
-        juce::String reason;
+        gc::String reason;
         REQUIRE (gc::core::project::Container::load (realFs, project.getFullPathName(), loaded, nullptr, reason).ok);
         CHECK (loaded == ProjectDoc {});
         REQUIRE (controller->close().ok);
@@ -6069,14 +6069,14 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
 TEST_CASE ("the persisted-history factory table: 32 unique ops, every command op handled (retro A11)")
 {
     using namespace gc::core::undo;
-    std::vector<juce::String> ops;
+    std::vector<gc::String> ops;
     for (const auto& handler : kDocCommandRecordHandlers)
-        ops.push_back (juce::String (handler.op));
+        ops.push_back (gc::String (handler.op));
     CHECK (ops.size() == 32);
     std::sort (ops.begin(), ops.end());
     CHECK (std::adjacent_find (ops.begin(), ops.end()) == ops.end());   // unique
 
-    const std::vector<juce::String> expected {
+    const std::vector<gc::String> expected {
         "setTempo", "setCaptureTier", "setTrackMixer", "addTrack", "removeTrack",
         "setInsert", "setMasterMixer", "setSend", "addAsset", "removeAsset",
         "setPadProgram", "setStep", "setStepNote", "setPatternLength", "setSwing",
@@ -6085,7 +6085,7 @@ TEST_CASE ("the persisted-history factory table: 32 unique ops, every command op
         "loadClip", "commitArrangement", "setSpan", "addRegion", "removeRegion",
         "setRegion", "applyStepPreset", "importPattern"
     };
-    std::vector<juce::String> sortedExpected = expected;
+    std::vector<gc::String> sortedExpected = expected;
     std::sort (sortedExpected.begin(), sortedExpected.end());
     CHECK (ops == sortedExpected);
     for (const auto& handler : kDocCommandRecordHandlers)
@@ -6096,7 +6096,7 @@ TEST_CASE ("the persisted-history factory refuses an unknown op with the termina
 {
     using namespace gc::core::undo;
     CommandPair pair;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (makeCommandPairFromRecord ("noSuchOp", juce::var(), pair, reason));
     CHECK (reason == "unknown undo op 'noSuchOp' in the persisted history");
 }
@@ -6217,7 +6217,7 @@ TEST_CASE ("story 38: an import that equals the bank is refused with nothing cha
     const ProjectDoc before = doc;
     const int depthBefore = stack.depth();
 
-    juce::String reason;
+    gc::String reason;
     auto command = std::make_unique<ImportPatternCommand> (1, file);
     const auto refused = stack.push (std::move (command));
     CHECK_FALSE (refused.ok);
@@ -6249,7 +6249,7 @@ TEST_CASE ("story 38: an import over the budget is refused whole")
         doc.pattern.steps.push_back (s);
     }
     sortStepsCanonical (doc.pattern.steps);
-    juce::String reason;
+    gc::String reason;
     REQUIRE (isValidPattern (doc.pattern, reason));
     const ProjectDoc before = doc;
 
@@ -6261,7 +6261,7 @@ TEST_CASE ("story 38: an import over the budget is refused whole")
 
     UndoStack stack (doc);
     auto command = std::make_unique<ImportPatternCommand> (1, over);
-    juce::String why;
+    gc::String why;
     CHECK (command->apply (doc, why) == nullptr);
     CHECK (why == "refused pattern import: the pattern would carry 513 step records (the budget is 512)");
     CHECK (doc == before);
@@ -6306,7 +6306,7 @@ TEST_CASE ("story 38: the import's history record round-trips through save, relo
 
     ProjectDoc loaded;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (Container::load (fs, filePath.getFullPathName(), loaded, &history, reason).ok);
     CHECK (loaded.formatVersion == kCurrentFormatVersion);
     CHECK (loaded == doc);
@@ -6419,7 +6419,7 @@ TEST_CASE ("saveState: a restore from the autosave reads autosaved; a restore fr
 
 TEST_CASE ("story 34: project names are validated")
 {
-    juce::String reason;
+    gc::String reason;
     using gc::core::project::ProjectController;
     for (const char* good : { "A", "Project-1", "snare_kit_2", "123", "a-b_c", "AbCdEfGhIjKlMnOpQrStUvWxYz123456" })
         CHECK (ProjectController::isValidProjectName (good, reason));
@@ -6430,9 +6430,9 @@ TEST_CASE ("story 34: project names are validated")
         CHECK_FALSE (ProjectController::isValidProjectName (bad, reason));
     CHECK (reason.isNotEmpty());
 
-    CHECK_FALSE (ProjectController::isValidProjectName (juce::String::repeatedString ("x", gc::core::kMaxProjectNameChars + 1), reason));
+    CHECK_FALSE (ProjectController::isValidProjectName (gc::String::repeatedString ("x", gc::core::kMaxProjectNameChars + 1), reason));
     CHECK (reason.contains ("longer than"));
-    CHECK (juce::String (gc::core::kMaxProjectNameChars) == "32");
+    CHECK (gc::String (gc::core::kMaxProjectNameChars) == "32");
 }
 
 TEST_CASE ("story 34: the next default name skips used ones")
@@ -6461,7 +6461,7 @@ TEST_CASE ("story 34: listProjects returns only project files, sorted")
     REQUIRE (projectsDir.getChildFile ("Folder.gcp").createDirectory().wasOk());
 
     gc::core::project::ProjectController controller (fs, services);
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     REQUIRE (controller.listProjects (names).ok);
     REQUIRE (names.size() == 2);
     CHECK (names[0] == "Alpha");
@@ -6473,7 +6473,7 @@ TEST_CASE ("story 34: listProjects returns only project files, sorted")
     servicesB.appData = dir.getChildFile ("appdata-missing").getFullPathName();
     juce::File (servicesB.appData).createDirectory();
     gc::core::project::ProjectController fresh (fs, servicesB);
-    std::vector<juce::String> none;
+    std::vector<gc::String> none;
     CHECK (fresh.listProjects (none).ok);
     CHECK (none.empty());
 
@@ -6526,7 +6526,7 @@ TEST_CASE ("story 34: migration moves the legacy project and its autosave once a
     gc::shell::windows::PlainFsAdapter fs;
     const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
     const auto legacyAutosave = juce::File (services.appData)
-                                    .getChildFile ("grid-ui.gcp-" + juce::String ((std::int64_t) juce::String (legacyPath).hashCode64()) + ".autosave")
+                                    .getChildFile ("grid-ui.gcp-" + gc::String ((std::int64_t) gc::String (legacyPath).hashCode64()) + ".autosave")
                                     .getFullPathName();
 
     {
@@ -6554,7 +6554,7 @@ TEST_CASE ("story 34: migration moves the legacy project and its autosave once a
     CHECK_FALSE (fileExists (fs, legacyAutosave));
     CHECK (controller.activeProjectName() == "Project-1");
 
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     REQUIRE (controller.listProjects (names).ok);
     REQUIRE (names.size() == 1);
     CHECK (names[0] == "Project-1");
@@ -6583,7 +6583,7 @@ TEST_CASE ("story 34: a failed migration rename leaves both files and reports th
     gc::shell::windows::PlainFsAdapter realFs;
     const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
     const auto legacyAutosave = juce::File (services.appData)
-                                    .getChildFile ("grid-ui.gcp-" + juce::String ((std::int64_t) juce::String (legacyPath).hashCode64()) + ".autosave")
+                                    .getChildFile ("grid-ui.gcp-" + gc::String ((std::int64_t) gc::String (legacyPath).hashCode64()) + ".autosave")
                                     .getFullPathName();
     {
         gc::core::project::ProjectController legacy (realFs, services);
@@ -6606,7 +6606,7 @@ TEST_CASE ("story 34: a failed migration rename leaves both files and reports th
     CHECK (fileExists (realFs, legacyAutosave));
     CHECK_FALSE (fileExists (realFs, gc::core::project::ProjectController::projectPathFor (services, "Project-1")));
 
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     REQUIRE (controller.listProjects (names).ok);
     CHECK (names.empty());
 
@@ -6625,7 +6625,7 @@ TEST_CASE ("story 34: createNamed writes the file at once and refuses an existin
     gc::shell::windows::PlainFsAdapter fs;
     {
         gc::core::project::ProjectController controller (fs, services);
-        juce::String reason;
+        gc::String reason;
         const auto invalid = controller.createNamed ("bad name");
         CHECK_FALSE (invalid.ok);
         CHECK (invalid.reason.contains ("create refused"));
@@ -6642,7 +6642,7 @@ TEST_CASE ("story 34: createNamed writes the file at once and refuses an existin
 
         // The fresh container is on disk and loadable immediately.
         ProjectDoc loaded;
-        juce::String loadReason;
+        gc::String loadReason;
         REQUIRE (gc::core::project::Container::load (fs, path, loaded, nullptr, loadReason).ok);
         CHECK (loaded == ProjectDoc {});
         REQUIRE (controller.close().ok);
@@ -6661,7 +6661,7 @@ TEST_CASE ("story 34: createNamed writes the file at once and refuses an existin
     {
         gc::core::project::ProjectController reader (fs, services);
         CHECK (reader.activeProjectName() == "Set_Two");
-        std::vector<juce::String> names;
+        std::vector<gc::String> names;
         REQUIRE (reader.listProjects (names).ok);
         REQUIRE (names.size() == 2);
         CHECK (names[0] == "Set_One");
@@ -6705,7 +6705,7 @@ TEST_CASE ("story 34: switchTo autosaves the outgoing project, releases its lock
     CHECK (fileExists (fs, twoPath + ".lock"));
     {
         ProjectDoc onDisk;
-        juce::String reason;
+        gc::String reason;
         REQUIRE (gc::core::project::Container::load (fs, onePath, onDisk, nullptr, reason).ok);
         CHECK (onDisk.tempoMilliBpm == gc::core::kDefaultTempoMilliBpm);
     }
@@ -6801,7 +6801,7 @@ TEST_CASE ("story 34: the registry's active project follows the switch")
     CHECK (reader.activeProjectName() == "Two");
     const auto registryPath = gc::core::project::ProjectController::registryPathFor (services);
     const auto registryBytes = readFileBytes (fs, registryPath);
-    const juce::String text = juce::String::fromUTF8 (registryBytes.data(), (int) registryBytes.size());
+    const gc::String text = gc::String::fromUTF8 (registryBytes.data(), (int) registryBytes.size());
     const juce::var parsed = juce::JSON::parse (text);
     const auto* object = parsed.getDynamicObject();
     REQUIRE (object != nullptr);
@@ -6846,7 +6846,7 @@ TEST_CASE ("story 34: renameOpenProject moves the project, its autosave and its 
     CHECK (fileExists (fs, newPath + ".lock"));
     CHECK (controller.activeProjectName() == "New_Name");
 
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     REQUIRE (controller.listProjects (names).ok);
     REQUIRE (names.size() == 1);
     CHECK (names[0] == "New_Name");
@@ -6920,7 +6920,7 @@ TEST_CASE ("story 34: duplicateOpenProject equals the source byte for byte and l
     CHECK (readFileBytes (fs, copyPath) == readFileBytes (fs, sourcePath));
     CHECK_FALSE (fileExists (fs, copyPath + ".lock"));   // the copy is not open
 
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     REQUIRE (controller.listProjects (names).ok);
     REQUIRE (names.size() == 2);
 
@@ -6985,7 +6985,7 @@ TEST_CASE ("story 34: deleteProject refuses the open project and removes a close
     CHECK_FALSE (fileExists (fs, goneAutosave));
     CHECK_FALSE (fileExists (fs, gonePath + ".lock"));
 
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     REQUIRE (controller.listProjects (names).ok);
     REQUIRE (names.size() == 1);
     CHECK (names[0] == "Keep");

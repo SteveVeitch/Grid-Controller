@@ -153,10 +153,10 @@ struct EngineHarness
         gc::ignoreUnused (controller->create (projectName));
     }
 
-    [[nodiscard]] juce::String writeBlob (const std::vector<char>& wavBytes)
+    [[nodiscard]] gc::String writeBlob (const std::vector<char>& wavBytes)
     {
-        const juce::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
-        const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+        const gc::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+        const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
         REQUIRE (gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                                      wavBytes.data(), wavBytes.size()).ok);
         return hashHex;
@@ -621,7 +621,7 @@ namespace
 struct TrackFlagHarness
 {
     EngineHarness harness;
-    juce::String hashHex;
+    gc::String hashHex;
 
     TrackFlagHarness()
         : hashHex (harness.writeBlob (makeScenarioWavBytes()))
@@ -1099,7 +1099,7 @@ TEST_CASE ("sample pool hydrates once - gates the budget with the numbers - recl
     const auto wavBytes = makeScenarioWavBytes();
     const auto hashHex = harness.writeBlob (wavBytes);
     const auto hashKey = gc::core::engine::fnv1a64 (hashHex.toRawUTF8());
-    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
+    const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
 
     gc::core::engine::SamplePool pool (gc::core::kSamplePoolBytes);
 
@@ -1148,7 +1148,7 @@ TEST_CASE ("sample pool hydrates once - gates the budget with the numbers - recl
 TEST_CASE ("sample pool resamples off-rate sources to the project rate once")
 {
     EngineHarness harness;
-    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
+    const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
 
     // A 24 kHz source: hydration converts to 48 kHz exactly once (patch the
     // fixture's little-endian sample-rate field; x64 and ARM64 are both LE).
@@ -1218,7 +1218,7 @@ std::vector<char> makeStereo44100RampWav (int numFrames)
 TEST_CASE ("sample pool: 44.1 kHz resample fills the whole buffer (chunk-offset regression)")
 {
     EngineHarness harness;
-    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
+    const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
 
     // 12000 frames spans three 4096-frame decode chunks; the old bug only
     // filled the first chunk and left the rest uninitialised.
@@ -1305,7 +1305,7 @@ TEST_CASE ("a hydration failure is refused visibly - naming the hash - with no v
     harness.runEngine();
 
     // Sixty-four lowercase a's: a well-formed-looking hash whose blob is missing.
-    const juce::String missingHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const gc::String missingHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     REQUIRE (harness.engine->triggerSample (missingHash, 1, 90, -1, 0).ok);
     gc::ignoreUnused (harness.pull (0));                                 // no voice, hydrate request queued
     harness.runEngine();                              // hydration fails: visible refusal
@@ -1446,18 +1446,18 @@ TEST_CASE ("the note-ingress port refuses malformed hits visibly and canonicaliz
     harness.runEngine();
 
     // Wrong length (63 digits).
-    auto status = harness.engine->triggerSample (juce::String ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), 1, 90, -1, 0);
+    auto status = harness.engine->triggerSample (gc::String ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), 1, 90, -1, 0);
     CHECK_FALSE (status.ok);
     CHECK (status.reason.contains ("64-digit hex"));
 
     // Right length, but not hex ('g').
-    const auto notHex = juce::String ("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg");
+    const auto notHex = gc::String ("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg");
     status = harness.engine->triggerSample (notHex, 1, 90, -1, 0);
     CHECK_FALSE (status.ok);
     CHECK (status.reason.contains ("hex"));
 
     // Velocity outside the 1..127 convention.
-    const auto validHash = juce::String ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    const auto validHash = gc::String ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     status = harness.engine->triggerSample (validHash, 1, 0, -1, 0);
     CHECK_FALSE (status.ok);
     CHECK (status.reason.contains ("velocity"));
@@ -1499,7 +1499,7 @@ TEST_CASE ("the note-ingress port refuses malformed hits visibly and canonicaliz
 
     // Hash discipline: uppercase is canonicalized (lowercased) at the port, not
     // refused — matching the doc layer and the pool's hydration.
-    const auto upperHash = juce::String ("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    const auto upperHash = gc::String ("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     CHECK (harness.engine->triggerSample (upperHash, 1, 90, -1, 0).ok);
 }
 
@@ -1821,7 +1821,7 @@ float pcmAt (int sourceIndex)
 // A layered program for the engine tests: one-layer documented defaults per
 // hash, every layer's release at 0 (the voice ends at the data's end) unless
 // a test overrides it.
-gc::core::project::PadProgram layeredProgramForEngine (int bank, int pad, const std::vector<juce::String>& hashes)
+gc::core::project::PadProgram layeredProgramForEngine (int bank, int pad, const std::vector<gc::String>& hashes)
 {
     auto program = gc::core::project::migrateLegacyPadProgram (bank, pad, hashes.front());
     for (std::size_t i = 1; i < hashes.size(); ++i)
@@ -2431,7 +2431,7 @@ TEST_CASE ("a program hit whose sounding layer fails hydration drops; a non-band
 
     // Two layers: the body (band 1..60) names a MISSING blob; the top (band
     // 61..127) names the hydratable one.
-    const juce::String missingHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const gc::String missingHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     auto program = layeredProgramForEngine (0, 0, { missingHash, hashB });
     program.layers[0].bandHigh = 60;
     program.layers[1].bandLow = 61;
@@ -2499,7 +2499,7 @@ TEST_CASE ("a plain pending hit whose pad's program arrives resolves as a progra
     // BEFORE the hydration attempt; the pending hit is gone (a later hit on
     // the re-programmed pad starts exactly one voice — had the vanished
     // program's pending hit stuck, there would be two).
-    const juce::String missingHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const gc::String missingHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     auto vanishing = layeredProgramForEngine (0, 3, { missingHash });
     REQUIRE (pushProgramTransition (harness,
                                     gc::core::undo::SetPadProgramCommand::Slot { true, program },
@@ -3697,7 +3697,7 @@ struct RecordHarness
 {
     EngineHarness harness;
     const std::vector<char> wavBytes;
-    const juce::String hashHex;
+    const gc::String hashHex;
 
     explicit RecordHarness (int tempoMilliBpm = 90000,
                             const std::vector<char>& wav = makeScenarioWavBytes(),
@@ -4279,7 +4279,7 @@ TEST_CASE ("story 10: the pattern feed carries the doc to the mirrors - an undo 
     harness.runEngine();
     REQUIRE (harness.readEngine (engineFrame));
     CHECK (engineFrame.refusal.code == gc::core::engine::RefusalCode::commandRefused);
-    CHECK (juce::String (engineFrame.refusal.detail)
+    CHECK (gc::String (engineFrame.refusal.detail)
                .startsWith ("engine: undo refused: nothing to undo"));
 }
 
@@ -4871,7 +4871,7 @@ namespace
 // scenario ramp (a 1000-sample period at 48 kHz); zone 0 keys 60..71, zone 1
 // keys 72..95; the loop points are parameterized (the STORED-RATE domain —
 // the scenario wav's rate is the project rate, so the conversion is 1:1).
-gc::core::project::PadProgram melodicProgramForEngine (int bank, int pad, const juce::String& hashHex,
+gc::core::project::PadProgram melodicProgramForEngine (int bank, int pad, const gc::String& hashHex,
                                                        std::int64_t loopStart = 0, std::int64_t loopEnd = 0)
 {
     gc::core::project::PadProgram program;
@@ -5620,7 +5620,7 @@ TEST_CASE ("the deterministic scenario matches the cross-platform golden hash")
 {
     auto result = runDeterministicScenario (harnessServicesForScenario());
     REQUIRE (result.interleaved.size() > 0);
-    MESSAGE ("deterministic scenario hash: " << juce::String::toHexString ((std::int64_t) result.hash)
+    MESSAGE ("deterministic scenario hash: " << gc::String::toHexString ((std::int64_t) result.hash)
              << " (" << result.interleaved.size() << " samples)");
     CHECK (result.hash == kGoldenScenarioHash);
 }
@@ -5840,14 +5840,14 @@ struct ClipHarness
 {
     EngineHarness harness;
     const std::vector<char> wavBytes = makeScenarioWavBytes();
-    const juce::String hashHex;
+    const gc::String hashHex;
 
     explicit ClipHarness (int trackCount = 1)
         : hashHex (harness.writeBlob (wavBytes))
     {
         for (int i = 1; i <= trackCount; ++i)
         {
-            harness.addTrack (i, i == 1 ? "Kick" : (juce::String ("T") + juce::String (i)).toRawUTF8());
+            harness.addTrack (i, i == 1 ? "Kick" : (gc::String ("T") + gc::String (i)).toRawUTF8());
             auto program = gc::core::project::migrateLegacyPadProgram (0, i - 1, hashHex);
             program.outputTrackId = i;
             REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetPadProgramCommand> (
@@ -5883,7 +5883,7 @@ struct ClipHarness
     [[nodiscard]] std::int64_t captureClip (std::int64_t trackId, const char* name = "Clip 1")
     {
         REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddClipCommand> (
-            trackId, juce::String (name))).ok);
+            trackId, gc::String (name))).ok);
         harness.runEngine();
         gc::core::engine::EngineTelemetryFrame frame;
         REQUIRE (harness.engine->readEngineTelemetry (frame));
@@ -5988,7 +5988,7 @@ TEST_CASE ("story 14: eight same-instant launches apply at ONE bar-boundary swit
             1, (int) (trackId - 1),
             gc::core::undo::SetPadProgramCommand::Slot {},
             gc::core::undo::SetPadProgramCommand::Slot { true, program })).ok);
-        clipIds.push_back (h.captureClip (trackId, (juce::String ("C") + juce::String ((int) trackId)).toRawUTF8()));
+        clipIds.push_back (h.captureClip (trackId, (gc::String ("C") + gc::String ((int) trackId)).toRawUTF8()));
     }
     h.harness.runEngine();
 
@@ -6346,7 +6346,7 @@ TEST_CASE ("story 14: the take table overflows honestly - the counted refusal na
     for (int trackId = 1; trackId <= 8; ++trackId)
         for (int c = 0; c < gc::core::kMaxClipsPerTrack; ++c)
             trackClips[(std::size_t) (trackId - 1)].push_back (
-                h.captureClip (trackId, (juce::String ("T") + juce::String (trackId) + "C" + juce::String (c + 1)).toRawUTF8()));
+                h.captureClip (trackId, (gc::String ("T") + gc::String (trackId) + "C" + gc::String (c + 1)).toRawUTF8()));
     for (int t = 0; t < 8; ++t)
         REQUIRE (trackClips[(std::size_t) t][(std::size_t) 0] != 0);
     h.harness.runEngine();
@@ -6736,7 +6736,7 @@ namespace
 
 // Writes the canonical stereo float32 cache for one hash at one rate (the
 // mint's layout, built directly — the importer legs pin the mint itself).
-void writeStreamCache (EngineHarness& harness, const juce::String& hashHex, int rateHz,
+void writeStreamCache (EngineHarness& harness, const gc::String& hashHex, int rateHz,
                        std::int64_t frames)
 {
     std::vector<float> pcm ((std::size_t) frames * 2);
@@ -6745,8 +6745,8 @@ void writeStreamCache (EngineHarness& harness, const juce::String& hashHex, int 
         pcm[(std::size_t) k * 2] = cacheFrameValue (k);
         pcm[(std::size_t) k * 2 + 1] = cacheFrameValue (k);
     }
-    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
-    const juce::String path = gc::core::project::Importer::streamCachePathFor (storeDirectory, hashHex, rateHz);
+    const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
+    const gc::String path = gc::core::project::Importer::streamCachePathFor (storeDirectory, hashHex, rateHz);
     REQUIRE (gc::core::project::writeAtomically (harness.fs, path, pcm.data(), pcm.size() * sizeof (float)).ok);
 }
 
@@ -6762,7 +6762,7 @@ constexpr float kPanFactor = 0.70710678f;   // panGain(0): sqrt(100/200), exactl
 TEST_CASE ("story 15: regions play with the transport, sample-exact at the bar grid, costing no voice budget")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("a", 64);
+    const gc::String hashHex = gc::String::repeatedString ("a", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -6828,7 +6828,7 @@ TEST_CASE ("story 15: regions play with the transport, sample-exact at the bar g
 TEST_CASE ("a tempo command mid-play re-derives an active region's bar bounds without a locate")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("c", 64);
+    const gc::String hashHex = gc::String::repeatedString ("c", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -6911,7 +6911,7 @@ TEST_CASE ("a tempo command mid-play re-derives an active region's bar bounds wi
 TEST_CASE ("story 15: eight regions on eight tracks start at the same bar-boundary sample")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("b", 64);
+    const gc::String hashHex = gc::String::repeatedString ("b", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     for (std::int64_t trackId = 1; trackId <= gc::core::kMaxTracks; ++trackId)
@@ -6923,7 +6923,7 @@ TEST_CASE ("story 15: eight regions on eight tracks start at the same bar-bounda
     {
         gc::core::project::AudioRegion region;
         region.trackId = trackId;
-        region.name = "Region " + juce::String ((int) trackId);
+        region.name = "Region " + gc::String ((int) trackId);
         region.hashHex = hashHex;
         region.startBar = 1;
         region.lengthBars = 1;
@@ -6955,7 +6955,7 @@ TEST_CASE ("story 15: eight regions on eight tracks start at the same bar-bounda
 TEST_CASE ("story 15: the D8 loop repeats the trimmed source and truncates the last repetition; no internal fades")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("c", 64);
+    const gc::String hashHex = gc::String::repeatedString ("c", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -7003,7 +7003,7 @@ TEST_CASE ("story 15: the D8 loop repeats the trimmed source and truncates the l
 TEST_CASE ("story 15: the outer-edge fades are linear and clamped to the region's frames")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("d", 64);
+    const gc::String hashHex = gc::String::repeatedString ("d", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -7047,7 +7047,7 @@ TEST_CASE ("story 15: the outer-edge fades are linear and clamped to the region'
 TEST_CASE ("story 15: an edit during playback switches at the boundary with the defined seam (AD-20)")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("e", 64);
+    const gc::String hashHex = gc::String::repeatedString ("e", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -7120,7 +7120,7 @@ TEST_CASE ("story 15: an edit during playback switches at the boundary with the 
 TEST_CASE ("story 15: a missing cache keeps the track silent with the named refusal and the stream state")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("f", 64);
+    const gc::String hashHex = gc::String::repeatedString ("f", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -7156,7 +7156,7 @@ TEST_CASE ("story 15: a missing cache keeps the track silent with the named refu
 TEST_CASE ("story 15: the region render path performs zero allocations (the sentinel covers the streaming RT)")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("0", 64);
+    const gc::String hashHex = gc::String::repeatedString ("0", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -7196,7 +7196,7 @@ TEST_CASE ("story 15: the region render path performs zero allocations (the sent
 TEST_CASE ("story 15: a looped repetition truncates at the region end; a source longer than the region truncates without refusal")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("9", 64);
+    const gc::String hashHex = gc::String::repeatedString ("9", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -7279,7 +7279,7 @@ TEST_CASE ("story 15: a looped repetition truncates at the region end; a source 
 TEST_CASE ("story 15: a locate INSIDE a region starts at the loop-aware source frame; a locate before it stays silent")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("7", 64);
+    const gc::String hashHex = gc::String::repeatedString ("7", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -7359,7 +7359,7 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
     auto engine = std::make_unique<Engine> (controller, store, services);
     gc::ignoreUnused (controller.create ("engine-injection.gcp"));
 
-    const juce::String hashHex = juce::String::repeatedString ("7", 64);
+    const gc::String hashHex = gc::String::repeatedString ("7", 64);
     REQUIRE (engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     {
@@ -7376,8 +7376,8 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
             pcm[(std::size_t) k * 2] = cacheFrameValue (k);
             pcm[(std::size_t) k * 2 + 1] = cacheFrameValue (k);
         }
-        const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-        const juce::String path = gc::core::project::Importer::streamCachePathFor (storeDirectory, hashHex, 48000);
+        const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+        const gc::String path = gc::core::project::Importer::streamCachePathFor (storeDirectory, hashHex, 48000);
         REQUIRE (gc::core::project::writeAtomically (store, path, pcm.data(), pcm.size() * sizeof (float)).ok);
     }
 
@@ -7446,7 +7446,7 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
 
 TEST_CASE ("story 15: after playback passes a region's end and stops, the store carries no open handles (the D4 close)"){
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("8", 64);
+    const gc::String hashHex = gc::String::repeatedString ("8", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -8075,7 +8075,7 @@ TEST_CASE ("story 15: a NON-loop source shorter than its region plays once, then
     // The counter-case to the loop leg above, and the gap that let the
     // hands-check W87 repeat through: every earlier region fixture set loop=1.
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("d", 64);
+    const gc::String hashHex = gc::String::repeatedString ("d", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -8123,7 +8123,7 @@ TEST_CASE ("story 15: a NON-loop source shorter than its region plays once, then
 TEST_CASE ("story 15: a real-length source in a 4-bar region at bar 17 plays once, then silence")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("e", 64);
+    const gc::String hashHex = gc::String::repeatedString ("e", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Track 1", 1000, 0);
@@ -8222,7 +8222,7 @@ TEST_CASE ("story 15: a real-length source in a 4-bar region at bar 17 plays onc
 TEST_CASE ("story 19 repro: regions starting at bars 0/2/4/6/8 all stream (later regions must not stay idle)")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("c", 64);
+    const gc::String hashHex = gc::String::repeatedString ("c", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     // 480 BPM: one bar = 24,000 frames — regions at bars 0/2/4/6/8 start at
@@ -8236,7 +8236,7 @@ TEST_CASE ("story 19 repro: regions starting at bars 0/2/4/6/8 all stream (later
     {
         gc::core::project::AudioRegion region;
         region.trackId = i + 1;
-        region.name = juce::String ("Region ") + juce::String (i + 1);
+        region.name = gc::String ("Region ") + gc::String (i + 1);
         region.hashHex = hashHex;
         region.startBar = i * 2;      // 0,2,4,6,8
         region.lengthBars = 50;
@@ -8483,8 +8483,8 @@ TEST_CASE ("story 21: the golden is unchanged because no length is active in the
     // hex — the same assertion the pre-story suite uses (EngineScenario.h).
     auto result = runDeterministicScenario (harnessServicesForScenario());
     REQUIRE (result.interleaved.size() > 0);
-    const juce::String hash = juce::String::toHexString ((std::int64_t) result.hash);
-    CHECK (hash == juce::String ("affb3e0eddf2a747"));
+    const gc::String hash = gc::String::toHexString ((std::int64_t) result.hash);
+    CHECK (hash == gc::String ("affb3e0eddf2a747"));
 }
 
 TEST_CASE ("story 21: a recorded length longer than one 16th cuts its own voice across the pass boundary")
@@ -8879,7 +8879,7 @@ TEST_CASE ("story 22/A2: a refused project reset leaves the pending take, the ar
     CHECK (after.refusal.detail[0] != '\0');
     // The detail slot is 64 bytes and the wrapped reason leads with the
     // project path, so pin the reason's head (not the trailing write error).
-    CHECK (juce::String (after.refusal.detail).startsWith ("container save to"));
+    CHECK (gc::String (after.refusal.detail).startsWith ("container save to"));
     CHECK (after.resetGeneration == before.resetGeneration);
     CHECK (rt.capturePhase == gc::core::engine::CapturePhase::capturing);
     CHECK (after.recordArmed);
@@ -8919,7 +8919,7 @@ TEST_CASE ("story 22/A2: a refused project reset leaves the pending take, the ar
 TEST_CASE ("story 33: an underrun publishes its first and last playhead sample")
 {
     EngineHarness harness;
-    const juce::String cachePath = "story33-cache.pcm";
+    const gc::String cachePath = "story33-cache.pcm";
     std::vector<float> pcm (100 * 2, 0.1f);
     REQUIRE (gc::core::project::writeAtomically (harness.fs, cachePath, pcm.data(),
                                                  pcm.size() * sizeof (float)).ok);
@@ -8934,7 +8934,7 @@ TEST_CASE ("story 33: an underrun publishes its first and last playhead sample")
     row.sourceLengthFrames = 100;
     row.loop = 1;
     row.version = 1u;
-    const juce::String paths[1] = { cachePath };
+    const gc::String paths[1] = { cachePath };
     // Fill the lookahead at 0 (blocks 0.. around 48,000 frames at 120 BPM).
     streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
 
@@ -8959,7 +8959,7 @@ TEST_CASE ("story 33: an underrun publishes its first and last playhead sample")
 TEST_CASE ("story 33: an idle track's blocks are not rewritten between service calls")
 {
     EngineHarness harness;
-    const juce::String cachePath = "story33-idle-cache.pcm";
+    const gc::String cachePath = "story33-idle-cache.pcm";
     std::vector<float> pcm (100 * 2, 0.1f);
     REQUIRE (gc::core::project::writeAtomically (harness.fs, cachePath, pcm.data(),
                                                  pcm.size() * sizeof (float)).ok);
@@ -8974,7 +8974,7 @@ TEST_CASE ("story 33: an idle track's blocks are not rewritten between service c
     row.sourceLengthFrames = 100;
     row.loop = 1;
     row.version = 1u;
-    const juce::String paths[1] = { cachePath };
+    const gc::String paths[1] = { cachePath };
 
     streamer.service (harness.fs, paths, &row, 1, 0, 48000, 120000);
     CHECK (streamer.rewritesSinceReset() > 0);
@@ -9009,7 +9009,7 @@ TEST_CASE ("story 33: an idle track's blocks are not rewritten between service c
 TEST_CASE ("story 33: a backward locate during playback finds the target's first block already filled")
 {
     EngineHarness harness;
-    const juce::String hashHex = juce::String::repeatedString ("a", 64);
+    const gc::String hashHex = gc::String::repeatedString ("a", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     harness.addTrack (1, "Kick", 1000, 0);
@@ -9078,7 +9078,7 @@ namespace
 // at play and not serviced until the test calls runEngine.
 void setupStory33Stall (EngineHarness& harness)
 {
-    const juce::String hashHex = juce::String::repeatedString ("d", 64);
+    const gc::String hashHex = gc::String::repeatedString ("d", 64);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
         gc::core::project::AssetRef { hashHex })).ok);
     REQUIRE (harness.engine->executeDocCommand (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 480000)).ok);
@@ -9090,7 +9090,7 @@ void setupStory33Stall (EngineHarness& harness)
     {
         gc::core::project::AudioRegion region;
         region.trackId = i + 1;
-        region.name = "Region " + juce::String (i + 1);
+        region.name = "Region " + gc::String (i + 1);
         region.hashHex = hashHex;
         region.startBar = bars[i];
         region.lengthBars = 64;
@@ -9353,7 +9353,7 @@ TEST_CASE ("story 33 QA: a region-less lane reports zero underrun telemetry and 
 {
     EngineHarness harness;
     gc::core::engine::TrackStreamer streamer (1);
-    const juce::String paths[1] = { "qa-cache.pcm" };
+    const gc::String paths[1] = { "qa-cache.pcm" };
     streamer.service (harness.fs, paths, nullptr, 0, 0, 48000, 120000);
     gc::core::engine::MixerGraph mixer;
     streamer.mixInto (0, mixer, 1234, kPullFrames);

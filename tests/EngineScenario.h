@@ -49,12 +49,12 @@ using gc::core::io::PortStatus;
 class MemoryFs final : public IFileAccessPort
 {
 public:
-    std::map<juce::String, std::vector<char>> files;
-    std::map<juce::String, bool> directories;   // path → true (registered directory)
+    std::map<gc::String, std::vector<char>> files;
+    std::map<gc::String, bool> directories;   // path → true (registered directory)
 
-    [[nodiscard]] PortStatus open (const juce::String& p, FileAccessMode mode, FileHandle& h) override
+    [[nodiscard]] PortStatus open (const gc::String& p, FileAccessMode mode, FileHandle& h) override
     {
-        const juce::String path = p;
+        const gc::String path = p;
         if (mode == FileAccessMode::read)
         {
             if (files.find (path) == files.end())
@@ -108,7 +108,7 @@ public:
         return PortStatus::success();
     }
 
-    [[nodiscard]] PortStatus enumerate (const juce::String&, std::vector<juce::String>& out) override
+    [[nodiscard]] PortStatus enumerate (const gc::String&, std::vector<gc::String>& out) override
     {
         out.clear();   // the engine scenario never enumerates
         return PortStatus::success();
@@ -120,13 +120,13 @@ public:
                                              : PortStatus::success();
     }
 
-    [[nodiscard]] PortStatus exists (const juce::String& p, bool& e) override
+    [[nodiscard]] PortStatus exists (const gc::String& p, bool& e) override
     {
         e = files.find (p) != files.end() || directories.find (p) != directories.end();
         return PortStatus::success();
     }
 
-    [[nodiscard]] PortStatus entryType (const juce::String& p, EntryType& t) override
+    [[nodiscard]] PortStatus entryType (const gc::String& p, EntryType& t) override
     {
         if (files.find (p) != files.end())
             t = EntryType::file;
@@ -137,7 +137,7 @@ public:
         return PortStatus::success();
     }
 
-    [[nodiscard]] PortStatus rename (const juce::String& from, const juce::String& to) override
+    [[nodiscard]] PortStatus rename (const gc::String& from, const gc::String& to) override
     {
         auto it = files.find (from);
         if (it == files.end())
@@ -147,14 +147,14 @@ public:
         return PortStatus::success();
     }
 
-    [[nodiscard]] PortStatus remove (const juce::String& p) override
+    [[nodiscard]] PortStatus remove (const gc::String& p) override
     {
         if (files.erase (p) == 0 && directories.erase (p) == 0)
             return PortStatus::failure ("memoryfs: remove refused: '" + p + "' does not exist");
         return PortStatus::success();
     }
 
-    [[nodiscard]] PortStatus openExclusiveCreate (const juce::String& p, FileHandle& h) override
+    [[nodiscard]] PortStatus openExclusiveCreate (const gc::String& p, FileHandle& h) override
     {
         if (files.find (p) != files.end() || directories.find (p) != directories.end())
             return PortStatus::failure ("memoryfs: '" + p + "' already exists (the lock is held)");
@@ -184,7 +184,7 @@ public:
 private:
     struct Open
     {
-        juce::String path;
+        gc::String path;
         std::int64_t offset = 0;
     };
     std::map<FileHandle, Open> open_;
@@ -281,8 +281,8 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
 
     MemoryFs fs;
     const auto wavBytes = makeScenarioWavBytes();
-    const juce::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
-    const juce::String storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
+    const gc::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const gc::String storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
     if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                               wavBytes.data(), wavBytes.size()).ok)
         return result;   // empty output + hash 0: the caller's assertions fail visibly
@@ -450,7 +450,7 @@ inline ExportScenarioResult runExportScenario (gc::core::io::IPlatformServicesPo
     ExportScenarioResult result;
     MemoryFs fs;
     const auto wavBytes = makeScenarioWavBytes();
-    const juce::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const gc::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
     const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
     if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                               wavBytes.data(), wavBytes.size()).ok)

@@ -74,7 +74,7 @@ gc::core::engine::MixerFeedRow makeMixerFeedRow (std::int64_t trackId, const cha
 {
     gc::core::engine::MixerFeedRow row;
     row.trackId = trackId;
-    const juce::String n (name);
+    const gc::String n (name);
     for (int i = 0; i < n.length() && i < (int) sizeof (row.name) - 1; ++i)
         row.name[i] = (char) n[i];
     row.level = 1000;

@@ -62,7 +62,7 @@ std::array<const char*, kTrackCount> trackNames();   // "Drums" .. "Audio 8"
 
 // fixture display name -> canonical lowercase content hash (from the device
 // library index after import).
-using Hashes = std::map<juce::String, juce::String>;
+using Hashes = std::map<gc::String, gc::String>;
 
 // The full setup command sequence: tempo, pattern length, eight tracks, six
 // assets, five pad programs, one CommitTakeCommand carrying every step record,
@@ -102,24 +102,24 @@ const std::array<Gesture, kGestureCount>& mixGestures();
 // The mixer feed row (or master) equals the gesture's `after` (or `before`)
 // value.
 [[nodiscard]] bool feedMatchesGesture (const engine::MixerFeed& feed, const Gesture& gesture,
-                                       bool after, juce::String& outReason);
+                                       bool after, gc::String& outReason);
 
 // Two mixer feeds agree on everything except docRevision.
 [[nodiscard]] bool sameMixerState (const engine::MixerFeed& a, const engine::MixerFeed& b,
-                                   juce::String& outReason);
+                                   gc::String& outReason);
 
 // Two engine frames agree on the persisted arrangement/session/pattern content
 // (spans, regions, clip static fields, step records, tempo/rate) — ignoring the
 // playhead, the outline state, counters and revisions.
 [[nodiscard]] bool sameArrangement (const engine::EngineTelemetryFrame& a,
                                     const engine::EngineTelemetryFrame& b,
-                                    juce::String& outReason);
+                                    gc::String& outReason);
 
 //==============================================================================
 // Reproduce the exact doc the live leg builds (setup + spans + all eight
 // gestures) through an UndoStack, for A7's save/reload equality check.
 //==============================================================================
-[[nodiscard]] bool buildExpectedDoc (const Hashes& hashes, project::ProjectDoc& out, juce::String& outReason);
+[[nodiscard]] bool buildExpectedDoc (const Hashes& hashes, project::ProjectDoc& out, gc::String& outReason);
 
 //==============================================================================
 // The transport continuity monitor (A1/A3/A5/A6): against the first playing

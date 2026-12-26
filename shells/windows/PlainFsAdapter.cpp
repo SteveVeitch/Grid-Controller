@@ -18,18 +18,18 @@ namespace
 {
 // Turns a GetLastError() code into a visible reason string: the numeric code plus
 // the system's message text (the spine's visible-reason convention).
-juce::String win32Error (const juce::String& what, const juce::String& path, DWORD error)
+gc::String win32Error (const gc::String& what, const gc::String& path, DWORD error)
 {
     wchar_t systemText[256] = {};
     const DWORD written = FormatMessageW (FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                                           nullptr, error,
                                           MAKELANGID (LANG_NEUTRAL, SUBLANG_DEFAULT),
                                           systemText, 255, nullptr);
-    juce::String message;
+    gc::String message;
     if (written > 0)
-        message = juce::String (juce::CharPointer_UTF32 ((const juce::CharPointer_UTF32::CharType*) systemText)).trim();
+        message = gc::String (juce::CharPointer_UTF32 ((const juce::CharPointer_UTF32::CharType*) systemText)).trim();
 
-    return what + " failed for '" + path + "' (Win32 error " + juce::String ((int) error)
+    return what + " failed for '" + path + "' (Win32 error " + gc::String ((int) error)
              + (message.isNotEmpty() ? ": " + message : "") + ")";
 }
 } // namespace
@@ -48,7 +48,7 @@ PlainFsAdapter::~PlainFsAdapter()
     files_.clear(); // stream destructors flush and close
 }
 
-PortStatus PlainFsAdapter::open (const juce::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
+PortStatus PlainFsAdapter::open (const gc::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     try
@@ -91,7 +91,7 @@ PortStatus PlainFsAdapter::open (const juce::String& logicalPath, FileAccessMode
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("open failed: exception while opening '") + logicalPath + "': " + e.what());
+        return PortStatus::failure (gc::String ("open failed: exception while opening '") + logicalPath + "': " + e.what());
     }
     catch (...)
     {
@@ -107,7 +107,7 @@ PortStatus PlainFsAdapter::read (FileHandle handle, void* destinationBytes, std:
         if (maxBytes > 0 && destinationBytes == nullptr)
             return PortStatus::failure ("read failed: null destination buffer");
         if (maxBytes > (std::size_t) std::numeric_limits<int>::max())
-            return PortStatus::failure ("read failed: request of " + juce::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
+            return PortStatus::failure ("read failed: request of " + gc::String ((std::int64_t) maxBytes) + " bytes exceeds the stream read limit");
 
         const auto it = files_.find (handle);
         if (it == files_.end())
@@ -119,13 +119,13 @@ PortStatus PlainFsAdapter::read (FileHandle handle, void* destinationBytes, std:
 
         const int got = it->second.reader->read (destinationBytes, (int) maxBytes);
         if (got < 0)
-            return PortStatus::failure ("read failed: stream error after " + juce::String ((std::int64_t) it->second.reader->getPosition()) + " bytes");
+            return PortStatus::failure ("read failed: stream error after " + gc::String ((std::int64_t) it->second.reader->getPosition()) + " bytes");
         outBytesRead = (std::size_t) got;
         return PortStatus::success();
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("read failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("read failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -140,7 +140,7 @@ PortStatus PlainFsAdapter::write (FileHandle handle, const void* sourceBytes, st
         if (numBytes > 0 && sourceBytes == nullptr)
             return PortStatus::failure ("write failed: null source buffer");
         if (numBytes > (std::size_t) std::numeric_limits<int>::max())
-            return PortStatus::failure ("write failed: request of " + juce::String ((std::int64_t) numBytes) + " bytes exceeds the stream write limit");
+            return PortStatus::failure ("write failed: request of " + gc::String ((std::int64_t) numBytes) + " bytes exceeds the stream write limit");
 
         const auto it = files_.find (handle);
         if (it == files_.end())
@@ -151,12 +151,12 @@ PortStatus PlainFsAdapter::write (FileHandle handle, const void* sourceBytes, st
             return PortStatus::success();
 
         if (! it->second.writer->write (sourceBytes, (int) numBytes))
-            return PortStatus::failure ("write failed: could not write " + juce::String ((int) numBytes) + " bytes");
+            return PortStatus::failure ("write failed: could not write " + gc::String ((int) numBytes) + " bytes");
         return PortStatus::success();
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("write failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("write failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -191,7 +191,7 @@ PortStatus PlainFsAdapter::close (FileHandle handle)
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("close failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("close failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -199,7 +199,7 @@ PortStatus PlainFsAdapter::close (FileHandle handle)
     }
 }
 
-PortStatus PlainFsAdapter::enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames)
+PortStatus PlainFsAdapter::enumerate (const gc::String& logicalDirectory, std::vector<gc::String>& outEntryNames)
 {
     outEntryNames.clear();
     try
@@ -217,7 +217,7 @@ PortStatus PlainFsAdapter::enumerate (const juce::String& logicalDirectory, std:
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("enumerate failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("enumerate failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -246,7 +246,7 @@ PortStatus PlainFsAdapter::flush (FileHandle handle)
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("flush failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("flush failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -254,7 +254,7 @@ PortStatus PlainFsAdapter::flush (FileHandle handle)
     }
 }
 
-PortStatus PlainFsAdapter::exists (const juce::String& logicalPath, bool& outExists)
+PortStatus PlainFsAdapter::exists (const gc::String& logicalPath, bool& outExists)
 {
     outExists = false;
     try
@@ -266,7 +266,7 @@ PortStatus PlainFsAdapter::exists (const juce::String& logicalPath, bool& outExi
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("exists failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("exists failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -274,7 +274,7 @@ PortStatus PlainFsAdapter::exists (const juce::String& logicalPath, bool& outExi
     }
 }
 
-PortStatus PlainFsAdapter::entryType (const juce::String& logicalPath, gc::core::io::EntryType& outType)
+PortStatus PlainFsAdapter::entryType (const gc::String& logicalPath, gc::core::io::EntryType& outType)
 {
     outType = gc::core::io::EntryType::none;
     try
@@ -291,7 +291,7 @@ PortStatus PlainFsAdapter::entryType (const juce::String& logicalPath, gc::core:
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("entryType failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("entryType failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -299,7 +299,7 @@ PortStatus PlainFsAdapter::entryType (const juce::String& logicalPath, gc::core:
     }
 }
 
-PortStatus PlainFsAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
+PortStatus PlainFsAdapter::rename (const gc::String& fromLogicalPath, const gc::String& toLogicalPath)
 {
     try
     {
@@ -319,7 +319,7 @@ PortStatus PlainFsAdapter::rename (const juce::String& fromLogicalPath, const ju
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("rename failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("rename failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -327,7 +327,7 @@ PortStatus PlainFsAdapter::rename (const juce::String& fromLogicalPath, const ju
     }
 }
 
-PortStatus PlainFsAdapter::remove (const juce::String& logicalPath)
+PortStatus PlainFsAdapter::remove (const gc::String& logicalPath)
 {
     try
     {
@@ -344,7 +344,7 @@ PortStatus PlainFsAdapter::remove (const juce::String& logicalPath)
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("remove failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("remove failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -361,21 +361,21 @@ PortStatus PlainFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
     try
     {
         if (offsetBytes < 0)
-            return PortStatus::failure (juce::String ("seek failed: negative offset ")
-                                            + juce::String ((std::int64_t) offsetBytes));
+            return PortStatus::failure (gc::String ("seek failed: negative offset ")
+                                            + gc::String ((std::int64_t) offsetBytes));
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("seek failed: unknown or closed file handle");
         if (it->second.reader == nullptr)
             return PortStatus::failure ("seek failed: handle is not open for reading");
         if (! it->second.reader->setPosition (offsetBytes))
-            return PortStatus::failure (juce::String ("seek failed: could not reach byte ")
-                                            + juce::String ((std::int64_t) offsetBytes));
+            return PortStatus::failure (gc::String ("seek failed: could not reach byte ")
+                                            + gc::String ((std::int64_t) offsetBytes));
         return PortStatus::success();
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("seek failed: exception: ") + e.what());
+        return PortStatus::failure (gc::String ("seek failed: exception: ") + e.what());
     }
     catch (...)
     {
@@ -383,7 +383,7 @@ PortStatus PlainFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
     }
 }
 
-PortStatus PlainFsAdapter::openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle)
+PortStatus PlainFsAdapter::openExclusiveCreate (const gc::String& logicalPath, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     try
@@ -448,7 +448,7 @@ PortStatus PlainFsAdapter::openExclusiveCreate (const juce::String& logicalPath,
     }
     catch (const std::exception& e)
     {
-        return PortStatus::failure (juce::String ("openExclusiveCreate failed: exception while opening '") + logicalPath + "': " + e.what());
+        return PortStatus::failure (gc::String ("openExclusiveCreate failed: exception while opening '") + logicalPath + "': " + e.what());
     }
     catch (...)
     {

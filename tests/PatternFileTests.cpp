@@ -62,12 +62,12 @@ project::PatternFileData makeData()
 TEST_CASE ("story 38: a serialised file parses back to the same data")
 {
     const auto data = makeData();
-    const juce::String text = project::PatternFile::serialisePatternFile (data);
+    const gc::String text = project::PatternFile::serialisePatternFile (data);
     for (const unsigned char c : std::string (text.toRawUTF8()))
         CHECK (c <= 0x7F);
 
     project::PatternFileData parsed;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (project::PatternFile::parsePatternFile (text, parsed, reason));
     CHECK (parsed == data);
     CHECK (parsed.steps.size() == 2);
@@ -127,7 +127,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     rootMutate ("missing format_version", [] (juce::DynamicObject* o) { o->removeProperty ("format_version"); }, "format_version");
     rootMutate ("unsupported format_version", [] (juce::DynamicObject* o) { o->setProperty ("format_version", 2); }, "format_version");
     rootMutate ("missing name", [] (juce::DynamicObject* o) { o->removeProperty ("name"); }, "name");
-    rootMutate ("name too long", [] (juce::DynamicObject* o) { o->setProperty ("name", juce::String::repeatedString ("a", gc::core::kMaxPatternFileNameChars + 1)); }, "name");
+    rootMutate ("name too long", [] (juce::DynamicObject* o) { o->setProperty ("name", gc::String::repeatedString ("a", gc::core::kMaxPatternFileNameChars + 1)); }, "name");
     rootMutate ("missing length", [] (juce::DynamicObject* o) { o->removeProperty ("length"); }, "length");
     rootMutate ("length too low", [] (juce::DynamicObject* o) { o->setProperty ("length", 0); }, "length");
     rootMutate ("length too high", [] (juce::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxPatternLength + 1); }, "length");
@@ -146,7 +146,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     {
         auto* roles = o->getProperty ("pad_roles").getArray();
         REQUIRE (roles != nullptr);
-        roles->set (0, juce::String::repeatedString ("r", gc::core::kMaxPatternFilePadRoleChars + 1));
+        roles->set (0, gc::String::repeatedString ("r", gc::core::kMaxPatternFilePadRoleChars + 1));
     }, "pad_roles");
     rootMutate ("pad_roles entry not a string", [] (juce::DynamicObject* o)
     {
@@ -161,7 +161,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     // Per-step missing keys.
     for (const char* key : { "pad", "step", "note", "velocity", "offset", "probability", "ratchet", "length", "on" })
     {
-        const juce::String field (key);
+        const gc::String field (key);
         rows.push_back (Row { "missing step field", [field] (juce::var& root)
         {
             auto* object = root.getDynamicObject();
@@ -192,10 +192,10 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
         juce::var root = juce::JSON::parse (project::PatternFile::serialisePatternFile (base));
         REQUIRE (root.getDynamicObject() != nullptr);
         row.mutate (root);
-        const juce::String text = juce::JSON::toString (root, false);
+        const gc::String text = juce::JSON::toString (root, false);
 
         project::PatternFileData parsed;
-        juce::String reason;
+        gc::String reason;
         INFO (row.name);
         CHECK_FALSE (project::PatternFile::parsePatternFile (text, parsed, reason));
         CHECK (reason.contains (row.field));
@@ -210,7 +210,7 @@ TEST_CASE ("story 38: a duplicate (pad, step, note) refuses")
     data.steps.push_back (makeStep (3, 7, gc::core::kNoteUnset, 120));   // same pad/step/note
 
     project::PatternFileData parsed;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (project::PatternFile::parsePatternFile (project::PatternFile::serialisePatternFile (data), parsed, reason));
     CHECK (reason.contains ("duplicate"));
 
@@ -226,12 +226,12 @@ TEST_CASE ("story 38: a duplicate (pad, step, note) refuses")
 TEST_CASE ("story 38: non-ASCII bytes refuse")
 {
     const auto base = makeData();
-    const juce::String asciiText = project::PatternFile::serialisePatternFile (base);
-    const juce::String nonAscii = asciiText.replace ("\"Pattern-1\"",
-                                                     "\"" + juce::String::fromUTF8 ("Caf\xC3\xA9") + "\"");
+    const gc::String asciiText = project::PatternFile::serialisePatternFile (base);
+    const gc::String nonAscii = asciiText.replace ("\"Pattern-1\"",
+                                                     "\"" + gc::String::fromUTF8 ("Caf\xC3\xA9") + "\"");
 
     project::PatternFileData parsed;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (project::PatternFile::parsePatternFile (nonAscii, parsed, reason));
     CHECK (reason.contains ("non-ASCII"));
 }
@@ -248,13 +248,13 @@ TEST_CASE ("story 38: a file above the size cap refuses before it is read")
     REQUIRE (gc::testsupport::writeFileBytes (fs, file.getFullPathName(), bytes.data(), bytes.size()));
 
     project::PatternFileData parsed;
-    juce::String reason;
+    gc::String reason;
     const auto status = project::PatternFile::readPatternFile (fs, file.getFullPathName(), parsed, reason);
     CHECK_FALSE (status.ok);
     CHECK (reason.contains ("load guard"));
 
     // parsePatternFile defends the same cap on an in-memory text.
-    const juce::String big = juce::String::repeatedString ("x", (int) gc::core::kMaxPatternFileBytes + 1);
+    const gc::String big = gc::String::repeatedString ("x", (int) gc::core::kMaxPatternFileBytes + 1);
     CHECK_FALSE (project::PatternFile::parsePatternFile (big, parsed, reason));
     CHECK (reason.contains ("cap"));
 
@@ -273,9 +273,9 @@ TEST_CASE ("story 38: a file's steps build a command that the core accepts")
     data.steps.push_back (makeStep (4, 12, 63, 110));
     data.steps.back().length = 250;
 
-    const juce::String text = project::PatternFile::serialisePatternFile (data);
+    const gc::String text = project::PatternFile::serialisePatternFile (data);
     project::PatternFileData parsed;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (project::PatternFile::parsePatternFile (text, parsed, reason));
 
     project::ProjectDoc doc;
@@ -309,10 +309,10 @@ TEST_CASE ("story 38: an empty step list is a valid file")
     data.length = 16;
     data.swing = 50;
 
-    const juce::String text = project::PatternFile::serialisePatternFile (data);
+    const gc::String text = project::PatternFile::serialisePatternFile (data);
     project::PatternFileData parsed;
     parsed.steps.push_back (makeStep (0, 0));   // proves the parse clears prior state
-    juce::String reason;
+    gc::String reason;
     REQUIRE (project::PatternFile::parsePatternFile (text, parsed, reason));
     CHECK (parsed.steps.empty());
     CHECK (parsed == data);
@@ -357,7 +357,7 @@ TEST_CASE ("story 38 QA: the writer refuses data the parser would refuse (one st
     // The strict parser applies the same name rule.
     auto badNameText = project::PatternFile::serialisePatternFile (badName);
     project::PatternFileData parsed;
-    juce::String reason;
+    gc::String reason;
     CHECK_FALSE (project::PatternFile::parsePatternFile (badNameText, parsed, reason));
     CHECK (reason.contains ("name"));
 }

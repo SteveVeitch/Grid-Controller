@@ -203,7 +203,7 @@ TEST_CASE ("story 20: the role matcher is case-insensitive, normalises separator
     }};
     for (const auto& c : cases)
     {
-        std::array<juce::String, gc::core::kPadsPerBank> names;
+        std::array<gc::String, gc::core::kPadsPerBank> names;
         std::array<bool, gc::core::kPadsPerBank> eligible {};
         names.fill ("");
         eligible.fill (true);
@@ -215,7 +215,7 @@ TEST_CASE ("story 20: the role matcher is case-insensitive, normalises separator
 
 TEST_CASE ("story 20: the role matcher keeps the lowest pad on duplicates and gives one pad one role")
 {
-    std::array<juce::String, gc::core::kPadsPerBank> names;
+    std::array<gc::String, gc::core::kPadsPerBank> names;
     std::array<bool, gc::core::kPadsPerBank> eligible {};
     names.fill ("");
     eligible.fill (true);
@@ -231,7 +231,7 @@ TEST_CASE ("story 20: the role matcher keeps the lowest pad on duplicates and gi
 
 TEST_CASE ("story 20: the role matcher leaves unmatched roles at -1 and skips empty or ineligible pads")
 {
-    std::array<juce::String, gc::core::kPadsPerBank> names;
+    std::array<gc::String, gc::core::kPadsPerBank> names;
     std::array<bool, gc::core::kPadsPerBank> eligible {};
     names.fill ("");
     eligible.fill (true);
@@ -494,7 +494,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
 
     auto expectRefusal = [&] (std::unique_ptr<undo::ApplyStepPresetCommand> command, const char* needle) {
         ProjectDoc doc;
-        juce::String reason;
+        gc::String reason;
         const auto inverse = command->apply (doc, reason);
         CHECK (inverse == nullptr);
         CHECK (reason.isNotEmpty());
@@ -533,7 +533,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
     auto outOfRangeCommand = std::make_unique<undo::ApplyStepPresetCommand> (1, before, outOfRange);
     {
         ProjectDoc doc;
-        juce::String reason;
+        gc::String reason;
         CHECK (outOfRangeCommand->apply (doc, reason) == nullptr);
         CHECK (reason.contains ("64"));
         CHECK (reason.contains ("0..63"));
@@ -544,7 +544,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
     dormant.bankSteps.push_back (drumStep (1, 0, 40));
     {
         ProjectDoc doc;
-        juce::String reason;
+        gc::String reason;
         auto command = std::make_unique<undo::ApplyStepPresetCommand> (1, before, dormant);
         CHECK (command->apply (doc, reason) != nullptr);
         CHECK_FALSE (reason.contains ("index"));
@@ -566,7 +566,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
     {
         ProjectDoc doc;
         doc.tempoMilliBpm = 100000;   // no longer the recorded 120000
-        juce::String reason;
+        gc::String reason;
         auto command = std::make_unique<undo::ApplyStepPresetCommand> (1, before, after);
         CHECK (command->apply (doc, reason) == nullptr);
         CHECK (reason.contains ("no longer matches"));
@@ -575,7 +575,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
         ProjectDoc doc;
         undo::UndoStack stack (doc);
         addDrumStep (doc, stack, 1, 5, 5, 99);   // an unrecorded target-bank record
-        juce::String reason;
+        gc::String reason;
         auto command = std::make_unique<undo::ApplyStepPresetCommand> (1, before, after);
         CHECK (command->apply (doc, reason) == nullptr);
         CHECK (reason.contains ("no longer match"));
@@ -583,7 +583,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand refuses identity, drifted pre-state
     // Identity before == after.
     {
         ProjectDoc doc;
-        juce::String reason;
+        gc::String reason;
         auto command = std::make_unique<undo::ApplyStepPresetCommand> (1, before, before);
         CHECK (command->apply (doc, reason) == nullptr);
         CHECK (reason.contains ("identical"));
@@ -616,7 +616,7 @@ TEST_CASE ("story 20: ApplyStepPresetCommand's step budget is all-or-nothing wit
     after.bankSteps.push_back ([] () { PatternStep s; s.bank = 1; s.pad = 0; s.step = 0; s.on = 1; return s; } ());
 
     const ProjectDoc snapshot = doc;
-    juce::String reason;
+    gc::String reason;
     auto command = std::make_unique<undo::ApplyStepPresetCommand> (1, before, after);
     CHECK (command->apply (doc, reason) == nullptr);
     CHECK (reason.contains ("512"));
@@ -641,7 +641,7 @@ TEST_CASE ("story 20: the applyStepPreset record rebuilds both directions throug
     CHECK (command.op() == "applyStepPreset");
 
     undo::CommandPair pair;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (undo::makeCommandPairFromRecord ("applyStepPreset", record, pair, reason));
     REQUIRE (pair.forward != nullptr);
     REQUIRE (pair.inverse != nullptr);
@@ -752,7 +752,7 @@ TEST_CASE ("story 20: the preset apply survives save/reload with no version bump
 
     ProjectDoc loaded;
     juce::var history;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (loaded == doc);
@@ -904,7 +904,7 @@ TEST_CASE ("A6/F5: dormant records round-trip through the applyStepPreset factor
 
     // (a) Direct persisted-record factory rebuild.
     undo::ApplyStepPresetCommand direct (1, before, after);
-    juce::String reason;
+    gc::String reason;
     undo::CommandPair pair;
     REQUIRE (undo::makeCommandPairFromRecord ("applyStepPreset", direct.record(), pair, reason));
     ProjectDoc forward = original;
@@ -981,7 +981,7 @@ TEST_CASE ("A6/F7: large preset lengths are copied into built records and all 13
         REQUIRE (built.steps.size() == (std::size_t) p.stepCount);
         for (const auto& s : built.steps)
         {
-            juce::String reason;
+            gc::String reason;
             CHECK (gc::core::project::isValidPatternStep (s, reason));
             CHECK (s.step < p.length);
             CHECK (s.bank == 3);

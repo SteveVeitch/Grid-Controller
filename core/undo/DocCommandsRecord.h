@@ -31,12 +31,12 @@ public:
     SetCountInBarsCommand (int beforeBars, int afterBars)
         : before (beforeBars), after (afterBars) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set count-in bars to ") + juce::String (after);
+        return gc::String ("set count-in bars to ") + gc::String (after);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setCountInBars"; }
+    [[nodiscard]] gc::String op() const override { return "setCountInBars"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -46,19 +46,19 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (doc.countInBars != before)
         {
-            outReason = juce::String ("the doc's count-in bars (") + juce::String (doc.countInBars)
-                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            outReason = gc::String ("the doc's count-in bars (") + gc::String (doc.countInBars)
+                            + ") no longer matches the recorded pre-state (" + gc::String (before) + ")";
             return nullptr;
         }
         if (after < gc::core::kMinCountInBars || after > gc::core::kMaxCountInBars)
         {
-            outReason = juce::String ("refused count-in bars ") + juce::String (after)
+            outReason = gc::String ("refused count-in bars ") + gc::String (after)
                             + ": the persisted count-in must be inside "
-                            + juce::String (gc::core::kMinCountInBars) + ".." + juce::String (gc::core::kMaxCountInBars);
+                            + gc::String (gc::core::kMinCountInBars) + ".." + gc::String (gc::core::kMaxCountInBars);
             return nullptr;
         }
         // An identity command (before == after) is refused before anything
@@ -66,7 +66,7 @@ public:
         // SetStepCommand's identity rule).
         if (before == after)
         {
-            outReason = juce::String ("refused count-in bars ") + juce::String (after)
+            outReason = gc::String ("refused count-in bars ") + gc::String (after)
                             + ": the before and after values are identical (a no-op is not a command)";
             return nullptr;
         }
@@ -85,12 +85,12 @@ public:
     SetQuantiseStrengthCommand (int beforePercent, int afterPercent)
         : before (beforePercent), after (afterPercent) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set quantise strength to ") + juce::String (after) + "%";
+        return gc::String ("set quantise strength to ") + gc::String (after) + "%";
     }
 
-    [[nodiscard]] juce::String op() const override { return "setQuantiseStrength"; }
+    [[nodiscard]] gc::String op() const override { return "setQuantiseStrength"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -100,19 +100,19 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (doc.quantiseStrength != before)
         {
-            outReason = juce::String ("the doc's quantise strength (") + juce::String (doc.quantiseStrength)
-                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            outReason = gc::String ("the doc's quantise strength (") + gc::String (doc.quantiseStrength)
+                            + ") no longer matches the recorded pre-state (" + gc::String (before) + ")";
             return nullptr;
         }
         if (after < gc::core::kMinQuantiseStrength || after > gc::core::kMaxQuantiseStrength)
         {
-            outReason = juce::String ("refused quantise strength ") + juce::String (after)
+            outReason = gc::String ("refused quantise strength ") + gc::String (after)
                             + ": the persisted strength must be inside "
-                            + juce::String (gc::core::kMinQuantiseStrength) + ".." + juce::String (gc::core::kMaxQuantiseStrength);
+                            + gc::String (gc::core::kMinQuantiseStrength) + ".." + gc::String (gc::core::kMaxQuantiseStrength);
             return nullptr;
         }
         // An identity command (before == after) is refused before anything
@@ -120,7 +120,7 @@ public:
         // SetStepCommand's identity rule).
         if (before == after)
         {
-            outReason = juce::String ("refused quantise strength ") + juce::String (after)
+            outReason = gc::String ("refused quantise strength ") + gc::String (after)
                             + ": the before and after values are identical (a no-op is not a command)";
             return nullptr;
         }
@@ -162,12 +162,12 @@ public:
     explicit CommitTakeCommand (std::vector<Entry> entriesIn)
         : entries (std::move (entriesIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("commit take (") + juce::String ((int) entries.size()) + " record(s))";
+        return gc::String ("commit take (") + gc::String ((int) entries.size()) + " record(s))";
     }
 
-    [[nodiscard]] juce::String op() const override { return "commitTake"; }
+    [[nodiscard]] gc::String op() const override { return "commitTake"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -190,7 +190,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         // Ranges + the ONE validator + the entries' own slot identities (the
         // setStep record's discipline: a rebuilt command can never produce a
@@ -202,24 +202,24 @@ public:
             if (entry.bank < 0 || entry.bank >= gc::core::kPadBanks || entry.pad < 0 || entry.pad >= gc::core::kPadsPerBank
                 || entry.stepIndex < 0 || entry.stepIndex >= gc::core::kMaxPatternLength)
             {
-                outReason = juce::String ("refused take entry: bank/pad/step ") + juce::String (entry.bank)
-                                + "/" + juce::String (entry.pad) + "/" + juce::String (entry.stepIndex)
-                                + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
-                                + "/0.." + juce::String (gc::core::kPadsPerBank - 1)
-                                + "/0.." + juce::String (gc::core::kMaxPatternLength - 1);
+                outReason = gc::String ("refused take entry: bank/pad/step ") + gc::String (entry.bank)
+                                + "/" + gc::String (entry.pad) + "/" + gc::String (entry.stepIndex)
+                                + " is outside 0.." + gc::String (gc::core::kPadBanks - 1)
+                                + "/0.." + gc::String (gc::core::kPadsPerBank - 1)
+                                + "/0.." + gc::String (gc::core::kMaxPatternLength - 1);
                 return nullptr;
             }
             if (entry.note != gc::core::kNoteUnset && (entry.note < gc::core::kMinNote || entry.note > gc::core::kMaxNote))
             {
-                outReason = juce::String ("refused take entry: note ") + juce::String (entry.note)
-                                + " is neither the drum sentinel (" + juce::String (gc::core::kNoteUnset)
-                                + ") nor a key inside " + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote);
+                outReason = gc::String ("refused take entry: note ") + gc::String (entry.note)
+                                + " is neither the drum sentinel (" + gc::String (gc::core::kNoteUnset)
+                                + ") nor a key inside " + gc::String (gc::core::kMinNote) + ".." + gc::String (gc::core::kMaxNote);
                 return nullptr;
             }
             if (! entry.after.present && ! entry.before.present)
             {
-                outReason = juce::String ("refused take entry: bank ") + juce::String (entry.bank)
-                                + " pad " + juce::String (entry.pad) + " step " + juce::String (entry.stepIndex)
+                outReason = gc::String ("refused take entry: bank ") + gc::String (entry.bank)
+                                + " pad " + gc::String (entry.pad) + " step " + gc::String (entry.stepIndex)
                                 + " carries neither side (an entry must move something)";
                 return nullptr;
             }
@@ -227,11 +227,11 @@ public:
                 if (side->present && (side->step.bank != entry.bank || side->step.pad != entry.pad
                                       || side->step.step != entry.stepIndex || side->step.note != entry.note))
                 {
-                    outReason = juce::String ("the take entry names bank ") + juce::String (side->step.bank)
-                                    + " pad " + juce::String (side->step.pad) + " step " + juce::String (side->step.step)
-                                    + " note " + juce::String (side->step.note) + " but targets bank "
-                                    + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
-                                    + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
+                    outReason = gc::String ("the take entry names bank ") + gc::String (side->step.bank)
+                                    + " pad " + gc::String (side->step.pad) + " step " + gc::String (side->step.step)
+                                    + " note " + gc::String (side->step.note) + " but targets bank "
+                                    + gc::String (entry.bank) + " pad " + gc::String (entry.pad)
+                                    + " step " + gc::String (entry.stepIndex) + " note " + gc::String (entry.note);
                     return nullptr;
                 }
             if (! project::isValidPatternStep (entry.after.step, outReason))
@@ -244,8 +244,8 @@ public:
             // carries one is malformed.
             if (entry.before == entry.after)
             {
-                outReason = juce::String ("refused take entry: bank ") + juce::String (entry.bank)
-                                + " pad " + juce::String (entry.pad) + " step " + juce::String (entry.stepIndex)
+                outReason = gc::String ("refused take entry: bank ") + gc::String (entry.bank)
+                                + " pad " + gc::String (entry.pad) + " step " + gc::String (entry.stepIndex)
                                 + ": the before and after steps are identical (a no-op is not a command)";
                 return nullptr;
             }
@@ -253,9 +253,9 @@ public:
                 if (entries[j].bank == entry.bank && entries[j].pad == entry.pad
                     && entries[j].stepIndex == entry.stepIndex && entries[j].note == entry.note)
                 {
-                    outReason = juce::String ("the take record carries a duplicate entry for bank ")
-                                    + juce::String (entry.bank) + " pad " + juce::String (entry.pad)
-                                    + " step " + juce::String (entry.stepIndex) + " note " + juce::String (entry.note);
+                    outReason = gc::String ("the take record carries a duplicate entry for bank ")
+                                    + gc::String (entry.bank) + " pad " + gc::String (entry.pad)
+                                    + " step " + gc::String (entry.stepIndex) + " note " + gc::String (entry.note);
                     return nullptr;
                 }
         }
@@ -271,8 +271,8 @@ public:
             if (currentPresent != entry.before.present
                 || (currentPresent && ! (doc.pattern.steps[(std::size_t) currentIndex] == entry.before.step)))
             {
-                outReason = juce::String ("slot ") + juce::String (entry.bank) + "/" + juce::String (entry.pad)
-                                + " step " + juce::String (entry.stepIndex)
+                outReason = gc::String ("slot ") + gc::String (entry.bank) + "/" + gc::String (entry.pad)
+                                + " step " + gc::String (entry.stepIndex)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -281,10 +281,10 @@ public:
         }
         if ((int) doc.pattern.steps.size() + adds > (int) gc::core::kMaxPatternSteps)
         {
-            outReason = juce::String ("refused take commit: the pattern carries ")
-                            + juce::String ((int) doc.pattern.steps.size()) + " records and the take would add "
-                            + juce::String (adds) + ", above the "
-                            + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
+            outReason = gc::String ("refused take commit: the pattern carries ")
+                            + gc::String ((int) doc.pattern.steps.size()) + " records and the take would add "
+                            + gc::String (adds) + ", above the "
+                            + gc::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
             return nullptr;
         }
 
@@ -383,12 +383,12 @@ public:
     QuantiseCommand (std::vector<std::int64_t> beforeOffsetsIn, std::vector<std::int64_t> afterOffsetsIn, int strengthIn)
         : before (std::move (beforeOffsetsIn)), after (std::move (afterOffsetsIn)), strength (strengthIn) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("quantise (strength ") + juce::String (strength) + "%)";
+        return gc::String ("quantise (strength ") + gc::String (strength) + "%)";
     }
 
-    [[nodiscard]] juce::String op() const override { return "quantise"; }
+    [[nodiscard]] gc::String op() const override { return "quantise"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -407,7 +407,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         auto& steps = doc.pattern.steps;
         if (before.empty() && after.empty())
@@ -418,9 +418,9 @@ public:
             strength = doc.quantiseStrength;
             if (strength < gc::core::kMinQuantiseStrength || strength > gc::core::kMaxQuantiseStrength)
             {
-                outReason = juce::String ("refused quantise: strength ") + juce::String (strength)
-                                + " is outside " + juce::String (gc::core::kMinQuantiseStrength)
-                                + ".." + juce::String (gc::core::kMaxQuantiseStrength);
+                outReason = gc::String ("refused quantise: strength ") + gc::String (strength)
+                                + " is outside " + gc::String (gc::core::kMinQuantiseStrength)
+                                + ".." + gc::String (gc::core::kMaxQuantiseStrength);
                 return nullptr;
             }
             before.resize (steps.size());
@@ -444,8 +444,8 @@ public:
             {
                 // AD-10's identity refusal: strength 0 or no nonzero offset
                 // would move nothing — never a no-op undo entry.
-                outReason = juce::String ("refused quantise: strength ") + juce::String (strength)
-                                + " over " + juce::String ((int) steps.size())
+                outReason = gc::String ("refused quantise: strength ") + gc::String (strength)
+                                + " over " + gc::String ((int) steps.size())
                                 + " record(s) would move no offset";
                 return nullptr;
             }
@@ -457,18 +457,18 @@ public:
             // offset where the capture says it was) — never guessed.
             if (steps.size() != before.size())
             {
-                outReason = juce::String ("refused quantise: the pattern carries ")
-                                + juce::String ((int) steps.size()) + " records, the recorded pre-state has "
-                                + juce::String ((int) before.size());
+                outReason = gc::String ("refused quantise: the pattern carries ")
+                                + gc::String ((int) steps.size()) + " records, the recorded pre-state has "
+                                + gc::String ((int) before.size());
                 return nullptr;
             }
             for (std::size_t i = 0; i < steps.size(); ++i)
                 if (steps[i].offset != before[i])
                 {
-                    outReason = juce::String ("refused quantise: record ") + juce::String ((int) i)
-                                    + "'s offset (" + juce::String ((std::int64_t) steps[i].offset)
+                    outReason = gc::String ("refused quantise: record ") + gc::String ((int) i)
+                                    + "'s offset (" + gc::String ((std::int64_t) steps[i].offset)
                                     + ") no longer matches the recorded pre-state ("
-                                    + juce::String ((std::int64_t) before[i]) + ")";
+                                    + gc::String ((std::int64_t) before[i]) + ")";
                     return nullptr;
                 }
         }

@@ -51,38 +51,38 @@ void eraseStep (gc::core::project::Pattern& pattern, int bank, int pad, int step
         }
 }
 
-juce::String refusalTextFor (const gc::core::engine::Refusal& refusal)
+gc::String refusalTextFor (const gc::core::engine::Refusal& refusal)
 {
     switch (refusal.code)
     {
         case gc::core::engine::RefusalCode::voiceBudgetExhausted:
-            return juce::String::formatted ("voice budget: %d active of %d (pad at %d of %d) - hit refused",
+            return gc::String::formatted ("voice budget: %d active of %d (pad at %d of %d) - hit refused",
                                             (int) refusal.numberA, (int) gc::core::kMaxVoices,
                                             (int) refusal.numberB, (int) gc::core::kMaxVoicesPerProgram);
         case gc::core::engine::RefusalCode::hydrationFailed:
-            return juce::String ("hydration failed: ") + juce::String (refusal.detail);
+            return gc::String ("hydration failed: ") + gc::String (refusal.detail);
         case gc::core::engine::RefusalCode::ingressQueueFull:
-            return juce::String::formatted ("ingress ring full: %d dropped hits", (int) refusal.numberA);
+            return gc::String::formatted ("ingress ring full: %d dropped hits", (int) refusal.numberA);
         case gc::core::engine::RefusalCode::seqWindowOverflow:
-            return juce::String::formatted ("sequencer window overflow: %d events against %d capacity - refused",
+            return gc::String::formatted ("sequencer window overflow: %d events against %d capacity - refused",
                                             (int) refusal.numberA, (int) refusal.numberB);
         case gc::core::engine::RefusalCode::recordRingFull:
-            return juce::String::formatted ("record ring full: %d recorded hits dropped",
+            return gc::String::formatted ("record ring full: %d recorded hits dropped",
                                             (int) refusal.numberA);
         case gc::core::engine::RefusalCode::repeatWindowOverflow:
-            return juce::String::formatted ("note-repeat window overflow: %d events against %d capacity - refused",
+            return gc::String::formatted ("note-repeat window overflow: %d events against %d capacity - refused",
                                             (int) refusal.numberA, (int) refusal.numberB);
         case gc::core::engine::RefusalCode::commandRefused:
         {
-            const juce::String detail (refusal.detail);
-            return detail.isNotEmpty() ? juce::String ("refused: ") + detail
-                                       : juce::String ("command refused");
+            const gc::String detail (refusal.detail);
+            return detail.isNotEmpty() ? gc::String ("refused: ") + detail
+                                       : gc::String ("command refused");
         }
         case gc::core::engine::RefusalCode::performanceRefused:
-            return juce::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
+            return gc::String::formatted ("playback-only (Bluetooth): performance hit refused - %d dropped this session",
                                             (int) refusal.numberA);
         case gc::core::engine::RefusalCode::recordPairTableFull:
-            return juce::String::formatted ("record pairing table full: %d recorded press(es) unpaired (committed at natural length)",
+            return gc::String::formatted ("record pairing table full: %d recorded press(es) unpaired (committed at natural length)",
                                             (int) refusal.numberA);
         case gc::core::engine::RefusalCode::none:
         default:
@@ -198,7 +198,7 @@ void serviceTempoMirror (ShellMirrors& mirrors, int feedMilliBpm, gc::core::io::
     if (mirrors.tempoMirrorMilli != feedMilliBpm)
     {
         services.log (gc::core::io::LogSeverity::warning,
-                      juce::String::formatted (
+                      gc::String::formatted (
                           "tempo mirror re-seeded from the feed (%d mBPM): the last tempo command was refused or superseded",
                           feedMilliBpm));
         mirrors.tempoMirrorMilli = feedMilliBpm;
@@ -212,7 +212,7 @@ void serviceTempoMirror (ShellMirrors& mirrors, int feedMilliBpm, gc::core::io::
 gc::core::seq::RoleMapping presetRoleMappingForBank (const ShellMirrors& mirrors, int bank,
                                                      const SampleNameLookup& names)
 {
-    std::array<juce::String, gc::core::kPadsPerBank> padNames {};
+    std::array<gc::String, gc::core::kPadsPerBank> padNames {};
     std::array<bool, gc::core::kPadsPerBank> eligible {};
     for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
     {
@@ -239,10 +239,10 @@ PresetPlan planPreset (const ShellMirrors& mirrors, int bank, int presetId, cons
     plan.build = gc::core::seq::buildPresetSteps (*plan.preset, bank, mapping);
     if (plan.build.steps.empty())
     {
-        juce::String missing;
+        gc::String missing;
         for (std::size_t i = 0; i < plan.build.unmatched.size(); ++i)
             missing << (i > 0 ? ", " : "") << gc::core::seq::stepPresetRoleName (plan.build.unmatched[i]);
-        plan.refusal = juce::String ("refused: bank ") + juce::String (bank)
+        plan.refusal = gc::String ("refused: bank ") + gc::String (bank)
                        + " has no recognisable role names - missing: " + missing;
         return plan;
     }
@@ -347,9 +347,9 @@ void ImportFeedGate::clear()
     dirty_ = false;
 }
 
-LibraryPane::ImportFeed makeResetFeed (bool ok, const juce::String& reason,
-                                       const juce::String& okTitle,
-                                       const juce::String& refusedTitle)
+LibraryPane::ImportFeed makeResetFeed (bool ok, const gc::String& reason,
+                                       const gc::String& okTitle,
+                                       const gc::String& refusedTitle)
 {
     LibraryPane::ImportFeed feed;
     feed.phase = ok ? LibraryPane::ImportFeed::Phase::done
@@ -383,7 +383,7 @@ void pushPendingImportFeed (MainView* mainView, ImportFeedGate& gate)
 // Section 27-G: the project browser glue (story 35).
 //==============================================================================
 
-bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const juce::String& micCommitReason)
+bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const gc::String& micCommitReason)
 {
     bool micTakeWasOpen = false;
     if (jobs.exportBusy && jobs.cancelExport)
@@ -400,7 +400,7 @@ bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const juce::String& mic
 
 void refreshProjectList (const gc::core::project::ProjectController& controller, ProjectPane& pane)
 {
-    std::vector<juce::String> listed;
+    std::vector<gc::String> listed;
     gc::StringArray names;
     if (controller.listProjects (listed).ok)
         for (const auto& name : listed)
@@ -410,10 +410,10 @@ void refreshProjectList (const gc::core::project::ProjectController& controller,
 
 ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& controller,
                                        gc::core::io::IPlatformServicesPort& services,
-                                       const juce::String& legacyLogicalPath)
+                                       const gc::String& legacyLogicalPath)
 {
     ProjectLaunchResult result;
-    auto fail = [&result] (const juce::String& reason)
+    auto fail = [&result] (const gc::String& reason)
     {
         result.ok = false;
         result.reason = reason;
@@ -442,12 +442,12 @@ ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& con
         }
     }
 
-    std::vector<juce::String> existing;
+    std::vector<gc::String> existing;
     if (auto s = controller.listProjects (existing); ! s.ok)
         return fail ("could not list the projects: " + s.reason);
 
     // 2. The registry's active project.
-    const juce::String activeName = controller.activeProjectName();
+    const gc::String activeName = controller.activeProjectName();
     if (activeName.isNotEmpty())
     {
         const auto path = gc::core::project::ProjectController::projectPathFor (services, activeName);
@@ -468,7 +468,7 @@ ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& con
     // 3. Any stored project (a corrupt/missing active entry must never look
     // like data loss, and a non-empty store must never be replaced by a new
     // empty project on a damaged registry).
-    juce::String lastReason = "no stored project could be opened";
+    gc::String lastReason = "no stored project could be opened";
     for (const auto& name : existing)
     {
         const auto path = gc::core::project::ProjectController::projectPathFor (services, name);
@@ -489,7 +489,7 @@ ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& con
         return fail (lastReason);
 
     // 4. First run: create the default named project.
-    const juce::String name = gc::core::project::ProjectController::nextDefaultProjectName (existing);
+    const gc::String name = gc::core::project::ProjectController::nextDefaultProjectName (existing);
     if (auto created = controller.createNamed (name); ! created.ok)
         return fail ("could not create the default project '" + name + "': " + created.reason);
     result.ok = true;
@@ -498,7 +498,7 @@ ProjectLaunchResult projectLaunchOpen (gc::core::project::ProjectController& con
     return result;
 }
 
-LibraryPane::ImportFeed makeProjectFeed (const juce::String& title, const juce::String& line)
+LibraryPane::ImportFeed makeProjectFeed (const gc::String& title, const gc::String& line)
 {
     LibraryPane::ImportFeed feed;
     const bool refused = title == ProjectPane::projectRefusedCardTitle();
@@ -512,7 +512,7 @@ LibraryPane::ImportFeed makeProjectFeed (const juce::String& title, const juce::
     return feed;
 }
 
-void showProjectPending (MainView* mainView, ImportFeedGate& gate, const juce::String& what)
+void showProjectPending (MainView* mainView, ImportFeedGate& gate, const gc::String& what)
 {
     LibraryPane::ImportFeed feed;
     feed.phase = LibraryPane::ImportFeed::Phase::importing;
@@ -520,7 +520,7 @@ void showProjectPending (MainView* mainView, ImportFeedGate& gate, const juce::S
     pushImportFeedToPane (mainView, gate, feed);
 }
 
-void showProjectResult (MainView* mainView, ImportFeedGate& gate, bool ok, const juce::String& line)
+void showProjectResult (MainView* mainView, ImportFeedGate& gate, bool ok, const gc::String& line)
 {
     pushImportFeedToPane (mainView, gate,
                           makeProjectFeed (ok ? ProjectPane::projectsCardTitle()
@@ -532,7 +532,7 @@ gc::core::io::PortStatus requestProjectOpen (gc::core::project::ProjectControlle
                                              gc::core::engine::Engine& engine,
                                              gc::core::io::IPlatformServicesPort& services,
                                              ResetVerdictPending& pending,
-                                             const juce::String& name,
+                                             const gc::String& name,
                                              bool created,
                                              bool micTakeCommitted,
                                              std::uint32_t lastSeenResetGeneration,
@@ -567,7 +567,7 @@ gc::core::io::PortStatus requestProjectOpen (gc::core::project::ProjectControlle
     pending.active = true;
     gc::ignoreUnused (controller);
     services.log (gc::core::io::LogSeverity::info,
-                  juce::String (created ? "project create requested: '" : "project open requested: '") + name
+                  gc::String (created ? "project create requested: '" : "project open requested: '") + name
                       + "' - awaiting the engine verdict");
     return gc::core::io::PortStatus::success();
 }
@@ -592,13 +592,13 @@ void projectShellCreate (gc::core::project::ProjectController* controller,
                       "project create ignored: a project operation is already awaiting its verdict");
         return;
     }
-    std::vector<juce::String> existing;
+    std::vector<gc::String> existing;
     if (auto status = controller->listProjects (existing); ! status.ok)
     {
         showProjectResult (mainView, gate, false, "create refused: " + status.reason);
         return;
     }
-    const juce::String name = gc::core::project::ProjectController::nextDefaultProjectName (existing);
+    const gc::String name = gc::core::project::ProjectController::nextDefaultProjectName (existing);
     {
         // The new file is written WITHOUT touching the registry: only the
         // engine's applied switch marks it active (a refused switch rolls the
@@ -633,7 +633,7 @@ void projectShellOpen (gc::core::project::ProjectController* controller,
                        std::uint32_t lastSeenResetGeneration,
                        std::uint64_t lastRefusalStamp,
                        const ProjectSwapJobs& jobs,
-                       const juce::String& name)
+                       const gc::String& name)
 {
     if (controller == nullptr || engine == nullptr || name.isEmpty())
         return;
@@ -660,7 +660,7 @@ void projectShellRename (gc::core::project::ProjectController* controller,
                          MainView* mainView,
                          ImportFeedGate& gate,
                          const ResetVerdictPending& pending,
-                         const juce::String& newName)
+                         const gc::String& newName)
 {
     if (controller == nullptr)
         return;
@@ -675,14 +675,14 @@ void projectShellRename (gc::core::project::ProjectController* controller,
         showProjectResult (mainView, gate, false, "rename refused: no project is open");
         return;
     }
-    juce::String reason;
+    gc::String reason;
     if (! gc::core::project::ProjectController::isValidProjectName (newName, reason))
     {
         showProjectResult (mainView, gate, false, "rename refused: " + reason);
         return;
     }
-    const juce::String oldName = controller->projectName();
-    std::vector<juce::String> existing;
+    const gc::String oldName = controller->projectName();
+    std::vector<gc::String> existing;
     if (auto status = controller->listProjects (existing); ! status.ok)
     {
         showProjectResult (mainView, gate, false, "rename refused: " + status.reason);
@@ -725,19 +725,19 @@ void projectShellDuplicate (gc::core::project::ProjectController* controller,
         showProjectResult (mainView, gate, false, "duplicate refused: no project is open");
         return;
     }
-    std::vector<juce::String> existing;
+    std::vector<gc::String> existing;
     if (auto status = controller->listProjects (existing); ! status.ok)
     {
         showProjectResult (mainView, gate, false, "duplicate refused: " + status.reason);
         return;
     }
-    const juce::String base = controller->projectName();
-    juce::String copyName;
+    const gc::String base = controller->projectName();
+    gc::String copyName;
     for (int n = 2; n < 10000; ++n)
     {
-        const juce::String suffix = "-" + juce::String (n);
+        const gc::String suffix = "-" + gc::String (n);
         const int keep = gc::minOf (base.length(), 32 - suffix.length());
-        const juce::String candidate = base.substring (0, keep) + suffix;
+        const gc::String candidate = base.substring (0, keep) + suffix;
         bool taken = false;
         for (const auto& other : existing)
             if (other.equalsIgnoreCase (candidate))
@@ -772,7 +772,7 @@ void projectShellDelete (gc::core::project::ProjectController* controller,
                          MainView* mainView,
                          ImportFeedGate& gate,
                          const ResetVerdictPending& pending,
-                         const juce::String& name)
+                         const gc::String& name)
 {
     if (controller == nullptr || name.isEmpty())
         return;
@@ -806,7 +806,7 @@ void applyResetVerdict (ResetVerdictPending& pending,
                         MainView* mainView,
                         ImportFeedGate& gate,
                         gc::core::project::ProjectController* controller,
-                        const std::function<void (bool, const juce::String&)>& showResetResult,
+                        const std::function<void (bool, const gc::String&)>& showResetResult,
                         gc::core::io::IPlatformServicesPort& services)
 {
     const auto verdict = judgeResetVerdict (pending, frame);
@@ -814,18 +814,18 @@ void applyResetVerdict (ResetVerdictPending& pending,
         return;
     const bool projectOpen = pending.projectName.isNotEmpty();
     const bool created = pending.projectCreated;
-    const juce::String projectName = pending.projectName;
+    const gc::String projectName = pending.projectName;
     if (verdict == ResetVerdict::applied)
     {
         if (projectOpen)
         {
             if (mainView != nullptr && controller != nullptr)
                 refreshProjectList (*controller, mainView->projects());
-            showProjectResult (mainView, gate, true, juce::String (created ? "Created " : "Opened ") + projectName);
+            showProjectResult (mainView, gate, true, gc::String (created ? "Created " : "Opened ") + projectName);
             services.log (gc::core::io::LogSeverity::info,
-                          juce::String (created ? "project created and opened: '" : "project open applied: '")
+                          gc::String (created ? "project created and opened: '" : "project open applied: '")
                               + projectName + "' (engine reset generation "
-                              + juce::String ((int) frame.resetGeneration) + ")");
+                              + gc::String ((int) frame.resetGeneration) + ")");
         }
         else
         {
@@ -833,7 +833,7 @@ void applyResetVerdict (ResetVerdictPending& pending,
                 showResetResult (true, {});
             services.log (gc::core::io::LogSeverity::info,
                           "project reset applied (engine reset generation "
-                              + juce::String ((int) frame.resetGeneration) + ")");
+                              + gc::String ((int) frame.resetGeneration) + ")");
         }
         pending.projectName.clear();
         pending.projectCreated = false;
@@ -842,16 +842,16 @@ void applyResetVerdict (ResetVerdictPending& pending,
     commandedRecordArm = frame.recordArmed;
     commandedNoteRepeat = frame.noteRepeatEnabled;
     const bool newerRefusal = verdict == ResetVerdict::refused;
-    juce::String reason = newerRefusal ? refusalTextFor (frame.refusal)
-                                       : juce::String ("no verdict from the engine within 3 s");
+    gc::String reason = newerRefusal ? refusalTextFor (frame.refusal)
+                                       : gc::String ("no verdict from the engine within 3 s");
     if (newerRefusal && pending.micTakeCommitted)
         reason << " (the open mic take was committed to the sample library first)";
     if (projectOpen)
     {
-        juce::String detail;
+        gc::String detail;
         if (newerRefusal)
         {
-            detail = juce::String (frame.refusal.detail);
+            detail = gc::String (frame.refusal.detail);
             if (detail.startsWith ("engine: project open refused: "))
                 detail = detail.fromFirstOccurrenceOf ("engine: project open refused: ", false, false);
             if (detail.startsWith ("switch refused: "))
@@ -871,13 +871,13 @@ void applyResetVerdict (ResetVerdictPending& pending,
         }
         else
             detail = "no verdict from the engine within 3 s";
-        juce::String line = "project switch refused: " + detail;
+        gc::String line = "project switch refused: " + detail;
         if (newerRefusal && pending.micTakeCommitted)
             line << " (the open mic take was committed to the sample library first)";
         showProjectResult (mainView, gate, false, line);
         services.log (gc::core::io::LogSeverity::warning,
                       newerRefusal ? "project open refused by the engine: " + detail
-                                   : juce::String ("project open timed out (no reset generation, no refusal)"));
+                                   : gc::String ("project open timed out (no reset generation, no refusal)"));
     }
     else
     {
@@ -885,7 +885,7 @@ void applyResetVerdict (ResetVerdictPending& pending,
             showResetResult (false, reason);
         services.log (gc::core::io::LogSeverity::warning,
                       newerRefusal ? "project reset refused by the engine: " + reason
-                                   : juce::String ("project reset timed out (no reset generation, no refusal)"));
+                                   : gc::String ("project reset timed out (no reset generation, no refusal)"));
     }
     pending.projectName.clear();
     pending.projectCreated = false;
@@ -1052,7 +1052,7 @@ void pushLibraryFeeds (MainView* mainView,
                        const gc::core::io::CaptureRecorder& recorder,
                        const gc::core::engine::Engine* engine,
                        bool captureCommitFailed,
-                       const juce::String& captureOpenRefusal)
+                       const gc::String& captureOpenRefusal)
 {
     if (mainView == nullptr)
         return;
@@ -1063,7 +1063,7 @@ void pushLibraryFeeds (MainView* mainView,
         gc::ui::LibraryPane::Row row;
         row.name = entry.name;
         row.hashHex = entry.hashHex;
-        row.recorded = entry.origin == juce::String (gc::core::project::LibraryIndex::kOriginCapture);
+        row.recorded = entry.origin == gc::String (gc::core::project::LibraryIndex::kOriginCapture);
         row.sampleRate = entry.meta.sampleRate;
         row.lengthSamples = entry.meta.lengthSamples;
         row.tags = entry.tags;
@@ -1116,9 +1116,9 @@ void pushLibraryFeeds (MainView* mainView,
     {
         feed.phase = gc::ui::LibraryPane::CaptureFeed::Phase::disabled;
         feed.disabledReason = engineFrame.playbackOnly
-                                  ? juce::String ("Bluetooth output is active - mic recording disabled (playback only)")
-                                  : juce::String ("the mic-capture gate is closed (engine generation ")
-                                        + juce::String (engineFrame.micCaptureGateGeneration) + ")";
+                                  ? gc::String ("Bluetooth output is active - mic recording disabled (playback only)")
+                                  : gc::String ("the mic-capture gate is closed (engine generation ")
+                                        + gc::String (engineFrame.micCaptureGateGeneration) + ")";
     }
     mainView->library().setCaptureFeed (feed);
 }
@@ -1130,7 +1130,7 @@ void completeArrangeFeed (const gc::core::project::ProjectController* controller
                           const std::map<std::int64_t, std::int64_t>& regionSourceTotals,
                           std::int64_t selectedSessionClipId,
                           std::int64_t selectedArrangeRegionId,
-                          const juce::String& sessionHintText,
+                          const gc::String& sessionHintText,
                           const ArrangeTimeline::Feed::ExportState& exportFeedState)
 {
     if (controller == nullptr || ! controller->isOpen())
@@ -1145,7 +1145,7 @@ void completeArrangeFeed (const gc::core::project::ProjectController* controller
             if (cell.clipId == 0)
                 continue;
             arrangeFeed.clipIds.push_back (cell.clipId);
-            arrangeFeed.clipNames.add (juce::String::fromUTF8 (cell.name));
+            arrangeFeed.clipNames.add (gc::String::fromUTF8 (cell.name));
             arrangeFeed.clipLengths.push_back (cell.lengthBars);
             arrangeFeed.clipTracks.push_back (row.trackId);
         }
@@ -1193,7 +1193,7 @@ void completeArrangeFeed (const gc::core::project::ProjectController* controller
 
 // Story 28.2 (Epic 1 retro A14): the chrome honesty cells' feed.
 void fillStreamCells (MainView::TransportState& state, gc::core::io::OutputRoute route,
-                      const juce::String& routeName, int bufferFrames, std::int64_t docRevision,
+                      const gc::String& routeName, int bufferFrames, std::int64_t docRevision,
                       const gc::core::project::ProjectController* controller)
 {
     state.outputRoute = (int) route;
@@ -1225,9 +1225,9 @@ void redoLastDocCommand (gc::core::engine::Engine& engine, gc::core::io::IPlatfo
 
 // Story 28.3 (Epic 1 retro A14): the pane refusal's three-second latch (the
 // transport strip's message slot).
-juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, juce::String& refusalText)
+gc::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, gc::String& refusalText)
 {
-    const juce::String now = stepsPane.noteMoveRefusal();
+    const gc::String now = stepsPane.noteMoveRefusal();
     if (now.isNotEmpty() && now != refusalText)
     {
         refusalText = now;
@@ -1330,8 +1330,8 @@ std::vector<SampleEditor::Peak> bucketPeaks (const std::vector<gc::core::project
 namespace
 {
 [[nodiscard]] Sequencer::PresetResult makePatternResult (Sequencer::PresetResult::Outcome outcome,
-                                                         const juce::String& name, int bank,
-                                                         const juce::String& reason, bool saving)
+                                                         const gc::String& name, int bank,
+                                                         const gc::String& reason, bool saving)
 {
     Sequencer::PresetResult result;
     result.outcome = outcome;
@@ -1353,8 +1353,8 @@ void pushPatternResult (MainView* mainView, const Sequencer::PresetResult& resul
 // one document the user chose and refuses rename; the store's own atomic write
 // applies to the app-scoped files only).
 [[nodiscard]] gc::core::io::PortStatus writeTextDirect (gc::core::io::IFileAccessPort& fs,
-                                                        const juce::String& logicalPath,
-                                                        const juce::String& text)
+                                                        const gc::String& logicalPath,
+                                                        const gc::String& text)
 {
     const std::string bytes (text.toRawUTF8());
     gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
@@ -1377,7 +1377,7 @@ void pushPatternResult (MainView* mainView, const Sequencer::PresetResult& resul
 } // namespace
 
 gc::core::project::PatternFileData patternFileFromMirror (const ShellMirrors& mirrors, int bank,
-                                                          const juce::String& name,
+                                                          const gc::String& name,
                                                           const SampleNameLookup& names)
 {
     gc::core::project::PatternFileData data;
@@ -1411,10 +1411,10 @@ gc::core::project::PatternFileData patternFileFromMirror (const ShellMirrors& mi
         const auto& program = mirrors.programs[(std::size_t) padId];
         if (program.kind != gc::core::kPadProgramKindDrum || program.layers.empty())
             continue;
-        const juce::String sampleName = names.sampleNameFor (program.layers.front().hashHex);
+        const gc::String sampleName = names.sampleNameFor (program.layers.front().hashHex);
         if (sampleName.isEmpty())
             continue;
-        std::array<juce::String, gc::core::kPadsPerBank> padNames {};
+        std::array<gc::String, gc::core::kPadsPerBank> padNames {};
         std::array<bool, gc::core::kPadsPerBank> eligible {};
         padNames[(std::size_t) pad] = sampleName;
         eligible[(std::size_t) pad] = true;
@@ -1449,12 +1449,12 @@ bool planPatternFile (const ShellMirrors& mirrors, int bank, const gc::core::pro
     return before == after;
 }
 
-juce::String patternsDirectoryFor (const gc::core::io::IPlatformServicesPort& services)
+gc::String patternsDirectoryFor (const gc::core::io::IPlatformServicesPort& services)
 {
     return gc::Path (services.appDataDirectory()).getChildFile ("patterns").getFullPathName();
 }
 
-juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& services, const juce::String& name)
+gc::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& services, const gc::String& name)
 {
     return gc::Path (patternsDirectoryFor (services))
         .getChildFile (name + gc::core::kPatternFileSuffix)
@@ -1464,22 +1464,22 @@ juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& serv
 gc::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
                                       const gc::core::io::IPlatformServicesPort& services)
 {
-    const juce::String directory = patternsDirectoryFor (services);
+    const gc::String directory = patternsDirectoryFor (services);
     gc::StringArray names;
-    std::vector<juce::String> entries;
+    std::vector<gc::String> entries;
     if (fs.enumerate (directory, entries).ok)
     {
-        const juce::String suffix (gc::core::kPatternFileSuffix);
+        const gc::String suffix (gc::core::kPatternFileSuffix);
         for (const auto& entry : entries)
         {
             if (! entry.endsWithIgnoreCase (suffix))
                 continue;
             gc::core::io::EntryType type = gc::core::io::EntryType::none;
-            const juce::String path = gc::Path (directory).getChildFile (entry).getFullPathName();
+            const gc::String path = gc::Path (directory).getChildFile (entry).getFullPathName();
             if (! fs.entryType (path, type).ok || type != gc::core::io::EntryType::file)
                 continue;
-            const juce::String stem = entry.dropLastCharacters (suffix.length());
-            juce::String nameReason;
+            const gc::String stem = entry.dropLastCharacters (suffix.length());
+            gc::String nameReason;
             if (! Sequencer::isValidPatternName (stem, nameReason))
                 continue;
             names.add (stem);
@@ -1493,7 +1493,7 @@ void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
                           gc::core::io::IPlatformServicesPort& services,
                           MainView* mainView)
 {
-    const juce::String directory = patternsDirectoryFor (services);
+    const gc::String directory = patternsDirectoryFor (services);
     static_cast<void> (juce::File (directory).createDirectory());
     const auto names = storedPatternNames (fs, services);
     if (mainView != nullptr)
@@ -1503,17 +1503,17 @@ void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
 void patternShellSave (MainView* mainView, const ShellMirrors& mirrors,
                        gc::core::io::IFileAccessPort& fs,
                        gc::core::io::IPlatformServicesPort& services,
-                       const SampleNameLookup& names, const juce::String& name)
+                       const SampleNameLookup& names, const gc::String& name)
 {
     const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
-    auto fail = [&] (const juce::String& reason)
+    auto fail = [&] (const gc::String& reason)
     {
-        const juce::String text = "pattern not saved: " + reason;
+        const gc::String text = "pattern not saved: " + reason;
         services.log (gc::core::io::LogSeverity::warning, text);
         pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
                                                         text, true));
     };
-    juce::String reason;
+    gc::String reason;
     if (! Sequencer::isValidPatternName (name, reason))
     {
         fail (reason);
@@ -1533,8 +1533,8 @@ void patternShellSave (MainView* mainView, const ShellMirrors& mirrors,
     result.stepCount = (int) data.steps.size();
     pushPatternResult (mainView, result);
     services.log (gc::core::io::LogSeverity::info,
-                  juce::String ("pattern saved: '") + name + "' on bank " + juce::String (bank) + " ("
-                      + juce::String ((int) data.steps.size()) + " step(s))");
+                  gc::String ("pattern saved: '") + name + "' on bank " + gc::String (bank) + " ("
+                      + gc::String ((int) data.steps.size()) + " step(s))");
 }
 
 void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
@@ -1544,12 +1544,12 @@ void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
                        const SampleNameLookup& names,
                        PresetApplyPending& pending, int selectedPadId, bool commandedNoteRepeat,
                        std::int64_t lastDocRevision, std::uint64_t lastRefusalStamp,
-                       const juce::String& name)
+                       const gc::String& name)
 {
     const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
-    auto fail = [&] (const juce::String& reason)
+    auto fail = [&] (const gc::String& reason)
     {
-        const juce::String text = "pattern not loaded: " + reason;
+        const gc::String text = "pattern not loaded: " + reason;
         services.log (gc::core::io::LogSeverity::warning, text);
         pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
                                                         text, false));
@@ -1565,7 +1565,7 @@ void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
         return;
     }
     gc::core::project::PatternFileData file;
-    juce::String reason;
+    gc::String reason;
     if (auto status = gc::core::project::PatternFile::readPatternFile (
             fs, patternFilePathFor (services, name), file, reason); ! status.ok)
     {
@@ -1575,13 +1575,13 @@ void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
     if (planPatternFile (mirrors, bank, file))
     {
         auto result = makePatternResult (Sequencer::PresetResult::Outcome::unchanged, name, bank,
-                                         juce::String ("bank ") + juce::String (bank)
+                                         gc::String ("bank ") + gc::String (bank)
                                              + " already matches this pattern - no change",
                                          false);
         result.stepCount = (int) file.steps.size();
         pushPatternResult (mainView, result);
         services.log (gc::core::io::LogSeverity::info,
-                      juce::String ("pattern already matches bank ") + juce::String (bank)
+                      gc::String ("pattern already matches bank ") + gc::String (bank)
                           + " - no command issued");
         return;
     }
@@ -1619,19 +1619,19 @@ void patternShellLoad (MainView* mainView, ShellMirrors& mirrors,
     mirrors.patternMirror.steps = std::move (merged);
     pushProgramsToViews (mainView, mirrors, names, selectedPadId, commandedNoteRepeat);
     services.log (gc::core::io::LogSeverity::info,
-                  juce::String ("pattern loaded: '") + name + "' on bank " + juce::String (bank) + " ("
-                      + juce::String ((int) file.steps.size()) + " step(s); ONE undoable command)");
+                  gc::String ("pattern loaded: '") + name + "' on bank " + gc::String (bank) + " ("
+                      + gc::String ((int) file.steps.size()) + " step(s); ONE undoable command)");
 }
 
 bool patternShellAlreadyMatches (MainView* mainView, const ShellMirrors& mirrors,
                                  gc::core::io::IFileAccessPort& fs,
                                  gc::core::io::IPlatformServicesPort& services,
-                                 const juce::String& name)
+                                 const gc::String& name)
 {
     if (mainView == nullptr)
         return false;
     gc::core::project::PatternFileData file;
-    juce::String reason;
+    gc::String reason;
     if (! gc::core::project::PatternFile::readPatternFile (
              fs, patternFilePathFor (services, name), file, reason).ok)
         return false;
@@ -1640,10 +1640,10 @@ bool patternShellAlreadyMatches (MainView* mainView, const ShellMirrors& mirrors
 
 int patternShellStepCount (gc::core::io::IFileAccessPort& fs,
                            gc::core::io::IPlatformServicesPort& services,
-                           const juce::String& name)
+                           const gc::String& name)
 {
     gc::core::project::PatternFileData file;
-    juce::String reason;
+    gc::String reason;
     if (! gc::core::project::PatternFile::readPatternFile (
              fs, patternFilePathFor (services, name), file, reason).ok)
         return -1;   // unreadable: the UI skips the bogus "0 step(s)" prompt
@@ -1651,34 +1651,34 @@ int patternShellStepCount (gc::core::io::IFileAccessPort& fs,
 }
 
 void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& storeFs,
-                           gc::core::io::IPlatformServicesPort& services, const juce::String& name,
-                           gc::core::io::IFileAccessPort& destFs, const juce::String& destLogicalPath,
+                           gc::core::io::IPlatformServicesPort& services, const gc::String& name,
+                           gc::core::io::IFileAccessPort& destFs, const gc::String& destLogicalPath,
                            bool atomicDestination)
 {
     const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
-    auto fail = [&] (const juce::String& reason)
+    auto fail = [&] (const gc::String& reason)
     {
-        const juce::String text = "pattern not saved: " + reason;
+        const gc::String text = "pattern not saved: " + reason;
         services.log (gc::core::io::LogSeverity::warning, text);
         pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
                                                         text, true));
     };
     gc::core::project::PatternFileData file;
-    juce::String reason;
+    gc::String reason;
     if (auto status = gc::core::project::PatternFile::readPatternFile (
             storeFs, patternFilePathFor (services, name), file, reason); ! status.ok)
     {
         fail (reason);
         return;
     }
-    const juce::String text = gc::core::project::PatternFile::serialisePatternFile (file);
+    const gc::String text = gc::core::project::PatternFile::serialisePatternFile (file);
     const auto writeStatus = atomicDestination
                                  ? gc::core::project::writeAtomically (destFs, destLogicalPath, text)
                                  : writeTextDirect (destFs, destLogicalPath, text);
     if (! writeStatus.ok)
     {
         fail (atomicDestination ? writeStatus.reason
-                                : juce::String ("could not write '") + destLogicalPath + "': " + writeStatus.reason);
+                                : gc::String ("could not write '") + destLogicalPath + "': " + writeStatus.reason);
         return;
     }
     auto result = makePatternResult (Sequencer::PresetResult::Outcome::exported, name, bank,
@@ -1689,21 +1689,21 @@ void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& st
 }
 
 void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& sourceFs,
-                             const juce::String& sourceLogicalPath,
+                             const gc::String& sourceLogicalPath,
                              gc::core::io::IFileAccessPort& storeFs,
                              gc::core::io::IPlatformServicesPort& services)
 {
     const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
-    const juce::String sourceName = gc::Path (sourceLogicalPath).getFileNameWithoutExtension();
-    auto fail = [&] (const juce::String& name, const juce::String& reason)
+    const gc::String sourceName = gc::Path (sourceLogicalPath).getFileNameWithoutExtension();
+    auto fail = [&] (const gc::String& name, const gc::String& reason)
     {
-        const juce::String text = "pattern not loaded: " + reason;
+        const gc::String text = "pattern not loaded: " + reason;
         services.log (gc::core::io::LogSeverity::warning, text);
         pushPatternResult (mainView, makePatternResult (Sequencer::PresetResult::Outcome::refused, name, bank,
                                                         text, false));
     };
     gc::core::project::PatternFileData file;
-    juce::String reason;
+    gc::String reason;
     if (auto status = gc::core::project::PatternFile::readPatternFile (
             sourceFs, sourceLogicalPath, file, reason); ! status.ok)
     {
@@ -1719,9 +1719,9 @@ void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& 
     // Story 39 QA: importing never destroys a stored pattern silently - a
     // stored name (ignoring case) refuses visibly instead of overwriting.
     {
-        std::vector<juce::String> stored;
+        std::vector<gc::String> stored;
         bool exists = false;
-        const juce::String wanted = file.name + gc::core::kPatternFileSuffix;
+        const gc::String wanted = file.name + gc::core::kPatternFileSuffix;
         if (storeFs.enumerate (patternsDirectoryFor (services), stored).ok)
             for (const auto& entry : stored)
                 if (entry.equalsIgnoreCase (wanted))
@@ -1774,8 +1774,8 @@ void noteMoved (ShellMirrors& mirrors, gc::core::engine::Engine* engine,
     if (findNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, newNote) != nullptr)
     {
         services.log (gc::core::io::LogSeverity::warning,
-                      juce::String ("note move refused: the key ") + juce::String (newNote)
-                          + " already carries a record at step " + juce::String (stepIndex));
+                      gc::String ("note move refused: the key ") + gc::String (newNote)
+                          + " already carries a record at step " + gc::String (stepIndex));
         return;
     }
     if (engine == nullptr)
@@ -1793,9 +1793,9 @@ void noteMoved (ShellMirrors& mirrors, gc::core::engine::Engine* engine,
     mirrors.patternMirror.steps.push_back (moved);
     pushProgramsToViews (mainView, mirrors, names, selectedPadId, commandedNoteRepeat);
     services.log (gc::core::io::LogSeverity::info,
-                  juce::String ("note moved at ") + juce::String (bank) + "/" + juce::String (pad)
-                      + " step " + juce::String (stepIndex) + ": " + juce::String (note) + " -> "
-                      + juce::String (newNote) + " (SetStepNoteCommand on the engine thread; undoable, AD-10)");
+                  gc::String ("note moved at ") + gc::String (bank) + "/" + gc::String (pad)
+                      + " step " + gc::String (stepIndex) + ": " + gc::String (note) + " -> "
+                      + gc::String (newNote) + " (SetStepNoteCommand on the engine thread; undoable, AD-10)");
 }
 
 void pushPresetKitReport (MainView* mainView, const ShellMirrors& mirrors, bool engineAvailable,
@@ -1824,7 +1824,7 @@ void servicePresetResult (PresetApplyPending& pending, std::int64_t docRevision,
     if (verdict == PresetVerdict::none)
         return;
     const bool isPattern = pending.patternName.isNotEmpty();
-    auto makeResult = [&] (Sequencer::PresetResult::Outcome outcome, const juce::String& reason)
+    auto makeResult = [&] (Sequencer::PresetResult::Outcome outcome, const gc::String& reason)
     {
         Sequencer::PresetResult result;
         result.outcome = outcome;
@@ -1854,20 +1854,20 @@ void servicePresetResult (PresetApplyPending& pending, std::int64_t docRevision,
         mirrors.tempoCommandsInFlight = 0;
     }
     pushProgramsToViews (mainView, mirrors, names, selectedPadId, commandedNoteRepeat);
-    const juce::String prefix = isPattern ? juce::String ("pattern not loaded: ") : juce::String();
+    const gc::String prefix = isPattern ? gc::String ("pattern not loaded: ") : gc::String();
     if (verdict == PresetVerdict::refused)
     {
-        const juce::String text = refusalTextFor (refusal);
+        const gc::String text = refusalTextFor (refusal);
         push (makeResult (Sequencer::PresetResult::Outcome::refused, prefix + text));
         services.log (gc::core::io::LogSeverity::warning,
-                      isPattern ? prefix + text : juce::String ("preset refused by the engine: " + text));
+                      isPattern ? prefix + text : gc::String ("preset refused by the engine: " + text));
         return;
     }
-    const juce::String timeout = "no verdict from the engine within 3 s";
+    const gc::String timeout = "no verdict from the engine within 3 s";
     push (makeResult (Sequencer::PresetResult::Outcome::refused, prefix + timeout));
     services.log (gc::core::io::LogSeverity::warning,
                   isPattern ? prefix + timeout
-                            : juce::String ("preset apply timed out (no doc revision, no refusal)"));
+                            : gc::String ("preset apply timed out (no doc revision, no refusal)"));
 }
 
 } // namespace gc::ui::shell

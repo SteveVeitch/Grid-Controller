@@ -218,7 +218,7 @@ TEST_CASE ("import: a well-formed WAV lands as a byte-identical blob and a lower
 
     // The hash is the lowercase SHA-256 over the raw source bytes, computed
     // independently here against the importer's result.
-    const juce::String expectedHash = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
+    const gc::String expectedHash = juce::SHA256 (bytes.data(), bytes.size()).toHexString();
     CHECK (result.hashHex == expectedHash);
     CHECK (result.hashHex == result.hashHex.toLowerCase());
     CHECK (result.hashHex.length() == 64);
@@ -319,7 +319,7 @@ TEST_CASE ("re-import through a different logical path is idempotent: one blob -
     CHECK (second.alreadyInIndex);
 
     // One blob, one entry; the display name updated; the tags preserved.
-    std::vector<juce::String> storeNames;
+    std::vector<gc::String> storeNames;
     REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
     CHECK (storeNames.size() == 1);
     CHECK (index.size() == 1);
@@ -345,7 +345,7 @@ TEST_CASE ("a malformed or corrupt source is refused visibly and leaves nothing 
 
     // Not audio at all: the decode stage refuses naming the path.
     const auto garbage = dir.getChildFile ("garbage.wav");
-    const juce::String garbageText = "this is definitely not audio";
+    const gc::String garbageText = "this is definitely not audio";
     REQUIRE (gc::testsupport::writeFileBytes (fs, garbage.getFullPathName(), garbageText.toRawUTF8(), (std::size_t) garbageText.length()));
     gc::core::project::Importer::Result garbageResult;
     auto refused = importer.import (garbage.getFullPathName(), "garbage", index, garbageResult);
@@ -387,7 +387,7 @@ TEST_CASE ("a malformed or corrupt source is refused visibly and leaves nothing 
     CHECK (index.size() == 0);
 
     // No blob at all in the store after any of the refusals.
-    std::vector<juce::String> storeNames;
+    std::vector<gc::String> storeNames;
     REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
     CHECK (storeNames.empty());
 
@@ -424,11 +424,11 @@ TEST_CASE ("oversize sources are refused with the numbers - no partial write")
     gc::core::project::Importer decodeCapped (fs, fs, store.getFullPathName(), gc::core::kMaxImportBytes, 10);
     refused = decodeCapped.import (source.getFullPathName(), "too long", index, result);
     CHECK_FALSE (refused.ok);
-    CHECK (refused.reason.contains (juce::String (4800)));
-    CHECK (refused.reason.contains (juce::String (10)));
+    CHECK (refused.reason.contains (gc::String (4800)));
+    CHECK (refused.reason.contains (gc::String (10)));
     CHECK (index.size() == 0);
 
-    std::vector<juce::String> storeNames;
+    std::vector<gc::String> storeNames;
     REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
     CHECK (storeNames.empty()); // no partial blob anywhere
 
@@ -468,7 +468,7 @@ TEST_CASE ("an injected source-read or store-write failure leaves no partial blo
     CHECK (refused.reason.contains ("source.wav"));
     CHECK (refused.reason.contains ("write"));
     CHECK (index.size() == 0);
-    std::vector<juce::String> storeNames;
+    std::vector<gc::String> storeNames;
     REQUIRE (realFs.enumerate (store.getFullPathName(), storeNames).ok);
     CHECK (storeNames.empty()); // no partial blob, no surviving temp
     fs.failWrite = false;
@@ -509,7 +509,7 @@ TEST_CASE ("a truncated AIFF is refused visibly: the truncation guard fires wher
     CHECK (refused.reason.contains ("truncated"));
     CHECK (refused.reason.contains ("4410 payload bytes"));
     CHECK (index.size() == 0);
-    std::vector<juce::String> storeNames;
+    std::vector<gc::String> storeNames;
     REQUIRE (fs.enumerate (store.getFullPathName(), storeNames).ok);
     CHECK (storeNames.empty()); // no blob, no surviving temp
 
@@ -524,14 +524,14 @@ TEST_CASE ("a v1 index migrates to v3 in place; an unknown newer version refuses
 
     // A story-3 v1 file: entries carry hash+name only.
     const auto v1 = R"({ "format_version": 1, "entries": [ { "hash": ")"
-                  + juce::String::repeatedString ("a", 64) + R"(", "name": "kick one-shot" } ] })";
+                  + gc::String::repeatedString ("a", 64) + R"(", "name": "kick one-shot" } ] })";
     REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), v1).ok);
 
     gc::core::project::LibraryIndex index;
     REQUIRE (index.load (fs, indexFile.getFullPathName()).ok);
     CHECK (index.size() == 1);
-    CHECK (index.lookup (juce::String::repeatedString ("a", 64)));
-    CHECK (index.nameFor (juce::String::repeatedString ("a", 64)) == "kick one-shot");
+    CHECK (index.lookup (gc::String::repeatedString ("a", 64)));
+    CHECK (index.nameFor (gc::String::repeatedString ("a", 64)) == "kick one-shot");
 
     // Migration: entries kept, tags empty, metadata defaulted, origin the
     // v3 default ("import" — the recorded-source marking did not exist yet).
@@ -549,7 +549,7 @@ TEST_CASE ("a v1 index migrates to v3 in place; an unknown newer version refuses
     // entry) and reloads.
     REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
     const auto savedBytes = gc::testsupport::readFileBytes (fs, indexFile.getFullPathName());
-    const auto text = juce::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
+    const auto text = gc::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
     const auto parsed = juce::JSON::parse (text);
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 3);
     CHECK (text.contains ("\"tags\""));
@@ -580,8 +580,8 @@ TEST_CASE ("a v1 index migrates to v3 in place; an unknown newer version refuses
 TEST_CASE ("tags and search: set - remove - case-insensitive queries - visible refusals")
 {
     gc::core::project::LibraryIndex index;
-    const auto hashA = juce::String::repeatedString ("a", 64);
-    const auto hashB = juce::String::repeatedString ("b", 64);
+    const auto hashA = gc::String::repeatedString ("a", 64);
+    const auto hashB = gc::String::repeatedString ("b", 64);
     REQUIRE (index.registerHash (hashA, "kick one-shot").ok);
     REQUIRE (index.registerHash (hashB, "snare one-shot").ok);
 
@@ -609,10 +609,10 @@ TEST_CASE ("tags and search: set - remove - case-insensitive queries - visible r
     CHECK (index.search ("", "drums").empty());
     CHECK (index.nameFor (hashA) == "kick one-shot"); // untagging keeps the entry
 
-    auto refused = index.setTags (juce::String::repeatedString ("c", 64), { "x" });
+    auto refused = index.setTags (gc::String::repeatedString ("c", 64), { "x" });
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("no entry with that hash"));
-    refused = index.removeTag (juce::String::repeatedString ("d", 64), "x");
+    refused = index.removeTag (gc::String::repeatedString ("d", 64), "x");
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("no entry with that hash"));
 }
@@ -835,7 +835,7 @@ TEST_CASE ("audition: one voice — a second load while playing refuses - stop t
 
 TEST_CASE ("asset commands: inverse diffs - duplicate-add and remove-missing refused visibly")
 {
-    const auto hash = juce::String::repeatedString ("e", 64);
+    const auto hash = gc::String::repeatedString ("e", 64);
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -853,14 +853,14 @@ TEST_CASE ("asset commands: inverse diffs - duplicate-add and remove-missing ref
     // An uppercase case variant is the same asset (AD-9: lowercase canonical):
     // the command boundary canonicalizes, so the duplicate-add refusal holds.
     refused = stack.push (std::make_unique<gc::core::undo::AddAssetCommand> (
-                 gc::core::project::AssetRef { juce::String::repeatedString ("E", 64) }));
+                 gc::core::project::AssetRef { gc::String::repeatedString ("E", 64) }));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("already exists"));
     CHECK (doc.assets.size() == 1);
     CHECK (doc.assets[0].hashHex == hash); // the stored form stays lowercase
 
     // Remove of a missing hash: refused visibly.
-    refused = stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { juce::String::repeatedString ("f", 64) }));
+    refused = stack.push (std::make_unique<gc::core::undo::RemoveAssetCommand> (gc::core::project::AssetRef { gc::String::repeatedString ("f", 64) }));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("no asset with hash"));
     CHECK (doc.assets.size() == 1);
@@ -875,11 +875,11 @@ TEST_CASE ("asset commands: inverse diffs - duplicate-add and remove-missing ref
 
 TEST_CASE ("asset command records round trip through the persisted-history factory")
 {
-    const auto hash = juce::String::repeatedString ("9", 64);
+    const auto hash = gc::String::repeatedString ("9", 64);
 
     // addAsset: forward adds, inverse removes.
     gc::core::undo::CommandPair addPair;
-    juce::String reason;
+    gc::String reason;
     gc::core::project::AssetRef asset { hash };
     REQUIRE (gc::core::undo::makeCommandPairFromRecord ("addAsset", gc::core::project::assetToVar (asset), addPair, reason));
     ProjectDoc doc;
@@ -941,8 +941,8 @@ TEST_CASE ("hostile containers: channel counts and truncation are refused with t
     auto refused = importer.import (hostile.getFullPathName(), "too many channels", index, result);
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("three-channel.wav"));
-    CHECK (refused.reason.contains (juce::String (3)));
-    CHECK (refused.reason.contains (juce::String (gc::core::kMaxImportChannels)));
+    CHECK (refused.reason.contains (gc::String (3)));
+    CHECK (refused.reason.contains (gc::String (gc::core::kMaxImportChannels)));
     CHECK (index.size() == 0);
 
     // Stereo is still inside the budget.
@@ -1098,7 +1098,7 @@ TEST_CASE ("the capture commit hashes the CORE-PRODUCED canonical WAV and is ide
     {
         // Decode through the guarded reader over the blob bytes.
         gc::core::project::GuardedReader guarded;
-        juce::String guardReason;
+        gc::String guardReason;
         REQUIRE (gc::core::project::openGuardedReader (blobBytes, gc::core::kMaxDecodedSamples, guarded, guardReason).ok);
         REQUIRE (guarded.lengthSamples == takeFrames);
         gc::AudioBuffer<float> window (1, (int) takeFrames);
@@ -1164,7 +1164,7 @@ TEST_CASE ("the trim mint honors the range sample-exactly and leaves the source 
     // The mint's content is exactly the source's [240, 720) window.
     const auto mintedBytes = gc::testsupport::readFileBytes (fs, importer.blobPathFor (minted.hashHex));
     gc::core::project::GuardedReader guarded;
-    juce::String guardReason;
+    gc::String guardReason;
     REQUIRE (gc::core::project::openGuardedReader (mintedBytes, gc::core::kMaxDecodedSamples, guarded, guardReason).ok);
     REQUIRE (guarded.lengthSamples == 480);
     gc::AudioBuffer<float> window (1, 480);
@@ -1255,8 +1255,8 @@ TEST_CASE ("a v2 index migrates to v3 with the origin defaulted; a v3 origin rou
     const auto indexFile = dir.getChildFile ("library-index.json");
 
     // A story-4 v2 file: entries carry hash+name+tags+meta (no origin field).
-    const auto v2 = juce::String (R"({ "format_version": 2, "entries": [ { "hash": ")")
-                    + juce::String::repeatedString ("b", 64)
+    const auto v2 = gc::String (R"({ "format_version": 2, "entries": [ { "hash": ")")
+                    + gc::String::repeatedString ("b", 64)
                     + R"(", "name": "snare one-shot", "tags": ["drums"],
                         "meta": { "format": "wav", "sample_rate": 48000, "channels": 1, "bits": 16, "length_samples": 24000 } } ] })";
     REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), v2).ok);
@@ -1276,7 +1276,7 @@ TEST_CASE ("a v2 index migrates to v3 with the origin defaulted; a v3 origin rou
     // The next save stamps 3 and the origin round-trips exactly.
     REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
     const auto saved = gc::testsupport::readFileBytes (fs, indexFile.getFullPathName());
-    const auto parsed = juce::JSON::parse (juce::String::fromUTF8 (saved.data(), (int) saved.size()));
+    const auto parsed = juce::JSON::parse (gc::String::fromUTF8 (saved.data(), (int) saved.size()));
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == 3);
 
     // A capture-marked entry round-trips its "capture" origin exactly.
@@ -1286,16 +1286,16 @@ TEST_CASE ("a v2 index migrates to v3 with the origin defaulted; a v3 origin rou
     captureMeta.channels = 1;
     captureMeta.bits = 32;
     captureMeta.lengthSamples = 480;
-    REQUIRE (index.registerImported (juce::String::repeatedString ("c", 64), "Take 1", captureMeta, "capture").ok);
+    REQUIRE (index.registerImported (gc::String::repeatedString ("c", 64), "Take 1", captureMeta, "capture").ok);
     REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
     gc::core::project::LibraryIndex reloaded;
     REQUIRE (reloaded.load (fs, indexFile.getFullPathName()).ok);
-    CHECK (reloaded.originFor (juce::String::repeatedString ("c", 64)) == "capture");
-    CHECK (reloaded.originFor (juce::String::repeatedString ("b", 64)) == "import");
+    CHECK (reloaded.originFor (gc::String::repeatedString ("c", 64)) == "capture");
+    CHECK (reloaded.originFor (gc::String::repeatedString ("b", 64)) == "import");
 
     // A v3 file whose entry carries an unknown origin refuses naming the field.
     const auto badOrigin = R"({ "format_version": 3, "entries": [ { "hash": ")"
-                           + juce::String::repeatedString ("d", 64) + R"(", "name": "x", "origin": "live" } ] })";
+                           + gc::String::repeatedString ("d", 64) + R"(", "name": "x", "origin": "live" } ] })";
     REQUIRE (gc::core::project::writeAtomically (fs, indexFile.getFullPathName(), badOrigin).ok);
     gc::core::project::LibraryIndex refused;
     auto status = refused.load (fs, indexFile.getFullPathName());
@@ -1328,16 +1328,16 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     std::vector<char> container;
     REQUIRE (gc::core::project::Importer::canonicalWavBytes (
                  std::vector<const float*> { pcm.data() }.data(), (std::int64_t) frames, 1, 48000, container).ok);
-    const juce::String hash = juce::SHA256 (container.data(), container.size()).toHexString().toLowerCase();
+    const gc::String hash = juce::SHA256 (container.data(), container.size()).toHexString().toLowerCase();
     REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (hash).getFullPathName(), container.data(), container.size()).ok);
 
     gc::core::project::LibraryIndex index;
     gc::core::project::Importer importer (fs, fs, dir.getFullPathName());
 
     // The mint: stereo-interleaved float32, no header, byte length = frames×8.
-    juce::String cachePath;
+    gc::String cachePath;
     std::int64_t cacheFrames = 0;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (importer.mintStreamCache (hash, 48000, cachePath, cacheFrames, reason).ok);
     CHECK (cacheFrames == (std::int64_t) frames);
     CHECK (cachePath == gc::core::project::Importer::streamCachePathFor (dir.getFullPathName(), hash, 48000));
@@ -1365,7 +1365,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     CHECK (cacheFloats[(std::size_t) frames * 2 - 1] == 0.25f);
 
     // Idempotence: the re-mint reuses the cache (the same bytes, no rewrite).
-    juce::String cachePath2;
+    gc::String cachePath2;
     std::int64_t cacheFrames2 = 0;
     REQUIRE (importer.mintStreamCache (hash, 48000, cachePath2, cacheFrames2, reason).ok);
     CHECK (cacheFrames2 == cacheFrames);    std::vector<char> cacheBytes2;
@@ -1390,7 +1390,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
         REQUIRE (fs.remove (cachePath).ok);
         REQUIRE (gc::core::project::writeAtomically (fs, cachePath, cacheBytes.data(), cacheBytes.size() / 2).ok);
     }
-    juce::String cachePath3;
+    gc::String cachePath3;
     std::int64_t cacheFrames3 = 0;
     REQUIRE (importer.mintStreamCache (hash, 48000, cachePath3, cacheFrames3, reason).ok);
     CHECK (cacheFrames3 == cacheFrames);
@@ -1417,9 +1417,9 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     std::vector<char> halfContainer;
     REQUIRE (gc::core::project::Importer::canonicalWavBytes (
                  std::vector<const float*> { half.data() }.data(), (std::int64_t) halfFrames, 1, 24000, halfContainer).ok);
-    const juce::String halfHash = juce::SHA256 (halfContainer.data(), halfContainer.size()).toHexString().toLowerCase();
+    const gc::String halfHash = juce::SHA256 (halfContainer.data(), halfContainer.size()).toHexString().toLowerCase();
     REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (halfHash).getFullPathName(), halfContainer.data(), halfContainer.size()).ok);
-    juce::String halfPath;
+    gc::String halfPath;
     std::int64_t halfOut = 0;
     REQUIRE (importer.mintStreamCache (halfHash, 48000, halfPath, halfOut, reason).ok);
     CHECK (halfOut == (std::int64_t) halfFrames * 2);   // the shared rule's floored length
@@ -1455,10 +1455,10 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
         std::vector<char> stereoContainer;
         REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar.data(), (std::int64_t) stereoFrames,
                                                                  2, 48000, stereoContainer).ok);
-        const juce::String stereoHash = juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString().toLowerCase();
+        const gc::String stereoHash = juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString().toLowerCase();
         REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (stereoHash).getFullPathName(),
                                                      stereoContainer.data(), stereoContainer.size()).ok);
-        juce::String stereoPath;
+        gc::String stereoPath;
         std::int64_t stereoOut = 0;
         REQUIRE (importer.mintStreamCache (stereoHash, 48000, stereoPath, stereoOut, reason).ok);
         CHECK (stereoOut == (std::int64_t) stereoFrames);
@@ -1493,10 +1493,10 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
         std::vector<char> stereoContainer;
         REQUIRE (gc::core::project::Importer::canonicalWavBytes (planar.data(), (std::int64_t) stereoFrames,
                                                                  2, 24000, stereoContainer).ok);
-        const juce::String stereoHash = juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString().toLowerCase();
+        const gc::String stereoHash = juce::SHA256 (stereoContainer.data(), stereoContainer.size()).toHexString().toLowerCase();
         REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (stereoHash).getFullPathName(),
                                                      stereoContainer.data(), stereoContainer.size()).ok);
-        juce::String stereoPath;
+        gc::String stereoPath;
         std::int64_t stereoOut = 0;
         REQUIRE (importer.mintStreamCache (stereoHash, 48000, stereoPath, stereoOut, reason).ok);
         CHECK (stereoOut == (std::int64_t) stereoFrames * 2);
@@ -1530,7 +1530,7 @@ TEST_CASE ("story 15: the stream cache mint is byte-deterministic, idempotent an
     REQUIRE (gc::core::project::writeAtomically (fs, otherStore.getChildFile (hash).getFullPathName(),
                                                  container.data(), container.size()).ok);
     gc::core::project::Importer orphanImporter (fs, fs, otherStore.getFullPathName());
-    juce::String orphanPath;
+    gc::String orphanPath;
     std::int64_t orphanFrames = 0;
     CHECK_FALSE (orphanImporter.mintStreamCache (hash, 48000, orphanPath, orphanFrames, reason).ok);
     CHECK (reason.contains ("stream cache directory"));
@@ -1563,14 +1563,14 @@ TEST_CASE ("story 15 regression: a LONG rate-converted source mints every frame 
     std::vector<char> container;
     REQUIRE (gc::core::project::Importer::canonicalWavBytes (
                  std::vector<const float*> { pcm.data() }.data(), (std::int64_t) frames, 1, 44100, container).ok);
-    const juce::String hash = juce::SHA256 (container.data(), container.size()).toHexString().toLowerCase();
+    const gc::String hash = juce::SHA256 (container.data(), container.size()).toHexString().toLowerCase();
     REQUIRE (gc::core::project::writeAtomically (fs, dir.getChildFile (hash).getFullPathName(),
                                                  container.data(), container.size()).ok);
 
     gc::core::project::Importer importer (fs, fs, dir.getFullPathName());
-    juce::String cachePath;
+    gc::String cachePath;
     std::int64_t cacheFrames = 0;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (importer.mintStreamCache (hash, 48000, cachePath, cacheFrames, reason).ok);
 
     const std::int64_t expected = (std::int64_t) frames * 48000 / 44100;   // the shared floored rule
@@ -1629,8 +1629,8 @@ TEST_CASE ("the library index find() hands back stable storage (entries() is a c
     meta.bits = 24;
     meta.lengthSamples = 12345;
 
-    const juce::String hashA (juce::String::repeatedString ("ab", 32).toLowerCase());
-    const juce::String hashB (juce::String::repeatedString ("cd", 32).toLowerCase());
+    const gc::String hashA (gc::String::repeatedString ("ab", 32).toLowerCase());
+    const gc::String hashB (gc::String::repeatedString ("cd", 32).toLowerCase());
     REQUIRE (index.registerImported (hashA, "Row A", meta).ok);
     REQUIRE (index.registerImported (hashB, "Row B", meta).ok);
 
@@ -1649,7 +1649,7 @@ TEST_CASE ("the library index find() hands back stable storage (entries() is a c
     CHECK (row->hashHex == hashA);
     CHECK (index.find (hashA.toUpperCase()) == row);   // canonical lookup
 
-    CHECK (index.find (juce::String::repeatedString ("0", 64)) == nullptr);
+    CHECK (index.find (gc::String::repeatedString ("0", 64)) == nullptr);
 }
 
 //==============================================================================
@@ -1665,17 +1665,17 @@ TEST_CASE ("story 24 A9: 500 distinct imports land as 500 blobs and 500 entries;
     gc::core::project::Importer importer (fs, fs, "/store");
 
     constexpr int kFileCount = 500;
-    std::vector<juce::String> paths;
+    std::vector<gc::String> paths;
     paths.reserve (kFileCount);
     for (int i = 0; i < kFileCount; ++i)
     {
         const auto bytes = makeWavBytes (1, 48000, 100 + i);
-        const auto path = juce::String ("/src/take-") + juce::String (i) + ".wav";
+        const auto path = gc::String ("/src/take-") + gc::String (i) + ".wav";
         REQUIRE (gc::testsupport::writeFileBytes (fs, path, bytes.data(), bytes.size()));
         paths.push_back (path);
 
         gc::core::project::Importer::Result result;
-        REQUIRE (importer.import (path, "take " + juce::String (i), index, result).ok);
+        REQUIRE (importer.import (path, "take " + gc::String (i), index, result).ok);
         CHECK_FALSE (result.alreadyInStore);
         CHECK_FALSE (result.alreadyInIndex);
         CHECK (result.meta.format == "wav");
@@ -1700,7 +1700,7 @@ TEST_CASE ("story 24 A9: 500 distinct imports land as 500 blobs and 500 entries;
     for (int i = kFileCount - 1; i >= 0; --i)
     {
         gc::core::project::Importer::Result result;
-        REQUIRE (importer.import (paths[(std::size_t) i], "take " + juce::String (i), index, result).ok);
+        REQUIRE (importer.import (paths[(std::size_t) i], "take " + gc::String (i), index, result).ok);
         CHECK (result.alreadyInStore);
         CHECK (result.alreadyInIndex);
     }

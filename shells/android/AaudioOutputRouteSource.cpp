@@ -66,26 +66,26 @@ OutputRouteChange AaudioOutputRouteSource::pollOutputRoute()
                             const char* utf8 = env->GetStringUTFChars (name, nullptr);
                             if (utf8 != nullptr)
                             {
-                                change.deviceName = juce::String::fromUTF8 (utf8);
+                                change.deviceName = gc::String::fromUTF8 (utf8);
                                 env->ReleaseStringUTFChars (name, utf8);
                             }
                             env->DeleteLocalRef (name);
                         }
                     }
-                    change.reason = juce::String ("output route: ")
+                    change.reason = gc::String ("output route: ")
                                         + (change.route == OutputRoute::bluetooth ? "bluetooth (playback only)"
                                                                                   : change.route == OutputRoute::wired
                                                                                         ? "wired/other"
                                                                                         : "unknown")
                                         + " - \"" + change.deviceName + "\" (device id "
-                                        + juce::String ((int) deviceId) + ")";
+                                        + gc::String ((int) deviceId) + ")";
                 }
             }
             env->DeleteLocalRef (cls);
         }
     }
 
-    const juce::String key = juce::String ((int) change.route) + "|" + change.deviceName;
+    const gc::String key = gc::String ((int) change.route) + "|" + change.deviceName;
     change.changed = firstPoll_ ? true : key != lastRouteKey_;
     firstPoll_ = false;
     lastRouteKey_ = key;

@@ -17,7 +17,7 @@ gc::StringArray canonicalTags (const gc::StringArray& tags)
     gc::StringArray canonical;
     for (const auto& rawTag : tags)
     {
-        const juce::String tag = rawTag.trim();
+        const gc::String tag = rawTag.trim();
         if (tag.isEmpty())
             continue;
         bool duplicate = false;
@@ -96,9 +96,9 @@ juce::var metaToVar (const LibraryIndex::FormatMeta& meta)
 }
 } // namespace
 
-io::PortStatus LibraryIndex::registerHash (const juce::String& hashHex, const juce::String& name)
+io::PortStatus LibraryIndex::registerHash (const gc::String& hashHex, const gc::String& name)
 {
-    const juce::String canonical = canonicalHash (hashHex);
+    const gc::String canonical = canonicalHash (hashHex);
     if (! detail::isHexString (canonical))
         return io::PortStatus::failure ("library index: refused non-hex or empty hash (assets are hex content hashes)");
 
@@ -110,19 +110,19 @@ io::PortStatus LibraryIndex::registerHash (const juce::String& hashHex, const ju
     return io::PortStatus::success();
 }
 
-io::PortStatus LibraryIndex::registerImported (const juce::String& hashHex, const juce::String& name,
-                                               const FormatMeta& meta, const juce::String& origin)
+io::PortStatus LibraryIndex::registerImported (const gc::String& hashHex, const gc::String& name,
+                                               const FormatMeta& meta, const gc::String& origin)
 {
-    const juce::String canonical = canonicalHash (hashHex);
+    const gc::String canonical = canonicalHash (hashHex);
     if (! detail::isHexString (canonical))
         return io::PortStatus::failure ("library index: refused non-hex or empty hash (assets are hex content hashes)");
 
     // The origin marking must be one of the two named markings (AD-26) — a
     // typo'd origin is refused naming the field, never stored.
-    if (origin != juce::String (kOriginImport) && origin != juce::String (kOriginCapture))
+    if (origin != gc::String (kOriginImport) && origin != gc::String (kOriginCapture))
         return io::PortStatus::failure ("library index: refused origin '" + origin
-                                            + "' (the marking is '" + juce::String (kOriginImport)
-                                            + "' or '" + juce::String (kOriginCapture) + "')");
+                                            + "' (the marking is '" + gc::String (kOriginImport)
+                                            + "' or '" + gc::String (kOriginCapture) + "')");
 
     const auto it = entries_.find (canonical);
     if (it != entries_.end())
@@ -147,33 +147,33 @@ io::PortStatus LibraryIndex::registerImported (const juce::String& hashHex, cons
     return io::PortStatus::success();
 }
 
-bool LibraryIndex::lookup (const juce::String& hashHex) const
+bool LibraryIndex::lookup (const gc::String& hashHex) const
 {
     return entries_.find (canonicalHash (hashHex)) != entries_.end();
 }
 
-juce::String LibraryIndex::nameFor (const juce::String& hashHex) const
+gc::String LibraryIndex::nameFor (const gc::String& hashHex) const
 {
     const auto it = entries_.find (canonicalHash (hashHex));
-    return it != entries_.end() ? it->second.name : juce::String();
+    return it != entries_.end() ? it->second.name : gc::String();
 }
 
-juce::String LibraryIndex::originFor (const juce::String& hashHex) const
+gc::String LibraryIndex::originFor (const gc::String& hashHex) const
 {
     const auto it = entries_.find (canonicalHash (hashHex));
     // An absent entry reads as the migration default ("import"): the shells
     // only render indexed entries, so this is a defensive default, never a
     // silent rewrite.
-    return it != entries_.end() ? it->second.origin : juce::String (kOriginImport);
+    return it != entries_.end() ? it->second.origin : gc::String (kOriginImport);
 }
 
-const LibraryIndex::Entry* LibraryIndex::find (const juce::String& hashHexIn) const
+const LibraryIndex::Entry* LibraryIndex::find (const gc::String& hashHexIn) const
 {
     const auto it = entries_.find (canonicalHash (hashHexIn));
     return it != entries_.end() ? &it->second : nullptr;
 }
 
-io::PortStatus LibraryIndex::setTags (const juce::String& hashHex, const gc::StringArray& tags)
+io::PortStatus LibraryIndex::setTags (const gc::String& hashHex, const gc::StringArray& tags)
 {
     const auto it = entries_.find (canonicalHash (hashHex));
     if (it == entries_.end())
@@ -182,7 +182,7 @@ io::PortStatus LibraryIndex::setTags (const juce::String& hashHex, const gc::Str
     return io::PortStatus::success();
 }
 
-io::PortStatus LibraryIndex::removeTag (const juce::String& hashHex, const juce::String& tag)
+io::PortStatus LibraryIndex::removeTag (const gc::String& hashHex, const gc::String& tag)
 {
     const auto it = entries_.find (canonicalHash (hashHex));
     if (it == entries_.end())
@@ -196,10 +196,10 @@ io::PortStatus LibraryIndex::removeTag (const juce::String& hashHex, const juce:
     return io::PortStatus::success();
 }
 
-std::vector<LibraryIndex::Entry> LibraryIndex::search (const juce::String& nameQuery, const juce::String& tag) const
+std::vector<LibraryIndex::Entry> LibraryIndex::search (const gc::String& nameQuery, const gc::String& tag) const
 {
-    const juce::String query = nameQuery.trim();
-    const juce::String wantedTag = canonicalTag (tag);
+    const gc::String query = nameQuery.trim();
+    const gc::String wantedTag = canonicalTag (tag);
 
     std::vector<Entry> matches;
     for (const auto& [hash, entry] : entries_)
@@ -236,7 +236,7 @@ std::vector<LibraryIndex::Entry> LibraryIndex::entries() const
     return all;
 }
 
-io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const juce::String& logicalPath) const
+io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const gc::String& logicalPath) const
 {
     auto* object = new juce::DynamicObject();
     object->setProperty ("format_version", kIndexFormatVersion);
@@ -266,14 +266,14 @@ io::PortStatus LibraryIndex::save (io::IFileAccessPort& fs, const juce::String& 
     }
     object->setProperty ("entries", entries);
 
-    const juce::String jsonText = juce::JSON::toString (juce::var (object), true);
+    const gc::String jsonText = juce::JSON::toString (juce::var (object), true);
     auto status = writeAtomically (fs, logicalPath, jsonText);
     if (! status.ok)
         status.reason = "library index save to '" + logicalPath + "': " + status.reason;
     return status;
 }
 
-io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& logicalPath)
+io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const gc::String& logicalPath)
 {
     bool exists = false;
     if (auto s = fs.exists (logicalPath, exists); ! s.ok)
@@ -281,7 +281,7 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
     if (! exists)
         return io::PortStatus::failure ("library index load: '" + logicalPath + "' does not exist");
 
-    juce::String jsonText;
+    gc::String jsonText;
     if (auto s = readAllUtf8 (fs, logicalPath, jsonText); ! s.ok)
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': " + s.reason);
     const juce::var root = juce::JSON::parse (jsonText);
@@ -294,13 +294,13 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': the file has no integer format_version");
     if (version > kIndexFormatVersion || version < 1)
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': unsupported format_version (found "
-                                            + juce::String (version) + ", supported " + juce::String (kIndexFormatVersion) + ")");
+                                            + gc::String (version) + ", supported " + gc::String (kIndexFormatVersion) + ")");
 
     const auto entriesVar = object->getProperty ("entries");
     if (! entriesVar.isArray())
         return io::PortStatus::failure ("library index load from '" + logicalPath + "': 'entries' is not an array");
 
-    std::map<juce::String, Entry> loaded;
+    std::map<gc::String, Entry> loaded;
     // The v1→v2→v3 migration rule (AD-26): a pre-v3 file's entries default to
     // the "import" origin (the recorded-source marking did not exist yet); a
     // v3 file's entries parse their origin strictly.
@@ -309,8 +309,8 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
     {
         auto* entryObject = entryVar.getDynamicObject();
         Entry entry;
-        entry.hashHex = entryObject != nullptr ? entryObject->getProperty ("hash").toString() : juce::String();
-        entry.name = entryObject != nullptr ? entryObject->getProperty ("name").toString() : juce::String();
+        entry.hashHex = entryObject != nullptr ? entryObject->getProperty ("hash").toString() : gc::String();
+        entry.name = entryObject != nullptr ? entryObject->getProperty ("name").toString() : gc::String();
         if (! detail::isHexString (entry.hashHex))
             return io::PortStatus::failure ("library index load from '" + logicalPath + "': an entry has an empty or non-hex hash");
 
@@ -321,16 +321,16 @@ io::PortStatus LibraryIndex::load (io::IFileAccessPort& fs, const juce::String& 
 
         if (migrateOriginToV3)
         {
-            entry.origin = juce::String (kOriginImport);
+            entry.origin = gc::String (kOriginImport);
         }
         else
         {
-            entry.origin = entryObject != nullptr ? entryObject->getProperty ("origin").toString() : juce::String();
-            if (entry.origin != juce::String (kOriginImport) && entry.origin != juce::String (kOriginCapture))
+            entry.origin = entryObject != nullptr ? entryObject->getProperty ("origin").toString() : gc::String();
+            if (entry.origin != gc::String (kOriginImport) && entry.origin != gc::String (kOriginCapture))
                 return io::PortStatus::failure ("library index load from '" + logicalPath
                                                     + "': an entry's origin field is missing or not one of '"
-                                                    + juce::String (kOriginImport) + "'/'"
-                                                    + juce::String (kOriginCapture) + "' (found '"
+                                                    + gc::String (kOriginImport) + "'/'"
+                                                    + gc::String (kOriginCapture) + "' (found '"
                                                     + entry.origin + "')");
         }
 

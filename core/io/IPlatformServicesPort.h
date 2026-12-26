@@ -21,10 +21,10 @@ public:
     virtual ~IPlatformServicesPort() = default;
 
     // Visible diagnostics: mode/rate/buffer reports, fallback warnings, refusals.
-    virtual void log (LogSeverity severity, const juce::String& message) = 0;
+    virtual void log (LogSeverity severity, const gc::String& message) = 0;
 
     // App-scoped directory for logs and settings, expressed as a logical path
     // usable with IFileAccessPort (AD-11 — no absolute paths inside the core).
-    [[nodiscard]] virtual juce::String appDataDirectory() const = 0;
+    [[nodiscard]] virtual gc::String appDataDirectory() const = 0;
 };
 } // namespace gc::core::io

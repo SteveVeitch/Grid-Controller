@@ -87,8 +87,8 @@ public:
     // the export Engine, seeds the transport, and opens every destination
     // through the file port (the header is written with the exact sizes). A
     // refusal here creates/removes nothing beyond what it reports.
-    [[nodiscard]] io::PortStatus begin (const ExportRequest& request, const juce::String& outputPath,
-                                        const juce::String& stemDirectory);
+    [[nodiscard]] io::PortStatus begin (const ExportRequest& request, const gc::String& outputPath,
+                                        const gc::String& stemDirectory);
 
     // Renders at most `maxFrames` (in the project rate, rounded down to whole
     // 256-frame blocks, capped at kExportChunkFrames). Returns true once the
@@ -115,12 +115,12 @@ public:
 
     // The stems' file names (the ONE home the shells bind their platform
     // documents to — the exporter writes these exact logical child names).
-    [[nodiscard]] static juce::String stemFileNameFor (int index, const juce::String& trackName);
+    [[nodiscard]] static gc::String stemFileNameFor (int index, const gc::String& trackName);
 
 private:
     struct Writer
     {
-        juce::String path;
+        gc::String path;
         io::FileHandle handle = io::kInvalidFileHandle;
         int inRate = 0;                 // the engine's render rate (the doc's)
         int outRate = 0;                // the deliverable rate
@@ -134,13 +134,13 @@ private:
         [[nodiscard]] bool isOpen() const noexcept { return handle != io::kInvalidFileHandle; }
     };
 
-    [[nodiscard]] io::PortStatus openWriter (Writer& writer, const juce::String& path);
+    [[nodiscard]] io::PortStatus openWriter (Writer& writer, const gc::String& path);
     [[nodiscard]] io::PortStatus appendWriterBlock (Writer& writer, const float* left, const float* right,
                                                     int frames);
     [[nodiscard]] io::PortStatus finishWriter (Writer& writer);
     void closeWriter (Writer& writer);
     void closeAndRemoveAll();
-    [[nodiscard]] io::PortStatus failResult (const juce::String& reason);
+    [[nodiscard]] io::PortStatus failResult (const gc::String& reason);
 
     project::ProjectController& controller_;
     io::IFileAccessPort& storeFs_;

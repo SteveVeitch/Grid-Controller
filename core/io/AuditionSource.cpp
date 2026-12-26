@@ -27,7 +27,7 @@ void AuditionSource::stop()
     playing_.store (false, std::memory_order_release);
 }
 
-PortStatus AuditionSource::load (IFileAccessPort& fs, const juce::String& blobLogicalPath, double streamRate)
+PortStatus AuditionSource::load (IFileAccessPort& fs, const gc::String& blobLogicalPath, double streamRate)
 {
     if (playing_.load (std::memory_order_acquire))
         return PortStatus::failure ("audition of '" + blobLogicalPath
@@ -53,7 +53,7 @@ PortStatus AuditionSource::load (IFileAccessPort& fs, const juce::String& blobLo
     return PortStatus::success();
 }
 
-PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& blobLogicalPath, double streamRate)
+PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const gc::String& blobLogicalPath, double streamRate)
 {
     // Bounded read of the blob through the port (the blob was written by the
     // importer from validated bytes; the budget guard is defence in depth).
@@ -79,8 +79,8 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
             {
                 gc::ignoreUnused (fs.close (handle));
                 return PortStatus::failure ("audition of '" + blobLogicalPath + "': refused: the blob is "
-                                                + juce::String ((std::int64_t) bytes.size()) + " bytes, above the "
-                                                + juce::String ((std::int64_t) gc::core::kMaxImportBytes) + "-byte budget");
+                                                + gc::String ((std::int64_t) bytes.size()) + " bytes, above the "
+                                                + gc::String ((std::int64_t) gc::core::kMaxImportBytes) + "-byte budget");
             }
         }
         if (auto s = fs.close (handle); ! s.ok)
@@ -114,15 +114,15 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
     if (decodedLength <= 0)
         return PortStatus::failure ("audition of '" + blobLogicalPath + "': decode refused: it decodes to no samples");
     if (decodedLength > gc::core::kMaxDecodedSamples)
-        return PortStatus::failure ("audition of '" + blobLogicalPath + "': refused: " + juce::String ((std::int64_t) decodedLength)
-                                        + " samples is above the " + juce::String ((std::int64_t) gc::core::kMaxDecodedSamples)
+        return PortStatus::failure ("audition of '" + blobLogicalPath + "': refused: " + gc::String ((std::int64_t) decodedLength)
+                                        + " samples is above the " + gc::String ((std::int64_t) gc::core::kMaxDecodedSamples)
                                         + "-sample decode budget");
     // Checked before any buffer is sized: a hostile channel count must be a
     // visible refusal naming the count, never a gigabyte-scale allocation.
     if (reader->numChannels == 0 || reader->numChannels > (unsigned int) gc::core::kMaxImportChannels)
-        return PortStatus::failure (juce::String ("audition of '") + blobLogicalPath + "': decode refused: "
-                                        + juce::String ((std::int64_t) reader->numChannels) + " channels is outside 1.."
-                                        + juce::String (gc::core::kMaxImportChannels)
+        return PortStatus::failure (gc::String ("audition of '") + blobLogicalPath + "': decode refused: "
+                                        + gc::String ((std::int64_t) reader->numChannels) + " channels is outside 1.."
+                                        + gc::String (gc::core::kMaxImportChannels)
                                         + " (the app is mono/stereo end to end)");
 
     // Truncation guard mirroring the importer's (MP3 exempt — its length comes
@@ -135,12 +135,12 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
                                               * (((std::int64_t) reader->bitsPerSample + 7) / 8);
         const std::int64_t claimedPayloadBytes = decodedLength * bytesPerFrame;
         if (claimedPayloadBytes > (std::int64_t) bytes.size())
-            return PortStatus::failure (juce::String ("audition of '") + blobLogicalPath
+            return PortStatus::failure (gc::String ("audition of '") + blobLogicalPath
                                             + "': decode refused: truncated — the container claims "
-                                            + juce::String (decodedLength) + " samples ("
-                                            + juce::String (claimedPayloadBytes)
+                                            + gc::String (decodedLength) + " samples ("
+                                            + gc::String (claimedPayloadBytes)
                                             + " payload bytes) but the file holds only "
-                                            + juce::String ((std::int64_t) bytes.size()) + " bytes");
+                                            + gc::String ((std::int64_t) bytes.size()) + " bytes");
     }
 
     const int channels = (int) reader->numChannels;
@@ -158,8 +158,8 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
             float* pointers[2] { decoded.getWritePointer (0) + done,
                                  channels > 1 ? decoded.getWritePointer (1) + done : nullptr };
             if (! reader->read (pointers, channels, done, chunk))
-                return PortStatus::failure (juce::String ("audition of '") + blobLogicalPath + "': decode failed mid-stream at sample "
-                                                + juce::String ((std::int64_t) done));
+                return PortStatus::failure (gc::String ("audition of '") + blobLogicalPath + "': decode failed mid-stream at sample "
+                                                + gc::String ((std::int64_t) done));
             done += chunk;
         }
     }

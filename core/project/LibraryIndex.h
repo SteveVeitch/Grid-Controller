@@ -42,7 +42,7 @@ public:
     // A defaulted meta (all zeros) marks an entry migrated from a v1 index.
     struct FormatMeta
     {
-        juce::String format;             // "wav" | "aiff" | "mp3" (importer-detected)
+        gc::String format;             // "wav" | "aiff" | "mp3" (importer-detected)
         int sampleRate = 0;              // Hz
         int channels = 0;
         int bits = 0;                    // bits per sample as the container stores it
@@ -53,12 +53,12 @@ public:
 
     struct Entry
     {
-        juce::String hashHex;
-        juce::String name;   // display name only, never a path
+        gc::String hashHex;
+        gc::String name;   // display name only, never a path
         gc::StringArray tags;   // search metadata (AD-26); never in project files
         FormatMeta meta;
         bool hasMeta = false;         // false for entries migrated from a v1 index
-        juce::String origin = "import";   // v3 recorded-origin marking (import | capture)
+        gc::String origin = "import";   // v3 recorded-origin marking (import | capture)
 
         bool operator== (const Entry&) const = default;
     };
@@ -66,7 +66,7 @@ public:
     // Registers (or renames) an entry. The hash is opaque hex here. When the
     // entry already exists the display name is overwritten and the tags and
     // metadata are preserved (the idempotent re-import contract).
-    [[nodiscard]] io::PortStatus registerHash (const juce::String& hashHex, const juce::String& name);
+    [[nodiscard]] io::PortStatus registerHash (const gc::String& hashHex, const gc::String& name);
 
     // Registers an imported entry with its decoded metadata. Same rename
     // semantics as registerHash: the display name and metadata update, the tags
@@ -74,39 +74,39 @@ public:
     // `origin` is the v3 recorded-origin marking ("import" default; the
     // capture commit passes "capture"; a mint passes its source's origin).
     // The marking is set at FIRST registration and never rewritten.
-    [[nodiscard]] io::PortStatus registerImported (const juce::String& hashHex, const juce::String& name,
+    [[nodiscard]] io::PortStatus registerImported (const gc::String& hashHex, const gc::String& name,
                                                    const FormatMeta& meta,
-                                                   const juce::String& origin = juce::String (kOriginImport));
+                                                   const gc::String& origin = gc::String (kOriginImport));
 
-    [[nodiscard]] bool lookup (const juce::String& hashHex) const;
+    [[nodiscard]] bool lookup (const gc::String& hashHex) const;
 
-    [[nodiscard]] juce::String nameFor (const juce::String& hashHex) const;
+    [[nodiscard]] gc::String nameFor (const gc::String& hashHex) const;
 
     // The entry's recorded-origin marking ("import" when the entry is absent —
     // the migration default; the shells only render indexed entries).
-    [[nodiscard]] juce::String originFor (const juce::String& hashHex) const;
+    [[nodiscard]] gc::String originFor (const gc::String& hashHex) const;
 
     // The entry for `hashHex`, or nullptr when absent. The pointer refers into
     // the index's own storage and stays valid until the index is mutated — use
     // THIS for the row's fields. entries() returns a COPY, so a pointer taken
     // into its result dangles the moment the temporary dies (the shell UAF that
     // ASan found on 2026-12-10); never derive a row pointer from entries().
-    [[nodiscard]] const Entry* find (const juce::String& hashHexIn) const;
+    [[nodiscard]] const Entry* find (const gc::String& hashHexIn) const;
 
     [[nodiscard]] std::size_t size() const { return entries_.size(); }
 
     // Replaces the tag set of an entry (trimmed, deduplicated, order kept).
     // Refused visibly for an unknown hash.
-    [[nodiscard]] io::PortStatus setTags (const juce::String& hashHex, const gc::StringArray& tags);
+    [[nodiscard]] io::PortStatus setTags (const gc::String& hashHex, const gc::StringArray& tags);
 
     // Removes one tag (case-insensitive). Refused visibly for an unknown hash;
     // removing a tag the entry does not carry is a visible no-op.
-    [[nodiscard]] io::PortStatus removeTag (const juce::String& hashHex, const juce::String& tag);
+    [[nodiscard]] io::PortStatus removeTag (const gc::String& hashHex, const gc::String& tag);
 
     // Search (CAP-2): entries whose display name contains `nameQuery`
     // (case-insensitive substring) and, when `tag` is non-empty, whose tag set
     // contains that tag (case-insensitive). Empty nameQuery matches every name.
-    [[nodiscard]] std::vector<Entry> search (const juce::String& nameQuery, const juce::String& tag) const;
+    [[nodiscard]] std::vector<Entry> search (const gc::String& nameQuery, const gc::String& tag) const;
 
     // Entry iteration in hash order (the map's canonical order).
     [[nodiscard]] std::vector<Entry> entries() const;
@@ -115,13 +115,13 @@ public:
     // container (AD-9). The index has its own format_version field, versioned
     // like the container per AD-26 (its own count, starting at 1; story 4 is
     // 2; story 11's recorded-origin marking is 3).
-    [[nodiscard]] io::PortStatus save (io::IFileAccessPort& fs, const juce::String& logicalPath) const;
+    [[nodiscard]] io::PortStatus save (io::IFileAccessPort& fs, const gc::String& logicalPath) const;
 
     // Version-gated load; a missing file is a visible refusal (the caller — the
     // controller — decides what an absent index means for its open path). A v1
     // file migrates to v2 and a v2 file to v3 in place (origin defaulted
     // "import"); an unknown newer version refuses visibly.
-    [[nodiscard]] io::PortStatus load (io::IFileAccessPort& fs, const juce::String& logicalPath);
+    [[nodiscard]] io::PortStatus load (io::IFileAccessPort& fs, const gc::String& logicalPath);
 
 private:
     // The index is versioned like the container (AD-26); its version counts its
@@ -132,11 +132,11 @@ private:
 
     // AD-26 convention: hex content hashes are lowercase canonical — a hash's
     // case is never identity.
-    [[nodiscard]] static juce::String canonicalHash (const juce::String& hashHex) { return hashHex.toLowerCase(); }
+    [[nodiscard]] static gc::String canonicalHash (const gc::String& hashHex) { return hashHex.toLowerCase(); }
 
     // Tag identity is case-insensitive; the first spelling a user gave wins.
-    [[nodiscard]] static juce::String canonicalTag (const juce::String& tag) { return tag.trim(); }
+    [[nodiscard]] static gc::String canonicalTag (const gc::String& tag) { return tag.trim(); }
 
-    std::map<juce::String, Entry> entries_;
+    std::map<gc::String, Entry> entries_;
 };
 } // namespace gc::core::project

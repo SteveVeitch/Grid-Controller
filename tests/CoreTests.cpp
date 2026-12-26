@@ -197,10 +197,10 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
     CHECK (status.ok);
 
     // Enumeration sees the file by name.
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     CHECK_NOTHROW (status = fs.enumerate (dir.getFullPathName(), names));
     CHECK (status.ok);
-    CHECK (std::find (names.begin(), names.end(), juce::String ("roundtrip.bin")) != names.end());
+    CHECK (std::find (names.begin(), names.end(), gc::String ("roundtrip.bin")) != names.end());
 
     dir.deleteRecursively();
 }
@@ -212,7 +212,7 @@ TEST_CASE ("FS port failures surface a visible reason and no exception")
     gc::core::io::PortStatus status;
     gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
     std::size_t bytesRead = 0;
-    std::vector<juce::String> names;
+    std::vector<gc::String> names;
     std::uint8_t scratch = 0;
 
     const auto missing = juce::File::getSpecialLocation (juce::File::tempDirectory)

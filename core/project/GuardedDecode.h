@@ -57,5 +57,5 @@ struct GuardedReader
 [[nodiscard]] io::PortStatus openGuardedReader (const std::vector<char>& bytes,
                                                 std::int64_t maxDecodedSamples,
                                                 GuardedReader& out,
-                                                juce::String& outReason);
+                                                gc::String& outReason);
 } // namespace gc::core::project

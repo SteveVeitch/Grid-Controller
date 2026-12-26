@@ -12,9 +12,9 @@ namespace gc::core::io
 struct PortStatus
 {
     bool ok = false;
-    juce::String reason;
+    gc::String reason;
 
     [[nodiscard]] static PortStatus success() { return { true, {} }; }
-    [[nodiscard]] static PortStatus failure (juce::String why) { return { false, std::move (why) }; }
+    [[nodiscard]] static PortStatus failure (gc::String why) { return { false, std::move (why) }; }
 };
 } // namespace gc::core::io

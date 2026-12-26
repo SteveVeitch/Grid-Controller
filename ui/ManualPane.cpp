@@ -19,9 +19,9 @@ constexpr int calloutPadY = 8;
 constexpr int bodyBottomPad = 12;
 constexpr int tapSlopPx = 8;
 
-juce::String toJuceString (std::string_view text)
+gc::String toJuceString (std::string_view text)
 {
-    return juce::String (text.data(), (std::size_t) text.size());
+    return gc::String (text.data(), (std::size_t) text.size());
 }
 
 int textWidth (const juce::Font& font, std::string_view text)
@@ -416,7 +416,7 @@ void ManualPane::paint (juce::Graphics& g)
                 g.fillRect (cell);
                 g.setColour (juce::Colour (Pad::text));
                 g.setFont (15.0f);
-                g.drawText (juce::String (manual::content().chapters[(std::size_t) i].title),
+                g.drawText (gc::String (manual::content().chapters[(std::size_t) i].title),
                             cell.reduced (12, 0), juce::Justification::centredLeft, true);
             }
         }
@@ -542,7 +542,7 @@ void ManualPane::paint (juce::Graphics& g)
             titleArea.removeFromLeft (8);
         titleArea.removeFromRight (closeCell().getWidth() + 12);
 
-        juce::String title;
+        gc::String title;
         if (chapterView)
         {
             title = manual::content().chapters[(std::size_t) chapterIndex].title;
@@ -550,7 +550,7 @@ void ManualPane::paint (juce::Graphics& g)
         else
         {
             title = "USER MANUAL";
-            const juce::String version (manual::content().appVersion);
+            const gc::String version (manual::content().appVersion);
             if (version.isNotEmpty())
                 title += "  v" + version;
         }

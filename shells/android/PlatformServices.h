@@ -18,12 +18,12 @@ namespace gc::shell::android
 class AndroidPlatformServices final : public gc::core::io::IPlatformServicesPort
 {
 public:
-    void log (gc::core::io::LogSeverity severity, const juce::String& message) override;
+    void log (gc::core::io::LogSeverity severity, const gc::String& message) override;
 
     // App-scoped data directory, expressed as a logical path for IFileAccessPort
     // (AD-11 — no absolute paths inside the core). JUCE maps
     // File::userApplicationDataDirectory to the app-scoped dir on Android, via
     // the Application context com.rmsl.juce.JuceApp captured at process start.
-    [[nodiscard]] juce::String appDataDirectory() const override;
+    [[nodiscard]] gc::String appDataDirectory() const override;
 };
 } // namespace gc::shell::android

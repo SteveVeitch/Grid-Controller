@@ -34,7 +34,7 @@ using gc::core::io::PortStatus;
 inline juce::File scratchDirUnder (const char* prefix, const char* name)
 {
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getChildFile (juce::String (prefix) + name);
+                         .getChildFile (gc::String (prefix) + name);
     dir.deleteRecursively();
     dir.createDirectory();
     return dir;
@@ -49,7 +49,7 @@ inline gc::core::project::Track makeTrack (std::int64_t id, const char* name)
 }
 
 // A read-all helper for byte-for-byte file comparisons in the tests.
-inline std::vector<char> readFileBytes (gc::core::io::IFileAccessPort& fs, const juce::String& path)
+inline std::vector<char> readFileBytes (gc::core::io::IFileAccessPort& fs, const gc::String& path)
 {
     FileHandle handle = kInvalidFileHandle;
     if (! fs.open (path, FileAccessMode::read, handle).ok)
@@ -69,7 +69,7 @@ inline std::vector<char> readFileBytes (gc::core::io::IFileAccessPort& fs, const
 }
 
 // A write helper for fixture bytes (exercises the port, like the reader).
-inline bool writeFileBytes (gc::core::io::IFileAccessPort& fs, const juce::String& path, const void* bytes, std::size_t numBytes)
+inline bool writeFileBytes (gc::core::io::IFileAccessPort& fs, const gc::String& path, const void* bytes, std::size_t numBytes)
 {
     FileHandle handle = kInvalidFileHandle;
     if (! fs.open (path, FileAccessMode::write, handle).ok)
@@ -80,7 +80,7 @@ inline bool writeFileBytes (gc::core::io::IFileAccessPort& fs, const juce::Strin
     return wrote && flushed && closed;
 }
 
-inline bool fileExists (gc::core::io::IFileAccessPort& fs, const juce::String& path)
+inline bool fileExists (gc::core::io::IFileAccessPort& fs, const gc::String& path)
 {
     bool exists = false;
     return fs.exists (path, exists).ok && exists;
@@ -102,9 +102,9 @@ public:
     bool failClose = false;
     // A5 (F4): path-scoped because remove() also serves lock/temp cleanup —
     // empty means no removal fails.
-    juce::String failRemovePath;
+    gc::String failRemovePath;
 
-    [[nodiscard]] PortStatus open (const juce::String& p, FileAccessMode m, FileHandle& h) override { return inner.open (p, m, h); }
+    [[nodiscard]] PortStatus open (const gc::String& p, FileAccessMode m, FileHandle& h) override { return inner.open (p, m, h); }
 
     [[nodiscard]] PortStatus read (FileHandle h, void* d, std::size_t n, std::size_t& r) override
     {
@@ -129,16 +129,16 @@ public:
             return PortStatus::failure ("injected close failure");
         return innerStatus;
     }
-    [[nodiscard]] PortStatus enumerate (const juce::String& p, std::vector<juce::String>& o) override { return inner.enumerate (p, o); }
-    [[nodiscard]] PortStatus exists (const juce::String& p, bool& e) override { return inner.exists (p, e); }
-    [[nodiscard]] PortStatus entryType (const juce::String& p, gc::core::io::EntryType& t) override { return inner.entryType (p, t); }
-    [[nodiscard]] PortStatus remove (const juce::String& p) override
+    [[nodiscard]] PortStatus enumerate (const gc::String& p, std::vector<gc::String>& o) override { return inner.enumerate (p, o); }
+    [[nodiscard]] PortStatus exists (const gc::String& p, bool& e) override { return inner.exists (p, e); }
+    [[nodiscard]] PortStatus entryType (const gc::String& p, gc::core::io::EntryType& t) override { return inner.entryType (p, t); }
+    [[nodiscard]] PortStatus remove (const gc::String& p) override
     {
         if (failRemovePath.isNotEmpty() && p == failRemovePath)
             return PortStatus::failure ("injected remove failure");
         return inner.remove (p);
     }
-    [[nodiscard]] PortStatus openExclusiveCreate (const juce::String& p, FileHandle& h) override { return inner.openExclusiveCreate (p, h); }
+    [[nodiscard]] PortStatus openExclusiveCreate (const gc::String& p, FileHandle& h) override { return inner.openExclusiveCreate (p, h); }
 
     [[nodiscard]] PortStatus flush (FileHandle h) override
     {
@@ -147,7 +147,7 @@ public:
         return inner.flush (h);
     }
 
-    [[nodiscard]] PortStatus rename (const juce::String& from, const juce::String& to) override
+    [[nodiscard]] PortStatus rename (const gc::String& from, const gc::String& to) override
     {
         if (failRename)
             return PortStatus::failure ("injected rename failure");
@@ -177,13 +177,13 @@ class EventFs final : public gc::core::io::IFileAccessPort
 public:
     struct Event
     {
-        juce::String kind;
-        juce::String path;
+        gc::String kind;
+        gc::String path;
     };
 
     explicit EventFs (gc::core::io::IFileAccessPort& innerIn) : inner (innerIn) {}
 
-    std::function<void (const juce::String& path)> onEvent;
+    std::function<void (const gc::String& path)> onEvent;
 
     [[nodiscard]] std::size_t eventCount() const
     {
@@ -197,7 +197,7 @@ public:
         return events_;
     }
 
-    [[nodiscard]] PortStatus open (const juce::String& p, FileAccessMode m, FileHandle& h) override
+    [[nodiscard]] PortStatus open (const gc::String& p, FileAccessMode m, FileHandle& h) override
     {
         const auto s = inner.open (p, m, h);
         if (s.ok)
@@ -228,7 +228,7 @@ public:
         return s;
     }
 
-    [[nodiscard]] PortStatus enumerate (const juce::String& p, std::vector<juce::String>& o) override
+    [[nodiscard]] PortStatus enumerate (const gc::String& p, std::vector<gc::String>& o) override
     {
         const auto s = inner.enumerate (p, o);
         record ("enumerate", p);
@@ -242,35 +242,35 @@ public:
         return s;
     }
 
-    [[nodiscard]] PortStatus exists (const juce::String& p, bool& e) override
+    [[nodiscard]] PortStatus exists (const gc::String& p, bool& e) override
     {
         const auto s = inner.exists (p, e);
         record ("exists", p);
         return s;
     }
 
-    [[nodiscard]] PortStatus entryType (const juce::String& p, gc::core::io::EntryType& t) override
+    [[nodiscard]] PortStatus entryType (const gc::String& p, gc::core::io::EntryType& t) override
     {
         const auto s = inner.entryType (p, t);
         record ("entryType", p);
         return s;
     }
 
-    [[nodiscard]] PortStatus rename (const juce::String& from, const juce::String& to) override
+    [[nodiscard]] PortStatus rename (const gc::String& from, const gc::String& to) override
     {
         const auto s = inner.rename (from, to);
         record ("rename", to);
         return s;
     }
 
-    [[nodiscard]] PortStatus remove (const juce::String& p) override
+    [[nodiscard]] PortStatus remove (const gc::String& p) override
     {
         const auto s = inner.remove (p);
         record ("remove", p);
         return s;
     }
 
-    [[nodiscard]] PortStatus openExclusiveCreate (const juce::String& p, FileHandle& h) override
+    [[nodiscard]] PortStatus openExclusiveCreate (const gc::String& p, FileHandle& h) override
     {
         const auto s = inner.openExclusiveCreate (p, h);
         if (s.ok)
@@ -287,7 +287,7 @@ public:
     }
 
 private:
-    void record (const char* kind, const juce::String& path)
+    void record (const char* kind, const gc::String& path)
     {
         {
             const std::lock_guard<std::mutex> lock (mutex);
@@ -297,31 +297,31 @@ private:
             onEvent (path);
     }
 
-    [[nodiscard]] juce::String pathFor (FileHandle h) const
+    [[nodiscard]] gc::String pathFor (FileHandle h) const
     {
         const std::lock_guard<std::mutex> lock (mutex);
         const auto it = paths.find (h);
-        return it == paths.end() ? juce::String() : it->second;
+        return it == paths.end() ? gc::String() : it->second;
     }
 
     gc::core::io::IFileAccessPort& inner;
     mutable std::mutex mutex;
     std::vector<Event> events_;
-    std::map<FileHandle, juce::String> paths;
+    std::map<FileHandle, gc::String> paths;
 };
 
 // Captures every log line so the tests can assert the visible-reason behaviour.
 class LogRecorder final : public gc::core::io::IPlatformServicesPort
 {
 public:
-    void log (gc::core::io::LogSeverity severity, const juce::String& message) override
+    void log (gc::core::io::LogSeverity severity, const gc::String& message) override
     {
         entries.emplace_back (severity, message);
     }
 
-    [[nodiscard]] juce::String appDataDirectory() const override { return appData; }
+    [[nodiscard]] gc::String appDataDirectory() const override { return appData; }
 
-    [[nodiscard]] bool hasLine (const juce::String& fragment) const
+    [[nodiscard]] bool hasLine (const gc::String& fragment) const
     {
         for (const auto& [severity, message] : entries)
             if (message.contains (fragment))
@@ -329,7 +329,7 @@ public:
         return false;
     }
 
-    juce::String appData;
-    std::vector<std::pair<gc::core::io::LogSeverity, juce::String>> entries;
+    gc::String appData;
+    std::vector<std::pair<gc::core::io::LogSeverity, gc::String>> entries;
 };
 } // namespace gc::testsupport

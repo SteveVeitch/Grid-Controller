@@ -25,7 +25,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
 // BEFORE committing the fresh project, so a failed removal is a refusal that
 // changes nothing on disk.
 [[nodiscard]] inline io::PortStatus stageAtomicWrite (io::IFileAccessPort& fs,
-                                                      const juce::String& logicalPath,
+                                                      const gc::String& logicalPath,
                                                       const void* bytes,
                                                       std::size_t numBytes)
 {
@@ -33,7 +33,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
         return io::PortStatus::failure ("atomic save to '" + logicalPath + "' refused: the path already ends in the temp suffix '"
                                             + kAtomicTempSuffix + "' (writing would destroy that sibling file)");
 
-    const juce::String tempPath = logicalPath + kAtomicTempSuffix;
+    const gc::String tempPath = logicalPath + kAtomicTempSuffix;
 
     io::FileHandle handle = io::kInvalidFileHandle;
     if (auto s = fs.open (tempPath, io::FileAccessMode::write, handle); ! s.ok)
@@ -64,9 +64,9 @@ inline const char* kAtomicTempSuffix = ".tmp";
 
 // Renames the staged temp over the target; on failure removes the temp and
 // reports it (the original target is intact).
-[[nodiscard]] inline io::PortStatus commitStagedWrite (io::IFileAccessPort& fs, const juce::String& logicalPath)
+[[nodiscard]] inline io::PortStatus commitStagedWrite (io::IFileAccessPort& fs, const gc::String& logicalPath)
 {
-    const juce::String tempPath = logicalPath + kAtomicTempSuffix;
+    const gc::String tempPath = logicalPath + kAtomicTempSuffix;
     if (auto s = fs.rename (tempPath, logicalPath); ! s.ok)
     {
         gc::ignoreUnused (fs.remove (tempPath)); // best effort: never leave a partial temp behind
@@ -76,7 +76,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
 }
 
 [[nodiscard]] inline io::PortStatus writeAtomically (io::IFileAccessPort& fs,
-                                                     const juce::String& logicalPath,
+                                                     const gc::String& logicalPath,
                                                      const void* bytes,
                                                      std::size_t numBytes)
 {
@@ -89,11 +89,11 @@ inline const char* kAtomicTempSuffix = ".tmp";
 // ignores it and removes it (the stale-temp cleanup is logged by the caller).
 // outRemoved says whether a stale temp was found and removed.
 [[nodiscard]] inline io::PortStatus removeStaleTemp (io::IFileAccessPort& fs,
-                                                     const juce::String& logicalPath,
+                                                     const gc::String& logicalPath,
                                                      bool& outRemoved)
 {
     outRemoved = false;
-    const juce::String tempPath = logicalPath + kAtomicTempSuffix;
+    const gc::String tempPath = logicalPath + kAtomicTempSuffix;
 
     bool exists = false;
     if (auto s = fs.exists (tempPath, exists); ! s.ok)
@@ -113,8 +113,8 @@ inline const char* kAtomicTempSuffix = ".tmp";
 // (never a silent U+FFFD substitution) or when the file exceeds maxBytes — the
 // load guard, defaulting to the core container budget.
 [[nodiscard]] inline io::PortStatus readAllUtf8 (io::IFileAccessPort& fs,
-                                                 const juce::String& logicalPath,
-                                                 juce::String& outText,
+                                                 const gc::String& logicalPath,
+                                                 gc::String& outText,
                                                  std::size_t maxBytes = gc::core::kMaxContainerBytes)
 {
     io::FileHandle handle = io::kInvalidFileHandle;
@@ -137,7 +137,7 @@ inline const char* kAtomicTempSuffix = ".tmp";
         if (bytes.size() > maxBytes)
         {
             gc::ignoreUnused (fs.close (handle));
-            return io::PortStatus::failure ("'" + logicalPath + "' exceeds the " + juce::String ((std::int64_t) maxBytes) + "-byte load guard");
+            return io::PortStatus::failure ("'" + logicalPath + "' exceeds the " + gc::String ((std::int64_t) maxBytes) + "-byte load guard");
         }
     }
 
@@ -147,14 +147,14 @@ inline const char* kAtomicTempSuffix = ".tmp";
     if (! juce::CharPointer_UTF8::isValidString (bytes.data(), (int) bytes.size()))
         return io::PortStatus::failure ("'" + logicalPath + "' is not valid UTF-8 (never silently substituted)");
 
-    outText = juce::String::fromUTF8 (bytes.data(), (int) bytes.size());
+    outText = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
     return io::PortStatus::success();
 }
 
 // Convenience overload: UTF-8 JSON text (the container and index codec output).
 [[nodiscard]] inline io::PortStatus writeAtomically (io::IFileAccessPort& fs,
-                                                     const juce::String& logicalPath,
-                                                     const juce::String& utf8Text)
+                                                     const gc::String& logicalPath,
+                                                     const gc::String& utf8Text)
 {
     const std::string bytes (utf8Text.toRawUTF8());
     return writeAtomically (fs, logicalPath, bytes.data(), bytes.size());

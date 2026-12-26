@@ -36,8 +36,8 @@ Hashes fixtureHashes()
     Hashes hashes;
     for (int i = 0; i < kFixtureCount; ++i)
     {
-        const auto letter = juce::String::charToString ((juce::char32_t) ('a' + i));
-        hashes[juce::String (kFixtures[(std::size_t) i].name)] = juce::String::repeatedString (letter, 64);
+        const auto letter = gc::String::charToString ((juce::char32_t) ('a' + i));
+        hashes[gc::String (kFixtures[(std::size_t) i].name)] = gc::String::repeatedString (letter, 64);
     }
     return hashes;
 }
@@ -93,7 +93,7 @@ TEST_CASE ("acceptance setup builds the intended doc")
 {
     const auto hashes = fixtureHashes();
     ProjectDoc doc;
-    juce::String reason;
+    gc::String reason;
     REQUIRE_MESSAGE (buildExpectedDoc (hashes, doc, reason), reason.toStdString());
 
     CHECK (doc.tempoMilliBpm == 100000);
@@ -176,7 +176,7 @@ TEST_CASE ("sameMixerState ignores the revision and names a mismatch")
 
     auto b = a;
     b.docRevision = 99;
-    juce::String reason;
+    gc::String reason;
     CHECK (sameMixerState (a, b, reason));
 
     b.masterLevel = 123;
@@ -201,7 +201,7 @@ TEST_CASE ("sameArrangement ignores the playhead but catches a step change")
     b.arrangeFeed.playheadBar = 12;
     b.arrangeFeed.docRevision = 44;
     b.docRevision = 44;
-    juce::String reason;
+    gc::String reason;
     CHECK (sameArrangement (a, b, reason));
 
     b.patternFeed.steps[0].velocity = 90;
@@ -222,18 +222,18 @@ TEST_CASE ("ClockMonitor passes steady, flags stall, jump and stop")
     CHECK (stall.observe (1000, 48000, true, 48000));
     CHECK_FALSE (stall.observe (2000, 48000, true, 48000));   // playhead froze
     CHECK (stall.failed());
-    CHECK (juce::String (stall.violation().what) == "stall");
+    CHECK (gc::String (stall.violation().what) == "stall");
 
     ClockMonitor jump;
     CHECK (jump.observe (0, 0, true, 48000));
     CHECK (jump.observe (1000, 48000, true, 48000));
     CHECK_FALSE (jump.observe (1100, 48000 * 4, true, 48000));   // leapt 4x
-    CHECK (juce::String (jump.violation().what) == "jump");
+    CHECK (gc::String (jump.violation().what) == "jump");
 
     ClockMonitor stop;
     CHECK (stop.observe (0, 0, true, 48000));
     CHECK_FALSE (stop.observe (1000, 48000, false, 48000));
-    CHECK (juce::String (stop.violation().what) == "unexpectedStop");
+    CHECK (gc::String (stop.violation().what) == "unexpectedStop");
 }
 
 TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
@@ -248,7 +248,7 @@ TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
     const auto project = dir.getChildFile ("acceptance.gcp");
 
     ProjectDoc expected;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (buildExpectedDoc (hashes, expected, reason));
 
     {

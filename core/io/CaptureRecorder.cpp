@@ -20,9 +20,9 @@ PortStatus CaptureRecorder::startCapture (double sampleRate, int channels, std::
     if (! (sampleRate > 0.0))
         return PortStatus::failure ("capture recorder: start refused: the granted rate must be positive");
     if (channels < 1 || channels > gc::core::kMaxImportChannels)
-        return PortStatus::failure (juce::String ("capture recorder: start refused: ")
-                                        + juce::String (channels) + " channels is outside the app's 1.."
-                                        + juce::String (gc::core::kMaxImportChannels) + " mono/stereo convention");
+        return PortStatus::failure (gc::String ("capture recorder: start refused: ")
+                                        + gc::String (channels) + " channels is outside the app's 1.."
+                                        + gc::String (gc::core::kMaxImportChannels) + " mono/stereo convention");
 
     // The honest cap: whichever bound arrives first — the derived per-channel
     // sample cap (the pinned rate ceiling × 300 s) or 300 s at the granted

@@ -55,7 +55,7 @@ private:
     // Brings up one input stream (exclusive attempt or shared fallback): build,
     // open, verify the grant, start. Sizes the RT scratch. Fills info_ except
     // modeReason. Failure reasons accumulate in `failure` — never silent (AD-13).
-    [[nodiscard]] bool buildAndStartStream (bool exclusiveAttempt, juce::String& failure);
+    [[nodiscard]] bool buildAndStartStream (bool exclusiveAttempt, gc::String& failure);
 
     // Drops the stream and reverts info_ to the zeros of a closed stream; the
     // continuous captured counter is deliberately NOT reset. AAudioStream_close
@@ -64,7 +64,7 @@ private:
 
     void attachClient (bool exclusiveAttempt);
     void logGrants (bool exclusiveAttempt);
-    [[nodiscard]] static juce::String resultToReason (aaudio_result_t result);
+    [[nodiscard]] static gc::String resultToReason (aaudio_result_t result);
 
     // AAudio callbacks (static trampolines; userData is this port).
     static aaudio_data_callback_result_t dataCallbackTrampoline (AAudioStream* stream, void* userData, void* audioData, int32_t numFrames);

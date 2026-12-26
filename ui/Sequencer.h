@@ -181,13 +181,13 @@ public:
         // rule); the step-count query feeds the overwrite confirmation's built
         // step count. Defaulted so a listener implementing only the preset
         // surface still compiles.
-        virtual void sequencerPatternSaveRequested (const juce::String&) {}
-        virtual void sequencerPatternLoadChosen (const juce::String&) {}
-        virtual bool sequencerPatternAlreadyMatches (const juce::String&) { return false; }
-        virtual int sequencerPatternStepCount (const juce::String&) { return 0; }
+        virtual void sequencerPatternSaveRequested (const gc::String&) {}
+        virtual void sequencerPatternLoadChosen (const gc::String&) {}
+        virtual bool sequencerPatternAlreadyMatches (const gc::String&) { return false; }
+        virtual int sequencerPatternStepCount (const gc::String&) { return 0; }
         // Story 39.2: the load list card's EXPORT and IMPORT cells (the
         // platform picker; owned by the shell).
-        virtual void sequencerPatternExportRequested (const juce::String&) {}
+        virtual void sequencerPatternExportRequested (const gc::String&) {}
         virtual void sequencerPatternImportRequested() {}
     };
 
@@ -268,16 +268,16 @@ public:
         int bank = 0;
         int stepCount = 0;
         std::vector<int> unmatchedRoleIds;
-        juce::String reason;
-        juce::String patternName;
+        gc::String reason;
+        gc::String patternName;
         bool saving = false;
     };
 
     // Story 39: the pattern-file name rule (story 34's: 1..32 letters, digits,
     // '-' or '_') and the next default name Pattern-N (the first unused). Both
     // pure statics so the row refusal and the headless tests share one rule.
-    [[nodiscard]] static bool isValidPatternName (const juce::String& name, juce::String& outReason);
-    [[nodiscard]] static juce::String nextDefaultPatternName (const gc::StringArray& existing);
+    [[nodiscard]] static bool isValidPatternName (const gc::String& name, gc::String& outReason);
+    [[nodiscard]] static gc::String nextDefaultPatternName (const gc::StringArray& existing);
 
     //==========================================================================
     // Layout geometry, computed once per resize — shared with the headless
@@ -829,11 +829,11 @@ public:
     [[nodiscard]] PresetCard presetCardStage() const noexcept { return presetCard; }
     [[nodiscard]] int presetFamily() const noexcept { return (int) presetFamily_; }
     [[nodiscard]] int pendingPresetId() const noexcept { return presetPending; }
-    [[nodiscard]] juce::String presetStatusText() const;
-    [[nodiscard]] juce::String presetMissingRoles() const;
+    [[nodiscard]] gc::String presetStatusText() const;
+    [[nodiscard]] gc::String presetMissingRoles() const;
     // Story 20: the confirm card's summary line — the BUILT step count (roles
     // the bank actually maps), never the preset's raw stepCount.
-    [[nodiscard]] juce::String presetConfirmSummaryText() const;
+    [[nodiscard]] gc::String presetConfirmSummaryText() const;
     [[nodiscard]] juce::Rectangle<int> presetCardBounds() const;
     [[nodiscard]] juce::Rectangle<int> presetFamilyCell (int index) const;
     [[nodiscard]] juce::Rectangle<int> presetChipCell (int index) const;
@@ -846,9 +846,9 @@ public:
     // headless tests' pins; the shells need none of these).
     [[nodiscard]] const gc::StringArray& patternFiles() const noexcept { return patternFileNames; }
     [[nodiscard]] juce::TextEditor& patternNameEditor() noexcept { return patternNameField; }
-    [[nodiscard]] juce::String patternSaveRefusal() const { return patternSaveRefusal_; }
-    [[nodiscard]] juce::String selectedPattern() const { return selectedPatternName; }
-    [[nodiscard]] juce::String patternConfirmSummaryText() const;
+    [[nodiscard]] gc::String patternSaveRefusal() const { return patternSaveRefusal_; }
+    [[nodiscard]] gc::String selectedPattern() const { return selectedPatternName; }
+    [[nodiscard]] gc::String patternConfirmSummaryText() const;
     [[nodiscard]] juce::Rectangle<int> patternSaveRowCell() const;
     [[nodiscard]] juce::Rectangle<int> patternLoadRowCell() const;
     [[nodiscard]] juce::Rectangle<int> patternNameFieldCell() const;
@@ -880,7 +880,7 @@ public:
     // (empty when none). The shell latches it into the transport strip's
     // message slot for three seconds; a successful move or a selection/bank
     // change clears it.
-    [[nodiscard]] juce::String noteMoveRefusal() const { return noteMoveRefusal_; }
+    [[nodiscard]] gc::String noteMoveRefusal() const { return noteMoveRefusal_; }
 
 private:
     // The step record for a slot in the mirror (nullptr: the slot is empty).
@@ -940,8 +940,8 @@ private:
     void setPresetCardStage (PresetCard stage);
     void openPatternSave();
     void commitPatternSave();
-    void emitPatternSave (const juce::String& name);
-    void emitPatternLoad (const juce::String& name);
+    void emitPatternSave (const gc::String& name);
+    void emitPatternLoad (const gc::String& name);
     void paintPresetStatusBlock (juce::Graphics& g, int x, int y, int width) const;
 
     Listener& listener;
@@ -971,7 +971,7 @@ private:
     bool rowMelodic = false;
     int noteKeyBase = 0;              // the instrument's lowest mapped key
     int selectedNote_ = gc::core::kNoteUnset;   // the selected record's note (-1: a drum selection)
-    juce::String noteMoveRefusal_;    // story 28.3: the refused note move's visible reason
+    gc::String noteMoveRefusal_;    // story 28.3: the refused note move's visible reason
     int noteScrollY = 0;              // the note axis's scroll offset (vertical only)
     // Story 9a: the grid's zoom/window (UI-transient; never persisted, never
     // a command, never engine state). `zoom` is the raw clamped factor feeding
@@ -992,10 +992,10 @@ private:
     ConfirmKind confirmKind = ConfirmKind::preset;
     PresetCard confirmReturnCard = PresetCard::subgenres;
     gc::StringArray patternFileNames;
-    juce::String selectedPatternName;
-    juce::String pendingPatternName;
+    gc::String selectedPatternName;
+    gc::String pendingPatternName;
     int pendingPatternSteps = 0;
-    juce::String patternSaveRefusal_;
+    gc::String patternSaveRefusal_;
     juce::TextEditor patternNameField;
 
     // Story 9a: an EMPTY slot's tap commits on RELEASE, so a pinch whose first

@@ -152,15 +152,15 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
 {
     gc::shell::android::AppFsAdapter fs;
 
-    const juce::String appData = services.appDataDirectory();
-    const juce::String projectPath = juce::File (appData).getChildFile ("story3-smoke.gcp").getFullPathName();
+    const gc::String appData = services.appDataDirectory();
+    const gc::String projectPath = juce::File (appData).getChildFile ("story3-smoke.gcp").getFullPathName();
     // The smoke's OWN index path: this smoke runs at every Android launch, and
     // saving its one-entry scratch index to the production
     // libraryIndexPathFor(...) wiped the real library index (names) each time —
     // pack imports then relinked as missing and preset role matching found
     // nothing. A private path keeps the smoke hermetic.
-    const juce::String smokeIndexPath = juce::File (appData).getChildFile ("story3-smoke-index.json").getFullPathName();
-    const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+    const gc::String smokeIndexPath = juce::File (appData).getChildFile ("story3-smoke-index.json").getFullPathName();
+    const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
 
     services.log (LogSeverity::info, "story4 smoke: import and audition smoke at " + projectPath);
 
@@ -176,7 +176,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     // silent juce deletion path), then the create below starts from a clean slate.
     // The autosave name must match the controller's derivation exactly, so it is
     // asked of the controller (source-path hash mixed in).
-    const juce::String autosavePath = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
+    const gc::String autosavePath = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
     const gc::StringArray artifacts { projectPath, projectPath + ".lock", autosavePath, autosavePath + ".tmp",
                                         projectPath + ".tmp", smokeIndexPath };
     for (const auto& artifact : artifacts)
@@ -220,9 +220,9 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         services.log (LogSeverity::error, "story4 smoke: index tag/search/save failed");
         return;
     }
-    services.log (LogSeverity::info, juce::String ("story4 smoke: imported '") + imported.hashHex
-                     + "' (" + juce::String (imported.meta.format) + ", " + juce::String (imported.meta.sampleRate)
-                     + " Hz, " + juce::String (imported.meta.lengthSamples) + " samples); index saved");
+    services.log (LogSeverity::info, gc::String ("story4 smoke: imported '") + imported.hashHex
+                     + "' (" + gc::String (imported.meta.format) + ", " + gc::String (imported.meta.sampleRate)
+                     + " Hz, " + gc::String (imported.meta.lengthSamples) + " samples); index saved");
 
     //============================================================================
     // Story 16a consume leg: the kit-pack ingress through the SAF contract — a
@@ -240,13 +240,13 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         const auto packBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 4800);
         const auto snareBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 5400);
         gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Expansion.xml").getFullPathName(),
-                                             juce::String ("<expansion><identifier>com.story16a</identifier>"
+                                             gc::String ("<expansion><identifier>com.story16a</identifier>"
                                                            "<title>Story16a Pack</title></expansion>")));
         gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Cache.json").getFullPathName(),
-                                             juce::String ("{ \"value0\": { \"programs\": [ \"Kit A.xpm\", \"Kit B.xpm\" ], "
+                                             gc::String ("{ \"value0\": { \"programs\": [ \"Kit A.xpm\", \"Kit B.xpm\" ], "
                                                            "\"samples\": [ \"Kick.WAV\", \"Snare.WAV\", \"Tom.WAV\" ] } }")));
         gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kit A.xpm").getFullPathName(),
-                                             juce::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Kit A</ProgramName>"
+                                             gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Kit A</ProgramName>"
                                                            "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                            "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
                                                            "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
@@ -257,7 +257,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                                                            "<SampleName>Snare</SampleName></Layer></Layers></Instrument>"
                                                            "</Program></MPCVObject>")));
         gc::ignoreUnused (gc::core::project::writeAtomically (packFs, packDir.getChildFile ("Kit B.xpm").getFullPathName(),
-                                             juce::String ("<MPCVObject><Program type=\"Drum\">"
+                                             gc::String ("<MPCVObject><Program type=\"Drum\">"
                                                            "<ProgramName>Kit B With An Overlong Program Name</ProgramName>"
                                                            "<Instrument number=\"17\"><MuteGroup>0</MuteGroup><Layers>"
                                                            "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -274,7 +274,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         gc::core::project::PackImporter pack (safTree, packImporter);
 
         gc::core::project::PackImporter::Analysis analysis;
-        juce::String packReason;
+        gc::String packReason;
         if (! pack.analyze ("/", analysis, packReason).ok)
         {
             services.log (LogSeverity::error, "story16a smoke: the SAF tree analysis was refused: " + packReason);
@@ -308,8 +308,8 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             slot.after = program;
             packSlots.push_back (slot);
         }
-        std::array<juce::String, gc::core::kPadBanks> packNamesBefore {};
-        std::array<juce::String, gc::core::kPadBanks> packNamesAfter {};
+        std::array<gc::String, gc::core::kPadBanks> packNamesBefore {};
+        std::array<gc::String, gc::core::kPadBanks> packNamesAfter {};
         for (std::size_t i = 0; i < packCommit.banksNamed.size() && i < packCommit.bankNames.size(); ++i)
             packNamesAfter[(std::size_t) packCommit.banksNamed[i]] = packCommit.bankNames[i];
         const auto packPre = packDoc;
@@ -420,12 +420,12 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         if ((std::int64_t) juce::File (outPath).getSize() != expectedSize)
         {
             services.log (LogSeverity::error, "story16 smoke: the exported file is "
-                                                  + juce::String ((std::int64_t) juce::File (outPath).getSize())
-                                                  + " bytes, expected " + juce::String ((std::int64_t) expectedSize));
+                                                  + gc::String ((std::int64_t) juce::File (outPath).getSize())
+                                                  + " bytes, expected " + gc::String ((std::int64_t) expectedSize));
             return;
         }
         services.log (LogSeverity::info, "story16 smoke: the 16-bit/44.1 kHz export landed ("
-                                             + juce::String ((std::int64_t) frames) + " frames)");
+                                             + gc::String ((std::int64_t) frames) + " frames)");
     }
 
     // Create + edit + save via commands, then reopen through a FRESH port
@@ -609,19 +609,19 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             return;
         }
 
-        const auto printTelemetry = [&] (const juce::String& what)
+        const auto printTelemetry = [&] (const gc::String& what)
         {
             gc::core::engine::RtTelemetryFrame rt;
             gc::core::engine::EngineTelemetryFrame engineFrame;
             const auto hasRt = engine->readRtTelemetry (rt);
             const auto hasEngine = engine->readEngineTelemetry (engineFrame);
-            services.log (LogSeverity::info, juce::String ("engine smoke: ") + what
-                + " playhead=" + juce::String ((std::int64_t) (hasRt ? rt.playheadSamples : -1))
+            services.log (LogSeverity::info, gc::String ("engine smoke: ") + what
+                + " playhead=" + gc::String ((std::int64_t) (hasRt ? rt.playheadSamples : -1))
                 + " samples, playing=" + (hasRt && rt.playing ? "yes" : "no")
-                + ", voices=" + juce::String (hasRt ? rt.activeVoices : -1)
-                + "/" + juce::String (hasRt ? rt.maxVoicesSeen : -1)
-                + ", watermark=" + juce::String ((std::uint64_t) (hasEngine ? engineFrame.lastAppliedSequence : 0))
-                + ", pool bytes=" + juce::String ((std::int64_t) (hasEngine ? engineFrame.poolBytesUsed : 0)));
+                + ", voices=" + gc::String (hasRt ? rt.activeVoices : -1)
+                + "/" + gc::String (hasRt ? rt.maxVoicesSeen : -1)
+                + ", watermark=" + gc::String ((std::uint64_t) (hasEngine ? engineFrame.lastAppliedSequence : 0))
+                + ", pool bytes=" + gc::String ((std::int64_t) (hasEngine ? engineFrame.poolBytesUsed : 0)));
         };
 
         if (! engine->setMetronome (true).ok || ! engine->transportPlay().ok
@@ -651,8 +651,8 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         juce::Thread::sleep (500);
         gc::core::engine::RtTelemetryFrame rt;
         if (engine->readRtTelemetry (rt) && rt.refusal.code == gc::core::engine::RefusalCode::voiceBudgetExhausted)
-            services.log (LogSeverity::info, juce::String ("engine smoke: voice budget refusal visible (")
-                                                + juce::String (rt.refusal.numberA) + " active voices; the 65th+ hit refused)");
+            services.log (LogSeverity::info, gc::String ("engine smoke: voice budget refusal visible (")
+                                                + gc::String (rt.refusal.numberA) + " active voices; the 65th+ hit refused)");
         else
             services.log (LogSeverity::error, "engine smoke: the over-budget trigger was NOT refused visibly");
         juce::Thread::sleep (1500);
@@ -686,8 +686,8 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             engine->stop();
             return;
         }
-        services.log (LogSeverity::info, juce::String ("engine smoke: stop preserved position (")
-                                            + juce::String ((std::int64_t) stopped.playheadSamples) + " samples)");
+        services.log (LogSeverity::info, gc::String ("engine smoke: stop preserved position (")
+                                            + gc::String ((std::int64_t) stopped.playheadSamples) + " samples)");
         if (! engine->transportLocate (48000).ok || ! engine->transportPlay().ok)
         {
             services.log (LogSeverity::error, "engine smoke: locate/play was refused");
@@ -858,7 +858,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             }
             if (! sawCountIn || ! sawCapture)
             {
-                services.log (LogSeverity::error, juce::String ("record smoke: the count-in/capture phases never ran (countIn ")
+                services.log (LogSeverity::error, gc::String ("record smoke: the count-in/capture phases never ran (countIn ")
                                                     + (sawCountIn ? "seen" : "MISSING") + ", capturing "
                                                     + (sawCapture ? "seen" : "MISSING") + ")");
                 audioPort.close();
@@ -1000,8 +1000,8 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             const int heldFirings = countPad1Firings (30, sequence);   // 1.5 s held
             if (heldFirings < 4)
             {
-                services.log (LogSeverity::error, juce::String ("note-repeat smoke: the held pad's repeats never fired (")
-                                                    + juce::String (heldFirings) + " distinct firings observed)");
+                services.log (LogSeverity::error, gc::String ("note-repeat smoke: the held pad's repeats never fired (")
+                                                    + gc::String (heldFirings) + " distinct firings observed)");
                 audioPort.close();
                 engine->stop();
                 return;
@@ -1021,8 +1021,8 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             const int releasedFirings = countPad1Firings (20, sequence);   // 1 s released
             if (releasedFirings > 1)
             {
-                services.log (LogSeverity::error, juce::String ("note-repeat smoke: the released pad's repeats kept firing (")
-                                                    + juce::String (releasedFirings) + " distinct firings observed)");
+                services.log (LogSeverity::error, gc::String ("note-repeat smoke: the released pad's repeats kept firing (")
+                                                    + gc::String (releasedFirings) + " distinct firings observed)");
                 audioPort.close();
                 engine->stop();
                 return;
@@ -1158,7 +1158,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 return;
             }
             services.log (LogSeverity::info, "engine smoke: the gate closed (flag false, generation "
-                                                 + juce::String (gateFrame.micCaptureGateGeneration) + " published)");
+                                                 + gc::String (gateFrame.micCaptureGateGeneration) + " published)");
             if (! engine->setMicCaptureAllowed (false).ok)
             {
                 services.log (LogSeverity::error, "engine smoke: the idempotent gate re-apply was refused");
@@ -1182,7 +1182,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 return;
             }
             services.log (LogSeverity::info, "engine smoke: the gate reopened (generation "
-                                                 + juce::String (gateFrame.micCaptureGateGeneration) + ")");
+                                                 + gc::String (gateFrame.micCaptureGateGeneration) + ")");
 
             // 7. The audition stop (AD-18): the hash-level trigger rings, the
             //    stopHashVoices request cuts it at the next buffer.
@@ -1223,7 +1223,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         {
             const auto fail14 = [&] (const char* what)
             {
-                services.log (LogSeverity::error, juce::String ("engine smoke: ") + what);
+                services.log (LogSeverity::error, gc::String ("engine smoke: ") + what);
                 audioPort.close();
                 engine->stop();
             };
@@ -1262,20 +1262,20 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
                 return fail14 ("the story-14 leg's step command was refused");
 
             // The capture: ONE AddClipCommand (the auto-name "Clip 1").
-            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, juce::String ("Clip 1"))).ok)
+            if (! engine->executeDocCommand (std::make_unique<gc::core::undo::AddClipCommand> ((std::int64_t) 1, gc::String ("Clip 1"))).ok)
                 return fail14 ("the story-14 leg's clip capture was refused");
             std::int64_t clipId = 0;
             {
                 gc::core::engine::EngineTelemetryFrame frame;
                 const bool appeared = engine->readEngineTelemetry (frame) && frame.sessionFeed.trackCount > 0
                                           && frame.sessionFeed.tracks[0].slots[0].clipId != 0
-                                          && juce::String::fromUTF8 (frame.sessionFeed.tracks[0].slots[0].name) == "Clip 1";
+                                          && gc::String::fromUTF8 (frame.sessionFeed.tracks[0].slots[0].name) == "Clip 1";
                 if (! appeared)
                     return fail14 ("the story-14 leg's captured clip did not appear in the session feed");
                 clipId = frame.sessionFeed.tracks[0].slots[0].clipId;
             }
-            services.log (LogSeverity::info, juce::String ("engine smoke: the capture froze 'Clip 1' (id ")
-                                                 + juce::String ((std::int64_t) clipId) + ")");
+            services.log (LogSeverity::info, gc::String ("engine smoke: the capture froze 'Clip 1' (id ")
+                                                 + gc::String ((std::int64_t) clipId) + ")");
 
             // The launch applies at the bar boundary; the stop reverts to the
             // base rows.
@@ -1330,9 +1330,9 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             };
             if (! waitUntil14 ([&] { return spanLanded (frame); }))
                 return fail14 ("the armed capture's commit did not land one bar-aligned span");
-            services.log (LogSeverity::info, juce::String ("engine smoke: the take committed ONE undoable command (bars ")
-                                                 + juce::String (frame.arrangeFeed.spans[0].startBar) + ".."
-                                                 + juce::String (frame.arrangeFeed.spans[0].endBar) + ")");
+            services.log (LogSeverity::info, gc::String ("engine smoke: the take committed ONE undoable command (bars ")
+                                                 + gc::String (frame.arrangeFeed.spans[0].startBar) + ".."
+                                                 + gc::String (frame.arrangeFeed.spans[0].endBar) + ")");
             if (! engine->undoLastDocCommand().ok)
                 return fail14 ("the story-14 leg's undo was refused");
             const auto spansGone = [&] (gc::core::engine::EngineTelemetryFrame& f)
@@ -1459,8 +1459,8 @@ public:
     //==========================================================================
     bool setup()
     {
-        const juce::String appData = services.appDataDirectory();
-        const juce::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
+        const gc::String appData = services.appDataDirectory();
+        const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
         if (! juce::File (storeDirectory).createDirectory().wasOk()
             // Story 15: the stream cache directory — the shell owns directory
             // creation (the file port has no mkdir, the blob-store precedent).
@@ -1475,7 +1475,7 @@ public:
         // one refuses setup with a visible reason, because treating it as "no
         // index yet" would silently overwrite the owner's tags/names with the
         // fresh default import. A genuinely absent index keeps that path.
-        const juce::String indexPath = gc::core::project::ProjectController::libraryIndexPathFor (services);
+        const gc::String indexPath = gc::core::project::ProjectController::libraryIndexPathFor (services);
         bool indexExists = false;
         if (auto s = fs.exists (indexPath, indexExists); ! s.ok)
         {
@@ -1537,7 +1537,7 @@ public:
                 services.log (LogSeverity::error, "pad grid: could not create the projects directory");
                 return false;
             }
-            const juce::String legacyPath = juce::File (appData).getChildFile ("grid-ui.gcp").getFullPathName();
+            const gc::String legacyPath = juce::File (appData).getChildFile ("grid-ui.gcp").getFullPathName();
             const auto launch = projectLaunchOpen (*controller, services, legacyPath);
             if (! launch.ok)
             {
@@ -1625,7 +1625,7 @@ public:
         // can take bank 0.
         if (createdNewProject && indexWasEmpty && acceptanceMode == acceptanceOff)
         {
-            const juce::String firstHash = index.entries().front().hashHex;
+            const gc::String firstHash = index.entries().front().hashHex;
             if (! assetInDoc
                 && ! engine->executeDocCommand (std::make_unique<gc::core::undo::AddAssetCommand> (
                         gc::core::project::AssetRef { firstHash })).ok)
@@ -1856,9 +1856,9 @@ private:
         if ((int) doc.tracks.size() >= gc::core::kMaxTracks)
         {
             services.log (LogSeverity::warning,
-                          juce::String ("add track refused: the doc carries ")
-                              + juce::String ((int) doc.tracks.size()) + " tracks, at the "
-                              + juce::String (gc::core::kMaxTracks) + "-track budget");
+                          gc::String ("add track refused: the doc carries ")
+                              + gc::String ((int) doc.tracks.size()) + " tracks, at the "
+                              + gc::String (gc::core::kMaxTracks) + "-track budget");
             return;
         }
         std::int64_t maxId = 0;
@@ -1867,7 +1867,7 @@ private:
         {
             maxId = std::max (maxId, track.id);
             for (int n = 1; n <= gc::core::kMaxTracks; ++n)
-                if (track.name == juce::String ("Track ") + juce::String (n))
+                if (track.name == gc::String ("Track ") + gc::String (n))
                     usedNames[n] = true;
         }
         int freeIndex = 1;
@@ -1875,7 +1875,7 @@ private:
             ++freeIndex;
         gc::core::project::Track track;
         track.id = maxId + 1;
-        track.name = juce::String ("Track ") + juce::String (freeIndex);
+        track.name = gc::String ("Track ") + gc::String (freeIndex);
         track.level = gc::core::kDefaultLevel;
         track.pan = gc::core::kDefaultPan;
         gc::ignoreUnused (engine->executeDocCommand (
@@ -1890,11 +1890,11 @@ private:
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
             if (mirrors.programs[(std::size_t) padId].outputTrackId == trackId
                 && ! mirrors.programs[(std::size_t) padId].layers.empty())
-                routed.add (juce::String ("bank ") + juce::String (padId / gc::core::kPadsPerBank)
-                                + " pad " + juce::String (padId % gc::core::kPadsPerBank));
-        juce::String text = "Remove track " + juce::String ((std::int64_t) trackId) + "? ";
-        text << (routed.isEmpty() ? juce::String ("No pads are routed to it.")
-                                  : juce::String ("Pads routed to it fall back to Master: ")
+                routed.add (gc::String ("bank ") + gc::String (padId / gc::core::kPadsPerBank)
+                                + " pad " + gc::String (padId % gc::core::kPadsPerBank));
+        gc::String text = "Remove track " + gc::String ((std::int64_t) trackId) + "? ";
+        text << (routed.isEmpty() ? gc::String ("No pads are routed to it.")
+                                  : gc::String ("Pads routed to it fall back to Master: ")
                                         + routed.joinIntoString (", ") + ".");
         // The async confirmation (D7: cancelled commits nothing; the Windows
         // twin's dialog callback).
@@ -1946,7 +1946,7 @@ private:
     {
     public:
         explicit MainWindow (gc::ui::MainView* view)
-            : DocumentWindow (juce::String (JUCE_APPLICATION_NAME_STRING),
+            : DocumentWindow (gc::String (JUCE_APPLICATION_NAME_STRING),
                               juce::Desktop::getInstance().getDefaultLookAndFeel()
                                                           .findColour (backgroundColourId),
                               allButtons)
@@ -2000,7 +2000,7 @@ private:
         // clock/timebase fault, not latency. Name the inputs so the source is
         // identifiable from logcat.
         if (std::llabs ((long long) (capture - anchor.streamPosition)) > (long long) rateHz * 5)
-            services.log (LogSeverity::warning, juce::String::formatted (
+            services.log (LogSeverity::warning, gc::String::formatted (
                               "pad hit stamp out of range: eventWallMs=%lld touchMs=%.1f anchorMs=%.1f "
                               "anchorPos=%lld capture=%lld",
                               (long long) eventWallMs, touchMs, anchor.anchorMs,
@@ -2023,11 +2023,11 @@ private:
         if (auto status = engine->setPadMute (padId, enable); ! status.ok)
             services.log (LogSeverity::warning, "pad mute refused: " + status.reason);
         else
-            services.log (LogSeverity::info, juce::String ("pad ") + juce::String (padId) + (enable ? " muted" : " unmuted")
+            services.log (LogSeverity::info, gc::String ("pad ") + gc::String (padId) + (enable ? " muted" : " unmuted")
                                                  + " (explicit target end-state command, AD-22)");
     }
 
-    void padGridAssignChosen (int bank, int pad, const juce::String& hashHex) override
+    void padGridAssignChosen (int bank, int pad, const gc::String& hashHex) override
     {
         if (engine == nullptr)
             return;
@@ -2043,18 +2043,18 @@ private:
         if (padId >= 0 && padId < (int) mirrors.programs.size() && mirrors.programs[(std::size_t) padId] == after)
         {
             const auto sampleName = index.nameFor (hashHex);
-            assignNoticeText = juce::String ("Already assigned to B") + juce::String (bank) + "-"
-                               + juce::String (pad) + (sampleName.isNotEmpty() ? " (" + sampleName + ")" : "");
+            assignNoticeText = gc::String ("Already assigned to B") + gc::String (bank) + "-"
+                               + gc::String (pad) + (sampleName.isNotEmpty() ? " (" + sampleName + ")" : "");
             assignNoticeTicks = 30;
-            services.log (LogSeverity::info, juce::String ("assign no-op: '") + sampleName
-                                                 + "' is already on B" + juce::String (bank) + "-"
-                                                 + juce::String (pad));
+            services.log (LogSeverity::info, gc::String ("assign no-op: '") + sampleName
+                                                 + "' is already on B" + gc::String (bank) + "-"
+                                                 + gc::String (pad));
             return;
         }
         assignNoticeText.clear();
         assignNoticeTicks = 0;
         commitProgram (padId, after);
-        services.log (LogSeverity::info, juce::String ("pad ") + juce::String (bank) + "/" + juce::String (pad)
+        services.log (LogSeverity::info, gc::String ("pad ") + gc::String (bank) + "/" + gc::String (pad)
                                              + " assigned (SetPadProgramCommand applied on the engine thread; undoable, AD-10)");
     }
 
@@ -2074,7 +2074,7 @@ private:
             return;
         }
         mirrors.captureTier = velocity;
-        services.log (LogSeverity::info, juce::String ("capture tier set to ") + juce::String (velocity)
+        services.log (LogSeverity::info, gc::String ("capture tier set to ") + gc::String (velocity)
                                              + " (SetCaptureTierCommand applied on the engine thread; undoable, AD-10)");
         pushProgramsToViews();
     }
@@ -2099,7 +2099,7 @@ private:
         if (engine == nullptr)
             return;
         if (auto status = engine->setPadHeld (padId, held, mirrors.captureTier); ! status.ok)
-            services.log (LogSeverity::warning, juce::String ("pad held refused: ") + status.reason);
+            services.log (LogSeverity::warning, gc::String ("pad held refused: ") + status.reason);
         // Story 21: the drum release is a RECORD-ONLY note-off (the sentinel
         // cuts no voice) that closes the recorded press so the take measures
         // the hold.
@@ -2107,7 +2107,7 @@ private:
         {
             if (auto status = engine->releasePadNote (padId, gc::core::kNoteUnset,
                                                       captureStampForEvent (eventWallMs)); ! status.ok)
-                services.log (LogSeverity::warning, juce::String ("pad release refused: ") + status.reason);
+                services.log (LogSeverity::warning, gc::String ("pad release refused: ") + status.reason);
         }
     }
 
@@ -2140,7 +2140,7 @@ private:
         if (engine == nullptr)
             return;
         if (auto status = engine->setPadHeld (instrumentPadId, held, mirrors.captureTier, note); ! status.ok)
-            services.log (LogSeverity::warning, juce::String ("note held refused: ") + status.reason);
+            services.log (LogSeverity::warning, gc::String ("note held refused: ") + status.reason);
         // The release half is the note-off (the loop's sustain ends; the
         // shared amp envelope releases) - the ONE ingress channel, AD-23.
         // Story 21: the stamped release also closes the recorded press.
@@ -2148,7 +2148,7 @@ private:
         {
             if (auto status = engine->releasePadNote (instrumentPadId, note,
                                                       captureStampForEvent (eventWallMs)); ! status.ok)
-                services.log (LogSeverity::warning, juce::String ("note release refused: ") + status.reason);
+                services.log (LogSeverity::warning, gc::String ("note release refused: ") + status.reason);
         }
     }
 
@@ -2249,7 +2249,7 @@ private:
             mainView->editor().setMarkerVelocity (velocity);
     }
 
-    void programEditorAddLayerChosen (const juce::String& hashHex) override
+    void programEditorAddLayerChosen (const gc::String& hashHex) override
     {
         if (selectedPadId < 0)
             return;
@@ -2286,7 +2286,7 @@ private:
         if (auto status = engine->setMuteGroup (group, active); ! status.ok)
             services.log (LogSeverity::warning, "mute group refused: " + status.reason);
         else
-            services.log (LogSeverity::info, juce::String ("mute group ") + juce::String (group)
+            services.log (LogSeverity::info, gc::String ("mute group ") + gc::String (group)
                                                  + (active ? " enabled" : " disabled")
                                                  + " (engine state, explicit target end-state, AD-22/AD-24)");
     }
@@ -2327,7 +2327,7 @@ private:
         commitProgram (padId, after);
     }
 
-    void programEditorAddZoneChosen (const juce::String& hashHex) override
+    void programEditorAddZoneChosen (const gc::String& hashHex) override
     {
         if (selectedPadId < 0)
             return;
@@ -2440,7 +2440,7 @@ private:
         }
         commitProgram (selectedPadId, after);
         services.log (LogSeverity::info, "pad kind converted (ONE SetPadProgramCommand; the payload collapsed to the first "
-                                           + juce::String (after.kind == gc::core::kPadProgramKindMelodic ? "layer -> a full-range zone"
+                                           + gc::String (after.kind == gc::core::kPadProgramKindMelodic ? "layer -> a full-range zone"
                                                                                                          : "zone -> one layer")
                                            + ", undoable)");
     }
@@ -2480,8 +2480,8 @@ private:
         step.on = 1;
         step.velocity = mirrors.captureTier;
         commitStep (bank, pad, stepIndex, step,
-                    juce::String ("step programmed at ") + juce::String (bank) + "/"
-                        + juce::String (pad) + " step " + juce::String (stepIndex)
+                    gc::String ("step programmed at ") + gc::String (bank) + "/"
+                        + gc::String (pad) + " step " + gc::String (stepIndex)
                         + " (SetStepCommand applied on the engine thread; undoable, AD-10)");
     }
 
@@ -2603,7 +2603,7 @@ private:
         else
         {
             commandedNoteRepeat = enabled;
-            services.log (LogSeverity::info, juce::String ("note repeat ") + (enabled ? "enabled" : "disabled")
+            services.log (LogSeverity::info, gc::String ("note repeat ") + (enabled ? "enabled" : "disabled")
                                                  + " (engine state, explicit target end-state, AD-22)");
         }
     }
@@ -2679,14 +2679,14 @@ private:
         {
             auto result = makePresetResult (gc::ui::Sequencer::PresetResult::Outcome::unchanged,
                                             presetId, bank,
-                                            juce::String ("bank ") + juce::String (bank)
+                                            gc::String ("bank ") + gc::String (bank)
                                                 + " already matches this preset - no change");
             result.stepCount = (int) after.bankSteps.size();
             for (const auto role : build.unmatched)
                 result.unmatchedRoleIds.push_back ((int) role);
             pushPresetResult (result);
-            services.log (LogSeverity::info, juce::String ("preset already matches bank ")
-                                                 + juce::String (bank) + " - no command issued");
+            services.log (LogSeverity::info, gc::String ("preset already matches bank ")
+                                                 + gc::String (bank) + " - no command issued");
             return;
         }
 
@@ -2727,9 +2727,9 @@ private:
         mirrors.tempoMirrorMilli = after.tempoMilliBpm;
         mirrors.tempoCommandsInFlight = 2;
         pushProgramsToViews();
-        services.log (LogSeverity::info, juce::String ("preset applied: ") + preset->label + " on bank "
-                                             + juce::String (bank) + " (" + juce::String ((int) after.bankSteps.size())
-                                             + " step(s), " + juce::String (preset->nativeMilliBpm / 1000)
+        services.log (LogSeverity::info, gc::String ("preset applied: ") + preset->label + " on bank "
+                                             + gc::String (bank) + " (" + gc::String ((int) after.bankSteps.size())
+                                             + " step(s), " + gc::String (preset->nativeMilliBpm / 1000)
                                              + " BPM; ONE undoable command)");
     }
 
@@ -2746,30 +2746,30 @@ private:
 
     // Story 39 (Epic 2 W5): the pattern-file chooser's forwards. All bodies
     // live in ui/ShellOrchestration (Section 27-H); these stay one-line twins.
-    void sequencerPatternSaveRequested (const juce::String& name) override
+    void sequencerPatternSaveRequested (const gc::String& name) override
     {
         IndexSampleNameLookup lookup (index);
         patternShellSave (mainView, mirrors, fs, services, lookup, name);
     }
 
-    void sequencerPatternLoadChosen (const juce::String& name) override
+    void sequencerPatternLoadChosen (const gc::String& name) override
     {
         IndexSampleNameLookup lookup (index);
         patternShellLoad (mainView, mirrors, engine.get(), fs, services, lookup, presetPending, selectedPadId,
                           commandedNoteRepeat, lastEngineDocRevision, lastRefusalStamp, name);
     }
 
-    bool sequencerPatternAlreadyMatches (const juce::String& name) override
+    bool sequencerPatternAlreadyMatches (const gc::String& name) override
     {
         return patternShellAlreadyMatches (mainView, mirrors, fs, services, name);
     }
 
-    int sequencerPatternStepCount (const juce::String& name) override
+    int sequencerPatternStepCount (const gc::String& name) override
     {
         return patternShellStepCount (fs, services, name);
     }
 
-    void sequencerPatternExportRequested (const juce::String& name) override
+    void sequencerPatternExportRequested (const gc::String& name) override
     {
         patternExportName_ = name;
         launchSafCreatePatternDocumentOnActivity (name + gc::core::kPatternFileSuffix);
@@ -2786,7 +2786,7 @@ private:
     }
 
     [[nodiscard]] gc::ui::Sequencer::PresetResult makePresetResult (gc::ui::Sequencer::PresetResult::Outcome outcome,
-                                                                     int presetId, int bank, const juce::String& reason = {})
+                                                                     int presetId, int bank, const gc::String& reason = {})
     {
         gc::ui::Sequencer::PresetResult result;
         result.outcome = outcome;
@@ -2809,7 +2809,7 @@ private:
     void serviceResetVerdict (const gc::core::engine::EngineTelemetryFrame& frame)
     {
         applyResetVerdict (resetPending, frame, commandedRecordArm, commandedNoteRepeat, mainView,
-                           importFeedGate, controller.get(), [this] (bool ok, const juce::String& reason) { showResetResult (ok, reason); }, services);
+                           importFeedGate, controller.get(), [this] (bool ok, const gc::String& reason) { showResetResult (ok, reason); }, services);
     }
 
     void servicePresetVerdict (std::int64_t docRevision, const gc::core::engine::Refusal& refusal)
@@ -2823,7 +2823,7 @@ private:
     // after; on success the mirror stores what it commanded (and the optional
     // success line logs — never on a refusal).
     void commitStep (int bank, int pad, int stepIndex, const gc::core::project::PatternStep& after,
-                     const juce::String& successLog = {})
+                     const gc::String& successLog = {})
     {
         if (engine == nullptr)
             return;
@@ -2853,7 +2853,7 @@ private:
     // undoable SetStepCommand over the record identity (bank, pad, step,
     // note); the mirror stores back only on success.
     void commitNoteStep (int bank, int pad, int stepIndex, int note, const gc::core::project::PatternStep& after,
-                         const juce::String& successLog = {})
+                         const gc::String& successLog = {})
     {
         if (engine == nullptr)
             return;
@@ -2897,8 +2897,8 @@ private:
             // The mirror lags (or the record is gone): a stale-mirror DEL must
             // not be invisible.
             services.log (LogSeverity::warning,
-                          juce::String ("step delete: no record in the mirror at ") + juce::String (bank) + "/"
-                              + juce::String (pad) + " step " + juce::String (stepIndex) + " note " + juce::String (note));
+                          gc::String ("step delete: no record in the mirror at ") + gc::String (bank) + "/"
+                              + gc::String (pad) + " step " + gc::String (stepIndex) + " note " + gc::String (note));
             return;
         }
         beforeSlot.present = true;
@@ -2917,8 +2917,8 @@ private:
             eraseNoteRecord (mirrors.patternMirror, bank, pad, stepIndex, note);
         pushProgramsToViews();
         services.log (LogSeverity::info,
-                      juce::String ("step deleted at ") + juce::String (bank) + "/" + juce::String (pad)
-                          + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+                      gc::String ("step deleted at ") + gc::String (bank) + "/" + gc::String (pad)
+                          + " step " + gc::String (stepIndex) + " note " + gc::String (note)
                           + " (SetStepCommand to an absent slot on the engine thread; undoable, AD-10)");
     }
 
@@ -2948,7 +2948,7 @@ private:
         if (auto status = engine->transportLocate (frames); ! status.ok)
             services.log (LogSeverity::warning, "transport locate refused: " + status.reason);
         else
-            services.log (LogSeverity::info, juce::String ("locate: bar ") + juce::String (bar)
+            services.log (LogSeverity::info, gc::String ("locate: bar ") + gc::String (bar)
                                                  + " (one transport locate on the engine's bar grid, AD-4)");
     }
 
@@ -2970,7 +2970,7 @@ private:
             return;
         }
         commandedRecordArm = armed;
-        services.log (LogSeverity::info, juce::String ("record ") + (armed ? "armed" : "disarmed")
+        services.log (LogSeverity::info, gc::String ("record ") + (armed ? "armed" : "disarmed")
                                              + " (engine state, explicit target end-state, AD-22; the take commits on stop/disarm)");
     }
 
@@ -3024,7 +3024,7 @@ private:
         else
         {
             commandedNoteRepeat = enabled;
-            services.log (LogSeverity::info, juce::String ("note repeat ") + (enabled ? "enabled" : "disabled")
+            services.log (LogSeverity::info, gc::String ("note repeat ") + (enabled ? "enabled" : "disabled")
                                                  + " (engine state, explicit target end-state, AD-22)");
         }
     }
@@ -3061,7 +3061,7 @@ private:
         // rapid taps chain in order, then serviceTempoMirror adopts the feed's
         // truth if the engine refused the command (the mirror can never stick).
         mirrors.tempoCommandsInFlight = 2;
-        services.log (LogSeverity::info, juce::String::formatted (
+        services.log (LogSeverity::info, gc::String::formatted (
                           "tempo %.1f BPM (one undoable SetTempoCommand on the engine thread, AD-10)",
                           (double) target / 1000.0));
     }
@@ -3081,7 +3081,7 @@ private:
             commitMicCapture ("stop pressed");
     }
 
-    void libraryRowOpened (const juce::String& hashHex) override
+    void libraryRowOpened (const gc::String& hashHex) override
     {
         if (mainView == nullptr)
             return;
@@ -3105,7 +3105,7 @@ private:
         mainView->library().setEditorEntry (feed);
     }
 
-    void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
+    void libraryTrimRequested (const gc::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
     {
         // ONE mint (AD-19): a NEW hash/blob/row; the source blob stays intact.
         gc::core::project::Importer::Result minted;
@@ -3115,14 +3115,14 @@ private:
             services.log (LogSeverity::error, "trim refused: " + status.reason);
             return;
         }
-        services.log (LogSeverity::info, juce::String ("trim minted a new entry: ") + minted.hashHex
-                                             + " (" + juce::String ((std::int64_t) minted.meta.lengthSamples)
+        services.log (LogSeverity::info, gc::String ("trim minted a new entry: ") + minted.hashHex
+                                             + " (" + gc::String ((std::int64_t) minted.meta.lengthSamples)
                                              + " frames; the source blob is intact)");
         persistIndex();
         libraryRowOpened (minted.hashHex);   // the editor re-points at the mint
     }
 
-    void libraryNormaliseRequested (const juce::String& hashHex) override
+    void libraryNormaliseRequested (const gc::String& hashHex) override
     {
         gc::core::project::Importer::Result minted;
         if (auto status = captureImporter().normaliseMint (hashHex, index.nameFor (hashHex) + " (normalised)",
@@ -3131,13 +3131,13 @@ private:
             services.log (LogSeverity::error, "normalise refused: " + status.reason);
             return;
         }
-        services.log (LogSeverity::info, juce::String ("normalise minted a new entry: ") + minted.hashHex
+        services.log (LogSeverity::info, gc::String ("normalise minted a new entry: ") + minted.hashHex
                                              + " (the take scaled to the fixed -1 dBFS peak; the source blob is intact)");
         persistIndex();
         libraryRowOpened (minted.hashHex);   // the editor re-points at the mint
     }
 
-    void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) override
+    void libraryAssignChosen (const gc::String& hashHex, int bank, int pad) override
     {
         // The padGridAssignChosen template: ONE undoable one-layer program
         // command (the inverse chooser's pad TARGET).
@@ -3176,13 +3176,13 @@ private:
     {
         pendingPackAnalysis_ = {};
         pendingPackTargets_.clear();
-        packTitle_ = juce::String();
+        packTitle_ = gc::String();
         packSampleTags_.clear();
         endImportThread();
         pushImportFeedToPane (mainView, importFeedGate, gc::ui::LibraryPane::ImportFeed {});
     }
 
-    void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) override
+    void libraryTagsSet (const gc::String& hashHex, const gc::StringArray& tags) override
     {
         // D7: the ONE LibraryIndex::setTags; the shell persists the index.
         if (index.lookup (hashHex))
@@ -3194,7 +3194,7 @@ private:
         pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
     }
 
-    void libraryRemoveRequested (const juce::String& hashHex) override
+    void libraryRemoveRequested (const gc::String& hashHex) override
     {
         // D9: the removal gesture — the cascade's names travel with the
         // confirmation; an unreferenced entry removes directly.
@@ -3203,8 +3203,8 @@ private:
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
             const auto& padProgram = mirror[(std::size_t) padId];
-            const auto padLabel = juce::String ("pad ") + juce::String (padId / gc::core::kPadsPerBank)
-                                      + "/" + juce::String (padId % gc::core::kPadsPerBank);
+            const auto padLabel = gc::String ("pad ") + gc::String (padId / gc::core::kPadsPerBank)
+                                      + "/" + gc::String (padId % gc::core::kPadsPerBank);
             for (const auto& layer : padProgram.layers)
                 if (layer.hashHex == hashHex)
                     cascade.add (padLabel + " ('" + index.nameFor (layer.hashHex) + "')");
@@ -3224,7 +3224,7 @@ private:
             removeAsset (hashHex);
             return;
         }
-        juce::String text = "this clears " + juce::String (cascade.size()) + " pad assignment(s)";
+        gc::String text = "this clears " + gc::String (cascade.size()) + " pad assignment(s)";
         if (! cascade.isEmpty())
             text += " (" + cascade.joinIntoString (", ") + ")";
         if (regionCount > 0)
@@ -3234,7 +3234,7 @@ private:
             mainView->library().setRemovalConfirmation (hashHex, text);
     }
 
-    void libraryRemoveConfirmed (const juce::String& hashHex) override
+    void libraryRemoveConfirmed (const gc::String& hashHex) override
     {
         removeAsset (hashHex);
     }
@@ -3253,11 +3253,11 @@ private:
     {
         projectShellCreate (controller.get(), engine.get(), &fs, services, resetPending, mainView, importFeedGate, captureCommitFailed_, lastSeenResetGeneration, lastRefusalStamp, projectSwapJobs());
     }
-    void projectOpenRequested (const juce::String& name) override
+    void projectOpenRequested (const gc::String& name) override
     {
         projectShellOpen (controller.get(), engine.get(), services, resetPending, mainView, importFeedGate, captureCommitFailed_, lastSeenResetGeneration, lastRefusalStamp, projectSwapJobs(), name);
     }
-    void projectRenameRequested (const juce::String& newName) override
+    void projectRenameRequested (const gc::String& newName) override
     {
         projectShellRename (controller.get(), services, mainView, importFeedGate, resetPending, newName);
     }
@@ -3265,7 +3265,7 @@ private:
     {
         projectShellDuplicate (controller.get(), services, mainView, importFeedGate, resetPending);
     }
-    void projectDeleteRequested (const juce::String& name) override
+    void projectDeleteRequested (const gc::String& name) override
     {
         projectShellDelete (controller.get(), services, mainView, importFeedGate, resetPending, name);
     }
@@ -3279,7 +3279,7 @@ private:
     {
         return { exportBusy_, importThreadAlive_.load(), recorder.state() == gc::core::io::CaptureRecorder::State::capturing,
                  [this] { arrangeExportCancelled(); }, [this] { libraryImportCancelled(); },
-                 [this] (const juce::String& reason) { commitMicCapture (reason); } };
+                 [this] (const gc::String& reason) { commitMicCapture (reason); } };
     }
 
     //==========================================================================
@@ -3352,7 +3352,7 @@ private:
 
     // Story 22's result card: the Library pane's done/error card (with its
     // CLOSE cell) - visible on the cover, where the transport notice is not.
-    void showResetResult (bool ok, const juce::String& reason)
+    void showResetResult (bool ok, const gc::String& reason)
     {
         pushImportFeedToPane (mainView, importFeedGate, makeResetFeed (ok, reason, "PROJECT RESET:", "RESET REFUSED:"));
     }
@@ -3446,14 +3446,14 @@ public:
             // Visible refusal (not just logcat): the Library pane's import
             // card shows the error line; the running import's next progress
             // tick replaces it, so the busy state is still honest.
-            const juce::String reason = "an import is already running - the shared file was not imported";
+            const gc::String reason = "an import is already running - the shared file was not imported";
             services.log (LogSeverity::warning, "share receive: " + reason);
             failImportFeed (reason);
             if (mainView != nullptr)
                 mainView->setTab (gc::ui::MainView::Tab::library);
             return;
         }
-        services.log (LogSeverity::info, "share receive: importing " + juce::String (uris.size())
+        services.log (LogSeverity::info, "share receive: importing " + gc::String (uris.size())
                                              + " shared document(s) through the one importer");
         if (mainView != nullptr)
             mainView->setTab (gc::ui::MainView::Tab::library);
@@ -3475,9 +3475,9 @@ public:
         lastDisplayHeight_ = heightPx;
         lastDisplayDensity_ = density;
         services.log (LogSeverity::info,
-                      "display settle: signal received (display=" + juce::String (displayId)
-                          + " " + juce::String (widthPx) + "x" + juce::String (heightPx)
-                          + " density=" + juce::String (density, 2) + ")");
+                      "display settle: signal received (display=" + gc::String (displayId)
+                          + " " + gc::String (widthPx) + "x" + gc::String (heightPx)
+                          + " density=" + gc::String (density, 2) + ")");
         displaySettleTimer.startTimer (150);   // single-shot (the callback stops it)
     }
 
@@ -3521,8 +3521,8 @@ public:
         if (mainView != nullptr)
             mainView->setSafeAreaBottom (logical);
         services.log (LogSeverity::info,
-                      juce::String ("safe area: bottom ") + juce::String (bottomPx) + "px -> "
-                          + juce::String (logical) + "dp (the strip layout moved above the OS overlay)");
+                      gc::String ("safe area: bottom ") + gc::String (bottomPx) + "px -> "
+                          + gc::String (logical) + "dp (the strip layout moved above the OS overlay)");
     }
 
     void reattachToCurrentDisplay()
@@ -3541,9 +3541,9 @@ public:
         // itself stayed on the old display, the re-attach cannot fix it.
         if (auto* primary = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
             services.log (LogSeverity::info,
-                          "display settle: JUCE display id=" + juce::String (primary->isMain ? "main" : "secondary")
+                          "display settle: JUCE display id=" + gc::String (primary->isMain ? "main" : "secondary")
                               + " bounds=" + primary->userBounds.toString()
-                              + " scale=" + juce::String (primary->scale, 2));
+                              + " scale=" + gc::String (primary->scale, 2));
         const auto before = mainWindow->getBounds();
         const int styleFlags = peer->getStyleFlags();
 
@@ -3559,7 +3559,7 @@ public:
             newPeer->setFullScreen (true);
 
         services.log (LogSeverity::info,
-                      "display settle: window re-attached (flags=" + juce::String (styleFlags)
+                      "display settle: window re-attached (flags=" + gc::String (styleFlags)
                           + " bounds before=" + before.toString()
                           + " after=" + mainWindow->getBounds().toString() + ")");
         if (mainView != nullptr)
@@ -3572,7 +3572,7 @@ public:
     void onAudioFocusLost (int kind)
     {
         services.log (LogSeverity::warning,
-                      "audio focus loss (" + juce::String (kind)
+                      "audio focus loss (" + gc::String (kind)
                           + "): pausing the transport, position preserved (no auto-resume)");
         if (engine == nullptr)
             return;
@@ -3630,7 +3630,7 @@ public:
             auto threadFs = std::make_unique<gc::shell::android::SafTreeAdapter> (treeDoc);
             gc::core::project::PackImporter pack (*threadFs, importer);
             gc::core::project::PackImporter::Analysis analysis;
-            juce::String reason;
+            gc::String reason;
             if (! pack.analyze ("/", analysis, reason).ok)
             {
                 failImportFeed (reason);
@@ -3651,7 +3651,7 @@ public:
         // alone misreads an .xpa as a loose document (and a zip through the
         // audio importer can stall the thread).
         gc::StringArray looseUris;
-        juce::String archiveUri;
+        gc::String archiveUri;
         for (const auto& uri : uris)
         {
             bool isArchive = uri.fromLastOccurrenceOf (".", false, true).equalsIgnoreCase ("xpa");
@@ -3667,7 +3667,7 @@ public:
                 looseUris.add (uri);
         }
         services.log (LogSeverity::info,
-                      "import pick: " + juce::String (looseUris.size()) + " loose document(s); archive "
+                      "import pick: " + gc::String (looseUris.size()) + " loose document(s); archive "
                           + (archiveUri.isNotEmpty() ? "present" : "absent"));
 
         if (archiveUri.isNotEmpty())
@@ -3686,7 +3686,7 @@ public:
             auto threadFs = std::make_unique<gc::shell::android::SafReadAdapter> (archiveDoc);
             gc::core::project::PackImporter pack (*threadFs, importer);
             gc::core::project::PackImporter::Analysis analysis;
-            juce::String reason;
+            gc::String reason;
             // The archive path's logical name MUST end in ".xpa" (both
             // PackImporter::analyze's dispatch and readArchiveBytes' suffix
             // guard read it). Use the document's real name when it carries the
@@ -3694,9 +3694,9 @@ public:
             // non-suffixed "<saf .xpa>", which would refuse as "neither a pack
             // folder nor an .xpa archive".
             const auto archiveName = archiveDoc.getInfo().getName();
-            const juce::String archiveLogical = archiveName.endsWithIgnoreCase (".xpa")
+            const gc::String archiveLogical = archiveName.endsWithIgnoreCase (".xpa")
                                                     ? archiveName
-                                                    : juce::String ("<saf-pick>.xpa");
+                                                    : gc::String ("<saf-pick>.xpa");
             if (! pack.analyze (archiveLogical, analysis, reason).ok)
             {
                 services.log (LogSeverity::error, "pack analysis refused: " + reason);
@@ -3715,7 +3715,7 @@ public:
         // document's own read-only SAF port as the SOURCE (the store stays the
         // app-scoped adapter; the real index merges on the message thread).
         gc::core::project::LibraryIndex scratch;
-        std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String, juce::String>> results;
+        std::vector<std::tuple<gc::String, gc::String, gc::core::project::LibraryIndex::FormatMeta, gc::String, gc::String>> results;
         for (int i = 0; i < looseUris.size(); ++i)
         {
             importFeedGate.mutate ([i, &looseUris] (gc::ui::LibraryPane::ImportFeed& feed)
@@ -3730,7 +3730,7 @@ public:
             auto doc = juce::AndroidDocument::fromDocument (juce::URL (looseUris[i]));
             if (! doc.hasValue())
             {
-                results.emplace_back (juce::String(), "document", gc::core::project::LibraryIndex::FormatMeta {},
+                results.emplace_back (gc::String(), "document", gc::core::project::LibraryIndex::FormatMeta {},
                                       looseUris[i], "the SAF document could not be opened");
                 continue;
             }
@@ -3738,13 +3738,13 @@ public:
             gc::core::project::Importer docImporter (*docFs, *appStoreFs, storeDirectory);
             const auto name = doc.getInfo().getName().isNotEmpty()
                                   ? doc.getInfo().getName().upToLastOccurrenceOf (".", false, false)
-                                  : juce::String ("SAF document ") + juce::String (i + 1);
+                                  : gc::String ("SAF document ") + gc::String (i + 1);
             gc::core::project::Importer::Result imported;
             const auto status = docImporter.import ("<saf document: " + name + ">", name, scratch, imported);
             if (status.ok)
-                results.emplace_back (imported.hashHex, name, imported.meta, juce::String(), juce::String());
+                results.emplace_back (imported.hashHex, name, imported.meta, gc::String(), gc::String());
             else
-                results.emplace_back (juce::String(), name, imported.meta, looseUris[i], status.reason);
+                results.emplace_back (gc::String(), name, imported.meta, looseUris[i], status.reason);
         }
         juce::MessageManager::callAsync ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
         {
@@ -3782,9 +3782,9 @@ public:
         {
             gc::ui::LibraryPane::ImportFeed feed;
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
-            feed.refusalLines.add (juce::String ("the pack needs ") + juce::String (banksNeeded)
+            feed.refusalLines.add (gc::String ("the pack needs ") + gc::String (banksNeeded)
                                        + " banks, but the pad grid holds only "
-                                       + juce::String (gc::core::kPadBanks));
+                                       + gc::String (gc::core::kPadBanks));
             pushImportFeedToPane (mainView, importFeedGate, feed);
             endImportFlow();
             return;
@@ -3799,7 +3799,7 @@ public:
         packSampleTags_ = analysis.sampleTags;
 
         const auto preview = commitProgramsForTargets (analysis, targets);
-        juce::String text;
+        gc::String text;
         for (const auto& program : preview)
         {
             const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad);
@@ -3808,7 +3808,7 @@ public:
             gc::StringArray currentNames;
             for (const auto& layer : current->layers)
                 currentNames.add (index.nameFor (layer.hashHex));
-            const auto nowText = currentNames.isEmpty() ? juce::String ("a program")
+            const auto nowText = currentNames.isEmpty() ? gc::String ("a program")
                                                         : currentNames.joinIntoString (", ");
             text << "bank " << program.bank << " pad " << program.pad << " ('"
                  << kitNameForProgram (analysis, program, targets) << "'): now '"
@@ -3841,7 +3841,7 @@ public:
         gc::core::project::PackImporter pack (pendingSourceFs(), importer);
 
         gc::core::project::PackImporter::Commit commit;
-        juce::String reason;
+        gc::String reason;
         auto progress = [this] (int done, int total)
         {
             importFeedGate.mutate ([done, total] (gc::ui::LibraryPane::ImportFeed& feed)
@@ -3868,7 +3868,7 @@ public:
     }
 
     void onPackCommitted (bool ok, gc::core::project::PackImporter::Commit commit,
-                          const juce::String& reason, gc::core::project::LibraryIndex scratch)
+                          const gc::String& reason, gc::core::project::LibraryIndex scratch)
     {
         joinImportThread();
 
@@ -3917,8 +3917,8 @@ public:
                 slot.after = program;
                 slots.push_back (slot);
             }
-            std::array<juce::String, gc::core::kPadBanks> namesBefore = controller->doc().bankNames;
-            std::array<juce::String, gc::core::kPadBanks> namesAfter = namesBefore;
+            std::array<gc::String, gc::core::kPadBanks> namesBefore = controller->doc().bankNames;
+            std::array<gc::String, gc::core::kPadBanks> namesAfter = namesBefore;
             for (std::size_t i = 0; i < commit.banksNamed.size() && i < commit.bankNames.size(); ++i)
                 namesAfter[(std::size_t) commit.banksNamed[i]] = commit.bankNames[i];
             if (auto status = engine->executeDocCommand (
@@ -3961,7 +3961,7 @@ public:
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
         feed.filesProcessed = commit.wavsImported + commit.wavsReused;
         feed.filesTotal = feed.filesProcessed;
-        juce::String summary = juce::String::formatted ("kits->banks: %d kit(s) on %d bank(s); samples: %d imported, %d reused",
+        gc::String summary = gc::String::formatted ("kits->banks: %d kit(s) on %d bank(s); samples: %d imported, %d reused",
                                                        commit.kitsImported, commit.banksTargeted,
                                                        commit.wavsImported, commit.wavsReused);
         if (commit.nameTruncations > 0)
@@ -3969,11 +3969,11 @@ public:
                     << gc::core::kMaxBankNameChars << " bytes";
         feed.summaryLines.add (summary);
         for (const auto& kind : commit.unsupported)
-            feed.summaryLines.add (juce::String (kind.count) + "x " + kind.kind);
+            feed.summaryLines.add (gc::String (kind.count) + "x " + kind.kind);
         for (const auto& pattern : pendingPackAnalysis_.recognizedPatterns)
             feed.summaryLines.add (pattern + " (recognized, sequence content deferred)");
         if (ignoredLoosePicks_ > 0)
-            feed.summaryLines.add (juce::String (ignoredLoosePicks_)
+            feed.summaryLines.add (gc::String (ignoredLoosePicks_)
                                    + " file(s) ignored with the pack pick (a pack pick imports the pack only)");
         for (const auto& refusal : commit.refusals)
             feed.summaryLines.add (refusal.path + " @ " + refusal.stage + ": " + refusal.reason);
@@ -4009,7 +4009,7 @@ public:
         }
     }
 
-    void onLooseImported (std::vector<std::tuple<juce::String, juce::String, gc::core::project::LibraryIndex::FormatMeta, juce::String, juce::String>> results,
+    void onLooseImported (std::vector<std::tuple<gc::String, gc::String, gc::core::project::LibraryIndex::FormatMeta, gc::String, gc::String>> results,
                           gc::core::project::LibraryIndex scratch)
     {
         joinImportThread();
@@ -4024,7 +4024,7 @@ public:
                 ++refused;
                 const auto& path = std::get<3> (result);
                 const auto& reason = std::get<4> (result);
-                feed.refusalLines.add (path + " @ import: " + (reason.isNotEmpty() ? reason : juce::String ("refused")));
+                feed.refusalLines.add (path + " @ import: " + (reason.isNotEmpty() ? reason : gc::String ("refused")));
                 continue;
             }
             const auto& hash = std::get<0> (result);
@@ -4041,20 +4041,20 @@ public:
         if (refused > 0)
         {
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
-            feed.refusalLines.insert (0, juce::String (refused) + " of " + juce::String ((int) results.size())
+            feed.refusalLines.insert (0, gc::String (refused) + " of " + gc::String ((int) results.size())
                                           + " documents were refused");
         }
         else
         {
             feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::done;
-            feed.summaryLines.add (juce::String ((int) results.size())
+            feed.summaryLines.add (gc::String ((int) results.size())
                                        + " document(s) imported through the ONE importer");
         }
         pushImportFeedToPane (mainView, importFeedGate, feed);
         endImportFlow();
     }
 
-    void failImportFeed (const juce::String& reason)
+    void failImportFeed (const gc::String& reason)
     {
         gc::ui::LibraryPane::ImportFeed feed;
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::error;
@@ -4089,7 +4089,7 @@ public:
     {
         pendingPackAnalysis_ = {};
         pendingPackTargets_ = {};
-        packTitle_ = juce::String();
+        packTitle_ = gc::String();
         packSampleTags_.clear();
         ignoredLoosePicks_ = 0;
         pendingSourceFs_.reset();
@@ -4140,7 +4140,7 @@ public:
                 for (std::size_t i = 0; i < pad.layers.size() && i < (std::size_t) gc::core::kMaxLayersPerPad; ++i)
                 {
                     gc::core::project::PadLayer layer;
-                    layer.hashHex = juce::String (pad.layers[i].sampleName);   // the confirmation names the kit side
+                    layer.hashHex = gc::String (pad.layers[i].sampleName);   // the confirmation names the kit side
                     layer.level = pad.layers[i].level;
                     layer.pan = pad.layers[i].pan;
                     layer.tune = pad.layers[i].tune;
@@ -4155,7 +4155,7 @@ public:
         return out;
     }
 
-    [[nodiscard]] juce::String kitNameForProgram (const gc::core::project::PackImporter::Analysis& analysisIn,
+    [[nodiscard]] gc::String kitNameForProgram (const gc::core::project::PackImporter::Analysis& analysisIn,
                                                  const gc::core::project::PadProgram& program,
                                                  const std::vector<int>& targets) const
     {
@@ -4169,16 +4169,16 @@ public:
                 if (pad.pad == program.pad && targets[kitIndex] + pad.bankOffset == program.bank)
                     return kit.programName;
         }
-        return juce::String();
+        return gc::String();
     }
 
-    [[nodiscard]] gc::StringArray sampleTagsFor (const juce::String& sampleDisplayName) const
+    [[nodiscard]] gc::StringArray sampleTagsFor (const gc::String& sampleDisplayName) const
     {
         const auto it = packSampleTags_.find (sampleDisplayName.toUpperCase());
         return it != packSampleTags_.end() ? it->second : gc::StringArray();
     }
 
-    void removeAsset (const juce::String& hashHex)
+    void removeAsset (const gc::String& hashHex)
     {
         if (engine == nullptr)
             return;
@@ -4195,7 +4195,7 @@ public:
         pushArrangeFeed();
     }
 
-    void libraryAuditionSet (const juce::String& hashHex, bool play) override
+    void libraryAuditionSet (const gc::String& hashHex, bool play) override
     {
         if (engine == nullptr)
             return;
@@ -4226,7 +4226,7 @@ public:
                 return;
             }
         }
-        services.log (LogSeverity::info, juce::String ("audition ") + (play ? "trigger" : "stop")
+        services.log (LogSeverity::info, gc::String ("audition ") + (play ? "trigger" : "stop")
                                              + " for " + hashHex.substring (0, 12) + "...");
     }
 
@@ -4245,7 +4245,7 @@ public:
         return *captureImporter_;
     }
 
-    [[nodiscard]] const gc::core::project::LibraryIndex::Entry* findLibraryRow (const juce::String& hashHex) const
+    [[nodiscard]] const gc::core::project::LibraryIndex::Entry* findLibraryRow (const gc::String& hashHex) const
     {
         // The index owns the row's storage; entries() returns a COPY, so a
         // pointer into it dangles (ASan: heap-use-after-free, 2026-12-10).
@@ -4279,8 +4279,8 @@ public:
         gc::core::engine::EngineTelemetryFrame engineFrame;
         if (engine->readEngineTelemetry (engineFrame) && ! engineFrame.micCaptureAllowed)
         {
-            captureOpenRefusal_ = juce::String ("the mic-capture gate is closed (engine generation ")
-                                      + juce::String (engineFrame.micCaptureGateGeneration)
+            captureOpenRefusal_ = gc::String ("the mic-capture gate is closed (engine generation ")
+                                      + gc::String (engineFrame.micCaptureGateGeneration)
                                       + " - capture is disabled, refusing to open";
             services.log (LogSeverity::warning, "mic capture refused: " + captureOpenRefusal_);
             pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
@@ -4310,7 +4310,7 @@ public:
             pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
             return;
         }
-        captureOpenRefusal_ = juce::String();
+        captureOpenRefusal_ = gc::String();
 
         if ((int) opened.info.sampleRate != (int) captureConfig.sampleRate
             || opened.info.inputChannels != captureConfig.inputChannels)
@@ -4340,9 +4340,9 @@ public:
                 capturePort.close();
                 recorder.reset();
                 captureOpenRefusal_ = reopened.status.ok
-                                          ? juce::String ("the granted shape did not survive the reopen (")
-                                                + juce::String ((int) reopened.info.sampleRate) + " Hz, "
-                                                + juce::String (reopened.info.inputChannels) + " ch)"
+                                          ? gc::String ("the granted shape did not survive the reopen (")
+                                                + gc::String ((int) reopened.info.sampleRate) + " Hz, "
+                                                + gc::String (reopened.info.inputChannels) + " ch)"
                                           : reopened.status.reason;
                 services.log (LogSeverity::error, "mic capture refused (granted-shape reopen stage): " + captureOpenRefusal_);
                 pushLibraryFeeds (mainView, controller.get(), index, capturePort, recorder, engine.get(), captureCommitFailed_, captureOpenRefusal_);
@@ -4359,7 +4359,7 @@ public:
 
     // THE one commit (user stop / the cap / a gate close / an interruption
     // share it) — the Windows session's twin.
-    void commitMicCapture (const juce::String& why)
+    void commitMicCapture (const gc::String& why)
     {
         capturePort.close();
         recorder.stopCapture();
@@ -4378,7 +4378,7 @@ public:
         for (int ch = 0; ch < recorder.channels(); ++ch)
             planar[(std::size_t) ch] = recorder.channelData (ch);
 
-        const juce::String name = juce::String ("Take ") + juce::String (++takeCounter_);
+        const gc::String name = gc::String ("Take ") + gc::String (++takeCounter_);
         gc::core::project::Importer::Result committed;
         if (auto status = captureImporter().importCapturedAudio (planar.data(), recorder.capturedFrames(),
                                                                  recorder.channels(), (int) recorder.sampleRate(),
@@ -4391,12 +4391,12 @@ public:
             return;
         }
 
-        services.log (LogSeverity::info, juce::String ("the take committed as '") + name + "' ("
+        services.log (LogSeverity::info, gc::String ("the take committed as '") + name + "' ("
                                              + committed.hashHex.substring (0, 12) + "..., origin capture): "
-                                             + juce::String ((std::int64_t) recorder.capturedFrames()) + " frames @ "
-                                             + juce::String ((int) recorder.sampleRate()) + " Hz, "
-                                             + juce::String (recorder.channels()) + " ch, dropped "
-                                             + juce::String ((std::int64_t) recorder.droppedFrames())
+                                             + gc::String ((std::int64_t) recorder.capturedFrames()) + " frames @ "
+                                             + gc::String ((int) recorder.sampleRate()) + " Hz, "
+                                             + gc::String (recorder.channels()) + " ch, dropped "
+                                             + gc::String ((std::int64_t) recorder.droppedFrames())
                                              + " frames (" + why + ")");
         recorder.reset();
         persistIndex();
@@ -4420,8 +4420,8 @@ public:
             // The take cap (stated with the numbers, never a silent truncation).
             if (recorder.capReached())
             {
-                commitMicCapture (juce::String ("the 5-minute take cap was reached at ")
-                                      + juce::String ((std::int64_t) recorder.capturedFrames()) + " frames");
+                commitMicCapture (gc::String ("the 5-minute take cap was reached at ")
+                                      + gc::String ((std::int64_t) recorder.capturedFrames()) + " frames");
             }
             else
             {
@@ -4431,9 +4431,9 @@ public:
                 if (engine != nullptr && engine->readEngineTelemetry (engineFrame) && ! engineFrame.micCaptureAllowed)
                 {
                     commitMicCapture (engineFrame.playbackOnly
-                                          ? juce::String ("Bluetooth output became active - the take was committed truncated")
-                                          : juce::String ("the mic-capture gate closed (engine generation ")
-                                                + juce::String (engineFrame.micCaptureGateGeneration)
+                                          ? gc::String ("Bluetooth output became active - the take was committed truncated")
+                                          : gc::String ("the mic-capture gate closed (engine generation ")
+                                                + gc::String (engineFrame.micCaptureGateGeneration)
                                                 + ") - the take was committed truncated");
                 }
                 else
@@ -4795,7 +4795,7 @@ private:
                     {
                         const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
                         arrangeFeed.trackIds.push_back (row.trackId);
-                        arrangeFeed.trackNames.add (juce::String::fromUTF8 (row.name));
+                        arrangeFeed.trackNames.add (gc::String::fromUTF8 (row.name));
                     }
                     completeArrangeFeed (session.controller.get(), engineFrame, arrangeFeed, session.regionPeaks, session.regionSourceTotals, session.selectedSessionClipId, session.selectedArrangeRegionId, session.sessionHintText, session.exportFeedState_);
                     session.mainView->arrangePane().setFeed (arrangeFeed);
@@ -4850,7 +4850,7 @@ private:
         }
 
         PadSession& session;
-        juce::String lastPollReason;
+        gc::String lastPollReason;
         int routePollCountdown = 0;   // story 18: route classification every tenth tick (1 Hz)
     };
 
@@ -4922,14 +4922,14 @@ private:
                 deltaSumMs += deltaMs;
                 ++deltasObserved;
                 --pendingDeltas;
-                session.services.log (LogSeverity::info, juce::String::formatted (
+                session.services.log (LogSeverity::info, gc::String::formatted (
                                          "latency leg: hit %d delta = %+.2f ms (RT boundary - capture stamp, measured)",
                                          hitsIssued - pendingDeltas, deltaMs));
 
                 if (deltaMs > kEnvelopeMs || deltaMs < -kEnvelopeMs)
                 {
                     envelopeExceeded = true;
-                    session.services.log (LogSeverity::error, juce::String::formatted (
+                    session.services.log (LogSeverity::error, gc::String::formatted (
                                               "latency leg: FAIL hit %d delta %+.2f ms exceeds the +-%.0f ms CAP-4 envelope",
                                               hitsIssued - pendingDeltas, deltaMs, kEnvelopeMs));
                 }
@@ -4939,7 +4939,7 @@ private:
                 // A hit the RT never published inside the timeout: end the leg
                 // visibly — never report a leg that lost hits.
                 stalled = true;
-                session.services.log (LogSeverity::error, juce::String::formatted (
+                session.services.log (LogSeverity::error, gc::String::formatted (
                                           "latency leg: FAILED - hit %d went unobserved for over %d ms (RT stall); ending the leg",
                                           hitsIssued - pendingDeltas, kStallTimeoutMs));
             }
@@ -4951,7 +4951,7 @@ private:
                 const double minPrinted = deltasObserved > 0 ? minDeltaMs : 0.0;
                 const double maxPrinted = deltasObserved > 0 ? maxDeltaMs : 0.0;
                 session.services.log ((envelopeExceeded || stalled) ? LogSeverity::error : LogSeverity::info,
-                                      juce::String::formatted (
+                                      gc::String::formatted (
                                          "latency leg %s: %d hits issued, %d deltas observed, "
                                          "min %.2f ms / mean %.2f ms / max %.2f ms at the %d-frame grant "
                                          "(the measured numbers; envelope +-%.0f ms, CAP-4)",
@@ -5024,7 +5024,7 @@ private:
         Hashes hashes;
         for (int i = 0; i < kFixtureCount; ++i)
         {
-            const juce::String wanted = juce::String ("ACC ") + kFixtures[(std::size_t) i].name;
+            const gc::String wanted = gc::String ("ACC ") + kFixtures[(std::size_t) i].name;
             for (const auto& entry : index.entries())
                 if (entry.name == wanted)
                 {
@@ -5039,7 +5039,7 @@ private:
             return;
         }
         gc::core::project::ProjectDoc expected;
-        juce::String reason;
+        gc::String reason;
         if (! buildExpectedDoc (hashes, expected, reason))
         {
             services.log (LogSeverity::error, "acceptance: restore FAIL: could not rebuild the expected doc: " + reason);
@@ -5095,20 +5095,20 @@ private:
         {
             const auto& fixture = kFixtures[(std::size_t) i];
             const auto wav = makeFixtureWavBytes (fixture);
-            const auto file = juce::File (appData).getChildFile (juce::String ("acc-") + fixture.name + ".wav");
+            const auto file = juce::File (appData).getChildFile (gc::String ("acc-") + fixture.name + ".wav");
             if (! gc::core::project::writeAtomically (fs, file.getFullPathName(), wav.data(), wav.size()).ok)
             {
                 acceptanceBuildFailed_ = true;
-                services.log (LogSeverity::error, juce::String ("acceptance: build FAIL: could not write fixture ") + fixture.name);
+                services.log (LogSeverity::error, gc::String ("acceptance: build FAIL: could not write fixture ") + fixture.name);
                 return;
             }
             gc::shell::android::SafReadAdapter saf (juce::AndroidDocument::fromFile (file));
             gc::core::project::Importer importer (saf, fs, storeDirectory);
             gc::core::project::Importer::Result imported;
-            if (! importer.import (file.getFullPathName(), juce::String ("ACC ") + fixture.name, index, imported).ok)
+            if (! importer.import (file.getFullPathName(), gc::String ("ACC ") + fixture.name, index, imported).ok)
             {
                 acceptanceBuildFailed_ = true;
-                services.log (LogSeverity::error, juce::String ("acceptance: build FAIL: the import of ") + fixture.name + " was refused");
+                services.log (LogSeverity::error, gc::String ("acceptance: build FAIL: the import of ") + fixture.name + " was refused");
                 return;
             }
             acceptanceHashes_[fixture.name] = imported.hashHex;
@@ -5116,11 +5116,11 @@ private:
         gc::ignoreUnused (index.save (fs, indexPath));
         for (const char* name : { "chord", "bass", "tone" })
         {
-            juce::String path, reason;
+            gc::String path, reason;
             std::int64_t frames = 0;
-            if (! captureImporter().mintStreamCache (acceptanceHashes_[juce::String (name)],
+            if (! captureImporter().mintStreamCache (acceptanceHashes_[gc::String (name)],
                                                      (int) gc::core::kDefaultSampleRateHz, path, frames, reason).ok)
-                services.log (LogSeverity::warning, juce::String ("acceptance: cache mint failed for ")
+                services.log (LogSeverity::warning, gc::String ("acceptance: cache mint failed for ")
                                                         + name + ": " + reason);
         }
     }
@@ -5259,9 +5259,9 @@ private:
         if (now - acceptanceLastHeartbeatMs_ >= 2000)
         {
             acceptanceLastHeartbeatMs_ = now;
-            services.log (LogSeverity::info, "acceptance: heartbeat playhead=" + juce::String ((std::int64_t) rt.playheadSamples)
-                                                 + " playing=" + juce::String (rt.playing ? 1 : 0)
-                                                 + " voices=" + juce::String ((int) rt.activeVoices));
+            services.log (LogSeverity::info, "acceptance: heartbeat playhead=" + gc::String ((std::int64_t) rt.playheadSamples)
+                                                 + " playing=" + gc::String (rt.playing ? 1 : 0)
+                                                 + " voices=" + gc::String ((int) rt.activeVoices));
         }
 
         // Story-19 diagnostic: every 4 s dump the RT playhead + the per-track
@@ -5271,18 +5271,18 @@ private:
         if (now - acceptanceLastDiagMs_ >= 4000)
         {
             acceptanceLastDiagMs_ = now;
-            juce::String states;
+            gc::String states;
             for (int t = 0; t < frame.trackAudioFeed.trackCount; ++t)
             {
                 const auto& row = frame.trackAudioFeed.tracks[(std::size_t) t];
-                states += juce::String ((int) row.trackId) + ":s" + juce::String ((int) row.state)
-                          + "/r" + juce::String ((std::int64_t) row.activeRegionId)
-                          + "/u" + juce::String ((int) row.underruns) + " ";
+                states += gc::String ((int) row.trackId) + ":s" + gc::String ((int) row.state)
+                          + "/r" + gc::String ((std::int64_t) row.activeRegionId)
+                          + "/u" + gc::String ((int) row.underruns) + " ";
             }
-            services.log (LogSeverity::info, "acceptance: diag playhead=" + juce::String ((std::int64_t) rt.playheadSamples)
-                                                 + " playing=" + juce::String (rt.playing ? 1 : 0)
-                                                 + " trackCount=" + juce::String (frame.trackAudioFeed.trackCount)
-                                                 + " tempo=" + juce::String (frame.tempoMilliBpm)
+            services.log (LogSeverity::info, "acceptance: diag playhead=" + gc::String ((std::int64_t) rt.playheadSamples)
+                                                 + " playing=" + gc::String (rt.playing ? 1 : 0)
+                                                 + " trackCount=" + gc::String (frame.trackAudioFeed.trackCount)
+                                                 + " tempo=" + gc::String (frame.tempoMilliBpm)
                                                  + " [" + states + "]");
         }
 
@@ -5350,11 +5350,11 @@ private:
         {
             if (frame.docRevision >= acceptanceAwaitRevision_)
             {
-                juce::String reason;
+                gc::String reason;
                 if (feedMatchesGesture (frame.mixerFeed, mixGestures()[(std::size_t) acceptanceGestureIndex_], true, reason))
                     acceptanceGestureOk_[(std::size_t) acceptanceGestureIndex_] = true;
                 else
-                    services.log (LogSeverity::error, juce::String ("acceptance: A3 gesture FAIL '")
+                    services.log (LogSeverity::error, gc::String ("acceptance: A3 gesture FAIL '")
                                                             + mixGestures()[(std::size_t) acceptanceGestureIndex_].label
                                                             + "': " + reason);
                 ++acceptanceGestureIndex_;
@@ -5373,7 +5373,7 @@ private:
         auto command = makeGestureCommand (mixGestures()[(std::size_t) acceptanceGestureIndex_]);
         if (command == nullptr || ! engine->executeDocCommand (std::move (command)).ok)
         {
-            services.log (LogSeverity::error, juce::String ("acceptance: A3 gesture FAIL '")
+            services.log (LogSeverity::error, gc::String ("acceptance: A3 gesture FAIL '")
                                                     + mixGestures()[(std::size_t) acceptanceGestureIndex_].label
                                                     + "': command refused");
             ++acceptanceGestureIndex_;
@@ -5401,7 +5401,7 @@ private:
         }
         if (acceptanceUndoRemaining_ == 0)
         {
-            juce::String reason;
+            gc::String reason;
             acceptanceUndoOk_ = sameMixerState (frame.mixerFeed, acceptanceMixerBefore_, reason);
             if (! acceptanceUndoOk_)
                 services.log (LogSeverity::error, "acceptance: A4 undo FAIL: " + reason);
@@ -5436,7 +5436,7 @@ private:
         }
         if (acceptanceRedoRemaining_ == 0)
         {
-            juce::String reason;
+            gc::String reason;
             acceptanceRedoOk_ = sameMixerState (frame.mixerFeed, acceptanceMixerAfterGestures_, reason)
                                 && sameArrangement (acceptanceFrameBeforeUndo_, frame, reason);
             if (! acceptanceRedoOk_)
@@ -5468,26 +5468,26 @@ private:
             {
                 underrunsZero = false;
                 services.log (LogSeverity::warning,
-                              "acceptance: underruns track " + juce::String (t + 1) + " peak="
-                                  + juce::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
-                                  + " firstAtPlayhead=" + juce::String ((std::int64_t) acceptanceUnderrunFirstPlayhead_[(std::size_t) t]));
+                              "acceptance: underruns track " + gc::String (t + 1) + " peak="
+                                  + gc::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
+                                  + " firstAtPlayhead=" + gc::String ((std::int64_t) acceptanceUnderrunFirstPlayhead_[(std::size_t) t]));
             }
             if (acceptanceSounded_[(std::size_t) t])
                 ++sounded;
         }
 
-        juce::String soundedList;
+        gc::String soundedList;
         for (int t = 0; t < gc::core::kMaxTracks; ++t)
             if (acceptanceSounded_[(std::size_t) t])
-                soundedList += juce::String (t + 1) + " ";
-        services.log (LogSeverity::info, "acceptance: sounded tracks (1-based): " + (soundedList.isEmpty() ? juce::String ("none") : soundedList));
+                soundedList += gc::String (t + 1) + " ";
+        services.log (LogSeverity::info, "acceptance: sounded tracks (1-based): " + (soundedList.isEmpty() ? gc::String ("none") : soundedList));
         for (int t = 0; t < gc::core::kMaxTracks; ++t)
-            services.log (LogSeverity::info, "acceptance: track " + juce::String (t + 1)
-                                                 + " sounded=" + juce::String (acceptanceSounded_[(std::size_t) t] ? 1 : 0)
-                                                 + " sawReady=" + juce::String (acceptanceSawReady_[(std::size_t) t] ? 1 : 0)
-                                                 + " underruns=" + juce::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
-                                                 + " lastState=" + juce::String ((int) acceptanceLastState_[(std::size_t) t])
-                                                 + " lastActiveRegion=" + juce::String ((std::int64_t) acceptanceLastActiveRegion_[(std::size_t) t]));
+            services.log (LogSeverity::info, "acceptance: track " + gc::String (t + 1)
+                                                 + " sounded=" + gc::String (acceptanceSounded_[(std::size_t) t] ? 1 : 0)
+                                                 + " sawReady=" + gc::String (acceptanceSawReady_[(std::size_t) t] ? 1 : 0)
+                                                 + " underruns=" + gc::String ((int) acceptanceUnderrunsPeak_[(std::size_t) t])
+                                                 + " lastState=" + gc::String ((int) acceptanceLastState_[(std::size_t) t])
+                                                 + " lastActiveRegion=" + gc::String ((std::int64_t) acceptanceLastActiveRegion_[(std::size_t) t]));
 
         const bool a1 = ! acceptanceBuildFailed_ && ! acceptanceClock_.failed() && underrunsZero && sounded == 8;
         const bool a2 = ! acceptanceBuildFailed_ && acceptanceVoicesPeak_ <= gc::core::kMaxVoices && underrunsZero
@@ -5503,24 +5503,24 @@ private:
         else
         {
             services.log (a1 ? LogSeverity::info : LogSeverity::error,
-                          juce::String ("acceptance: A1 ") + (a1 ? "PASS" : "FAIL")
-                              + ": continuous from bar 0 (playhead " + juce::String ((std::int64_t) 0) + " -> 120 s), "
+                          gc::String ("acceptance: A1 ") + (a1 ? "PASS" : "FAIL")
+                              + ": continuous from bar 0 (playhead " + gc::String ((std::int64_t) 0) + " -> 120 s), "
                               + (underrunsZero ? "0" : ">0") + " underruns, "
-                              + juce::String (sounded) + "/8 strips sounded");
+                              + gc::String (sounded) + "/8 strips sounded");
             services.log (a2 ? LogSeverity::info : LogSeverity::error,
-                          juce::String ("acceptance: A2 ") + (a2 ? "PASS" : "FAIL")
-                              + ": voices peaked at " + juce::String (acceptanceVoicesPeak_) + "/"
-                              + juce::String ((int) gc::core::kMaxVoices) + ", "
+                          gc::String ("acceptance: A2 ") + (a2 ? "PASS" : "FAIL")
+                              + ": voices peaked at " + gc::String (acceptanceVoicesPeak_) + "/"
+                              + gc::String ((int) gc::core::kMaxVoices) + ", "
                               + (underrunsZero ? "0" : ">0") + " underruns, tempo "
-                              + juce::String (acceptanceTempo_ / 1000.0, 3) + " BPM, rate "
-                              + juce::String (rate) + " Hz");
+                              + gc::String (acceptanceTempo_ / 1000.0, 3) + " BPM, rate "
+                              + gc::String (rate) + " Hz");
             services.log (a3 ? LogSeverity::info : LogSeverity::error,
-                          juce::String ("acceptance: A3 ") + (a3 ? "PASS" : "FAIL")
+                          gc::String ("acceptance: A3 ") + (a3 ? "PASS" : "FAIL")
                               + ": 8/8 mix gestures applied mid-run");
             services.log (a4 ? LogSeverity::info : LogSeverity::error,
-                          juce::String ("acceptance: A4 ") + (a4 ? "PASS" : "FAIL")
+                          gc::String ("acceptance: A4 ") + (a4 ? "PASS" : "FAIL")
                               + ": one command per gesture; undos restored the pre-gesture mixer; redos restored it; arrangement untouched");
-            services.log (LogSeverity::info, juce::String ("acceptance: complete - A1 ")
+            services.log (LogSeverity::info, gc::String ("acceptance: complete - A1 ")
                                                  + (a1 ? "PASS" : "FAIL") + ", A2 " + (a2 ? "PASS" : "FAIL")
                                                  + ", A3 " + (a3 ? "PASS" : "FAIL") + ", A4 " + (a4 ? "PASS" : "FAIL"));
         }
@@ -5591,7 +5591,7 @@ private:
     // device id through the Java AudioManager glue; the engine's gate is the
     // truth).
     AaudioOutputRouteSource outputRoute { audioPort };
-    juce::String projectPath;
+    gc::String projectPath;
 
     // Story 11 (AD-24): the mic-capture flow's homes — the capture DEVICE is
     // shell-owned (the AAudio input adapter), the recorder (stream, ring, PCM
@@ -5601,7 +5601,7 @@ private:
     AaudioCapturePort capturePort { services };
     gc::core::io::CaptureRecorder recorder;
     std::unique_ptr<gc::core::project::Importer> captureImporter_;
-    juce::String captureOpenRefusal_;
+    gc::String captureOpenRefusal_;
     bool captureCommitFailed_ = false;
     int takeCounter_ = 1;
 
@@ -5612,15 +5612,15 @@ private:
     // slot's clip (the UI-transient selection, AD-24), the refusal/hint line
     // and the feed copy the taps derive from.
     std::int64_t selectedSessionClipId = 0;
-    juce::String sessionHintText;
+    gc::String sessionHintText;
     gc::core::engine::SessionFeed lastSessionFeed {};
     // Story 20 follow-up: a short-lived friendly transport notice.
-    juce::String assignNoticeText;
+    gc::String assignNoticeText;
     int assignNoticeTicks = 0;
     // Story 28.3 (Epic 1 retro A14): the Steps pane's refused-note-move
     // message latch (three seconds, the assign notice's countdown).
     int paneRefusalTicks = 0;
-    juce::String paneRefusalText;
+    gc::String paneRefusalText;
     bool commandedRecordArm = false;    // the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // the note-repeat toggle's commanded overlay (loopback-1)
     std::int64_t lastSeenDocRevision = -1;   // the mirror re-sync's trigger watermark
@@ -5631,7 +5631,7 @@ private:
     std::uint64_t lastRefusalStamp = 0;
     // Story 27-D: the pending structs live in ui/ShellOrchestration.h.
     PresetApplyPending presetPending;
-    juce::String patternExportName_;   // story 39.2: the selected file for the pending export picker
+    gc::String patternExportName_;   // story 39.2: the selected file for the pending export picker
     // Story 22 / epic-1 retro A3 (F2): the reset verdict watcher's state.
     ResetVerdictPending resetPending;
     int selectedPadId = 0;   // UI-transient: the editor's feed (pad 0 by default)
@@ -5659,7 +5659,7 @@ private:
     // identity - the entry is immutable, so the cache is exact).
     int peaksFeedPad = -1;
     int peaksFeedZone = -1;
-    juce::String peaksFeedHash;
+    gc::String peaksFeedHash;
 
     //==========================================================================
     // Helpers the timers and listeners share.
@@ -5719,7 +5719,7 @@ private:
         const int freeIndex = gc::ui::SessionGrid::freeClipNameIndex (lastSessionFeed);
         if (freeIndex > gc::core::kMaxClipsTotal)
         {
-            sessionHintText = "all " + juce::String (gc::core::kMaxClipsTotal) + " clip names are taken";
+            sessionHintText = "all " + gc::String (gc::core::kMaxClipsTotal) + " clip names are taken";
             services.log (LogSeverity::warning, sessionHintText);
             return;
         }
@@ -5736,7 +5736,7 @@ private:
             return;
         }
         if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::AddClipCommand> (
-                trackId, juce::String ("Clip ") + juce::String (freeIndex))); ! status.ok)
+                trackId, gc::String ("Clip ") + gc::String (freeIndex))); ! status.ok)
         {
             // A track with no routed pads refuses naming the track (D7).
             sessionHintText = status.reason;
@@ -5783,13 +5783,13 @@ private:
         if (auto status = engine->executeDocCommand (std::make_unique<gc::core::undo::SetClipCommand> (*before, after)); ! status.ok)
         {
             sessionHintText = status.reason;
-            services.log (LogSeverity::warning, juce::String ("session: the ") + what + " was refused: " + status.reason);
+            services.log (LogSeverity::warning, gc::String ("session: the ") + what + " was refused: " + status.reason);
         }
         else
             sessionHintText = "";
     }
 
-    void sessionClipRenameCommit (std::int64_t clipId, const juce::String& name) override
+    void sessionClipRenameCommit (std::int64_t clipId, const gc::String& name) override
     {
         sessionClipEditCommit (clipId, [name] (gc::core::project::Clip& clip) { clip.name = name; }, "rename");
     }
@@ -5983,7 +5983,7 @@ private:
                 // lane MISS forever, because the prewarm trusted the memo and
                 // never re-minted. Verify the file before trusting it.
                 gc::core::io::EntryType type = gc::core::io::EntryType::none;
-                const juce::String path = gc::core::project::Importer::streamCachePathFor (
+                const gc::String path = gc::core::project::Importer::streamCachePathFor (
                     gc::core::project::ProjectController::libraryStoreDirectoryFor (services),
                     region.hashHex, rateHz);
                 const auto exists = fs.entryType (path, type);
@@ -5993,9 +5993,9 @@ private:
                 services.log (LogSeverity::info, "prewarm: the stream cache for '" + region.name
                                                     + "' vanished from disk - re-minting");
             }
-            juce::String cachePath;
+            gc::String cachePath;
             std::int64_t cacheFrames = 0;
-            juce::String mintReason;
+            gc::String mintReason;
             if (auto status = captureImporter().mintStreamCache (region.hashHex, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
             {
                 services.log (LogSeverity::warning,
@@ -6004,7 +6004,7 @@ private:
                 continue;
             }
             services.log (LogSeverity::info, "prewarm: the stream cache for '" + region.name + "' is ready ("
-                                               + juce::String ((std::int64_t) cacheFrames) + " frames)");
+                                               + gc::String ((std::int64_t) cacheFrames) + " frames)");
             std::vector<gc::core::project::Importer::PeakBucket> buckets;
             if (captureImporter().readPeaks (region.hashHex, 64, buckets).ok && (int) buckets.size() == 64)
             {
@@ -6022,7 +6022,7 @@ private:
 
     // The source's project-rate length cache (the card's trim bound; the
     // library index meta is the ONE source).
-    [[nodiscard]] std::int64_t regionSourceFramesAtProjectRateCached (const juce::String& hashHex, int rateHz)
+    [[nodiscard]] std::int64_t regionSourceFramesAtProjectRateCached (const gc::String& hashHex, int rateHz)
     {
         std::int64_t storedFrames = 0;
         int storedRate = rateHz;
@@ -6055,7 +6055,7 @@ private:
         {
             const auto& row = engineFrame.sessionFeed.tracks[(std::size_t) t];
             arrangeFeed.trackIds.push_back (row.trackId);
-            arrangeFeed.trackNames.add (juce::String::fromUTF8 (row.name));
+            arrangeFeed.trackNames.add (gc::String::fromUTF8 (row.name));
         }
         completeArrangeFeed (controller.get(), engineFrame, arrangeFeed, regionPeaks, regionSourceTotals, selectedSessionClipId, selectedArrangeRegionId, sessionHintText, exportFeedState_);
         mainView->arrangePane().setFeed (arrangeFeed);
@@ -6138,7 +6138,7 @@ private:
 
     // Called from the JNI bridge (the Activity's onActivityResult).
 public:
-    void onSafExportPicked (bool tree, const juce::String& uri)
+    void onSafExportPicked (bool tree, const gc::String& uri)
     {
         if (uri.isEmpty() || exportBusy_)
             return;
@@ -6151,7 +6151,7 @@ public:
     // Story 39.2: the pattern export/import picker results. The shared bodies
     // live in ui/ShellOrchestration (patternShellExportTo / patternShellImportFrom);
     // the platform half is the SAF adapter over the picked document.
-    void onSafPatternPicked (bool create, const juce::String& uri)
+    void onSafPatternPicked (bool create, const gc::String& uri)
     {
         if (uri.isEmpty())
             return;
@@ -6160,7 +6160,7 @@ public:
             auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
             if (auto status = adapter->bind ("pattern/export.gcpat", juce::URL (uri)); ! status.ok)
             {
-                const juce::String text = "pattern not saved: " + status.reason;
+                const gc::String text = "pattern not saved: " + status.reason;
                 services.log (LogSeverity::warning, text);
                 if (mainView != nullptr)
                 {
@@ -6183,7 +6183,7 @@ public:
     }
 
 private:
-    void startMixExport (const juce::String& uri)
+    void startMixExport (const gc::String& uri)
     {
         auto adapter = std::make_unique<gc::shell::android::SafWriteAdapter>();
         if (auto status = adapter->bind ("export/mix.wav", juce::URL (uri)); ! status.ok)
@@ -6198,7 +6198,7 @@ private:
         startExportTo ("export/mix.wav", {});
     }
 
-    void startStemExport (const juce::String& treeUri)
+    void startStemExport (const gc::String& treeUri)
     {
         if (controller == nullptr)
             return;
@@ -6233,7 +6233,7 @@ private:
         startExportTo ({}, "export/stems");
     }
 
-    void startExportTo (const juce::String& outputPath, const juce::String& stemDirectory)
+    void startExportTo (const gc::String& outputPath, const gc::String& stemDirectory)
     {
         if (exportFs_ == nullptr || engine == nullptr || controller == nullptr)
             return;
@@ -6284,9 +6284,9 @@ private:
             return;
         }
         const bool ok = exporter_->result().ok;
-        exportMessage_ = ok ? "wrote " + juce::String (exportFilesWritten_) + " file(s) | "
-                                  + juce::String ((std::int64_t) progress.framesTotal) + " frames | "
-                                  + juce::String (exportBitDepth_) + "-bit / " + juce::String (exportRate_) + " Hz"
+        exportMessage_ = ok ? "wrote " + gc::String (exportFilesWritten_) + " file(s) | "
+                                  + gc::String ((std::int64_t) progress.framesTotal) + " frames | "
+                                  + gc::String (exportBitDepth_) + "-bit / " + gc::String (exportRate_) + " Hz"
                             : exporter_->result().reason;
         finishExport();
     }
@@ -6313,7 +6313,7 @@ private:
     }
 
     // The JNI bridges (MainActivity's static methods).
-    static void launchSafCreateDocumentOnActivity (const juce::String& suggestedName)
+    static void launchSafCreateDocumentOnActivity (const gc::String& suggestedName)
     {
         JNIEnv* env = juce::getEnv();
         if (env == nullptr)
@@ -6363,7 +6363,7 @@ private:
 
     // Story 39.2: the pattern-file picker bridges (ACTION_CREATE_DOCUMENT with
     // mime application/json and ACTION_OPEN_DOCUMENT through MainActivity).
-    static void launchSafCreatePatternDocumentOnActivity (const juce::String& suggestedName)
+    static void launchSafCreatePatternDocumentOnActivity (const gc::String& suggestedName)
     {
         JNIEnv* env = juce::getEnv();
         if (env == nullptr)
@@ -6414,7 +6414,7 @@ private:
         env->DeleteLocalRef (cls);
     }
 
-    static juce::String createDocumentInTreeOnActivity (const juce::String& treeUri, const juce::String& displayName)
+    static gc::String createDocumentInTreeOnActivity (const gc::String& treeUri, const gc::String& displayName)
     {
         JNIEnv* env = juce::getEnv();
         if (env == nullptr)
@@ -6424,7 +6424,7 @@ private:
             return {};
         jmethodID mid = env->GetStaticMethodID (cls, "createDocumentInTree",
                                                 "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
-        juce::String result;
+        gc::String result;
         if (mid != nullptr)
         {
             jstring tree = env->NewStringUTF (treeUri.toRawUTF8());
@@ -6433,7 +6433,7 @@ private:
             if (returned != nullptr)
             {
                 const char* chars = env->GetStringUTFChars (returned, nullptr);
-                result = juce::String (chars);
+                result = gc::String (chars);
                 env->ReleaseStringUTFChars (returned, chars);
                 env->DeleteLocalRef (returned);
             }
@@ -6448,11 +6448,11 @@ private:
 
     // Story 15 (D9): the assign-to-track leg — the cache mints first, then
     // ONE AddRegionCommand at the playhead's bar (the Windows shell's shape).
-    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    void libraryAssignToTrackChosen (const gc::String& hashHex, std::int64_t trackId) override
     {
         if (engine == nullptr || controller == nullptr || ! controller->isOpen())
             return;
-        const juce::String canonical = hashHex.toLowerCase();
+        const gc::String canonical = hashHex.toLowerCase();
         std::int64_t storedFrames = 0;
         int storedRate = (int) gc::core::kDefaultSampleRateHz;
         for (const auto& entry : index.entries())
@@ -6470,9 +6470,9 @@ private:
             sessionHintText = "assign refused: the source carries no frames";
             return;
         }
-        juce::String cachePath;
+        gc::String cachePath;
         std::int64_t cacheFrames = 0;
-        juce::String mintReason;
+        gc::String mintReason;
         if (auto status = captureImporter().mintStreamCache (canonical, rateHz, cachePath, cacheFrames, mintReason); ! status.ok)
         {
             // A failed mint is a NAMED refusal (D12), never a silent gap.
@@ -6497,7 +6497,7 @@ private:
             sessionHintText = status.reason;
             // 2026-12-10 (hands-check W91): name the reason on the strip - the
             // RT relay only carries "command refused".
-            assignNoticeText = juce::String ("refused: ") + status.reason;
+            assignNoticeText = gc::String ("refused: ") + status.reason;
             assignNoticeTicks = 30;
             services.log (LogSeverity::info, "library: the assign to track was refused: " + status.reason);
         }
@@ -6556,8 +6556,8 @@ private:
     ImportFeedGate importFeedGate;   // story 27-E: the guarded import feed channel
     gc::core::project::PackImporter::Analysis pendingPackAnalysis_;
     std::vector<int> pendingPackTargets_;
-    juce::String packTitle_;
-    std::map<juce::String, gc::StringArray> packSampleTags_;
+    gc::String packTitle_;
+    std::map<gc::String, gc::StringArray> packSampleTags_;
     int ignoredLoosePicks_ = 0;   // a mixed pack+loose pick: the loose count (stated in the summary)
     std::unique_ptr<gc::core::io::IFileAccessPort> pendingSourceFs_;
     // Story 16 (CAP-13/AD-16): the export driver's homes — the write-side
@@ -6575,7 +6575,7 @@ private:
     std::int64_t exportFramesDone_ = 0;
     std::int64_t exportFramesTotal_ = 0;
     int exportFilesWritten_ = 0;
-    juce::String exportMessage_;
+    gc::String exportMessage_;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PadSession)
 };
 } // namespace
@@ -6610,11 +6610,11 @@ gc::StringArray pendingSharedNames_;
 class SpikeApplication final : public juce::JUCEApplication
 {
 public:
-    const juce::String getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
-    const juce::String getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
+    const gc::String getApplicationName() override       { return JUCE_APPLICATION_NAME_STRING; }
+    const gc::String getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override             { return true; }
 
-    void initialise (const juce::String& commandLine) override
+    void initialise (const gc::String& commandLine) override
     {
         gc::ignoreUnused (commandLine);
 
@@ -6626,7 +6626,7 @@ public:
         services.log (LogSeverity::info,
                       "grid-controller android shell - story 10 (pad grid, sequencer Steps pane, performance ingress, record/Q/undo)");
         services.log (LogSeverity::info,
-                      juce::String ("app data directory: ") + services.appDataDirectory());
+                      gc::String ("app data directory: ") + services.appDataDirectory());
 
         // The story-4 consume / story-16a pack smokes are DIAGNOSTIC (opt-in):
         // a plain launch skips them; `--ez startup_smokes true` runs them with
@@ -6680,7 +6680,7 @@ public:
         quit();
     }
 
-    void anotherInstanceStarted (const juce::String& commandLine) override
+    void anotherInstanceStarted (const gc::String& commandLine) override
     {
         gc::ignoreUnused (commandLine);
     }
@@ -6720,13 +6720,13 @@ extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_setAcceptanceLegMode (JNIEnv* env, jclass /*clazz*/,
                                                                       jstring mode)
 {
-    juce::String value;
+    gc::String value;
     if (env != nullptr && mode != nullptr)
     {
         const char* utf = env->GetStringUTFChars (mode, nullptr);
         if (utf != nullptr)
         {
-            value = juce::String::fromUTF8 (utf);
+            value = gc::String::fromUTF8 (utf);
             env->ReleaseStringUTFChars (mode, utf);
         }
     }
@@ -6771,7 +6771,7 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafPicked (JNIEnv* env, jclass
         if (js == nullptr)
             continue;
         const char* chars = env->GetStringUTFChars (js, nullptr);
-        uris.add (juce::String (chars));
+        uris.add (gc::String (chars));
         env->ReleaseStringUTFChars (js, chars);
         env->DeleteLocalRef (js);
     }
@@ -6792,11 +6792,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onSafExportPicked (JNIEnv* env, jclass /*clazz*/,
                                                                    jboolean tree, jstring uri)
 {
-    juce::String target;
+    gc::String target;
     if (uri != nullptr)
     {
         const char* chars = env->GetStringUTFChars (uri, nullptr);
-        target = juce::String (chars);
+        target = gc::String (chars);
         env->ReleaseStringUTFChars (uri, chars);
     }
     juce::MessageManager::callAsync ([tree, target]
@@ -6812,11 +6812,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onSafPatternPicked (JNIEnv* env, jclass /*clazz*/,
                                                                     jboolean create, jstring uri)
 {
-    juce::String target;
+    gc::String target;
     if (uri != nullptr)
     {
         const char* chars = env->GetStringUTFChars (uri, nullptr);
-        target = juce::String (chars);
+        target = gc::String (chars);
         env->ReleaseStringUTFChars (uri, chars);
     }
     juce::MessageManager::callAsync ([create, target]
@@ -6902,7 +6902,7 @@ static gc::StringArray readStringArray (JNIEnv* env, jobjectArray array)
             continue;
         }
         const char* chars = env->GetStringUTFChars (js, nullptr);
-        result.add (juce::String (chars));
+        result.add (gc::String (chars));
         env->ReleaseStringUTFChars (js, chars);
         env->DeleteLocalRef (js);
     }

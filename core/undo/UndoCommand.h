@@ -20,10 +20,10 @@ public:
     virtual ~UndoCommand() = default;
 
     // Visible text for logs and UIs.
-    [[nodiscard]] virtual juce::String label() const = 0;
+    [[nodiscard]] virtual gc::String label() const = 0;
 
     // Stable type tag; also the tag of the persisted inverse-diff record.
-    [[nodiscard]] virtual juce::String op() const = 0;
+    [[nodiscard]] virtual gc::String op() const = 0;
 
     // The command's data as a JSON record — the persisted inverse-diff payload.
     // Reconstructing the command (and its inverse) from this record must not
@@ -33,6 +33,6 @@ public:
     // Applies the mutation to the doc and returns the inverse diff. Returns
     // null with a visible outReason when the diff does not apply cleanly (the
     // recorded pre-state no longer matches — never guess, never drift silently).
-    [[nodiscard]] virtual std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) = 0;
+    [[nodiscard]] virtual std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) = 0;
 };
 } // namespace gc::core::undo

@@ -15,7 +15,7 @@ SafWriteAdapter::~SafWriteAdapter()
     streams_.clear(); // stream destructors close their descriptors
 }
 
-PortStatus SafWriteAdapter::bind (const juce::String& logicalPath, const juce::URL& documentUrl)
+PortStatus SafWriteAdapter::bind (const gc::String& logicalPath, const juce::URL& documentUrl)
 {
     auto document = juce::AndroidDocument::fromDocument (documentUrl);
     if (! document.hasValue() || ! document.getInfo().isFile() || ! document.getInfo().canWrite())
@@ -25,7 +25,7 @@ PortStatus SafWriteAdapter::bind (const juce::String& logicalPath, const juce::U
     return PortStatus::success();
 }
 
-PortStatus SafWriteAdapter::open (const juce::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
+PortStatus SafWriteAdapter::open (const gc::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     if (mode == FileAccessMode::read)
@@ -62,7 +62,7 @@ PortStatus SafWriteAdapter::write (FileHandle handle, const void* sourceBytes, s
     if (it == streams_.end())
         return PortStatus::failure ("SAF export adapter: write failed: unknown or closed file handle");
     if (numBytes > (std::size_t) std::numeric_limits<int>::max())
-        return PortStatus::failure ("SAF export adapter: write of " + juce::String ((std::int64_t) numBytes)
+        return PortStatus::failure ("SAF export adapter: write of " + gc::String ((std::int64_t) numBytes)
                                     + " bytes exceeds the stream write limit");
     if (! it->second.stream->write (sourceBytes, numBytes))
         return PortStatus::failure ("SAF export adapter: the write to '" + it->second.path + "' failed");
@@ -79,7 +79,7 @@ PortStatus SafWriteAdapter::close (FileHandle handle)
     return PortStatus::success();
 }
 
-PortStatus SafWriteAdapter::enumerate (const juce::String& logicalDirectory, std::vector<juce::String>& outEntryNames)
+PortStatus SafWriteAdapter::enumerate (const gc::String& logicalDirectory, std::vector<gc::String>& outEntryNames)
 {
     gc::ignoreUnused (outEntryNames);
     return PortStatus::failure ("SAF export adapter: enumerate refused for '" + logicalDirectory
@@ -95,26 +95,26 @@ PortStatus SafWriteAdapter::flush (FileHandle handle)
     return PortStatus::success();
 }
 
-PortStatus SafWriteAdapter::exists (const juce::String& logicalPath, bool& outExists)
+PortStatus SafWriteAdapter::exists (const gc::String& logicalPath, bool& outExists)
 {
     outExists = documents_.find (logicalPath) != documents_.end();
     return PortStatus::success();
 }
 
-PortStatus SafWriteAdapter::entryType (const juce::String& logicalPath, EntryType& outType)
+PortStatus SafWriteAdapter::entryType (const gc::String& logicalPath, EntryType& outType)
 {
     outType = documents_.find (logicalPath) != documents_.end() ? EntryType::file : EntryType::none;
     return PortStatus::success();
 }
 
-PortStatus SafWriteAdapter::rename (const juce::String& fromLogicalPath, const juce::String& toLogicalPath)
+PortStatus SafWriteAdapter::rename (const gc::String& fromLogicalPath, const gc::String& toLogicalPath)
 {
     gc::ignoreUnused (toLogicalPath);
     return PortStatus::failure ("SAF export adapter: rename of '" + fromLogicalPath
                                 + "' refused — the destination is the document the user chose");
 }
 
-PortStatus SafWriteAdapter::remove (const juce::String& logicalPath)
+PortStatus SafWriteAdapter::remove (const gc::String& logicalPath)
 {
     const auto it = documents_.find (logicalPath);
     if (it == documents_.end())
@@ -125,7 +125,7 @@ PortStatus SafWriteAdapter::remove (const juce::String& logicalPath)
                    : PortStatus::failure ("SAF export adapter: the platform refused to remove '" + logicalPath + "'");
 }
 
-PortStatus SafWriteAdapter::openExclusiveCreate (const juce::String& logicalPath, FileHandle& outHandle)
+PortStatus SafWriteAdapter::openExclusiveCreate (const gc::String& logicalPath, FileHandle& outHandle)
 {
     outHandle = kInvalidFileHandle;
     return PortStatus::failure ("SAF export adapter: exclusive-create for '" + logicalPath

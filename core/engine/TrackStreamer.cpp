@@ -18,7 +18,7 @@ TrackStreamer::TrackStreamer (std::int64_t trackIdIn)
 //==============================================================================
 // Producer side (engine thread).
 //==============================================================================
-void TrackStreamer::openCache (io::IFileAccessPort& fs, const juce::String& cachePath)
+void TrackStreamer::openCache (io::IFileAccessPort& fs, const gc::String& cachePath)
 {
     if (fileOpen_ && openPath_ == cachePath)
         return;   // already streaming this cache (the region's own handle)
@@ -145,7 +145,7 @@ void TrackStreamer::writeFrames (const float* interleaved, std::int64_t startPos
 }
 
 void TrackStreamer::service (io::IFileAccessPort& fs,
-                             const juce::String* cachePaths, const RegionRow* rows, int count,
+                             const gc::String* cachePaths, const RegionRow* rows, int count,
                              std::int64_t originSample, int rateHz, int tempoMilliBpm)
 {
     const std::int64_t barFrames = Transport::barLengthSamples (rateHz, tempoMilliBpm);
@@ -328,7 +328,7 @@ void TrackStreamer::service (io::IFileAccessPort& fs,
             activeRowValid_ = true;
             activeRegionId_ = row->regionId;
             scratchCount_ = 0;
-            requestedCachePath_ = cachePaths != nullptr ? cachePaths[rowIndex] : juce::String();
+            requestedCachePath_ = cachePaths != nullptr ? cachePaths[rowIndex] : gc::String();
             openCache (fs, requestedCachePath_);
             state_ = cacheMissing_ ? StreamState::missing : StreamState::preparing;
         }

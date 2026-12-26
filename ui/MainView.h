@@ -98,15 +98,15 @@ public:
         // undoable program command (the padGridAssignChosen template); the
         // audition is the hash-level trigger / the stopHashVoices stop.
         virtual void libraryRecordSet (bool recording) = 0;
-        virtual void libraryRowOpened (const juce::String& hashHex) = 0;
-        virtual void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) = 0;
-        virtual void libraryNormaliseRequested (const juce::String& hashHex) = 0;
-        virtual void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) = 0;
-        virtual void libraryAuditionSet (const juce::String& hashHex, bool play) = 0;
+        virtual void libraryRowOpened (const gc::String& hashHex) = 0;
+        virtual void libraryTrimRequested (const gc::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) = 0;
+        virtual void libraryNormaliseRequested (const gc::String& hashHex) = 0;
+        virtual void libraryAssignChosen (const gc::String& hashHex, int bank, int pad) = 0;
+        virtual void libraryAuditionSet (const gc::String& hashHex, bool play) = 0;
         // Story 15 (D9/CAP-3's ledgered leg): the chooser's TRACK target —
         // ONE AddRegionCommand in the shell (a region at the playhead's bar,
         // whole-source trim, loop off; the cache mints first).
-        virtual void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) = 0;
+        virtual void libraryAssignToTrackChosen (const gc::String& hashHex, std::int64_t trackId) = 0;
         //======================================================================
         // Story 16a (D1/D7/D9): the import control, the tag editor and the
         // removal gesture - routed verbatim from the LibraryPane::Listener
@@ -115,9 +115,9 @@ public:
         virtual void libraryImportRequested() = 0;
         virtual void libraryImportConfirmed() {}
         virtual void libraryImportCancelled() {}
-        virtual void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) = 0;
-        virtual void libraryRemoveRequested (const juce::String& hashHex) = 0;
-        virtual void libraryRemoveConfirmed (const juce::String& hashHex) = 0;
+        virtual void libraryTagsSet (const gc::String& hashHex, const gc::StringArray& tags) = 0;
+        virtual void libraryRemoveRequested (const gc::String& hashHex) = 0;
+        virtual void libraryRemoveConfirmed (const gc::String& hashHex) = 0;
         virtual void libraryRemoveCancelled() {}
         // Story 22 (owner request 2026-12-15): the Library pane's RESET PROJECT
         // control — the shell issues the engine's reset command (defaults keep
@@ -129,10 +129,10 @@ public:
         // keep listener implementations without the project screen compiling.
         virtual void libraryProjectsRequested() {}
         virtual void projectCreateRequested() {}
-        virtual void projectOpenRequested (const juce::String&) {}
-        virtual void projectRenameRequested (const juce::String&) {}
+        virtual void projectOpenRequested (const gc::String&) {}
+        virtual void projectRenameRequested (const gc::String&) {}
         virtual void projectDuplicateRequested() {}
-        virtual void projectDeleteRequested (const juce::String&) {}
+        virtual void projectDeleteRequested (const gc::String&) {}
         virtual void projectResetRequested() {}
     };
 
@@ -149,15 +149,15 @@ public:
         int maxVoices = gc::core::kMaxVoices;
         double lastTouchDeltaMs = 0.0;   // the measured capture-to-RT delta (AD-4)
         bool hasTouchDelta = false;
-        juce::String refusalText;        // the materialised refusal reason (empty = none)
+        gc::String refusalText;        // the materialised refusal reason (empty = none)
     // Story 28.3 (Epic 1 retro A14): a pane's refusal reason (the Steps pane's
     // refused note move), shell-latched for three seconds - shown in the
     // message slot in the danger token when no notice is active.
-    juce::String paneRefusalText;
+    gc::String paneRefusalText;
         // Story 20 follow-up: a short-lived friendly notice (e.g. an assign
         // that is already the pad's state). Rendered in the accent token in
         // place of the refusal while it is active; the shell expires it.
-        juce::String noticeText;
+        gc::String noticeText;
         // Story 10 (AD-22/AD-24): the record/Q/undo surface's feeds — record
         // arm + note repeat are the engine's reflected target states (the
         // taps derive from the shell's commanded overlays), the capture
@@ -179,7 +179,7 @@ public:
         // the granted device buffer in frames and the controller's save state
         // (project::SaveState value). Shell-fed; the view only formats them.
         int outputRoute = 0;              // 0 unknown / 1 wired / 2 bluetooth
-        juce::String outputRouteName;
+        gc::String outputRouteName;
         int bufferFrames = 0;             // 0 = no stream yet
         int saveState = 0;                // 0 closed / 1 readOnly / 2 saved / 3 autosaved / 4 unsaved
         // Story 29 (Epic 2 W1): the undo/redo availability from the engine
@@ -366,9 +366,9 @@ public:
     //           no stream (it is ONE buffer, never a round-trip latency).
     //   save:   0 closed -> "--"; 1 -> "READ ONLY"; 2 -> "SAVED";
     //           3 -> "AUTOSAVED"; 4 -> "UNSAVED".
-    [[nodiscard]] static juce::String formatOutputRoute (int route, const juce::String& name);
-    [[nodiscard]] static juce::String formatBufferMs (int bufferFrames, double sampleRateHz);
-    [[nodiscard]] static juce::String formatSaveState (int saveState);
+    [[nodiscard]] static gc::String formatOutputRoute (int route, const gc::String& name);
+    [[nodiscard]] static gc::String formatBufferMs (int bufferFrames, double sampleRateHz);
+    [[nodiscard]] static gc::String formatSaveState (int saveState);
 
     [[nodiscard]] juce::Rectangle<int> tempoCellBounds() const;
     [[nodiscard]] juce::Rectangle<int> tempoDrawerCell (int index) const;
@@ -419,23 +419,23 @@ public:
     // implements them once, on MainView::Listener).
     //==========================================================================
     void libraryRecordSet (bool recording) override { listener.libraryRecordSet (recording); }
-    void libraryRowOpened (const juce::String& hashHex) override { listener.libraryRowOpened (hashHex); }
-    void libraryTrimRequested (const juce::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
+    void libraryRowOpened (const gc::String& hashHex) override { listener.libraryRowOpened (hashHex); }
+    void libraryTrimRequested (const gc::String& hashHex, std::int64_t inFrame, std::int64_t outFrame) override
     {
         listener.libraryTrimRequested (hashHex, inFrame, outFrame);
     }
-    void libraryNormaliseRequested (const juce::String& hashHex) override { listener.libraryNormaliseRequested (hashHex); }
-    void libraryAssignChosen (const juce::String& hashHex, int bank, int pad) override
+    void libraryNormaliseRequested (const gc::String& hashHex) override { listener.libraryNormaliseRequested (hashHex); }
+    void libraryAssignChosen (const gc::String& hashHex, int bank, int pad) override
     {
         listener.libraryAssignChosen (hashHex, bank, pad);
     }
-    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    void libraryAssignToTrackChosen (const gc::String& hashHex, std::int64_t trackId) override
     {
         // Story 15 (D9): the assign-to-track leg routes verbatim (the shell
         // mints the ONE AddRegionCommand and pre-mints the cache).
         listener.libraryAssignToTrackChosen (hashHex, trackId);
     }
-    void libraryAuditionSet (const juce::String& hashHex, bool play) override
+    void libraryAuditionSet (const gc::String& hashHex, bool play) override
     {
         listener.libraryAuditionSet (hashHex, play);
     }
@@ -447,12 +447,12 @@ public:
     void libraryImportRequested() override { listener.libraryImportRequested(); }
     void libraryImportConfirmed() override { listener.libraryImportConfirmed(); }
     void libraryImportCancelled() override { listener.libraryImportCancelled(); }
-    void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) override
+    void libraryTagsSet (const gc::String& hashHex, const gc::StringArray& tags) override
     {
         listener.libraryTagsSet (hashHex, tags);
     }
-    void libraryRemoveRequested (const juce::String& hashHex) override { listener.libraryRemoveRequested (hashHex); }
-    void libraryRemoveConfirmed (const juce::String& hashHex) override { listener.libraryRemoveConfirmed (hashHex); }
+    void libraryRemoveRequested (const gc::String& hashHex) override { listener.libraryRemoveRequested (hashHex); }
+    void libraryRemoveConfirmed (const gc::String& hashHex) override { listener.libraryRemoveConfirmed (hashHex); }
     void libraryRemoveCancelled() override { listener.libraryRemoveCancelled(); }
     // Story 22: the RESET PROJECT confirmation routes verbatim.
     void libraryResetConfirmed() override { listener.libraryResetConfirmed(); }
@@ -471,7 +471,7 @@ public:
     }
     // Story 35: the project browser's operations route to the shell after the
     // overlay closes, so the resulting card is visible in the Library pane.
-    void projectOpenRequested (const juce::String& name) override
+    void projectOpenRequested (const gc::String& name) override
     {
         closeProjects();
         listener.projectOpenRequested (name);
@@ -481,7 +481,7 @@ public:
         closeProjects();
         listener.projectCreateRequested();
     }
-    void projectRenameRequested (const juce::String& newName) override
+    void projectRenameRequested (const gc::String& newName) override
     {
         closeProjects();
         listener.projectRenameRequested (newName);
@@ -491,7 +491,7 @@ public:
         closeProjects();
         listener.projectDuplicateRequested();
     }
-    void projectDeleteRequested (const juce::String& name) override
+    void projectDeleteRequested (const gc::String& name) override
     {
         closeProjects();
         listener.projectDeleteRequested (name);

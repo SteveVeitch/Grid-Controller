@@ -27,9 +27,9 @@ enum class OutputRoute : std::uint8_t
 struct OutputRouteChange
 {
     OutputRoute route = OutputRoute::unknown;
-    juce::String deviceName;   // the endpoint/device name the classification saw (log honesty)
+    gc::String deviceName;   // the endpoint/device name the classification saw (log honesty)
     bool changed = false;      // true when the route or name differs from the previous poll
-    juce::String reason;       // the visible classification line (logged on change; may be empty)
+    gc::String reason;       // the visible classification line (logged on change; may be empty)
 };
 
 class IOutputRouteSource

@@ -1,5 +1,5 @@
 // Story 42 (Epic 3): a UTF-8 string value type with the method surface the
-// trees use, replacing juce::String. Number text is pinned to the story-40
+// trees use, replacing gc::String. Number text is pinned to the story-40
 // vectors (tests/fixtures/epic3/text/formatting.tsv). Behavioural spec only.
 #pragma once
 

@@ -38,7 +38,7 @@ ProjectPane::ProjectPane (Listener& listenerIn)
     addChildComponent (renameField);
 }
 
-void ProjectPane::setProjects (const gc::StringArray& names, const juce::String& active)
+void ProjectPane::setProjects (const gc::StringArray& names, const gc::String& active)
 {
     names_ = names;
     active_ = active;
@@ -52,7 +52,7 @@ void ProjectPane::setProjects (const gc::StringArray& names, const juce::String&
         }
     if (! keep)
     {
-        selected_ = juce::String();
+        selected_ = gc::String();
         for (const auto& name : names_)
             if (name.equalsIgnoreCase (active_))
             {
@@ -73,7 +73,7 @@ void ProjectPane::setProjects (const gc::StringArray& names, const juce::String&
             }
         if (! present)
         {
-            pendingDelete_ = juce::String();
+            pendingDelete_ = gc::String();
             listViewport.setVisible (true);
         }
     }
@@ -240,7 +240,7 @@ void ProjectPane::selectRow (int index)
 
 void ProjectPane::commitRename()
 {
-    const juce::String trimmed = renameField.getText().trim();
+    const gc::String trimmed = renameField.getText().trim();
     if (trimmed.isEmpty())
     {
         renameRefusal_ = "enter a project name";
@@ -248,7 +248,7 @@ void ProjectPane::commitRename()
         repaint();
         return;
     }
-    const juce::String target = trimmed;
+    const gc::String target = trimmed;
     const bool unchanged = target == selected_;
     cancelRename();
     if (! unchanged)
@@ -261,13 +261,13 @@ void ProjectPane::cancelRename()
     renameDraft_.clear();
     renameRefusal_.clear();
     renameField.setVisible (false);
-    renameField.setText (juce::String(), false);
+    renameField.setText (gc::String(), false);
     renameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
     layoutList();
     repaint();
 }
 
-void ProjectPane::setPendingDelete (const juce::String& name)
+void ProjectPane::setPendingDelete (const gc::String& name)
 {
     pendingDelete_ = name;
     // Story 35 follow-up (cover hands-check): the confirmation card is painted
@@ -313,7 +313,7 @@ void ProjectPane::mouseDown (const juce::MouseEvent& event)
     {
         if (deleteConfirmCell().contains (position))
         {
-            const juce::String name = pendingDelete_;
+            const gc::String name = pendingDelete_;
             setPendingDelete ({});
             listener.projectDeleteRequested (name);
             return;

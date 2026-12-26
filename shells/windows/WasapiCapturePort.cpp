@@ -20,7 +20,7 @@ constexpr GUID kSubFormatIeeeFloat = { 0x00000003, 0x0000, 0x0010, { 0x80, 0x00,
 // {00000001-0000-0010-8000-00aa00389b71}
 constexpr GUID kSubFormatPcm = { 0x00000001, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 } };
 
-[[nodiscard]] juce::String hresultToReason (HRESULT hr)
+[[nodiscard]] gc::String hresultToReason (HRESULT hr)
 {
     switch (hr)
     {
@@ -38,7 +38,7 @@ constexpr GUID kSubFormatPcm = { 0x00000001, 0x0000, 0x0010, { 0x80, 0x00, 0x00,
         case AUDCLNT_E_RESOURCES_INVALIDATED:      return "audio resources were invalidated (device unplugged or disabled)";
         default: break;
     }
-    return juce::String::formatted ("HRESULT 0x%08X", (unsigned int) hr);
+    return gc::String::formatted ("HRESULT 0x%08X", (unsigned int) hr);
 }
 
 [[nodiscard]] REFERENCE_TIME framesToHns (std::uint32_t frames, double rate)
@@ -83,17 +83,17 @@ constexpr GUID kSubFormatPcm = { 0x00000001, 0x0000, 0x0010, { 0x80, 0x00, 0x00,
         || subFormatIs (format, kSubFormatPcm);
 }
 
-[[nodiscard]] juce::String endpointId (IMMDevice* device)
+[[nodiscard]] gc::String endpointId (IMMDevice* device)
 {
     LPWSTR id = nullptr;
     if (device == nullptr || FAILED (device->GetId (&id)) || id == nullptr)
         return {};
-    const juce::String result (id);
+    const gc::String result (id);
     CoTaskMemFree (id);
     return result;
 }
 
-[[nodiscard]] juce::String endpointFriendlyName (IMMDevice* device)
+[[nodiscard]] gc::String endpointFriendlyName (IMMDevice* device)
 {
     if (device == nullptr)
         return {};
@@ -102,9 +102,9 @@ constexpr GUID kSubFormatPcm = { 0x00000001, 0x0000, 0x0010, { 0x80, 0x00, 0x00,
         return {};
     PROPVARIANT value;
     PropVariantInit (&value);
-    juce::String name;
+    gc::String name;
     if (SUCCEEDED (store->GetValue (PKEY_Device_FriendlyName, &value)) && value.vt == VT_LPWSTR && value.pwszVal != nullptr)
-        name = juce::String (value.pwszVal);
+        name = gc::String (value.pwszVal);
     PropVariantClear (&value);
     return name;
 }
@@ -148,7 +148,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
 
     CaptureStreamOpenResult result;
 
-    juce::String reason;
+    gc::String reason;
     if (! ensureEnumerator (reason))
     {
         result.status = PortStatus::failure ("capture open (device stage): " + reason);
@@ -174,7 +174,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
 
     // An IAudioClient accepts Initialize exactly once per activation — every
     // stream attempt activates a fresh client first (the output adapter's rule).
-    const auto activateFreshClient = [&] () -> juce::String
+    const auto activateFreshClient = [&] () -> gc::String
     {
         audioClient_.Reset();
         const HRESULT hr = device_->Activate (__uuidof (IAudioClient), CLSCTX_ALL, nullptr, (void**) audioClient_.GetAddressOf());
@@ -194,7 +194,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
     bool exclusiveAttemptActive = false;
     WAVEFORMATEXTENSIBLE chosen {};
 
-    const auto bringUpStream = [&] () -> juce::String
+    const auto bringUpStream = [&] () -> gc::String
     {
         if (captureEvent_ == nullptr || stopEvent_ == nullptr)
             return "could not create the stream event handles";
@@ -260,7 +260,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
     // Exclusive-first: the requested format at the requested buffer, then at
     // the device period. Every rejection is captured as a visible reason.
     //==========================================================================
-    juce::String exclusiveFailure;
+    gc::String exclusiveFailure;
     bool exclusiveOk = false;
 
     for (const bool wantFloat : { true, false })
@@ -269,9 +269,9 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
             break;
 
         chosen = makeExtensible (config_.sampleRate, config_.inputChannels, wantFloat ? 32 : 16, wantFloat);
-        const juce::String formatName = wantFloat ? "32-bit float" : "16-bit PCM";
+        const gc::String formatName = wantFloat ? "32-bit float" : "16-bit PCM";
 
-        const juce::String activationError = activateFreshClient();
+        const gc::String activationError = activateFreshClient();
         if (activationError.isNotEmpty())
         {
             exclusiveFailure += activationError + "; ";
@@ -281,7 +281,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
         const HRESULT supported = audioClient_->IsFormatSupported (AUDCLNT_SHAREMODE_EXCLUSIVE, &chosen.Format, nullptr);
         if (supported != S_OK)
         {
-            exclusiveFailure += juce::String ("exclusive ") + formatName + " rejected (" + hresultToReason (supported) + "); ";
+            exclusiveFailure += gc::String ("exclusive ") + formatName + " rejected (" + hresultToReason (supported) + "); ";
             continue;
         }
 
@@ -307,12 +307,12 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
         }
         if (FAILED (hr))
         {
-            exclusiveFailure += juce::String ("exclusive ") + formatName + " initialize failed (" + hresultToReason (hr) + "); ";
+            exclusiveFailure += gc::String ("exclusive ") + formatName + " initialize failed (" + hresultToReason (hr) + "); ";
             continue;
         }
 
         exclusiveAttemptActive = true;
-        const juce::String provisionError = bringUpStream();
+        const gc::String provisionError = bringUpStream();
         if (provisionError.isEmpty())
         {
             exclusiveOk = true;
@@ -332,7 +332,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
     {
         bool got = false;
 
-        const juce::String activationError = activateFreshClient();
+        const gc::String activationError = activateFreshClient();
         if (activationError.isNotEmpty())
         {
             exclusiveFailure += activationError + "; ";
@@ -354,7 +354,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
                 {
                     // Only mono/stereo can be adopted: the recorder's planar
                     // staging and the store are written for the app's convention.
-                    exclusiveFailure += juce::String::formatted ("shared closest match has %u channels - only mono/stereo can be adopted; ",
+                    exclusiveFailure += gc::String::formatted ("shared closest match has %u channels - only mono/stereo can be adopted; ",
                                                                  (unsigned int) closest->nChannels);
                 }
                 else if (isFloatFormat (closest))
@@ -369,7 +369,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
                 }
                 else
                 {
-                    exclusiveFailure += juce::String::formatted ("shared closest-match format has an unusable container (%u bits); ",
+                    exclusiveFailure += gc::String::formatted ("shared closest-match format has an unusable container (%u bits); ",
                                                                  (unsigned int) closest->wBitsPerSample);
                 }
             }
@@ -398,7 +398,7 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
             if (got)
             {
                 exclusiveAttemptActive = false;
-                const juce::String provisionError = bringUpStream();
+                const gc::String provisionError = bringUpStream();
                 if (provisionError.isEmpty())
                 {
                     services_.log (LogSeverity::warning,
@@ -429,18 +429,18 @@ CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& confi
     // numbers (AD-13).
     //==========================================================================
     info_.modeReason = exclusiveOk
-        ? juce::String ("exclusive capture accepted ") + (formatIsFloat_ ? "32-bit float" : "16-bit PCM")
-            + (exclusiveFailure.isNotEmpty() ? juce::String (" (after: ") + exclusiveFailure.trimEnd() + ")" : juce::String())
-        : juce::String ("exclusive capture unavailable: ") + exclusiveFailure;
+        ? gc::String ("exclusive capture accepted ") + (formatIsFloat_ ? "32-bit float" : "16-bit PCM")
+            + (exclusiveFailure.isNotEmpty() ? gc::String (" (after: ") + exclusiveFailure.trimEnd() + ")" : gc::String())
+        : gc::String ("exclusive capture unavailable: ") + exclusiveFailure;
 
     services_.log (LogSeverity::info,
-                   juce::String ("capture stream opened: mode=") + (exclusiveOk ? "exclusive" : "shared")
-                       + juce::String::formatted (" rate=%.0f Hz buffer=%d frames channels=%d",
+                   gc::String ("capture stream opened: mode=") + (exclusiveOk ? "exclusive" : "shared")
+                       + gc::String::formatted (" rate=%.0f Hz buffer=%d frames channels=%d",
                                                   info_.sampleRate, info_.bufferFrames, info_.inputChannels)
                        + " device='" + deviceName_ + "'");
 
     if (info_.sampleRate != gc::core::kDefaultSampleRateHz)
-        services_.log (LogSeverity::warning, juce::String::formatted ("capture device runs at %.0f Hz, not the %.0f Hz default (AD-8); the take stores at the granted rate",
+        services_.log (LogSeverity::warning, gc::String::formatted ("capture device runs at %.0f Hz, not the %.0f Hz default (AD-8); the take stores at the granted rate",
                                                                           info_.sampleRate, gc::core::kDefaultSampleRateHz));
 
     result.status = PortStatus::success();
@@ -454,9 +454,9 @@ void WasapiCapturePort::close()
     stopRtThread();
 
     if (wasStreaming)
-        services_.log (LogSeverity::info, juce::String ("capture stream closed: ")
-                           + juce::String ((std::int64_t) rtErrors_.load (std::memory_order_relaxed)) + " device errors"
-                           + juce::String::formatted ("; continuous captured position: %lld samples",
+        services_.log (LogSeverity::info, gc::String ("capture stream closed: ")
+                           + gc::String ((std::int64_t) rtErrors_.load (std::memory_order_relaxed)) + " device errors"
+                           + gc::String::formatted ("; continuous captured position: %lld samples",
                                                       (long long) capturedSamplePosition()));
 
     if (audioClient_ != nullptr)
@@ -506,7 +506,7 @@ void WasapiCapturePort::teardownStream()
     streaming_ = false;
 }
 
-bool WasapiCapturePort::ensureEnumerator (juce::String& reason)
+bool WasapiCapturePort::ensureEnumerator (gc::String& reason)
 {
     if (enumerator_ != nullptr)
         return true;
@@ -623,11 +623,11 @@ PortStatus WasapiCapturePort::pollDeviceChange()
     // frozen take behind a "no change".
     const std::uint32_t errors = rtErrors_.load (std::memory_order_relaxed);
     if (errors != 0)
-        return PortStatus::failure (juce::String ("the capture stream flagged ")
-                                        + juce::String ((int) errors)
+        return PortStatus::failure (gc::String ("the capture stream flagged ")
+                                        + gc::String ((int) errors)
                                         + " device error(s) since it opened - the stream is dead or erroring");
 
-    juce::String reason;
+    gc::String reason;
     if (! ensureEnumerator (reason))
         return PortStatus::failure (reason);
 
@@ -666,7 +666,7 @@ PortStatus WasapiCapturePort::pollDeviceChange()
         return PortStatus::failure ("capture reopen after device change failed: " + reopened.status.reason);
 
     // ok=true with a non-empty reason: the visible "log line on reopen" contract.
-    PortStatus reopenedStatus { true, juce::String ("reopened capture stream after device change: ") + reopened.info.modeReason };
+    PortStatus reopenedStatus { true, gc::String ("reopened capture stream after device change: ") + reopened.info.modeReason };
     return reopenedStatus;
 }
 } // namespace gc::shell::windows

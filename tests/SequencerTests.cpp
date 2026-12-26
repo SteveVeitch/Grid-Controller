@@ -85,26 +85,26 @@ struct RecordingSequencerListener : public gc::ui::Sequencer::Listener
     std::vector<std::pair<int, int>> presetIdentityQueries;
 
     // Story 39: the pattern-file chooser's gestures.
-    void sequencerPatternSaveRequested (const juce::String& name) override { patternSaves.push_back (name); }
-    void sequencerPatternLoadChosen (const juce::String& name) override { patternLoads.push_back (name); }
-    bool sequencerPatternAlreadyMatches (const juce::String& name) override
+    void sequencerPatternSaveRequested (const gc::String& name) override { patternSaves.push_back (name); }
+    void sequencerPatternLoadChosen (const gc::String& name) override { patternLoads.push_back (name); }
+    bool sequencerPatternAlreadyMatches (const gc::String& name) override
     {
         patternIdentityQueries.push_back (name);
         return patternAlreadyMatches;
     }
-    int sequencerPatternStepCount (const juce::String& name) override
+    int sequencerPatternStepCount (const gc::String& name) override
     {
         patternStepQueries.push_back (name);
         return patternStepCount;
     }
-    void sequencerPatternExportRequested (const juce::String& name) override { patternExports.push_back (name); }
+    void sequencerPatternExportRequested (const gc::String& name) override { patternExports.push_back (name); }
     void sequencerPatternImportRequested() override { ++patternImports; }
 
-    std::vector<juce::String> patternSaves;
-    std::vector<juce::String> patternLoads;
-    std::vector<juce::String> patternIdentityQueries;
-    std::vector<juce::String> patternStepQueries;
-    std::vector<juce::String> patternExports;
+    std::vector<gc::String> patternSaves;
+    std::vector<gc::String> patternLoads;
+    std::vector<gc::String> patternIdentityQueries;
+    std::vector<gc::String> patternStepQueries;
+    std::vector<gc::String> patternExports;
     int patternImports = 0;
     bool patternAlreadyMatches = false;
     int patternStepCount = 0;
@@ -1575,9 +1575,9 @@ TEST_CASE ("story 20: the confirm summary states the BUILT step count, not the p
             ++expectedSilent;
 
     const auto summary = f.sequencer.presetConfirmSummaryText();
-    CHECK (summary.contains (juce::String (expectedBuilt) + " step(s)"));
-    CHECK_FALSE (summary.contains (juce::String ((int) preset->stepCount) + " step(s)"));
-    CHECK (summary.contains (juce::String (expectedSilent) + " role(s) silent"));
+    CHECK (summary.contains (gc::String (expectedBuilt) + " step(s)"));
+    CHECK_FALSE (summary.contains (gc::String ((int) preset->stepCount) + " step(s)"));
+    CHECK (summary.contains (gc::String (expectedSilent) + " role(s) silent"));
 }
 
 TEST_CASE ("story 20: the kit report renders the matched and the unmatched roles; a zero-match bank names the missing roles")
@@ -2769,7 +2769,7 @@ TEST_CASE ("story 39 QA: a synchronous shell result survives emitPatternSave and
     struct SyncListener final : RecordingSequencerListener
     {
         gc::ui::Sequencer* sequencer = nullptr;
-        void sequencerPatternSaveRequested (const juce::String& name) override
+        void sequencerPatternSaveRequested (const gc::String& name) override
         {
             gc::ui::Sequencer::PresetResult result;
             result.outcome = gc::ui::Sequencer::PresetResult::Outcome::saved;
@@ -2777,7 +2777,7 @@ TEST_CASE ("story 39 QA: a synchronous shell result survives emitPatternSave and
             result.stepCount = 3;
             sequencer->setPresetResult (result);
         }
-        void sequencerPatternLoadChosen (const juce::String& name) override
+        void sequencerPatternLoadChosen (const gc::String& name) override
         {
             gc::ui::Sequencer::PresetResult result;
             result.outcome = gc::ui::Sequencer::PresetResult::Outcome::unchanged;

@@ -64,15 +64,15 @@ public:
     SetStepCommand (int bankIn, int padIn, int stepIndexIn, Slot beforeSlotIn, Slot afterSlotIn)
         : SetStepCommand (bankIn, padIn, stepIndexIn, gc::core::kNoteUnset, std::move (beforeSlotIn), std::move (afterSlotIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set step ") + juce::String (bank) + "/" + juce::String (pad)
-             + " step " + juce::String (stepIndex) + " note " + juce::String (note)
-             + (after.present ? juce::String (" (velocity ") + juce::String (after.step.velocity) + juce::String (")")
-                              : juce::String (" (removed)"));
+        return gc::String ("set step ") + gc::String (bank) + "/" + gc::String (pad)
+             + " step " + gc::String (stepIndex) + " note " + gc::String (note)
+             + (after.present ? gc::String (" (velocity ") + gc::String (after.step.velocity) + gc::String (")")
+                              : gc::String (" (removed)"));
     }
 
-    [[nodiscard]] juce::String op() const override { return "setStep"; }
+    [[nodiscard]] gc::String op() const override { return "setStep"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -90,23 +90,23 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
             || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
         {
-            outReason = juce::String ("refused step: bank/pad/step ") + juce::String (bank) + "/"
-                            + juce::String (pad) + "/" + juce::String (stepIndex)
-                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
-                            + "/0.." + juce::String (gc::core::kPadsPerBank - 1)
-                            + "/0.." + juce::String (gc::core::kMaxPatternLength - 1);
+            outReason = gc::String ("refused step: bank/pad/step ") + gc::String (bank) + "/"
+                            + gc::String (pad) + "/" + gc::String (stepIndex)
+                            + " is outside 0.." + gc::String (gc::core::kPadBanks - 1)
+                            + "/0.." + gc::String (gc::core::kPadsPerBank - 1)
+                            + "/0.." + gc::String (gc::core::kMaxPatternLength - 1);
             return nullptr;
         }
         if (note != gc::core::kNoteUnset && (note < gc::core::kMinNote || note > gc::core::kMaxNote))
         {
-            outReason = juce::String ("refused step: note ") + juce::String (note)
-                            + " is neither the drum sentinel (" + juce::String (gc::core::kNoteUnset)
-                            + ") nor a key inside " + juce::String (gc::core::kMinNote) + ".." + juce::String (gc::core::kMaxNote);
+            outReason = gc::String ("refused step: note ") + gc::String (note)
+                            + " is neither the drum sentinel (" + gc::String (gc::core::kNoteUnset)
+                            + ") nor a key inside " + gc::String (gc::core::kMinNote) + ".." + gc::String (gc::core::kMaxNote);
             return nullptr;
         }
         if (after.present && ! project::isValidPatternStep (after.step, outReason))
@@ -120,8 +120,8 @@ public:
         for (const auto* slot : { &before, &after })
             if (slot->present && slot->step.note != note)
             {
-                outReason = juce::String ("refused step: the record's note (") + juce::String (slot->step.note)
-                                + ") does not match the command's note (" + juce::String (note) + ")";
+                outReason = gc::String ("refused step: the record's note (") + gc::String (slot->step.note)
+                                + ") does not match the command's note (" + gc::String (note) + ")";
                 return nullptr;
             }
         // An identity command (before == after, including absent == absent) is
@@ -130,8 +130,8 @@ public:
         // SetPadProgramCommand precedent).
         if (before == after)
         {
-            outReason = juce::String ("refused step: bank ") + juce::String (bank) + " pad " + juce::String (pad)
-                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+            outReason = gc::String ("refused step: bank ") + gc::String (bank) + " pad " + gc::String (pad)
+                            + " step " + gc::String (stepIndex) + " note " + gc::String (note)
                             + ": the before and after steps are identical (a no-op is not a command)";
             return nullptr;
         }
@@ -155,17 +155,17 @@ public:
             }
         if (duplicateCount > 0)
         {
-            outReason = juce::String ("the doc carries duplicate step records for bank ") + juce::String (bank)
-                            + " pad " + juce::String (pad) + " step " + juce::String (stepIndex)
-                            + " note " + juce::String (note);
+            outReason = gc::String ("the doc carries duplicate step records for bank ") + gc::String (bank)
+                            + " pad " + gc::String (pad) + " step " + gc::String (stepIndex)
+                            + " note " + gc::String (note);
             return nullptr;
         }
         const bool currentPresent = currentIndex >= 0;
         if (currentPresent != before.present
             || (currentPresent && ! (steps[(std::size_t) currentIndex] == before.step)))
         {
-            outReason = juce::String ("step ") + juce::String (bank) + "/" + juce::String (pad)
-                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+            outReason = gc::String ("step ") + gc::String (bank) + "/" + gc::String (pad)
+                            + " step " + gc::String (stepIndex) + " note " + gc::String (note)
                             + " no longer matches the recorded pre-state";
             return nullptr;
         }
@@ -174,9 +174,9 @@ public:
         // is refused with the numbers (AD-5), before anything moves.
         if (after.present && ! currentPresent && steps.size() >= (std::size_t) gc::core::kMaxPatternSteps)
         {
-            outReason = juce::String ("refused step: the pattern carries ")
-                            + juce::String ((int) steps.size()) + " step records, at the "
-                            + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
+            outReason = gc::String ("refused step: the pattern carries ")
+                            + gc::String ((int) steps.size()) + " step records, at the "
+                            + gc::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
             return nullptr;
         }
 
@@ -226,14 +226,14 @@ public:
     SetStepNoteCommand (int bankIn, int padIn, int stepIndexIn, int noteIn, int newNoteIn)
         : bank (bankIn), pad (padIn), stepIndex (stepIndexIn), note (noteIn), newNote (newNoteIn) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("move step ") + juce::String (bank) + "/" + juce::String (pad)
-             + " step " + juce::String (stepIndex) + " note " + juce::String (note)
-             + " -> " + juce::String (newNote);
+        return gc::String ("move step ") + gc::String (bank) + "/" + gc::String (pad)
+             + " step " + gc::String (stepIndex) + " note " + gc::String (note)
+             + " -> " + gc::String (newNote);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setStepNote"; }
+    [[nodiscard]] gc::String op() const override { return "setStepNote"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -246,32 +246,32 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (bank < 0 || bank >= gc::core::kPadBanks || pad < 0 || pad >= gc::core::kPadsPerBank
             || stepIndex < 0 || stepIndex >= gc::core::kMaxPatternLength)
         {
-            outReason = juce::String ("refused note move: bank/pad/step ") + juce::String (bank) + "/"
-                            + juce::String (pad) + "/" + juce::String (stepIndex)
-                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1)
-                            + "/0.." + juce::String (gc::core::kPadsPerBank - 1)
-                            + "/0.." + juce::String (gc::core::kMaxPatternLength - 1);
+            outReason = gc::String ("refused note move: bank/pad/step ") + gc::String (bank) + "/"
+                            + gc::String (pad) + "/" + gc::String (stepIndex)
+                            + " is outside 0.." + gc::String (gc::core::kPadBanks - 1)
+                            + "/0.." + gc::String (gc::core::kPadsPerBank - 1)
+                            + "/0.." + gc::String (gc::core::kMaxPatternLength - 1);
             return nullptr;
         }
         for (const int which : { note, newNote })
             if (which < gc::core::kMinNote || which > gc::core::kMaxNote)
             {
-                outReason = juce::String ("refused note move: note ") + juce::String (which)
-                                + " is not a key inside " + juce::String (gc::core::kMinNote)
-                                + ".." + juce::String (gc::core::kMaxNote)
+                outReason = gc::String ("refused note move: note ") + gc::String (which)
+                                + " is not a key inside " + gc::String (gc::core::kMinNote)
+                                + ".." + gc::String (gc::core::kMaxNote)
                                 + " (a drum record has no note to move)";
                 return nullptr;
             }
         if (note == newNote)
         {
-            outReason = juce::String ("refused note move: bank ") + juce::String (bank) + " pad " + juce::String (pad)
-                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
-                            + " -> " + juce::String (newNote)
+            outReason = gc::String ("refused note move: bank ") + gc::String (bank) + " pad " + gc::String (pad)
+                            + " step " + gc::String (stepIndex) + " note " + gc::String (note)
+                            + " -> " + gc::String (newNote)
                             + ": the source and target notes are identical (a no-op is not a command)";
             return nullptr;
         }
@@ -299,22 +299,22 @@ public:
         }
         if (duplicateCount > 0)
         {
-            outReason = juce::String ("the doc carries duplicate step records for bank ") + juce::String (bank)
-                            + " pad " + juce::String (pad) + " step " + juce::String (stepIndex)
-                            + " note " + juce::String (note);
+            outReason = gc::String ("the doc carries duplicate step records for bank ") + gc::String (bank)
+                            + " pad " + gc::String (pad) + " step " + gc::String (stepIndex)
+                            + " note " + gc::String (note);
             return nullptr;
         }
         if (sourceIndex < 0)
         {
-            outReason = juce::String ("step ") + juce::String (bank) + "/" + juce::String (pad)
-                            + " step " + juce::String (stepIndex) + " note " + juce::String (note)
+            outReason = gc::String ("step ") + gc::String (bank) + "/" + gc::String (pad)
+                            + " step " + gc::String (stepIndex) + " note " + gc::String (note)
                             + " no longer matches the recorded pre-state (no record at the source note)";
             return nullptr;
         }
         if (targetExists)
         {
-            outReason = juce::String ("refused note move: the key ") + juce::String (newNote)
-                            + " already carries a record at step " + juce::String (stepIndex);
+            outReason = gc::String ("refused note move: the key ") + gc::String (newNote)
+                            + " already carries a record at step " + gc::String (stepIndex);
             return nullptr;
         }
 
@@ -362,12 +362,12 @@ public:
     SetPatternLengthCommand (int beforeSteps, int afterSteps)
         : before (beforeSteps), after (afterSteps) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set pattern length to ") + juce::String (after);
+        return gc::String ("set pattern length to ") + gc::String (after);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setPatternLength"; }
+    [[nodiscard]] gc::String op() const override { return "setPatternLength"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -377,19 +377,19 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (doc.pattern.length != before)
         {
-            outReason = juce::String ("the doc's pattern length (") + juce::String (doc.pattern.length)
-                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            outReason = gc::String ("the doc's pattern length (") + gc::String (doc.pattern.length)
+                            + ") no longer matches the recorded pre-state (" + gc::String (before) + ")";
             return nullptr;
         }
         if (after < gc::core::kMinPatternLength || after > gc::core::kMaxPatternLength)
         {
-            outReason = juce::String ("refused pattern length ") + juce::String (after)
+            outReason = gc::String ("refused pattern length ") + gc::String (after)
                             + ": the persisted length must be inside "
-                            + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength);
+                            + gc::String (gc::core::kMinPatternLength) + ".." + gc::String (gc::core::kMaxPatternLength);
             return nullptr;
         }
         doc.pattern.length = after;
@@ -407,12 +407,12 @@ public:
     SetSwingCommand (int beforePercent, int afterPercent)
         : before (beforePercent), after (afterPercent) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set pattern swing to ") + juce::String (after) + "%";
+        return gc::String ("set pattern swing to ") + gc::String (after) + "%";
     }
 
-    [[nodiscard]] juce::String op() const override { return "setSwing"; }
+    [[nodiscard]] gc::String op() const override { return "setSwing"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -422,19 +422,19 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (doc.pattern.swing != before)
         {
-            outReason = juce::String ("the doc's pattern swing (") + juce::String (doc.pattern.swing)
-                            + ") no longer matches the recorded pre-state (" + juce::String (before) + ")";
+            outReason = gc::String ("the doc's pattern swing (") + gc::String (doc.pattern.swing)
+                            + ") no longer matches the recorded pre-state (" + gc::String (before) + ")";
             return nullptr;
         }
         if (after < gc::core::kMinSwingPercent || after > gc::core::kMaxSwingPercent)
         {
-            outReason = juce::String ("refused swing ") + juce::String (after)
+            outReason = gc::String ("refused swing ") + gc::String (after)
                             + ": the persisted swing must be inside "
-                            + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+                            + gc::String (gc::core::kMinSwingPercent) + ".." + gc::String (gc::core::kMaxSwingPercent);
             return nullptr;
         }
         doc.pattern.swing = after;
@@ -483,15 +483,15 @@ public:
     ApplyStepPresetCommand (int bankIn, State beforeIn, State afterIn)
         : bank (bankIn), before (std::move (beforeIn)), after (std::move (afterIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("apply step preset to bank ") + juce::String (bank)
-               + " (" + juce::String ((int) after.bankSteps.size()) + " step(s), "
-               + juce::String (after.tempoMilliBpm / 1000) + "." + juce::String::formatted ("%03d", after.tempoMilliBpm % 1000)
+        return gc::String ("apply step preset to bank ") + gc::String (bank)
+               + " (" + gc::String ((int) after.bankSteps.size()) + " step(s), "
+               + gc::String (after.tempoMilliBpm / 1000) + "." + gc::String::formatted ("%03d", after.tempoMilliBpm % 1000)
                + " BPM)";
     }
 
-    [[nodiscard]] juce::String op() const override { return "applyStepPreset"; }
+    [[nodiscard]] gc::String op() const override { return "applyStepPreset"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -502,12 +502,12 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (bank < 0 || bank >= gc::core::kPadBanks)
         {
-            outReason = juce::String ("refused step preset: bank ") + juce::String (bank)
-                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1);
+            outReason = gc::String ("refused step preset: bank ") + gc::String (bank)
+                            + " is outside 0.." + gc::String (gc::core::kPadBanks - 1);
             return nullptr;
         }
         if (! validScalars (after, outReason) || ! validScalars (before, outReason))
@@ -530,7 +530,7 @@ public:
         if (doc.pattern.length != before.length || doc.pattern.swing != before.swing
             || doc.tempoMilliBpm != before.tempoMilliBpm)
         {
-            outReason = juce::String ("refused step preset: the pattern's length/swing or the tempo no longer matches the recorded pre-state");
+            outReason = gc::String ("refused step preset: the pattern's length/swing or the tempo no longer matches the recorded pre-state");
             return nullptr;
         }
         std::vector<project::PatternStep> currentBank;
@@ -549,7 +549,7 @@ public:
         sortCanonical (beforeSorted);
         if (currentSorted != beforeSorted)
         {
-            outReason = juce::String ("refused step preset: bank ") + juce::String (bank)
+            outReason = gc::String ("refused step preset: bank ") + gc::String (bank)
                             + "'s step records no longer match the recorded pre-state";
             return nullptr;
         }
@@ -559,8 +559,8 @@ public:
                                + (int) after.bankSteps.size();
         if (afterTotal > (int) gc::core::kMaxPatternSteps)
         {
-            outReason = juce::String ("refused step preset: the pattern would carry ") + juce::String (afterTotal)
-                            + " records, above the " + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
+            outReason = gc::String ("refused step preset: the pattern would carry ") + gc::String (afterTotal)
+                            + " records, above the " + gc::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
             return nullptr;
         }
 
@@ -597,7 +597,7 @@ public:
         return juce::var (object);
     }
 
-    static bool stateFromVar (const juce::var& v, State& out, juce::String& outReason)
+    static bool stateFromVar (const juce::var& v, State& out, gc::String& outReason)
     {
         auto* object = v.getDynamicObject();
         if (object == nullptr
@@ -617,7 +617,7 @@ public:
     // record and the importPattern record use the same lenient step decode,
     // the ONE per-step validator and the duplicate check.
     static bool decodeBankSteps (const juce::var& stepsVar, std::vector<project::PatternStep>& outSteps,
-                                 juce::String& outReason)
+                                 gc::String& outReason)
     {
         auto* steps = stepsVar.getArray();
         if (steps == nullptr)
@@ -641,9 +641,9 @@ public:
             for (const auto& prior : outSteps)
                 if (prior.pad == step.pad && prior.step == step.step && prior.note == step.note)
                 {
-                    outReason = juce::String ("the preset state carries duplicate pad/step/note ")
-                                    + juce::String (step.pad) + "/" + juce::String (step.step)
-                                    + "/" + juce::String (step.note);
+                    outReason = gc::String ("the preset state carries duplicate pad/step/note ")
+                                    + gc::String (step.pad) + "/" + gc::String (step.step)
+                                    + "/" + gc::String (step.note);
                     return false;
                 }
             outSteps.push_back (step);
@@ -652,30 +652,30 @@ public:
     }
 
 private:
-    static bool validScalars (const State& state, juce::String& outReason)
+    static bool validScalars (const State& state, gc::String& outReason)
     {
         if (state.length < gc::core::kMinPatternLength || state.length > gc::core::kMaxPatternLength)
         {
-            outReason = juce::String ("the length ") + juce::String (state.length) + " is outside "
-                            + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength);
+            outReason = gc::String ("the length ") + gc::String (state.length) + " is outside "
+                            + gc::String (gc::core::kMinPatternLength) + ".." + gc::String (gc::core::kMaxPatternLength);
             return false;
         }
         if (state.swing < gc::core::kMinSwingPercent || state.swing > gc::core::kMaxSwingPercent)
         {
-            outReason = juce::String ("the swing ") + juce::String (state.swing) + " is outside "
-                            + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+            outReason = gc::String ("the swing ") + gc::String (state.swing) + " is outside "
+                            + gc::String (gc::core::kMinSwingPercent) + ".." + gc::String (gc::core::kMaxSwingPercent);
             return false;
         }
         if (state.tempoMilliBpm < kMinPersistedTempoMilliBpm)
         {
-            outReason = juce::String ("the tempo ") + juce::String (state.tempoMilliBpm)
+            outReason = gc::String ("the tempo ") + gc::String (state.tempoMilliBpm)
                             + " is not a positive integer";
             return false;
         }
         return true;
     }
 
-    static bool validBankSteps (int bank, const State& state, juce::String& outReason)
+    static bool validBankSteps (int bank, const State& state, gc::String& outReason)
     {
         for (const auto& step : state.bankSteps)
         {
@@ -683,8 +683,8 @@ private:
                 return false;
             if (step.bank != bank)
             {
-                outReason = juce::String ("a preset step names bank ") + juce::String (step.bank)
-                                + " but the command targets bank " + juce::String (bank);
+                outReason = gc::String ("a preset step names bank ") + gc::String (step.bank)
+                                + " but the command targets bank " + gc::String (bank);
                 return false;
             }
             // The slot bound is the ONE per-step rule above (isValidPatternStep:
@@ -694,9 +694,9 @@ private:
             for (const auto& prior : state.bankSteps)
                 if (&prior != &step && prior.step == step.step && prior.pad == step.pad && prior.note == step.note)
                 {
-                    outReason = juce::String ("the preset state carries duplicate pad/step/note ")
-                                    + juce::String (step.pad) + "/" + juce::String (step.step)
-                                    + "/" + juce::String (step.note);
+                    outReason = gc::String ("the preset state carries duplicate pad/step/note ")
+                                    + gc::String (step.pad) + "/" + gc::String (step.step)
+                                    + "/" + gc::String (step.note);
                     return false;
                 }
         }
@@ -734,12 +734,12 @@ public:
     ImportPatternCommand (int bankIn, State beforeIn, State afterIn)
         : bank (bankIn), before (std::move (beforeIn)), after (std::move (afterIn)), fromFile (false) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
         return "import pattern";
     }
 
-    [[nodiscard]] juce::String op() const override { return "importPattern"; }
+    [[nodiscard]] gc::String op() const override { return "importPattern"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -750,12 +750,12 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (bank < 0 || bank >= gc::core::kPadBanks)
         {
-            outReason = juce::String ("refused pattern import: bank ") + juce::String (bank)
-                            + " is outside 0.." + juce::String (gc::core::kPadBanks - 1);
+            outReason = gc::String ("refused pattern import: bank ") + gc::String (bank)
+                            + " is outside 0.." + gc::String (gc::core::kPadBanks - 1);
             return nullptr;
         }
 
@@ -807,8 +807,8 @@ public:
             project::sortStepsCanonical (expectedBefore.bankSteps);
             if (! (current == expectedBefore))
             {
-                outReason = juce::String ("refused pattern import: the pattern's length/swing or bank ")
-                                + juce::String (bank) + "'s step records no longer match the recorded pre-state";
+                outReason = gc::String ("refused pattern import: the pattern's length/swing or bank ")
+                                + gc::String (bank) + "'s step records no longer match the recorded pre-state";
                 return nullptr;
             }
         }
@@ -824,8 +824,8 @@ public:
                                + (int) target.bankSteps.size();
         if (afterTotal > (int) gc::core::kMaxPatternSteps)
         {
-            outReason = juce::String ("refused pattern import: the pattern would carry ") + juce::String (afterTotal)
-                            + " step records (the budget is " + juce::String ((int) gc::core::kMaxPatternSteps) + ")";
+            outReason = gc::String ("refused pattern import: the pattern would carry ") + gc::String (afterTotal)
+                            + " step records (the budget is " + gc::String ((int) gc::core::kMaxPatternSteps) + ")";
             return nullptr;
         }
 
@@ -863,7 +863,7 @@ public:
         return juce::var (object);
     }
 
-    static bool stateFromVar (const juce::var& v, State& out, juce::String& outReason)
+    static bool stateFromVar (const juce::var& v, State& out, gc::String& outReason)
     {
         auto* object = v.getDynamicObject();
         if (object == nullptr
@@ -879,24 +879,24 @@ public:
     }
 
 private:
-    static bool validScalars (int length, int swing, juce::String& outReason)
+    static bool validScalars (int length, int swing, gc::String& outReason)
     {
         if (length < gc::core::kMinPatternLength || length > gc::core::kMaxPatternLength)
         {
-            outReason = juce::String ("the length ") + juce::String (length) + " is outside "
-                            + juce::String (gc::core::kMinPatternLength) + ".." + juce::String (gc::core::kMaxPatternLength);
+            outReason = gc::String ("the length ") + gc::String (length) + " is outside "
+                            + gc::String (gc::core::kMinPatternLength) + ".." + gc::String (gc::core::kMaxPatternLength);
             return false;
         }
         if (swing < gc::core::kMinSwingPercent || swing > gc::core::kMaxSwingPercent)
         {
-            outReason = juce::String ("the swing ") + juce::String (swing) + " is outside "
-                            + juce::String (gc::core::kMinSwingPercent) + ".." + juce::String (gc::core::kMaxSwingPercent);
+            outReason = gc::String ("the swing ") + gc::String (swing) + " is outside "
+                            + gc::String (gc::core::kMinSwingPercent) + ".." + gc::String (gc::core::kMaxSwingPercent);
             return false;
         }
         return true;
     }
 
-    static bool validBankSteps (int bank, const State& state, juce::String& outReason)
+    static bool validBankSteps (int bank, const State& state, gc::String& outReason)
     {
         for (const auto& step : state.bankSteps)
         {
@@ -904,16 +904,16 @@ private:
                 return false;
             if (step.bank != bank)
             {
-                outReason = juce::String ("a pattern step names bank ") + juce::String (step.bank)
-                                + " but the command targets bank " + juce::String (bank);
+                outReason = gc::String ("a pattern step names bank ") + gc::String (step.bank)
+                                + " but the command targets bank " + gc::String (bank);
                 return false;
             }
             for (const auto& prior : state.bankSteps)
                 if (&prior != &step && prior.step == step.step && prior.pad == step.pad && prior.note == step.note)
                 {
-                    outReason = juce::String ("the state carries duplicate pad/step/note ")
-                                    + juce::String (step.pad) + "/" + juce::String (step.step)
-                                    + "/" + juce::String (step.note);
+                    outReason = gc::String ("the state carries duplicate pad/step/note ")
+                                    + gc::String (step.pad) + "/" + gc::String (step.step)
+                                    + "/" + gc::String (step.note);
                     return false;
                 }
         }

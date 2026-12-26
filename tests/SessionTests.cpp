@@ -49,7 +49,7 @@ struct SessionListenerRecorder final : public gc::ui::SessionGrid::Listener
     void sessionSlotTapped (int trackIndex, int slotIndex) override { taps.push_back ({ trackIndex, slotIndex }); }
     void sessionSlotCaptureRequested (int trackIndex) override { captures.push_back (trackIndex); }
     void sessionCaptureArmSet (bool armed) override { captureArms.push_back (armed); }
-    void sessionClipRenameCommit (std::int64_t clipId, const juce::String& name) override
+    void sessionClipRenameCommit (std::int64_t clipId, const gc::String& name) override
     {
         renames.push_back (clipId);
         renameNames.add (name);
@@ -394,7 +394,7 @@ TEST_CASE ("the Session pane: the auto-name's free index scans all tracks and na
         {
             const int index = t * gc::core::kMaxClipsPerTrack + s + 1;
             trackRow.slots[(std::size_t) s].clipId = index;
-            const juce::String name = "Clip " + juce::String (index);
+            const gc::String name = "Clip " + gc::String (index);
             std::memcpy (trackRow.slots[(std::size_t) s].name, name.toRawUTF8(),
                          (std::size_t) name.getNumBytesAsUTF8() + 1);
         }
@@ -417,8 +417,8 @@ gc::core::project::AudioRegion makeUiRegion (std::int64_t id, std::int64_t track
     gc::core::project::AudioRegion region;
     region.id = id;
     region.trackId = trackId;
-    region.name = juce::String ("Region ") + juce::String ((int) id);
-    region.hashHex = juce::String::repeatedString ("a", 64);
+    region.name = gc::String ("Region ") + gc::String ((int) id);
+    region.hashHex = gc::String::repeatedString ("a", 64);
     region.startBar = 4;
     region.lengthBars = 40;   // wide enough for the overview's centre taps (the remove zone takes the left edge)
     region.sourceOffsetFrames = 0;
@@ -429,24 +429,24 @@ gc::core::project::AudioRegion makeUiRegion (std::int64_t id, std::int64_t track
 // The LibraryPane's listener for the assign-to-track leg (the D9 chooser).
 struct LibraryTrackAssignListener final : public gc::ui::LibraryPane::Listener
 {
-    juce::String lastHash;
+    gc::String lastHash;
     std::int64_t lastTrackId = 0;
     std::vector<bool> recordSets;
     void libraryRecordSet (bool recording) override { recordSets.push_back (recording); }
-    void libraryRowOpened (const juce::String&) override {}
-    void libraryTrimRequested (const juce::String&, std::int64_t, std::int64_t) override {}
-    void libraryNormaliseRequested (const juce::String&) override {}
-    void libraryAssignChosen (const juce::String&, int, int) override {}
-    void libraryAssignToTrackChosen (const juce::String& hashHex, std::int64_t trackId) override
+    void libraryRowOpened (const gc::String&) override {}
+    void libraryTrimRequested (const gc::String&, std::int64_t, std::int64_t) override {}
+    void libraryNormaliseRequested (const gc::String&) override {}
+    void libraryAssignChosen (const gc::String&, int, int) override {}
+    void libraryAssignToTrackChosen (const gc::String& hashHex, std::int64_t trackId) override
     {
         lastHash = hashHex;
         lastTrackId = trackId;
     }
-    void libraryAuditionSet (const juce::String&, bool) override {}
+    void libraryAuditionSet (const gc::String&, bool) override {}
     void libraryImportRequested() override {}
-    void libraryTagsSet (const juce::String&, const gc::StringArray&) override {}
-    void libraryRemoveRequested (const juce::String&) override {}
-    void libraryRemoveConfirmed (const juce::String&) override {}
+    void libraryTagsSet (const gc::String&, const gc::StringArray&) override {}
+    void libraryRemoveRequested (const gc::String&) override {}
+    void libraryRemoveConfirmed (const gc::String&) override {}
 
 };
 } // namespace
@@ -585,7 +585,7 @@ TEST_CASE ("story 15: the assign chooser gains the TRACK targets (D9) - a track 
     pane.setChooserTracks ({ 11, 22 }, { "Kick", "Snare" });
     gc::ui::SampleEditor::EntryFeed entry;
     entry.open = true;
-    entry.hashHex = juce::String::repeatedString ("a", 64);
+    entry.hashHex = gc::String::repeatedString ("a", 64);
     entry.name = "take";
     entry.sampleRate = 48000;
     entry.channels = 1;
@@ -1199,7 +1199,7 @@ gc::ui::ArrangeTimeline::Feed eightTrackArrangeFeed (int trackCount = 8)
     for (int i = 1; i <= trackCount; ++i)
     {
         feed.trackIds.push_back (i);
-        feed.trackNames.add ("Track " + juce::String (i));
+        feed.trackNames.add ("Track " + gc::String (i));
         feed.trackStreamStates.push_back (0);
         feed.trackUnderruns.push_back (0);
     }

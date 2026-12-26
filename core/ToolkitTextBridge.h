@@ -10,12 +10,12 @@
 
 namespace gc
 {
-[[nodiscard]] inline juce::String toolkitText (const String& text)
+[[nodiscard]] inline gc::String toolkitText (const String& text)
 {
-    return juce::String::fromUTF8 (text.toRawUTF8(), text.getNumBytesAsUTF8());
+    return gc::String::fromUTF8 (text.toRawUTF8(), text.getNumBytesAsUTF8());
 }
 
-[[nodiscard]] inline String fromToolkitText (const juce::String& text)
+[[nodiscard]] inline String fromToolkitText (const gc::String& text)
 {
     return String (std::string (text.toRawUTF8(), static_cast<std::size_t> (text.getNumBytesAsUTF8())));
 }

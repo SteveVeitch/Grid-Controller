@@ -46,7 +46,7 @@ using gc::core::io::PortStatus;
 int legsRun = 0;
 int legsFailed = 0;
 
-void leg (bool ok, const char* name, const juce::String& detail = {})
+void leg (bool ok, const char* name, const gc::String& detail = {})
 {
     ++legsRun;
     if (ok)
@@ -62,7 +62,7 @@ void leg (bool ok, const char* name, const juce::String& detail = {})
 // Writes fixture bytes through the port and ends the handle by adapter
 // destruction (the JVM-less constraint above — never close() a write handle
 // here). The bytes are on disk once `writer` is destroyed.
-bool writeFixture (const juce::String& path, const void* bytes, std::size_t numBytes)
+bool writeFixture (const gc::String& path, const void* bytes, std::size_t numBytes)
 {
     gc::shell::android::AppFsAdapter writer;
     FileHandle handle = kInvalidFileHandle;
@@ -74,7 +74,7 @@ bool writeFixture (const juce::String& path, const void* bytes, std::size_t numB
 // Reads the whole file; a port refusal surfaces in outReason (a device-side
 // read failure must fail the leg with its reason, never masquerade as a short
 // read).
-std::vector<char> readFileBytes (gc::shell::android::AppFsAdapter& fs, const juce::String& path, juce::String& outReason)
+std::vector<char> readFileBytes (gc::shell::android::AppFsAdapter& fs, const gc::String& path, gc::String& outReason)
 {
     outReason = {};
     std::vector<char> bytes;
@@ -103,7 +103,7 @@ std::vector<char> readFileBytes (gc::shell::android::AppFsAdapter& fs, const juc
     return bytes;
 }
 
-bool fileExists (gc::shell::android::AppFsAdapter& fs, const juce::String& path)
+bool fileExists (gc::shell::android::AppFsAdapter& fs, const gc::String& path)
 {
     bool exists = false;
     return fs.exists (path, exists).ok && exists;
@@ -114,7 +114,7 @@ int main()
 {
     setvbuf (stdout, nullptr, _IONBF, 0);
 
-    const juce::String root = "/data/local/tmp/gc-appfs-tests-" + juce::String ((std::int64_t) gc::Time::currentTimeMillis());
+    const gc::String root = "/data/local/tmp/gc-appfs-tests-" + gc::String ((std::int64_t) gc::Time::currentTimeMillis());
     const juce::File rootDir (root);
     if (! rootDir.createDirectory().wasOk())
     {
@@ -131,7 +131,7 @@ int main()
         const bool written = writeFixture (file.getFullPathName(), payload, sizeof (payload) - 1);
 
         gc::shell::android::AppFsAdapter reader;
-        juce::String readReason;
+        gc::String readReason;
         const auto readBack = written ? readFileBytes (reader, file.getFullPathName(), readReason) : std::vector<char>();
         leg (written && readReason.isEmpty() && readBack.size() == sizeof (payload) - 1
                  && std::memcmp (readBack.data(), payload, readBack.size()) == 0,
@@ -165,7 +165,7 @@ int main()
         gc::shell::android::AppFsAdapter fs;
         const bool plain = fs.rename (fileA.getFullPathName(), fileC.getFullPathName()).ok;
         const bool aGone = ! fileExists (fs, fileA.getFullPathName());
-        juce::String cReason, bReason;
+        gc::String cReason, bReason;
         const bool cHasA = readFileBytes (fs, fileC.getFullPathName(), cReason).size() == 3 && cReason.isEmpty();
 
         const bool replace = fs.rename (fileC.getFullPathName(), fileB.getFullPathName()).ok;

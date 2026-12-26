@@ -47,16 +47,16 @@ public:
     // The rebuilt/restore form (the RemoveRegionCommand inverse): the full
     // region plus the asset the forward added (re-added exactly when the
     // removal's inverse runs).
-    explicit AddRegionCommand (project::AudioRegion regionIn, juce::String addedAssetHexIn)
+    explicit AddRegionCommand (project::AudioRegion regionIn, gc::String addedAssetHexIn)
         : region (std::move (regionIn)), addedAssetHex (std::move (addedAssetHexIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("add region '") + region.name + "' (track " + juce::String ((std::int64_t) region.trackId)
-                   + ", bar " + juce::String (region.startBar) + ", " + juce::String (region.lengthBars) + " bar(s))";
+        return gc::String ("add region '") + region.name + "' (track " + gc::String ((std::int64_t) region.trackId)
+                   + ", bar " + gc::String (region.startBar) + ", " + gc::String (region.lengthBars) + " bar(s))";
     }
 
-    [[nodiscard]] juce::String op() const override { return "addRegion"; }
+    [[nodiscard]] gc::String op() const override { return "addRegion"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -69,11 +69,11 @@ public:
 
     // Defined out-of-line below: it mints a RemoveRegionCommand, which must
     // be a complete type there (the AddAssetCommand precedent).
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override;
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override;
 
 private:
     project::AudioRegion region;
-    juce::String addedAssetHex;   // filled by apply; persisted through record()
+    gc::String addedAssetHex;   // filled by apply; persisted through record()
 };
 
 class SetRegionCommand final : public UndoCommand
@@ -86,13 +86,13 @@ public:
     SetRegionCommand (project::AudioRegion beforeIn, project::AudioRegion afterIn)
         : before (std::move (beforeIn)), after (std::move (afterIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set region ") + juce::String ((std::int64_t) after.id) + " ('"
-                   + after.name + "', bar " + juce::String (after.startBar) + ")";
+        return gc::String ("set region ") + gc::String ((std::int64_t) after.id) + " ('"
+                   + after.name + "', bar " + gc::String (after.startBar) + ")";
     }
 
-    [[nodiscard]] juce::String op() const override { return "setRegion"; }
+    [[nodiscard]] gc::String op() const override { return "setRegion"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -102,15 +102,15 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (before.id != after.id || before.trackId != after.trackId)
         {
-            outReason = juce::String ("refused region edit: the before/after sides name different identities (")
-                            + juce::String ((std::int64_t) before.id) + " on track "
-                            + juce::String ((std::int64_t) before.trackId) + " vs "
-                            + juce::String ((std::int64_t) after.id) + " on track "
-                            + juce::String ((std::int64_t) after.trackId) + ")";
+            outReason = gc::String ("refused region edit: the before/after sides name different identities (")
+                            + gc::String ((std::int64_t) before.id) + " on track "
+                            + gc::String ((std::int64_t) before.trackId) + " vs "
+                            + gc::String ((std::int64_t) after.id) + " on track "
+                            + gc::String ((std::int64_t) after.trackId) + ")";
             return nullptr;
         }
         if (before == after)
@@ -118,7 +118,7 @@ public:
             outReason = "refused region edit: the before and after regions are identical (a no-op is not a command)";
             return nullptr;
         }
-        juce::String validatorReason;
+        gc::String validatorReason;
         std::int64_t knownIds[gc::core::kMaxTracks] {};
         int knownCount = 0;
         for (const auto& track : doc.tracks)
@@ -138,7 +138,7 @@ public:
             }
         if (! assetPresent)
         {
-            outReason = juce::String ("refused region edit: hash '") + after.hashHex
+            outReason = gc::String ("refused region edit: hash '") + after.hashHex
                             + "' is not a project asset (the assignment-asset invariant)";
             return nullptr;
         }
@@ -148,7 +148,7 @@ public:
                 continue;
             if (! (*it == before))
             {
-                outReason = juce::String ("region id ") + juce::String ((std::int64_t) after.id)
+                outReason = gc::String ("region id ") + gc::String ((std::int64_t) after.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -161,11 +161,11 @@ public:
                 if (existing.startBar < after.startBar + after.lengthBars
                     && after.startBar < existing.startBar + existing.lengthBars)
                 {
-                    outReason = juce::String ("refused region edit: '") + existing.name + "' (bars "
-                                    + juce::String (existing.startBar) + ".."
-                                    + juce::String (existing.startBar + existing.lengthBars) + ") and '"
-                                    + after.name + "' (bars " + juce::String (after.startBar) + ".."
-                                    + juce::String (after.startBar + after.lengthBars)
+                    outReason = gc::String ("refused region edit: '") + existing.name + "' (bars "
+                                    + gc::String (existing.startBar) + ".."
+                                    + gc::String (existing.startBar + existing.lengthBars) + ") and '"
+                                    + after.name + "' (bars " + gc::String (after.startBar) + ".."
+                                    + gc::String (after.startBar + after.lengthBars)
                                     + ") would overlap on one track";
                     return nullptr;
                 }
@@ -173,7 +173,7 @@ public:
             *it = after;
             return std::make_unique<SetRegionCommand> (after, before);   // the exact inverse
         }
-        outReason = juce::String ("no region with id ") + juce::String ((std::int64_t) after.id);
+        outReason = gc::String ("no region with id ") + gc::String ((std::int64_t) after.id);
         return nullptr;
     }
 
@@ -188,15 +188,15 @@ public:
     // The removal: the region (and the asset THIS command's forward added —
     // the AddRegionCommand inverse carries the hash). The undo restores the
     // region (and re-adds the asset exactly when the forward added it).
-    explicit RemoveRegionCommand (project::AudioRegion regionIn, juce::String removeAssetHexIn = {})
+    explicit RemoveRegionCommand (project::AudioRegion regionIn, gc::String removeAssetHexIn = {})
         : region (std::move (regionIn)), removeAssetHex (std::move (removeAssetHexIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("remove region '") + region.name + "'";
+        return gc::String ("remove region '") + region.name + "'";
     }
 
-    [[nodiscard]] juce::String op() const override { return "removeRegion"; }
+    [[nodiscard]] gc::String op() const override { return "removeRegion"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -207,7 +207,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         // The remove-if-added asset's presence is verified BEFORE the region
         // leaves the doc: a half-mutated doc (the region gone, the refusal
@@ -223,7 +223,7 @@ public:
                 }
             if (! assetFound)
             {
-                outReason = juce::String ("the region's added asset '") + removeAssetHex
+                outReason = gc::String ("the region's added asset '") + removeAssetHex
                                 + "' is missing from the doc";
                 return nullptr;
             }
@@ -234,7 +234,7 @@ public:
                 continue;
             if (! (*it == region))
             {
-                outReason = juce::String ("region id ") + juce::String ((std::int64_t) region.id)
+                outReason = gc::String ("region id ") + gc::String ((std::int64_t) region.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -272,7 +272,7 @@ public:
                         }
                     if (! removed)
                     {
-                        outReason = juce::String ("the region's added asset '") + removeAssetHex
+                        outReason = gc::String ("the region's added asset '") + removeAssetHex
                                         + "' is missing from the doc";
                         return nullptr;
                     }
@@ -280,16 +280,16 @@ public:
             }
             return std::make_unique<AddRegionCommand> (region, removeAssetHex);   // the exact inverse
         }
-        outReason = juce::String ("no region with id ") + juce::String ((std::int64_t) region.id);
+        outReason = gc::String ("no region with id ") + gc::String ((std::int64_t) region.id);
         return nullptr;
     }
 
 private:
     project::AudioRegion region;
-    juce::String removeAssetHex;
+    gc::String removeAssetHex;
 };
 
-inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
+inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc& doc, gc::String& outReason)
 {
     // The id: the fresh form mints the doc's max+1 (unique, nonzero,
     // never recycled); the rebuilt form carries its own.
@@ -301,7 +301,7 @@ inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc
         region.id = maxId + 1;
     }
 
-    juce::String validatorReason;
+    gc::String validatorReason;
     std::int64_t knownIds[gc::core::kMaxTracks] {};
     int knownCount = 0;
     for (const auto& track : doc.tracks)
@@ -315,7 +315,7 @@ inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc
     for (const auto& existing : doc.regions)
         if (existing.id == region.id)
         {
-            outReason = juce::String ("a region with id ") + juce::String ((std::int64_t) region.id)
+            outReason = gc::String ("a region with id ") + gc::String ((std::int64_t) region.id)
                             + " already exists";
             return nullptr;
         }
@@ -326,17 +326,17 @@ inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc
             ++trackRegions;
     if (trackRegions + 1 > gc::core::kMaxRegionsPerTrack)
     {
-        outReason = juce::String ("refused region add: track id ")
-                        + juce::String ((std::int64_t) region.trackId) + " carries "
-                        + juce::String (trackRegions) + " regions, at the "
-                        + juce::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
+        outReason = gc::String ("refused region add: track id ")
+                        + gc::String ((std::int64_t) region.trackId) + " carries "
+                        + gc::String (trackRegions) + " regions, at the "
+                        + gc::String (gc::core::kMaxRegionsPerTrack) + "-region budget";
         return nullptr;
     }
     if (doc.regions.size() + 1 > (std::size_t) gc::core::kMaxRegionsTotal)
     {
-        outReason = juce::String ("refused region add: the doc carries ")
-                        + juce::String ((int) doc.regions.size()) + " regions, at the "
-                        + juce::String (gc::core::kMaxRegionsTotal) + "-region budget";
+        outReason = gc::String ("refused region add: the doc carries ")
+                        + gc::String ((int) doc.regions.size()) + " regions, at the "
+                        + gc::String (gc::core::kMaxRegionsTotal) + "-region budget";
         return nullptr;
     }
     // The D6 overlap rule: two regions on the same track may not overlap
@@ -348,11 +348,11 @@ inline std::unique_ptr<UndoCommand> AddRegionCommand::apply (project::ProjectDoc
         if (existing.startBar < region.startBar + region.lengthBars
             && region.startBar < existing.startBar + existing.lengthBars)
         {
-            outReason = juce::String ("refused region add: '") + existing.name + "' (bars "
-                            + juce::String (existing.startBar) + ".."
-                            + juce::String (existing.startBar + existing.lengthBars) + ") and '"
-                            + region.name + "' (bars " + juce::String (region.startBar) + ".."
-                            + juce::String (region.startBar + region.lengthBars)
+            outReason = gc::String ("refused region add: '") + existing.name + "' (bars "
+                            + gc::String (existing.startBar) + ".."
+                            + gc::String (existing.startBar + existing.lengthBars) + ") and '"
+                            + region.name + "' (bars " + gc::String (region.startBar) + ".."
+                            + gc::String (region.startBar + region.lengthBars)
                             + ") would overlap on one track";
             return nullptr;
         }

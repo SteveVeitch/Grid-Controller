@@ -33,7 +33,7 @@ public:
 private:
     gc::core::io::IPlatformServicesPort& services_;
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator_;
-    juce::String lastRouteKey_;   // route + name: `changed` compares against this
+    gc::String lastRouteKey_;   // route + name: `changed` compares against this
     bool firstPoll_ = true;
 };
 } // namespace gc::shell::windows

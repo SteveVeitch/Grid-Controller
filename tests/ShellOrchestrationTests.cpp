@@ -53,20 +53,20 @@ struct ControllerFixture
 // index.nameFor behind the SampleNameLookup interface).
 struct FixedNameLookup final : shell::SampleNameLookup
 {
-    std::map<juce::String, juce::String> names;
+    std::map<gc::String, gc::String> names;
 
-    [[nodiscard]] juce::String sampleNameFor (const juce::String& hashHex) const override
+    [[nodiscard]] gc::String sampleNameFor (const gc::String& hashHex) const override
     {
         const auto it = names.find (hashHex);
-        return it == names.end() ? juce::String() : it->second;
+        return it == names.end() ? gc::String() : it->second;
     }
 };
 
 // A drum program on pad padId with a layer whose hash maps to `sampleName`.
 void assignDrumPad (shell::ShellMirrors& mirrors, FixedNameLookup& names, int padId,
-                    const juce::String& sampleName)
+                    const gc::String& sampleName)
 {
-    const juce::String hash = "hash-" + juce::String (padId);
+    const gc::String hash = "hash-" + gc::String (padId);
     mirrors.programs[(std::size_t) padId] = project::migrateLegacyPadProgram (
         padId / gc::core::kPadsPerBank, padId % gc::core::kPadsPerBank, hash);
     names.names[hash] = sampleName;
@@ -187,8 +187,8 @@ TEST_CASE ("the bank-name mirror re-seeds on the feed re-sync")
 {
     ControllerFixture f ("resync-bank-names");
 
-    std::array<juce::String, gc::core::kPadBanks> before {};
-    std::array<juce::String, gc::core::kPadBanks> after = before;
+    std::array<gc::String, gc::core::kPadBanks> before {};
+    std::array<gc::String, gc::core::kPadBanks> after = before;
     after[0] = "Alpha Kit";
     REQUIRE (f.controller.undo().push (std::make_unique<undo::ImportPadKitCommand> (
                  std::vector<project::AssetRef> {}, std::vector<undo::ImportPadKitCommand::Slot> {},
@@ -212,8 +212,8 @@ TEST_CASE ("a busy gate defers the doc read and the next call re-seeds")
 {
     ControllerFixture f ("resync-busy-gate");
 
-    std::array<juce::String, gc::core::kPadBanks> before {};
-    std::array<juce::String, gc::core::kPadBanks> after = before;
+    std::array<gc::String, gc::core::kPadBanks> before {};
+    std::array<gc::String, gc::core::kPadBanks> after = before;
     after[2] = "Busy Bank";
     REQUIRE (f.controller.undo().push (std::make_unique<undo::ImportPadKitCommand> (
                  std::vector<project::AssetRef> {}, std::vector<undo::ImportPadKitCommand::Slot> {},
@@ -252,7 +252,7 @@ TEST_CASE ("reseedStaleProgramMirrors writes only on a real change")
     {
         // A real doc program for pad 0: the mirror copy is replaced and the
         // change is logged once.
-        project::PadProgram program = project::migrateLegacyPadProgram (0, 0, juce::String::repeatedString ("a", 64));
+        project::PadProgram program = project::migrateLegacyPadProgram (0, 0, gc::String::repeatedString ("a", 64));
         undo::SetPadProgramCommand::Slot beforeSlot;
         undo::SetPadProgramCommand::Slot afterSlot;
         afterSlot.present = true;
@@ -672,11 +672,11 @@ namespace
 {
 struct ProjectPaneListenerStub final : public gc::ui::ProjectPane::Listener
 {
-    void projectOpenRequested (const juce::String&) override {}
+    void projectOpenRequested (const gc::String&) override {}
     void projectCreateRequested() override {}
-    void projectRenameRequested (const juce::String&) override {}
+    void projectRenameRequested (const gc::String&) override {}
     void projectDuplicateRequested() override {}
-    void projectDeleteRequested (const juce::String&) override {}
+    void projectDeleteRequested (const gc::String&) override {}
     void projectResetRequested() override {}
 };
 } // namespace
@@ -812,7 +812,7 @@ TEST_CASE ("completeArrangeFeed carries track ids and names")
     engine::EngineTelemetryFrame frame;
     const auto setName = [] (auto& slot, const char* text)
     {
-        juce::String (text).copyToUTF8 (slot, (int) sizeof (slot));
+        gc::String (text).copyToUTF8 (slot, (int) sizeof (slot));
     };
     frame.sessionFeed.trackCount = 2;
     frame.sessionFeed.tracks[0].trackId = 11;
@@ -1075,7 +1075,7 @@ TEST_CASE ("story 39: pattern files export from and import into the patterns sto
     shell::patternShellExportTo (nullptr, fs, services, "Pattern-1", fs, exported);
     REQUIRE (juce::File (exported).existsAsFile());
     project::PatternFileData roundTrip;
-    juce::String reason;
+    gc::String reason;
     REQUIRE (project::PatternFile::readPatternFile (fs, exported, roundTrip, reason).ok);
     CHECK (roundTrip == data);
 

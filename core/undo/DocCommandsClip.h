@@ -36,19 +36,19 @@ public:
     // against the doc it reads). The rebuilt/restore form carries the full
     // clip plus the spans its removal cascaded (the RemoveClipCommand
     // inverse).
-    AddClipCommand (std::int64_t trackIdIn, juce::String nameIn)
+    AddClipCommand (std::int64_t trackIdIn, gc::String nameIn)
         : fresh (true), trackId (trackIdIn), name (std::move (nameIn)) {}
 
     AddClipCommand (project::Clip clipIn, std::vector<project::ArrangementSpan> spansIn = {})
         : clip (std::move (clipIn)), spans (std::move (spansIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("add clip '") + clip.name + "' (track " + juce::String ((std::int64_t) clip.trackId)
-                   + ", " + juce::String (clip.lengthBars) + " bar(s))";
+        return gc::String ("add clip '") + clip.name + "' (track " + gc::String ((std::int64_t) clip.trackId)
+                   + ", " + gc::String (clip.lengthBars) + " bar(s))";
     }
 
-    [[nodiscard]] juce::String op() const override { return "addClip"; }
+    [[nodiscard]] gc::String op() const override { return "addClip"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -64,12 +64,12 @@ public:
     // Defined out-of-line below: it mints a RemoveClipCommand, which must be
     // a complete type there (the derived-to-base unique_ptr conversion needs
     // it — the AddAssetCommand precedent).
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override;
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override;
 
 private:
     bool fresh = false;          // the fresh capture computes the snapshot at apply
     std::int64_t trackId = 0;    // the fresh capture's target track
-    juce::String name;           // the fresh capture's "Clip N" name
+    gc::String name;           // the fresh capture's "Clip N" name
     project::Clip clip;
     std::vector<project::ArrangementSpan> spans;   // the cascade restore's spans
 };
@@ -83,13 +83,13 @@ public:
     SetClipCommand (project::Clip beforeIn, project::Clip afterIn)
         : before (std::move (beforeIn)), after (std::move (afterIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("set clip ") + juce::String ((std::int64_t) after.id) + " ('"
-                   + after.name + "', " + juce::String (after.lengthBars) + " bar(s))";
+        return gc::String ("set clip ") + gc::String ((std::int64_t) after.id) + " ('"
+                   + after.name + "', " + gc::String (after.lengthBars) + " bar(s))";
     }
 
-    [[nodiscard]] juce::String op() const override { return "setClip"; }
+    [[nodiscard]] gc::String op() const override { return "setClip"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -99,23 +99,23 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (before.id != after.id || before.trackId != after.trackId)
         {
-            outReason = juce::String ("refused clip edit: the before/after sides name different identities (")
-                            + juce::String ((std::int64_t) before.id) + " on track "
-                            + juce::String ((std::int64_t) before.trackId) + " vs "
-                            + juce::String ((std::int64_t) after.id) + " on track "
-                            + juce::String ((std::int64_t) after.trackId) + ")";
+            outReason = gc::String ("refused clip edit: the before/after sides name different identities (")
+                            + gc::String ((std::int64_t) before.id) + " on track "
+                            + gc::String ((std::int64_t) before.trackId) + " vs "
+                            + gc::String ((std::int64_t) after.id) + " on track "
+                            + gc::String ((std::int64_t) after.trackId) + ")";
             return nullptr;
         }
         if (before == after)
         {
-            outReason = juce::String ("refused clip edit: the before and after clips are identical (a no-op is not a command)");
+            outReason = gc::String ("refused clip edit: the before and after clips are identical (a no-op is not a command)");
             return nullptr;
         }
-        juce::String validatorReason;
+        gc::String validatorReason;
         std::int64_t knownIds[gc::core::kMaxTracks] {};
         int knownCount = 0;
         for (const auto& track : doc.tracks)
@@ -132,14 +132,14 @@ public:
                 continue;
             if (! (*it == before))
             {
-                outReason = juce::String ("clip id ") + juce::String ((std::int64_t) after.id)
+                outReason = gc::String ("clip id ") + gc::String ((std::int64_t) after.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
             *it = after;
             return std::make_unique<SetClipCommand> (after, before);   // the exact inverse
         }
-        outReason = juce::String ("no clip with id ") + juce::String ((std::int64_t) after.id);
+        outReason = gc::String ("no clip with id ") + gc::String ((std::int64_t) after.id);
         return nullptr;
     }
 
@@ -161,13 +161,13 @@ public:
     RemoveClipCommand (project::Clip clipIn, std::vector<project::ArrangementSpan> spansIn)
         : clip (std::move (clipIn)), spans (std::move (spansIn)), spansKnown (true) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String ("remove clip '") + clip.name + "' (and " + juce::String ((int) spans.size())
+        return gc::String ("remove clip '") + clip.name + "' (and " + gc::String ((int) spans.size())
                    + " arrangement span(s))";
     }
 
-    [[nodiscard]] juce::String op() const override { return "removeClip"; }
+    [[nodiscard]] gc::String op() const override { return "removeClip"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -180,7 +180,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         for (auto clipIt = doc.clips.begin(); clipIt != doc.clips.end(); ++clipIt)
         {
@@ -188,7 +188,7 @@ public:
                 continue;
             if (! (*clipIt == clip))
             {
-                outReason = juce::String ("clip id ") + juce::String ((std::int64_t) clip.id)
+                outReason = gc::String ("clip id ") + gc::String ((std::int64_t) clip.id)
                                 + " no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -207,8 +207,8 @@ public:
             }
             if (spansKnown && collected.size() != spans.size())
             {
-                outReason = juce::String ("the removal record expects ") + juce::String ((int) spans.size())
-                                + " cascaded span(s) but the doc carries " + juce::String ((int) collected.size());
+                outReason = gc::String ("the removal record expects ") + gc::String ((int) spans.size())
+                                + " cascaded span(s) but the doc carries " + gc::String ((int) collected.size());
                 return nullptr;
             }
             if (spansKnown)
@@ -224,8 +224,8 @@ public:
                         }
                     if (! found)
                     {
-                        outReason = juce::String ("the removal record's span (bars ")
-                                        + juce::String (expected.startBar) + ".." + juce::String (expected.endBar)
+                        outReason = gc::String ("the removal record's span (bars ")
+                                        + gc::String (expected.startBar) + ".." + gc::String (expected.endBar)
                                         + ") no longer matches the recorded pre-state";
                         return nullptr;
                     }
@@ -234,7 +234,7 @@ public:
             doc.clips.erase (clipIt);
             return std::make_unique<AddClipCommand> (clip, std::move (collected));
         }
-        outReason = juce::String ("no clip with id ") + juce::String ((std::int64_t) clip.id);
+        outReason = gc::String ("no clip with id ") + gc::String ((std::int64_t) clip.id);
         return nullptr;
     }
 
@@ -245,7 +245,7 @@ private:
 };
 // The out-of-line apply (the AddAssetCommand precedent): the inverse mints a
 // RemoveClipCommand, which must be a complete type here.
-[[nodiscard]] inline std::unique_ptr<UndoCommand> AddClipCommand::apply (project::ProjectDoc& doc, juce::String& outReason)
+[[nodiscard]] inline std::unique_ptr<UndoCommand> AddClipCommand::apply (project::ProjectDoc& doc, gc::String& outReason)
     {
         if (fresh)
         {
@@ -262,8 +262,8 @@ private:
                 }
             if (track == nullptr)
             {
-                outReason = juce::String ("refused clip capture: track id ")
-                                + juce::String ((std::int64_t) trackId) + " is not a doc track";
+                outReason = gc::String ("refused clip capture: track id ")
+                                + gc::String ((std::int64_t) trackId) + " is not a doc track";
                 return nullptr;
             }
             std::vector<int> routed;
@@ -272,7 +272,7 @@ private:
                     routed.push_back (program.bank * gc::core::kPadsPerBank + program.pad);
             if (routed.empty())
             {
-                outReason = juce::String ("refused clip capture on track '") + track->name
+                outReason = gc::String ("refused clip capture on track '") + track->name
                                 + "': it has no routed pads to capture (route a pad to it first)";
                 return nullptr;
             }
@@ -298,7 +298,7 @@ private:
         }
 
         // The ONE validator + the budgets (all-or-nothing before any mutation).
-        juce::String validatorReason;
+        gc::String validatorReason;
         std::int64_t knownIds[gc::core::kMaxTracks] {};
         int knownCount = 0;
         for (const auto& track : doc.tracks)
@@ -312,7 +312,7 @@ private:
         for (const auto& existing : doc.clips)
             if (existing.id == clip.id)
             {
-                outReason = juce::String ("refused clip: id ") + juce::String ((std::int64_t) clip.id)
+                outReason = gc::String ("refused clip: id ") + gc::String ((std::int64_t) clip.id)
                                 + " already exists (ids are unique and never recycled)";
                 return nullptr;
             }
@@ -324,16 +324,16 @@ private:
         }
         if (trackClips >= gc::core::kMaxClipsPerTrack)
         {
-            outReason = juce::String ("refused clip: track id ") + juce::String ((std::int64_t) clip.trackId)
-                            + " already carries " + juce::String (trackClips) + " clips, at the "
-                            + juce::String (gc::core::kMaxClipsPerTrack) + "-slot budget";
+            outReason = gc::String ("refused clip: track id ") + gc::String ((std::int64_t) clip.trackId)
+                            + " already carries " + gc::String (trackClips) + " clips, at the "
+                            + gc::String (gc::core::kMaxClipsPerTrack) + "-slot budget";
             return nullptr;
         }
         if (doc.clips.size() >= (std::size_t) gc::core::kMaxClipsTotal)
         {
-            outReason = juce::String ("refused clip: the doc carries ")
-                            + juce::String ((int) doc.clips.size()) + " clips, at the "
-                            + juce::String (gc::core::kMaxClipsTotal) + "-clip budget";
+            outReason = gc::String ("refused clip: the doc carries ")
+                            + gc::String ((int) doc.clips.size()) + " clips, at the "
+                            + gc::String (gc::core::kMaxClipsTotal) + "-clip budget";
             return nullptr;
         }
         // The restore spans' AGGREGATE budget (the per-span checks below
@@ -341,10 +341,10 @@ private:
         // them all — AD-5, named with the numbers).
         if (doc.arrangement.size() + spans.size() > (std::size_t) gc::core::kMaxArrangementSpans)
         {
-            outReason = juce::String ("refused clip restore: the arrangement carries ")
-                            + juce::String ((int) doc.arrangement.size()) + " spans and the restore would add "
-                            + juce::String ((int) spans.size()) + ", above the "
-                            + juce::String (gc::core::kMaxArrangementSpans) + "-span budget (all-or-nothing)";
+            outReason = gc::String ("refused clip restore: the arrangement carries ")
+                            + gc::String ((int) doc.arrangement.size()) + " spans and the restore would add "
+                            + gc::String ((int) spans.size()) + ", above the "
+                            + gc::String (gc::core::kMaxArrangementSpans) + "-span budget (all-or-nothing)";
             return nullptr;
         }
         for (const auto& span : spans)
@@ -356,16 +356,16 @@ private:
             }
             if (span.clipId != clip.id)
             {
-                outReason = juce::String ("the clip restore span names clip id ")
-                                + juce::String ((std::int64_t) span.clipId) + " but the command's clip is "
-                                + juce::String ((std::int64_t) clip.id);
+                outReason = gc::String ("the clip restore span names clip id ")
+                                + gc::String ((std::int64_t) span.clipId) + " but the command's clip is "
+                                + gc::String ((std::int64_t) clip.id);
                 return nullptr;
             }
             for (const auto& existing : doc.arrangement)
                 if (existing == span)
                 {
-                    outReason = juce::String ("the clip restore span (bars ")
-                                    + juce::String (span.startBar) + ".." + juce::String (span.endBar)
+                    outReason = gc::String ("the clip restore span (bars ")
+                                    + gc::String (span.startBar) + ".." + gc::String (span.endBar)
                                     + ") already exists in the arrangement";
                     return nullptr;
                 }
@@ -403,14 +403,14 @@ public:
     LoadClipCommand (project::Clip clipIn, std::vector<project::PatternStep> preStepsIn, bool restoreIn)
         : clip (std::move (clipIn)), preSteps (std::move (preStepsIn)), restore (restoreIn), preKnown (true) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return restore ? juce::String ("undo load-to-live (restore the pattern's pre-load rows for '")
+        return restore ? gc::String ("undo load-to-live (restore the pattern's pre-load rows for '")
                                   + clip.name + "')"
-                       : juce::String ("load clip '") + clip.name + "' to the global pattern";
+                       : gc::String ("load clip '") + clip.name + "' to the global pattern";
     }
 
-    [[nodiscard]] juce::String op() const override { return "loadClip"; }
+    [[nodiscard]] gc::String op() const override { return "loadClip"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -424,11 +424,11 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         // The ONE validator (the clip is the frozen snapshot; its steps are
         // the target records).
-        juce::String validatorReason;
+        gc::String validatorReason;
         if (! project::isValidClip (clip, validatorReason))
         {
             outReason = "refused load-to-live: " + validatorReason;
@@ -509,9 +509,9 @@ public:
             }
             if (target.size() > (std::size_t) gc::core::kMaxPatternSteps)
             {
-                outReason = juce::String ("refused load-to-live: the load would leave ")
-                                + juce::String ((int) target.size()) + " records, above the "
-                                + juce::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
+                outReason = gc::String ("refused load-to-live: the load would leave ")
+                                + gc::String ((int) target.size()) + " records, above the "
+                                + gc::String ((int) gc::core::kMaxPatternSteps) + "-record budget";
                 return nullptr;
             }
             if (target == preSteps)
@@ -558,13 +558,13 @@ public:
     CommitArrangementCommand (std::vector<project::ArrangementSpan> spansIn, bool removeIn)
         : spans (std::move (spansIn)), remove (removeIn) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
-        return juce::String (remove ? "remove captured spans (" : "commit arrangement take (")
-                   + juce::String ((int) spans.size()) + " span(s))";
+        return gc::String (remove ? "remove captured spans (" : "commit arrangement take (")
+                   + gc::String ((int) spans.size()) + " span(s))";
     }
 
-    [[nodiscard]] juce::String op() const override { return "commitArrangement"; }
+    [[nodiscard]] gc::String op() const override { return "commitArrangement"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -577,7 +577,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (spans.empty())
         {
@@ -586,7 +586,7 @@ public:
         }
         for (std::size_t i = 0; i < spans.size(); ++i)
         {
-            juce::String validatorReason;
+            gc::String validatorReason;
             if (! project::isValidArrangementSpan (spans[i], validatorReason))
             {
                 outReason = "refused arrangement commit: " + validatorReason;
@@ -595,9 +595,9 @@ public:
             for (std::size_t j = 0; j < i; ++j)
                 if (spans[j] == spans[i])
                 {
-                    outReason = juce::String ("refused arrangement commit: the take carries a duplicate span for clip id ")
-                                    + juce::String ((std::int64_t) spans[i].clipId) + " bars "
-                                    + juce::String (spans[i].startBar) + ".." + juce::String (spans[i].endBar);
+                    outReason = gc::String ("refused arrangement commit: the take carries a duplicate span for clip id ")
+                                    + gc::String ((std::int64_t) spans[i].clipId) + " bars "
+                                    + gc::String (spans[i].startBar) + ".." + gc::String (spans[i].endBar);
                     return nullptr;
                 }
         }
@@ -617,25 +617,25 @@ public:
                     }
                 if (! known)
                 {
-                    outReason = juce::String ("refused arrangement commit: span names clip id ")
-                                    + juce::String ((std::int64_t) span.clipId) + ", which is not a doc clip";
+                    outReason = gc::String ("refused arrangement commit: span names clip id ")
+                                    + gc::String ((std::int64_t) span.clipId) + ", which is not a doc clip";
                     return nullptr;
                 }
                 for (const auto& existing : doc.arrangement)
                     if (existing == span)
                     {
-                        outReason = juce::String ("refused arrangement commit: span (bars ")
-                                        + juce::String (span.startBar) + ".." + juce::String (span.endBar)
+                        outReason = gc::String ("refused arrangement commit: span (bars ")
+                                        + gc::String (span.startBar) + ".." + gc::String (span.endBar)
                                         + ") already exists in the arrangement";
                         return nullptr;
                     }
             }
             if (doc.arrangement.size() + spans.size() > (std::size_t) gc::core::kMaxArrangementSpans)
             {
-                outReason = juce::String ("refused arrangement commit: the arrangement carries ")
-                                + juce::String ((int) doc.arrangement.size()) + " spans and the take would add "
-                                + juce::String ((int) spans.size()) + ", above the "
-                                + juce::String (gc::core::kMaxArrangementSpans) + "-span budget (all-or-nothing)";
+                outReason = gc::String ("refused arrangement commit: the arrangement carries ")
+                                + gc::String ((int) doc.arrangement.size()) + " spans and the take would add "
+                                + gc::String ((int) spans.size()) + ", above the "
+                                + gc::String (gc::core::kMaxArrangementSpans) + "-span budget (all-or-nothing)";
                 return nullptr;
             }
             for (const auto& span : spans)
@@ -656,8 +656,8 @@ public:
                 }
             if (! found)
             {
-                outReason = juce::String ("refused arrangement undo: span (bars ")
-                                + juce::String (span.startBar) + ".." + juce::String (span.endBar)
+                outReason = gc::String ("refused arrangement undo: span (bars ")
+                                + gc::String (span.startBar) + ".." + gc::String (span.endBar)
                                 + ") is no longer in the arrangement";
                 return nullptr;
             }
@@ -699,20 +699,20 @@ public:
     SetSpanCommand (SpanSlot beforeIn, SpanSlot afterIn)
         : before (std::move (beforeIn)), after (std::move (afterIn)) {}
 
-    [[nodiscard]] juce::String label() const override
+    [[nodiscard]] gc::String label() const override
     {
         if (! before.present && after.present)
-            return juce::String ("place span for clip ") + juce::String ((std::int64_t) after.span.clipId)
-                       + " bars " + juce::String (after.span.startBar) + ".." + juce::String (after.span.endBar);
+            return gc::String ("place span for clip ") + gc::String ((std::int64_t) after.span.clipId)
+                       + " bars " + gc::String (after.span.startBar) + ".." + gc::String (after.span.endBar);
         if (before.present && ! after.present)
-            return juce::String ("remove span for clip ") + juce::String ((std::int64_t) before.span.clipId)
-                       + " bars " + juce::String (before.span.startBar) + ".." + juce::String (before.span.endBar);
-        return juce::String ("move/resize span for clip ") + juce::String ((std::int64_t) after.span.clipId)
-                   + " bars " + juce::String (before.span.startBar) + ".." + juce::String (before.span.endBar)
-                   + " -> " + juce::String (after.span.startBar) + ".." + juce::String (after.span.endBar);
+            return gc::String ("remove span for clip ") + gc::String ((std::int64_t) before.span.clipId)
+                       + " bars " + gc::String (before.span.startBar) + ".." + gc::String (before.span.endBar);
+        return gc::String ("move/resize span for clip ") + gc::String ((std::int64_t) after.span.clipId)
+                   + " bars " + gc::String (before.span.startBar) + ".." + gc::String (before.span.endBar)
+                   + " -> " + gc::String (after.span.startBar) + ".." + gc::String (after.span.endBar);
     }
 
-    [[nodiscard]] juce::String op() const override { return "setSpan"; }
+    [[nodiscard]] gc::String op() const override { return "setSpan"; }
 
     [[nodiscard]] juce::var record() const override
     {
@@ -724,7 +724,7 @@ public:
         return juce::var (object);
     }
 
-    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, juce::String& outReason) override
+    [[nodiscard]] std::unique_ptr<UndoCommand> apply (project::ProjectDoc& doc, gc::String& outReason) override
     {
         if (before == after)
         {
@@ -733,7 +733,7 @@ public:
         }
         if (after.present)
         {
-            juce::String validatorReason;
+            gc::String validatorReason;
             if (! project::isValidArrangementSpan (after.span, validatorReason))
             {
                 outReason = "refused span edit: " + validatorReason;
@@ -748,8 +748,8 @@ public:
                 }
             if (! known)
             {
-                outReason = juce::String ("refused span edit: clip id ")
-                                + juce::String ((std::int64_t) after.span.clipId) + " is not a doc clip";
+                outReason = gc::String ("refused span edit: clip id ")
+                                + gc::String ((std::int64_t) after.span.clipId) + " is not a doc clip";
                 return nullptr;
             }
         }
@@ -758,9 +758,9 @@ public:
         const int additions = (after.present && ! before.present) ? 1 : 0;
         if ((int) doc.arrangement.size() + additions > gc::core::kMaxArrangementSpans)
         {
-            outReason = juce::String ("refused span edit: the arrangement carries ")
-                            + juce::String ((int) doc.arrangement.size()) + " spans, at the "
-                            + juce::String (gc::core::kMaxArrangementSpans) + "-span budget";
+            outReason = gc::String ("refused span edit: the arrangement carries ")
+                            + gc::String ((int) doc.arrangement.size()) + " spans, at the "
+                            + gc::String (gc::core::kMaxArrangementSpans) + "-span budget";
             return nullptr;
         }
 
@@ -776,8 +776,8 @@ public:
                 }
             if (beforeIndex < 0)
             {
-                outReason = juce::String ("the span (bars ") + juce::String (before.span.startBar)
-                                + ".." + juce::String (before.span.endBar)
+                outReason = gc::String ("the span (bars ") + gc::String (before.span.startBar)
+                                + ".." + gc::String (before.span.endBar)
                                 + ") no longer matches the recorded pre-state";
                 return nullptr;
             }
@@ -793,8 +793,8 @@ public:
             for (const auto& existing : doc.arrangement)
                 if (existing == after.span)
                 {
-                    outReason = juce::String ("refused span edit: span (bars ")
-                                    + juce::String (after.span.startBar) + ".." + juce::String (after.span.endBar)
+                    outReason = gc::String ("refused span edit: span (bars ")
+                                    + gc::String (after.span.startBar) + ".." + gc::String (after.span.endBar)
                                     + ") already exists in the arrangement";
                     return nullptr;
                 }

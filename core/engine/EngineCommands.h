@@ -169,7 +169,7 @@ struct EngineCommand
     // Story 34: projectOpen's target logical path. The command already carries
     // a non-trivial payload (doc's unique_ptr), travels the SPSC channel by
     // move and is handled on the engine thread only — never on the RT path.
-    juce::String projectPath;
+    gc::String projectPath;
     // docCommand payload (applied through the undo stack on the engine thread):
     std::unique_ptr<undo::UndoCommand> doc;
 };
