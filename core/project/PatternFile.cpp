@@ -226,7 +226,7 @@ gc::String PatternFile::serialisePatternFile (const PatternFileData& data)
         stepObject->setProperty ("step", step.step);
         stepObject->setProperty ("note", step.note);
         stepObject->setProperty ("velocity", step.velocity);
-        stepObject->setProperty ("offset", (std::int64_t) step.offset);
+        stepObject->setProperty ("offset", (long long) step.offset);
         stepObject->setProperty ("probability", step.probability);
         stepObject->setProperty ("ratchet", step.ratchet);
         stepObject->setProperty ("length", step.length);

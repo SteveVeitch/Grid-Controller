@@ -399,11 +399,11 @@ public:
         object->setProperty ("strength", strength);
         juce::Array<juce::var> beforeArray;
         for (const auto offset : before)
-            beforeArray.add ((std::int64_t) offset);
+            beforeArray.add ((long long) offset);
         object->setProperty ("before", beforeArray);
         juce::Array<juce::var> afterArray;
         for (const auto offset : after)
-            afterArray.add ((std::int64_t) offset);
+            afterArray.add ((long long) offset);
         object->setProperty ("after", afterArray);
         return juce::var (object);
     }

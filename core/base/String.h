@@ -172,6 +172,7 @@ public:
 
 private:
     std::string utf8_;
+    mutable std::vector<wchar_t> wideBuffer_;
 };
 
 // --- concatenation -------------------------------------------------------

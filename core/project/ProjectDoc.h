@@ -618,7 +618,7 @@ inline bool varToInt (const juce::var& v, std::int64_t& out)
         return false;
     // Two steps: a direct var->int64 cast is ambiguous under clang (var has
     // several numeric conversion operators).
-    out = v.isInt() ? (std::int64_t) (int) v : (std::int64_t) (std::int64_t) v;
+    out = v.isInt() ? (long long) (int) v : (long long) (long long) v;
     return true;
 }
 
@@ -857,7 +857,7 @@ inline bool isContentHash64 (const gc::String& s)
 [[nodiscard]] inline juce::var trackToVar (const Track& track)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("id", (std::int64_t) track.id);
+    object->setProperty ("id", (long long) track.id);
     object->setProperty ("name", toolkitText (track.name));
     object->setProperty ("level", track.level);
     object->setProperty ("pan", track.pan);
@@ -1035,8 +1035,8 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("bandLow", zone.bandLow);
     object->setProperty ("bandHigh", zone.bandHigh);
     object->setProperty ("tune", zone.tune);
-    object->setProperty ("loopStart", (std::int64_t) zone.loopStart);
-    object->setProperty ("loopEnd", (std::int64_t) zone.loopEnd);
+    object->setProperty ("loopStart", (long long) zone.loopStart);
+    object->setProperty ("loopEnd", (long long) zone.loopEnd);
     return juce::var (object);
 }
 
@@ -1431,7 +1431,7 @@ inline bool isContentHash64 (const gc::String& s)
     object->setProperty ("pad", program.pad);
     // Story 13 (D5): the output field is a VALIDATED track id (kNoTrackId =
     // master; a doc track id otherwise) — the persisted shape is unchanged.
-    object->setProperty ("output", (std::int64_t) program.outputTrackId);
+    object->setProperty ("output", (long long) program.outputTrackId);
     // Story 12: the kind discriminator + the exclusive payloads + the shared
     // filter/env. Both payload keys are always written (one empty by kind) so
     // the record's shape is uniform; the ONE validator's exclusivity rule
@@ -1829,7 +1829,7 @@ inline bool isContentHash64 (const gc::String& s)
     // Story 21: the note's sounding time (% of one 16th; 0 = natural decay).
     object->setProperty ("length", step.length);
     // Story 10: the recorded timing residual, musical time in int64 samples.
-    object->setProperty ("offset", (std::int64_t) step.offset);
+    object->setProperty ("offset", (long long) step.offset);
     // Story 12: the note identity (the drum sentinel or the melodic key).
     object->setProperty ("note", step.note);
     return juce::var (object);
@@ -1968,7 +1968,7 @@ inline bool isContentHash64 (const gc::String& s)
     auto* object = new juce::DynamicObject();
     object->setProperty ("length", pattern.length);
     object->setProperty ("swing", pattern.swing);
-    object->setProperty ("seed", (std::int64_t) pattern.seed);   // 64 bits of entropy, persisted as a signed int64
+    object->setProperty ("seed", (long long) pattern.seed);   // 64 bits of entropy, persisted as a signed int64
     juce::Array<juce::var> steps;
     for (const auto& step : pattern.steps)
         steps.add (patternStepToVar (step));
@@ -2468,8 +2468,8 @@ inline bool isContentHash64 (const gc::String& s)
 [[nodiscard]] inline juce::var clipToVar (const Clip& clip)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("id", (std::int64_t) clip.id);
-    object->setProperty ("trackId", (std::int64_t) clip.trackId);
+    object->setProperty ("id", (long long) clip.id);
+    object->setProperty ("trackId", (long long) clip.trackId);
     object->setProperty ("name", toolkitText (clip.name));
     object->setProperty ("lengthBars", clip.lengthBars);
     object->setProperty ("follow", clip.follow);
@@ -2561,7 +2561,7 @@ inline bool isContentHash64 (const gc::String& s)
 [[nodiscard]] inline juce::var arrangementSpanToVar (const ArrangementSpan& span)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("clipId", (std::int64_t) span.clipId);
+    object->setProperty ("clipId", (long long) span.clipId);
     object->setProperty ("startBar", span.startBar);
     object->setProperty ("endBar", span.endBar);
     return juce::var (object);
@@ -2600,16 +2600,16 @@ inline bool isContentHash64 (const gc::String& s)
 [[nodiscard]] inline juce::var regionToVar (const AudioRegion& region)
 {
     auto* object = new juce::DynamicObject();
-    object->setProperty ("id", (std::int64_t) region.id);
-    object->setProperty ("trackId", (std::int64_t) region.trackId);
+    object->setProperty ("id", (long long) region.id);
+    object->setProperty ("trackId", (long long) region.trackId);
     object->setProperty ("name", toolkitText (region.name));
     object->setProperty ("hash", toolkitText (region.hashHex));
     object->setProperty ("startBar", region.startBar);
     object->setProperty ("lengthBars", region.lengthBars);
-    object->setProperty ("sourceOffsetFrames", (std::int64_t) region.sourceOffsetFrames);
-    object->setProperty ("sourceLengthFrames", (std::int64_t) region.sourceLengthFrames);
-    object->setProperty ("fadeInFrames", (std::int64_t) region.fadeInFrames);
-    object->setProperty ("fadeOutFrames", (std::int64_t) region.fadeOutFrames);
+    object->setProperty ("sourceOffsetFrames", (long long) region.sourceOffsetFrames);
+    object->setProperty ("sourceLengthFrames", (long long) region.sourceLengthFrames);
+    object->setProperty ("fadeInFrames", (long long) region.fadeInFrames);
+    object->setProperty ("fadeOutFrames", (long long) region.fadeOutFrames);
     object->setProperty ("loop", region.loop);
     return juce::var (object);
 }

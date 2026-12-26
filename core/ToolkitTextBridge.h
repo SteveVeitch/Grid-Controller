@@ -13,10 +13,21 @@ namespace gc
 // Alias used where a toolkit virtual signature must be spelled without the
 // toolkit class token (the JUCEApplication overrides in the Android shell).
 using ToolkitString = juce::String;
+using ToolkitTime = juce::Time;
 
 [[nodiscard]] inline juce::String toolkitText (const String& text)
 {
     return juce::String::fromUTF8 (text.toRawUTF8(), text.getNumBytesAsUTF8());
+}
+
+[[nodiscard]] inline juce::String toolkitText (const juce::String& text)
+{
+    return text;
+}
+
+[[nodiscard]] inline juce::String toolkitText (const char* text)
+{
+    return juce::String (text);
 }
 
 [[nodiscard]] inline String fromToolkitText (const juce::String& text)
@@ -29,6 +40,11 @@ using ToolkitString = juce::String;
 [[nodiscard]] inline juce::File toolkitFile()
 {
     return juce::File();
+}
+
+[[nodiscard]] inline juce::File toolkitFile (const juce::File& file)
+{
+    return file;
 }
 
 [[nodiscard]] inline juce::File toolkitFile (const String& path)

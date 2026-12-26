@@ -35,7 +35,7 @@ public:
     [[nodiscard]] juce::var record() const override
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("id", (std::int64_t) id);
+        object->setProperty ("id", (long long) id);
         object->setProperty ("level_before", levelBefore);
         object->setProperty ("pan_before", panBefore);
         object->setProperty ("level_after", levelAfter);
@@ -103,7 +103,7 @@ public:
     [[nodiscard]] juce::var record() const override
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("target", (std::int64_t) target);
+        object->setProperty ("target", (long long) target);
         object->setProperty ("slot", slot);
         object->setProperty ("before", project::insertToVar (before));
         object->setProperty ("after", project::insertToVar (after));
@@ -255,7 +255,7 @@ public:
     [[nodiscard]] juce::var record() const override
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("id", (std::int64_t) id);
+        object->setProperty ("id", (long long) id);
         object->setProperty ("bus", bus);
         object->setProperty ("before", before);
         object->setProperty ("after", after);

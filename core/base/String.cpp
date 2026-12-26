@@ -824,8 +824,8 @@ int String::copyToUTF8 (char* dest, int bufferSize) const
 
 const wchar_t* String::toWideCharPointer() const
 {
-    static thread_local std::vector<wchar_t> buffer;
-    buffer.clear();
+    wideBuffer_.clear();
+    std::vector<wchar_t>& buffer = wideBuffer_;
 
     const char* p = utf8_.data();
     const char* end = p + utf8_.size();

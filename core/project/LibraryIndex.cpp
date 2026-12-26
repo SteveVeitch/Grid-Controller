@@ -95,7 +95,7 @@ juce::var metaToVar (const LibraryIndex::FormatMeta& meta)
     metaObject->setProperty ("sample_rate", meta.sampleRate);
     metaObject->setProperty ("channels", meta.channels);
     metaObject->setProperty ("bits", meta.bits);
-    metaObject->setProperty ("length_samples", (std::int64_t) meta.lengthSamples);
+    metaObject->setProperty ("length_samples", (long long) meta.lengthSamples);
     return juce::var (metaObject);
 }
 } // namespace
