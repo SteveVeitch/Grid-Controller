@@ -129,7 +129,7 @@ void MainView::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::detailText));
         g.setFont (11.0f);
         g.drawText (toolkitText ("tap a pad, then the Program tab, for the full editor"),
-                    peek, juce::Justification::centred);
+                    peek, gc::Justification::centred);
     }
 
     // ---- story 18 (AD-12/AD-21): the persistent playback-only warning band.
@@ -143,7 +143,7 @@ void MainView::paint (juce::Graphics& g)
         g.fillRect (band);
         g.setColour (gc::Colour (Pad::background));
         g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::bold)));
-        g.drawText (toolkitText (warningText()), band.reduced (8, 0), juce::Justification::centred);
+        g.drawText (toolkitText (warningText()), band.reduced (8, 0), gc::Justification::centred);
     }
 
     // ---- the transport strip (telemetry only, AD-4) ----
@@ -167,16 +167,16 @@ void MainView::paint (juce::Graphics& g)
             const gc::String statusVoices (gc::String (transport.activeVoices) + "/" + gc::String (transport.maxVoices));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
             g.setColour (gc::Colour (Pad::text));
-            g.drawText (toolkitText (statusPosition), row.removeFromLeft (62), juce::Justification::centredLeft);
-            g.drawText (toolkitText (statusRate), row.removeFromLeft (62), juce::Justification::centredLeft);
-            g.drawText (toolkitText (statusVoices), row.removeFromLeft (44), juce::Justification::centredLeft);
+            g.drawText (toolkitText (statusPosition), row.removeFromLeft (62), gc::Justification::centredLeft);
+            g.drawText (toolkitText (statusRate), row.removeFromLeft (62), gc::Justification::centredLeft);
+            g.drawText (toolkitText (statusVoices), row.removeFromLeft (44), gc::Justification::centredLeft);
             // The output cell: BT route in playback-only mode, otherwise the
             // granted device buffer in ms (ONE buffer, never a latency).
             const bool statusBt = transport.playbackOnly;
             g.setColour (gc::Colour (statusBt ? Pad::dangerRefusal : Pad::text));
             g.drawText (toolkitText (statusBt ? gc::String ("BT route")
                                  : formatBufferMs (transport.bufferFrames, (double) transport.rateHz)),
-                        row.removeFromLeft (84), juce::Justification::centredLeft);
+                        row.removeFromLeft (84), gc::Justification::centredLeft);
             // The save state (the controller's word, right-aligned).
             std::uint32_t saveColour = Pad::text;
             switch (transport.saveState)
@@ -188,7 +188,7 @@ void MainView::paint (juce::Graphics& g)
                 default: saveColour = Pad::detailText; break;    // "--" (closed)
             }
             g.setColour (gc::Colour (saveColour));
-            g.drawFittedText (toolkitText (formatSaveState (transport.saveState)), row, juce::Justification::centredRight, 1, 0.7f);
+            g.drawFittedText (toolkitText (formatSaveState (transport.saveState)), row, gc::Justification::centredRight, 1, 0.7f);
         }
 
         for (const auto button : { TransportButton::play, TransportButton::stop, TransportButton::record,
@@ -247,21 +247,21 @@ void MainView::paint (juce::Graphics& g)
                 const bool labelDim = undoLabelDimmed();
                 g.setColour (gc::Colour (labelDim ? Pad::detailText : Pad::text));
                 g.setFont (14.0f);
-                g.drawText (toolkitText (label), labelArea, juce::Justification::centred);
+                g.drawText (toolkitText (label), labelArea, gc::Justification::centred);
                 if (showHint)
                 {
                     const auto hintArea = cell.removeFromBottom (14);
                     const std::uint32_t hintColour = undoHoldFired ? Pad::text : Pad::detailText;
                     g.setColour (gc::Colour (hintColour).withAlpha (transport.redoDepth == 0 ? 0.5f : 1.0f));
                     g.setFont (10.0f);
-                    g.drawText (toolkitText ("hold: Redo"), hintArea, juce::Justification::centred);
+                    g.drawText (toolkitText ("hold: Redo"), hintArea, gc::Justification::centred);
                 }
             }
             else
             {
                 g.setColour (gc::Colour (Pad::text));
                 g.setFont (14.0f);
-                g.drawText (toolkitText (label), cell, juce::Justification::centred);
+                g.drawText (toolkitText (label), cell, gc::Justification::centred);
             }
         }
 
@@ -280,10 +280,10 @@ void MainView::paint (juce::Graphics& g)
                 auto v = tempoCell.reduced (4, 4);
                 auto caption = v.removeFromBottom (18);
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 15.0f, juce::Font::plain)));
-                g.drawText (toolkitText (value), v, juce::Justification::centred);
+                g.drawText (toolkitText (value), v, gc::Justification::centred);
                 g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (11.0f);
-                g.drawText (toolkitText ("TEMPO"), caption, juce::Justification::centred);
+                g.drawText (toolkitText ("TEMPO"), caption, gc::Justification::centred);
             }
             else
             {
@@ -292,7 +292,7 @@ void MainView::paint (juce::Graphics& g)
                 // drawer cells are BPM steps.
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
                 g.drawText (toolkitText (gc::String::formatted ("%.1f", (double) transport.tempoMilliBpm / 1000.0)),
-                            tempoCell, juce::Justification::centred);
+                            tempoCell, gc::Justification::centred);
             }
         }
 
@@ -338,18 +338,18 @@ void MainView::paint (juce::Graphics& g)
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
             auto line1 = data.removeFromTop (transportH / 2 - 4);
             auto line2 = data;
-            g.drawText (toolkitText (position), line1.removeFromLeft (110), juce::Justification::centredLeft);
-            g.drawText (toolkitText (rate), line1.removeFromLeft (90), juce::Justification::centredLeft);
+            g.drawText (toolkitText (position), line1.removeFromLeft (110), gc::Justification::centredLeft);
+            g.drawText (toolkitText (rate), line1.removeFromLeft (90), gc::Justification::centredLeft);
             g.setColour (gc::Colour (transport.playbackOnly ? Pad::dangerRefusal
                                   : transport.outputRoute == 0 ? Pad::detailText
                                                                : Pad::text));
-            g.drawFittedText (toolkitText (outputName), line1, juce::Justification::centredRight, 1, 0.7f);
+            g.drawFittedText (toolkitText (outputName), line1, gc::Justification::centredRight, 1, 0.7f);
 
             g.setColour (gc::Colour (Pad::text));
             g.setColour (gc::Colour (transport.playbackOnly ? Pad::dangerRefusal : Pad::text));
-            g.drawText (toolkitText (latency), line2.removeFromLeft (110), juce::Justification::centredLeft);
+            g.drawText (toolkitText (latency), line2.removeFromLeft (110), gc::Justification::centredLeft);
             g.setColour (gc::Colour (Pad::text));
-            g.drawText (toolkitText (phase), line2.removeFromLeft (120), juce::Justification::centredLeft);
+            g.drawText (toolkitText (phase), line2.removeFromLeft (120), gc::Justification::centredLeft);
             // The notice (friendly, accent) takes the slot while active; then
             // a pane's refusal reason (story 28.3: the refused note move, shell
             // latched for 3 s); then the engine refusal readout (the visible
@@ -362,7 +362,7 @@ void MainView::paint (juce::Graphics& g)
                 g.setColour (gc::Colour (Pad::tierActive));
             else
                 g.setColour (gc::Colour (Pad::dangerRefusal));
-            g.drawFittedText (toolkitText (message), line2, juce::Justification::centredLeft, 1, 0.7f);
+            g.drawFittedText (toolkitText (message), line2, gc::Justification::centredLeft, 1, 0.7f);
         }
     }
 
@@ -382,7 +382,7 @@ void MainView::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (textColour));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
-            g.drawText (toolkitText (text), cell, juce::Justification::centred);
+            g.drawText (toolkitText (text), cell, gc::Justification::centred);
         };
 
         if (openDrawer == Drawer::quantise)
@@ -425,7 +425,7 @@ void MainView::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (toolkitText (tabName (t)), cell, juce::Justification::centred);
+        g.drawText (toolkitText (tabName (t)), cell, gc::Justification::centred);
     }
 }
 } // namespace gc::ui

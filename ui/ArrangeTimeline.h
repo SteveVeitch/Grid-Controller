@@ -316,21 +316,21 @@ public:
             // Name row (the touch-typable TextEditor hosts the rename).
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText ("REGION"), nameRow().removeFromLeft (60), juce::Justification::centredLeft);
+            g.drawText (toolkitText ("REGION"), nameRow().removeFromLeft (60), gc::Justification::centredLeft);
 
             // Start row (whole bars — the −/+ steppers; story 17's bar-precise
             // control for a 1 px-wide overview region).
-            g.drawText (toolkitText ("START (BAR)"), startRow().removeFromLeft (110), juce::Justification::centredLeft);
+            g.drawText (toolkitText ("START (BAR)"), startRow().removeFromLeft (110), gc::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-            g.drawText (toolkitText (gc::String (cardFeed.region.startBar)), startRow(), juce::Justification::centred);
+            g.drawText (toolkitText (gc::String (cardFeed.region.startBar)), startRow(), gc::Justification::centred);
             g.setFont (12.0f);
 
             // Length row (whole bars, D2 — the −/+ steppers, ONE command per tap).
-            g.drawText (toolkitText ("LENGTH (BARS)"), lengthRow().removeFromLeft (110), juce::Justification::centredLeft);
+            g.drawText (toolkitText ("LENGTH (BARS)"), lengthRow().removeFromLeft (110), gc::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
-            g.drawText (toolkitText (gc::String (cardFeed.region.lengthBars)), lengthRow(), juce::Justification::centred);
+            g.drawText (toolkitText (gc::String (cardFeed.region.lengthBars)), lengthRow(), gc::Justification::centred);
             g.drawText (toolkitText (gc::String ((std::int64_t) cardFeed.regionFramesTotal) + " f"),
-                        lengthRow(), juce::Justification::centredRight);
+                        lengthRow(), gc::Justification::centredRight);
 
             // 2026-12-10 (hands-check W91): the START/LENGTH steppers are DRAWN.
             // They were live 48 px hit targets with no paint at all, so a touch
@@ -342,10 +342,10 @@ public:
             }
             g.setColour (gc::Colour (Pad::text));
             g.setFont (14.0f);
-            g.drawText (toolkitText ("-"), startMinus(), juce::Justification::centred);
-            g.drawText (toolkitText ("+"), startPlus(), juce::Justification::centred);
-            g.drawText (toolkitText ("-"), lengthMinus(), juce::Justification::centred);
-            g.drawText (toolkitText ("+"), lengthPlus(), juce::Justification::centred);
+            g.drawText (toolkitText ("-"), startMinus(), gc::Justification::centred);
+            g.drawText (toolkitText ("+"), startPlus(), gc::Justification::centred);
+            g.drawText (toolkitText ("-"), lengthMinus(), gc::Justification::centred);
+            g.drawText (toolkitText ("+"), lengthPlus(), gc::Justification::centred);
             g.setFont (12.0f);
 
             // The waveform strip (the peaks cache; no decode here, D7), the
@@ -375,7 +375,7 @@ public:
             g.fillRect (trimInDraw - 1, strip.getY(), 3, strip.getHeight());
             g.fillRect (trimOutDraw - 1, strip.getY(), 3, strip.getHeight());
             g.setFont (10.0f);
-            g.drawText (toolkitText ("TRIM IN/OUT"), strip.removeFromBottom (14), juce::Justification::centredLeft);
+            g.drawText (toolkitText ("TRIM IN/OUT"), strip.removeFromBottom (14), gc::Justification::centredLeft);
 
             // The fade strip (the region's outer edges; the linear fades).
             auto fade = fadeStrip();
@@ -391,18 +391,18 @@ public:
             g.fillRect (fadeOutDraw - 1, fade.getY(), 3, fade.getHeight());
             g.setFont (10.0f);
             g.setColour (gc::Colour (Pad::detailText));
-            g.drawText (toolkitText ("FADE IN/OUT"), fade.removeFromBottom (14), juce::Justification::centredLeft);
+            g.drawText (toolkitText ("FADE IN/OUT"), fade.removeFromBottom (14), gc::Justification::centredLeft);
 
             // Loop + remove.
             g.setColour (gc::Colour (cardFeed.region.loop != 0 ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (loopCell());
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText (cardFeed.region.loop != 0 ? "LOOP ON" : "LOOP OFF"), loopCell(), juce::Justification::centred);
+            g.drawText (toolkitText (cardFeed.region.loop != 0 ? "LOOP ON" : "LOOP OFF"), loopCell(), gc::Justification::centred);
             g.setColour (gc::Colour (Pad::dangerRefusal));
-            g.drawText (toolkitText ("REMOVE"), removeCell(), juce::Justification::centred);
+            g.drawText (toolkitText ("REMOVE"), removeCell(), gc::Justification::centred);
             g.setColour (gc::Colour (Pad::text));
-            g.drawText (toolkitText ("CLOSE"), closeCell(), juce::Justification::centred);
+            g.drawText (toolkitText ("CLOSE"), closeCell(), gc::Justification::centred);
         }
 
         void resized() override
@@ -661,20 +661,20 @@ public:
             g.setFont (12.0f);
             g.setColour (gc::Colour (Pad::text));
             g.drawText (toolkitText ("SPAN " + cardFeed.clipName), row (0).withTrimmedLeft (118).withTrimmedRight (118),
-                        juce::Justification::centredLeft, true);
+                        gc::Justification::centredLeft, true);
             g.setColour (gc::Colour (Pad::dangerRefusal));
-            g.drawText (toolkitText ("REMOVE"), removeCell(), juce::Justification::centred);
+            g.drawText (toolkitText ("REMOVE"), removeCell(), gc::Justification::centred);
             g.setColour (gc::Colour (Pad::text));
-            g.drawText (toolkitText ("CLOSE"), closeCell(), juce::Justification::centred);
+            g.drawText (toolkitText ("CLOSE"), closeCell(), gc::Justification::centred);
 
-            g.drawText (toolkitText ("START (BAR)"), row (1).removeFromLeft (110), juce::Justification::centredLeft);
+            g.drawText (toolkitText ("START (BAR)"), row (1).removeFromLeft (110), gc::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
-            g.drawText (toolkitText (gc::String (cardFeed.span.startBar)), row (1), juce::Justification::centred);
+            g.drawText (toolkitText (gc::String (cardFeed.span.startBar)), row (1), gc::Justification::centred);
             g.setFont (12.0f);
-            g.drawText (toolkitText ("LENGTH (BARS)"), row (2).removeFromLeft (110), juce::Justification::centredLeft);
+            g.drawText (toolkitText ("LENGTH (BARS)"), row (2).removeFromLeft (110), gc::Justification::centredLeft);
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
             g.drawText (toolkitText (gc::String (cardFeed.span.endBar - cardFeed.span.startBar)), row (2),
-                        juce::Justification::centred);
+                        gc::Justification::centred);
         }
 
         void mouseDown (const juce::MouseEvent& event) override
@@ -827,13 +827,13 @@ public:
                 g.setColour (gc::Colour (Pad::text));
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f,
                                                           juce::Font::plain)));
-                g.drawText (toolkitText (text), rect, juce::Justification::centred);
+                g.drawText (toolkitText (text), rect, gc::Justification::centred);
             };
             const auto label = [&] (gc::Rect<int> rect, const gc::String& text)
             {
                 g.setColour (gc::Colour (Pad::detailText));
                 g.setFont (12.0f);
-                g.drawText (toolkitText (text), rect, juce::Justification::centredLeft);
+                g.drawText (toolkitText (text), rect, gc::Justification::centredLeft);
             };
 
             label (formatRow(), "FORMAT");
@@ -856,7 +856,7 @@ public:
                 g.fillRect (closeCell());
                 g.setColour (gc::Colour (Pad::text));
                 g.setFont (12.0f);
-                g.drawText (toolkitText ("CLOSE"), closeCell(), juce::Justification::centred);
+                g.drawText (toolkitText ("CLOSE"), closeCell(), gc::Justification::centred);
             }
 
             // The status line: the live progress while busy, the result or
@@ -883,7 +883,7 @@ public:
             else if (text.isEmpty())
                 text = "bar 0 to the arrangement's end + tail | mix or stems | "
                        + gc::String (state.bitDepth) + "-bit | " + gc::String (state.sampleRateHz) + " Hz";
-            g.drawText (toolkitText (text), message, juce::Justification::centredLeft, true);
+            g.drawText (toolkitText (text), message, gc::Justification::centredLeft, true);
         }
 
         void mouseDown (const juce::MouseEvent& event) override

@@ -420,7 +420,7 @@ void ManualPane::paint (juce::Graphics& g)
                 g.setColour (gc::Colour (Pad::text));
                 g.setFont (15.0f);
                 g.drawText (toolkitText (gc::String (manual::content().chapters[(std::size_t) i].title)),
-                            cell.reduced (12, 0), juce::Justification::centredLeft, true);
+                            cell.reduced (12, 0), gc::Justification::centredLeft, true);
             }
         }
         else
@@ -487,7 +487,7 @@ void ManualPane::paint (juce::Graphics& g)
                     else
                         g.setColour (gc::Colour (Pad::text));
                     g.drawText (toolkitText (toJuceString (run.text)), x, absY, textWidth (g.getCurrentFont(), run.text), lineH,
-                                juce::Justification::centredLeft, false);
+                                gc::Justification::centredLeft, false);
                     x += runWidthInFont (run, plainFont, boldFont) + spaceWidth;
                 }
             }
@@ -526,7 +526,7 @@ void ManualPane::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (toolkitText ("CONTENTS"), cell, juce::Justification::centred);
+            g.drawText (toolkitText ("CONTENTS"), cell, gc::Justification::centred);
         }
 
         {
@@ -535,7 +535,7 @@ void ManualPane::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (toolkitText ("CLOSE"), cell, juce::Justification::centred);
+            g.drawText (toolkitText ("CLOSE"), cell, gc::Justification::centred);
         }
 
         auto titleArea = band;
@@ -559,7 +559,7 @@ void ManualPane::paint (juce::Graphics& g)
         }
         g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawFittedText (toolkitText (title), titleArea.reduced (4, 0), juce::Justification::centredLeft, 1, 0.7f);
+        g.drawFittedText (toolkitText (title), titleArea.reduced (4, 0), gc::Justification::centredLeft, 1, 0.7f);
     }
 }
 

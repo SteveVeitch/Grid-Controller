@@ -111,7 +111,7 @@ public:
         g.fillAll (gc::Colour (PadUiColours::paneBackground));
         g.setColour (gc::Colour (PadUiColours::text));
         g.setFont (16.0f);
-        g.drawText (toolkitText (caption), getCaptionBounds(), juce::Justification::centredLeft);
+        g.drawText (toolkitText (caption), getCaptionBounds(), gc::Justification::centredLeft);
     }
 
     void resized() override
@@ -149,12 +149,12 @@ private:
 
         g.setColour (gc::Colour (PadUiColours::text));
         g.setFont (18.0f);
-        g.drawText (toolkitText (entry.name), gc::Rect<int> (8, 0, width - 16, height / 2), juce::Justification::centredLeft);
+        g.drawText (toolkitText (entry.name), gc::Rect<int> (8, 0, width - 16, height / 2), gc::Justification::centredLeft);
 
         g.setFont (12.0f);
         g.setColour (gc::Colour (PadUiColours::detailText));
         g.drawText (toolkitText (entry.hashHex), gc::Rect<int> (8, height / 2, width - 16, height / 2),
-                    juce::Justification::centredLeft);
+                    gc::Justification::centredLeft);
     }
 
     void listBoxItemClicked (int row, const juce::MouseEvent&) override

@@ -28,7 +28,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.fillRect (toggle);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (toolkitText (feed.arrange.arrangementPlay ? "PLAY-ON" : "PLAY-OFF"), toggle, juce::Justification::centred);
+        g.drawText (toolkitText (feed.arrange.arrangementPlay ? "PLAY-ON" : "PLAY-OFF"), toggle, gc::Justification::centred);
 
         auto readout = geo.header().removeFromLeft (280).removeFromRight (160);
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
@@ -40,7 +40,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         if (headerCaptureReadoutVisible())
         {
             g.setColour (gc::Colour (feed.captureActive ? Pad::rtTeal : Pad::detailText));
-            g.drawText (toolkitText (capture), readout, juce::Justification::centredLeft);
+            g.drawText (toolkitText (capture), readout, gc::Justification::centredLeft);
         }
 
         g.setColour (gc::Colour (Pad::detailText));
@@ -50,7 +50,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             if (hintText.isNotEmpty())
             {
                 const auto hintRect = headerHintRect();
-                g.drawFittedText (toolkitText (hintText), hintRect, juce::Justification::centredRight, 1, 0.5f);
+                g.drawFittedText (toolkitText (hintText), hintRect, gc::Justification::centredRight, 1, 0.5f);
             }
         }
 
@@ -61,7 +61,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.fillRect (exportButton);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (toolkitText ("EXPORT"), exportButton, juce::Justification::centred);
+        g.drawText (toolkitText ("EXPORT"), exportButton, gc::Justification::centred);
     }
 
     // ---- the ruler (numbered bars - every 16) ----
@@ -74,7 +74,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         {
             const int x = geo.barToX (bar);
             const gc::Rect<int> label (x, geo.ruler().getY(), gc::maxOf (16, geo.barWidth() * 16), geo.rulerH);
-            g.drawText (toolkitText (gc::String (bar)), label, juce::Justification::centredLeft);
+            g.drawText (toolkitText (gc::String (bar)), label, gc::Justification::centredLeft);
         }
     }
 
@@ -91,7 +91,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
         g.fillRect (nameCell.removeFromLeft (4));
         g.setColour (gc::Colour (Pad::text));
         g.setFont (12.0f);
-        g.drawText (toolkitText (feed.trackNames[t]), nameCell.reduced (4, 0), juce::Justification::centredLeft);
+        g.drawText (toolkitText (feed.trackNames[t]), nameCell.reduced (4, 0), gc::Justification::centredLeft);
 
         // The stream-state chip (D12): idle/preparing/ready/missing - teal is
         // RESERVED for RT playing telemetry (§2), so the chip reads
@@ -110,7 +110,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             g.fillRect (chip);
             g.setColour (gc::Colour (Pad::background));
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
-            g.drawText (toolkitText (text), chip, juce::Justification::centred);
+            g.drawText (toolkitText (text), chip, gc::Justification::centred);
 
             // 2026-12-10 (CAP-11 honesty / hands-check W91): the counted
             // underruns are TELEMETRY the lane must show - a dropout is never
@@ -123,7 +123,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::plain)));
                 g.drawText (toolkitText (laneDropText (t)),
                             chip.translated (-(chip.getWidth() + 4), 0).withWidth (chip.getWidth() + 2),
-                            juce::Justification::centredRight);
+                            gc::Justification::centredRight);
             }
         }
 
@@ -168,7 +168,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             }
             g.setColour (gc::Colour (Pad::background));
             g.setFont (11.0f);
-            g.drawText (toolkitText (region.name), rect.reduced (3, 0), juce::Justification::centred, 1);
+            g.drawText (toolkitText (region.name), rect.reduced (3, 0), gc::Justification::centred, 1);
 
             // The selected region's remove zone + resize grip affordances
             // (story 31 D31-a: the grip is painted where it is hit - the
@@ -178,7 +178,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             {
                 auto zone = rect.removeFromLeft (Geometry::removeZonePx);
                 g.setColour (gc::Colour (Pad::dangerRefusal));
-                g.drawText (toolkitText ("X"), zone, juce::Justification::centred);
+                g.drawText (toolkitText ("X"), zone, gc::Justification::centred);
                 const auto grip = geo.regionGrip (blockRect, t);
                 g.setColour (gc::Colour (Pad::tierActive));
                 g.fillRect (grip);
@@ -221,14 +221,14 @@ void ArrangeTimeline::paint (juce::Graphics& g)
             }
             g.setColour (gc::Colour (Pad::background));
             g.setFont (11.0f);
-            g.drawText (toolkitText (clipName (span.clipId)), rect.reduced (3, 0), juce::Justification::centred, 1);
+            g.drawText (toolkitText (clipName (span.clipId)), rect.reduced (3, 0), gc::Justification::centred, 1);
 
             // The selected span's remove zone + resize edge affordances.
             if (span.clipId == feed.selectedClipId && ! isDragged)
             {
                 auto zone = rect.removeFromLeft (Geometry::removeZonePx);
                 g.setColour (gc::Colour (Pad::dangerRefusal));
-                g.drawText (toolkitText ("X"), zone, juce::Justification::centred);
+                g.drawText (toolkitText ("X"), zone, gc::Justification::centred);
                 auto edge = rect.removeFromRight (Geometry::edgeDragPx);
                 g.setColour (gc::Colour (Pad::tierActive));
                 g.fillRect (edge);

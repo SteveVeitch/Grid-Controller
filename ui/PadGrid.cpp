@@ -124,7 +124,7 @@ void PadGrid::paint (juce::Graphics& g)
         g.fillRect (modeCells[(std::size_t) m]);
         g.setColour (gc::Colour (disabledSegment && ! active ? Pad::detailText : Pad::text));
         g.setFont (16.0f);
-        g.drawText (toolkitText (modeNames[m]), modeCells[(std::size_t) m], juce::Justification::centred);
+        g.drawText (toolkitText (modeNames[m]), modeCells[(std::size_t) m], gc::Justification::centred);
     }
 
     // Story 12: the disabled NOTE tap's reason (the honesty rule's visible
@@ -135,7 +135,7 @@ void PadGrid::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (12.0f);
         g.drawText (toolkitText (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
-                    juce::Justification::centredLeft);
+                    gc::Justification::centredLeft);
     }
 
     for (int b = 0; b < gc::core::kPadBanks; ++b)
@@ -152,7 +152,7 @@ void PadGrid::paint (juce::Graphics& g)
         const auto label = name.isEmpty()
                                ? gc::String ("Bank ") + gc::String (b)
                                : name;
-        g.drawText (toolkitText (label), bankCells[(std::size_t) b], juce::Justification::centred);
+        g.drawText (toolkitText (label), bankCells[(std::size_t) b], gc::Justification::centred);
     }
 
     // Story 8: the tier strip (the framework's TierRow — ui-framework §3).
@@ -171,7 +171,7 @@ void PadGrid::paint (juce::Graphics& g)
         g.fillRect (tierCells[(std::size_t) t]);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText (toolkitText (tierNames[t]), tierCells[(std::size_t) t], juce::Justification::centred);
+        g.drawText (toolkitText (tierNames[t]), tierCells[(std::size_t) t], gc::Justification::centred);
     }
 
     // Story 12: the disabled NOTE tap's reason (the honesty rule's visible
@@ -182,7 +182,7 @@ void PadGrid::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::tierActive));
         g.setFont (12.0f);
         g.drawText (toolkitText (noteDisabledReason), getLocalBounds().withTrimmedBottom (6).removeFromBottom (14),
-                    juce::Justification::centredLeft);
+                    gc::Justification::centredLeft);
     }
 
     for (int p = 0; p < gc::core::kPadsPerBank; ++p)
@@ -204,7 +204,7 @@ void PadGrid::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (gc::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (toolkitText ("MUTED"), cell.reduced (4), juce::Justification::topRight);
+            g.drawText (toolkitText ("MUTED"), cell.reduced (4), gc::Justification::topRight);
         }
 
         // The playing flag is the brightest border; the selection frame rides
@@ -229,7 +229,7 @@ void PadGrid::paint (juce::Graphics& g)
 
         g.setColour (gc::Colour (Pad::text));
         g.setFont (12.0f);
-        g.drawText (toolkitText (gc::String (padId)), cell.reduced (5), juce::Justification::topLeft);
+        g.drawText (toolkitText (gc::String (padId)), cell.reduced (5), gc::Justification::topLeft);
 
         // The program badge: the layer count and the distinct choke/mute
         // memberships (the program feed's data) — the grid shows what the pad
@@ -252,12 +252,12 @@ void PadGrid::paint (juce::Graphics& g)
 
         g.setFont (13.0f);
         g.drawText (toolkitText (assigned ? assignedName[(std::size_t) padId] : gc::String ("unassigned")),
-                    cell.reduced (5, 3), juce::Justification::bottomLeft);
+                    cell.reduced (5, 3), gc::Justification::bottomLeft);
         if (badge.isNotEmpty())
         {
             g.setFont (11.0f);
             g.setColour (gc::Colour (Pad::detailText));
-            g.drawText (toolkitText (badge), cell.reduced (5, 3), juce::Justification::bottomRight);
+            g.drawText (toolkitText (badge), cell.reduced (5, 3), gc::Justification::bottomRight);
         }
     }
 }

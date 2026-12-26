@@ -30,7 +30,7 @@ void SessionGrid::paint (juce::Graphics& g)
         g.fillRect (chip);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (toolkitText ("CAPTURE"), chip, juce::Justification::centred);
+        g.drawText (toolkitText ("CAPTURE"), chip, gc::Justification::centred);
 
         // The capture state readout (mono - the honesty rules).
         auto readout = g2.header().removeFromLeft (260).removeFromRight (150);
@@ -43,7 +43,7 @@ void SessionGrid::paint (juce::Graphics& g)
         if (feed.session.droppedSpanEvents > 0)
             state += gc::String::formatted (" (%d dropped)", feed.session.droppedSpanEvents);
         g.setColour (gc::Colour (Pad::detailText));
-        g.drawText (toolkitText (state), readout, juce::Justification::centredLeft);
+        g.drawText (toolkitText (state), readout, gc::Justification::centredLeft);
 
         // The gesture hint (D2's honest no-op: an empty slot tap does nothing
         // - the hint names why).
@@ -51,7 +51,7 @@ void SessionGrid::paint (juce::Graphics& g)
         g.drawText (toolkitText (feed.hint.isNotEmpty() ? feed.hint
                                            : gc::String ("tap a slot: launch/stop/cancel | hold empty: capture | hold filled: edit")),
                     g2.header().withTrimmedLeft (280).reduced (4, 0),
-                    juce::Justification::centredRight);
+                    gc::Justification::centredRight);
     }
 
     // ---- the track rows ----
@@ -68,7 +68,7 @@ void SessionGrid::paint (juce::Graphics& g)
         g.fillRect (nameCell.removeFromLeft (4));
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (toolkitText (gc::String::fromUTF8 (row.name)), nameCell.reduced (4, 0), juce::Justification::centredLeft);
+        g.drawText (toolkitText (gc::String::fromUTF8 (row.name)), nameCell.reduced (4, 0), gc::Justification::centredLeft);
 
         // The slots.
         for (int s = 0; s < gc::core::kMaxClipsPerTrack; ++s)
@@ -118,14 +118,14 @@ void SessionGrid::paint (juce::Graphics& g)
                 g.setFont (12.0f);
                 auto textArea = cellBounds.reduced (3, 2);
                 g.drawText (toolkitText (gc::String::fromUTF8 (cell.name)), textArea.removeFromTop (16),
-                            juce::Justification::centred, 1);
+                            gc::Justification::centred, 1);
                 // The follow chip + the mono length (the §5 mono-numbers rule).
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain)));
                 g.setColour (gc::Colour (Pad::detailText));
                 gc::String bottom = gc::String (cell.lengthBars) + "b";
                 if (cell.follow == gc::core::kClipFollowNextInTrack)
                     bottom += gc::String (" ->") + (cell.followTargetId != 0 ? "N" : "X");
-                g.drawText (toolkitText (bottom), textArea.removeFromBottom (14), juce::Justification::centred);
+                g.drawText (toolkitText (bottom), textArea.removeFromBottom (14), gc::Justification::centred);
             }
         }
     }
@@ -142,7 +142,7 @@ void SessionGrid::paint (juce::Graphics& g)
         auto title = card.removeFromTop (44).removeFromLeft (120).reduced (6, 8);
         g.setColour (gc::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (toolkitText ("CLIP EDIT"), title, juce::Justification::centredLeft);
+        g.drawText (toolkitText ("CLIP EDIT"), title, gc::Justification::centredLeft);
 
         // The close cell (S1: the paint inset; the hit cell is the full
         // 44 x 44 target and the name field no longer covers it).
@@ -152,7 +152,7 @@ void SessionGrid::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::detailText));
         g.drawRect (closeCell.reduced (2), 1);
         g.setColour (gc::Colour (Pad::text));
-        g.drawText (toolkitText ("X"), closeCell, juce::Justification::centred);
+        g.drawText (toolkitText ("X"), closeCell, gc::Justification::centred);
 
         // The length band (a drag cell; the preview while dragging - mono).
         auto lengthCell = editorLengthCell();
@@ -161,7 +161,7 @@ void SessionGrid::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
         g.setColour (gc::Colour (Pad::text));
         const int lengthValue = lengthPreview > 0 ? lengthPreview : editorLengthBars;
-        g.drawText (toolkitText (gc::String::formatted ("LEN %db", lengthValue)), lengthCell, juce::Justification::centred);
+        g.drawText (toolkitText (gc::String::formatted ("LEN %db", lengthValue)), lengthCell, gc::Justification::centred);
 
         // The follow chip (tap cycles none/nextInTrack - D12's locked set).
         auto followCell = editorFollowCell();
@@ -169,21 +169,21 @@ void SessionGrid::paint (juce::Graphics& g)
         g.fillRect (followCell);
         g.setColour (gc::Colour (Pad::text));
         g.drawText (toolkitText (editorFollow == gc::core::kClipFollowNextInTrack ? "FOLLOW ->NEXT" : "FOLLOW none"),
-                    followCell, juce::Justification::centred);
+                    followCell, gc::Justification::centred);
 
         // LOAD-TO-LIVE (the re-capture round-trip's load leg, D10).
         auto loadCell = editorLoadCell();
         g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (loadCell);
         g.setColour (gc::Colour (Pad::tierActive));
-        g.drawText (toolkitText ("LOAD->LIVE"), loadCell, juce::Justification::centred);
+        g.drawText (toolkitText ("LOAD->LIVE"), loadCell, gc::Justification::centred);
 
         // Remove (cascades the arrangement spans in the SAME command).
         auto removeCell = editorRemoveCell();
         g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (removeCell);
         g.setColour (gc::Colour (Pad::dangerRefusal));
-        g.drawText (toolkitText ("REMOVE"), removeCell, juce::Justification::centred);
+        g.drawText (toolkitText ("REMOVE"), removeCell, gc::Justification::centred);
     }
 }
 } // namespace gc::ui
