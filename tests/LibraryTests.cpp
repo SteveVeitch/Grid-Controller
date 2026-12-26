@@ -19,7 +19,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 #include "Constants.h"
@@ -36,11 +40,16 @@
 #include "project/LibraryIndex.h"
 #include "project/ProjectController.h"
 #include "project/ProjectDoc.h"
+#include "project/audio/AiffReader.h"
+#include "project/audio/AudioReader.h"
+#include "project/audio/Mp3Reader.h"
+#include "project/audio/WavReader.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
 #include "base/StringArray.h"
 #include "base/AudioBuffer.h"
+#include "base/Hash.h"
 #include "base/Math.h"
 #include "base/Json.h"
 #include "ToolkitTextBridge.h"
@@ -1712,4 +1721,434 @@ TEST_CASE ("story 24 A9: 500 distinct imports land as 500 blobs and 500 entries;
     }
     CHECK (index.size() == kFileCount);
     CHECK (blobCount() == kFileCount);
+}
+//==============================================================================
+// Story 44: own WAV/AIFF/MP3 readers and the story-40 decode fixtures
+//==============================================================================
+
+namespace
+{
+std::vector<char> readEpic3AudioFile (const std::string& fileName)
+{
+    std::ifstream in ((std::filesystem::path (GC_EPIC3_FIXTURES_DIR) / "audio" / fileName).string(), std::ios::binary);
+    REQUIRE (in.good());
+    in.seekg (0, std::ios::end);
+    const auto length = in.tellg();
+    in.seekg (0, std::ios::beg);
+    std::vector<char> data;
+    if (length > 0)
+    {
+        data.resize (static_cast<std::size_t> (length));
+        in.read (data.data(), static_cast<std::streamsize> (data.size()));
+    }
+    REQUIRE (in.good());
+    return data;
+}
+
+std::vector<std::string> splitManifestTabs (const std::string& line)
+{
+    std::vector<std::string> fields;
+    std::size_t start = 0;
+    for (;;)
+    {
+        const auto tab = line.find ('\t', start);
+        if (tab == std::string::npos)
+        {
+            fields.push_back (line.substr (start));
+            break;
+        }
+        fields.push_back (line.substr (start, tab - start));
+        start = tab + 1;
+    }
+    return fields;
+}
+
+void appendFloatLE (std::vector<char>& out, float value)
+{
+    std::uint32_t raw = 0;
+    std::memcpy (&raw, &value, sizeof raw);
+    for (int shift = 0; shift < 32; shift += 8)
+        out.push_back (static_cast<char> ((raw >> shift) & 0xFFu));
+}
+
+float floatAt (const std::vector<char>& bytes, std::size_t offset)
+{
+    const auto* p = reinterpret_cast<const unsigned char*> (bytes.data() + offset);
+    const std::uint32_t raw = static_cast<std::uint32_t> (p[0])
+                            | (static_cast<std::uint32_t> (p[1]) << 8)
+                            | (static_cast<std::uint32_t> (p[2]) << 16)
+                            | (static_cast<std::uint32_t> (p[3]) << 24);
+    float value = 0.0f;
+    std::memcpy (&value, &raw, sizeof value);
+    return value;
+}
+
+std::vector<char> makePcm8Wav (int rate, const std::vector<std::uint8_t>& samples)
+{
+    std::vector<char> bytes;
+    const auto dataBytes = static_cast<std::uint32_t> (samples.size());
+    bytes.insert (bytes.end(), { 'R', 'I', 'F', 'F' });
+    pushU32 (bytes, 36u + dataBytes);
+    bytes.insert (bytes.end(), { 'W', 'A', 'V', 'E' });
+    bytes.insert (bytes.end(), { 'f', 'm', 't', ' ' });
+    pushU32 (bytes, 16u);
+    pushU16 (bytes, 1u);
+    pushU16 (bytes, 1u);
+    pushU32 (bytes, static_cast<std::uint32_t> (rate));
+    pushU32 (bytes, static_cast<std::uint32_t> (rate));
+    pushU16 (bytes, 1u);
+    pushU16 (bytes, 8u);
+    bytes.insert (bytes.end(), { 'd', 'a', 't', 'a' });
+    pushU32 (bytes, dataBytes);
+    for (const auto sample : samples)
+        bytes.push_back (static_cast<char> (sample));
+    return bytes;
+}
+
+std::vector<char> makeExtensibleFloatWav()
+{
+    std::vector<char> fmt;
+    pushU16 (fmt, 0xFFFEu);
+    pushU16 (fmt, 1u);
+    pushU32 (fmt, 48000u);
+    pushU32 (fmt, 48000u * 4u);
+    pushU16 (fmt, 4u);
+    pushU16 (fmt, 32u);
+    pushU16 (fmt, 22u);              // cbSize
+    pushU16 (fmt, 32u);              // wValidBitsPerSample
+    pushU32 (fmt, 4u);               // dwChannelMask
+    const std::uint8_t floatGuid[16] { 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+                                       0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 };
+    fmt.insert (fmt.end(), reinterpret_cast<const char*> (floatGuid),
+                reinterpret_cast<const char*> (floatGuid) + 16);
+
+    std::vector<char> data;
+    appendFloatLE (data, 0.25f);
+    appendFloatLE (data, -0.5f);
+
+    std::vector<char> bytes;
+    bytes.insert (bytes.end(), { 'R', 'I', 'F', 'F' });
+    pushU32 (bytes, static_cast<std::uint32_t> (4u + (8u + fmt.size()) + (8u + data.size())));
+    bytes.insert (bytes.end(), { 'W', 'A', 'V', 'E' });
+    bytes.insert (bytes.end(), { 'f', 'm', 't', ' ' });
+    pushU32 (bytes, static_cast<std::uint32_t> (fmt.size()));
+    bytes.insert (bytes.end(), fmt.begin(), fmt.end());
+    bytes.insert (bytes.end(), { 'd', 'a', 't', 'a' });
+    pushU32 (bytes, static_cast<std::uint32_t> (data.size()));
+    bytes.insert (bytes.end(), data.begin(), data.end());
+    return bytes;
+}
+
+std::vector<char> makeAifcBytes (const char* compression, int channels, int bits,
+                                 const std::vector<char>& sampleData)
+{
+    std::vector<char> bytes;
+    const std::uint32_t frames = static_cast<std::uint32_t> (
+        (bits > 0 && channels > 0) ? (sampleData.size() / (static_cast<std::size_t> (bits / 8) * static_cast<std::size_t> (channels))) : 0u);
+    const std::uint32_t commLength = compression != nullptr ? 22u : 18u;
+
+    bytes.insert (bytes.end(), { 'F', 'O', 'R', 'M' });
+    pushU32Be (bytes, static_cast<std::uint32_t> (4u + (8u + commLength) + (8u + 8u + sampleData.size())));
+    bytes.insert (bytes.end(), { 'A', 'I', 'F', compression != nullptr ? 'C' : 'F' });
+
+    bytes.insert (bytes.end(), { 'C', 'O', 'M', 'M' });
+    pushU32Be (bytes, commLength);
+    pushU16Be (bytes, static_cast<std::uint16_t> (channels));
+    pushU32Be (bytes, frames);
+    pushU16Be (bytes, static_cast<std::uint16_t> (bits));
+    pushExtended80 (bytes, 44100.0);
+    if (compression != nullptr)
+        bytes.insert (bytes.end(), compression, compression + 4);
+
+    bytes.insert (bytes.end(), { 'S', 'S', 'N', 'D' });
+    pushU32Be (bytes, static_cast<std::uint32_t> (8u + sampleData.size()));
+    pushU32Be (bytes, 0u);
+    pushU32Be (bytes, 0u);
+    bytes.insert (bytes.end(), sampleData.begin(), sampleData.end());
+    return bytes;
+}
+} // namespace
+
+TEST_CASE ("story 44: every story-40 WAV/AIFF fixture decodes bit-identically; MP3 decodes with its metadata")
+{
+    const auto manifest = readEpic3AudioFile ("manifest.tsv");
+    const std::string text (manifest.begin(), manifest.end());
+
+    std::size_t decodableRows = 0;
+    std::size_t refusedRows = 0;
+    std::size_t lineStart = 0;
+    while (lineStart <= text.size())
+    {
+        const auto lineEnd = text.find ('\n', lineStart);
+        std::string line = lineEnd == std::string::npos ? text.substr (lineStart)
+                                                        : text.substr (lineStart, lineEnd - lineStart);
+        if (! line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (lineEnd == std::string::npos)
+            break;
+        lineStart = lineEnd + 1;
+        if (line.empty() || line.rfind ("name\t", 0) == 0)
+            continue;
+
+        const auto fields = splitManifestTabs (line);
+        REQUIRE (fields.size() >= 11);
+        const std::string& name = fields[0];
+
+        if (fields[1] == "refused")
+        {
+            const auto bytes = readEpic3AudioFile (name + ".bin");
+            CHECK (gc::makeWavReader (bytes.data(), bytes.size()) == nullptr);
+            CHECK (gc::makeAiffReader (bytes.data(), bytes.size()) == nullptr);
+            CHECK (gc::makeMp3Reader (bytes.data(), bytes.size()) == nullptr);
+
+            gc::core::project::GuardedReader guarded;
+            gc::String reason;
+            const auto status = gc::core::project::openGuardedReader (bytes, 10'000'000, guarded, reason);
+            CHECK_FALSE (status.ok);
+            INFO (reason);
+            CHECK (reason.toStdString() == fields[10]);
+            ++refusedRows;
+            continue;
+        }
+
+        const auto bytes = readEpic3AudioFile (name + ".bin");
+        std::unique_ptr<gc::AudioReader> reader;
+        if (fields[1] == "wav")
+            reader = gc::makeWavReader (bytes.data(), bytes.size());
+        else if (fields[1] == "aiff")
+            reader = gc::makeAiffReader (bytes.data(), bytes.size());
+        else if (fields[1] == "mp3")
+            reader = gc::makeMp3Reader (bytes.data(), bytes.size());
+
+        INFO (name);
+        REQUIRE (reader != nullptr);
+
+        const int channels = std::stoi (fields[2]);
+        const int rate = std::stoi (fields[3]);
+        const unsigned int bits = static_cast<unsigned int> (std::stoul (fields[4]));
+        const std::int64_t samples = std::stoll (fields[5]);
+
+        CHECK (static_cast<int> (reader->numChannels) == channels);
+        CHECK (reader->sampleRate == static_cast<double> (rate));
+        CHECK (reader->bitsPerSample == bits);
+        CHECK (reader->lengthInSamples == samples);
+
+        std::vector<float> planar (static_cast<std::size_t> (channels) * static_cast<std::size_t> (samples), 0.0f);
+        std::int64_t done = 0;
+        while (done < samples)
+        {
+            const int chunk = static_cast<int> (std::min<std::int64_t> (4096, samples - done));
+            std::vector<float*> pointers (static_cast<std::size_t> (channels));
+            for (int ch = 0; ch < channels; ++ch)
+                pointers[static_cast<std::size_t> (ch)] = planar.data()
+                                                          + static_cast<std::size_t> (ch) * static_cast<std::size_t> (samples)
+                                                          + static_cast<std::size_t> (done);
+            REQUIRE (reader->read (pointers.data(), channels, done, chunk));
+            done += chunk;
+        }
+
+        std::vector<char> interleaved;
+        interleaved.reserve (static_cast<std::size_t> (samples) * static_cast<std::size_t> (channels) * 4u);
+        for (std::int64_t i = 0; i < samples; ++i)
+            for (int ch = 0; ch < channels; ++ch)
+                appendFloatLE (interleaved, planar[static_cast<std::size_t> (ch) * static_cast<std::size_t> (samples)
+                                                   + static_cast<std::size_t> (i)]);
+
+        const auto expected = readEpic3AudioFile (name + ".decoded.f32");
+        REQUIRE (interleaved.size() == expected.size());
+
+        if (fields[1] == "mp3")
+        {
+            float maxDifference = 0.0f;
+            bool allFinite = true;
+            for (std::size_t offset = 0; offset < expected.size(); offset += 4)
+            {
+                const float own = floatAt (interleaved, offset);
+                const float recorded = floatAt (expected, offset);
+                if (! std::isfinite (own))
+                    allFinite = false;
+                maxDifference = std::max (maxDifference, std::fabs (own - recorded));
+            }
+            CHECK (allFinite);
+            std::printf ("[story 44 AC2] mp3 max |own - recorded| = %.9g over %zu samples\n",
+                         static_cast<double> (maxDifference), expected.size() / 4);
+        }
+        else
+        {
+            CHECK (std::memcmp (interleaved.data(), expected.data(), expected.size()) == 0);
+            CHECK (gc::SHA256 (interleaved.data(), interleaved.size()).toHexString().toStdString() == fields[6]);
+        }
+        ++decodableRows;
+    }
+
+    CHECK (decodableRows == 10);
+    CHECK (refusedRows == 1);
+}
+
+TEST_CASE ("story 44: WAV reader handles 8-bit, extensible float, odd chunks and the refusal edges")
+{
+    {
+        const std::vector<std::uint8_t> samples { 0, 64, 128, 192, 255 };
+        const auto bytes = makePcm8Wav (48000, samples);
+        const auto reader = gc::makeWavReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->bitsPerSample == 8u);
+        CHECK (reader->lengthInSamples == 5);
+        float out[5] {};
+        float* pointers[1] { out };
+        REQUIRE (reader->read (pointers, 1, 0, 5));
+        CHECK (out[0] == -1.0f);
+        CHECK (out[1] == -0.5f);
+        CHECK (out[2] == 0.0f);
+        CHECK (out[3] == 0.5f);
+        CHECK (out[4] == 127.0f / 128.0f);
+    }
+    {
+        const auto bytes = makeExtensibleFloatWav();
+        const auto reader = gc::makeWavReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->bitsPerSample == 32u);
+        CHECK (reader->numChannels == 1u);
+        CHECK (reader->lengthInSamples == 2);
+        float out[2] {};
+        float* pointers[1] { out };
+        REQUIRE (reader->read (pointers, 1, 0, 2));
+        CHECK (out[0] == 0.25f);
+        CHECK (out[1] == -0.5f);
+    }
+    {
+        // A junk chunk with an odd length before the data chunk (padded to even).
+        auto bytes = makeWavBytes (1, 48000, 4);
+        const char junk[14] { 'J', 'U', 'N', 'K', 5, 0, 0, 0, 1, 2, 3, 4, 5, 0 };
+        bytes.insert (bytes.begin() + 36, junk, junk + 14);
+        const std::uint32_t riff = static_cast<std::uint32_t> (bytes[4] & 0xFFu)
+                                 | (static_cast<std::uint32_t> (bytes[5] & 0xFFu) << 8)
+                                 | (static_cast<std::uint32_t> (bytes[6] & 0xFFu) << 16)
+                                 | (static_cast<std::uint32_t> (bytes[7] & 0xFFu) << 24);
+        const std::uint32_t updated = riff + 14u;
+        bytes[4] = static_cast<char> (updated & 0xFFu);
+        bytes[5] = static_cast<char> ((updated >> 8) & 0xFFu);
+        bytes[6] = static_cast<char> ((updated >> 16) & 0xFFu);
+        bytes[7] = static_cast<char> ((updated >> 24) & 0xFFu);
+        const auto reader = gc::makeWavReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->lengthInSamples == 4);
+    }
+    {
+        auto bytes = makeWavBytes (1, 48000, 4);
+        bytes.resize (bytes.size() - 2);   // data declares more bytes than present
+        const auto reader = gc::makeWavReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->lengthInSamples == 0);
+    }
+    {
+        std::vector<char> rf64 { 'R', 'F', '6', '4', 0, 0, 0, 0, 'W', 'A', 'V', 'E' };
+        pushU32 (rf64, 36u);
+        CHECK (gc::makeWavReader (rf64.data(), rf64.size()) == nullptr);
+    }
+    {
+        auto bytes = makeWavBytes (1, 48000, 4);
+        bytes[20] = 2;   // format tag = ADPCM, not PCM or float
+        bytes[21] = 0;
+        CHECK (gc::makeWavReader (bytes.data(), bytes.size()) == nullptr);
+    }
+    {
+        auto bytes = makeExtensibleFloatWav();
+        bytes[20 + 24] = 0;   // corrupt the extensible sub-format GUID
+        CHECK (gc::makeWavReader (bytes.data(), bytes.size()) == nullptr);
+    }
+}
+
+TEST_CASE ("story 44: AIFF reader handles AIFF-C compression types and the refusal edges")
+{
+    {
+        std::vector<char> data;
+        pushU16 (data, 0x4000u);   // +0.5
+        pushU16 (data, 0xC000u);   // -0.5
+        const auto bytes = makeAifcBytes ("sowt", 1, 16, data);
+        const auto reader = gc::makeAiffReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->lengthInSamples == 2);
+        float out[2] {};
+        float* pointers[1] { out };
+        REQUIRE (reader->read (pointers, 1, 0, 2));
+        CHECK (out[0] == 0.5f);
+        CHECK (out[1] == -0.5f);
+    }
+    {
+        std::vector<char> data;
+        pushU32Be (data, 0x3E800000u);   // 0.25f
+        pushU32Be (data, 0xBF000000u);   // -0.5f
+        const auto bytes = makeAifcBytes ("fl32", 1, 32, data);
+        const auto reader = gc::makeAiffReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->bitsPerSample == 32u);
+        float out[2] {};
+        float* pointers[1] { out };
+        REQUIRE (reader->read (pointers, 1, 0, 2));
+        CHECK (out[0] == 0.25f);
+        CHECK (out[1] == -0.5f);
+    }
+    {
+        std::vector<char> data;
+        const double first = 0.25, second = -0.5;
+        std::uint64_t raw = 0;
+        std::memcpy (&raw, &first, 8);
+        for (int shift = 56; shift >= 0; shift -= 8)
+            data.push_back (static_cast<char> ((raw >> shift) & 0xFFu));
+        std::memcpy (&raw, &second, 8);
+        for (int shift = 56; shift >= 0; shift -= 8)
+            data.push_back (static_cast<char> ((raw >> shift) & 0xFFu));
+        const auto bytes = makeAifcBytes ("fl64", 1, 64, data);
+        const auto reader = gc::makeAiffReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->bitsPerSample == 64u);
+        float out[2] {};
+        float* pointers[1] { out };
+        REQUIRE (reader->read (pointers, 1, 0, 2));
+        CHECK (out[0] == 0.25f);
+        CHECK (out[1] == -0.5f);
+    }
+    {
+        std::vector<char> data;
+        pushU16Be (data, 0x4000u);
+        auto bytes = makeAifcBytes (nullptr, 1, 16, data);
+        bytes[28] = static_cast<char> (bytes[28] | 0x80);   // 80-bit rate sign bit set
+        CHECK (gc::makeAiffReader (bytes.data(), bytes.size()) == nullptr);
+    }
+    {
+        std::vector<char> data;
+        pushU16Be (data, 0x4000u);
+        const auto bytes = makeAifcBytes ("ima4", 1, 16, data);
+        CHECK (gc::makeAiffReader (bytes.data(), bytes.size()) == nullptr);
+    }
+    {
+        // COMM with no SSND: valid parse but zero length (the guard refuses it).
+        std::vector<char> bytes;
+        bytes.insert (bytes.end(), { 'F', 'O', 'R', 'M' });
+        pushU32Be (bytes, 4u + 8u + 18u);
+        bytes.insert (bytes.end(), { 'A', 'I', 'F', 'F' });
+        bytes.insert (bytes.end(), { 'C', 'O', 'M', 'M' });
+        pushU32Be (bytes, 18u);
+        pushU16Be (bytes, 1u);
+        pushU32Be (bytes, 10u);
+        pushU16Be (bytes, 16u);
+        pushExtended80 (bytes, 44100.0);
+        const auto reader = gc::makeAiffReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->lengthInSamples == 0);
+    }
+}
+
+TEST_CASE ("story 44: MP3 reader skips a leading ID3 tag and reports the recorded shape")
+{
+    auto bytes = makeMp3Bytes (2);
+    const char id3[10] { 'I', 'D', '3', 3, 0, 0, 0, 0, 0, 10 };
+    bytes.insert (bytes.begin(), id3, id3 + 10);
+    const auto reader = gc::makeMp3Reader (bytes.data(), bytes.size());
+    REQUIRE (reader != nullptr);
+    CHECK (reader->numChannels == 1u);
+    CHECK (reader->sampleRate == 44100.0);
+    CHECK (reader->bitsPerSample == 32u);
+    CHECK (reader->lengthInSamples == 2304);
 }

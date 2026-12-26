@@ -22,6 +22,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 #ifdef _WIN32
@@ -43,6 +46,7 @@
 #include "engine/VoicePool.h"
 #include "io/InputLatency.h"
 #include "project/ProjectController.h"
+#include "project/Resampler.h"
 #include "TestSupport.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -9409,4 +9413,200 @@ TEST_CASE ("story 33 QA: the RT telemetry echoes the applied locate sequence")
     RtTelemetryFrame rt;
     REQUIRE (harness.readRt (rt));
     CHECK (rt.appliedLocateSeq > 0);
+}
+
+//==============================================================================
+// Story 44: the own Catmull-Rom resampler reproduces every story-40 resampled
+// fixture bit for bit, in both directions and through chunked calls.
+//==============================================================================
+
+namespace
+{
+std::vector<char> resamplerReadFixture (const std::string& fileName)
+{
+    std::ifstream in ((std::filesystem::path (GC_EPIC3_FIXTURES_DIR) / "audio" / fileName).string(), std::ios::binary);
+    REQUIRE (in.good());
+    in.seekg (0, std::ios::end);
+    const auto length = in.tellg();
+    in.seekg (0, std::ios::beg);
+    std::vector<char> data;
+    if (length > 0)
+    {
+        data.resize (static_cast<std::size_t> (length));
+        in.read (data.data(), static_cast<std::streamsize> (data.size()));
+    }
+    REQUIRE (in.good());
+    return data;
+}
+
+std::vector<std::string> resamplerSplitTabs (const std::string& line)
+{
+    std::vector<std::string> fields;
+    std::size_t start = 0;
+    for (;;)
+    {
+        const auto tab = line.find ('\t', start);
+        if (tab == std::string::npos)
+        {
+            fields.push_back (line.substr (start));
+            break;
+        }
+        fields.push_back (line.substr (start, tab - start));
+        start = tab + 1;
+    }
+    return fields;
+}
+
+float resamplerFloatAt (const std::vector<char>& bytes, std::size_t offset)
+{
+    const auto* p = reinterpret_cast<const unsigned char*> (bytes.data() + offset);
+    const std::uint32_t raw = static_cast<std::uint32_t> (p[0])
+                            | (static_cast<std::uint32_t> (p[1]) << 8)
+                            | (static_cast<std::uint32_t> (p[2]) << 16)
+                            | (static_cast<std::uint32_t> (p[3]) << 24);
+    float value = 0.0f;
+    std::memcpy (&value, &raw, sizeof value);
+    return value;
+}
+
+struct ResamplerFixtureRow
+{
+    std::string name;
+    std::string format;
+    int channels = 0;
+    int sampleRate = 0;
+    std::int64_t samples = 0;
+    int resampledRate = 0;
+    std::int64_t samplesResampled = 0;
+};
+
+std::vector<ResamplerFixtureRow> resamplerManifestRows()
+{
+    const auto manifest = resamplerReadFixture ("manifest.tsv");
+    const std::string text (manifest.begin(), manifest.end());
+    std::vector<ResamplerFixtureRow> rows;
+    std::size_t lineStart = 0;
+    while (lineStart < text.size())
+    {
+        const auto lineEnd = text.find ('\n', lineStart);
+        std::string line = lineEnd == std::string::npos ? text.substr (lineStart)
+                                                        : text.substr (lineStart, lineEnd - lineStart);
+        if (! line.empty() && line.back() == '\r')
+            line.pop_back();
+        lineStart = (lineEnd == std::string::npos) ? text.size() : lineEnd + 1;
+        if (line.empty() || line.rfind ("name\t", 0) == 0)
+            continue;
+
+        const auto fields = resamplerSplitTabs (line);
+        if (fields.size() < 11 || fields[1] == "refused")
+            continue;
+        ResamplerFixtureRow row;
+        row.name = fields[0];
+        row.format = fields[1];
+        row.channels = std::stoi (fields[2]);
+        row.sampleRate = std::stoi (fields[3]);
+        row.samples = std::stoll (fields[5]);
+        row.resampledRate = std::stoi (fields[7]);
+        row.samplesResampled = std::stoll (fields[8]);
+        rows.push_back (row);
+    }
+    return rows;
+}
+} // namespace
+
+TEST_CASE ("story 44: CatmullRomResampler reproduces every story-40 resampled fixture bit for bit")
+{
+    const auto rows = resamplerManifestRows();
+    REQUIRE (rows.size() == 10);
+
+    for (const auto& row : rows)
+    {
+        INFO (row.name);
+        const auto decoded = resamplerReadFixture (row.name + ".decoded.f32");
+        const auto expected = resamplerReadFixture (row.name + ".resampled.f32");
+        const std::size_t channels = static_cast<std::size_t> (row.channels);
+        const std::size_t frames = static_cast<std::size_t> (row.samples);
+        const std::size_t outFrames = static_cast<std::size_t> (row.samplesResampled);
+
+        REQUIRE (decoded.size() == frames * channels * 4u);
+        REQUIRE (expected.size() == outFrames * channels * 4u);
+
+        std::vector<float> input (channels * frames, 0.0f);
+        for (std::size_t frame = 0; frame < frames; ++frame)
+            for (std::size_t ch = 0; ch < channels; ++ch)
+                input[ch * frames + frame] = resamplerFloatAt (decoded, (frame * channels + ch) * 4u);
+
+        std::vector<float> expectedPlanar (channels * outFrames, 0.0f);
+        for (std::size_t frame = 0; frame < outFrames; ++frame)
+            for (std::size_t ch = 0; ch < channels; ++ch)
+                expectedPlanar[ch * outFrames + frame] = resamplerFloatAt (expected, (frame * channels + ch) * 4u);
+
+        const double speedRatio = static_cast<double> (row.sampleRate) / static_cast<double> (row.resampledRate);
+
+        for (std::size_t ch = 0; ch < channels; ++ch)
+        {
+            gc::CatmullRomResampler resampler;
+            std::vector<float> output (outFrames, 0.0f);
+            const int used = resampler.process (speedRatio, input.data() + ch * frames, output.data(),
+                                                static_cast<int> (outFrames));
+            CHECK (used == static_cast<int> (std::floor (static_cast<double> (outFrames - 1) * speedRatio)) + 1);
+            CHECK (used <= static_cast<int> (frames));
+            CHECK (std::memcmp (output.data(), expectedPlanar.data() + ch * outFrames, outFrames * sizeof (float)) == 0);
+
+            // Chunked calls (1, 7, 1000, 4096 output samples at a time) carry
+            // the state exactly: same output and same total input consumed.
+            for (const int batch : { 1, 7, 1000, 4096 })
+            {
+                gc::CatmullRomResampler chunked;
+                std::vector<float> chunkOutput (outFrames, 0.0f);
+                const float* inputCursor = input.data() + ch * frames;
+                std::size_t produced = 0;
+                int totalUsed = 0;
+                while (produced < outFrames)
+                {
+                    const int request = static_cast<int> (
+                        std::min<std::size_t> (static_cast<std::size_t> (batch), outFrames - produced));
+                    const int got = chunked.process (speedRatio, inputCursor, chunkOutput.data() + produced, request);
+                    totalUsed += got;
+                    inputCursor += got;
+                    produced += static_cast<std::size_t> (request);
+                }
+                CHECK (totalUsed == used);
+                CHECK (std::memcmp (chunkOutput.data(), output.data(), outFrames * sizeof (float)) == 0);
+            }
+        }
+    }
+}
+
+TEST_CASE ("story 44: CatmullRomResampler ratio 1.0 delays by 2 samples and reset restores the fresh state")
+{
+    {
+        gc::CatmullRomResampler resampler;
+        const float input[8] { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f };
+        float output[8] {};
+        const int used = resampler.process (1.0, input, output, 8);
+        CHECK (used == 8);
+        CHECK (output[0] == 0.0f);
+        CHECK (output[1] == 0.0f);
+        CHECK (output[2] == 0.0f);   // input[0] == 0
+        CHECK (output[3] == 1.0f);
+        CHECK (output[7] == 5.0f);
+    }
+    {
+        std::vector<float> input (32);
+        for (int i = 0; i < 32; ++i)
+            input[static_cast<std::size_t> (i)] = std::sin (0.37f * static_cast<float> (i));
+
+        gc::CatmullRomResampler resampler;
+        std::vector<float> first (24, 0.0f);
+        gc::ignoreUnused (resampler.process (0.9, input.data(), first.data(), 24));
+        // Consume further state, then reset and repeat the same call.
+        std::vector<float> tail (8, 0.0f);
+        gc::ignoreUnused (resampler.process (0.9, input.data() + 24, tail.data(), 8));
+        resampler.reset();
+
+        std::vector<float> second (24, 0.0f);
+        gc::ignoreUnused (resampler.process (0.9, input.data(), second.data(), 24));
+        CHECK (std::memcmp (first.data(), second.data(), first.size() * sizeof (float)) == 0);
+    }
 }

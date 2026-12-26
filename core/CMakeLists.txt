@@ -50,6 +50,14 @@ add_library (gc_core STATIC
     project/AtomicFile.h
     project/GuardedDecode.h
     project/GuardedDecode.cpp
+    project/Resampler.h
+    project/audio/AudioReader.h
+    project/audio/WavReader.h
+    project/audio/WavReader.cpp
+    project/audio/AiffReader.h
+    project/audio/AiffReader.cpp
+    project/audio/Mp3Reader.h
+    project/audio/Mp3Reader.cpp
     project/LibraryIndex.h
     project/LibraryIndex.cpp
     project/Importer.h
@@ -119,6 +127,17 @@ if (MSVC)
 else()
     target_compile_options (gc_core PRIVATE "-isystem${gc_repo_root}/third_party/miniz")
     set_source_files_properties ("${gc_repo_root}/third_party/miniz/miniz.c" PROPERTIES COMPILE_OPTIONS "-w")
+endif()
+
+# Story 44 (Epic 3): minimp3 (CC0 / public domain, single header under
+# third_party/minimp3/) is the MP3 decoder behind project/audio/Mp3Reader.cpp.
+# Third-party code: the header is a system include; the implementation is
+# enabled in that one translation unit with float output.
+target_compile_definitions (gc_core PRIVATE MINIMP3_FLOAT_OUTPUT=1)
+if (MSVC)
+    target_compile_options (gc_core PRIVATE "/external:I${gc_repo_root}/third_party/minimp3")
+else()
+    target_compile_options (gc_core PRIVATE "-isystem${gc_repo_root}/third_party/minimp3")
 endif()
 
 # Epic 3 / stories 42-43: core/base/ is the project's own basic types (String,
