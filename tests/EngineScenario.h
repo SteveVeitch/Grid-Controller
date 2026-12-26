@@ -32,6 +32,10 @@
 #include "project/AtomicFile.h"
 #include "project/ProjectController.h"
 #include "undo/DocCommands.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::testsupport
 {
@@ -281,9 +285,9 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
 
     MemoryFs fs;
     const auto wavBytes = makeScenarioWavBytes();
-    const gc::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const gc::String hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
     const gc::String storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+    if (! gc::core::project::writeAtomically (fs, toolkitFullPath (toolkitFile (storeDirectory).getChildFile (gc::toolkitText (toolkitText (hashHex)))),
                                               wavBytes.data(), wavBytes.size()).ok)
         return result;   // empty output + hash 0: the caller's assertions fail visibly
 
@@ -450,9 +454,9 @@ inline ExportScenarioResult runExportScenario (gc::core::io::IPlatformServicesPo
     ExportScenarioResult result;
     MemoryFs fs;
     const auto wavBytes = makeScenarioWavBytes();
-    const gc::String hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+    const gc::String hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase());
     const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+    if (! gc::core::project::writeAtomically (fs, toolkitFullPath (toolkitFile (storeDirectory).getChildFile (gc::toolkitText (toolkitText (hashHex)))),
                                               wavBytes.data(), wavBytes.size()).ok)
         return result;
 

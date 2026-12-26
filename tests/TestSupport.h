@@ -22,6 +22,9 @@
 #include "io/IPlatformServicesPort.h"
 #include "io/PortStatus.h"
 #include "project/ProjectDoc.h"
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::testsupport
 {
@@ -34,7 +37,7 @@ using gc::core::io::PortStatus;
 inline juce::File scratchDirUnder (const char* prefix, const char* name)
 {
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getChildFile (gc::String (prefix) + name);
+                         .getChildFile (gc::toolkitText (gc::String (prefix) + name));
     dir.deleteRecursively();
     dir.createDirectory();
     return dir;

@@ -22,6 +22,9 @@
 #include "io/PortStatus.h"
 #include "io/TestToneSource.h"
 #include "PlainFsAdapter.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -152,8 +155,8 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
     gc::shell::windows::PlainFsAdapter fs;
 
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getChildFile ("gc-story1-fs-tests");
-    const auto file = dir.getChildFile ("roundtrip.bin");
+                         .getChildFile (gc::toolkitText ("gc-story1-fs-tests"));
+    const auto file = dir.getChildFile (gc::toolkitText ("roundtrip.bin"));
     dir.deleteRecursively();
     CHECK (dir.createDirectory().wasOk());
 
@@ -166,7 +169,7 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
     gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
 
     // Write.
-    CHECK_NOTHROW (status = fs.open (file.getFullPathName(), gc::core::io::FileAccessMode::write, handle));
+    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (file), gc::core::io::FileAccessMode::write, handle));
     CHECK (status.ok);
     REQUIRE (handle != gc::core::io::kInvalidFileHandle);
 
@@ -177,7 +180,7 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
     CHECK (status.ok);
 
     // Read back.
-    CHECK_NOTHROW (status = fs.open (file.getFullPathName(), gc::core::io::FileAccessMode::read, handle));
+    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (file), gc::core::io::FileAccessMode::read, handle));
     CHECK (status.ok);
     REQUIRE (handle != gc::core::io::kInvalidFileHandle);
 
@@ -198,7 +201,7 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
 
     // Enumeration sees the file by name.
     std::vector<gc::String> names;
-    CHECK_NOTHROW (status = fs.enumerate (dir.getFullPathName(), names));
+    CHECK_NOTHROW (status = fs.enumerate (gc::toolkitFullPath (dir), names));
     CHECK (status.ok);
     CHECK (std::find (names.begin(), names.end(), gc::String ("roundtrip.bin")) != names.end());
 
@@ -216,10 +219,10 @@ TEST_CASE ("FS port failures surface a visible reason and no exception")
     std::uint8_t scratch = 0;
 
     const auto missing = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                             .getChildFile ("gc-story1-definitely-missing")
-                             .getChildFile ("no-such-file.bin");
+                             .getChildFile (gc::toolkitText ("gc-story1-definitely-missing"))
+                             .getChildFile (gc::toolkitText ("no-such-file.bin"));
 
-    CHECK_NOTHROW (status = fs.open (missing.getFullPathName(), gc::core::io::FileAccessMode::read, handle));
+    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (missing), gc::core::io::FileAccessMode::read, handle));
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
     CHECK (status.reason.contains ("no-such-file.bin")); // the reason names the path
@@ -237,7 +240,7 @@ TEST_CASE ("FS port failures surface a visible reason and no exception")
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
 
-    CHECK_NOTHROW (status = fs.enumerate (missing.getFullPathName(), names));
+    CHECK_NOTHROW (status = fs.enumerate (gc::toolkitFullPath (missing), names));
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
     CHECK (names.empty());
@@ -251,9 +254,9 @@ TEST_CASE ("FS port refuses readWrite with a visible reason and no exception")
     gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
 
     const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                          .getChildFile ("gc-story1-readwrite-refusal.bin");
+                          .getChildFile (gc::toolkitText ("gc-story1-readwrite-refusal.bin"));
 
-    CHECK_NOTHROW (status = fs.open (file.getFullPathName(), gc::core::io::FileAccessMode::readWrite, handle));
+    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (file), gc::core::io::FileAccessMode::readWrite, handle));
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
     CHECK (handle == gc::core::io::kInvalidFileHandle);

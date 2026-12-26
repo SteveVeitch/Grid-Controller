@@ -15,6 +15,10 @@
 #include "ui/MainView.h"
 #include "ui/ManualContent.h"
 #include "ui/ManualPane.h"
+#include "base/String.h"
+#include "base/Time.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -26,7 +30,7 @@ juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> 
     const juce::ModifierKeys mods (juce::ModifierKeys::leftButtonModifier);
     return juce::MouseEvent (source, position, mods, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::Time (eventMs), position, gc::Time (eventMs), 1, false);
+                             &component, &component, gc::ToolkitTime (eventMs), position, gc::ToolkitTime (eventMs), 1, false);
 }
 
 struct ManualListener final : public gc::ui::ManualPane::Listener
@@ -135,7 +139,7 @@ TEST_CASE ("story 23: wrapWords keeps words in order, trims edges and never over
         CHECK (line.front() != ' ');
         CHECK (line.back() != ' ');
         CHECK (text.find (line) != std::string_view::npos);
-        const auto extent = juce::GlyphArrangement::getStringWidthInt (font, gc::String (line.data(), (int) line.size()));
+        const auto extent = juce::GlyphArrangement::getStringWidthInt (font, gc::toolkitText (gc::String (line.data(), (int) line.size())));
         // A single over-wide word is legal; a multi-word line is not.
         if (line.find (' ') != std::string_view::npos)
             CHECK (extent <= width);

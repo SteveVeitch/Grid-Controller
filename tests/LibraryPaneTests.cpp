@@ -18,6 +18,11 @@
 #include "Constants.h"
 #include "ui/LibraryPane.h"
 #include "ui/SampleEditor.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Time.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -29,7 +34,7 @@ namespace
     auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, mods, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::Time (eventMs), position, gc::Time (eventMs), 1, false);
+                             &component, &component, gc::ToolkitTime (eventMs), position, gc::ToolkitTime (eventMs), 1, false);
 }
 
 // Records what the pane hands its shell — never calls the engine.

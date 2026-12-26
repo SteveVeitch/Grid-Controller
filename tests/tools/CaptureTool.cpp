@@ -37,6 +37,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "base/String.h"
+#include "base/Time.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -68,6 +71,11 @@ void writeBytes (const fs::path& path, const void* data, const std::size_t size)
 std::string utf8 (const gc::String& s)
 {
     return s.toStdString();
+}
+
+std::string utf8 (const gc::ToolkitString& s)
+{
+    return gc::fromToolkitText (s).toStdString();
 }
 
 std::string hexOf (const void* data, const std::size_t size)
@@ -334,72 +342,72 @@ void capturePaths (const fs::path& out)
     };
     const auto addFile = [&add] (const std::string& key, const juce::File& file)
     {
-        add (key, file.getFullPathName());
+        add (key, gc::toolkitFullPath (file));
     };
 
     // Construction / getFullPathName.
-    addFile ("full:root-drive", juce::File ("C:\\"));
-    addFile ("full:plain-drive", juce::File ("C:\\Users\\steve\\Documents\\Grid Controller"));
-    addFile ("full:forward-slashes", juce::File ("C:/Users/steve/Documents/Grid Controller"));
-    addFile ("full:mixed-separators", juce::File ("C:\\Users/steve\\\\Documents///Grid Controller"));
-    addFile ("full:dot-and-dotdot", juce::File ("C:\\Users\\..\\steve\\\\.\\Documents\\.\\Grid Controller"));
-    addFile ("full:trailing-separator", juce::File ("C:\\foo\\bar\\"));
-    addFile ("full:trailing-forward", juce::File ("C:/foo/bar/"));
-    addFile ("full:unc-root", juce::File ("\\\\server\\share"));
-    addFile ("full:unc-folder", juce::File ("\\\\server\\share\\folder\\x"));
-    addFile ("full:unc-trailing", juce::File ("\\\\server\\share\\folder\\"));
-    addFile ("full:unc-mixed", juce::File ("//server/share/folder//x/../y"));
-    addFile ("full:unc-dotdot-root", juce::File ("\\\\server\\share\\..\\..\\x"));
-    addFile ("full:drive-dotdot-root", juce::File ("C:\\..\\..\\x"));
-    addFile ("full:single-slash-root", juce::File ("\\"));
-    addFile ("full:currently-rooted", juce::File ("\\foo\\bar"));
-    addFile ("full:dot-only", juce::File ("C:\\a\\b\\.\\."));
-    addFile ("full:deep-dotdot", juce::File ("C:\\a\\b\\c\\..\\..\\..\\d"));
-    addFile ("full:double-backslash-mid", juce::File ("C:\\a\\\\b\\c"));
+    addFile ("full:root-drive", gc::toolkitFile ("C:\\"));
+    addFile ("full:plain-drive", gc::toolkitFile ("C:\\Users\\steve\\Documents\\Grid Controller"));
+    addFile ("full:forward-slashes", gc::toolkitFile ("C:/Users/steve/Documents/Grid Controller"));
+    addFile ("full:mixed-separators", gc::toolkitFile ("C:\\Users/steve\\\\Documents///Grid Controller"));
+    addFile ("full:dot-and-dotdot", gc::toolkitFile ("C:\\Users\\..\\steve\\\\.\\Documents\\.\\Grid Controller"));
+    addFile ("full:trailing-separator", gc::toolkitFile ("C:\\foo\\bar\\"));
+    addFile ("full:trailing-forward", gc::toolkitFile ("C:/foo/bar/"));
+    addFile ("full:unc-root", gc::toolkitFile ("\\\\server\\share"));
+    addFile ("full:unc-folder", gc::toolkitFile ("\\\\server\\share\\folder\\x"));
+    addFile ("full:unc-trailing", gc::toolkitFile ("\\\\server\\share\\folder\\"));
+    addFile ("full:unc-mixed", gc::toolkitFile ("//server/share/folder//x/../y"));
+    addFile ("full:unc-dotdot-root", gc::toolkitFile ("\\\\server\\share\\..\\..\\x"));
+    addFile ("full:drive-dotdot-root", gc::toolkitFile ("C:\\..\\..\\x"));
+    addFile ("full:single-slash-root", gc::toolkitFile ("\\"));
+    addFile ("full:currently-rooted", gc::toolkitFile ("\\foo\\bar"));
+    addFile ("full:dot-only", gc::toolkitFile ("C:\\a\\b\\.\\."));
+    addFile ("full:deep-dotdot", gc::toolkitFile ("C:\\a\\b\\c\\..\\..\\..\\d"));
+    addFile ("full:double-backslash-mid", gc::toolkitFile ("C:\\a\\\\b\\c"));
 
     // getChildFile.
-    addFile ("child:relative", juce::File ("C:\\Users\\steve").getChildFile ("sub"));
-    addFile ("child:relative-multi", juce::File ("C:\\Users\\steve").getChildFile ("sub\\dir"));
-    addFile ("child:forward", juce::File ("C:\\Users\\steve").getChildFile ("a/b"));
-    addFile ("child:absolute", juce::File ("C:\\Users\\steve").getChildFile ("C:\\other\\x"));
-    addFile ("child:leading-backslash", juce::File ("C:\\Users\\steve").getChildFile ("\\rooted"));
-    addFile ("child:empty", juce::File ("C:\\Users\\steve").getChildFile (""));
-    addFile ("child:root-base", juce::File ("C:\\").getChildFile ("foo"));
-    addFile ("child:unc-base", juce::File ("\\\\server\\share").getChildFile ("sub"));
-    addFile ("child:unc-folder", juce::File ("\\\\server\\share\\folder").getChildFile ("..\\x"));
-    addFile ("child:dot", juce::File ("C:\\a\\b").getChildFile ("."));
-    addFile ("child:dotdot", juce::File ("C:\\a\\b").getChildFile ("..\\c"));
-    addFile ("child:trailing", juce::File ("C:\\a\\b\\").getChildFile ("c\\"));
+    addFile ("child:relative", gc::toolkitFile ("C:\\Users\\steve").getChildFile (gc::toolkitText ("sub")));
+    addFile ("child:relative-multi", gc::toolkitFile ("C:\\Users\\steve").getChildFile (gc::toolkitText ("sub\\dir")));
+    addFile ("child:forward", gc::toolkitFile ("C:\\Users\\steve").getChildFile (gc::toolkitText ("a/b")));
+    addFile ("child:absolute", gc::toolkitFile ("C:\\Users\\steve").getChildFile (gc::toolkitText ("C:\\other\\x")));
+    addFile ("child:leading-backslash", gc::toolkitFile ("C:\\Users\\steve").getChildFile (gc::toolkitText ("\\rooted")));
+    addFile ("child:empty", gc::toolkitFile ("C:\\Users\\steve").getChildFile (gc::toolkitText ("")));
+    addFile ("child:root-base", gc::toolkitFile ("C:\\").getChildFile (gc::toolkitText ("foo")));
+    addFile ("child:unc-base", gc::toolkitFile ("\\\\server\\share").getChildFile (gc::toolkitText ("sub")));
+    addFile ("child:unc-folder", gc::toolkitFile ("\\\\server\\share\\folder").getChildFile (gc::toolkitText ("..\\x")));
+    addFile ("child:dot", gc::toolkitFile ("C:\\a\\b").getChildFile (gc::toolkitText (".")));
+    addFile ("child:dotdot", gc::toolkitFile ("C:\\a\\b").getChildFile (gc::toolkitText ("..\\c")));
+    addFile ("child:trailing", gc::toolkitFile ("C:\\a\\b\\").getChildFile (gc::toolkitText ("c\\")));
 
     // getSiblingFile.
-    addFile ("sibling:same-dir", juce::File ("C:\\a\\b\\c.txt").getSiblingFile ("d.txt"));
-    addFile ("sibling:absolute", juce::File ("C:\\a\\b\\c.txt").getSiblingFile ("C:\\z.txt"));
-    addFile ("sibling:empty", juce::File ("C:\\a\\b\\c.txt").getSiblingFile (""));
-    addFile ("sibling:relative", juce::File ("C:\\a\\c.txt").getSiblingFile ("d/e"));
+    addFile ("sibling:same-dir", gc::toolkitFile ("C:\\a\\b\\c.txt").getSiblingFile ("d.txt"));
+    addFile ("sibling:absolute", gc::toolkitFile ("C:\\a\\b\\c.txt").getSiblingFile ("C:\\z.txt"));
+    addFile ("sibling:empty", gc::toolkitFile ("C:\\a\\b\\c.txt").getSiblingFile (""));
+    addFile ("sibling:relative", gc::toolkitFile ("C:\\a\\c.txt").getSiblingFile ("d/e"));
 
     // getParentDirectory.
-    addFile ("parent:file", juce::File ("C:\\a\\b\\c.txt").getParentDirectory());
-    addFile ("parent:folder", juce::File ("C:\\a\\b").getParentDirectory());
-    addFile ("parent:child-of-root", juce::File ("C:\\a").getParentDirectory());
-    addFile ("parent:root", juce::File ("C:\\").getParentDirectory());
-    addFile ("parent:unc-file", juce::File ("\\\\server\\share\\folder\\x").getParentDirectory());
-    addFile ("parent:unc-folder", juce::File ("\\\\server\\share\\folder").getParentDirectory());
-    addFile ("parent:unc-root", juce::File ("\\\\server\\share").getParentDirectory());
-    addFile ("parent:trailing", juce::File ("C:\\a\\b\\").getParentDirectory());
+    addFile ("parent:file", gc::toolkitFile ("C:\\a\\b\\c.txt").getParentDirectory());
+    addFile ("parent:folder", gc::toolkitFile ("C:\\a\\b").getParentDirectory());
+    addFile ("parent:child-of-root", gc::toolkitFile ("C:\\a").getParentDirectory());
+    addFile ("parent:root", gc::toolkitFile ("C:\\").getParentDirectory());
+    addFile ("parent:unc-file", gc::toolkitFile ("\\\\server\\share\\folder\\x").getParentDirectory());
+    addFile ("parent:unc-folder", gc::toolkitFile ("\\\\server\\share\\folder").getParentDirectory());
+    addFile ("parent:unc-root", gc::toolkitFile ("\\\\server\\share").getParentDirectory());
+    addFile ("parent:trailing", gc::toolkitFile ("C:\\a\\b\\").getParentDirectory());
 
     // getFileName / getFileNameWithoutExtension.
-    add ("name:file", juce::File ("C:\\a\\b\\c.txt").getFileName());
-    add ("name:folder", juce::File ("C:\\a\\b\\").getFileName());
-    add ("name:root", juce::File ("C:\\").getFileName());
-    add ("name:unc", juce::File ("\\\\server\\share\\folder\\x").getFileName());
-    add ("name:unc-root", juce::File ("\\\\server\\share").getFileName());
-    add ("stem:simple", juce::File ("C:\\a\\b\\c.txt").getFileNameWithoutExtension());
-    add ("stem:multi-dot", juce::File ("c.tar.gz").getFileNameWithoutExtension());
-    add ("stem:no-extension", juce::File ("C:\\a\\b\\noext").getFileNameWithoutExtension());
-    add ("stem:leading-dot", juce::File ("C:\\a\\.hidden").getFileNameWithoutExtension());
-    add ("stem:trailing-dot", juce::File ("C:\\a\\b\\c.").getFileNameWithoutExtension());
-    add ("stem:dir-dot", juce::File ("C:\\a.b\\c").getFileNameWithoutExtension());
-    add ("name:separators-in-name", juce::File ("C:\\a\\b\\c.txt").getFileName());
+    add ("name:file", gc::fromToolkitText (gc::toolkitFile ("C:\\a\\b\\c.txt").getFileName()));
+    add ("name:folder", gc::fromToolkitText (gc::toolkitFile ("C:\\a\\b\\").getFileName()));
+    add ("name:root", gc::fromToolkitText (gc::toolkitFile ("C:\\").getFileName()));
+    add ("name:unc", gc::fromToolkitText (gc::toolkitFile ("\\\\server\\share\\folder\\x").getFileName()));
+    add ("name:unc-root", gc::fromToolkitText (gc::toolkitFile ("\\\\server\\share").getFileName()));
+    add ("stem:simple", gc::fromToolkitText (gc::toolkitFile ("C:\\a\\b\\c.txt").getFileNameWithoutExtension()));
+    add ("stem:multi-dot", gc::fromToolkitText (gc::toolkitFile ("c.tar.gz").getFileNameWithoutExtension()));
+    add ("stem:no-extension", gc::fromToolkitText (gc::toolkitFile ("C:\\a\\b\\noext").getFileNameWithoutExtension()));
+    add ("stem:leading-dot", gc::fromToolkitText (gc::toolkitFile ("C:\\a\\.hidden").getFileNameWithoutExtension()));
+    add ("stem:trailing-dot", gc::fromToolkitText (gc::toolkitFile ("C:\\a\\b\\c.").getFileNameWithoutExtension()));
+    add ("stem:dir-dot", gc::fromToolkitText (gc::toolkitFile ("C:\\a.b\\c").getFileNameWithoutExtension()));
+    add ("name:separators-in-name", gc::fromToolkitText (gc::toolkitFile ("C:\\a\\b\\c.txt").getFileName()));
 
     writeText (out / "text" / "paths.tsv", text);
 }
@@ -417,18 +425,18 @@ juce::var makeJsonTree()
     root->setProperty ("int64Large", static_cast<std::int64_t> (9007199254740993LL));
     root->setProperty ("boolTrue", true);
     root->setProperty ("boolFalse", false);
-    root->setProperty ("emptyString", gc::String());
+    root->setProperty ("emptyString", gc::toolkitText (gc::String()));
     root->setProperty ("plain", "hello world");
     root->setProperty ("quoted", "say \"hi\"");
     root->setProperty ("backslash", "a\\b");
     root->setProperty ("newline", "line1\nline2");
     root->setProperty ("crlf", "line1\r\nline2");
     root->setProperty ("tab", "a\tb");
-    root->setProperty ("controlChars", gc::String ("\x01\x08\x0c\x1f"));
-    root->setProperty ("del", gc::String ("a\x7f" "b"));
+    root->setProperty ("controlChars", gc::toolkitText (gc::String ("\x01\x08\x0c\x1f")));
+    root->setProperty ("del", gc::toolkitText (gc::String ("a\x7f" "b")));
     root->setProperty ("slash", "a/b");
     root->setProperty ("nonAscii",
-                       gc::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\xb9"));
+                       gc::toolkitText (gc::String::fromUTF8 ("caf\xc3\xa9 \xe2\x82\xac \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e \xf0\x9f\x8e\xb9")));
 
     juce::Array<juce::var> mixed;
     mixed.add (static_cast<std::int64_t> (1));
@@ -486,18 +494,18 @@ void captureJson (const fs::path& out)
     {
         scalars += key + "\t" + escapeForTsv (value.toStdString()) + "\n";
     };
-    addScalar ("toString(var(), true)", juce::JSON::toString (juce::var(), true));
-    addScalar ("toString(var(), false)", juce::JSON::toString (juce::var(), false));
+    addScalar ("toString(var(), true)", gc::fromToolkitText (juce::JSON::toString (juce::var(), true)));
+    addScalar ("toString(var(), false)", gc::fromToolkitText (juce::JSON::toString (juce::var(), false)));
 
     juce::Array<juce::var> arrayRoot;
     arrayRoot.add (static_cast<std::int64_t> (1));
     arrayRoot.add ("a");
     arrayRoot.add (false);
-    addScalar ("toString(arrayRoot, true)", juce::JSON::toString (juce::var (arrayRoot), true));
-    addScalar ("toString(arrayRoot, false)", juce::JSON::toString (juce::var (arrayRoot), false));
-    addScalar ("toString(int, true)", juce::JSON::toString (juce::var (static_cast<std::int64_t> (42)), true));
-    addScalar ("toString(string, true)", juce::JSON::toString (juce::var ("x"), true));
-    addScalar ("toString(bool, true)", juce::JSON::toString (juce::var (true), true));
+    addScalar ("toString(arrayRoot, true)", gc::fromToolkitText (juce::JSON::toString (juce::var (arrayRoot), true)));
+    addScalar ("toString(arrayRoot, false)", gc::fromToolkitText (juce::JSON::toString (juce::var (arrayRoot), false)));
+    addScalar ("toString(int, true)", gc::fromToolkitText (juce::JSON::toString (juce::var (static_cast<std::int64_t> (42)), true)));
+    addScalar ("toString(string, true)", gc::fromToolkitText (juce::JSON::toString (juce::var ("x"), true)));
+    addScalar ("toString(bool, true)", gc::fromToolkitText (juce::JSON::toString (juce::var (true), true)));
     writeText (out / "json" / "scalars.tsv", scalars);
 
     // The container of a fixture project with undo history (AD-9 v12).
@@ -520,7 +528,7 @@ void captureJson (const fs::path& out)
     const gc::String pushesText = gc::core::project::Container::serialise (doc, &stack);
     writeText (out / "json" / "container-pushes.json", utf8 (pushesText) + "\n");
     writeText (out / "json" / "container-pushes-indented.json",
-               utf8 (juce::JSON::toString (juce::JSON::parse (pushesText), false)) + "\n");
+               utf8 (juce::JSON::toString (juce::JSON::parse (gc::toolkitText (pushesText)), false)) + "\n");
 
     // One undo (the redo side is populated too).
     if (! stack.undo().ok)
@@ -543,7 +551,7 @@ void captureSha256 (const fs::path& out)
         text += '\t';
         text += std::to_string (data.size());
         text += '\t';
-        text += utf8 (juce::SHA256 (data.data(), data.size()).toHexString());
+        text += utf8 (gc::fromToolkitText (juce::SHA256 (data.data(), data.size()).toHexString()));
         text += '\n';
     };
 
@@ -598,7 +606,7 @@ std::vector<std::uint8_t> makeArchive()
         deflated += "row " + std::to_string (i) + ": " + std::string ((std::size_t) (i % 17 + 1), 'a')
                     + " and a repeated tail that deflate will compress well\n";
 
-    const auto fixedTime = gc::Time (315532800000LL);   // 1980-01-01T00:00:00Z, DOS-epoch safe
+    const auto fixedTime = gc::ToolkitTime (315532800000LL);   // 1980-01-01T00:00:00Z, DOS-epoch safe
 
     juce::ZipFile::Builder builder;
     builder.addEntry (std::make_unique<juce::MemoryInputStream> (stored.data(), stored.size(), false),
@@ -660,7 +668,7 @@ void captureZip (const fs::path& out)
         text += '\t';
         text += std::to_string (content.size());
         text += '\t';
-        text += utf8 (juce::SHA256 (content.data(), content.size()).toHexString());
+        text += utf8 (gc::fromToolkitText (juce::SHA256 (content.data(), content.size()).toHexString()));
         text += '\n';
     }
 
@@ -778,8 +786,8 @@ void captureXml (const fs::path& out)
         writeText (out / "xml" / fixture.name, fixture.text);
 
         report += "== " + fixture.name + " ==\n";
-        const auto parsed = juce::XmlDocument::parse (gc::String::fromUTF8 (fixture.text.data(),
-                                                                             (int) fixture.text.size()));
+        const auto parsed = juce::XmlDocument::parse (gc::toolkitText (gc::String::fromUTF8 (fixture.text.data(),
+                                                                             (int) fixture.text.size())));
         if (parsed == nullptr)
         {
             report += "parse: failed\n\n";
@@ -1104,13 +1112,13 @@ void captureAudio (const fs::path& out)
         manifest += '\t';
         manifest += std::to_string (length);
         manifest += '\t';
-        manifest += utf8 (juce::SHA256 (decoded.data(), decoded.size()).toHexString());
+        manifest += utf8 (gc::fromToolkitText (juce::SHA256 (decoded.data(), decoded.size()).toHexString()));
         manifest += '\t';
         manifest += std::to_string (projectRate);
         manifest += '\t';
         manifest += std::to_string (outLen);
         manifest += '\t';
-        manifest += utf8 (juce::SHA256 (resampled.data(), resampled.size()).toHexString());
+        manifest += utf8 (gc::fromToolkitText (juce::SHA256 (resampled.data(), resampled.size()).toHexString()));
         manifest += "\t\n";
     }
 

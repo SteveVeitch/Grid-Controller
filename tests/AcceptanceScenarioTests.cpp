@@ -18,6 +18,9 @@
 #include "TestSupport.h"
 #include "project/ProjectController.h"
 #include "undo/UndoStack.h"
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 using gc::core::project::ProjectDoc;
 using gc::core::undo::UndoStack;
@@ -36,7 +39,7 @@ Hashes fixtureHashes()
     Hashes hashes;
     for (int i = 0; i < kFixtureCount; ++i)
     {
-        const auto letter = gc::String::charToString ((juce::char32_t) ('a' + i));
+        const auto letter = gc::String::charToString ((char32_t) ('a' + i));
         hashes[gc::String (kFixtures[(std::size_t) i].name)] = gc::String::repeatedString (letter, 64);
     }
     return hashes;
@@ -241,11 +244,11 @@ TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
     const auto hashes = fixtureHashes();
     const auto dir = scratchDir ("reopen");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("acceptance.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("acceptance.gcp"));
 
     ProjectDoc expected;
     gc::String reason;
@@ -253,7 +256,7 @@ TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
 
     {
         gc::core::project::ProjectController controller (fs, services);
-        REQUIRE (controller.create (project.getFullPathName()).ok);
+        REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
         for (auto& command : makeSetupCommands (hashes))
             REQUIRE (controller.undo().push (std::move (command)).ok);
         for (const auto& gesture : mixGestures())
@@ -262,6 +265,6 @@ TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
     }
 
     gc::core::project::ProjectController reopened (fs, services);
-    REQUIRE (reopened.openOrRestore (project.getFullPathName()).ok);
+    REQUIRE (reopened.openOrRestore (gc::toolkitFullPath (project)).ok);
     CHECK (reopened.doc() == expected);
 }

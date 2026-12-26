@@ -8,6 +8,9 @@
 
 #include "Constants.h"
 #include "ui/Mixer.h"
+#include "base/String.h"
+#include "base/Time.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -20,7 +23,7 @@ juce::MouseEvent makeMixerMouseEvent (juce::Component& component, juce::Point<fl
     const auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, juce::ModifierKeys::leftButtonModifier, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::Time (3000), position, gc::Time (3000), 1, false);
+                             &component, &component, gc::ToolkitTime (3000), position, gc::ToolkitTime (3000), 1, false);
 }
 
 // The recorder: every gesture's listener call, recorded (never applied).

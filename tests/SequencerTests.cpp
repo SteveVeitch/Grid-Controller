@@ -14,6 +14,10 @@
 #include "Constants.h"
 #include "ui/AssignPane.h"
 #include "ui/Sequencer.h"
+#include "base/String.h"
+#include "base/Time.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -132,7 +136,7 @@ struct PaneGeometry
     auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, mods, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::Time (1000), position, gc::Time (1000), 1, false);
+                             &component, &component, gc::ToolkitTime (1000), position, gc::ToolkitTime (1000), 1, false);
 }
 
 struct SequencerFixture

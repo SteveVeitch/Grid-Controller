@@ -29,6 +29,9 @@
 #include "project/ProjectDoc.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -94,52 +97,52 @@ TEST_CASE ("FS port extensions: exists - entry type - rename over existing - rem
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("fs-extensions");
-    const auto fileA = dir.getChildFile ("a.txt");
-    const auto fileB = dir.getChildFile ("b.txt");
-    const auto fileC = dir.getChildFile ("c.txt");
+    const auto fileA = dir.getChildFile (gc::toolkitText ("a.txt"));
+    const auto fileB = dir.getChildFile (gc::toolkitText ("b.txt"));
+    const auto fileC = dir.getChildFile (gc::toolkitText ("c.txt"));
 
     bool exists = true;
-    CHECK (fs.exists (fileA.getFullPathName(), exists).ok);
+    CHECK (fs.exists (gc::toolkitFullPath (fileA), exists).ok);
     CHECK_FALSE (exists);
 
     gc::core::io::EntryType type = gc::core::io::EntryType::file;
-    CHECK (fs.entryType (fileA.getFullPathName(), type).ok);
+    CHECK (fs.entryType (gc::toolkitFullPath (fileA), type).ok);
     CHECK (type == gc::core::io::EntryType::none);
 
     // Create A ("aaa") and B ("bbb") through the port.
     for (const auto* text : { &fileA, &fileB })
     {
         FileHandle handle = kInvalidFileHandle;
-        REQUIRE (fs.open (text->getFullPathName(), FileAccessMode::write, handle).ok);
+        REQUIRE (fs.open (gc::fromToolkitText (text->getFullPathName()), FileAccessMode::write, handle).ok);
         REQUIRE (fs.write (handle, text->getFileName().toRawUTF8(), 3).ok);
         CHECK (fs.flush (handle).ok);
         CHECK (fs.close (handle).ok);
     }
 
-    CHECK (fs.exists (fileA.getFullPathName(), exists).ok);
+    CHECK (fs.exists (gc::toolkitFullPath (fileA), exists).ok);
     CHECK (exists);
-    CHECK (fs.entryType (fileA.getFullPathName(), type).ok);
+    CHECK (fs.entryType (gc::toolkitFullPath (fileA), type).ok);
     CHECK (type == gc::core::io::EntryType::file);
-    CHECK (fs.entryType (dir.getFullPathName(), type).ok);
+    CHECK (fs.entryType (gc::toolkitFullPath (dir), type).ok);
     CHECK (type == gc::core::io::EntryType::directory);
 
     // Plain rename: A -> C, A gone, C carries A's bytes.
-    CHECK (fs.rename (fileA.getFullPathName(), fileC.getFullPathName()).ok);
-    CHECK_FALSE (fileExists (fs, fileA.getFullPathName()));
-    CHECK (fileExists (fs, fileC.getFullPathName()));
+    CHECK (fs.rename (gc::toolkitFullPath (fileA), gc::toolkitFullPath (fileC)).ok);
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (fileA)));
+    CHECK (fileExists (fs, gc::toolkitFullPath (fileC)));
 
     // Atomic replace: C renamed over B — B has C's bytes afterwards.
-    CHECK (fs.rename (fileC.getFullPathName(), fileB.getFullPathName()).ok);
-    CHECK_FALSE (fileExists (fs, fileC.getFullPathName()));
-    const auto bytes = readFileBytes (fs, fileB.getFullPathName());
+    CHECK (fs.rename (gc::toolkitFullPath (fileC), gc::toolkitFullPath (fileB)).ok);
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (fileC)));
+    const auto bytes = readFileBytes (fs, gc::toolkitFullPath (fileB));
     REQUIRE (bytes.size() == 3);
     CHECK (std::memcmp (bytes.data(), "a.txt", 3) == 0);
 
     // Refusals are visible and name the path.
-    CHECK_FALSE (fs.rename (fileC.getFullPathName(), fileB.getFullPathName()).ok);
-    CHECK_FALSE (fs.remove (fileC.getFullPathName()).ok); // missing
-    CHECK (fs.remove (fileB.getFullPathName()).ok);
-    CHECK_FALSE (fileExists (fs, fileB.getFullPathName()));
+    CHECK_FALSE (fs.rename (gc::toolkitFullPath (fileC), gc::toolkitFullPath (fileB)).ok);
+    CHECK_FALSE (fs.remove (gc::toolkitFullPath (fileC)).ok); // missing
+    CHECK (fs.remove (gc::toolkitFullPath (fileB)).ok);
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (fileB)));
 
     FileHandle handle = kInvalidFileHandle;
     CHECK_FALSE (fs.flush (kInvalidFileHandle).ok);
@@ -153,42 +156,42 @@ TEST_CASE ("AD-11 lock protocol: second instance refused - read-only open succee
     gc::shell::windows::PlainFsAdapter fsInstanceA;
     gc::shell::windows::PlainFsAdapter fsInstanceB;
     const auto dir = scratchDir ("lock-protocol");
-    const auto lockFile = dir.getChildFile ("proj.gcp.lock");
+    const auto lockFile = dir.getChildFile (gc::toolkitText ("proj.gcp.lock"));
 
     FileHandle handleA = kInvalidFileHandle;
-    REQUIRE (fsInstanceA.openExclusiveCreate (lockFile.getFullPathName(), handleA).ok);
+    REQUIRE (fsInstanceA.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleA).ok);
     REQUIRE (handleA != kInvalidFileHandle);
 
     // The second instance's write-open (lock acquisition) is refused, visibly.
     FileHandle handleB = kInvalidFileHandle;
-    PortStatus refused = fsInstanceB.openExclusiveCreate (lockFile.getFullPathName(), handleB);
+    PortStatus refused = fsInstanceB.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleB);
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.isNotEmpty());
     CHECK (refused.reason.contains ("locked by another instance"));
     CHECK (handleB == kInvalidFileHandle);
 
     // A read-only open of a project file still succeeds while the lock is held.
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     {
         FileHandle writeHandle = kInvalidFileHandle;
-        REQUIRE (fsInstanceA.open (project.getFullPathName(), FileAccessMode::write, writeHandle).ok);
+        REQUIRE (fsInstanceA.open (gc::toolkitFullPath (project), FileAccessMode::write, writeHandle).ok);
         REQUIRE (fsInstanceA.write (writeHandle, "container bytes", 15).ok);
         REQUIRE (fsInstanceA.close (writeHandle).ok);
     }
     FileHandle readHandle = kInvalidFileHandle;
-    CHECK (fsInstanceB.open (project.getFullPathName(), FileAccessMode::read, readHandle).ok);
+    CHECK (fsInstanceB.open (gc::toolkitFullPath (project), FileAccessMode::read, readHandle).ok);
     CHECK (fsInstanceB.close (readHandle).ok);
 
     // Releasing the lock: the handle closes, the holder removes the file, and the
     // other instance can then acquire it.
     CHECK (fsInstanceA.close (handleA).ok);
-    CHECK (fsInstanceA.remove (lockFile.getFullPathName()).ok);
-    CHECK (fsInstanceB.openExclusiveCreate (lockFile.getFullPathName(), handleB).ok);
+    CHECK (fsInstanceA.remove (gc::toolkitFullPath (lockFile)).ok);
+    CHECK (fsInstanceB.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleB).ok);
 
     // A lock file left behind by a dead process (no live handle) is taken over.
     CHECK (fsInstanceB.close (handleB).ok); // leaves the lock file in place
     FileHandle handleC = kInvalidFileHandle;
-    CHECK (fsInstanceA.openExclusiveCreate (lockFile.getFullPathName(), handleC).ok);
+    CHECK (fsInstanceA.openExclusiveCreate (gc::toolkitFullPath (lockFile), handleC).ok);
     CHECK (fsInstanceA.close (handleC).ok);
 
     dir.deleteRecursively();
@@ -203,46 +206,46 @@ TEST_CASE ("atomic save: a flush or rename failure keeps the original file intac
     gc::shell::windows::PlainFsAdapter realFs;
     InjectingFs fs (realFs);
     const auto dir = scratchDir ("atomic-save");
-    const auto file = dir.getChildFile ("proj.gcp");
-    const auto temp = dir.getChildFile ("proj.gcp.tmp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto temp = dir.getChildFile (gc::toolkitText ("proj.gcp.tmp"));
 
     ProjectDoc doc;
     doc.tempoMilliBpm = 120000;
     doc.tracks.push_back (makeTrack (1, "Kick"));
 
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
-    const auto originalBytes = readFileBytes (fs, file.getFullPathName());
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
+    const auto originalBytes = readFileBytes (fs, gc::toolkitFullPath (file));
     REQUIRE (originalBytes.size() > 0);
 
     // Flush failure: the refusal names the logical path and the operation; the
     // original file is intact and no partial temp is left behind.
     doc.tempoMilliBpm = 132000;
     fs.failFlush = true;
-    const auto flushRefusal = gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr);
+    const auto flushRefusal = gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr);
     CHECK_FALSE (flushRefusal.ok);
     CHECK (flushRefusal.reason.contains ("proj.gcp"));
     CHECK (flushRefusal.reason.contains ("flush"));
     fs.failFlush = false;
 
-    CHECK (readFileBytes (fs, file.getFullPathName()) == originalBytes);
-    CHECK_FALSE (fileExists (fs, temp.getFullPathName()));
+    CHECK (readFileBytes (fs, gc::toolkitFullPath (file)) == originalBytes);
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (temp)));
 
     // Rename failure: same guarantees on the rename arm.
     fs.failRename = true;
-    const auto renameRefusal = gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr);
+    const auto renameRefusal = gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr);
     CHECK_FALSE (renameRefusal.ok);
     CHECK (renameRefusal.reason.contains ("proj.gcp"));
     CHECK (renameRefusal.reason.contains ("rename"));
     fs.failRename = false;
 
-    CHECK (readFileBytes (fs, file.getFullPathName()) == originalBytes);
-    CHECK_FALSE (fileExists (fs, temp.getFullPathName()));
+    CHECK (readFileBytes (fs, gc::toolkitFullPath (file)) == originalBytes);
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (temp)));
 
     // Without injection the modified doc replaces the original.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
-    const auto replacedBytes = readFileBytes (fs, file.getFullPathName());
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
+    const auto replacedBytes = readFileBytes (fs, gc::toolkitFullPath (file));
     CHECK (replacedBytes != originalBytes);
-    CHECK (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String ("x")).ok);
+    CHECK (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String ("x")).ok);
 
     dir.deleteRecursively();
 }
@@ -255,7 +258,7 @@ TEST_CASE ("container round trip: doc is identical after save and load")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("round-trip");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     doc.sampleRate = 48000;
@@ -299,11 +302,11 @@ TEST_CASE ("container round trip: doc is identical after save and load")
     doc.clips.clear();                                // the typed sections survive the round trip as empty
     doc.arrangement.clear();
 
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
 
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     CHECK (loaded.captureVelocity == gc::core::kCaptureTierHardVelocity);   // the tier round-trips exactly
     CHECK (reason.isEmpty());
@@ -315,32 +318,32 @@ TEST_CASE ("container version gate: 1..current load - a newer version is refused
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("version-gate");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // Story 21: the current format is 12, and the gate accepts 1..12 (AD-9, the
     // LibraryIndex pattern); v13 and beyond refuse visibly.
     const gc::String newer = R"({ "format_version": 13, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), newer).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), newer).ok);
 
     ProjectDoc doc;
     gc::String reason;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("13"));
     CHECK (reason.contains ("supported"));
     CHECK (reason.contains ("12"));
 
     // A v2 file loads through the same gate (the migration reads it).
     const gc::String v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v2).ok);
-    CHECK (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v2).ok);
+    CHECK (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
 
     // No format_version at all, and a non-JSON file, are refusals too.
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (R"({ "sample_rate": 48000 })")).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String (R"({ "sample_rate": 48000 })")).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.isNotEmpty());
 
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String ("this is not json")).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String ("this is not json")).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.isNotEmpty());
 
     dir.deleteRecursively();
@@ -350,17 +353,17 @@ TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stam
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v1-migration");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // A story-3 v1 file: no pads key at all.
     const auto v1 = R"({ "format_version": 1, "sample_rate": 48000, "tempo": 132000,
                          "tracks": [ { "id": 1, "name": "Kick", "level": 100, "pan": 0, "sends": [], "inserts": [] } ],
                          "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v1).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v1).ok);
 
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 1);                  // the loaded file's provenance
     CHECK (doc.tracks.size() == 1);
     CHECK (doc.pads.empty());                        // absent pad entries read as unassigned
@@ -371,14 +374,14 @@ TEST_CASE ("a v1 container migrates: pads read unassigned and the next save stam
     // treats formatVersion as provenance and ignores it (triage #3), so the
     // v1-loaded doc compares equal to its own re-saved/reloaded form without
     // any field fixup — the across-reload comparison is the proof.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
-    const auto bytes = readFileBytes (fs, file.getFullPathName());
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
+    const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (text);
+    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
 
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc);
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);   // the stamp is on the file, not the content
 
@@ -389,18 +392,18 @@ TEST_CASE ("a v2 container migrates: single-hash pads become one-layer programs 
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v2-migration");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const auto hash = gc::String::repeatedString ("a", 64);
 
     // A story-6 v2 file: single-hash pad entries.
     const auto v2 = R"({ "format_version": 2, "sample_rate": 48000, "tempo": 132000, "tracks": [],
                          "assets": [ { "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ],
                          "pads": [ { "bank": 2, "pad": 5, "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } ] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v2).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v2).ok);
 
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     REQUIRE (doc.pads.size() == 1);
     const auto& program = doc.pads[0];
     CHECK (program.bank == 2);
@@ -426,9 +429,9 @@ TEST_CASE ("a v2 container migrates: single-hash pads become one-layer programs 
     CHECK (doc.captureVelocity == gc::core::kDefaultCaptureVelocity);   // story 8: the absent tier migrates to Medium 90
 
     // The next save stamps the current version and the reloaded doc round-trips.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc);   // formatVersion is provenance; the content compares equal
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (reloaded.pads.size() == 1);
@@ -442,7 +445,7 @@ TEST_CASE ("a v3 container migrates: the absent capture tier reads as Medium 90;
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v3-migration");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // A story-7 v3 file: full program records, no capture_velocity key.
     const auto v3 = R"({ "format_version": 3, "sample_rate": 48000, "tempo": 132000, "tracks": [],
@@ -452,11 +455,11 @@ TEST_CASE ("a v3 container migrates: the absent capture tier reads as Medium 90;
                                                    "level": 1000, "pan": 0, "tune": 0, "filter": 0, "cutoff": 0, "res": 0,
                                                    "attack": 0, "decay": 0, "sustain": 100, "release": 10,
                                                    "bandLow": 1, "bandHigh": 127, "choke": 0, "mute": 0 } ] } ] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v3).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v3).ok);
 
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 3);   // the loaded file's provenance
     REQUIRE (doc.pads.size() == 1);
     CHECK (doc.pads[0].bank == 1);
@@ -465,15 +468,15 @@ TEST_CASE ("a v3 container migrates: the absent capture tier reads as Medium 90;
 
     // The next save stamps the CURRENT version (5 with story 9) — and the
     // persisted capture key and pattern record are REQUIRED on reload.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
-    const auto bytes = readFileBytes (fs, file.getFullPathName());
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
+    const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (text);
+    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
     CHECK ((int) parsed.getProperty ("capture_velocity", juce::var (0)) == gc::core::kDefaultCaptureVelocity);
 
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc);   // the migrated tier compares equal across the reload
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (reloaded.captureVelocity == gc::core::kDefaultCaptureVelocity);
@@ -486,28 +489,28 @@ TEST_CASE ("a v4 container round-trips the capture tier; out-of-set and non-inte
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v4-tier");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // A tier outside the locked set refuses, NAMING the locked tiers.
     const auto outOfSet = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 87, "tracks": [], "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), outOfSet).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), outOfSet).ok);
     ProjectDoc doc;
     gc::String reason;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("87"));
     CHECK (reason.contains ("locked tiers {50, 90, 120}"));
 
     // Inside v4 the key is REQUIRED as an integer — a dropped key is malformed,
     // never silently defaulted (the strict required-field rule).
     const auto missing = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "tracks": [], "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), missing).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), missing).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("capture_velocity"));
 
     // A non-integer tier (a string) is the same refusal — no silent default.
     const auto asString = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": "90", "tracks": [], "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), asString).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), asString).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("capture_velocity"));
 
     // Every locked tier round-trips exactly.
@@ -517,10 +520,10 @@ TEST_CASE ("a v4 container round-trips the capture tier; out-of-set and non-inte
     {
         const auto tierFile = gc::String (R"({ "format_version": 4, "sample_rate": 48000, "tempo": 120000, "capture_velocity": )")
                                   + gc::String (tier) + gc::String (R"(, "tracks": [], "assets": [] })");
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), tierFile).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), tierFile).ok);
         ProjectDoc loaded;
         gc::String tierReason;
-        REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, tierReason).ok);
+        REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, tierReason).ok);
         CHECK (loaded.captureVelocity == tier);
         CHECK (loaded.formatVersion == 4);
     }
@@ -552,19 +555,19 @@ TEST_CASE ("relink report: hashes resolve through the index or are listed as mis
     CHECK (report.missingHashes[0] == hashB);
 
     // The index round trips through the port and refuses foreign hashes visibly.
-    const auto indexFile = dir.getChildFile ("library-index.json");
-    REQUIRE (index.save (fs, indexFile.getFullPathName()).ok);
+    const auto indexFile = dir.getChildFile (gc::toolkitText ("library-index.json"));
+    REQUIRE (index.save (fs, gc::toolkitFullPath (indexFile)).ok);
     gc::core::project::LibraryIndex loaded;
-    REQUIRE (loaded.load (fs, indexFile.getFullPathName()).ok);
+    REQUIRE (loaded.load (fs, gc::toolkitFullPath (indexFile)).ok);
     CHECK (loaded.size() == 1);
     CHECK (loaded.lookup (hashA));
     CHECK_FALSE (loaded.lookup (hashB));
     CHECK (loaded.nameFor (hashA) == "kick one-shot");
     CHECK_FALSE (index.registerHash ("not-a-hash", "x").ok);    // A version-gated index load names found vs supported.
-    const auto versioned = dir.getChildFile ("index-v9.json");
-    REQUIRE (gc::core::project::writeAtomically (fs, versioned.getFullPathName(), gc::String (R"({ "format_version": 9, "entries": [] })")).ok);
+    const auto versioned = dir.getChildFile (gc::toolkitText ("index-v9.json"));
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (versioned), gc::String (R"({ "format_version": 9, "entries": [] })")).ok);
     gc::String versionReason;
-    auto versionRefusal = loaded.load (fs, versioned.getFullPathName());
+    auto versionRefusal = loaded.load (fs, gc::toolkitFullPath (versioned));
     CHECK_FALSE (versionRefusal.ok);
     CHECK (versionRefusal.reason.contains ("9"));
     CHECK (versionRefusal.reason.contains ("supported"));
@@ -768,18 +771,18 @@ TEST_CASE ("the persisted history rebuilds capture-tier commands; the boundary r
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("tier-history");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetCaptureTierCommand> (
                  gc::core::kDefaultCaptureVelocity, gc::core::kCaptureTierHardVelocity)).ok);
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc.captureVelocity == gc::core::kCaptureTierHardVelocity);   // the tier persisted
 
     gc::core::undo::UndoStack restored (loadedDoc);
@@ -1167,7 +1170,7 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("program-loader");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     gc::String reason;
 
     const auto hash = std::string (64, 'a');
@@ -1185,9 +1188,9 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                    " \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0, \"cutoff\": 0, \"res\": 0,"
                                    " \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
                                    " \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (assetLess)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String (assetLess)).ok);
     ProjectDoc doc;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("bbbbbbbb"));
     CHECK (reason.contains ("not a project asset"));
 
@@ -1202,8 +1205,8 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                    " [ { \"hash\": \"" + hash + "\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0,"
                                    " \"cutoff\": 0, \"res\": 0, \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
                                    " \"bandLow\": 1, \"bandHigh\": 127, \"choke\": 0, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (duplicate)).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String (duplicate)).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("duplicate pad assignment"));
 
     // An inverted band refuses.
@@ -1211,21 +1214,21 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                   " [ { \"hash\": \"" + hash + "\", \"level\": 1000, \"pan\": 0, \"tune\": 0, \"filter\": 0,"
                                   " \"cutoff\": 0, \"res\": 0, \"attack\": 0, \"decay\": 0, \"sustain\": 100, \"release\": 10,"
                                   " \"bandLow\": 90, \"bandHigh\": 40, \"choke\": 0, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (inverted)).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String (inverted)).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("band"));
 
     // A non-master output refuses: story 13's routing validator reads the
     // doc's tracks (this fixture has none), so the unknown id is named.
     const auto routed = record ("{ \"bank\": 1, \"pad\": 2, \"output\": 4, \"layers\": [] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (routed)).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String (routed)).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("is not a doc track id"));
 
     // An empty layers list refuses (no empty program ever persists).
     const auto emptyProgram = record ("{ \"bank\": 1, \"pad\": 2, \"output\": -1, \"layers\": [] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (emptyProgram)).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String (emptyProgram)).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("outside 1.."));
 
     // The valid form loads: the asset present, the layer record complete.
@@ -1233,8 +1236,8 @@ TEST_CASE ("the loader refuses asset-less layers - duplicate pads - inverted ban
                                " [ { \"hash\": \"" + hash + "\", \"level\": 700, \"pan\": -20, \"tune\": -2, \"filter\": 1,"
                                " \"cutoff\": 33, \"res\": 40, \"attack\": 5, \"decay\": 100, \"sustain\": 30, \"release\": 50,"
                                " \"bandLow\": 1, \"bandHigh\": 60, \"choke\": 2, \"mute\": 0 } ] }");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String (valid)).ok);
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String (valid)).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     REQUIRE (doc.pads.size() == 1);
     CHECK (doc.pads[0].bank == 1);
     CHECK (doc.pads[0].pad == 2);
@@ -1249,7 +1252,7 @@ TEST_CASE ("the persisted history rebuilds program commands; the boundary replay
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("program-history");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const auto hashA = gc::String::repeatedString ("a", 64);
 
     ProjectDoc doc;
@@ -1257,12 +1260,12 @@ TEST_CASE ("the persisted history rebuilds program commands; the boundary replay
     auto program = layeredProgram (0, 5, { hashA, hashA });
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPadProgramCommand> (0, 5, emptySlot(), programSlot (program))).ok);
     REQUIRE (stack.undo().ok);   // boundary: 1 redo entry (the undone program; its assets left with it)
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
 
     gc::core::undo::UndoStack restored (loadedDoc);
     REQUIRE (restored.restoreHistory (history, reason).ok);
@@ -1306,7 +1309,7 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
     auto* legacyEntry = new juce::DynamicObject();
     legacyEntry->setProperty ("bank", 1);
     legacyEntry->setProperty ("pad", 2);
-    legacyEntry->setProperty ("hash", hash);
+    legacyEntry->setProperty ("hash", gc::toolkitText (hash));
     juce::Array<juce::var> legacyPads;
     legacyPads.add (juce::var (legacyEntry));
     cascade->setProperty ("pads", legacyPads);
@@ -1376,7 +1379,7 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         auto* legacyPad = new juce::DynamicObject();
         legacyPad->setProperty ("bank", 1);
         legacyPad->setProperty ("pad", 2);
-        legacyPad->setProperty ("hash", hash);
+        legacyPad->setProperty ("hash", gc::toolkitText (hash));
         juce::Array<juce::var> legacyPadsMixed;
         legacyPadsMixed.add (juce::var (legacyPad));
         mixed->setProperty ("pads", legacyPadsMixed);
@@ -1394,8 +1397,8 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         auto* legacyAssignment = new juce::DynamicObject();
         legacyAssignment->setProperty ("bank", 0);
         legacyAssignment->setProperty ("pad", 0);
-        legacyAssignment->setProperty ("before", gc::String());
-        legacyAssignment->setProperty ("after", hash);
+        legacyAssignment->setProperty ("before", gc::toolkitText (gc::String()));
+        legacyAssignment->setProperty ("after", gc::toolkitText (hash));
         legacyAssignment->setProperty ("addedAsset", 1);
         REQUIRE (gc::core::undo::makeCommandPairFromRecord ("setPadAssignment", juce::var (legacyAssignment), pair, reason));
         ProjectDoc doc;
@@ -1419,7 +1422,7 @@ TEST_CASE ("the factory translates the legacy record shapes and refuses ambiguou
         identityRecord->setProperty ("before", gc::core::project::programToVar (layeredProgram (0, 0, { hash })));
         identityRecord->setProperty ("after", gc::core::project::programToVar (layeredProgram (0, 0, { hash })));
         juce::Array<juce::var> added;
-        added.add (hash);
+        added.add (gc::toolkitText (hash));
         identityRecord->setProperty ("addedAssets", added);
         CHECK_FALSE (gc::core::undo::makeCommandPairFromRecord ("setPadProgram", juce::var (identityRecord), pair, reason));
         CHECK (reason.contains ("identity"));
@@ -1477,26 +1480,26 @@ TEST_CASE ("a save requested mid-command is deferred at the gate and applied at 
 {
     const auto dir = scratchDir ("quiescence");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
     gc::core::project::ProjectController controller (fs, services);
-    const auto project = dir.getChildFile ("proj.gcp");
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
 
     // A command is "mid-application": the gate is held by the test.
     controller.undo().gate().beginCommand();
     CHECK (controller.save().ok); // deferred, not refused
 
-    CHECK_FALSE (fileExists (fs, project.getFullPathName()));
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (project)));
     CHECK (services.hasLine ("deferred at the quiescence gate"));
 
     // The command finishes; the next quiescent point (tick) applies the save.
     controller.undo().gate().endCommand();
     CHECK (controller.tick (10).ok);
-    CHECK (fileExists (fs, project.getFullPathName()));
+    CHECK (fileExists (fs, gc::toolkitFullPath (project)));
     CHECK (services.hasLine ("applying the explicit save deferred at the quiescence gate"));
 
     dir.deleteRecursively();
@@ -1506,7 +1509,7 @@ TEST_CASE ("container round trip restores the doc and the same undo/redo boundar
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("undo-boundary");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -1515,13 +1518,13 @@ TEST_CASE ("container round trip restores the doc and the same undo/redo boundar
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetTrackMixerCommand> (1, 1000, 0, 80, -20)).ok);
     REQUIRE (stack.undo().ok); // boundary: 2 undo entries, 1 redo entry
 
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     // A fresh port-worth of bytes: new doc, new stack, restore the boundary.
     ProjectDoc loadedDoc;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc == doc);
 
     gc::core::undo::UndoStack restored (loadedDoc);
@@ -1554,11 +1557,11 @@ TEST_CASE ("kill mid-edit and relaunch: the last autosave restores as a complete
 {
     const auto dir = scratchDir ("restore");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     const ProjectDoc expectedAfterRestore = [&]
     {
@@ -1570,7 +1573,7 @@ TEST_CASE ("kill mid-edit and relaunch: the last autosave restores as a complete
 
     {
         gc::core::project::ProjectController controller (fs, services);
-        REQUIRE (controller.create (project.getFullPathName()).ok);
+        REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
         const ProjectDoc& liveDoc = controller.doc();
@@ -1579,14 +1582,14 @@ TEST_CASE ("kill mid-edit and relaunch: the last autosave restores as a complete
         // No explicit save ever happens: the project file does not exist yet.
         controller.requestAutosave();
         CHECK (controller.tick (1000).ok);
-        CHECK (fileExists (fs, controller.autosavePathFor (project.getFullPathName())));
-        CHECK_FALSE (fileExists (fs, project.getFullPathName()));
+        CHECK (fileExists (fs, controller.autosavePathFor (gc::toolkitFullPath (project))));
+        CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (project)));
 
         // "Process death": the controller is dropped without close() ceremony.
     }
 
     gc::core::project::ProjectController relaunched (fs, services);
-    REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+    REQUIRE (relaunched.openOrRestore (gc::toolkitFullPath (project)).ok);
     CHECK (relaunched.doc() == expectedAfterRestore);
     CHECK (relaunched.undo().depth() == 2);
 
@@ -1599,15 +1602,15 @@ TEST_CASE ("kill mid-edit and relaunch: the last autosave restores as a complete
 
     // A stale partial temp beside the autosave is ignored and removed (logged).
     FileHandle staleHandle = kInvalidFileHandle;
-    const auto staleTemp = juce::File (relaunched.autosavePathFor (project.getFullPathName()) + ".tmp");
-    REQUIRE (fs.open (staleTemp.getFullPathName(), FileAccessMode::write, staleHandle).ok);
+    const auto staleTemp = gc::toolkitFile (relaunched.autosavePathFor (gc::toolkitFullPath (project)) + ".tmp");
+    REQUIRE (fs.open (gc::toolkitFullPath (staleTemp), FileAccessMode::write, staleHandle).ok);
     REQUIRE (fs.write (staleHandle, "partial", 7).ok);
     REQUIRE (fs.close (staleHandle).ok);
 
     CHECK (relaunched.close().ok);
     gc::core::project::ProjectController third (fs, services);
-    CHECK (third.openOrRestore (project.getFullPathName()).ok);
-    CHECK_FALSE (fileExists (fs, staleTemp.getFullPathName()));
+    CHECK (third.openOrRestore (gc::toolkitFullPath (project)).ok);
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (staleTemp)));
     CHECK (services.hasLine ("stale partial temp"));
 
     dir.deleteRecursively();
@@ -1617,24 +1620,24 @@ TEST_CASE ("an explicit save supersedes the autosave; save with no open project 
 {
     const auto dir = scratchDir ("save-supersedes");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     gc::core::project::ProjectController controller (fs, services);
     CHECK_FALSE (controller.save().ok); // nothing open: a visible refusal
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
 
     controller.requestAutosave();
     REQUIRE (controller.tick (5).ok);
-    const auto autosave = controller.autosavePathFor (project.getFullPathName());
+    const auto autosave = controller.autosavePathFor (gc::toolkitFullPath (project));
     CHECK (fileExists (fs, autosave));
 
     REQUIRE (controller.save().ok);
-    CHECK (fileExists (fs, project.getFullPathName()));
+    CHECK (fileExists (fs, gc::toolkitFullPath (project)));
     CHECK_FALSE (fileExists (fs, autosave)); // the autosave was superseded
     CHECK_FALSE (controller.hasUnsavedChanges());
 
@@ -1645,28 +1648,28 @@ TEST_CASE ("second instance: write-open refused naming the lock - read-only fall
 {
     const auto dir = scratchDir ("second-instance");
     LogRecorder servicesA, servicesB;
-    servicesA.appData = dir.getChildFile ("appdata-a").getFullPathName();
-    servicesB.appData = dir.getChildFile ("appdata-b").getFullPathName();
-    juce::File (servicesA.appData).createDirectory();
-    juce::File (servicesB.appData).createDirectory();
+    servicesA.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata-a")));
+    servicesB.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata-b")));
+    gc::toolkitFile (servicesA.appData).createDirectory();
+    gc::toolkitFile (servicesB.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fsA, fsB;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     gc::core::project::ProjectController first (fsA, servicesA);
-    REQUIRE (first.create (project.getFullPathName()).ok);
+    REQUIRE (first.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (first.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
     REQUIRE (first.save().ok);
 
     gc::core::project::ProjectController second (fsB, servicesB);
-    auto refused = second.open (project.getFullPathName());
+    auto refused = second.open (gc::toolkitFullPath (project));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("locked"));
     CHECK (servicesB.hasLine ("project lock refused"));
 
     // AD-11: the second instance opens read-only with a visible reason, and the
     // read-only controller refuses to save.
-    REQUIRE (second.openReadonly (project.getFullPathName()).ok);
+    REQUIRE (second.openReadonly (gc::toolkitFullPath (project)).ok);
     CHECK (second.isReadOnly());
     CHECK (second.doc().tracks.size() == 1);
     CHECK_FALSE (second.save().ok);
@@ -1675,7 +1678,7 @@ TEST_CASE ("second instance: write-open refused naming the lock - read-only fall
     // After the first instance releases the lock, the second can open for editing.
     CHECK (first.close().ok);
     gc::core::project::ProjectController third (fsB, servicesB);
-    REQUIRE (third.open (project.getFullPathName()).ok);
+    REQUIRE (third.open (gc::toolkitFullPath (project)).ok);
     CHECK_FALSE (third.isReadOnly());
 
     dir.deleteRecursively();
@@ -1685,17 +1688,17 @@ TEST_CASE ("open relinks by hash through the app-scoped index and reports missin
 {
     const auto dir = scratchDir ("controller-relink");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hashPresent = gc::String::repeatedString ("a", 64);
     const gc::String hashMissing = gc::String::repeatedString ("b", 64);
 
     {
         gc::core::project::ProjectController controller (fs, services);
-        REQUIRE (controller.create (project.getFullPathName()).ok);
+        REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
         // The asset references go through asset commands (AD-10) — the story-3
         // direct-doc fixture bypass is settled.
@@ -1708,20 +1711,20 @@ TEST_CASE ("open relinks by hash through the app-scoped index and reports missin
     {
         gc::core::project::LibraryIndex index;
         REQUIRE (index.registerHash (hashPresent, "kick").ok);
-        REQUIRE (index.save (fs, dir.getChildFile ("appdata").getChildFile ("library-index.json").getFullPathName()).ok);
+        REQUIRE (index.save (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")).getChildFile (gc::toolkitText ("library-index.json")))).ok);
     }
 
     gc::core::project::ProjectController reopened (fs, services);
-    REQUIRE (reopened.open (project.getFullPathName()).ok);
+    REQUIRE (reopened.open (gc::toolkitFullPath (project)).ok);
     CHECK (reopened.relinkReport().resolvedHashes.size() == 1);
     CHECK (reopened.relinkReport().missingHashes.size() == 1);
     CHECK (services.hasLine (hashMissing));
     CHECK (services.hasLine ("never path-edited"));
 
     // No absolute paths anywhere in the container bytes (AD-9).
-    const auto bytes = readFileBytes (fs, project.getFullPathName());
+    const auto bytes = readFileBytes (fs, gc::toolkitFullPath (project));
     const gc::String text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    CHECK_FALSE (text.contains (project.getFullPathName()));
+    CHECK_FALSE (text.contains (gc::toolkitFullPath (project)));
     CHECK_FALSE (text.contains (services.appData));
 
     dir.deleteRecursively();
@@ -1731,15 +1734,15 @@ TEST_CASE ("the container always saves the build's current format_version")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("format-version");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     doc.formatVersion = 99; // mutated — the writer must not trust the doc's field
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
 
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
 
     dir.deleteRecursively();
@@ -1749,17 +1752,17 @@ TEST_CASE ("a container with invalid UTF-8 bytes is refused - never silently sub
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("utf8");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     FileHandle handle = kInvalidFileHandle;
-    REQUIRE (fs.open (file.getFullPathName(), FileAccessMode::write, handle).ok);
+    REQUIRE (fs.open (gc::toolkitFullPath (file), FileAccessMode::write, handle).ok);
     const std::uint8_t invalid[] = { 0x7B, 0x22, 0x61, 0x22, 0x3A, 0xFF, 0xFE, 0x7D };
     REQUIRE (fs.write (handle, invalid, sizeof (invalid)).ok);
     REQUIRE (fs.close (handle).ok);
 
     ProjectDoc doc;
     gc::String reason;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (reason.contains ("UTF-8"));
     CHECK (reason.contains ("proj.gcp"));
 
@@ -1770,12 +1773,12 @@ TEST_CASE ("atomic save refuses a logical path that already ends in the temp suf
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("tmp-suffix");
-    const auto file = dir.getChildFile ("proj.gcp.tmp"); // collides with its own temp path
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp.tmp")); // collides with its own temp path
 
-    auto refused = gc::core::project::writeAtomically (fs, file.getFullPathName(), gc::String ("x"));
+    auto refused = gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), gc::String ("x"));
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("temp suffix"));
-    CHECK_FALSE (fileExists (fs, file.getFullPathName())); // the sibling was never touched
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (file))); // the sibling was never touched
 
     dir.deleteRecursively();
 }
@@ -1785,23 +1788,23 @@ TEST_CASE ("atomic save: an injected close failure refuses - original intact - t
     gc::shell::windows::PlainFsAdapter realFs;
     InjectingFs fs (realFs);
     const auto dir = scratchDir ("atomic-close");
-    const auto file = dir.getChildFile ("proj.gcp");
-    const auto temp = dir.getChildFile ("proj.gcp.tmp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto temp = dir.getChildFile (gc::toolkitText ("proj.gcp.tmp"));
 
     ProjectDoc doc;
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
-    const auto originalBytes = readFileBytes (fs, file.getFullPathName());
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
+    const auto originalBytes = readFileBytes (fs, gc::toolkitFullPath (file));
 
     doc.tempoMilliBpm = 132000;
     fs.failClose = true;
-    const auto refusal = gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr);
+    const auto refusal = gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr);
     CHECK_FALSE (refusal.ok);
     CHECK (refusal.reason.contains ("proj.gcp"));
     CHECK (refusal.reason.contains ("close"));
     fs.failClose = false;
 
-    CHECK (readFileBytes (fs, file.getFullPathName()) == originalBytes);
-    CHECK_FALSE (fileExists (fs, temp.getFullPathName()));
+    CHECK (readFileBytes (fs, gc::toolkitFullPath (file)) == originalBytes);
+    CHECK_FALSE (fileExists (fs, gc::toolkitFullPath (temp)));
 
     dir.deleteRecursively();
 }
@@ -1810,16 +1813,16 @@ TEST_CASE ("readAllUtf8's load guard is injectable and refuses oversized reads")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("read-guard");
-    const auto file = dir.getChildFile ("proj.gcp");
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), ProjectDoc {}, nullptr).ok);
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), ProjectDoc {}, nullptr).ok);
 
     gc::String text;
-    auto refused = gc::core::project::readAllUtf8 (fs, file.getFullPathName(), text, 16);
+    auto refused = gc::core::project::readAllUtf8 (fs, gc::toolkitFullPath (file), text, 16);
     CHECK_FALSE (refused.ok);
     CHECK (refused.reason.contains ("load guard"));
 
     // The default (core budget) passes for the same file.
-    CHECK (gc::core::project::readAllUtf8 (fs, file.getFullPathName(), text).ok);
+    CHECK (gc::core::project::readAllUtf8 (fs, gc::toolkitFullPath (file), text).ok);
 
     dir.deleteRecursively();
 }
@@ -1849,14 +1852,14 @@ TEST_CASE ("dirty tracking counts undo/redo: an undone edit is unsaved and autos
 {
     const auto dir = scratchDir ("revision-dirty");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     gc::core::project::ProjectController controller (fs, services);
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
     REQUIRE (controller.save().ok);
     CHECK_FALSE (controller.hasUnsavedChanges());
@@ -1875,11 +1878,11 @@ TEST_CASE ("openOrRestore prefers the newer autosave and falls back visibly when
 {
     const auto dir = scratchDir ("restore-policy");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     const ProjectDoc savedState = [&]
     {
@@ -1897,30 +1900,30 @@ TEST_CASE ("openOrRestore prefers the newer autosave and falls back visibly when
 
     {
         gc::core::project::ProjectController controller (fs, services);
-        REQUIRE (controller.create (project.getFullPathName()).ok);
+        REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
         REQUIRE (controller.save().ok); // the project file holds savedState
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 140000)).ok); // newer, unsaved
         controller.requestAutosave();
         REQUIRE (controller.tick (10).ok); // the autosave holds newerState
-        CHECK (fileExists (fs, project.getFullPathName()));
-        CHECK (fileExists (fs, controller.autosavePathFor (project.getFullPathName())));
+        CHECK (fileExists (fs, gc::toolkitFullPath (project)));
+        CHECK (fileExists (fs, controller.autosavePathFor (gc::toolkitFullPath (project))));
     }
 
     // Both files exist, the autosave newer: it wins, and the source is logged.
     {
         gc::core::project::ProjectController relaunched (fs, services);
-        REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+        REQUIRE (relaunched.openOrRestore (gc::toolkitFullPath (project)).ok);
         CHECK (relaunched.doc() == newerState);
         CHECK (services.hasLine ("restoring the last autosave"));
     }
 
     // A corrupt autosave: the project file is the visible fallback.
-    const auto autosavePath = gc::core::project::ProjectController::autosavePathFor (services, project.getFullPathName());
+    const auto autosavePath = gc::core::project::ProjectController::autosavePathFor (services, gc::toolkitFullPath (project));
     REQUIRE (gc::core::project::writeAtomically (fs, autosavePath, gc::String ("corrupt bytes")).ok);
     {
         gc::core::project::ProjectController relaunched (fs, services);
-        REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+        REQUIRE (relaunched.openOrRestore (gc::toolkitFullPath (project)).ok);
         CHECK (relaunched.doc() == savedState);
         CHECK (services.hasLine ("falling back to the project file"));
     }
@@ -1932,18 +1935,18 @@ TEST_CASE ("a controller refuses create/open while a project is already open")
 {
     const auto dir = scratchDir ("already-open");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
     gc::core::project::ProjectController controller (fs, services);
-    REQUIRE (controller.create (dir.getChildFile ("a.gcp").getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("a.gcp")))).ok);
 
-    auto secondCreate = controller.create (dir.getChildFile ("b.gcp").getFullPathName());
+    auto secondCreate = controller.create (gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("b.gcp"))));
     CHECK_FALSE (secondCreate.ok);
     CHECK (secondCreate.reason.contains ("already open"));
 
-    auto secondOpen = controller.open (dir.getChildFile ("a.gcp").getFullPathName());
+    auto secondOpen = controller.open (gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("a.gcp"))));
     CHECK_FALSE (secondOpen.ok);
     CHECK (secondOpen.reason.contains ("already open"));
 
@@ -1954,10 +1957,10 @@ TEST_CASE ("same-named projects in different directories get distinct autosave s
 {
     const auto dir = scratchDir ("autosave-slots");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
 
-    const auto pathA = dir.getChildFile ("nestedA").getChildFile ("proj.gcp").getFullPathName();
-    const auto pathB = dir.getChildFile ("nestedB").getChildFile ("proj.gcp").getFullPathName();
+    const auto pathA = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("nestedA")).getChildFile (gc::toolkitText ("proj.gcp")));
+    const auto pathB = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("nestedB")).getChildFile (gc::toolkitText ("proj.gcp")));
     CHECK (gc::core::project::ProjectController::autosavePathFor (services, pathA)
            != gc::core::project::ProjectController::autosavePathFor (services, pathB));
 
@@ -1968,14 +1971,14 @@ TEST_CASE ("a backward clock jump resyncs the autosave clock instead of stalling
 {
     const auto dir = scratchDir ("clock-jump");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     gc::core::project::ProjectController controller (fs, services);
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 121000)).ok);
     controller.requestAutosave();
     REQUIRE (controller.tick (1000).ok); // autosave; the clock baseline is 1000
@@ -2002,41 +2005,41 @@ TEST_CASE ("a v4 container migrates: the absent pattern reads as the default emp
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v4-pattern-migration");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // A story-8 v4 file: the "patterns": {} placeholder (the writer's shape).
     const auto v4WithKey = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 132000, "capture_velocity": 120,
                                 "tracks": [], "assets": [], "patterns": {} })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v4WithKey).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v4WithKey).ok);
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 4);   // the loaded file's provenance
     CHECK (doc.pattern == gc::core::project::Pattern {});   // the migration default (empty pattern)
 
     // A v4 file without the key at all migrates identically.
     const auto v4WithoutKey = R"({ "format_version": 4, "sample_rate": 48000, "tempo": 132000, "capture_velocity": 120,
                                    "tracks": [], "assets": [] })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v4WithoutKey).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v4WithoutKey).ok);
     ProjectDoc doc2;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc2, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc2, nullptr, reason).ok);
     CHECK (doc2.pattern == gc::core::project::Pattern {});
 
     // The next save stamps the build's current version — and the persisted
     // record is REQUIRED on reload.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc2, nullptr).ok);
-    const auto bytes = readFileBytes (fs, file.getFullPathName());
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc2, nullptr).ok);
+    const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (text);
+    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
     const auto patterns = parsed.getProperty ("patterns", juce::var());
     CHECK (patterns.getDynamicObject() != nullptr);
     CHECK ((int) patterns.getProperty ("length", juce::var (0)) == gc::core::kDefaultPatternLength);
     CHECK ((int) patterns.getProperty ("swing", juce::var (0)) == gc::core::kDefaultSwingPercent);
-    CHECK ((std::int64_t) patterns.getProperty ("seed", juce::var (0)) == (std::int64_t) gc::core::kDefaultProjectSeed);
+    CHECK ((long long) patterns.getProperty ("seed", juce::var (0)) == (long long) gc::core::kDefaultProjectSeed);
 
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc2);   // the migrated pattern compares equal across the reload
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
 
@@ -2047,7 +2050,7 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v5-pattern");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     doc.pattern.length = 32;
@@ -2065,10 +2068,10 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
         step.velocity = 50; step.probability = 0; step.ratchet = 1; step.length = 1;
         doc.pattern.steps.push_back (step);
     }
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);   // exact per-field round trip
     REQUIRE (loaded.pattern.steps.size() == 2);
     CHECK (loaded.pattern.steps[0].velocity == 127);
@@ -2119,9 +2122,9 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     };
     for (const auto& corrupt : cases)
     {
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), corrupt.json).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), corrupt.json).ok);
         ProjectDoc refused;
-        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
         CHECK (reason.contains (corrupt.names));
     }
 
@@ -2130,9 +2133,9 @@ TEST_CASE ("a v5 container round-trips the pattern exactly; corrupt fields refus
     // refusing fixture is v13.
     const auto v9Refusal = R"({ "format_version": 13, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                           "tracks": [], "assets": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v9Refusal).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v9Refusal).ok);
     ProjectDoc refused;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
     CHECK (reason.contains ("13"));
     CHECK (reason.contains ("supported 1..12"));
     dir.deleteRecursively();
@@ -2286,7 +2289,7 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
 
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("step-delete-history");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -2298,12 +2301,12 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
     const ProjectDoc withStep = doc;
     REQUIRE (stack.push (std::make_unique<Command> (0, 3, 2, Slot { true, authored }, Slot {})).ok);
     CHECK (doc.pattern.steps.empty());
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loaded;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
     CHECK (loaded.pattern.steps.empty());   // the deletion is the saved state
 
     gc::core::undo::UndoStack restored (loaded);
@@ -2316,9 +2319,9 @@ TEST_CASE ("the step delete survives save/reload: the before-only setStep record
     CHECK (loaded.pattern.steps[0] == authored);
     REQUIRE (restored.redo().ok);
     CHECK (loaded.pattern.steps.empty());
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), loaded, &restored).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), loaded, &restored).ok);
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded == loaded);
 
     // Hand-build the before-only record: the factory rebuilds both directions.
@@ -2481,7 +2484,7 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("pattern-history");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -2493,12 +2496,12 @@ TEST_CASE ("the persisted history rebuilds the pattern commands; the boundary re
                  gc::core::undo::SetStepCommand::Slot { true, step })).ok);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetPatternLengthCommand> (16, 5)).ok);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetSwingCommand> (50, 66)).ok);
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     CHECK (loadedDoc.pattern.steps.size() == 1);
     CHECK (loadedDoc.pattern.length == 5);
     CHECK (loadedDoc.pattern.swing == 66);
@@ -2615,7 +2618,7 @@ TEST_CASE ("lane survival (CAP-5): a step edited to 127 in the lane is still exa
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("lane-survival");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -2632,12 +2635,12 @@ TEST_CASE ("lane survival (CAP-5): a step edited to 127 in the lane is still exa
                  gc::core::undo::SetStepCommand::Slot { true, lane127 })).ok);
 
     // Save (post-command state), reopen fresh: exactly 127, nothing else moved.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     const auto savedDoc = doc;
     ProjectDoc loadedDoc;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     REQUIRE (loadedDoc.pattern.steps.size() == 1);
     CHECK (loadedDoc.pattern.steps[0].velocity == 127);   // the lane value's one home holds
     CHECK (loadedDoc == savedDoc);
@@ -2656,7 +2659,7 @@ TEST_CASE ("a v5 container migrates: offsets read 0 and the v6 defaults apply; t
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v5-story10-migration");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // A story-9 v5 file: the pattern record carries no offset keys and the
     // doc carries no count-in/strength keys.
@@ -2665,10 +2668,10 @@ TEST_CASE ("a v5 container migrates: offsets read 0 and the v6 defaults apply; t
                          "patterns": { "length": 16, "swing": 50, "seed": 1,
                                        "steps": [ { "bank": 0, "pad": 0, "step": 3, "on": 1, "velocity": 90,
                                                     "probability": 100, "ratchet": 1, "gate": 100 } ] } })";
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v5).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v5).ok);
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 5);   // the loaded file's provenance
     REQUIRE (doc.pattern.steps.size() == 1);
     CHECK (doc.pattern.steps[0].offset == 0);                  // the migration: the absent offset reads 0
@@ -2677,16 +2680,16 @@ TEST_CASE ("a v5 container migrates: offsets read 0 and the v6 defaults apply; t
 
     // The next save stamps the current version, writes the offset key, and
     // the v6 defaults.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
-    const auto bytes = readFileBytes (fs, file.getFullPathName());
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
+    const auto bytes = readFileBytes (fs, gc::toolkitFullPath (file));
     const auto text = gc::String::fromUTF8 (bytes.data(), (int) bytes.size());
-    const auto parsed = juce::JSON::parse (text);
+    const auto parsed = juce::JSON::parse (gc::toolkitText (text));
     CHECK ((int) parsed.getProperty ("format_version", juce::var (0)) == gc::core::project::kCurrentFormatVersion);
     CHECK ((int) parsed.getProperty ("count_in_bars", juce::var (-1)) == gc::core::kDefaultCountInBars);
     CHECK ((int) parsed.getProperty ("quantise_strength", juce::var (-1)) == gc::core::kDefaultQuantiseStrength);
 
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc);   // the migrated doc compares equal across the reload
 
     dir.deleteRecursively();
@@ -2696,7 +2699,7 @@ TEST_CASE ("a v6 container round-trips the recorded offsets exactly; corrupt fie
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v6-recorded-timing");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     doc.countInBars = 2;
@@ -2717,10 +2720,10 @@ TEST_CASE ("a v6 container round-trips the recorded offsets exactly; corrupt fie
         step.offset = -98765;   // a negative residual (an early capture)
         doc.pattern.steps.push_back (step);
     }
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);   // the exact per-field round trip, offsets included
     REQUIRE (loaded.pattern.steps.size() == 2);
     CHECK (loaded.pattern.steps[0].offset == 1234);
@@ -2760,9 +2763,9 @@ TEST_CASE ("a v6 container round-trips the recorded offsets exactly; corrupt fie
     };
     for (const auto& corrupt : cases)
     {
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), corrupt.json).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), corrupt.json).ok);
         ProjectDoc refused;
-        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
         CHECK (reason.contains (corrupt.names));
     }
 
@@ -3005,7 +3008,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("story10-history");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -3025,12 +3028,12 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetCountInBarsCommand> (1, 2)).ok);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetQuantiseStrengthCommand> (100, 60)).ok);
     REQUIRE (stack.push (std::make_unique<gc::core::undo::QuantiseCommand>()).ok);   // strength 60 over offset 777
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
 
     ProjectDoc loadedDoc;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     gc::core::undo::UndoStack restored (loadedDoc);
     REQUIRE (restored.restoreHistory (history, reason).ok);
     CHECK (restored.depth() == 4);
@@ -3124,8 +3127,8 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     auto* quantiseRecord = new juce::DynamicObject();
     quantiseRecord->setProperty ("strength", 50);
     juce::Array<juce::var> beforeList, afterList;
-    beforeList.add ((std::int64_t) 400);
-    afterList.add ((std::int64_t) 200);
+    beforeList.add ((long long) 400);
+    afterList.add ((long long) 200);
     quantiseRecord->setProperty ("before", beforeList);
     quantiseRecord->setProperty ("after", afterList);
     gc::core::undo::CommandPair quantisePair;
@@ -3141,7 +3144,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     auto* identityQuantise = new juce::DynamicObject();
     identityQuantise->setProperty ("strength", 50);
     juce::Array<juce::var> sameList;
-    sameList.add ((std::int64_t) 400);
+    sameList.add ((long long) 400);
     identityQuantise->setProperty ("before", sameList);
     identityQuantise->setProperty ("after", sameList);
     gc::core::undo::CommandPair identityQuantisePair;
@@ -3151,7 +3154,7 @@ TEST_CASE ("the persisted history rebuilds the story-10 commands through the fac
     auto* outOfRangeQuantise = new juce::DynamicObject();
     outOfRangeQuantise->setProperty ("strength", 50);
     juce::Array<juce::var> wildList;
-    wildList.add ((std::int64_t) 805306368000);
+    wildList.add ((long long) 805306368000);
     outOfRangeQuantise->setProperty ("before", wildList);
     outOfRangeQuantise->setProperty ("after", wildList);
     gc::core::undo::CommandPair wildPair;
@@ -3171,7 +3174,7 @@ TEST_CASE ("a v7 container round-trips the melodic program: kind, zones, the sha
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-melodic");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hashA = gc::String::repeatedString ("a", 64);
     const gc::String hashB = gc::String::repeatedString ("b", 64);
 
@@ -3226,10 +3229,10 @@ TEST_CASE ("a v7 container round-trips the melodic program: kind, zones, the sha
     chordRecord.velocity = 50;
     doc.pattern.steps.push_back (chordRecord);
 
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     REQUIRE (loaded.pads.size() == 1);
@@ -3259,7 +3262,7 @@ TEST_CASE ("a v6 container migrates: every program reads drum kind, every step n
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v6-to-v7");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // A story-10 v6 file: layered drum programs, note-less steps (no kind, no
@@ -3277,11 +3280,11 @@ TEST_CASE ("a v6 container migrates: every program reads drum kind, every step n
                                                      "steps": [ { "bank": 0, "pad": 1, "step": 0, "on": 1, "velocity": 90,
                                                                   "probability": 100, "ratchet": 1, "gate": 100, "offset": -123 } ] } })");
     v6 = v6.replace ("HASH", hash);
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v6).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v6).ok);
 
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 6);   // the loaded file's provenance
     REQUIRE (doc.pads.size() == 1);
     CHECK (doc.pads[0].kind == gc::core::kPadProgramKindDrum);   // the v6→v7 migration's drum default
@@ -3294,9 +3297,9 @@ TEST_CASE ("a v6 container migrates: every program reads drum kind, every step n
 
     // The next save stamps 7 — and a v7 record REQUIRES the kind and the
     // note (the writer wrote them, so the reload is exact).
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded == doc);
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
 
@@ -3307,7 +3310,7 @@ TEST_CASE ("the v7 kind rules: a dropped kind, a mixed payload and a bad kind va
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-kind-rules");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // The pad-record fragments (escaped literals — no lone-quote raw strings).
@@ -3351,10 +3354,10 @@ TEST_CASE ("the v7 kind rules: a dropped kind, a mixed payload and a bad kind va
                                               "tracks": [], "assets": [ { "hash": "HASH" } ], "pads": PADS,
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
         json = json.replace ("PADS", corrupt.pads).replace ("HASH", hash);   // PADS first: its fragments carry HASH placeholders too
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), json).ok);
         ProjectDoc refused;
         gc::String reason;
-        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
         INFO ("the kind-rules case's refusal was: " << reason);
         CHECK (reason.contains (corrupt.names));
     }
@@ -3366,7 +3369,7 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-zone-rules");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // The zone record (escaped literals, the fields parameterized).
@@ -3411,10 +3414,10 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
                        .replace ("SHARED", "\"sharedFilter\": 0, \"sharedCutoff\": 0, \"sharedRes\": 0, \"sharedAttack\": 0,"
                                            " \"sharedDecay\": 0, \"sharedSustain\": 100, \"sharedRelease\": 10")
                        .replace ("HASH", hash);
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), json).ok);
         ProjectDoc refused;
         gc::String reason;
-        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
         INFO ("the zone-rules case's refusal was: " << reason);
         CHECK (reason.contains (corrupt.names));
     }
@@ -3430,10 +3433,10 @@ TEST_CASE ("the v7 zone rules: the key/band/tune/loop shapes and the asset invar
                                                       "sharedFilter": 0, "sharedCutoff": 0, "sharedRes": 0, "sharedAttack": 0, "sharedDecay": 0, "sharedSustain": 100, "sharedRelease": 10 } ],
                                           "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
     legal = legal.replace ("HASH", hash);
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), legal).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), legal).ok);
     ProjectDoc legalDoc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), legalDoc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), legalDoc, nullptr, reason).ok);
     REQUIRE (legalDoc.pads.size() == 1);
     REQUIRE (legalDoc.pads[0].zones.size() == 2);
     CHECK (legalDoc.pads[0].zones[0].keyLow == 60);   // the containment order: the FIRST containing zone sounds
@@ -3446,7 +3449,7 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-note-rules");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // The note range: −1 (the drum sentinel) and 0..127 are legal; −2 and
@@ -3460,22 +3463,22 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
                                                               "velocity": 90, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": NOTE } ] } })");
         return json.replace ("VERSION", gc::String (version)).replace ("HASH", hash).replace ("NOTE", noteValue);
     };
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noteFixture ("-1", 7)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), noteFixture ("-1", 7)).ok);
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     REQUIRE (doc.pattern.steps.size() == 1);
     CHECK (doc.pattern.steps[0].note == gc::core::kNoteUnset);
 
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noteFixture ("127", 7)).ok);
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), noteFixture ("127", 7)).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.pattern.steps[0].note == 127);
 
     for (const auto* bad : { "-2", "128" })
     {
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noteFixture (bad, 7)).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), noteFixture (bad, 7)).ok);
         ProjectDoc refused;
-        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
         CHECK (reason.contains ("note"));
     }
 
@@ -3487,16 +3490,16 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [ { "bank": 0, "pad": 0, "step": 0, "on": 1,
                                                               "velocity": 90, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0 } ] } })");
     v7NoNote = v7NoNote.replace ("HASH", hash);
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v7NoNote).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v7NoNote).ok);
     ProjectDoc refusedStrict;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refusedStrict, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refusedStrict, nullptr, reason).ok);
     CHECK (reason.contains ("note"));
 
     // The v6 LENIENCY: the same record without the note key reads the
     // sentinel (the migration).
     gc::String v6NoNote = v7NoNote.replace ("\"format_version\": 7", "\"format_version\": 6");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v6NoNote).ok);
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v6NoNote).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 6);
     REQUIRE (doc.pattern.steps.size() == 1);
     CHECK (doc.pattern.steps[0].note == gc::core::kNoteUnset);
@@ -3513,15 +3516,15 @@ TEST_CASE ("the v7 note rules: the range, the note-qualified uniqueness, the str
                                                               { "bank": 0, "pad": 0, "step": 0, "on": 1, "velocity": 50, "probability": 100, "ratchet": 1, "gate": 100, "offset": 0, "note": N1 } ] } })");
         return json.replace ("HASH", hash).replace ("N0", gc::String (note0)).replace ("N1", gc::String (note1));
     };
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), chord (60, 67)).ok);
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), chord (60, 67)).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     REQUIRE (doc.pattern.steps.size() == 2);
     CHECK (doc.pattern.steps[0].note == 60);   // the canonical order: the lower note first
     CHECK (doc.pattern.steps[1].note == 67);
 
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), chord (60, 60)).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), chord (60, 60)).ok);
     ProjectDoc refusedDuplicate;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refusedDuplicate, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refusedDuplicate, nullptr, reason).ok);
     CHECK (reason.contains ("duplicate pattern step"));
     CHECK (reason.contains ("note 60"));
 
@@ -3613,7 +3616,7 @@ TEST_CASE ("the v7 zone budget: a 9-zone melodic program refuses naming the 8-zo
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-zone-budget");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // NINE zones: one past the budget — the refusal names the 8-zone cap
@@ -3637,10 +3640,10 @@ TEST_CASE ("the v7 zone budget: a 9-zone melodic program refuses naming the 8-zo
                                           "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
     json = json.replace ("ZONES", zones).replace ("HASH", hash);
 
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), json).ok);
     ProjectDoc refused;
     gc::String reason;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
     INFO ("the 9-zone refusal was: " << reason);
     CHECK (reason.contains ("carries 9 zones"));
     CHECK (reason.contains ("1..8"));
@@ -3665,9 +3668,9 @@ TEST_CASE ("the v7 zone budget: a 9-zone melodic program refuses naming the 8-zo
                                          "sharedDecay": 0, "sharedSustain": 100, "sharedRelease": 10 } ],
                              "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
     json = json.replace ("ZONES", eightZones).replace ("HASH", hash);
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), json).ok);
     ProjectDoc accepted;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), accepted, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), accepted, nullptr, reason).ok);
     REQUIRE (accepted.pads.size() == 1);
     CHECK (accepted.pads[0].zones.size() == 8);   // the budget's edge
 
@@ -3678,7 +3681,7 @@ TEST_CASE ("a melodic program's undo history survives save/load/restore: the len
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-melodic-history");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hashA = gc::String::repeatedString ("a", 64);
 
     // A melodic program (the shared filter/env values NON-default — they
@@ -3722,11 +3725,11 @@ TEST_CASE ("a melodic program's undo history survives save/load/restore: the len
     REQUIRE (stack.push (std::make_unique<gc::core::undo::CommitTakeCommand> (takeEntries)).ok);
 
     // Save with the history; load in a fresh stack; the history RESTORES.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     ProjectDoc loadedDoc;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loadedDoc, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loadedDoc, &history, reason).ok);
     gc::core::undo::UndoStack restored (loadedDoc);
     REQUIRE (restored.restoreHistory (history, reason).ok);
     CHECK (restored.depth() == 2);   // both commands rebuilt (the lenient read parsed the PRESENT kind/shared keys)
@@ -3838,7 +3841,7 @@ TEST_CASE ("a v8 container round-trips the typed inserts and the master block; t
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-mixer");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     Track kick = makeTrack (1, "Kick");
@@ -3886,10 +3889,10 @@ TEST_CASE ("a v8 container round-trips the typed inserts and the master block; t
     routed.outputTrackId = 1;
     doc.pads.push_back (routed);
 
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     REQUIRE (loaded.tracks.size() == 1);
     CHECK (loaded.tracks[0].inserts[0].type == gc::core::kEffectFilter);
@@ -3911,7 +3914,7 @@ TEST_CASE ("a v7 container migrates: the placeholder inserts read as empty slots
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v7-to-v8-mixer");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
     // A v7 file: a placeholder insert string (story 3's free typeName never
     // named a real effect), no master key, one track.
@@ -3923,10 +3926,10 @@ TEST_CASE ("a v7 container migrates: the placeholder inserts read as empty slots
                                        "pads": [],
                                        "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
     v7 = v7.replace ("HASH", hash);
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v7).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v7).ok);
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 7);
     REQUIRE (doc.tracks.size() == 1);
     for (const auto& insert : doc.tracks[0].inserts)
@@ -3935,9 +3938,9 @@ TEST_CASE ("a v7 container migrates: the placeholder inserts read as empty slots
     CHECK (doc.master.inserts[0].type == gc::core::kEffectNone);
 
     // The next save stamps 8 — and a v8 record REQUIRES the master key.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (reloaded == doc);
     dir.deleteRecursively();
@@ -3947,7 +3950,7 @@ TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-ran
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-strict");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
 
     // A v8 container WITHOUT the master key: malformed, never defaulted.
@@ -3955,10 +3958,10 @@ TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-ran
                                               "count_in_bars": 1, "quantise_strength": 100,
                                               "tracks": [], "assets": [],
                                               "pads": [], "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), noMaster).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), noMaster).ok);
     ProjectDoc refused;
     gc::String reason;
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
     CHECK (reason.contains ("master"));
 
     // An insert with a type outside the built-in set.
@@ -3969,15 +3972,15 @@ TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-ran
                                               "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0, 0, 0, 0] }, { "slot": 1, "type": 0, "params": [0, 0, 0, 0] } ] },
                                               "assets": [], "pads": [],
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), badType).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), badType).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
     CHECK (reason.contains ("outside the built-in set"));
 
     // An insert parameter outside its type's range (a filter cutoff step 64).
     gc::String badParam = badType.replace ("\"type\": 7, \"params\": [0, 0, 0, 0]",
                                              "\"type\": 1, \"params\": [64, 0, 0, 0]");
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), badParam).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), badParam).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
     CHECK (reason.contains ("is outside"));
 
     // A program routed to a track id that is not a doc track (routing needs
@@ -3993,8 +3996,8 @@ TEST_CASE ("the v8 strict rules: a missing master key, a bad type, an out-of-ran
                                                           "sharedAttack": 0, "sharedDecay": 0, "sharedSustain": 100, "sharedRelease": 10 } ],
                                               "master": { "level": 1000, "inserts": [ { "slot": 0, "type": 0, "params": [0, 0, 0, 0] }, { "slot": 1, "type": 0, "params": [0, 0, 0, 0] } ] },
                                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] } })").replace ("HASH", hash);
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), routed).ok);
-    CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), refused, nullptr, reason).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), routed).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
     CHECK (reason.contains ("is not a doc track id"));
     dir.deleteRecursively();
 }
@@ -4123,7 +4126,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     gc::core::undo::CommandPair pair;
 
     auto* insertRecord = new juce::DynamicObject();
-    insertRecord->setProperty ("target", (std::int64_t) 1);
+    insertRecord->setProperty ("target", (long long) 1);
     insertRecord->setProperty ("slot", 0);
     insertRecord->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
     gc::core::project::InsertSlot after;
@@ -4147,7 +4150,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
     CHECK (masterReplay.master.level == 700);
 
     auto* sendRecord = new juce::DynamicObject();
-    sendRecord->setProperty ("id", (std::int64_t) 1);
+    sendRecord->setProperty ("id", (long long) 1);
     sendRecord->setProperty ("bus", 2);
     sendRecord->setProperty ("before", 0);
     sendRecord->setProperty ("after", 64);
@@ -4160,7 +4163,7 @@ TEST_CASE ("the story-13 factory: the setInsert/setMasterMixer/setSend records r
 
     // An identity setInsert record is not a command.
     auto* identityInsert = new juce::DynamicObject();
-    identityInsert->setProperty ("target", (std::int64_t) 1);
+    identityInsert->setProperty ("target", (long long) 1);
     identityInsert->setProperty ("slot", 0);
     identityInsert->setProperty ("before", insertToVar (gc::core::project::InsertSlot {}));
     identityInsert->setProperty ("after", insertToVar (gc::core::project::InsertSlot {}));
@@ -4204,7 +4207,7 @@ TEST_CASE ("a v9 container round-trips the typed clips and the arrangement; the 
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v9-clips");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     doc.tracks.push_back (makeTrack (1, "Kick"));
@@ -4216,10 +4219,10 @@ TEST_CASE ("a v9 container round-trips the typed clips and the arrangement; the 
     doc.arrangement.push_back ({ 1, 0, 4 });
     doc.arrangement.push_back ({ 2, 4, 8 });
 
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded == doc);
     REQUIRE (loaded.clips.size() == 2);
     CHECK (loaded.clips[0].id == 1);
@@ -4248,7 +4251,7 @@ TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects re
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v8-to-v9-clips");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
     // A v8 file: the placeholder clip/arrangement OBJECTS (story 3's sketch
     // shape) — they never carried content.
@@ -4262,17 +4265,17 @@ TEST_CASE ("a v8 container migrates: the placeholder clip/arrangement objects re
                                         "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] },
                                         "clips": {}, "arrangement": {} })");
     v8 = v8.replace ("HASH", hash);
-    REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), v8).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v8).ok);
     ProjectDoc doc;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
     CHECK (doc.formatVersion == 8);
     CHECK (doc.clips.empty());
     CHECK (doc.arrangement.empty());
     // The next save stamps the current version (story 21: 12) and the typed keys carry the arrays.
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (reloaded.clips.empty());
     CHECK (reloaded.arrangement.empty());
@@ -4286,10 +4289,10 @@ TEST_CASE ("the v9 strict rules: a dropped key, an out-of-range value, a duplica
     const auto dir = scratchDir ("v9-strict-clips");
     const auto tryLoad = [&] (const gc::String& json, gc::String& reason)
     {
-        const auto file = dir.getChildFile ("probe.gcp");
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), json).ok);
+        const auto file = dir.getChildFile (gc::toolkitText ("probe.gcp"));
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), json).ok);
         ProjectDoc doc;
-        return gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok;
+        return gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok;
     };
     const gc::String prologue = R"({ "format_version": 9, "sample_rate": 48000, "tempo": 120000, "capture_velocity": 90,
                                        "count_in_bars": 1, "quantise_strength": 100,
@@ -4589,7 +4592,7 @@ TEST_CASE ("the story-14 factory: the clip/span records rebuild both directions"
         REQUIRE (entryObject != nullptr);
         gc::core::undo::CommandPair pair;
         gc::String reason;
-        REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
+        REQUIRE (gc::core::undo::makeCommandPairFromRecord (gc::fromToolkitText (entryObject->getProperty ("op").toString()),
                                                            entryObject->getProperty ("record"), pair, reason));
         pairs.push_back (std::move (pair));
     }
@@ -4778,7 +4781,7 @@ TEST_CASE ("the loadClip record rebuilds both directions through the factory (th
     CHECK (entryObject->getProperty ("op").toString() == "loadClip");
     gc::core::undo::CommandPair pair;
     gc::String reason;
-    REQUIRE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
+    REQUIRE (gc::core::undo::makeCommandPairFromRecord (gc::fromToolkitText (entryObject->getProperty ("op").toString()),
                                                        entryObject->getProperty ("record"), pair, reason));
     // The rebuilt inverse restores the EXACT prior full vector; the rebuilt
     // forward re-applies the load.
@@ -4830,7 +4833,7 @@ TEST_CASE ("the removeTrack cascade's wrapped record rebuilds through the factor
     CHECK (recordObject->hasProperty ("removedSpans"));
     gc::core::undo::CommandPair pair;
     gc::String reason;
-    REQUIRE_MESSAGE (gc::core::undo::makeCommandPairFromRecord (entryObject->getProperty ("op").toString(),
+    REQUIRE_MESSAGE (gc::core::undo::makeCommandPairFromRecord (gc::fromToolkitText (entryObject->getProperty ("op").toString()),
                               entryObject->getProperty ("record"), pair, reason), reason);
     // The rebuilt inverse restores the track + routes + clips + spans; the
     // rebuilt forward re-removes them. (The tracks vector's ORDER differs —
@@ -4903,7 +4906,7 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const gc::String& hash)
     object->setProperty ("count_in_bars", 1);
     object->setProperty ("quantise_strength", 100);
     auto* track = new juce::DynamicObject();
-    track->setProperty ("id", (std::int64_t) 1);
+    track->setProperty ("id", (long long) 1);
     track->setProperty ("name", "Kick");
     track->setProperty ("level", 1000);
     track->setProperty ("pan", 0);
@@ -4941,7 +4944,7 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const gc::String& hash)
     master->setProperty ("inserts", masterInserts);
     object->setProperty ("master", juce::var (master));
     auto* asset = new juce::DynamicObject();
-    asset->setProperty ("hash", hash);
+    asset->setProperty ("hash", gc::toolkitText (hash));
     juce::Array<juce::var> assets;
     assets.add (juce::var (asset));
     object->setProperty ("assets", assets);
@@ -4949,13 +4952,13 @@ void seedRegionDoc (gc::core::project::ProjectDoc& doc, const gc::String& hash)
     auto* pattern = new juce::DynamicObject();
     pattern->setProperty ("length", 16);
     pattern->setProperty ("swing", 50);
-    pattern->setProperty ("seed", (std::int64_t) 1);
+    pattern->setProperty ("seed", (long long) 1);
     pattern->setProperty ("steps", juce::Array<juce::var> {});
     object->setProperty ("patterns", juce::var (pattern));
     object->setProperty ("clips", juce::Array<juce::var> {});
     object->setProperty ("arrangement", juce::Array<juce::var> {});
     object->setProperty ("regions", regions);
-    return juce::JSON::toString (juce::var (object));
+    return gc::fromToolkitText (juce::JSON::toString (juce::var (object)));
 }
 } // namespace
 
@@ -4963,7 +4966,7 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v10-regions");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
 
     ProjectDoc doc;
@@ -4972,11 +4975,11 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
     doc.regions[0].sourceOffsetFrames = 120;
     doc.regions[0].fadeInFrames = 240;
     doc.regions[0].loop = 1;
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
 
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     REQUIRE (loaded.regions.size() == 1);
     CHECK (loaded.regions[0] == doc.regions[0]);   // structural round-trip
@@ -4991,15 +4994,15 @@ TEST_CASE ("story 15: the v10 codec round-trips regions; a v9 file reads them em
                               "patterns": { "length": 16, "swing": 50, "seed": 1, "steps": [] },
                               "clips": [], "arrangement": [] })");
     v9 = v9.replace ("HASH", hash);
-    const auto v9File = dir.getChildFile ("v9.gcp");
-    REQUIRE (gc::core::project::writeAtomically (fs, v9File.getFullPathName(), v9).ok);
+    const auto v9File = dir.getChildFile (gc::toolkitText ("v9.gcp"));
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (v9File), v9).ok);
     ProjectDoc migrated;
-    REQUIRE (gc::core::project::Container::load (fs, v9File.getFullPathName(), migrated, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (v9File), migrated, nullptr, reason).ok);
     CHECK (migrated.formatVersion == 9);
     CHECK (migrated.regions.empty());
-    REQUIRE (gc::core::project::Container::save (fs, v9File.getFullPathName(), migrated, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (v9File), migrated, nullptr).ok);
     ProjectDoc restamped;
-    REQUIRE (gc::core::project::Container::load (fs, v9File.getFullPathName(), restamped, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (v9File), restamped, nullptr, reason).ok);
     CHECK (restamped.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (restamped.regions.empty());
 
@@ -5160,16 +5163,16 @@ TEST_CASE ("A1/F11: a note move survives save, reload and a strict persisted-his
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("note-move-history");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     NoteMoveFixture f;
     REQUIRE (f.stack.push (std::make_unique<gc::core::undo::SetStepNoteCommand> (0, 3, 2, 60, 64)).ok);
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), f.doc, &f.stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), f.doc, &f.stack).ok);
 
     ProjectDoc loaded;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), loaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
     REQUIRE (loaded.pattern.steps.size() == 3);
     CHECK (loaded.pattern.steps[0].note == 64);
 
@@ -5450,12 +5453,12 @@ TEST_CASE ("story 15: the region records rebuild through the factory and survive
     // (the factory rebuilds every region op).
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("region-history");
-    const auto file = dir.getChildFile ("proj.gcp");
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     ProjectDoc reloaded;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, &history, reason).ok);
     REQUIRE (reloaded.regions.size() == 1);
     CHECK (reloaded.regions[0] == after);
 
@@ -5566,12 +5569,12 @@ TEST_CASE ("story 15: an addRegion record's addedAsset round-trips save/reload; 
 
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("region-added-asset");
-    const auto file = dir.getChildFile ("proj.gcp");
-    REQUIRE (gc::core::project::Container::save (fs, file.getFullPathName(), doc, &stack).ok);
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
     ProjectDoc reloaded;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, file.getFullPathName(), reloaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, &history, reason).ok);
 
     gc::core::undo::UndoStack restoredStack (reloaded);
     REQUIRE (restoredStack.restoreHistory (history, reason).ok);
@@ -5619,21 +5622,21 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v10-region-refusals");
-    const auto file = dir.getChildFile ("proj.gcp");
+    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     const gc::String hash = gc::String::repeatedString ("a", 64);
     const auto regionVar = [] (std::int64_t id, int startBar)
     {
         auto* object = new juce::DynamicObject();
-        object->setProperty ("id", (std::int64_t) id);
-        object->setProperty ("trackId", (std::int64_t) 1);
-        object->setProperty ("name", gc::String ("Region ") + gc::String ((int) id));
-        object->setProperty ("hash", gc::String::repeatedString ("a", 64));
+        object->setProperty ("id", (long long) id);
+        object->setProperty ("trackId", (long long) 1);
+        object->setProperty ("name", gc::toolkitText (gc::String ("Region ") + gc::String ((int) id)));
+        object->setProperty ("hash", gc::toolkitText (gc::String::repeatedString ("a", 64)));
         object->setProperty ("startBar", startBar);
         object->setProperty ("lengthBars", 2);
-        object->setProperty ("sourceOffsetFrames", (std::int64_t) 0);
-        object->setProperty ("sourceLengthFrames", (std::int64_t) 48000);
-        object->setProperty ("fadeInFrames", (std::int64_t) 0);
-        object->setProperty ("fadeOutFrames", (std::int64_t) 0);
+        object->setProperty ("sourceOffsetFrames", (long long) 0);
+        object->setProperty ("sourceLengthFrames", (long long) 48000);
+        object->setProperty ("fadeInFrames", (long long) 0);
+        object->setProperty ("fadeOutFrames", (long long) 0);
         object->setProperty ("loop", 0);
         return juce::var (object);
     };
@@ -5644,10 +5647,10 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
         regions.add (regionVar (1, 0));
         regions.add (regionVar (2, 1));
         auto container = regionContainerJson (hash, regions);
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), container).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), container).ok);
         ProjectDoc doc;
         gc::String reason;
-        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
         CHECK (reason.contains ("overlap"));
         CHECK (reason.contains ("Region 1"));
     }
@@ -5658,10 +5661,10 @@ TEST_CASE ("story 15: a v10 file whose regions overlap (or break the per-track b
         for (int i = 0; i < gc::core::kMaxRegionsPerTrack + 1; ++i)
             regions.add (regionVar (i + 1, i * 4));
         auto container = regionContainerJson (hash, regions);
-        REQUIRE (gc::core::project::writeAtomically (fs, file.getFullPathName(), container).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), container).ok);
         ProjectDoc doc;
         gc::String reason;
-        CHECK_FALSE (gc::core::project::Container::load (fs, file.getFullPathName(), doc, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
         CHECK (reason.contains ("16-region budget"));
     }
 
@@ -5705,25 +5708,25 @@ TEST_CASE ("story 22: resetToNewProject opens a fresh default doc, clears the un
 {
     const auto dir = scratchDir ("story22-reset");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // A kept-library sentinel: the reset must not touch the library store.
-    const auto storeDir = juce::File (gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
+    const auto storeDir = gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
     REQUIRE (storeDir.createDirectory().wasOk());
-    REQUIRE (gc::core::project::writeAtomically (fs, storeDir.getChildFile ("kept-blob").getFullPathName(),
+    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (storeDir.getChildFile (gc::toolkitText ("kept-blob"))),
                                                  gc::String ("library bytes")).ok);
 
     gc::core::project::ProjectController controller (fs, services);
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 140000)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
     controller.requestAutosave();
     REQUIRE (controller.tick (5).ok);
-    const auto autosave = controller.autosavePathFor (project.getFullPathName());
+    const auto autosave = controller.autosavePathFor (gc::toolkitFullPath (project));
     CHECK (fileExists (fs, autosave));
 
     CHECK (controller.resetToNewProject().ok);
@@ -5732,16 +5735,16 @@ TEST_CASE ("story 22: resetToNewProject opens a fresh default doc, clears the un
     CHECK (controller.undo().redoDepth() == 0);
     CHECK (controller.undo().revision() == 0);
     CHECK_FALSE (controller.hasUnsavedChanges());       // the fresh state is on disk
-    CHECK (fileExists (fs, project.getFullPathName()));
+    CHECK (fileExists (fs, gc::toolkitFullPath (project)));
     CHECK_FALSE (fileExists (fs, autosave));            // the stale autosave is gone
-    CHECK (fileExists (fs, storeDir.getChildFile ("kept-blob").getFullPathName()));   // the library survived
+    CHECK (fileExists (fs, gc::toolkitFullPath (storeDir.getChildFile (gc::toolkitText ("kept-blob")))));   // the library survived
 
     // The on-disk project IS the fresh default with no history, and a relaunch
     // cannot restore the replaced project.
     ProjectDoc loaded;
     juce::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, project.getFullPathName(), loaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (project), loaded, &history, reason).ok);
     CHECK (loaded == ProjectDoc {});
     {
         gc::core::undo::UndoStack restored (loaded);
@@ -5751,7 +5754,7 @@ TEST_CASE ("story 22: resetToNewProject opens a fresh default doc, clears the un
     }
     REQUIRE (controller.close().ok);
     gc::core::project::ProjectController relaunched (fs, services);
-    REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+    REQUIRE (relaunched.openOrRestore (gc::toolkitFullPath (project)).ok);
     CHECK (relaunched.doc() == ProjectDoc {});
     CHECK (relaunched.undo().depth() == 0);
 
@@ -5762,11 +5765,11 @@ TEST_CASE ("story 22: a write failure leaves the old project and autosave intact
 {
     const auto dir = scratchDir ("story22-reset-refusals");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter realFs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     // Nothing open: a visible refusal.
     {
@@ -5777,23 +5780,23 @@ TEST_CASE ("story 22: a write failure leaves the old project and autosave intact
     }
 
     gc::core::project::ProjectController holder (realFs, services);
-    REQUIRE (holder.create (project.getFullPathName()).ok);
+    REQUIRE (holder.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (holder.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
     REQUIRE (holder.save().ok);
     const auto withTrack = holder.doc();
     holder.requestAutosave();
     REQUIRE (holder.tick (5).ok);
-    const auto autosave = holder.autosavePathFor (project.getFullPathName());
+    const auto autosave = holder.autosavePathFor (gc::toolkitFullPath (project));
     CHECK (fileExists (realFs, autosave));
 
     // Read-only (a second instance): refused; the doc and the history stand.
     {
         LogRecorder servicesB;
-        servicesB.appData = dir.getChildFile ("appdata-b").getFullPathName();
-        juce::File (servicesB.appData).createDirectory();
+        servicesB.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata-b")));
+        gc::toolkitFile (servicesB.appData).createDirectory();
         gc::shell::windows::PlainFsAdapter fsB;
         gc::core::project::ProjectController readonly (fsB, servicesB);
-        REQUIRE (readonly.openReadonly (project.getFullPathName()).ok);
+        REQUIRE (readonly.openReadonly (gc::toolkitFullPath (project)).ok);
         const ProjectDoc before = readonly.doc();
         const int depthBefore = readonly.undo().depth();
         auto refused = readonly.resetToNewProject();
@@ -5807,10 +5810,10 @@ TEST_CASE ("story 22: a write failure leaves the old project and autosave intact
     // and the in-memory doc is never half-reset.
     {
         gc::shell::windows::PlainFsAdapter fs;
-        const auto failedProject = dir.getChildFile ("failed.gcp");
+        const auto failedProject = dir.getChildFile (gc::toolkitText ("failed.gcp"));
         InjectingFs failing (fs);
         gc::core::project::ProjectController controller (failing, services);
-        REQUIRE (controller.create (failedProject.getFullPathName()).ok);
+        REQUIRE (controller.create (gc::toolkitFullPath (failedProject)).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
         REQUIRE (controller.save().ok);
         const auto before = controller.doc();
@@ -5822,7 +5825,7 @@ TEST_CASE ("story 22: a write failure leaves the old project and autosave intact
         failing.failWrite = false;
         ProjectDoc loaded;
         gc::String reason;
-        REQUIRE (gc::core::project::Container::load (fs, failedProject.getFullPathName(), loaded, nullptr, reason).ok);
+        REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (failedProject), loaded, nullptr, reason).ok);
         CHECK (loaded == before);                        // the old project file stands
     }
 
@@ -5839,23 +5842,23 @@ TEST_CASE ("story 22/A5: a failed superseded-autosave removal refuses the reset 
 {
     const auto dir = scratchDir ("story22-a5-remove-failure");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter realFs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     InjectingFs failing (realFs);
     gc::core::project::ProjectController controller (failing, services);
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
     REQUIRE (controller.save().ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
     controller.requestAutosave();
     REQUIRE (controller.tick (5).ok);
 
-    const auto autosave = controller.autosavePathFor (project.getFullPathName());
+    const auto autosave = controller.autosavePathFor (gc::toolkitFullPath (project));
     REQUIRE (fileExists (realFs, autosave));
-    const auto projectBytes = readFileBytes (realFs, project.getFullPathName());
+    const auto projectBytes = readFileBytes (realFs, gc::toolkitFullPath (project));
     const auto autosaveBytes = readFileBytes (realFs, autosave);
     const ProjectDoc docBefore = controller.doc();
     const int depthBefore = controller.undo().depth();
@@ -5868,16 +5871,16 @@ TEST_CASE ("story 22/A5: a failed superseded-autosave removal refuses the reset 
     CHECK (controller.doc() == docBefore);
     CHECK (controller.undo().depth() == depthBefore);
     CHECK (controller.hasUnsavedChanges() == dirtyBefore);
-    CHECK (readFileBytes (realFs, project.getFullPathName()) == projectBytes);
+    CHECK (readFileBytes (realFs, gc::toolkitFullPath (project)) == projectBytes);
     CHECK (readFileBytes (realFs, autosave) == autosaveBytes);
-    CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+    CHECK_FALSE (fileExists (realFs, gc::toolkitFullPath (project) + ".tmp"));
 
     failing.failRemovePath.clear();
     REQUIRE (controller.resetToNewProject().ok);
     CHECK_FALSE (fileExists (realFs, autosave));
     REQUIRE (controller.close().ok);
     gc::core::project::ProjectController relaunched (realFs, services);
-    REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+    REQUIRE (relaunched.openOrRestore (gc::toolkitFullPath (project)).ok);
     CHECK (relaunched.doc() == ProjectDoc {});
     CHECK (relaunched.undo().depth() == 0);
 
@@ -5888,14 +5891,14 @@ TEST_CASE ("story 22/A5: a commit failure after the autosave removal refuses, ke
 {
     const auto dir = scratchDir ("story22-a5-commit-failure");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter realFs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     InjectingFs failing (realFs);
     gc::core::project::ProjectController controller (failing, services);
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
     REQUIRE (controller.save().ok);
     const ProjectDoc savedDoc = controller.doc();
@@ -5906,9 +5909,9 @@ TEST_CASE ("story 22/A5: a commit failure after the autosave removal refuses, ke
     // genuinely dirty in-memory doc that cannot be written back.
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (3, "Hat"))).ok);
 
-    const auto autosave = controller.autosavePathFor (project.getFullPathName());
+    const auto autosave = controller.autosavePathFor (gc::toolkitFullPath (project));
     REQUIRE (fileExists (realFs, autosave));
-    const auto projectBytes = readFileBytes (realFs, project.getFullPathName());
+    const auto projectBytes = readFileBytes (realFs, gc::toolkitFullPath (project));
 
     failing.failRename = true;
     const auto refused = controller.resetToNewProject();
@@ -5918,16 +5921,16 @@ TEST_CASE ("story 22/A5: a commit failure after the autosave removal refuses, ke
     CHECK_FALSE (fileExists (realFs, autosave));
     CHECK (controller.hasUnsavedChanges());
     CHECK_FALSE (controller.doc() == ProjectDoc {});   // the old doc is still live
-    CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+    CHECK_FALSE (fileExists (realFs, gc::toolkitFullPath (project) + ".tmp"));
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (realFs, project.getFullPathName(), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (realFs, gc::toolkitFullPath (project), loaded, nullptr, reason).ok);
     CHECK (loaded == savedDoc);                    // the explicit save stands
 
     failing.failRename = false;
     REQUIRE (controller.tick (6).ok);
     CHECK (fileExists (realFs, autosave));
-    CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+    CHECK_FALSE (fileExists (realFs, gc::toolkitFullPath (project) + ".tmp"));
     ProjectDoc fromAutosave;
     REQUIRE (gc::core::project::Container::load (realFs, autosave, fromAutosave, nullptr, reason).ok);
     CHECK (fromAutosave == controller.doc());
@@ -5944,23 +5947,23 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
     // stall), never fail wrongly — the decisive assertion is the event order.
     const auto dir = scratchDir ("story22-a5-serialization");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter realFs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
     EventFs eventsFs (realFs);
 
     SUBCASE ("a tick parked on the autosave temp write serialises ahead of the reset")
     {
         auto controller = std::make_unique<gc::core::project::ProjectController> (eventsFs, services);
-        REQUIRE (controller->create (project.getFullPathName()).ok);
+        REQUIRE (controller->create (gc::toolkitFullPath (project)).ok);
         REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
         REQUIRE (controller->save().ok);
         REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
         controller->requestAutosave();
 
-        const auto autosavePath = controller->autosavePathFor (project.getFullPathName());
+        const auto autosavePath = controller->autosavePathFor (gc::toolkitFullPath (project));
         std::atomic<bool> parked { false };
         std::atomic<bool> release { false };
         eventsFs.onEvent = [&] (const gc::String& path)
@@ -5996,10 +5999,10 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
         REQUIRE (log.size() > lastParked + 1);
         CHECK (log[lastParked + 1].path == autosavePath);  // the reset's autosave check follows
         CHECK_FALSE (fileExists (realFs, autosavePath));
-        CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+        CHECK_FALSE (fileExists (realFs, gc::toolkitFullPath (project) + ".tmp"));
         REQUIRE (controller->close().ok);
         gc::core::project::ProjectController relaunched (realFs, services);
-        REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+        REQUIRE (relaunched.openOrRestore (gc::toolkitFullPath (project)).ok);
         CHECK (relaunched.doc() == ProjectDoc {});
         CHECK (relaunched.undo().depth() == 0);
     }
@@ -6007,7 +6010,7 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
     SUBCASE ("a reset parked on the project temp write serialises ahead of a tick")
     {
         auto controller = std::make_unique<gc::core::project::ProjectController> (eventsFs, services);
-        REQUIRE (controller->create (project.getFullPathName()).ok);
+        REQUIRE (controller->create (gc::toolkitFullPath (project)).ok);
         REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (1, "Kick"))).ok);
         REQUIRE (controller->save().ok);
         REQUIRE (controller->undo().push (std::make_unique<gc::core::undo::AddTrackCommand> (makeTrack (2, "Snare"))).ok);
@@ -6015,12 +6018,12 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
         REQUIRE (controller->tick (5).ok);
         controller->requestAutosave();
 
-        const auto autosavePath = controller->autosavePathFor (project.getFullPathName());
+        const auto autosavePath = controller->autosavePathFor (gc::toolkitFullPath (project));
         std::atomic<bool> parked { false };
         std::atomic<bool> release { false };
         eventsFs.onEvent = [&] (const gc::String& path)
         {
-            if (path == project.getFullPathName() + ".tmp")
+            if (path == gc::toolkitFullPath (project) + ".tmp")
             {
                 parked.store (true);
                 while (! release.load())
@@ -6046,19 +6049,19 @@ TEST_CASE ("story 22/A5: a tick overlapping the reset never re-creates the old p
         const auto log = eventsFs.events();
         std::size_t lastParked = 0;
         for (std::size_t i = 0; i < log.size(); ++i)
-            if (log[i].path == project.getFullPathName() + ".tmp")
+            if (log[i].path == gc::toolkitFullPath (project) + ".tmp")
                 lastParked = i;
         REQUIRE (log.size() > lastParked + 1);
         CHECK (log[lastParked + 1].path == autosavePath);  // the reset's autosave check, then only the tick
         CHECK_FALSE (fileExists (realFs, autosavePath));
-        CHECK_FALSE (fileExists (realFs, project.getFullPathName() + ".tmp"));
+        CHECK_FALSE (fileExists (realFs, gc::toolkitFullPath (project) + ".tmp"));
         ProjectDoc loaded;
         gc::String reason;
-        REQUIRE (gc::core::project::Container::load (realFs, project.getFullPathName(), loaded, nullptr, reason).ok);
+        REQUIRE (gc::core::project::Container::load (realFs, gc::toolkitFullPath (project), loaded, nullptr, reason).ok);
         CHECK (loaded == ProjectDoc {});
         REQUIRE (controller->close().ok);
         gc::core::project::ProjectController relaunched (realFs, services);
-        REQUIRE (relaunched.openOrRestore (project.getFullPathName()).ok);
+        REQUIRE (relaunched.openOrRestore (gc::toolkitFullPath (project)).ok);
         CHECK (relaunched.doc() == ProjectDoc {});
         CHECK (relaunched.undo().depth() == 0);
     }
@@ -6280,7 +6283,7 @@ TEST_CASE ("story 38: the import's history record round-trips through save, relo
 
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("import-pattern-history");
-    const auto filePath = dir.getChildFile ("proj.gcp");
+    const auto filePath = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     ProjectDoc doc;
     UndoStack stack (doc);
@@ -6302,12 +6305,12 @@ TEST_CASE ("story 38: the import's history record round-trips through save, relo
 
     REQUIRE (stack.push (std::make_unique<ImportPatternCommand> (1, file)).ok);
     const ProjectDoc applied = doc;
-    REQUIRE (Container::save (fs, filePath.getFullPathName(), doc, &stack).ok);
+    REQUIRE (Container::save (fs, gc::toolkitFullPath (filePath), doc, &stack).ok);
 
     ProjectDoc loaded;
     juce::var history;
     gc::String reason;
-    REQUIRE (Container::load (fs, filePath.getFullPathName(), loaded, &history, reason).ok);
+    REQUIRE (Container::load (fs, gc::toolkitFullPath (filePath), loaded, &history, reason).ok);
     CHECK (loaded.formatVersion == kCurrentFormatVersion);
     CHECK (loaded == doc);
 
@@ -6330,18 +6333,18 @@ TEST_CASE ("saveState: saved after create; unsaved after a command; autosaved af
 {
     const auto dir = scratchDir ("savestate");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj.gcp"));
 
     gc::core::project::ProjectController controller (fs, services);
     using SaveState = gc::core::project::ProjectController::SaveState;
 
     CHECK (controller.saveState (0) == SaveState::closed);   // nothing open yet
 
-    REQUIRE (controller.create (project.getFullPathName()).ok);
+    REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
     CHECK (controller.saveState (controller.undo().revision()) == SaveState::saved);
 
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
@@ -6369,7 +6372,7 @@ TEST_CASE ("saveState: saved after create; unsaved after a command; autosaved af
 
     // readOnly while open read-only.
     gc::core::project::ProjectController reader (fs, services);
-    REQUIRE (reader.openReadonly (project.getFullPathName()).ok);
+    REQUIRE (reader.openReadonly (gc::toolkitFullPath (project)).ok);
     CHECK (reader.saveState (reader.undo().revision()) == SaveState::readOnly);
     REQUIRE (reader.close().ok);
 
@@ -6380,16 +6383,16 @@ TEST_CASE ("saveState: a restore from the autosave reads autosaved; a restore fr
 {
     const auto dir = scratchDir ("savestate-restore");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile ("proj2.gcp");
+    const auto project = dir.getChildFile (gc::toolkitText ("proj2.gcp"));
     using SaveState = gc::core::project::ProjectController::SaveState;
 
     {
         gc::core::project::ProjectController controller (fs, services);
-        REQUIRE (controller.create (project.getFullPathName()).ok);
+        REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
         REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 132000)).ok);
         controller.requestAutosave();
         REQUIRE (controller.tick (1000).ok);
@@ -6397,7 +6400,7 @@ TEST_CASE ("saveState: a restore from the autosave reads autosaved; a restore fr
     }
     {
         gc::core::project::ProjectController restored (fs, services);
-        REQUIRE (restored.openOrRestore (project.getFullPathName()).ok);
+        REQUIRE (restored.openOrRestore (gc::toolkitFullPath (project)).ok);
         CHECK (restored.saveState (restored.undo().revision()) == SaveState::autosaved);
         REQUIRE (restored.save().ok);
         CHECK (restored.saveState (restored.undo().revision()) == SaveState::saved);
@@ -6405,7 +6408,7 @@ TEST_CASE ("saveState: a restore from the autosave reads autosaved; a restore fr
     }
     {
         gc::core::project::ProjectController reopened (fs, services);
-        REQUIRE (reopened.open (project.getFullPathName()).ok);
+        REQUIRE (reopened.open (gc::toolkitFullPath (project)).ok);
         CHECK (reopened.saveState (reopened.undo().revision()) == SaveState::saved);
         REQUIRE (reopened.close().ok);
     }
@@ -6449,16 +6452,16 @@ TEST_CASE ("story 34: listProjects returns only project files, sorted")
 {
     const auto dir = scratchDir ("story34-list");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
-    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("beta.gcp").getFullPathName(), "b", 1));
-    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("Alpha.gcp").getFullPathName(), "a", 1));
-    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("notes.txt").getFullPathName(), "n", 1));
-    REQUIRE (gc::testsupport::writeFileBytes (fs, projectsDir.getChildFile ("alpha.gcp-1234.autosave").getFullPathName(), "x", 1));
-    REQUIRE (projectsDir.getChildFile ("Folder.gcp").createDirectory().wasOk());
+    REQUIRE (gc::testsupport::writeFileBytes (fs, gc::toolkitFullPath (projectsDir.getChildFile (gc::toolkitText ("beta.gcp"))), "b", 1));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, gc::toolkitFullPath (projectsDir.getChildFile (gc::toolkitText ("Alpha.gcp"))), "a", 1));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, gc::toolkitFullPath (projectsDir.getChildFile (gc::toolkitText ("notes.txt"))), "n", 1));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, gc::toolkitFullPath (projectsDir.getChildFile (gc::toolkitText ("alpha.gcp-1234.autosave"))), "x", 1));
+    REQUIRE (projectsDir.getChildFile (gc::toolkitText ("Folder.gcp")).createDirectory().wasOk());
 
     gc::core::project::ProjectController controller (fs, services);
     std::vector<gc::String> names;
@@ -6470,8 +6473,8 @@ TEST_CASE ("story 34: listProjects returns only project files, sorted")
     // A missing projects directory lists as empty (a fresh install before the
     // shell creates it).
     LogRecorder servicesB;
-    servicesB.appData = dir.getChildFile ("appdata-missing").getFullPathName();
-    juce::File (servicesB.appData).createDirectory();
+    servicesB.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata-missing")));
+    gc::toolkitFile (servicesB.appData).createDirectory();
     gc::core::project::ProjectController fresh (fs, servicesB);
     std::vector<gc::String> none;
     CHECK (fresh.listProjects (none).ok);
@@ -6484,18 +6487,18 @@ TEST_CASE ("story 34: the autosave is a sibling of its project")
 {
     const auto dir = scratchDir ("story34-autosave-sibling");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    juce::File (services.appData).createDirectory();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    gc::toolkitFile (services.appData).createDirectory();
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
     gc::core::project::ProjectController controller (fs, services);
     REQUIRE (controller.createNamed ("Song").ok);
-    const auto projectPath = juce::File (gc::core::project::ProjectController::projectPathFor (services, "Song"));
+    const auto projectPath = gc::toolkitFile (gc::core::project::ProjectController::projectPathFor (services, "Song"));
     CHECK (projectPath.getParentDirectory() == projectsDir);
 
-    const auto autosave = juce::File (controller.autosavePathFor (projectPath.getFullPathName()));
+    const auto autosave = gc::toolkitFile (controller.autosavePathFor (gc::toolkitFullPath (projectPath)));
     CHECK (autosave.getParentDirectory() == projectPath.getParentDirectory());
     CHECK (autosave.getFileName().startsWith (projectPath.getFileName()));
     CHECK (autosave.getFileName().endsWith (gc::core::kAutosaveFileSuffix));
@@ -6503,11 +6506,11 @@ TEST_CASE ("story 34: the autosave is a sibling of its project")
     REQUIRE (controller.undo().push (std::make_unique<gc::core::undo::SetTempoCommand> (120000, 140000)).ok);
     controller.requestAutosave();
     REQUIRE (controller.tick (5).ok);
-    CHECK (fileExists (fs, autosave.getFullPathName()));
+    CHECK (fileExists (fs, gc::toolkitFullPath (autosave)));
 
     // Same-named projects in different directories keep distinct slots.
-    const auto dirA = dir.getChildFile ("a").getChildFile ("p.gcp").getFullPathName();
-    const auto dirB = dir.getChildFile ("b").getChildFile ("p.gcp").getFullPathName();
+    const auto dirA = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("a")).getChildFile (gc::toolkitText ("p.gcp")));
+    const auto dirB = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("b")).getChildFile (gc::toolkitText ("p.gcp")));
     CHECK (gc::core::project::ProjectController::autosavePathFor (services, dirA)
            != gc::core::project::ProjectController::autosavePathFor (services, dirB));
 
@@ -6518,16 +6521,15 @@ TEST_CASE ("story 34: migration moves the legacy project and its autosave once a
 {
     const auto dir = scratchDir ("story34-migration");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
-    const auto legacyAutosave = juce::File (services.appData)
-                                    .getChildFile ("grid-ui.gcp-" + gc::String ((std::int64_t) gc::String (legacyPath).hashCode64()) + ".autosave")
-                                    .getFullPathName();
+    const auto legacyPath = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("grid-ui.gcp")));
+    const auto legacyAutosave = gc::toolkitFullPath (gc::toolkitFile (services.appData)
+                                    .getChildFile (gc::toolkitText ("grid-ui.gcp-" + gc::String ((std::int64_t) gc::String (legacyPath).hashCode64()) + ".autosave")));
 
     {
         gc::core::project::ProjectController legacy (fs, services);
@@ -6575,16 +6577,15 @@ TEST_CASE ("story 34: a failed migration rename leaves both files and reports th
 {
     const auto dir = scratchDir ("story34-migration-fail");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter realFs;
-    const auto legacyPath = dir.getChildFile ("grid-ui.gcp").getFullPathName();
-    const auto legacyAutosave = juce::File (services.appData)
-                                    .getChildFile ("grid-ui.gcp-" + gc::String ((std::int64_t) gc::String (legacyPath).hashCode64()) + ".autosave")
-                                    .getFullPathName();
+    const auto legacyPath = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("grid-ui.gcp")));
+    const auto legacyAutosave = gc::toolkitFullPath (gc::toolkitFile (services.appData)
+                                    .getChildFile (gc::toolkitText ("grid-ui.gcp-" + gc::String ((std::int64_t) gc::String (legacyPath).hashCode64()) + ".autosave")));
     {
         gc::core::project::ProjectController legacy (realFs, services);
         REQUIRE (legacy.create (legacyPath).ok);
@@ -6617,9 +6618,9 @@ TEST_CASE ("story 34: createNamed writes the file at once and refuses an existin
 {
     const auto dir = scratchDir ("story34-createnamed");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
@@ -6675,9 +6676,9 @@ TEST_CASE ("story 34: switchTo autosaves the outgoing project, releases its lock
 {
     const auto dir = scratchDir ("story34-switch");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
@@ -6737,9 +6738,9 @@ TEST_CASE ("story 34: a switch to a corrupt project re-opens the previous one an
 {
     const auto dir = scratchDir ("story34-switch-corrupt");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
@@ -6775,9 +6776,9 @@ TEST_CASE ("story 34: the registry's active project follows the switch")
 {
     const auto dir = scratchDir ("story34-registry-switch");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
@@ -6802,7 +6803,7 @@ TEST_CASE ("story 34: the registry's active project follows the switch")
     const auto registryPath = gc::core::project::ProjectController::registryPathFor (services);
     const auto registryBytes = readFileBytes (fs, registryPath);
     const gc::String text = gc::String::fromUTF8 (registryBytes.data(), (int) registryBytes.size());
-    const juce::var parsed = juce::JSON::parse (text);
+    const juce::var parsed = juce::JSON::parse (gc::toolkitText (text));
     const auto* object = parsed.getDynamicObject();
     REQUIRE (object != nullptr);
     CHECK ((int) object->getProperty ("format") == gc::core::kProjectRegistryFormatVersion);
@@ -6820,9 +6821,9 @@ TEST_CASE ("story 34: renameOpenProject moves the project, its autosave and its 
 {
     const auto dir = scratchDir ("story34-rename");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
@@ -6897,9 +6898,9 @@ TEST_CASE ("story 34: duplicateOpenProject equals the source byte for byte and l
 {
     const auto dir = scratchDir ("story34-duplicate");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
@@ -6944,9 +6945,9 @@ TEST_CASE ("story 34: deleteProject refuses the open project and removes a close
 {
     const auto dir = scratchDir ("story34-delete");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter fs;
@@ -7004,9 +7005,9 @@ TEST_CASE ("story 34: a failed old-file cleanup after a rename is a warning, not
 {
     const auto dir = scratchDir ("story34-rename-fail");
     LogRecorder services;
-    services.appData = dir.getChildFile ("appdata").getFullPathName();
-    const auto projectsDir = juce::File (gc::core::project::ProjectController::projectsDirectoryFor (services));
-    REQUIRE (juce::File (services.appData).createDirectory().wasOk());
+    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
+    const auto projectsDir = gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services));
+    REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
     REQUIRE (projectsDir.createDirectory().wasOk());
 
     gc::shell::windows::PlainFsAdapter realFs;

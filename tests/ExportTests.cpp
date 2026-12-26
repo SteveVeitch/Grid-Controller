@@ -28,6 +28,10 @@
 #include "export/MixdownExporter.h"
 #include "project/ProjectController.h"
 #include "undo/DocCommands.h"
+#include "base/String.h"
+#include "base/AudioBuffer.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -72,9 +76,9 @@ struct ExportFixture
     {
         services.appData = "/appdata";
         const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
-        hashHex = juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString().toLowerCase();
+        hashHex = gc::fromToolkitText (juce::SHA256 (wavBytes.data(), wavBytes.size()).toHexString()).toLowerCase();
         const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
-        if (! gc::core::project::writeAtomically (fs, juce::File (storeDirectory).getChildFile (hashHex).getFullPathName(),
+        if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
                                                   wavBytes.data(), wavBytes.size()).ok)
             return false;
         if (! controller.create ("export-test.gcp").ok)

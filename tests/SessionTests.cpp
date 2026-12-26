@@ -16,6 +16,11 @@
 #include "ui/LibraryPane.h"
 #include "ui/SessionGrid.h"
 #include "ui/SampleEditor.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Time.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -28,7 +33,7 @@ juce::MouseEvent makeSessionMouseEvent (juce::Component& component, juce::Point<
     const auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, juce::ModifierKeys::leftButtonModifier, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, gc::Time (3000), position, gc::Time (3000), 1, false);
+                             &component, &component, gc::ToolkitTime (3000), position, gc::ToolkitTime (3000), 1, false);
 }
 
 struct SessionListenerRecorder final : public gc::ui::SessionGrid::Listener

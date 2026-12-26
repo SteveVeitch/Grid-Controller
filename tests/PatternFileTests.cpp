@@ -18,6 +18,8 @@
 #include "project/PatternFile.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
+#include "base/String.h"
+#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -76,12 +78,12 @@ TEST_CASE ("story 38: a serialised file parses back to the same data")
     // The file write/read round trip is atomic and returns the same data.
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("round-trip");
-    const auto file = dir.getChildFile ("Pattern-1.gcpat");
-    REQUIRE (project::PatternFile::writePatternFile (fs, file.getFullPathName(), data).ok);
-    CHECK_FALSE (juce::File (file.getFullPathName() + ".tmp").exists());
+    const auto file = dir.getChildFile (gc::toolkitText ("Pattern-1.gcpat"));
+    REQUIRE (project::PatternFile::writePatternFile (fs, gc::toolkitFullPath (file), data).ok);
+    CHECK_FALSE (gc::toolkitFile (gc::toolkitFullPath (file) + ".tmp").exists());
 
     project::PatternFileData readBack;
-    REQUIRE (project::PatternFile::readPatternFile (fs, file.getFullPathName(), readBack, reason).ok);
+    REQUIRE (project::PatternFile::readPatternFile (fs, gc::toolkitFullPath (file), readBack, reason).ok);
     CHECK (readBack == data);
 
     dir.deleteRecursively();
@@ -127,7 +129,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     rootMutate ("missing format_version", [] (juce::DynamicObject* o) { o->removeProperty ("format_version"); }, "format_version");
     rootMutate ("unsupported format_version", [] (juce::DynamicObject* o) { o->setProperty ("format_version", 2); }, "format_version");
     rootMutate ("missing name", [] (juce::DynamicObject* o) { o->removeProperty ("name"); }, "name");
-    rootMutate ("name too long", [] (juce::DynamicObject* o) { o->setProperty ("name", gc::String::repeatedString ("a", gc::core::kMaxPatternFileNameChars + 1)); }, "name");
+    rootMutate ("name too long", [] (juce::DynamicObject* o) { o->setProperty ("name", gc::toolkitText (gc::String::repeatedString ("a", gc::core::kMaxPatternFileNameChars + 1))); }, "name");
     rootMutate ("missing length", [] (juce::DynamicObject* o) { o->removeProperty ("length"); }, "length");
     rootMutate ("length too low", [] (juce::DynamicObject* o) { o->setProperty ("length", 0); }, "length");
     rootMutate ("length too high", [] (juce::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxPatternLength + 1); }, "length");
@@ -146,7 +148,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     {
         auto* roles = o->getProperty ("pad_roles").getArray();
         REQUIRE (roles != nullptr);
-        roles->set (0, gc::String::repeatedString ("r", gc::core::kMaxPatternFilePadRoleChars + 1));
+        roles->set (0, gc::toolkitText (gc::String::repeatedString ("r", gc::core::kMaxPatternFilePadRoleChars + 1)));
     }, "pad_roles");
     rootMutate ("pad_roles entry not a string", [] (juce::DynamicObject* o)
     {
@@ -170,7 +172,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
             REQUIRE (steps != nullptr);
             auto* step = steps->getReference (0).getDynamicObject();
             REQUIRE (step != nullptr);
-            step->removeProperty (field);
+            step->removeProperty (juce::Identifier (gc::toolkitText (field)));
         }, key });
     }
 
@@ -180,7 +182,7 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
     stepMutate ("step note out of range", [] (juce::DynamicObject* o) { o->setProperty ("note", 128); }, "note");
     stepMutate ("step velocity low", [] (juce::DynamicObject* o) { o->setProperty ("velocity", 0); }, "velocity");
     stepMutate ("step velocity high", [] (juce::DynamicObject* o) { o->setProperty ("velocity", 128); }, "velocity");
-    stepMutate ("step offset out of range", [] (juce::DynamicObject* o) { o->setProperty ("offset", (std::int64_t) (gc::core::kMaxStepOffsetAbsSamples + 1)); }, "offset");
+    stepMutate ("step offset out of range", [] (juce::DynamicObject* o) { o->setProperty ("offset", (long long) (gc::core::kMaxStepOffsetAbsSamples + 1)); }, "offset");
     stepMutate ("step probability high", [] (juce::DynamicObject* o) { o->setProperty ("probability", 101); }, "probability");
     stepMutate ("step ratchet high", [] (juce::DynamicObject* o) { o->setProperty ("ratchet", gc::core::kMaxRatchet + 1); }, "ratchet");
     stepMutate ("step length high", [] (juce::DynamicObject* o) { o->setProperty ("length", gc::core::kMaxStepLengthPercent + 1); }, "length");
@@ -189,10 +191,10 @@ TEST_CASE ("story 38: every missing, unknown and out-of-range key refuses naming
 
     for (const auto& row : rows)
     {
-        juce::var root = juce::JSON::parse (project::PatternFile::serialisePatternFile (base));
+        juce::var root = juce::JSON::parse (gc::toolkitText (project::PatternFile::serialisePatternFile (base)));
         REQUIRE (root.getDynamicObject() != nullptr);
         row.mutate (root);
-        const gc::String text = juce::JSON::toString (root, false);
+        const gc::String text = gc::fromToolkitText (juce::JSON::toString (root, false));
 
         project::PatternFileData parsed;
         gc::String reason;
@@ -240,16 +242,16 @@ TEST_CASE ("story 38: a file above the size cap refuses before it is read")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("cap");
-    const auto file = dir.getChildFile ("huge.gcpat");
+    const auto file = dir.getChildFile (gc::toolkitText ("huge.gcpat"));
 
     // A file one byte past the cap, containing no JSON at all: the refusal is
     // the cap guard, not a parse error.
     const std::string bytes (gc::core::kMaxPatternFileBytes + 1, 'x');
-    REQUIRE (gc::testsupport::writeFileBytes (fs, file.getFullPathName(), bytes.data(), bytes.size()));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, gc::toolkitFullPath (file), bytes.data(), bytes.size()));
 
     project::PatternFileData parsed;
     gc::String reason;
-    const auto status = project::PatternFile::readPatternFile (fs, file.getFullPathName(), parsed, reason);
+    const auto status = project::PatternFile::readPatternFile (fs, gc::toolkitFullPath (file), parsed, reason);
     CHECK_FALSE (status.ok);
     CHECK (reason.contains ("load guard"));
 
@@ -322,7 +324,7 @@ TEST_CASE ("story 38 QA: the writer refuses data the parser would refuse (one st
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("writer-validation");
-    const auto file = dir.getChildFile ("out.gcpat").getFullPathName();
+    const auto file = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("out.gcpat")));
 
     auto refused = [&] (const project::PatternFileData& bad, const char* expected)
     {
@@ -330,7 +332,7 @@ TEST_CASE ("story 38 QA: the writer refuses data the parser would refuse (one st
         INFO (expected);
         CHECK_FALSE (status.ok);
         CHECK (status.reason.contains (expected));
-        CHECK_FALSE (juce::File (file).existsAsFile());
+        CHECK_FALSE (gc::toolkitFile (file).existsAsFile());
     };
 
     auto badName = makeData();
