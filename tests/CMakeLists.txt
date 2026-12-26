@@ -107,3 +107,8 @@ add_test (NAME shell_twin_parity_check
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/shell_twin_parity.py"
             --windows "${PROJECT_SOURCE_DIR}/shells/windows/main.cpp"
             --android "${PROJECT_SOURCE_DIR}/shells/android/AndroidShell.cpp")
+
+# Story 50 (Epic 3 P4, D50-b): the tree must stay free of the old toolkit.
+add_test (NAME no_juce_check
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/no_juce_check.py"
+            --root "${PROJECT_SOURCE_DIR}")

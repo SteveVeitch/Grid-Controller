@@ -13,7 +13,7 @@ The Epic 1 retrospective is complete (`accepted-with-open-items`) and its fix-no
 | Story | Status | Capability |
 |---|---|---|
 | 1 | done | Core/shell skeleton, ports, WASAPI-exclusive first sound |
-| 2 | done | Android bring-up (AAudio exclusive) and on-device JUCE spike |
+| 2 | done | Android bring-up (AAudio exclusive) and on-device UI spike |
 | 3 | done | Project container, bounded undo stack, quiescence-gated autosave |
 | 4 | done | Sample library and import (SHA-256 importer, content-addressed store) |
 | 5 | done | Engine core — voices, mixer graph, transport, sample pool |
@@ -94,9 +94,9 @@ Touch-only, offline, permanently standalone, 64 stereo voices at 48 kHz, no exte
 
 ## Build
 
-Requirements: Windows 11, the Visual Studio C++ workload (MSVC 14.5x), CMake ≥ 3.28, Ninja, and — for Android — Android Studio's JDK 25, SDK, NDK r30, and CMake 3.31. JUCE 9.0.6 and doctest v2.4.12 are pinned and fetched at first configure (network needed once).
+Requirements: Windows 11, the Visual Studio C++ workload (MSVC 14.5x), CMake >= 3.28, Ninja, and - for Android - Android Studio's JDK 25, SDK, NDK r30, and CMake 3.31. doctest v2.4.12 is pinned and fetched at first configure (network needed once); minimp3, miniz and stb_truetype are vendored under `third_party/` (see `THIRD-PARTY-NOTICES.md`).
 
-Our code compiles under `/W4 /WX` on MSVC and `-Wall -Wextra -Werror` under the NDK; JUCE and doctest are demoted to external/system headers so their warnings can never fail our build.
+Our code compiles under `/W4 /WX` on MSVC and `-Wall -Wextra -Werror` under the NDK; doctest and the vendored third-party headers are demoted to external/system headers so their warnings can never fail our build.
 
 ### Windows test bed
 
@@ -205,4 +205,4 @@ The push guard `.githooks/pre-push` (enable once per clone: `git config core.hoo
 
 Project scaffolding is BMAD. `.agents/` holds generated skill renders and is not committed — regenerate it with the BMAD installer after cloning. OpenCode configuration lives in `.opencode/`.
 
-This project is shared under a permissive licence; every dependency must be MIT / BSD / zlib / Apache-2.0 / public domain. JUCE 9.0.6 (AGPLv3) is being removed (Epic 3, stories 40-50); `THIRD-PARTY-NOTICES.md` lands at cutover (story 50).
+This project is shared under a permissive licence; every dependency must be MIT / BSD / zlib / Apache-2.0 / public domain. The former AGPL toolkit was removed in Epic 3; dependencies are listed in `THIRD-PARTY-NOTICES.md`, the `no_juce_check` ctest keeps the tree free of it, and the project licence is MIT (`LICENSE`).

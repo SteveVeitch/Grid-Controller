@@ -1,28 +1,30 @@
 # Epic 3 pre-cutover behaviour fixtures (story 40)
 
 Recorded with the toolkit still linked, at commit `e944b89` (the last commit
-before Epic 3 starts), by `tests/tools/CaptureTool.cpp` (target
-`gc_capture_epic3`). These files are the **expected outputs** the Epic 3
-replacements (stories 42-46) must reproduce. They are committed data, not a
-ctest; the gate stays at 4/4.
+before Epic 3 starts), by the story-40 capture tool (target
+`gc_capture_epic3`, deleted in story 50). These files are the **expected
+outputs** the Epic 3 replacements (stories 42-46) must reproduce. They are
+committed data, not a ctest; the gate is 5/5 from story 50.
 
 ## Regenerate
 
-From the repository root (Windows, Release build), on story 40's commit or
-any later commit with the toolkit still linked (story 50 deletes the tool):
+The capture tool exists only in history. From the repository root with a
+scratch worktree at `e944b89` (or the last commit touching the capture tool),
+Windows Release build:
 
 ```
+git worktree add <dir> e944b89
+cd <dir>
 build-windows.bat
 build\tests\gc_capture_epic3.exe tests\fixtures\epic3
 ```
 
 The capture tool is built from the still-linked toolkit. For a scratch
-worktree at `e944b89` (before the tool existed), copy
-`tests/tools/CaptureTool.cpp` and the `gc_capture_epic3` target block from
-`tests/CMakeLists.txt` into it and run the same command. Two consecutive runs
-into empty directories must give byte-identical files (AC3, verified). The
-tool does not delete files already present in the output directory:
-regenerate into an empty directory.
+worktree at `e944b89` (before the tool existed), copy the capture tool and the
+`gc_capture_epic3` target block from the story-40 `tests/CMakeLists.txt` into
+it and run the same command. Two consecutive runs into empty directories must
+give byte-identical files (AC3, verified). The tool does not delete files
+already present in the output directory: regenerate into an empty directory.
 
 Clean-room rule: every replacement is written from these fixtures and a
 behavioural description; no toolkit source or header is copied into the
@@ -49,8 +51,8 @@ Note (story 44): the capture tool still records the toolkit's behaviour for zip/
 
 Notes:
 
-- The 64-bit float WAV is **refused** by the current guarded decode (the
-  toolkit's WAV reader accepts 8/16/24/32-bit only). `audio/manifest.tsv`
+- The 64-bit float WAV is **refused** by the current guarded decode (the old
+  toolkit's WAV reader accepted 8/16/24/32-bit only). `audio/manifest.tsv`
   records the verbatim refusal text and no decoded PCM; the replacement must
   refuse it the same way.
 - Audio inputs are committed with `git add -f` (the repository ignores audio
