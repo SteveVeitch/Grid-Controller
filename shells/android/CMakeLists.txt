@@ -10,6 +10,8 @@ cmake_minimum_required (VERSION 3.26)
 
 project (GridControllerAndroid VERSION 1.0.1 LANGUAGES C CXX)
 
+option (GC_HOST_SPIKE "Build the story-41 host spike card (off by default)" OFF)
+
 set (CMAKE_CXX_STANDARD 20)
 set (CMAKE_CXX_STANDARD_REQUIRED ON)
 set (CMAKE_CXX_EXTENSIONS OFF)
@@ -82,6 +84,16 @@ target_sources (grid_controller_android PRIVATE
     AcceptanceScenario.cpp
     SpikeUi.cpp)
 
+# Story 41 (Epic 3 P1): the host-spike card (OFF in the default build).
+if (GC_HOST_SPIKE)
+    target_sources (grid_controller_android PRIVATE
+        AndroidHost.cpp
+        AndroidHost.h)
+    target_compile_definitions (grid_controller_android PRIVATE GC_HOST_SPIKE=1)
+else()
+    target_compile_definitions (grid_controller_android PRIVATE GC_HOST_SPIKE=0)
+endif()
+
 # Story-3 ledger settle (b): the AppFsAdapter's rename atomicity, exclusive-
 # create lock + stale takeover, flush status and remove — proven on the device,
 # not just by log lines. A minimal NDK executable linking only gc_core (no JNI,
@@ -137,6 +149,14 @@ target_link_libraries (grid_controller_android PRIVATE
     gc_ui                   # the shared pad grid (story 6) — replaces the spike content
     juce::juce_gui_basics   # the UI tree's module
     aaudio)                 # the hand-written audio adapter (no juce_audio_devices)
+
+if (GC_HOST_SPIKE)
+    target_link_libraries (grid_controller_android PRIVATE
+        gc_fw_spike         # story 41: the throwaway host-spike card + Root
+        android             # ANativeWindow, AFontMatcher
+        log                 # __android_log_print
+        m)
+endif()
 
 # 16 KB page-size compatibility (spine stack: NDK r30 defaults to it; stated
 # explicitly so a toolchain change can never silently assume 4 KB pages).

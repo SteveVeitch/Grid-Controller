@@ -201,9 +201,11 @@ pinned tag; that is what the census found.)
 | Test framework | doctest 2.4.12 (unchanged) | MIT | already pinned |
 
 Each third-party file is added once (story 43 for minimp3 and miniz, story
-45 for stb_truetype) with its licence text intact and a row in the
+41 for stb_truetype) with its licence text intact and a row in the
 ARCHITECTURE-SPINE stack table and in a new `THIRD-PARTY-NOTICES.md` (story
-50), which sharing requires.
+50), which sharing requires. Story 41 vendored stb_truetype early because
+D41-b's clipped-text card exercises the real system-font path; its stack row
+and story 45's scope line were updated then.
 
 **Why not SDL3 + SDL3_ttf.** SDL3 (zlib) would remove the Win32 window, the
 Android surface and most keyboard/IME code. It was rejected for this

@@ -53,6 +53,10 @@ public class MainActivity extends Activity
 {
     private static final String TAG = "GridController";
 
+    // Story 41 (Epic 3 P1): the host-spike SurfaceView, only created when the
+    // APK is built with -Pgc.hostSpike=true (BuildConfig.HOST_SPIKE).
+    private GcSurfaceView spikeView = null;
+
     private int lastLoggedInsetTop = -1;
     private int lastLoggedInsetBottom = -1;
     private int lastLoggedInsetLeft = -1;
@@ -229,6 +233,21 @@ public class MainActivity extends Activity
         // Edge-to-edge (JuceActivity.initEdgeToEdge equivalent for API 35+).
         getWindow().setDecorFitsSystemWindows (false);
         getWindow().setNavigationBarContrastEnforced (false);
+
+        // Story 41 (Epic 3 P1): host-spike builds present our own SurfaceView
+        // instead of letting the old toolkit's peer take the content view.
+        if (BuildConfig.HOST_SPIKE)
+        {
+            final Intent launchIntent = getIntent();
+            final String benchMode = launchIntent != null
+                                         ? launchIntent.getStringExtra ("spike_bench") : null;
+            final int benchFrames = launchIntent != null
+                                        ? launchIntent.getIntExtra ("spike_frames", 240) : 240;
+            GcSurfaceView.nativeConfigure (benchMode != null ? benchMode : "", benchFrames);
+            spikeView = new GcSurfaceView (this);
+            setContentView (spikeView);
+            Log.i (TAG, "host spike: content view is GcSurfaceView (JUCE window skipped)");
+        }
 
         // Story 11 (CAP-3): the runtime RECORD_AUDIO request. The manifest
         // declares the permission; the grant is the runtime's. The C++ capture

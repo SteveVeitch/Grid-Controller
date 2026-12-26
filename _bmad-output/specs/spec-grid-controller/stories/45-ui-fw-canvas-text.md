@@ -33,7 +33,9 @@ no pane uses it yet. `[no-manual]`.
   `TextCache.{h,cpp}` (glyph cache), `FwMacros.h` (`GC_DECLARE_NON_COPYABLE`).
   Namespace `gc`. `Rectangle` is named `Rect` (a Win32 macro collision).
 - **D45-b:** text through **stb_truetype** (public domain or MIT-0; licence
-  verified in the vendored header), vendored under `third_party/stb/`.
+  verified in the vendored header), vendored under `third_party/stb/` in
+  story 41 (the host-spike card's clipped-text faces; story 45 builds the
+  real Font/Graphics/TextCache on it).
   One font file is loaded per (face, bold) pair at start; glyphs are
   rasterised per integer pixel height, cached as 8-bit coverage and blended
   in the draw colour; kerning from the font's kern table.
@@ -55,7 +57,7 @@ no pane uses it yet. `[no-manual]`.
 
 ## Scope (file by file)
 
-- New `ui/fw/` files above; `third_party/stb/stb_truetype.h`.
+- New `ui/fw/` files above (`third_party/stb/stb_truetype.h` was vendored in story 41).
 - `ui/CMakeLists.txt`: the new sources (in `gc_ui`), generated manual
   content untouched.
 - New `tests/FwCanvasTests.cpp` (pixel cases: a filled rect, a one-pixel

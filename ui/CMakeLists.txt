@@ -1,8 +1,10 @@
-# gc_ui — the shared JUCE component tree (AD-1). A client of the core: it
+# gc_ui - the shared JUCE component tree (AD-1). A client of the core: it
 # issues nothing itself, it renders state and hands gestures to the shell
-# through its listener interfaces. Consumed by BOTH shells — no per-shell UI
+# through its listener interfaces. Consumed by BOTH shells - no per-shell UI
 # forks. No platform code, no audio I/O, no storage: shell entry stays in
 # shells/ (AD-1).
+
+option (GC_HOST_SPIKE "Build the story-41 host spike card (off by default)" OFF)
 
 add_library (gc_ui STATIC
     PadGrid.h
@@ -62,3 +64,24 @@ target_link_libraries (gc_ui
     PUBLIC
         gc_core
         juce::juce_gui_basics)   # the only GUI module the shared tree needs
+
+# Story 41 (Epic 3 P1): the throwaway host-spike card through ui/fw/Root.
+# OFF by default: the default gate (ctest, the production exe and UI tests)
+# does not compile or link any of this.
+if (GC_HOST_SPIKE)
+    get_filename_component (gc_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+    add_library (gc_fw_spike STATIC
+        fw/PixelBuffer.h
+        fw/Root.h
+        fw/Root.cpp
+        fw/SpikeCanvas.h
+        fw/SpikeCanvas.cpp
+        fw/SpikeCard.h
+        fw/SpikeCard.cpp)
+    target_include_directories (gc_fw_spike PUBLIC "${gc_repo_root}")
+    if (MSVC)
+        target_compile_options (gc_fw_spike PRIVATE "/external:I${gc_repo_root}/third_party/stb")
+    else()
+        target_compile_options (gc_fw_spike PRIVATE "-isystem${gc_repo_root}/third_party/stb")
+    endif()
+endif()

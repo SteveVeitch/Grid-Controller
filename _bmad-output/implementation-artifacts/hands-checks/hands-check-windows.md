@@ -597,6 +597,16 @@ Run on the next Windows build; report one line per row (`W152 P - ...`). All fou
 - **W152** - (story 41) The host-spike card on Windows: it draws, the mouse
   drives the drag out of its box and back, the keyboard enters text into
   the field, the window resizes; record the client size and frame time.
+  - 2026-12-26 evidence (story 41, W152 stays OPEN): selftest 6/6 pass
+    (in-process WndProc drag-outside, keyboard `Gri`, scrollbar, wheel,
+    1000x700 compact=1 -> 1180x900 compact=0); client 1180x900 @ 100%
+    (dpi 96, scale 1.000); release bench full paint 0.273/0.370/0.650 ms
+    p50/p95/max + present 0.341/4.288/6.239 ms + interval
+    0.648/4.687/6.513 ms; dirty paint 0.101/0.129/0.246 + present
+    0.011/0.063/0.286 ms; fonts Verdana `verdana.ttf` / Verdana Bold
+    `verdanab.ttf` / Lucida Console `lucon.TTF`. Still OPEN: real OS mouse
+    and keyboard through the Windows input stack, and the scaled-DPI run
+    (test bed at 100%).
 - **W153** - (story 48) The full shell after the Windows cutover: every
   tab, the transport, a pad hit, a Step edit with undo and redo-by-hold,
   the sample import picker (files and a pack), the mix export picker, the

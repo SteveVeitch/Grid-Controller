@@ -5,9 +5,11 @@ cd /d "%~dp0shells\android"
 rem build-fold7.bat — build the Fold7 (Android arm64) APK via Gradle + CMake.
 rem Runs from a VS dev environment: juceaide's host bootstrap needs a compiler on PATH.
 rem Usage:
-rem   build-fold7.bat           build the debug APK
-rem   build-fold7.bat install   build + install the debug APK on the connected Fold7 and launch
-rem   build-fold7.bat release   build the release APK (the only build whose pacing numbers are meaningful)
+rem   build-fold7.bat               build the debug APK
+rem   build-fold7.bat install       build + install the debug APK on the connected Fold7 and launch
+rem   build-fold7.bat release       build the release APK (the only build whose pacing numbers are meaningful)
+rem   build-fold7.bat spike         story 41: build + install + launch the host-spike card (debug)
+rem   build-fold7.bat spike-release story 41: build the host-spike release APK (install with adb)
 
 set "VCVARS=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
 set "JAVA_HOME=C:\Program Files\Android\Android Studio\jbr"
@@ -21,14 +23,31 @@ if errorlevel 1 echo [build-fold7] vcvars64 failed & exit /b 1
 
 set "TASK=assembleDebug"
 set "APK=app\build\outputs\apk\debug\app-debug.apk"
+set "SPIKE_ARG="
 if /i "%~1"=="release" (
     set "TASK=assembleRelease"
     set "APK=app\build\outputs\apk\release\app-release.apk"
 )
+if /i "%~1"=="spike" (
+    set "TASK=installDebug"
+    set "APK=app\build\outputs\apk\debug\app-debug.apk"
+    set "SPIKE_ARG=-Pgc.hostSpike=true"
+)
+if /i "%~1"=="spike-release" (
+    set "TASK=assembleRelease"
+    set "APK=app\build\outputs\apk\release\app-release.apk"
+    set "SPIKE_ARG=-Pgc.hostSpike=true"
+)
 
 echo [build-fold7] building %TASK%...
-call gradlew.bat %TASK% --no-daemon
+call gradlew.bat %TASK% --no-daemon %SPIKE_ARG%
 if errorlevel 1 echo [build-fold7] build FAILED & exit /b 1
+
+if /i "%~1"=="spike" (
+    echo [build-fold7] launching the host-spike card...
+    "%ADB%" shell am force-stop uk.steveveitch.gridcontroller
+    "%ADB%" shell am start -n uk.steveveitch.gridcontroller/.MainActivity
+)
 
 if /i "%~1"=="install" (
     echo [build-fold7] installing on the connected device...

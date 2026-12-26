@@ -31,6 +31,13 @@
 #include <juce_gui_basics/detail/juce_ScalingHelpers.h>
 #include <jni.h>
 
+#ifndef GC_HOST_SPIKE
+    #define GC_HOST_SPIKE 0
+#endif
+#if GC_HOST_SPIKE
+    #include "AndroidHost.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -141,7 +148,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     return bytes;
 }
 
-void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
+[[maybe_unused]] void runProjectConsumeSmoke (gc::core::io::IPlatformServicesPort& services)
 {
     gc::shell::android::AppFsAdapter fs;
 
@@ -6589,7 +6596,7 @@ PadSession* livePadSession_ = nullptr;
 juce::StringArray pendingSharedUris_;
 juce::StringArray pendingSharedNames_;
 
-static void deliverPendingShared (PadSession& session)
+[[maybe_unused]] static void deliverPendingShared (PadSession& session)
 {
     if (pendingSharedUris_.isEmpty())
         return;
@@ -6611,6 +6618,11 @@ public:
     {
         juce::ignoreUnused (commandLine);
 
+#if GC_HOST_SPIKE
+        services.log (LogSeverity::info,
+                      "host spike build: GcSurfaceView card active; JUCE window skipped (story 41)");
+        return;
+#else
         services.log (LogSeverity::info,
                       "grid-controller android shell - story 10 (pad grid, sequencer Steps pane, performance ingress, record/Q/undo)");
         services.log (LogSeverity::info,
@@ -6642,6 +6654,7 @@ public:
             // Story 17 (D3): a cold share-sheet launch queued its URIs.
             deliverPendingShared (*padSession);
         }
+#endif
     }
 
     void shutdown() override
@@ -6729,6 +6742,9 @@ extern "C" JNIEXPORT void JNICALL
 Java_uk_steveveitch_gridcontroller_MainActivity_onSafeAreaInsetsChanged (JNIEnv* /*env*/, jclass /*clazz*/,
                                                                         jint bottomPx, jfloat density)
 {
+#if GC_HOST_SPIKE
+    gc::shell::android::spikeOnSafeAreaInsets (static_cast<int> (bottomPx), static_cast<float> (density));
+#else
     gc::shell::android::pendingSafeAreaBottomPx_.store (bottomPx);
     gc::shell::android::pendingSafeAreaDensity_.store (density);
     const int bottom = bottomPx;
@@ -6738,6 +6754,7 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafeAreaInsetsChanged (JNIEnv*
         if (gc::shell::android::livePadSession_ != nullptr)
             gc::shell::android::livePadSession_->applySafeAreaInsets (bottom, scale);
     });
+#endif
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -6819,12 +6836,17 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onDisplayChanged (JNIEnv* /*env*
                                                                   jint displayId, jint widthPx,
                                                                   jint heightPx, jfloat density)
 {
+#if GC_HOST_SPIKE
+    gc::shell::android::spikeOnDisplayChanged (static_cast<int> (displayId), static_cast<int> (widthPx),
+                                               static_cast<int> (heightPx), static_cast<float> (density));
+#else
     juce::MessageManager::callAsync ([displayId, widthPx, heightPx, density]
     {
         if (gc::shell::android::livePadSession_ != nullptr)
             gc::shell::android::livePadSession_->onDisplayChanged ((int) displayId, (int) widthPx,
                                                                    (int) heightPx, (float) density);
     });
+#endif
 }
 
 //==============================================================================
@@ -6853,8 +6875,12 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onPinchGesture (JNIEnv* /*env*/,
                                                                 jfloat focusX, jfloat focusY,
                                                                 jlong timeMs, jfloat scaleFactor)
 {
+#if GC_HOST_SPIKE
+    gc::shell::android::spikeOnMagnify (focusX, focusY, static_cast<long long> (timeMs), scaleFactor);
+#else
     if (gc::shell::android::livePadSession_ != nullptr)
         gc::shell::android::livePadSession_->onPinchGesture (focusX, focusY, (juce::int64) timeMs, scaleFactor);
+#endif
 }
 
 //==============================================================================

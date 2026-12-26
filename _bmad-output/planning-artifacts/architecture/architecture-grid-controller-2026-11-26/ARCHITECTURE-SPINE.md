@@ -203,7 +203,7 @@ companions:
 | doctest | 2.4.12 (MIT) |
 | minimp3 | pinned in story 44 (CC0-1.0 / public domain) |
 | miniz | pinned in story 43 (MIT) |
-| stb_truetype | pinned in story 45 (public domain or MIT-0) |
+| stb_truetype | v1.28, commit 21866938dc8288aec83f31bb02e655a0d3847cd7 (public domain / MIT-0; vendored in story 41) |
 | Windows toolchain | MSVC (VS 2022); WASAPI exclusive via the own port |
 | Android toolchain | NDK r30 (LTS), AGP 8.13.2 / Gradle 9.5.1 (corrected from 8.13 — see memlog); 16 KB-aligned (default from r28+, never assume 4 KB `PAGE_SIZE`) |
 | Android API | compile/target 37, minSdk 36 [ASSUMPTION — device baseline corrected to Android 17 / One UI 9.0 by owner] |

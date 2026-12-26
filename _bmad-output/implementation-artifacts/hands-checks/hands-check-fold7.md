@@ -542,6 +542,21 @@ All four rows are OPEN (not yet run).
   hides; fold and unfold with the card alive (the physical hinge fold);
   home and return (the surface is recreated); keep-screen-on still holds;
   the back button does what it does today. Record the frame time.
+  - 2026-12-26 evidence (story 41, F168 stays OPEN): spike release on
+    RFCY71NTX8Y (1968x2184 @ 2.625 -> 750x832): fonts Roboto-Regular.ttf
+    (sans and sans-bold both resolve to this variable file) and
+    DroidSansMono.ttf; full 240-frame bench paint p50 1.225 / p95 1.511 /
+    max 2.373 ms + present 4.284/5.877/6.080 ms (max total 8.453 ms < 12.5
+    ms), interval 8.375/10.308/10.868 ms (~119 Hz); dirty 64x32 paint
+    0.249/0.312/2.327 + present 6.823/8.072/13.817 ms; 50 adb taps counted
+    (dispatchLag 0-2 ms, mean 0.48 ms); drag outside continued=1
+    releaseOutside=1; scrollbar drag 79.4; field tap shows soft keyboard
+    (mInputShown=true), `input text Grid` + DEL -> `Gri`, outside tap
+    hides (mInputShown=false); HOME destroys and return recreates the
+    surface with no onCreate (keep-screen-on on/off/on); BACK finishes the
+    Activity; synthetic `wm size 1080x2160` -> 1968x2184 reflowed
+    411x823 -> 750x832 with no activity recreation. Still OPEN: sixteen
+    simultaneous fingers, pinch zoom, physical hinge fold, display move.
 - **F169** - (story 49) The full shell after the Android cutover, by touch
   on the cover and unfolded: every tab; the search, tag, pattern-name,
   project-rename and track-name fields with the soft keyboard; the
