@@ -34,7 +34,7 @@ void SessionGrid::paint (juce::Graphics& g)
 
         // The capture state readout (mono - the honesty rules).
         auto readout = g2.header().removeFromLeft (260).removeFromRight (150);
-        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
+        g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 12.0f, gc::Font::plain)));
         gc::String state = "idle";
         if (feed.session.captureActive)
             state = "capturing";
@@ -120,7 +120,7 @@ void SessionGrid::paint (juce::Graphics& g)
                 g.drawText (toolkitText (gc::String::fromUTF8 (cell.name)), textArea.removeFromTop (16),
                             gc::Justification::centred, 1);
                 // The follow chip + the mono length (the §5 mono-numbers rule).
-                g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain)));
+                g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 10.0f, gc::Font::plain)));
                 g.setColour (gc::Colour (Pad::detailText));
                 gc::String bottom = gc::String (cell.lengthBars) + "b";
                 if (cell.follow == gc::core::kClipFollowNextInTrack)
@@ -158,7 +158,7 @@ void SessionGrid::paint (juce::Graphics& g)
         auto lengthCell = editorLengthCell();
         g.setColour (gc::Colour (Pad::buttonIdle));
         g.fillRect (lengthCell);
-        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 13.0f, juce::Font::plain)));
+        g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 13.0f, gc::Font::plain)));
         g.setColour (gc::Colour (Pad::text));
         const int lengthValue = lengthPreview > 0 ? lengthPreview : editorLengthBars;
         g.drawText (toolkitText (gc::String::formatted ("LEN %db", lengthValue)), lengthCell, gc::Justification::centred);

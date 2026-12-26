@@ -69,10 +69,10 @@ public:
     // word-boundary wrapping with no line wider than `width` unless a single
     // word is wider than the whole line.
     static std::vector<std::string_view> wrapWords (std::string_view text, bool bold,
-                                                    const juce::Font& font, int width);
+                                                    const gc::Font& font, int width);
 
-    static juce::Font bodyFont();
-    static juce::Font boldBodyFont();
+    static gc::Font bodyFont();
+    static gc::Font boldBodyFont();
 
     void paint (juce::Graphics&) override;
     void resized() override;

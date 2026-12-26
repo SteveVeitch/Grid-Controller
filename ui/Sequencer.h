@@ -917,9 +917,9 @@ private:
         return nullptr;
     }
 
-    [[nodiscard]] static juce::Font monoFont (float size)
+    [[nodiscard]] static gc::Font monoFont (float size)
     {
-        return juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), size, juce::Font::plain));
+        return gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), size, gc::Font::plain));
     }
 
     // Starts a drag gesture if the position sits on its cell; returns true

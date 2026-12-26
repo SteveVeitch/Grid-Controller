@@ -407,7 +407,7 @@ void ProjectPane::paintList (juce::Graphics& g)
             g.drawRect (gc::Rect<int> (0, i * listRowH, listContent.getWidth(), listRowH), 2);
         }
         g.setColour (gc::Colour (Pad::text));
-        g.setFont (juce::Font (gc::Font (15.0f, isActive ? juce::Font::bold : juce::Font::plain)));
+        g.setFont (gc::Font (gc::Font (15.0f, isActive ? gc::Font::bold : gc::Font::plain)));
         g.drawText (toolkitText (names_[i]), row.reduced (12, 0), gc::Justification::centredLeft, true);
     }
 }
@@ -425,7 +425,7 @@ void ProjectPane::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::rowStripe));
         g.fillRect (h);
         g.setColour (gc::Colour (Pad::text));
-        g.setFont (juce::Font (gc::Font (16.0f, juce::Font::bold)));
+        g.setFont (gc::Font (gc::Font (16.0f, gc::Font::bold)));
         auto title = h.reduced (12, 0);
         title.removeFromRight (144);
         g.drawText (toolkitText (titleText()), title, gc::Justification::centredLeft);
@@ -499,12 +499,12 @@ void ProjectPane::paint (juce::Graphics& g)
         g.setColour (gc::Colour (Pad::dangerRefusal));
         g.drawRect (card, 2);
         g.setColour (gc::Colour (Pad::text));
-        g.setFont (juce::Font (gc::Font (14.0f, juce::Font::bold)));
+        g.setFont (gc::Font (gc::Font (14.0f, gc::Font::bold)));
         auto body = card.reduced (10, 8);
         g.drawText (toolkitText (deleteTitleText()), body.removeFromTop (28), gc::Justification::centredLeft);
         g.setColour (gc::Colour (Pad::detailText));
-        g.setFont (juce::Font (gc::Font (juce::Font::getDefaultMonospacedFontName(), 12.0f,
-                                                  juce::Font::plain)));
+        g.setFont (gc::Font (gc::Font (gc::Font::getDefaultMonospacedFontName(), 12.0f,
+                                                  gc::Font::plain)));
         g.drawFittedText (toolkitText (deleteBodyText (pendingDelete_)), body.withTrimmedBottom (rowH + 4),
                           gc::Justification::topLeft, 8, 1.0f);
 

@@ -27,7 +27,7 @@ gc::String toJuceString (std::string_view text)
     return gc::String (std::string_view (text.data(), text.size()));
 }
 
-int textWidth (const juce::Font& font, std::string_view text)
+int textWidth (const gc::Font& font, std::string_view text)
 {
     return juce::GlyphArrangement::getStringWidthInt (font, toolkitText (toJuceString (text)));
 }
@@ -69,7 +69,7 @@ std::vector<Word> tokenise (const std::vector<manual::Run>& runs)
 // Wraps styled runs into lines of words (each word its own Run). The font
 // choice follows the word's bold flag.
 std::vector<std::vector<manual::Run>> wrapRuns (const std::vector<manual::Run>& runs,
-                                                const juce::Font& plainFont, const juce::Font& boldFont,
+                                                const gc::Font& plainFont, const gc::Font& boldFont,
                                                 int maxWidth)
 {
     std::vector<std::vector<manual::Run>> wrapped;
@@ -106,7 +106,7 @@ std::vector<std::vector<manual::Run>> wrapRuns (const std::vector<manual::Run>& 
     return wrapped;
 }
 
-int runWidthInFont (const manual::Run& run, const juce::Font& plainFont, const juce::Font& boldFont)
+int runWidthInFont (const manual::Run& run, const gc::Font& plainFont, const gc::Font& boldFont)
 {
     return textWidth (run.bold ? boldFont : plainFont, run.text);
 }
@@ -120,14 +120,14 @@ ManualPane::ManualPane (Listener& listenerIn)
     setWantsKeyboardFocus (false);
 }
 
-juce::Font ManualPane::bodyFont()
+gc::Font ManualPane::bodyFont()
 {
-    return juce::Font (gc::Font (15.0f, juce::Font::plain));
+    return gc::Font (gc::Font (15.0f, gc::Font::plain));
 }
 
-juce::Font ManualPane::boldBodyFont()
+gc::Font ManualPane::boldBodyFont()
 {
-    return juce::Font (gc::Font (15.0f, juce::Font::bold));
+    return gc::Font (gc::Font (15.0f, gc::Font::bold));
 }
 
 int ManualPane::chapterCount() const noexcept
@@ -222,7 +222,7 @@ void ManualPane::scrollBy (int delta)
 }
 
 std::vector<std::string_view> ManualPane::wrapWords (std::string_view text, bool bold,
-                                                     const juce::Font& font, int width)
+                                                     const gc::Font& font, int width)
 {
     std::vector<std::string_view> linesOut;
     gc::ignoreUnused (bold);   // the caller passes the matching font (bodyFont / boldBodyFont / heading)
@@ -290,10 +290,10 @@ void ManualPane::rebuildLayout()
     const int textWidthAvail = contentWidthFor (getWidth());
     const auto& chapter = manual::content().chapters[(std::size_t) chapterIndex];
 
-    const juce::Font titleFont (gc::Font (24.0f, juce::Font::bold));
-    const juce::Font sectionFont (gc::Font (17.0f, juce::Font::bold));
-    const juce::Font plainFont = bodyFont();
-    const juce::Font boldFont = boldBodyFont();
+    const gc::Font titleFont (gc::Font (24.0f, gc::Font::bold));
+    const gc::Font sectionFont (gc::Font (17.0f, gc::Font::bold));
+    const gc::Font plainFont = bodyFont();
+    const gc::Font boldFont = boldBodyFont();
 
     int y = 0;
 
@@ -425,8 +425,8 @@ void ManualPane::paint (juce::Graphics& g)
         }
         else
         {
-            const juce::Font plainFont = bodyFont();
-            const juce::Font boldFont = boldBodyFont();
+            const gc::Font plainFont = bodyFont();
+            const gc::Font boldFont = boldBodyFont();
             const int spaceWidth = textWidth (plainFont, " ");
 
             for (const auto& line : lines)
@@ -438,12 +438,12 @@ void ManualPane::paint (juce::Graphics& g)
                 if (line.kind == ItemKind::chapterTitle)
                 {
                     g.setColour (gc::Colour (Pad::tierActive));
-                    g.setFont (juce::Font (gc::Font (24.0f, juce::Font::bold)));
+                    g.setFont (gc::Font (gc::Font (24.0f, gc::Font::bold)));
                 }
                 else if (line.kind == ItemKind::sectionTitle)
                 {
                     g.setColour (gc::Colour (Pad::text));
-                    g.setFont (juce::Font (gc::Font (17.0f, juce::Font::bold)));
+                    g.setFont (gc::Font (gc::Font (17.0f, gc::Font::bold)));
                 }
                 else
                 {
@@ -476,9 +476,9 @@ void ManualPane::paint (juce::Graphics& g)
                 for (const auto& run : line.runs)
                 {
                     g.setFont (run.bold ? boldFont : (line.kind == ItemKind::chapterTitle
-                                                          ? juce::Font (gc::Font (24.0f, juce::Font::bold))
+                                                          ? gc::Font (gc::Font (24.0f, gc::Font::bold))
                                                       : line.kind == ItemKind::sectionTitle
-                                                          ? juce::Font (gc::Font (17.0f, juce::Font::bold))
+                                                          ? gc::Font (gc::Font (17.0f, gc::Font::bold))
                                                           : plainFont));
                     if (run.bold && line.kind != ItemKind::chapterTitle && line.kind != ItemKind::sectionTitle)
                         g.setColour (gc::Colour (Pad::tierActive));
