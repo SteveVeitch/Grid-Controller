@@ -700,10 +700,10 @@ public:
             return;
         const auto dy = drawerDragStart.getY() - event.position.getY();   // up increases
         if (drawerDrag == DrawerDrag::countIn)
-            drawerPreview = juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars,
+            drawerPreview = gc::clamp (gc::core::kMinCountInBars, gc::core::kMaxCountInBars,
                                           drawerDragStartValue + (int) (dy / 16.0f + 0.5f));
         else
-            drawerPreview = juce::jlimit (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
+            drawerPreview = gc::clamp (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
                                           drawerDragStartValue + (int) (dy / 2.0f + 0.5f));
         repaint();
     }

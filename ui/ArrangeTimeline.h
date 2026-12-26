@@ -225,7 +225,7 @@ public:
         [[nodiscard]] static int ratioToX (const juce::Rectangle<int>& strip, double ratio)
         {
             return visibleHandleX (strip, strip.getX()
-                                              + (int) (juce::jlimit (0.0, 1.0, ratio) * (double) strip.getWidth()));
+                                              + (int) (gc::clamp (0.0, 1.0, ratio) * (double) strip.getWidth()));
         }
         [[nodiscard]] int trimInX() const
         {
@@ -246,19 +246,19 @@ public:
         // every drawn grip inside the strip.
         [[nodiscard]] static int visibleHandleX (const juce::Rectangle<int>& strip, int x)
         {
-            return juce::jlimit (strip.getX(), strip.getX() + juce::jmax (1, strip.getWidth()) - 1, x);
+            return gc::clamp (strip.getX(), strip.getX() + juce::jmax (1, strip.getWidth()) - 1, x);
         }
         // The drag preview's x for a source-domain / region-domain frame (the
         // same mapping trimInX/fadeInX use, clamped inside the strip).
         [[nodiscard]] int xForSourceFrame (std::int64_t frame) const
         {
             const auto total = std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
-            return ratioToX (waveStrip(), (double) juce::jlimit<std::int64_t> (0, total, frame) / (double) total);
+            return ratioToX (waveStrip(), (double) gc::clamp<std::int64_t> (0, total, frame) / (double) total);
         }
         [[nodiscard]] int xForRegionFrame (std::int64_t frame) const
         {
             const auto total = std::max<std::int64_t> (1, cardFeed.regionFramesTotal);
-            return ratioToX (fadeStrip(), (double) juce::jlimit<std::int64_t> (0, total, frame) / (double) total);
+            return ratioToX (fadeStrip(), (double) gc::clamp<std::int64_t> (0, total, frame) / (double) total);
         }
         [[nodiscard]] int fadeInX() const
         {
@@ -272,7 +272,7 @@ public:
             // Counted from the right edge, so the ratio is mirrored.
             const double ratio = (double) juce::jmin (cardFeed.region.fadeOutFrames, total) / (double) total;
             return visibleHandleX (strip, strip.getRight()
-                                              - (int) (juce::jlimit (0.0, 1.0, ratio) * (double) strip.getWidth()));
+                                              - (int) (gc::clamp (0.0, 1.0, ratio) * (double) strip.getWidth()));
         }
         [[nodiscard]] juce::Rectangle<int> trimHandleCell (int x) const
         {
@@ -357,7 +357,7 @@ public:
                 const float peak = cardFeed.peaks[(std::size_t) bucket];
                 if (peak <= 0.0f)
                     continue;
-                const int h = (int) ((double) (strip.getHeight() / 2 - 2) * (double) juce::jlimit (0.0f, 1.0f, peak));
+                const int h = (int) ((double) (strip.getHeight() / 2 - 2) * (double) gc::clamp (0.0f, 1.0f, peak));
                 const int midY = strip.getCentreY();
                 g.fillRect (x, midY - h, w, h * 2);
             }
@@ -502,28 +502,28 @@ public:
             {
                 case Drag::trimIn:
                     after.sourceOffsetFrames =
-                        juce::jlimit (std::int64_t { 0 },
+                        gc::clamp (std::int64_t { 0 },
                                       after.sourceOffsetFrames + after.sourceLengthFrames - 1, frame);
                     // The in-handle drags the trim start: the length shrinks with
                     // it, so offset + length never passes the card's source total.
                     after.sourceLengthFrames =
-                        juce::jlimit (std::int64_t { 1 },
+                        gc::clamp (std::int64_t { 1 },
                                       std::max<std::int64_t> (1, cardFeed.sourceFramesTotal - after.sourceOffsetFrames),
                                       after.sourceLengthFrames);
                     break;
                 case Drag::trimOut:
                     after.sourceLengthFrames =
-                        juce::jlimit (std::int64_t { 1 },
+                        gc::clamp (std::int64_t { 1 },
                                       std::max<std::int64_t> (1, cardFeed.sourceFramesTotal - after.sourceOffsetFrames),
                                       frame - after.sourceOffsetFrames);
                     break;
                 case Drag::fadeIn:
                     after.fadeInFrames =
-                        juce::jlimit (std::int64_t { 0 }, gc::core::kMaxRegionFadeFrames, frame);
+                        gc::clamp (std::int64_t { 0 }, gc::core::kMaxRegionFadeFrames, frame);
                     break;
                 case Drag::fadeOut:
                     after.fadeOutFrames =
-                        juce::jlimit (std::int64_t { 0 }, gc::core::kMaxRegionFadeFrames,
+                        gc::clamp (std::int64_t { 0 }, gc::core::kMaxRegionFadeFrames,
                                       cardFeed.regionFramesTotal - frame);
                     break;
                 default: break;
@@ -546,7 +546,7 @@ public:
             const std::int64_t total = (dragging == Drag::fadeIn || dragging == Drag::fadeOut)
                                            ? std::max<std::int64_t> (1, cardFeed.regionFramesTotal)
                                            : std::max<std::int64_t> (1, cardFeed.sourceFramesTotal);
-            return juce::jlimit (std::int64_t { 0 }, total,
+            return gc::clamp (std::int64_t { 0 }, total,
                                  (std::int64_t) ((double) (x - strip.getX())
                                                  / (double) std::max (1, strip.getWidth()) * (double) total));
         }
@@ -554,7 +554,7 @@ public:
         void commitStart (int startBar)
         {
             auto after = cardFeed.region;
-            after.startBar = juce::jlimit (0, gc::core::kMaxArrangementBars - after.lengthBars, startBar);
+            after.startBar = gc::clamp (0, gc::core::kMaxArrangementBars - after.lengthBars, startBar);
             if (after.startBar == cardFeed.region.startBar)
                 return;
             listener.arrangeRegionEdit (cardFeed.region, after);
@@ -563,7 +563,7 @@ public:
         void commitLength (int lengthBars)
         {
             auto after = cardFeed.region;
-            after.lengthBars = juce::jlimit (gc::core::kMinRegionLengthBars,
+            after.lengthBars = gc::clamp (gc::core::kMinRegionLengthBars,
                                              gc::core::kMaxArrangementBars - after.startBar, lengthBars);
             listener.arrangeRegionEdit (cardFeed.region, after);
             repaint();
@@ -701,14 +701,14 @@ public:
         void commitStart (int startBar)
         {
             const int length = lengthBars();
-            const int s = juce::jlimit (0, gc::core::kMaxArrangementBars - length, startBar);
+            const int s = gc::clamp (0, gc::core::kMaxArrangementBars - length, startBar);
             if (s == cardFeed.span.startBar)
                 return;
             listener.arrangeSpanMove (cardFeed.span, s, s + length);
         }
         void commitLength (int newLength)
         {
-            const int length = juce::jlimit (1, gc::core::kMaxArrangementBars - cardFeed.span.startBar, newLength);
+            const int length = gc::clamp (1, gc::core::kMaxArrangementBars - cardFeed.span.startBar, newLength);
             if (length == lengthBars())
                 return;
             listener.arrangeSpanResize (cardFeed.span, cardFeed.span.startBar + length);
@@ -1151,7 +1151,7 @@ public:
         {
             return juce::jmax (0, laneStackHeight() - laneViewport().getHeight());
         }
-        [[nodiscard]] int clampedLaneScroll (int s) const { return juce::jlimit (0, maxLaneScroll(), s); }
+        [[nodiscard]] int clampedLaneScroll (int s) const { return gc::clamp (0, maxLaneScroll(), s); }
         [[nodiscard]] int laneY (int index) const { return laneStackTop() + index * laneH - laneScroll; }
         // Story 31 (D31-d): the lane scroll bar sits at the right edge of the
         // name column with a thumb at least 44 px tall; it exists only when
@@ -1215,7 +1215,7 @@ public:
         [[nodiscard]] int barToX (int bar) const { return nameW + bar * barWidth(); }
         [[nodiscard]] int xToBar (int x) const
         {
-            return juce::jlimit (0, gc::core::kMaxArrangementBars - 1, (x - nameW) / barWidth());
+            return gc::clamp (0, gc::core::kMaxArrangementBars - 1, (x - nameW) / barWidth());
         }
         [[nodiscard]] juce::Rectangle<int> spanRect (int trackIndex, int startBar, int endBar) const
         {
@@ -1235,7 +1235,7 @@ public:
             const int centre = rect.getCentreX();
             const int w = juce::jmax (minHitW, rect.getWidth());
             int x = centre - w / 2;
-            x = juce::jlimit (body.getX(), juce::jmax (body.getX(), body.getRight() - w), x);
+            x = gc::clamp (body.getX(), juce::jmax (body.getX(), body.getRight() - w), x);
             return { x, rect.getY(), w, rect.getHeight() };
         }
         // Story 31 (D31-a): the selected region's resize grip is the right
@@ -1559,7 +1559,7 @@ public:
             // The right edge sits at bar B when the region covers [start, B];
             // the length is B - start + 1, clamped to the budget and the
             // timeline's end.
-            dragRegionLengthPreview = juce::jlimit (gc::core::kMinRegionLengthBars,
+            dragRegionLengthPreview = gc::clamp (gc::core::kMinRegionLengthBars,
                                                      gc::core::kMaxArrangementBars - dragRegion.startBar,
                                                      g.xToBar (event.position.toInt().x) + 1 - dragRegion.startBar);
             repaint();
@@ -1568,7 +1568,7 @@ public:
         if (regionDragActive)
         {
             const auto g = geometry();
-            const int newStart = juce::jlimit (0, gc::core::kMaxArrangementBars - (int) dragRegion.lengthBars,
+            const int newStart = gc::clamp (0, gc::core::kMaxArrangementBars - (int) dragRegion.lengthBars,
                                                g.xToBar (event.position.toInt().x) - dragRegionAnchorBar);
             if (newStart != dragRegion.startBar)
                 dragRegionMoved = true;
@@ -1581,14 +1581,14 @@ public:
         const auto g = geometry();
         if (dragMode == DragMode::move)
         {
-            const int newStart = juce::jlimit (0, gc::core::kMaxArrangementBars - 1, g.xToBar (event.position.toInt().x) - dragAnchorBar);
+            const int newStart = gc::clamp (0, gc::core::kMaxArrangementBars - 1, g.xToBar (event.position.toInt().x) - dragAnchorBar);
             const int spanLength = dragSpan.endBar - dragSpan.startBar;
             dragPreviewStart = newStart;
             dragPreviewEnd = juce::jmin (gc::core::kMaxArrangementBars, newStart + spanLength);
         }
         else if (dragMode == DragMode::resize)
         {
-            const int newEnd = juce::jlimit (dragSpan.startBar + 1, gc::core::kMaxArrangementBars, g.xToBar (event.position.toInt().x) + 1);
+            const int newEnd = gc::clamp (dragSpan.startBar + 1, gc::core::kMaxArrangementBars, g.xToBar (event.position.toInt().x) + 1);
             dragPreviewEnd = newEnd;
         }
         else if (dragMode == DragMode::place)

@@ -150,7 +150,7 @@ public:
 
         [[nodiscard]] int sharedValue (int paramId) const
         {
-            return sharedValues[juce::jlimit (0, 6, paramId - (int) sharedFilter)];
+            return sharedValues[gc::clamp (0, 6, paramId - (int) sharedFilter)];
         }
     };
 
@@ -358,7 +358,7 @@ public:
             gc::ignoreUnused (layer);
             const auto strip = bandStrip();
             const float fraction = (float) (x - strip.getX()) / (float) strip.getWidth();
-            return juce::jlimit (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity,
+            return gc::clamp (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity,
                                  1 + (int) (fraction * 126.0f + 0.5f));
         }
 
@@ -481,7 +481,7 @@ public:
         {
             const auto strip = keyStrip();
             const float fraction = (float) (x - strip.getX()) / (float) strip.getWidth();
-            return juce::jlimit (gc::core::kMinNote, gc::core::kMaxNote,
+            return gc::clamp (gc::core::kMinNote, gc::core::kMaxNote,
                                  (int) ((float) fraction * 127.0f + 0.5f));
         }
 
@@ -537,7 +537,7 @@ public:
             const auto strip = sourceLoopStrip();
             if (domainLength <= 0)
                 return strip.getX();
-            const double fraction = juce::jlimit (0.0, 1.0, (double) sample / (double) domainLength);
+            const double fraction = gc::clamp (0.0, 1.0, (double) sample / (double) domainLength);
             return (int) ((float) strip.getX() + (float) fraction * (float) strip.getWidth());
         }
 
@@ -546,7 +546,7 @@ public:
             const auto strip = sourceLoopStrip();
             if (domainLength <= 0)
                 return 0;
-            const double fraction = juce::jlimit (0.0, 1.0, (double) (x - strip.getX()) / (double) strip.getWidth());
+            const double fraction = gc::clamp (0.0, 1.0, (double) (x - strip.getX()) / (double) strip.getWidth());
             return (std::int64_t) (fraction * (double) domainLength);
         }
     };
@@ -586,7 +586,7 @@ public:
             return;
         const int oldContentHeight = contentHeight();
         program = summary;
-        selectedZone = juce::jlimit (-1, (int) program.zones.size() - 1, selectedZone);
+        selectedZone = gc::clamp (-1, (int) program.zones.size() - 1, selectedZone);
         geometry = Geometry::compute (getWidth(), getHeight(), (int) program.layers.size(), (int) program.zones.size());
         if (contentHeight() != oldContentHeight && onContentHeightChanged != nullptr)
             onContentHeightChanged();
@@ -867,7 +867,7 @@ public:
             if (dragParam != zoneLoopStart && dragParam != zoneLoopEnd)
                 return;
             const std::int64_t sample = geometry.xToLoop (position.x, waveDomainLength);
-            const int sampleInt = (int) juce::jlimit ((std::int64_t) 0,
+            const int sampleInt = (int) gc::clamp ((std::int64_t) 0,
                                                       juce::jmin (waveDomainLength, (std::int64_t) gc::core::kMaxDecodedSamples),
                                                       sample);
             const int otherEdge = dragParam == zoneLoopStart
@@ -1173,34 +1173,34 @@ private:
         // and the command remain the one whole-record rule).
         switch (param)
         {
-            case level:       return juce::jlimit (gc::core::kMinLevel, gc::core::kMaxLevel, value);
-            case pan:         return juce::jlimit (gc::core::kMinPan, gc::core::kMaxPan, value);
-            case tune:        return juce::jlimit (gc::core::kMinTune, gc::core::kMaxTune, value);
-            case filterType:  return juce::jlimit (0, 2, value);
-            case cutoffStep:  return juce::jlimit (gc::core::kMinFilterCutoffStep, gc::core::kMaxFilterCutoffStep, value);
-            case resonance:   return juce::jlimit (gc::core::kMinFilterResonance, gc::core::kMaxFilterResonance, value);
-            case attack:      return juce::jlimit (gc::core::kMinEnvAttackMs, gc::core::kMaxEnvAttackMs, value);
-            case decay:       return juce::jlimit (gc::core::kMinEnvDecayMs, gc::core::kMaxEnvDecayMs, value);
-            case sustain:     return juce::jlimit (gc::core::kMinEnvSustain, gc::core::kMaxEnvSustain, value);
-            case release:     return juce::jlimit (gc::core::kMinEnvReleaseMs, gc::core::kMaxEnvReleaseMs, value);
-            case chokeGroup:  return juce::jlimit (0, gc::core::kChokeGroups, value);
-            case muteGroup:   return juce::jlimit (0, gc::core::kMuteGroups, value);
+            case level:       return gc::clamp (gc::core::kMinLevel, gc::core::kMaxLevel, value);
+            case pan:         return gc::clamp (gc::core::kMinPan, gc::core::kMaxPan, value);
+            case tune:        return gc::clamp (gc::core::kMinTune, gc::core::kMaxTune, value);
+            case filterType:  return gc::clamp (0, 2, value);
+            case cutoffStep:  return gc::clamp (gc::core::kMinFilterCutoffStep, gc::core::kMaxFilterCutoffStep, value);
+            case resonance:   return gc::clamp (gc::core::kMinFilterResonance, gc::core::kMaxFilterResonance, value);
+            case attack:      return gc::clamp (gc::core::kMinEnvAttackMs, gc::core::kMaxEnvAttackMs, value);
+            case decay:       return gc::clamp (gc::core::kMinEnvDecayMs, gc::core::kMaxEnvDecayMs, value);
+            case sustain:     return gc::clamp (gc::core::kMinEnvSustain, gc::core::kMaxEnvSustain, value);
+            case release:     return gc::clamp (gc::core::kMinEnvReleaseMs, gc::core::kMaxEnvReleaseMs, value);
+            case chokeGroup:  return gc::clamp (0, gc::core::kChokeGroups, value);
+            case muteGroup:   return gc::clamp (0, gc::core::kMuteGroups, value);
             case bandLow:
-            case bandHigh:    return juce::jlimit (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity, value);
-            case sharedFilter:  return juce::jlimit (0, 2, value);
-            case sharedCutoff:  return juce::jlimit (gc::core::kMinFilterCutoffStep, gc::core::kMaxFilterCutoffStep, value);
-            case sharedRes:     return juce::jlimit (gc::core::kMinFilterResonance, gc::core::kMaxFilterResonance, value);
-            case sharedAttack:  return juce::jlimit (gc::core::kMinEnvAttackMs, gc::core::kMaxEnvAttackMs, value);
-            case sharedDecay:   return juce::jlimit (gc::core::kMinEnvDecayMs, gc::core::kMaxEnvDecayMs, value);
-            case sharedSustain: return juce::jlimit (gc::core::kMinEnvSustain, gc::core::kMaxEnvSustain, value);
-            case sharedRelease: return juce::jlimit (gc::core::kMinEnvReleaseMs, gc::core::kMaxEnvReleaseMs, value);
+            case bandHigh:    return gc::clamp (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity, value);
+            case sharedFilter:  return gc::clamp (0, 2, value);
+            case sharedCutoff:  return gc::clamp (gc::core::kMinFilterCutoffStep, gc::core::kMaxFilterCutoffStep, value);
+            case sharedRes:     return gc::clamp (gc::core::kMinFilterResonance, gc::core::kMaxFilterResonance, value);
+            case sharedAttack:  return gc::clamp (gc::core::kMinEnvAttackMs, gc::core::kMaxEnvAttackMs, value);
+            case sharedDecay:   return gc::clamp (gc::core::kMinEnvDecayMs, gc::core::kMaxEnvDecayMs, value);
+            case sharedSustain: return gc::clamp (gc::core::kMinEnvSustain, gc::core::kMaxEnvSustain, value);
+            case sharedRelease: return gc::clamp (gc::core::kMinEnvReleaseMs, gc::core::kMaxEnvReleaseMs, value);
             case zoneKeyLow:
-            case zoneKeyHigh:   return juce::jlimit (gc::core::kMinNote, gc::core::kMaxNote, value);
+            case zoneKeyHigh:   return gc::clamp (gc::core::kMinNote, gc::core::kMaxNote, value);
             case zoneBandLow:
-            case zoneBandHigh:  return juce::jlimit (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity, value);
-            case zoneTune:      return juce::jlimit (gc::core::kMinTune, gc::core::kMaxTune, value);
+            case zoneBandHigh:  return gc::clamp (gc::core::kMinBandVelocity, gc::core::kMaxBandVelocity, value);
+            case zoneTune:      return gc::clamp (gc::core::kMinTune, gc::core::kMaxTune, value);
             case zoneLoopStart:
-            case zoneLoopEnd:   return juce::jlimit (0, (int) gc::core::kMaxDecodedSamples, value);
+            case zoneLoopEnd:   return gc::clamp (0, (int) gc::core::kMaxDecodedSamples, value);
             default:          return value;
         }
     }
@@ -1264,7 +1264,7 @@ private:
             case filterType:  return value == 1 ? "LP" : value == 2 ? "HP" : "off";
             case cutoffStep:
             {
-                const float hz = gc::core::kFilterCutoffHz[juce::jlimit (0, gc::core::kMaxFilterCutoffStep, value)];
+                const float hz = gc::core::kFilterCutoffHz[gc::clamp (0, gc::core::kMaxFilterCutoffStep, value)];
                 return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + "k" : juce::String ((int) hz);
             }
             case resonance:   return juce::String (value);
@@ -1280,7 +1280,7 @@ private:
             case sharedFilter:  return value == 1 ? "LP" : value == 2 ? "HP" : "off";
             case sharedCutoff:
             {
-                const float hz = gc::core::kFilterCutoffHz[juce::jlimit (0, gc::core::kMaxFilterCutoffStep, value)];
+                const float hz = gc::core::kFilterCutoffHz[gc::clamp (0, gc::core::kMaxFilterCutoffStep, value)];
                 return hz >= 1000.0f ? juce::String (hz / 1000.0f, 1) + "k" : juce::String ((int) hz);
             }
             case sharedRes:     return juce::String (value);

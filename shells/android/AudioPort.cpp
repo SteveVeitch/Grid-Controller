@@ -250,14 +250,14 @@ StreamOpenResult AaudioAudioPort::open (const AudioStreamConfig& config, AudioCl
     {
         services_.log (LogSeverity::warning,
                        juce::String::formatted ("requested %d output channels clamped to %d (supported range 1-8)",
-                                                config.outputChannels, juce::jlimit (1, 8, config.outputChannels)));
+                                                config.outputChannels, gc::clamp (1, 8, config.outputChannels)));
     }
 
     config_.sampleRate = config.sampleRate > 0.0 ? config.sampleRate : gc::core::kDefaultSampleRateHz;
     config_.requestedBufferFrames = config.requestedBufferFrames > 0
-        ? juce::jlimit (gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames, config.requestedBufferFrames)
+        ? gc::clamp (gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames, config.requestedBufferFrames)
         : gc::core::kMaxBufferFrames;
-    config_.outputChannels = juce::jlimit (1, 8, config.outputChannels);
+    config_.outputChannels = gc::clamp (1, 8, config.outputChannels);
 
     StreamOpenResult result;
     juce::String exclusiveFailure;

@@ -18,7 +18,7 @@ inline std::int32_t quantizeSample (float value, std::int32_t fullScale) noexcep
 {
     if (! std::isfinite (value))
         value = 0.0f;
-    const float clamped = juce::jlimit (-1.0f, 1.0f, value);
+    const float clamped = gc::clamp (-1.0f, 1.0f, value);
     // The explicit symmetric rounding (never the platform's lrint mode): a
     // half away from zero in double arithmetic — deterministic on every target
     // (AD-7). The error is <= 0.5 LSB of the declared depth.

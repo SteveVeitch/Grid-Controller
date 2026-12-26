@@ -204,7 +204,7 @@ void LibraryPane::rebuildDistinctTags()
     chipWidths.clear();
     juce::Font chipFont (juce::FontOptions (12.0f));
     for (const auto& tag : distinctTags_)
-        chipWidths.push_back (juce::jlimit (56, 140,
+        chipWidths.push_back (gc::clamp (56, 140,
                                             juce::GlyphArrangement::getStringWidthInt (chipFont, tag) + 22));
 
     // A filter naming a tag that no longer exists (a tag removal through the
@@ -516,7 +516,7 @@ void LibraryPane::mouseDrag (const juce::MouseEvent& event)
     const int dy = (int) (scrollDragStart_.y - event.position.y);
     scrollOffset_ = scrollDragStartOffset_ + dy;
     const int maxOffset = juce::jmax (0, numVisibleRows() * rowHeight() - rowsArea().getHeight());
-    scrollOffset_ = juce::jlimit (0, maxOffset, scrollOffset_);
+    scrollOffset_ = gc::clamp (0, maxOffset, scrollOffset_);
     repaint();
 }
 
@@ -548,7 +548,7 @@ void LibraryPane::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWhee
         return;
     const int delta = wheel.deltaY < 0.0f ? 2 : -2;   // rows per wheel notch
     const int maxOffset = juce::jmax (0, numVisibleRows() * rowHeight() - rowsArea().getHeight());
-    const int next = juce::jlimit (0, maxOffset, scrollOffset_ + delta);
+    const int next = gc::clamp (0, maxOffset, scrollOffset_ + delta);
     if (next == scrollOffset_)
         return;
     scrollOffset_ = next;

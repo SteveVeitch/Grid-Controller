@@ -1,5 +1,5 @@
 // Story 42 (Epic 3): the core's own small math helpers, replacing the toolkit's
-// juce::jlimit / juce::jmin / juce::jmax / juce::MathConstants /
+// gc::clamp / juce::jmin / juce::jmax / juce::MathConstants /
 // gc::ignoreUnused. Behavioural spec only; no toolkit source was consulted
 // beyond the pre-cutover fixtures.
 #pragma once

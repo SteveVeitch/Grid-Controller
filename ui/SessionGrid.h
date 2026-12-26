@@ -127,7 +127,7 @@ public:
         [[nodiscard]] int nameW() const
         {
             // The name cell shrinks first; the 6 slots keep the 44 dp floor.
-            return juce::jlimit (minSlotW, 88, width - 6 * minSlotW - 6 * slotGap - 8);
+            return gc::clamp (minSlotW, 88, width - 6 * minSlotW - 6 * slotGap - 8);
         }
         [[nodiscard]] int slotW() const
         {
@@ -310,7 +310,7 @@ public:
         if (lengthDragArmed)
         {
             const int dy = lengthDragStartY - (int) event.position.getY();   // up increases
-            lengthPreview = juce::jlimit (gc::core::kMinClipLengthBars, gc::core::kMaxArrangementBars,
+            lengthPreview = gc::clamp (gc::core::kMinClipLengthBars, gc::core::kMaxArrangementBars,
                                           lengthDragStartValue + (int) (dy / 8.0f + 0.5f));
             repaint();
         }
@@ -372,8 +372,8 @@ public:
     {
         if (holdTrackIndex < 0 || holdSlotIndex < 0)
             return;
-        const auto& row = feed.session.tracks[(std::size_t) juce::jlimit (0, gc::core::kMaxTracks - 1, holdTrackIndex)];
-        const auto& cell = row.slots[(std::size_t) juce::jlimit (0, gc::core::kMaxClipsPerTrack - 1, holdSlotIndex)];
+        const auto& row = feed.session.tracks[(std::size_t) gc::clamp (0, gc::core::kMaxTracks - 1, holdTrackIndex)];
+        const auto& cell = row.slots[(std::size_t) gc::clamp (0, gc::core::kMaxClipsPerTrack - 1, holdSlotIndex)];
         if (cell.clipId == 0)
         {
             holdFired = true;
@@ -405,8 +405,8 @@ private:
 
     void openEditor (int trackIndex, int slotIndex)
     {
-        const auto& row = feed.session.tracks[(std::size_t) juce::jlimit (0, gc::core::kMaxTracks - 1, trackIndex)];
-        const auto& cell = row.slots[(std::size_t) juce::jlimit (0, gc::core::kMaxClipsPerTrack - 1, slotIndex)];
+        const auto& row = feed.session.tracks[(std::size_t) gc::clamp (0, gc::core::kMaxTracks - 1, trackIndex)];
+        const auto& cell = row.slots[(std::size_t) gc::clamp (0, gc::core::kMaxClipsPerTrack - 1, slotIndex)];
         editorOpen = true;
         editorClipId_ = cell.clipId;
         editorTrackIndex = trackIndex;
@@ -473,8 +473,8 @@ private:
         const auto g = geometry();
         const int cardW = juce::jmin (320, g.width - 16);
         const int cardH = 220;
-        const int x = juce::jlimit (8, juce::jmax (8, g.width - cardW - 8), g.width - cardW - 8);
-        const int y = juce::jlimit (8, juce::jmax (8, g.height - cardH - 8), g.height - cardH - 8);
+        const int x = gc::clamp (8, juce::jmax (8, g.width - cardW - 8), g.width - cardW - 8);
+        const int y = gc::clamp (8, juce::jmax (8, g.height - cardH - 8), g.height - cardH - 8);
         return { x, y, cardW, cardH };
     }
     [[nodiscard]] juce::Rectangle<int> editorNameCell() const

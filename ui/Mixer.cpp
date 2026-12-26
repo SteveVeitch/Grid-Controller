@@ -279,12 +279,12 @@ void Mixer::mouseDown (const juce::MouseEvent& event)
             for (int i = 0; i < feed.mixer.trackCount; ++i)
                 if (feed.mixer.tracks[i].trackId == insertSelTrackId)
                     index = i;
-            index = juce::jlimit (0, feed.mixer.trackCount, index + direction);
+            index = gc::clamp (0, feed.mixer.trackCount, index + direction);
             if (index == feed.mixer.trackCount)
                 insertSelTrackId = -1;
             else if (index >= 0 && index < feed.mixer.trackCount)
                 insertSelTrackId = feed.mixer.tracks[index].trackId;
-            insertSelSlot = juce::jlimit (0, (insertSelTrackId == -1 ? gc::core::kMaxMasterInserts
+            insertSelSlot = gc::clamp (0, (insertSelTrackId == -1 ? gc::core::kMaxMasterInserts
                                                                      : gc::core::kMaxInsertsPerTrack) - 1,
                                           insertSelSlot);
             repaint();
@@ -294,13 +294,13 @@ void Mixer::mouseDown (const juce::MouseEvent& event)
         if (geometry.insertTrackNext().contains (position)) { moveTrack (1); return; }
         if (geometry.insertSlotPrev().contains (position))
         {
-            insertSelSlot = juce::jlimit (0, slotCount - 1, insertSelSlot - 1);
+            insertSelSlot = gc::clamp (0, slotCount - 1, insertSelSlot - 1);
             repaint();
             return;
         }
         if (geometry.insertSlotNext().contains (position))
         {
-            insertSelSlot = juce::jlimit (0, slotCount - 1, insertSelSlot + 1);
+            insertSelSlot = gc::clamp (0, slotCount - 1, insertSelSlot + 1);
             repaint();
             return;
         }
@@ -492,19 +492,19 @@ void Mixer::mouseDrag (const juce::MouseEvent& event)
     switch (drag)
     {
         case Drag::level:
-            dragPreview = juce::jlimit (gc::core::kMinLevel, gc::core::kMaxLevel, dragStartValue + dy * 4);
+            dragPreview = gc::clamp (gc::core::kMinLevel, gc::core::kMaxLevel, dragStartValue + dy * 4);
             listener.mixerLevelPanPreview (dragTrackId, dragPreview, -101);   // -101 = "pan unchanged" (the preview path's unchanged fields)
             break;
         case Drag::pan:
-            dragPreview = juce::jlimit (gc::core::kMinPan, gc::core::kMaxPan, dragStartValue + dy);
+            dragPreview = gc::clamp (gc::core::kMinPan, gc::core::kMaxPan, dragStartValue + dy);
             listener.mixerLevelPanPreview (dragTrackId, -1, dragPreview);     // -1 = "level unchanged"
             break;
         case Drag::send:
-            dragPreview = juce::jlimit (0, 127, dragStartValue + dy);
+            dragPreview = gc::clamp (0, 127, dragStartValue + dy);
             listener.mixerSendPreview (dragTrackId, dragBus, dragPreview);
             break;
         case Drag::masterLevel:
-            dragPreview = juce::jlimit (gc::core::kMinLevel, gc::core::kMaxLevel, dragStartValue + dy * 4);
+            dragPreview = gc::clamp (gc::core::kMinLevel, gc::core::kMaxLevel, dragStartValue + dy * 4);
             listener.mixerMasterLevelPreview (dragPreview);
             break;
         case Drag::insertParam:
@@ -518,7 +518,7 @@ void Mixer::mouseDrag (const juce::MouseEvent& event)
                 min = range.min;
                 max = range.max;
             }
-            dragPreview = juce::jlimit (min, max, dragStartValue + dy);
+            dragPreview = gc::clamp (min, max, dragStartValue + dy);
             const std::int64_t target = dragTarget == 1 ? gc::core::kNoTrackId : dragTrackId;
             listener.mixerInsertParamPreview (target, dragSlot, dragParam, dragPreview);
             break;

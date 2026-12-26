@@ -165,9 +165,9 @@ CaptureStreamOpenResult AaudioCapturePort::open (const AudioCaptureConfig& confi
 
     config_.sampleRate = config.sampleRate > 0.0 ? config.sampleRate : gc::core::kDefaultSampleRateHz;
     config_.requestedBufferFrames = config.requestedBufferFrames > 0
-        ? juce::jlimit (gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames, config.requestedBufferFrames)
+        ? gc::clamp (gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames, config.requestedBufferFrames)
         : gc::core::kMaxBufferFrames;
-    config_.inputChannels = juce::jlimit (1, gc::core::kMaxImportChannels, config.inputChannels);
+    config_.inputChannels = gc::clamp (1, gc::core::kMaxImportChannels, config.inputChannels);
 
     CaptureStreamOpenResult result;
     juce::String exclusiveFailure;

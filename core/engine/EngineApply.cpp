@@ -30,7 +30,7 @@ void Engine::applyTransportPlayCommand (EngineCommand& command)
         if (desired_.recordArmed && ! desired_.playbackOnly && ! rtPlayingNow() && capturePending_ == false)
         {
             const auto& doc = controller_.doc();   // engine thread only (AD-3)
-            if (juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars) > 0)
+            if (gc::clamp (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars) > 0)
             {
                 RtTelemetryFrame rt;
                 gc::ignoreUnused (rtTelemetry_.read (rt));

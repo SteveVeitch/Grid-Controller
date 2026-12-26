@@ -31,7 +31,7 @@ int clampCounted (int value, int low, int high, std::vector<PackImporter::Unsupp
 {
     if (value < low || value > high)
         countKind (list, kind, 1);
-    return juce::jlimit (low, high, value);
+    return gc::clamp (low, high, value);
 }
 
 juce::String childText (const juce::XmlElement& scope, const char* name, const juce::String& fallback)

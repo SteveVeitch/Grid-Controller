@@ -1357,7 +1357,7 @@ bool Engine::sequencerWindowStale()
     }
     // The re-scope trigger: the playhead entered the window's second pass.
     const auto& doc = controller_.doc();   // engine thread only (AD-3)
-    const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
+    const int length = gc::clamp (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
     const std::int64_t passIndex = seq::passIndexAt (desired_.streamRateHz, desired_.tempoMilliBpm, length, lastSeqPlayhead_);
     return passIndex * (std::int64_t) length > seqResolvedFirstSixteenth_;
 }
@@ -1376,7 +1376,7 @@ void Engine::rebuildSequencerWindow()
     seqResolvedLocateSeq_ = desired_.opLocateSeq;
 
     const auto& doc = controller_.doc();   // engine thread only (AD-3)
-    const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
+    const int length = gc::clamp (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
 
     // Story 14 (D1/AD-15): the composite — when any track carries an active
     // clip the ONE scheduler resolves the COMPOSITE (the active clips' steps
@@ -1451,7 +1451,7 @@ void Engine::rebuildSequencerWindow()
     desired_.repeatWindow = seq::ResolvedWindow {};
     if (desired_.noteRepeatEnabled)
     {
-        const int swing = juce::jlimit (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent, doc.pattern.swing);
+        const int swing = gc::clamp (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent, doc.pattern.swing);
         seq::ResolvedWindow& repeat = desired_.repeatWindow;
         for (std::int64_t m = input.firstSixteenth; m < input.horizonSixteenth; ++m)
         {
@@ -1571,7 +1571,7 @@ void Engine::scheduleCountIn (const RtTelemetryFrame& rt)
     const auto& doc = controller_.doc();   // engine thread only (AD-3)
     const int rateHz = desired_.streamRateHz;
     const int tempo = desired_.tempoMilliBpm;
-    const int bars = juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars);
+    const int bars = gc::clamp (gc::core::kMinCountInBars, gc::core::kMaxCountInBars, doc.countInBars);
     // The effective playhead: a locate the engine has COMMANDED but whose
     // application has not reached the telemetry resolves to its TARGET (the
     // telemetry playhead lags at most one buffer behind the RT's application
@@ -1725,8 +1725,8 @@ void Engine::drainRecordedHits()
         }
 
         const auto& doc = controller_.doc();   // engine thread only (AD-3)
-        const int length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
-        const int swing = juce::jlimit (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent, doc.pattern.swing);
+        const int length = gc::clamp (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, doc.pattern.length);
+        const int swing = gc::clamp (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent, doc.pattern.swing);
         if (hit.captureTransport < 0 || hit.captureTransport > seq::maxSafeGridPosition (tempo))
         {
             // The envelope refusal (the ring-full path's visible posture):

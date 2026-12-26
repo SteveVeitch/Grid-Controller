@@ -148,9 +148,9 @@ StreamOpenResult WasapiAudioPort::open (const AudioStreamConfig& config, AudioCl
     client_ = &client;
     config_.sampleRate = config.sampleRate > 0.0 ? config.sampleRate : gc::core::kDefaultSampleRateHz;
     config_.requestedBufferFrames = config.requestedBufferFrames > 0
-        ? juce::jlimit (gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames, config.requestedBufferFrames)
+        ? gc::clamp (gc::core::kMinBufferFrames, gc::core::kMaxBufferFrames, config.requestedBufferFrames)
         : gc::core::kMaxBufferFrames;
-    config_.outputChannels = juce::jlimit (1, 8, config.outputChannels);
+    config_.outputChannels = gc::clamp (1, 8, config.outputChannels);
 
     StreamOpenResult result;
 
@@ -811,7 +811,7 @@ void WasapiAudioPort::renderChunk (RtSession& session, std::uint32_t frames)
             for (std::uint32_t i = 0; i < frames; ++i)
                 for (int ch = 0; ch < session.channels; ++ch)
                 {
-                    const auto clipped = juce::jlimit (-1.0f, 1.0f, planes[ch][i]);
+                    const auto clipped = gc::clamp (-1.0f, 1.0f, planes[ch][i]);
                     dst[i * session.channels + ch] = static_cast<std::int16_t> (clipped * 32767.0f);
                 }
         }

@@ -377,7 +377,7 @@ void Sequencer::paint (juce::Graphics& g)
                                  ? dragPreview
                                  : step->velocity;
         const int usable = bar.getHeight() - 8;
-        const int barHeight = juce::jlimit (0, usable, velocity * usable / gc::core::kMaxVelocity);
+        const int barHeight = gc::clamp (0, usable, velocity * usable / gc::core::kMaxVelocity);
         const auto fill = bar.withTop (bar.getBottom() - barHeight).reduced (1, 0);
         g.setColour (juce::Colour (step->on != 0 ? Pad::padAssigned : Pad::detailText));
         g.fillRect (fill);
@@ -502,7 +502,7 @@ void Sequencer::paint (juce::Graphics& g)
                                      ? dragPreview
                                      : record.velocity;
             // The cell's fill = the velocity (the lane's value IS the fill).
-            const int barHeight = juce::jlimit (0, cell.getHeight(), velocity * cell.getHeight() / gc::core::kMaxVelocity);
+            const int barHeight = gc::clamp (0, cell.getHeight(), velocity * cell.getHeight() / gc::core::kMaxVelocity);
             auto fill = cell.withTop (cell.getBottom() - barHeight).reduced (1, 0);
             g.setColour (juce::Colour (beingMoved ? Pad::tierActive : record.on != 0 ? Pad::padAssigned : Pad::detailText));
             g.fillRect (fill);
@@ -821,19 +821,19 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
     switch (drag)
     {
         case Drag::lane:
-            dragPreview = juce::jlimit (gc::core::kMinStepVelocity, gc::core::kMaxVelocity,
+            dragPreview = gc::clamp (gc::core::kMinStepVelocity, gc::core::kMaxVelocity,
                                         dragStartValue + (int) (dy + 0.5f));
             break;
         case Drag::editorVelocity:
-            dragPreview = juce::jlimit (gc::core::kMinStepVelocity, gc::core::kMaxVelocity,
+            dragPreview = gc::clamp (gc::core::kMinStepVelocity, gc::core::kMaxVelocity,
                                         dragStartValue + (int) (dy + 0.5f));
             break;
         case Drag::editorProbability:
-            dragPreview = juce::jlimit (gc::core::kMinStepProbability, gc::core::kMaxStepProbability,
+            dragPreview = gc::clamp (gc::core::kMinStepProbability, gc::core::kMaxStepProbability,
                                         dragStartValue + (int) (dy / 2.0f + 0.5f));
             break;
         case Drag::editorRatchet:
-            dragPreview = juce::jlimit (gc::core::kMinRatchet, gc::core::kMaxRatchet,
+            dragPreview = gc::clamp (gc::core::kMinRatchet, gc::core::kMaxRatchet,
                                         dragStartValue + (int) (dy / 12.0f + 0.5f));
             break;
         case Drag::editorLength:
@@ -845,31 +845,31 @@ void Sequencer::mouseDrag (const juce::MouseEvent& event)
             dragPreview = lengthAfterDrag (dragStartValue, (int) dy);
             break;
         case Drag::settingsLength:
-            dragPreview = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength,
+            dragPreview = gc::clamp (gc::core::kMinPatternLength, gc::core::kMaxPatternLength,
                                         dragStartValue + (int) (dy / 4.0f + 0.5f));
             break;
         case Drag::settingsSwing:
-            dragPreview = juce::jlimit (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent,
+            dragPreview = gc::clamp (gc::core::kMinSwingPercent, gc::core::kMaxSwingPercent,
                                         dragStartValue + (int) (dy / 2.0f + 0.5f));
             break;
         case Drag::settingsCountIn:
             // Story 10: a deliberate slow drag for the 0..2 bar range.
-            dragPreview = juce::jlimit (gc::core::kMinCountInBars, gc::core::kMaxCountInBars,
+            dragPreview = gc::clamp (gc::core::kMinCountInBars, gc::core::kMaxCountInBars,
                                         dragStartValue + (int) (dy / 16.0f + 0.5f));
             break;
         case Drag::settingsStrength:
-            dragPreview = juce::jlimit (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
+            dragPreview = gc::clamp (gc::core::kMinQuantiseStrength, gc::core::kMaxQuantiseStrength,
                                         dragStartValue + (int) (dy / 2.0f + 0.5f));
             break;
         case Drag::noteLane:
             // Story 12: the selected note record's velocity (the lane's value).
-            dragPreview = juce::jlimit (gc::core::kMinStepVelocity, gc::core::kMaxVelocity,
+            dragPreview = gc::clamp (gc::core::kMinStepVelocity, gc::core::kMaxVelocity,
                                         dragStartValue + (int) (dy + 0.5f));
             break;
         case Drag::noteMove:
             // Story 12: the record's NOTE (the cell's vertical drag — up
             // raises the key over the mapped range, 1 semitone per 8 px).
-            dragPreview = juce::jlimit (noteKeyBase, gc::core::kMaxNote,
+            dragPreview = gc::clamp (noteKeyBase, gc::core::kMaxNote,
                                         dragStartValue + (int) (dy / 8.0f + 0.5f));
             break;
         case Drag::noteScroll:
@@ -955,7 +955,7 @@ void Sequencer::mouseUp (const juce::MouseEvent& event)
                                                                            : gc::core::kStepLengthNatural;
             const int clamped = target == gc::core::kStepLengthNatural
                                     ? gc::core::kStepLengthNatural
-                                    : juce::jlimit (gc::core::kMinStepLengthPercent,
+                                    : gc::clamp (gc::core::kMinStepLengthPercent,
                                                     gc::core::kMaxStepLengthPercent, target);
             if (clamped != step->length)
                 listener.sequencerStepEdited (bank, selectedRow, selectedStep, (int) StepField::length, clamped,
@@ -1107,10 +1107,10 @@ int Sequencer::lengthDragAxis (int lengthValue) noexcept
         return lengthValue * kLengthAxisPercentPx;
     if (lengthValue <= kLengthAxisOneBarPercent)
     {
-        const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthNotches, lengthValue / 100);
+        const int sixteenths = gc::clamp (1, kLengthAxisSixteenthNotches, lengthValue / 100);
         return kLengthAxisPercentEnd + (sixteenths - 1) * kLengthAxisSixteenthPx;
     }
-    const int beats = juce::jlimit (0, kLengthAxisBeatNotches,
+    const int beats = gc::clamp (0, kLengthAxisBeatNotches,
                                     (lengthValue - kLengthAxisOneBarPercent) / kLengthAxisBeatPercent);
     return kLengthAxisOneBar + beats * kLengthAxisBeatPx;
 }
@@ -1127,11 +1127,11 @@ int Sequencer::lengthFromDragAxis (int axisPx) noexcept
     }
     if (axisPx < kLengthAxisOneBar)
     {
-        const int sixteenths = juce::jlimit (1, kLengthAxisSixteenthNotches,
+        const int sixteenths = gc::clamp (1, kLengthAxisSixteenthNotches,
                                              1 + (axisPx - kLengthAxisPercentEnd) / kLengthAxisSixteenthPx);
         return sixteenths * 100;
     }
-    const int beats = juce::jlimit (0, kLengthAxisBeatNotches,
+    const int beats = gc::clamp (0, kLengthAxisBeatNotches,
                                     (axisPx - kLengthAxisOneBar) / kLengthAxisBeatPx);
     return juce::jmin (gc::core::kMaxStepLengthPercent,
                        kLengthAxisOneBarPercent + beats * kLengthAxisBeatPercent);
@@ -1971,8 +1971,8 @@ void Sequencer::applyZoomAt (float focalX, float newZoom)
 {
     const int left = geometry.gridLeft();
     const int gridRight = left + juce::jmax (0, getWidth() - 12 - Geometry::nameCellW);
-    const int x = juce::jlimit (left, juce::jmax (left, gridRight - 1), (int) focalX);
-    const int focalCol = juce::jlimit (geometry.firstCol,
+    const int x = gc::clamp (left, juce::jmax (left, gridRight - 1), (int) focalX);
+    const int focalCol = gc::clamp (geometry.firstCol,
                                        juce::jmax (geometry.firstCol, pattern.length - 1),
                                        geometry.firstCol + (x - left) / juce::jmax (1, geometry.colWidthPx));
     const float clamped = Geometry::clampedZoom (getWidth(), pattern.length, newZoom);

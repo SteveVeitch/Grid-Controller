@@ -201,7 +201,7 @@ bool ManualPane::canScrollVertically() const
 
 void ManualPane::setScrollOffset (int y)
 {
-    const int clamped = juce::jlimit (0, maxScroll(), y);
+    const int clamped = gc::clamp (0, maxScroll(), y);
     if (clamped == scrollY)
         return;
     scrollY = clamped;
@@ -210,7 +210,7 @@ void ManualPane::setScrollOffset (int y)
 
 void ManualPane::clampScroll()
 {
-    scrollY = juce::jlimit (0, maxScroll(), scrollY);
+    scrollY = gc::clamp (0, maxScroll(), scrollY);
 }
 
 void ManualPane::scrollBy (int delta)
@@ -501,7 +501,7 @@ void ManualPane::paint (juce::Graphics& g)
             const int thumbH = juce::jmax (44, (int) ((std::int64_t) vp.getHeight() * vp.getHeight() / juce::jmax (1, body)));
             const int travel = vp.getHeight() - thumbH;
             const int range = juce::jmax (1, body - vp.getHeight());
-            const int thumbY = track.getY() + (int) ((std::int64_t) juce::jlimit (0, range, scrollY) * travel / range);
+            const int thumbY = track.getY() + (int) ((std::int64_t) gc::clamp (0, range, scrollY) * travel / range);
 
             g.setColour (juce::Colour (scrollDrag ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (track.getX() + 6, thumbY, scrollBarW - 12, thumbH);

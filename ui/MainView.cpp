@@ -157,7 +157,7 @@ void MainView::paint (juce::Graphics& g)
             auto row = stripBlock.removeFromTop (statusH).reduced (8, 0);
             const double statusSeconds = (double) transport.playheadSamples / (double) juce::jmax (1, transport.rateHz);
             const int statusWhole = (int) statusSeconds;
-            const int statusTenths = juce::jlimit (0, 9, (int) ((statusSeconds - (double) statusWhole) * 10.0));
+            const int statusTenths = gc::clamp (0, 9, (int) ((statusSeconds - (double) statusWhole) * 10.0));
             const juce::String statusPosition (juce::String::formatted ("%02d:%02d.%d",
                                                                          statusWhole / 60, statusWhole % 60, statusTenths));
             const juce::String statusRate (juce::String::formatted ("%.1fkHz", (double) transport.rateHz / 1000.0));

@@ -2944,7 +2944,7 @@ private:
         if (engine == nullptr)
             return;
         const std::int64_t frames = gc::core::engine::Transport::barStartSamples (
-            juce::jlimit (0, gc::core::kMaxArrangementBars - 1, bar), 48000, mirrors.tempoMirrorMilli);
+            gc::clamp (0, gc::core::kMaxArrangementBars - 1, bar), 48000, mirrors.tempoMirrorMilli);
         if (auto status = engine->transportLocate (frames); ! status.ok)
             services.log (LogSeverity::warning, "transport locate refused: " + status.reason);
         else
@@ -5688,8 +5688,8 @@ private:
             return;
         // The tap derives from the FED state (the commanded overlay, never
         // stale telemetry — AD-24): the shell keeps the last tick's feed.
-        const auto& row = lastSessionFeed.tracks[(std::size_t) juce::jlimit (0, gc::core::kMaxTracks - 1, trackIndex)];
-        const auto& cell = row.slots[(std::size_t) juce::jlimit (0, gc::core::kMaxClipsPerTrack - 1, slotIndex)];
+        const auto& row = lastSessionFeed.tracks[(std::size_t) gc::clamp (0, gc::core::kMaxTracks - 1, trackIndex)];
+        const auto& cell = row.slots[(std::size_t) gc::clamp (0, gc::core::kMaxClipsPerTrack - 1, slotIndex)];
         if (cell.clipId != 0)
             selectedSessionClipId = cell.clipId;   // the last-touched slot (the Arrange pane's place gesture)
         // The tap → target derivation is the shared helper (AD-1: one home in
@@ -6010,7 +6010,7 @@ private:
             {
                 std::array<float, 64> peaks {};
                 for (int b = 0; b < 64; ++b)
-                    peaks[(std::size_t) b] = juce::jlimit (0.0f, 1.0f,
+                    peaks[(std::size_t) b] = gc::clamp (0.0f, 1.0f,
                                                            std::max (-buckets[(std::size_t) b].minValue,
                                                                      buckets[(std::size_t) b].maxValue));
                 regionPeaks[region.id] = peaks;

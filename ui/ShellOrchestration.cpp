@@ -1290,7 +1290,7 @@ std::vector<SampleEditor::Peak> bucketPeaksImpl (int sourceCount, int count, Get
     {
         int s0 = (int) ((std::int64_t) sourceCount * b / count);
         int s1 = (int) ((std::int64_t) sourceCount * (b + 1) / count);
-        s0 = juce::jlimit (0, sourceCount - 1, s0);
+        s0 = gc::clamp (0, sourceCount - 1, s0);
         s1 = juce::jmin (sourceCount, juce::jmax (s0 + 1, s1));
         float lo = 1.0f;
         float hi = -1.0f;

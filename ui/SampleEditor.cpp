@@ -57,8 +57,8 @@ void SampleEditor::paint (juce::Graphics& g)
             int b1 = buckets - 1;
             if (total > 0.0)
             {
-                b0 = juce::jlimit (0, buckets - 1, (int) (f0 / total * (double) buckets));
-                b1 = juce::jlimit (0, buckets - 1, (int) ((f1 - 1e-9) / total * (double) buckets));
+                b0 = gc::clamp (0, buckets - 1, (int) (f0 / total * (double) buckets));
+                b1 = gc::clamp (0, buckets - 1, (int) ((f1 - 1e-9) / total * (double) buckets));
             }
             if (b1 < b0)
                 b1 = b0;
@@ -238,7 +238,7 @@ std::int64_t SampleEditor::frameAtX (int x) const
     const bool zoomed = zoomSpan > 0.0;
     const double span = zoomed ? zoomSpan : (double) entry.lengthSamples;
     const double first = zoomed ? zoomFirst : 0.0;
-    const double ratio = juce::jlimit (0.0, 1.0, (double) (x - wave.getX()) / (double) wave.getWidth());
+    const double ratio = gc::clamp (0.0, 1.0, (double) (x - wave.getX()) / (double) wave.getWidth());
     return (std::int64_t) (first + ratio * span + 0.5);
 }
 
@@ -269,8 +269,8 @@ void SampleEditor::resized()
     // ceiling and the frame mapping stay valid.
     if (zoomSpan > 0.0 && entry.lengthSamples > 0)
     {
-        zoomSpan = juce::jlimit (minVisibleSpan(), (double) entry.lengthSamples, zoomSpan);
-        zoomFirst = juce::jlimit (0.0, juce::jmax (0.0, (double) entry.lengthSamples - zoomSpan), zoomFirst);
+        zoomSpan = gc::clamp (minVisibleSpan(), (double) entry.lengthSamples, zoomSpan);
+        zoomFirst = gc::clamp (0.0, juce::jmax (0.0, (double) entry.lengthSamples - zoomSpan), zoomFirst);
     }
 }
 
@@ -290,10 +290,10 @@ void SampleEditor::applyStepperIndex (int index)
         return;
     switch (index)
     {
-        case 0: inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame - step); break;
-        case 1: inFrame = juce::jlimit (std::int64_t { 0 }, outFrame, inFrame + step); break;
-        case 2: outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame - step); break;
-        case 3: outFrame = juce::jlimit (inFrame, entry.lengthSamples, outFrame + step); break;
+        case 0: inFrame = gc::clamp (std::int64_t { 0 }, outFrame, inFrame - step); break;
+        case 1: inFrame = gc::clamp (std::int64_t { 0 }, outFrame, inFrame + step); break;
+        case 2: outFrame = gc::clamp (inFrame, entry.lengthSamples, outFrame - step); break;
+        case 3: outFrame = gc::clamp (inFrame, entry.lengthSamples, outFrame + step); break;
         default: break;
     }
     repaint();
@@ -314,11 +314,11 @@ void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFacto
     const double total = (double) entry.lengthSamples;
     const double oldSpan = zoomSpan > 0.0 ? zoomSpan : total;
     const double oldFirst = zoomSpan > 0.0 ? zoomFirst : 0.0;
-    const double focalX = juce::jlimit ((double) wave.getX(), (double) wave.getRight(),
+    const double focalX = gc::clamp ((double) wave.getX(), (double) wave.getRight(),
                                         (double) event.position.getX());
     const double v = (focalX - (double) wave.getX()) / (double) wave.getWidth();
     const double focalFrame = oldFirst + v * oldSpan;
-    const double newSpan = juce::jlimit (minVisibleSpan(), total, oldSpan / (double) scaleFactor);
+    const double newSpan = gc::clamp (minVisibleSpan(), total, oldSpan / (double) scaleFactor);
     if (newSpan >= total - 1e-9)
     {
         // Pinch-out returns to fit and never zooms out past it.
@@ -331,7 +331,7 @@ void SampleEditor::mouseMagnify (const juce::MouseEvent& event, float scaleFacto
         return;
     }
     double newFirst = focalFrame - v * newSpan;
-    newFirst = juce::jlimit (0.0, juce::jmax (0.0, total - newSpan), newFirst);
+    newFirst = gc::clamp (0.0, juce::jmax (0.0, total - newSpan), newFirst);
     if (newSpan == zoomSpan && newFirst == zoomFirst)
         return;
     zoomSpan = newSpan;
@@ -462,9 +462,9 @@ void SampleEditor::mouseDown (const juce::MouseEvent& event)
             handlePreviewActive = true;
             const std::int64_t frame = frameAtX (position.x);
             if (dragging == Drag::in)
-                inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+                inFrame = gc::clamp (std::int64_t { 0 }, entry.lengthSamples, frame);
             else
-                outFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+                outFrame = gc::clamp (std::int64_t { 0 }, entry.lengthSamples, frame);
             repaint();
         }
         else
@@ -511,15 +511,15 @@ void SampleEditor::mouseDrag (const juce::MouseEvent& event)
             return;
         const double framesPerPx = zoomSpan / (double) width;
         const double maxFirst = juce::jmax (0.0, (double) entry.lengthSamples - zoomSpan);
-        zoomFirst = juce::jlimit (0.0, maxFirst, zoomFirst - (double) dx * framesPerPx);
+        zoomFirst = gc::clamp (0.0, maxFirst, zoomFirst - (double) dx * framesPerPx);
         repaint();
         return;
     }
     const std::int64_t frame = frameAtX (event.position.toInt().x);
     if (dragging == Drag::in)
-        inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+        inFrame = gc::clamp (std::int64_t { 0 }, entry.lengthSamples, frame);
     else
-        outFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+        outFrame = gc::clamp (std::int64_t { 0 }, entry.lengthSamples, frame);
     repaint();
 }
 
@@ -544,14 +544,14 @@ void SampleEditor::mouseUp (const juce::MouseEvent& event)
     if (dragging == Drag::pan && ! panStarted && bodyTapPending && entry.lengthSamples > 0)
     {
         const auto wave = waveBounds();
-        const int x = juce::jlimit (wave.getX() - 1, wave.getRight(), panDownX);
+        const int x = gc::clamp (wave.getX() - 1, wave.getRight(), panDownX);
         const std::int64_t frame = frameAtX (x);
         const int inX = xAtFrame (inFrame);
         const int outX = xAtFrame (outFrame);
         if (std::abs (x - inX) <= std::abs (x - outX))
-            inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+            inFrame = gc::clamp (std::int64_t { 0 }, entry.lengthSamples, frame);
         else
-            outFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, frame);
+            outFrame = gc::clamp (std::int64_t { 0 }, entry.lengthSamples, frame);
     }
     dragging = Drag::none;   // the preview ends; the TRIM tap is the only commit
     handlePreviewActive = false;

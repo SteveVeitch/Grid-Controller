@@ -135,8 +135,8 @@ public:
     // alone resets handles on the hash change).
     void setHandles (std::int64_t in, std::int64_t out)
     {
-        inFrame = juce::jlimit (std::int64_t { 0 }, entry.lengthSamples, in);
-        outFrame = juce::jlimit (inFrame, entry.lengthSamples, out);
+        inFrame = gc::clamp (std::int64_t { 0 }, entry.lengthSamples, in);
+        outFrame = gc::clamp (inFrame, entry.lengthSamples, out);
         repaint();
     }
 

@@ -531,7 +531,7 @@ public:
         const int instrument = mode == Mode::note ? selectedPadId : bankIn * gc::core::kPadsPerBank + padIn;
         const int keyBase = instrument >= 0 && instrument < gc::core::kPadCount
                                 ? assignedKeyBase[(std::size_t) instrument] : 0;
-        return juce::jlimit (gc::core::kMinNote, gc::core::kMaxNote,
+        return gc::clamp (gc::core::kMinNote, gc::core::kMaxNote,
                              keyBase + bankIn * gc::core::kPadsPerBank + padIn);
     }
     // The disabled tap's reason (the honesty rule's surface; empty when none).

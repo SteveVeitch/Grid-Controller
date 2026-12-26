@@ -159,7 +159,7 @@ void ArrangeTimeline::paint (juce::Graphics& g)
                     const float peak = feed.regionPeaks[i][(std::size_t) bucket];
                     if (peak <= 0.0f)
                         continue;
-                    const int h = (int) ((double) (rect.getHeight() / 2 - 2) * (double) juce::jlimit (0.0f, 1.0f, peak));
+                    const int h = (int) ((double) (rect.getHeight() / 2 - 2) * (double) gc::clamp (0.0f, 1.0f, peak));
                     g.fillRect (rect.getX() + bucket * bucketW, midY - h, bucketW, h * 2);
                 }
             }

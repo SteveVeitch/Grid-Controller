@@ -321,11 +321,11 @@ public:
     [[nodiscard]] juce::Rectangle<int> tagChipCell (int chip) const
     {
         const auto row = tagChipsRow();
-        const int w = juce::jlimit (56, 140, chipWidths.empty() ? 80 : (chip < (int) chipWidths.size() ? chipWidths[(std::size_t) chip] : 80));
+        const int w = gc::clamp (56, 140, chipWidths.empty() ? 80 : (chip < (int) chipWidths.size() ? chipWidths[(std::size_t) chip] : 80));
         auto strip = row;
         for (int i = 0; i < chip; ++i)
         {
-            const int prev = juce::jlimit (56, 140, chipWidths.empty() ? 80 : (i < (int) chipWidths.size() ? chipWidths[(std::size_t) i] : 80));
+            const int prev = gc::clamp (56, 140, chipWidths.empty() ? 80 : (i < (int) chipWidths.size() ? chipWidths[(std::size_t) i] : 80));
             strip.removeFromLeft (prev + 6);
         }
         return strip.removeFromLeft (w);

@@ -237,7 +237,7 @@ std::int32_t quantize24 (float value)
 {
     if (! std::isfinite (value))
         value = 0.0f;
-    const float clamped = juce::jlimit (-1.0f, 1.0f, value);
+    const float clamped = gc::clamp (-1.0f, 1.0f, value);
     const double scaled = (double) clamped * 8388607.0;
     return scaled >= 0.0 ? (std::int32_t) std::floor (scaled + 0.5)
                          : (std::int32_t) (-std::floor (-scaled + 0.5));
@@ -248,7 +248,7 @@ std::int32_t quantize16 (float value)
 {
     if (! std::isfinite (value))
         value = 0.0f;
-    const float clamped = juce::jlimit (-1.0f, 1.0f, value);
+    const float clamped = gc::clamp (-1.0f, 1.0f, value);
     const double scaled = (double) clamped * 32767.0;
     return scaled >= 0.0 ? (std::int32_t) std::floor (scaled + 0.5)
                          : (std::int32_t) (-std::floor (-scaled + 0.5));
@@ -808,7 +808,7 @@ TEST_CASE ("story 16: the 16-bit deliverable is the live render quantized to 16-
         exact = exact && expected == actual;
         // The bound: the integer is within 0.5 LSB of the clipped live float.
         const double lsb = std::abs ((double) actual / 32767.0
-                                     - (double) juce::jlimit (-1.0f, 1.0f, live[i]));
+                                     - (double) gc::clamp (-1.0f, 1.0f, live[i]));
         worstLsb = std::max (worstLsb, lsb * 32767.0);
         anySignal = anySignal || actual != 0;
     }

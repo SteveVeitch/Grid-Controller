@@ -331,7 +331,7 @@ public:
             Geometry g;
             g.width = widthIn;
             g.height = heightIn;
-            g.length = juce::jlimit (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, lengthIn);
+            g.length = gc::clamp (gc::core::kMinPatternLength, gc::core::kMaxPatternLength, lengthIn);
 
             // Story 9a: the column window (fit at zoom 1; the first visible
             // column clamps to the window).
@@ -342,7 +342,7 @@ public:
             g.visibleColCount = juce::jmax (1, fitWidth / g.colWidthPx);
             g.firstCol = g.visibleColCount >= g.length
                              ? 0
-                             : juce::jlimit (0, g.length - g.visibleColCount, firstColIn);
+                             : gc::clamp (0, g.length - g.visibleColCount, firstColIn);
 
             // Story 10: the record/quantise row is a SECOND 44 dp settings band
             // (the story-9 placeholder retired for the real cells).
@@ -376,7 +376,7 @@ public:
             const int fixed = bankRowH + gap + settingsRowH + gap + settingsRowH + gap
                               + beatHeaderH + gap + gap + laneH + gap + editorRowH;
             const int available = paneHeight - fixed - (2 * noteCellH + gap);
-            return juce::jlimit (minRowH, 80, available / gc::core::kPadsPerBank);
+            return gc::clamp (minRowH, 80, available / gc::core::kPadsPerBank);
         }
 
         // Story 9a: the columns' ONE math (fit, ceiling, clamps). The ceiling is
@@ -571,7 +571,7 @@ public:
         [[nodiscard]] juce::Rectangle<int> noteCell (int step, int note, int keyBase, int scrollY) const
         {
             const int mappedRows = juce::jmax (1, gc::core::kMaxNote - keyBase + 1);   // the mapped range's rows
-            const int rowsFromTop = juce::jlimit (0, mappedRows - 1, mappedRows - 1 - (note - keyBase));   // the highest note on top; below-base clamps in
+            const int rowsFromTop = gc::clamp (0, mappedRows - 1, mappedRows - 1 - (note - keyBase));   // the highest note on top; below-base clamps in
             const int y = noteTop + rowsFromTop * noteCellH - scrollY;
             return { columnLeft (step), y, colWidthPx, noteCellH };
         }
@@ -622,7 +622,7 @@ public:
         if (! changed)
             return;
         pattern = summary;
-        selectedStep = juce::jlimit (0, juce::jmax (0, pattern.length - 1), selectedStep);
+        selectedStep = gc::clamp (0, juce::jmax (0, pattern.length - 1), selectedStep);
         recomputeGeometry (geometry.firstCol);   // the column width tracks the length; the window re-clamps
         ensureRowNotesVisible();                 // a take's records must land in the visible note window
         repaint();
@@ -682,7 +682,7 @@ public:
     [[nodiscard]] bool rowIsMelodic (int row) const noexcept
     {
         if (melodicRowsMaskValid)
-            return (melodicRowsMask & (std::uint32_t { 1 } << (unsigned) juce::jlimit (0, 15, row))) != 0u;
+            return (melodicRowsMask & (std::uint32_t { 1 } << (unsigned) gc::clamp (0, 15, row))) != 0u;
         return rowMelodic;
     }
 
@@ -725,7 +725,7 @@ public:
         const int mappedRows = juce::jmax (1, gc::core::kMaxNote - noteKeyBase + 1);
         const auto rowOf = [this, mappedRows] (int note)
         {
-            return juce::jlimit (0, mappedRows - 1, mappedRows - 1 - (note - noteKeyBase));
+            return gc::clamp (0, mappedRows - 1, mappedRows - 1 - (note - noteKeyBase));
         };
         const int cellH = Geometry::noteCellH;
         // Visible if the cell's top lies inside the window (the bottom may
@@ -750,7 +750,7 @@ public:
     {
         const int mappedRows = gc::core::kMaxNote - noteKeyBase + 1;
         const int maxScroll = juce::jmax (0, mappedRows * Geometry::noteCellH - geometry.noteH);
-        const int clamped = juce::jlimit (0, maxScroll, scrollYIn);
+        const int clamped = gc::clamp (0, maxScroll, scrollYIn);
         if (noteScrollY == clamped)
             return;
         noteScrollY = clamped;

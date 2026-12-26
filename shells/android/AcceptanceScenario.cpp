@@ -53,7 +53,7 @@ const std::array<Fixture, kFixtureCount> kFixtures = { {
 
 const Fixture& fixtureAt (int index)
 {
-    return kFixtures[(std::size_t) juce::jlimit (0, kFixtureCount - 1, index)];
+    return kFixtures[(std::size_t) gc::clamp (0, kFixtureCount - 1, index)];
 }
 
 std::vector<char> makeFixtureWavBytes (const Fixture& fixture)
@@ -111,7 +111,7 @@ std::vector<char> makeFixtureWavBytes (const Fixture& fixture)
         // sums five looping regions plus three pad tracks at unity track level,
         // so full-amplitude fixtures clipped the master (no limiter by design).
         // 0.10 keeps the worst-case 8-source sum under 0 dBFS.
-        const double v = juce::jlimit (-0.95, 0.95, sample * 0.10 * env);
+        const double v = gc::clamp (-0.95, 0.95, sample * 0.10 * env);
         pushU16 (bytes, (std::uint16_t) (std::int16_t) std::lround (v * 32767.0));
     }
 
