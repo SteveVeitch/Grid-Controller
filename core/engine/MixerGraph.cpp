@@ -67,7 +67,7 @@ void MixerGraph::addToMaster (int channel, int frame, float sample) noexcept
     master_[channel][frame] += sample;
 }
 
-void MixerGraph::process (juce::AudioBuffer<float>& buffer, const EngineSnapshot& snapshot,
+void MixerGraph::process (gc::AudioBuffer<float>& buffer, const EngineSnapshot& snapshot,
                           int bufferOffset, int frames) noexcept
 {
     // Strips: fader gain → the typed insert chain (slot order = chain order,

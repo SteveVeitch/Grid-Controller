@@ -53,7 +53,7 @@ public:
     // master → the send returns' fixed-function effects → the master's insert
     // chain → write every output channel of the buffer's
     // [bufferOffset, bufferOffset + frames) frames.
-    void process (juce::AudioBuffer<float>& buffer, const EngineSnapshot& snapshot,
+    void process (gc::AudioBuffer<float>& buffer, const EngineSnapshot& snapshot,
                   int bufferOffset, int frames) noexcept;
 
     //==========================================================================

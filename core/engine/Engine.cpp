@@ -4237,19 +4237,19 @@ void Engine::recordRelease (int padId, int note, std::int64_t captureTransport)
     (void) pushRecordedHit (padId, 0, captureTransport, note, /* release */ true, sequence);
 }
 
-void Engine::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition)
+void Engine::processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition)
 {
     renderBlock (buffer, samplePosition, nullptr, 0);
 }
 
-void Engine::processAudioForExport (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
-                                    juce::AudioBuffer<float>* stemBuffers, int stemCount)
+void Engine::processAudioForExport (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                                    gc::AudioBuffer<float>* stemBuffers, int stemCount)
 {
     renderBlock (buffer, samplePosition, stemBuffers, stemCount);
 }
 
-void Engine::renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
-                          juce::AudioBuffer<float>* stemBuffers, int stemCount)
+void Engine::renderBlock (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                          gc::AudioBuffer<float>* stemBuffers, int stemCount)
 {
     const int totalFrames = buffer.getNumSamples();
     if (totalFrames <= 0)

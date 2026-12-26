@@ -795,7 +795,7 @@ void WasapiAudioPort::renderChunk (RtSession& session, std::uint32_t frames)
         for (int ch = 0; ch < session.channels; ++ch)
             planes[ch] = scratch_.getWritePointer (ch);
 
-        juce::AudioBuffer<float> view (planes, session.channels, (int) frames);
+        gc::AudioBuffer<float> view (planes, session.channels, (int) frames);
         client_->processAudio (view, continuousSamplePosition_.load (std::memory_order_relaxed));
 
         if (session.floatFormat)

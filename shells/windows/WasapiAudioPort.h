@@ -88,7 +88,7 @@ private:
     std::atomic<std::uint32_t> timeoutWakes_ { 0 };
     std::atomic<std::int64_t> continuousSamplePosition_ { 0 }; // keeps counting across reopens
 
-    juce::AudioBuffer<float> scratch_;   // planar staging, allocated at open, touched only on the RT thread
+    gc::AudioBuffer<float> scratch_;   // planar staging, allocated at open, touched only on the RT thread
     bool formatIsFloat_ = true;          // device buffer format: float32 or 16-bit PCM
     bool clientAttached_ = false;        // false during probe bring-ups: the pump renders digital silence
 

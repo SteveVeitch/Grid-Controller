@@ -258,7 +258,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
         // One deterministic resample to the project rate (juce_audio_basics
         // Catmull-Rom — pure arithmetic, no lookup tables, AD-7), one
         // interpolator per channel as the module requires.
-        juce::AudioBuffer<float> decoded (guarded.channels, (int) srcLength);
+        gc::AudioBuffer<float> decoded (guarded.channels, (int) srcLength);
         std::int64_t done = 0;
         while (done < srcLength)
         {

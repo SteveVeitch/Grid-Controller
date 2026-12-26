@@ -289,7 +289,7 @@ public:
     // RT (AudioClientCallback) — no allocation, no locking, no file I/O, no
     // blocking wait (AD-3).
     //==========================================================================
-    void processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
+    void processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
 
     //==========================================================================
     // Story 16 (CAP-13/AD-16): the export render pass — the LIVE processAudio
@@ -300,8 +300,8 @@ public:
     // reads the strip's post-fader/post-insert contribution for this call.
     // processAudio itself is bit-identical to before (the tap stays off).
     //==========================================================================
-    void processAudioForExport (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
-                                juce::AudioBuffer<float>* stemBuffers, int stemCount);
+    void processAudioForExport (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                                gc::AudioBuffer<float>* stemBuffers, int stemCount);
 
     //==========================================================================
     // Deterministic test seam: one engine-thread iteration (drain commands,
@@ -646,8 +646,8 @@ private:
     void refreshTrackAudioFeed();
     // Story 16 (AD-16): the ONE buffer-render body shared by processAudio (the
     // live path, no stem tap) and processAudioForExport (the exporter's pass).
-    void renderBlock (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition,
-                      juce::AudioBuffer<float>* stemBuffers, int stemCount);
+    void renderBlock (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition,
+                      gc::AudioBuffer<float>* stemBuffers, int stemCount);
     void drainIngress (const EngineSnapshot& snapshot, std::int64_t boundary);
     void resolvePendingHits (const EngineSnapshot& snapshot, std::int64_t boundary);
     void pendHit (const NoteEvent& event, bool fromProgram, std::uint64_t refusalStamp);

@@ -635,7 +635,7 @@ TEST_CASE ("audition: a missing blob refuses visibly and nothing plays")
     CHECK_FALSE (source.isFinished());
 
     // Nothing plays: the callback outputs silence.
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
     source.processAudio (buffer, 0);
     CHECK (buffer.getMagnitude (0, 0, 256) == 0.0f);
     CHECK (buffer.getMagnitude (1, 0, 256) == 0.0f);
@@ -658,7 +658,7 @@ TEST_CASE ("audition: plays preallocated PCM to completion - mono into both chan
     CHECK_FALSE (source.isFinished());
 
     // The first frames are non-silent and the mono blob plays into both channels.
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
     source.processAudio (buffer, 0);
     const float left = buffer.getMagnitude (0, 0, 256);
     const float right = buffer.getMagnitude (1, 0, 256);
@@ -708,7 +708,7 @@ TEST_CASE ("audition: one-time linear rate conversion when the decoded rate diff
 
     int frames = 0;
     bool finished = false;
-    juce::AudioBuffer<float> buffer (1, 256);
+    gc::AudioBuffer<float> buffer (1, 256);
     while (frames < 2400 * 8)
     {
         source.processAudio (buffer, frames);
@@ -745,7 +745,7 @@ TEST_CASE ("audition: a >4096-frame source decodes the tail (chunk-offset regres
     REQUIRE (source.load (fs, blob.getFullPathName(), 44100.0).ok);
     CHECK (source.isPlaying());
 
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
     std::vector<float> leftPcm;
     leftPcm.reserve (10000);
     int frames = 0;
@@ -818,7 +818,7 @@ TEST_CASE ("audition: one voice — a second load while playing refuses - stop t
     int frames = 0;
     while (frames < 96000 * 2 && ! source.isFinished())
     {
-        juce::AudioBuffer<float> buffer (2, 256);
+        gc::AudioBuffer<float> buffer (2, 256);
         source.processAudio (buffer, frames);
         frames += 256;
     }
@@ -1101,7 +1101,7 @@ TEST_CASE ("the capture commit hashes the CORE-PRODUCED canonical WAV and is ide
         juce::String guardReason;
         REQUIRE (gc::core::project::openGuardedReader (blobBytes, gc::core::kMaxDecodedSamples, guarded, guardReason).ok);
         REQUIRE (guarded.lengthSamples == takeFrames);
-        juce::AudioBuffer<float> window (1, (int) takeFrames);
+        gc::AudioBuffer<float> window (1, (int) takeFrames);
         float* pointers[1] = { window.getWritePointer (0) };
         REQUIRE (guarded.reader->read (pointers, 1, 0, (int) takeFrames));
         for (std::int64_t i = 0; i < takeFrames; ++i)
@@ -1167,7 +1167,7 @@ TEST_CASE ("the trim mint honors the range sample-exactly and leaves the source 
     juce::String guardReason;
     REQUIRE (gc::core::project::openGuardedReader (mintedBytes, gc::core::kMaxDecodedSamples, guarded, guardReason).ok);
     REQUIRE (guarded.lengthSamples == 480);
-    juce::AudioBuffer<float> window (1, 480);
+    gc::AudioBuffer<float> window (1, 480);
     float* pointers[1] = { window.getWritePointer (0) };
     REQUIRE (guarded.reader->read (pointers, 1, 0, 480));
     for (int i = 0; i < 480; ++i)

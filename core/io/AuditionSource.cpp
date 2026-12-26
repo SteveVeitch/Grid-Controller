@@ -146,7 +146,7 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
     const int channels = (int) reader->numChannels;
 
     // Full decode into PCM (off-RT): the audition plays preallocated samples.
-    juce::AudioBuffer<float> decoded (channels, (int) decodedLength);
+    gc::AudioBuffer<float> decoded (channels, (int) decodedLength);
     {
         std::int64_t done = 0;
         while (done < decodedLength)
@@ -174,7 +174,7 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
     {
         const int convertedLength = (int) std::min<std::int64_t> (gc::core::kMaxDecodedSamples,
                                                                   (std::int64_t) std::ceil ((double) decodedLength * streamRate / decodedRate));
-        juce::AudioBuffer<float> converted (channels, convertedLength);
+        gc::AudioBuffer<float> converted (channels, convertedLength);
         for (int ch = 0; ch < channels; ++ch)
         {
             const float* source = decoded.getReadPointer (ch);
@@ -198,7 +198,7 @@ PortStatus AuditionSource::decodeInto (IFileAccessPort& fs, const juce::String& 
     return PortStatus::success();
 }
 
-void AuditionSource::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition)
+void AuditionSource::processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition)
 {
     gc::ignoreUnused (samplePosition); // audition is one-shot, not transport-synced (AD-4 binds the engine, not this)
 

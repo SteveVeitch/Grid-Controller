@@ -42,7 +42,7 @@ std::vector<float> renderTone (int channels, int framesPerBuffer, int numBuffers
 
     for (int b = 0; b < numBuffers; ++b)
     {
-        juce::AudioBuffer<float> buffer (channels, framesPerBuffer);
+        gc::AudioBuffer<float> buffer (channels, framesPerBuffer);
         tone.processAudio (buffer, startPosition + (std::int64_t) b * framesPerBuffer);
 
         // Frame-interleaved layout, mirroring the device buffer format.

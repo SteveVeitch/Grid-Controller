@@ -94,7 +94,7 @@ io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& ou
 
     // Walk the whole file in bounded windows: a truncated or corrupt stream
     // fails a read mid-way and is refused here, before any blob exists.
-    juce::AudioBuffer<float> window (channels, 4096);
+    gc::AudioBuffer<float> window (channels, 4096);
     std::int64_t done = 0;
     while (done < length)
     {
@@ -684,7 +684,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     {
         // The direct decode walk (the pool's same-rate path — no conversion):
         // bounded windows, planar → interleaved.
-        juce::AudioBuffer<float> window (srcChannels, gc::core::kStreamCacheChunkFrames);
+        gc::AudioBuffer<float> window (srcChannels, gc::core::kStreamCacheChunkFrames);
         std::int64_t done = 0;
         while (done < srcLength)
         {

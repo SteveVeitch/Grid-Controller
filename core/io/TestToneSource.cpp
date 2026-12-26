@@ -16,7 +16,7 @@ void TestToneSource::prepare (double sampleRate, float amplitude)
     amplitude_  = amplitudeOk ? amplitude : kTestToneAmplitude;
 }
 
-void TestToneSource::processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition)
+void TestToneSource::processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition)
 {
     const int channels = buffer.getNumChannels();
     const int frames = buffer.getNumSamples();

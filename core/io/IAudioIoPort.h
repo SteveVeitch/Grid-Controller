@@ -53,7 +53,7 @@ public:
     // Must fill every channel of every frame of `buffer`. `samplePosition` is the
     // continuous stream sample position — it keeps counting across device-change
     // reopens, so tone phase and sample counters continue (AD-4 time authority).
-    virtual void processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition) = 0;
+    virtual void processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition) = 0;
 };
 
 //==============================================================================

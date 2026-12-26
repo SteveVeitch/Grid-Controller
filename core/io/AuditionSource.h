@@ -52,12 +52,12 @@ public:
     // RT (AudioClientCallback): fills every channel of every frame. Mono blobs
     // play into both output channels; output channels beyond the blob's channel
     // count duplicate the last PCM channel.
-    void processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
+    void processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
 
 private:
     [[nodiscard]] PortStatus decodeInto (IFileAccessPort& fs, const juce::String& blobLogicalPath, double streamRate);
 
-    juce::AudioBuffer<float> pcm_;                 // preallocated at load(); read-only on the RT side
+    gc::AudioBuffer<float> pcm_;                 // preallocated at load(); read-only on the RT side
     std::atomic<std::int64_t> readPosition_ { 0 }; // RT-side only, atomic so stop() needs no lock
     std::atomic<bool> playing_ { false };
     std::atomic<bool> finished_ { false };

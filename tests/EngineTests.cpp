@@ -177,7 +177,7 @@ struct EngineHarness
     // Renders one 256-frame stereo buffer and returns it (planar copies).
     [[nodiscard]] std::vector<float> pull (std::int64_t streamPosition)
     {
-        juce::AudioBuffer<float> buffer (2, kPullFrames);
+        gc::AudioBuffer<float> buffer (2, kPullFrames);
         engine->processAudio (buffer, streamPosition);
         std::vector<float> out ((std::size_t) kPullFrames * 2);
         for (int f = 0; f < kPullFrames; ++f)
@@ -383,7 +383,7 @@ TEST_CASE ("metronome grid is integer-exact and re-derives when the tempo change
 {
     gc::core::engine::MixerGraph mixer;
     gc::core::engine::EngineSnapshot snapshot;   // no strips: only metronome reaches master
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
     gc::core::engine::Transport transport;
 
     auto renderFrom = [&] (std::int64_t transportPosition, int tempoMilliBpm, bool enabled)
@@ -452,7 +452,7 @@ TEST_CASE ("mixer applies level - equal-power pan - sends and master sum")
     snapshot.strips[0].sendGain[0] = 1.0f;   // send bus 1 at amount 127 = unity copy
 
     gc::core::engine::MixerGraph mixer;
-    juce::AudioBuffer<float> buffer (2, 1);
+    gc::AudioBuffer<float> buffer (2, 1);
 
     mixer.clear (1);
     mixer.addToStrip (0, 0, 0, 0.25f);
@@ -871,7 +871,7 @@ TEST_CASE ("story 13: the reverb return's pinned comb decay and the EQ band fact
     gc::core::dsp::deriveEffectParams (gc::core::kEffectReverb, snapshot->strips[0].inserts[0].params,
                                        (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
     gc::core::engine::MixerGraph mixer;
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
     // Buffer 1: every ring cell is fresh (read 0, damp' 0) — the wet out is 0,
     // while the DC fills the whole 256-frame ring.
     mixer.clear (256);
@@ -938,7 +938,7 @@ TEST_CASE ("voice pool triggers at the budget - refuses past it - releases at vo
     gc::core::engine::EngineSnapshot snapshot;   // stripCount 0: the (-1) strips route to master
     mixer.clear (kPullFrames);
     voices.render (mixer, snapshot, kPullFrames);
-    juce::AudioBuffer<float> buffer (2, 1);
+    gc::AudioBuffer<float> buffer (2, 1);
     mixer.process (buffer, snapshot, 0, 1);
     float expected = 0.0f;
     for (int i = 0; i < gc::core::kMaxVoices; ++i)
@@ -965,7 +965,7 @@ TEST_CASE ("voice pool triggers at the budget - refuses past it - releases at vo
         REQUIRE (voices.trigger (&entry, tier, -1, -1));
         mixer.clear (kPullFrames);
         voices.render (mixer, snapshot, kPullFrames);
-        juce::AudioBuffer<float> tierBuffer (2, 1);
+        gc::AudioBuffer<float> tierBuffer (2, 1);
         mixer.process (tierBuffer, snapshot, 0, 1);
         CHECK (tierBuffer.getSample (0, 0) == (float) tier / (float) gc::core::kMaxVelocity * entry.channelData[0][0]);
 
@@ -1013,7 +1013,7 @@ TEST_CASE ("voice pool: two in-flight hits at different tier velocities each ren
     gc::core::engine::EngineSnapshot snapshot;   // stripCount 0: the (-1) strips route to master
     mixer.clear (kPullFrames);
     voices.render (mixer, snapshot, kPullFrames);
-    juce::AudioBuffer<float> buffer (2, 1);
+    gc::AudioBuffer<float> buffer (2, 1);
     mixer.process (buffer, snapshot, 0, 1);
 
     // The summed first frame: each voice at ITS OWN capture velocity through
@@ -2275,7 +2275,7 @@ TEST_CASE ("the preview parameter-id maps each value field - every id driven thr
         std::vector<float> all;
         for (int i = 0; i < count; ++i)
         {
-            juce::AudioBuffer<float> buffer (2, frames);
+            gc::AudioBuffer<float> buffer (2, frames);
             harness.engine->processAudio (buffer, stream);
             for (int f = 0; f < frames; ++f)
                 for (int ch = 0; ch < 2; ++ch)
@@ -2912,7 +2912,7 @@ TEST_CASE ("the render path performs zero allocations with voices - mixer and tr
     // The buffers and the capture vector are prepared OUTSIDE the armed region —
     // the sentinel measures the render path itself (processAudio), not the
     // pull-driver's fixture allocation.
-    juce::AudioBuffer<float> armedBuffer (2, kPullFrames);
+    gc::AudioBuffer<float> armedBuffer (2, kPullFrames);
     std::vector<float> armedCapture ((std::size_t) kPullFrames * 2);
 
     sentinelAllocations.store (0, std::memory_order_relaxed);
@@ -3723,7 +3723,7 @@ struct RecordHarness
     // processAudio form the count-in's mid-buffer split needs).
     void pull (std::int64_t streamPosition)
     {
-        juce::AudioBuffer<float> buffer (2, kPullFrames);
+        gc::AudioBuffer<float> buffer (2, kPullFrames);
         harness.engine->processAudio (buffer, streamPosition);
     }
 };
@@ -4426,7 +4426,7 @@ TEST_CASE ("story 10: the render path performs zero allocations with the capture
     // the sequenced consumption crossing the step's hit, note-repeat
     // firings recording into the ring — all with the allocation sentinel
     // counting.
-    juce::AudioBuffer<float> armedBuffer (2, kPullFrames);
+    gc::AudioBuffer<float> armedBuffer (2, kPullFrames);
     std::vector<float> armedCapture ((std::size_t) kPullFrames * 2);
 
     sentinelAllocations.store (0, std::memory_order_relaxed);
@@ -5647,7 +5647,7 @@ TEST_CASE ("story 13: the delay's echo lands at the table step's frame position 
                                        (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
 
     gc::core::engine::MixerGraph mixer;
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
     // The sub-block is the accumulator's fixed width (256): two renders — the
     // echo at stream frame 480 lands in the second sub-block's frame 224.
     mixer.clear (256);
@@ -5695,7 +5695,7 @@ TEST_CASE ("story 13: the compressor's static curve pins the gain; the saturatio
     gc::core::dsp::deriveEffectParams (gc::core::kEffectCompressor, snapshot->strips[0].inserts[0].params,
                                        (int) gc::core::kDefaultSampleRateHz, snapshot->strips[0].inserts[0].derived);
     gc::core::engine::MixerGraph mixer;
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
     mixer.clear (256);
     for (int f = 0; f < 256; ++f)
         mixer.addToStrip (0, 0, f, 2.0f);
@@ -5773,7 +5773,7 @@ TEST_CASE ("story 13: the send tail survives the source track's mute (CAP-12's s
     snapshot->strips[0].sendGain[0] = 1.0f;   // bus 1 = the reverb return (A) at unity
 
     gc::core::engine::MixerGraph mixer;
-    juce::AudioBuffer<float> buffer (2, 256);
+    gc::AudioBuffer<float> buffer (2, 256);
 
     // One pulse into the strip while unmuted: it lands on master AND in the
     // reverb return's ring.
@@ -6255,7 +6255,7 @@ TEST_CASE ("story 14: the render path performs zero allocations with the clip an
     // arrangement walk and the armed capture live; the composite switch is
     // engine-side (the RT consumes the resolved window exactly as before —
     // zero allocations in the render path, AD-3).
-    juce::AudioBuffer<float> armedBuffer (2, kPullFrames);
+    gc::AudioBuffer<float> armedBuffer (2, kPullFrames);
     sentinelAllocations.store (0, std::memory_order_relaxed);
     sentinelArmed.store (true, std::memory_order_relaxed);
     for (int done = 0; done < 131072; done += kPullFrames)
@@ -7184,7 +7184,7 @@ TEST_CASE ("story 15: the region render path performs zero allocations (the sent
         harness.runEngine();
         pos += kPullFrames;
     }
-    juce::AudioBuffer<float> armedBuffer (2, kPullFrames);
+    gc::AudioBuffer<float> armedBuffer (2, kPullFrames);
     sentinelAllocations.store (0, std::memory_order_relaxed);
     sentinelArmed.store (true, std::memory_order_relaxed);
     harness.engine->processAudio (armedBuffer, pos);
@@ -7397,7 +7397,7 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
     // The pull driver (the harness's shape, bound to the manual engine).
     const auto pull = [&] (std::int64_t streamPosition)
     {
-        juce::AudioBuffer<float> buffer (2, kPullFrames);
+        gc::AudioBuffer<float> buffer (2, kPullFrames);
         engine->processAudio (buffer, streamPosition);
         return buffer.getSample (0, 0);
     };
@@ -8842,7 +8842,7 @@ TEST_CASE ("story 22/A2: a refused project reset leaves the pending take, the ar
     REQUIRE (engine->setRecordArm (true).ok);
     REQUIRE (engine->transportPlay().ok);
     engine->runEngineLoopOnce();
-    juce::AudioBuffer<float> buffer (2, kPullFrames);
+    gc::AudioBuffer<float> buffer (2, kPullFrames);
     engine->processAudio (buffer, 0);
     engine->runEngineLoopOnce();
     REQUIRE (engine->setPadMute (5, true).ok);
@@ -9298,7 +9298,7 @@ TEST_CASE ("story 34: a refused switch leaves a pending take and the armed captu
     REQUIRE (engine->setRecordArm (true).ok);
     REQUIRE (engine->transportPlay().ok);
     engine->runEngineLoopOnce();
-    juce::AudioBuffer<float> buffer (2, kPullFrames);
+    gc::AudioBuffer<float> buffer (2, kPullFrames);
     engine->processAudio (buffer, 0);
     engine->runEngineLoopOnce();
     REQUIRE (engine->setPadMute (5, true).ok);

@@ -153,8 +153,8 @@ private:
     std::vector<Writer> writers_;
 
     // The render scratch (allocated once at begin — no allocation per chunk).
-    juce::AudioBuffer<float> blockBuffer_ { 2, (int) gc::core::kEngineSubBlockFrames };
-    std::vector<juce::AudioBuffer<float>> stemBuffers_;      // one per strip (contiguous — the engine's array view)
+    gc::AudioBuffer<float> blockBuffer_ { 2, (int) gc::core::kEngineSubBlockFrames };
+    std::vector<gc::AudioBuffer<float>> stemBuffers_;      // one per strip (contiguous — the engine's array view)
 
     std::int64_t framesIn_ = 0;          // rendered, in the project rate
     std::int64_t framesInTotal_ = 0;     // the export's length, in the project rate

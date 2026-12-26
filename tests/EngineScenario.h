@@ -326,7 +326,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     {
         for (int i = 0; i < count; ++i)
         {
-            juce::AudioBuffer<float> buffer (2, frames);
+            gc::AudioBuffer<float> buffer (2, frames);
             engine->processAudio (buffer, (std::int64_t) bufferIndex * frames);
             for (int f = 0; f < frames; ++f)
                 for (int ch = 0; ch < 2; ++ch)

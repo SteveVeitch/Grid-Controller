@@ -89,7 +89,7 @@ private:
     std::atomic<std::uint32_t> rtErrors_ { 0 };   // reset at every open — the poll's error-flag window
     std::atomic<std::uint64_t> continuousSamplePosition_ { 0 }; // keeps counting across reopens
 
-    juce::AudioBuffer<float> scratch_;   // planar staging, allocated at open, touched only on the RT thread
+    gc::AudioBuffer<float> scratch_;   // planar staging, allocated at open, touched only on the RT thread
     bool formatIsFloat_ = true;
 
     gc::core::io::AudioCaptureInfo info_;

@@ -1,5 +1,5 @@
 // Story 42 (Epic 3): the core's planar audio block, replacing
-// juce::AudioBuffer<float>.
+// gc::AudioBuffer<float>.
 #pragma once
 
 #include <algorithm>

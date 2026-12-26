@@ -77,7 +77,7 @@ private:
     gc::core::io::AudioCaptureConfig config_;
 
     AAudioStream* stream_ = nullptr;
-    juce::AudioBuffer<float> scratch_;   // planar staging, allocated at open, touched only on the RT thread
+    gc::AudioBuffer<float> scratch_;   // planar staging, allocated at open, touched only on the RT thread
     std::atomic<int> callbackChannels_ { 0 };      // written at open, read on the RT thread
     std::atomic<bool> clientAttached_ { false };   // written on the message thread, read on the RT callback thread
 

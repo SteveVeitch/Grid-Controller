@@ -15,7 +15,7 @@ public:
                   float amplitude = kTestToneAmplitude);
 
     // RT: no allocation, no locking, no file I/O, no blocking wait (AD-3).
-    void processAudio (juce::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
+    void processAudio (gc::AudioBuffer<float>& buffer, std::int64_t samplePosition) override;
 
     [[nodiscard]] double sampleRate() const noexcept { return sampleRate_; }
     [[nodiscard]] float  amplitude()  const noexcept { return amplitude_; }

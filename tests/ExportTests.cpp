@@ -157,7 +157,7 @@ std::vector<float> renderLive (ExportFixture& fixture, int totalBars)
     const std::int64_t framesTotal = (std::int64_t) totalBars * Transport::barLengthSamples (kRate, kTempo);
     std::vector<float> out;
     out.reserve ((std::size_t) framesTotal * 2);
-    juce::AudioBuffer<float> block (2, (int) gc::core::kEngineSubBlockFrames);
+    gc::AudioBuffer<float> block (2, (int) gc::core::kEngineSubBlockFrames);
     for (std::int64_t position = 0; position < framesTotal; position += gc::core::kEngineSubBlockFrames)
     {
         engine->runEngineLoopOnce();

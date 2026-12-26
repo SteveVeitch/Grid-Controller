@@ -128,7 +128,7 @@ void runPadLegs (gc::core::io::IPlatformServicesPort& services)
     constexpr int frames = 256;
     const auto pull = [&] (std::int64_t streamPosition)
     {
-        juce::AudioBuffer<float> buffer (2, frames);
+        gc::AudioBuffer<float> buffer (2, frames);
         engine->processAudio (buffer, streamPosition);
     };
 
@@ -279,7 +279,7 @@ void runProgramLegs (gc::core::io::IPlatformServicesPort& services)
     constexpr int frames = 256;
     const auto pull = [&] (std::int64_t streamPosition)
     {
-        juce::AudioBuffer<float> buffer (2, frames);
+        gc::AudioBuffer<float> buffer (2, frames);
         engine->processAudio (buffer, streamPosition);
     };
     // Ring out whatever is sounding (the one-shot is 24000 samples ≈ 94

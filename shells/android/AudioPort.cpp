@@ -513,7 +513,7 @@ void AaudioAudioPort::dataCallback (float* audioData, int numFrames)
         for (int ch = 0; ch < channels; ++ch)
             planes[ch] = scratch_.getWritePointer (ch);
 
-        juce::AudioBuffer<float> view (planes, channels, numFrames);
+        gc::AudioBuffer<float> view (planes, channels, numFrames);
         client_->processAudio (view, position);
 
         for (int i = 0; i < numFrames; ++i)
