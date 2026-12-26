@@ -96,10 +96,10 @@ void SessionGrid::paint (juce::Graphics& g)
                 g.setColour (juce::Colour (Pad::tierActive));
                 const float dashes[] = { 5.0f, 3.0f };
                 const auto r = cellBounds.toFloat().reduced (1.0f);
-                g.drawDashedLine (juce::Line<float> (r.getTopLeft(), r.getTopRight()), dashes, 2, 2.0f);
-                g.drawDashedLine (juce::Line<float> (r.getTopRight(), r.getBottomRight()), dashes, 2, 2.0f);
-                g.drawDashedLine (juce::Line<float> (r.getBottomRight(), r.getBottomLeft()), dashes, 2, 2.0f);
-                g.drawDashedLine (juce::Line<float> (r.getBottomLeft(), r.getTopLeft()), dashes, 2, 2.0f);
+                g.drawDashedLine (gc::LineSeg<float> (r.getTopLeft(), r.getTopRight()), dashes, 2, 2.0f);
+                g.drawDashedLine (gc::LineSeg<float> (r.getTopRight(), r.getBottomRight()), dashes, 2, 2.0f);
+                g.drawDashedLine (gc::LineSeg<float> (r.getBottomRight(), r.getBottomLeft()), dashes, 2, 2.0f);
+                g.drawDashedLine (gc::LineSeg<float> (r.getBottomLeft(), r.getTopLeft()), dashes, 2, 2.0f);
             }
             else if (selected)
             {
