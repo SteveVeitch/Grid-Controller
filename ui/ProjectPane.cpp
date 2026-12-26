@@ -1,6 +1,10 @@
 #include "ui/ProjectPane.h"
 
 #include "ui/AssignPane.h"   // PadUiColours - the shared tokens (ui-framework section 2)
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -240,7 +244,7 @@ void ProjectPane::selectRow (int index)
 
 void ProjectPane::commitRename()
 {
-    const gc::String trimmed = renameField.getText().trim();
+    const gc::String trimmed = fromToolkitText (renameField.getText()).trim();
     if (trimmed.isEmpty())
     {
         renameRefusal_ = "enter a project name";
@@ -261,7 +265,7 @@ void ProjectPane::cancelRename()
     renameDraft_.clear();
     renameRefusal_.clear();
     renameField.setVisible (false);
-    renameField.setText (gc::String(), false);
+    renameField.setText (toolkitText (gc::String()), false);
     renameField.setColour (juce::TextEditor::outlineColourId, juce::Colour (Pad::rowStripe));
     layoutList();
     repaint();
@@ -352,7 +356,7 @@ void ProjectPane::mouseDown (const juce::MouseEvent& event)
                     renaming_ = true;
                     renameDraft_ = selected_;
                     renameRefusal_.clear();
-                    renameField.setText (selected_, false);
+                    renameField.setText (toolkitText (selected_), false);
                     renameField.setBounds (renameFieldCell());
                     renameField.setVisible (true);
                     repaint();
@@ -404,7 +408,7 @@ void ProjectPane::paintList (juce::Graphics& g)
         }
         g.setColour (juce::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (15.0f, isActive ? juce::Font::bold : juce::Font::plain)));
-        g.drawText (names_[i], row.reduced (12, 0), juce::Justification::centredLeft, true);
+        g.drawText (toolkitText (names_[i]), row.reduced (12, 0), juce::Justification::centredLeft, true);
     }
 }
 
@@ -424,20 +428,20 @@ void ProjectPane::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (16.0f, juce::Font::bold)));
         auto title = h.reduced (12, 0);
         title.removeFromRight (144);
-        g.drawText (titleText(), title, juce::Justification::centredLeft);
+        g.drawText (toolkitText (titleText()), title, juce::Justification::centredLeft);
 
         const auto newC = newCell();
         g.setColour (juce::Colour (Pad::tierActive));
         g.fillRect (newC);
         g.setColour (juce::Colour (Pad::background));
         g.setFont (13.0f);
-        g.drawText ("NEW", newC, juce::Justification::centred);
+        g.drawText (toolkitText ("NEW"), newC, juce::Justification::centred);
 
         const auto closeC = closeCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (closeC);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText ("CLOSE", closeC, juce::Justification::centred);
+        g.drawText (toolkitText ("CLOSE"), closeC, juce::Justification::centred);
     }
 
     // Action row or the rename row in its place.
@@ -448,13 +452,13 @@ void ProjectPane::paint (juce::Graphics& g)
         g.fillRect (done);
         g.setColour (juce::Colour (Pad::background));
         g.setFont (13.0f);
-        g.drawText ("DONE", done, juce::Justification::centred);
+        g.drawText (toolkitText ("DONE"), done, juce::Justification::centred);
 
         const auto cancel = renameCancelCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (cancel);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText ("CANCEL", cancel, juce::Justification::centred);
+        g.drawText (toolkitText ("CANCEL"), cancel, juce::Justification::centred);
     }
     else
     {
@@ -474,7 +478,7 @@ void ProjectPane::paint (juce::Graphics& g)
             g.setColour (juce::Colour (enabled ? (destructive ? Pad::background : Pad::text)
                                                : Pad::detailText));
             g.setFont (12.0f);
-            g.drawFittedText (actionText (i), cell.reduced (2, 0), juce::Justification::centred, 1, 0.7f);
+            g.drawFittedText (toolkitText (actionText (i)), cell.reduced (2, 0), juce::Justification::centred, 1, 0.7f);
         }
     }
 
@@ -483,7 +487,7 @@ void ProjectPane::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (14.0f);
-        g.drawText ("no projects yet - tap NEW", listArea().reduced (12), juce::Justification::centred);
+        g.drawText (toolkitText ("no projects yet - tap NEW"), listArea().reduced (12), juce::Justification::centred);
     }
 
     // The delete confirmation card (modal; not adjacent to the DEL cell).
@@ -497,11 +501,11 @@ void ProjectPane::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (14.0f, juce::Font::bold)));
         auto body = card.reduced (10, 8);
-        g.drawText (deleteTitleText(), body.removeFromTop (28), juce::Justification::centredLeft);
+        g.drawText (toolkitText (deleteTitleText()), body.removeFromTop (28), juce::Justification::centredLeft);
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f,
                                                   juce::Font::plain)));
-        g.drawFittedText (deleteBodyText (pendingDelete_), body.withTrimmedBottom (rowH + 4),
+        g.drawFittedText (toolkitText (deleteBodyText (pendingDelete_)), body.withTrimmedBottom (rowH + 4),
                           juce::Justification::topLeft, 8, 1.0f);
 
         const auto del = deleteConfirmCell();
@@ -509,13 +513,13 @@ void ProjectPane::paint (juce::Graphics& g)
         g.fillRect (del);
         g.setColour (juce::Colour (Pad::background));
         g.setFont (13.0f);
-        g.drawText ("DELETE", del, juce::Justification::centred);
+        g.drawText (toolkitText ("DELETE"), del, juce::Justification::centred);
 
         const auto cancel = deleteCancelCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (cancel);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText ("CANCEL", cancel, juce::Justification::centred);
+        g.drawText (toolkitText ("CANCEL"), cancel, juce::Justification::centred);
     }
 }
 } // namespace gc::ui

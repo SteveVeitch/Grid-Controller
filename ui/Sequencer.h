@@ -11,6 +11,9 @@
 #include "ui/MultiTouchGuard.h"
 #include "seq/Sequencer.h"
 #include "seq/StepPresets.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Math.h"
 
 namespace gc::ui
 {

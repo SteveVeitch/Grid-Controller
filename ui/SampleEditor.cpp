@@ -1,6 +1,9 @@
 #include "ui/SampleEditor.h"
 
 #include <cmath>
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -20,7 +23,7 @@ void SampleEditor::paint (juce::Graphics& g)
     // §2's mono-data rule).
     g.setColour (juce::Colour (Pad::text));
     g.setFont (16.0f);
-    g.drawText (entry.name, titleBounds().removeFromLeft (titleBounds().getWidth() * 2 / 3),
+    g.drawText (toolkitText (entry.name), titleBounds().removeFromLeft (titleBounds().getWidth() * 2 / 3),
                 juce::Justification::centredLeft);
 
     g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
@@ -29,7 +32,7 @@ void SampleEditor::paint (juce::Graphics& g)
     // a double (format mismatch - the readout showed garbage like
     // "-224799036s"). Format it as seconds with two decimals and shrink-to-fit
     // so the duration survives at the 355 px cover width.
-    g.drawFittedText (metaText (entry.channels, entry.sampleRate, entry.lengthSamples),
+    g.drawFittedText (toolkitText (metaText (entry.channels, entry.sampleRate, entry.lengthSamples)),
                       titleBounds().removeFromRight (titleBounds().getWidth() / 3),
                       juce::Justification::centredRight, 1, 0.65f);
 
@@ -99,7 +102,7 @@ void SampleEditor::paint (juce::Graphics& g)
     // time between them — §2's mono-data rule.
     g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 12.0f, juce::Font::plain)));
     g.setColour (juce::Colour (inFrame >= outFrame && entry.lengthSamples > 0 ? Pad::dangerRefusal : Pad::text));
-    g.drawFittedText (infoLineText(), infoBounds(), juce::Justification::centredLeft, 1, 0.6f);
+    g.drawFittedText (toolkitText (infoLineText()), infoBounds(), juce::Justification::centredLeft, 1, 0.6f);
 
     // Story 37 (D37-d): the four trim steppers in their own 44 px row.
     const auto paintStepper = [&] (const juce::Rectangle<int>& cell, const char* label)
@@ -108,7 +111,7 @@ void SampleEditor::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawFittedText (label, cell, juce::Justification::centred, 1, 0.7f);
+        g.drawFittedText (toolkitText (label), cell, juce::Justification::centred, 1, 0.7f);
     };
     paintStepper (inMinusCell(), "IN -");
     paintStepper (inPlusCell(), "IN +");
@@ -122,7 +125,7 @@ void SampleEditor::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (label, cell, juce::Justification::centred);
+        g.drawText (toolkitText (label), cell, juce::Justification::centred);
     };
     const bool fullRange = inFrame == 0 && outFrame == entry.lengthSamples;
     const bool inverted = inFrame >= outFrame && entry.lengthSamples > 0;
@@ -146,7 +149,7 @@ void SampleEditor::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (chooserTrackNames[index], cell.reduced (4, 0), juce::Justification::centred, 1);
+            g.drawText (toolkitText (chooserTrackNames[index]), cell.reduced (4, 0), juce::Justification::centred, 1);
         }
         for (int bank = 0; bank < gc::core::kPadBanks; ++bank)
         {
@@ -155,7 +158,7 @@ void SampleEditor::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (gc::String (bank), cell, juce::Justification::centred);
+            g.drawText (toolkitText (gc::String (bank)), cell, juce::Justification::centred);
         }
         for (int pad = 0; pad < gc::core::kPadsPerBank; ++pad)
         {
@@ -164,7 +167,7 @@ void SampleEditor::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (gc::String (pad), cell, juce::Justification::centred);
+            g.drawText (toolkitText (gc::String (pad)), cell, juce::Justification::centred);
         }
     }
 
@@ -173,7 +176,7 @@ void SampleEditor::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (Pad::dangerRefusal));
         g.setFont (12.0f);
-        g.drawText (refusal, getLocalBounds().removeFromBottom (18).reduced (8, 0), juce::Justification::centredLeft);
+        g.drawText (toolkitText (refusal), getLocalBounds().removeFromBottom (18).reduced (8, 0), juce::Justification::centredLeft);
     }
 }
 

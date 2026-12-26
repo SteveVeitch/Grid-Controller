@@ -10,6 +10,10 @@
 #include "Constants.h"
 #include "ui/AssignPane.h"   // PadUiColours — the shared tokens (§2)
 #include "ui/SampleEditor.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -221,7 +225,7 @@ public:
     // headless tests drive it directly after programming the field.
     void searchTextChanged()
     {
-        searchQuery_ = searchField.getText();
+        searchQuery_ = fromToolkitText (searchField.getText());
         rebuildVisibleRows();
         repaint();
     }

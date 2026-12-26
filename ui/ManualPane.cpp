@@ -1,6 +1,9 @@
 #include "ui/ManualPane.h"
 
 #include "ui/AssignPane.h"   // PadUiColours - the shared tokens (ui-framework section 2)
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -21,12 +24,12 @@ constexpr int tapSlopPx = 8;
 
 gc::String toJuceString (std::string_view text)
 {
-    return gc::String (text.data(), (std::size_t) text.size());
+    return gc::String (std::string_view (text.data(), text.size()));
 }
 
 int textWidth (const juce::Font& font, std::string_view text)
 {
-    return juce::GlyphArrangement::getStringWidthInt (font, toJuceString (text));
+    return juce::GlyphArrangement::getStringWidthInt (font, toolkitText (toJuceString (text)));
 }
 
 int lineHeightFor (int kindOrdinal)
@@ -416,7 +419,7 @@ void ManualPane::paint (juce::Graphics& g)
                 g.fillRect (cell);
                 g.setColour (juce::Colour (Pad::text));
                 g.setFont (15.0f);
-                g.drawText (gc::String (manual::content().chapters[(std::size_t) i].title),
+                g.drawText (toolkitText (gc::String (manual::content().chapters[(std::size_t) i].title)),
                             cell.reduced (12, 0), juce::Justification::centredLeft, true);
             }
         }
@@ -483,7 +486,7 @@ void ManualPane::paint (juce::Graphics& g)
                         g.setColour (juce::Colour (Pad::tierActive));
                     else
                         g.setColour (juce::Colour (Pad::text));
-                    g.drawText (toJuceString (run.text), x, absY, textWidth (g.getCurrentFont(), run.text), lineH,
+                    g.drawText (toolkitText (toJuceString (run.text)), x, absY, textWidth (g.getCurrentFont(), run.text), lineH,
                                 juce::Justification::centredLeft, false);
                     x += runWidthInFont (run, plainFont, boldFont) + spaceWidth;
                 }
@@ -523,7 +526,7 @@ void ManualPane::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText ("CONTENTS", cell, juce::Justification::centred);
+            g.drawText (toolkitText ("CONTENTS"), cell, juce::Justification::centred);
         }
 
         {
@@ -532,7 +535,7 @@ void ManualPane::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText ("CLOSE", cell, juce::Justification::centred);
+            g.drawText (toolkitText ("CLOSE"), cell, juce::Justification::centred);
         }
 
         auto titleArea = band;
@@ -556,7 +559,7 @@ void ManualPane::paint (juce::Graphics& g)
         }
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawFittedText (title, titleArea.reduced (4, 0), juce::Justification::centredLeft, 1, 0.7f);
+        g.drawFittedText (toolkitText (title), titleArea.reduced (4, 0), juce::Justification::centredLeft, 1, 0.7f);
     }
 }
 

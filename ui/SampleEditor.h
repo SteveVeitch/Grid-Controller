@@ -8,6 +8,9 @@
 #include "Constants.h"
 #include "ui/MultiTouchGuard.h"
 #include "ui/AssignPane.h"   // PadUiColours — the shared tokens (§2)
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Math.h"
 
 namespace gc::ui
 {

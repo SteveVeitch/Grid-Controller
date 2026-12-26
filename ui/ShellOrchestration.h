@@ -33,6 +33,8 @@
 #include "ui/MainView.h"
 #include "ui/SampleEditor.h"
 #include "undo/DocCommands.h"
+#include "base/String.h"
+#include "base/StringArray.h"
 
 namespace gc::core::io
 {

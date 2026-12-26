@@ -3,6 +3,9 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <vector>
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -108,7 +111,7 @@ public:
         g.fillAll (juce::Colour (PadUiColours::paneBackground));
         g.setColour (juce::Colour (PadUiColours::text));
         g.setFont (16.0f);
-        g.drawText (caption, getCaptionBounds(), juce::Justification::centredLeft);
+        g.drawText (toolkitText (caption), getCaptionBounds(), juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -146,11 +149,11 @@ private:
 
         g.setColour (juce::Colour (PadUiColours::text));
         g.setFont (18.0f);
-        g.drawText (entry.name, juce::Rectangle<int> (8, 0, width - 16, height / 2), juce::Justification::centredLeft);
+        g.drawText (toolkitText (entry.name), juce::Rectangle<int> (8, 0, width - 16, height / 2), juce::Justification::centredLeft);
 
         g.setFont (12.0f);
         g.setColour (juce::Colour (PadUiColours::detailText));
-        g.drawText (entry.hashHex, juce::Rectangle<int> (8, height / 2, width - 16, height / 2),
+        g.drawText (toolkitText (entry.hashHex), juce::Rectangle<int> (8, height / 2, width - 16, height / 2),
                     juce::Justification::centredLeft);
     }
 

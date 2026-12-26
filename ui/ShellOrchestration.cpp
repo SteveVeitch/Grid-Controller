@@ -8,6 +8,11 @@
 #include "io/IAudioCapturePort.h"
 #include "project/AtomicFile.h"
 #include "project/LibraryIndex.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Path.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui::shell
 {
@@ -1494,7 +1499,7 @@ void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,
                           MainView* mainView)
 {
     const gc::String directory = patternsDirectoryFor (services);
-    static_cast<void> (juce::File (directory).createDirectory());
+    static_cast<void> (juce::File (toolkitText (directory)).createDirectory());
     const auto names = storedPatternNames (fs, services);
     if (mainView != nullptr)
         mainView->stepsPane().setPatternFiles (names);
@@ -1519,7 +1524,7 @@ void patternShellSave (MainView* mainView, const ShellMirrors& mirrors,
         fail (reason);
         return;
     }
-    static_cast<void> (juce::File (patternsDirectoryFor (services)).createDirectory());
+    static_cast<void> (juce::File (toolkitText (patternsDirectoryFor (services))).createDirectory());
     auto data = patternFileFromMirror (mirrors, bank, name, names);
     data.name = name;
     if (auto status = gc::core::project::PatternFile::writePatternFile (
@@ -1715,7 +1720,7 @@ void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& 
         fail (file.name, "the pattern name '" + file.name + "' is not usable: " + reason);
         return;
     }
-    static_cast<void> (juce::File (patternsDirectoryFor (services)).createDirectory());
+    static_cast<void> (juce::File (toolkitText (patternsDirectoryFor (services))).createDirectory());
     // Story 39 QA: importing never destroys a stored pattern silently - a
     // stored name (ignoring case) refuses visibly instead of overwriting.
     {

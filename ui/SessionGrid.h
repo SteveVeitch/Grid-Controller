@@ -5,6 +5,9 @@
 #include "Constants.h"
 #include "engine/Telemetry.h"
 #include "ui/AssignPane.h"   // PadUiColours — the shared tokens (§2)
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -417,7 +420,7 @@ private:
         lengthPreview = 0;
         layoutRows();
         nameEditor.setVisible (true);
-        nameEditor.setText (editorNameDraft, juce::dontSendNotification);
+        nameEditor.setText (toolkitText (editorNameDraft), juce::dontSendNotification);
         nameEditor.selectAll();
         nameEditor.grabKeyboardFocus();
         repaint();
@@ -440,7 +443,7 @@ private:
     {
         if (! editorOpen)
             return;
-        const gc::String typed = nameEditor.getText().trim();
+        const gc::String typed = fromToolkitText (nameEditor.getText()).trim();
         if (typed.isNotEmpty() && typed != editorNameDraft)
         {
             editorNameDraft = typed;

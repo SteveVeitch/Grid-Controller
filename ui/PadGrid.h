@@ -8,6 +8,9 @@
 #include "Constants.h"
 #include "engine/Telemetry.h"
 #include "ui/AssignPane.h"
+#include "base/String.h"
+#include "base/Time.h"
+#include "base/Math.h"
 
 namespace gc::ui
 {

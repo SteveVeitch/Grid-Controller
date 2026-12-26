@@ -13,6 +13,9 @@
 #include "ui/ProjectPane.h"
 #include "ui/Sequencer.h"
 #include "ui/SessionGrid.h"
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Math.h"
 
 namespace gc::ui
 {

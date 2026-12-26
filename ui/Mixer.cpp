@@ -1,6 +1,9 @@
 #include "ui/Mixer.h"
 
 #include "ui/AssignPane.h"   // the shared tokens (the PadUiColours alias below)
+#include "base/String.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -24,7 +27,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (full ? Pad::buttonIdle : Pad::buttonActive));
         g.fillRect (add);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (full ? gc::String ("Add (8)") : gc::String ("+ Track"),
+        g.drawText (toolkitText (full ? gc::String ("Add (8)") : gc::String ("+ Track")),
                     add, juce::Justification::centred);
     }
 
@@ -41,7 +44,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (remove);
         g.setColour (juce::Colour (Pad::dangerRefusal));
-        g.drawText ("x", remove, juce::Justification::centred);
+        g.drawText (toolkitText ("x"), remove, juce::Justification::centred);
 
         // M/S (D4: engine state - the flags' reflected overlay).
         const int flagIndex = flagIndexFor (row.trackId);
@@ -51,23 +54,23 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (muted ? Pad::dangerRefusal : Pad::buttonIdle));
         g.fillRect (mute);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText ("M", mute, juce::Justification::centred);
+        g.drawText (toolkitText ("M"), mute, juce::Justification::centred);
         auto solo = geometry.soloCell (i);
         g.setColour (juce::Colour (soloed ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (solo);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText ("S", solo, juce::Justification::centred);
+        g.drawText (toolkitText ("S"), solo, juce::Justification::centred);
 
         // The name (the doc's automatic "Track N", D8) + the level/pan.
         g.setColour (juce::Colour (Pad::detailText));
-        g.drawText (gc::String::fromUTF8 (row.name), geometry.nameCell (i), juce::Justification::centredLeft);
+        g.drawText (toolkitText (gc::String::fromUTF8 (row.name)), geometry.nameCell (i), juce::Justification::centredLeft);
 
         const bool draggingLevel = drag == Drag::level && dragTrackId == row.trackId;
         auto level = geometry.levelCell (i);
         g.setColour (juce::Colour (draggingLevel ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (level);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (draggingLevel ? gc::String (dragPreview) : gc::String (row.level),
+        g.drawText (toolkitText (draggingLevel ? gc::String (dragPreview) : gc::String (row.level)),
                     level, juce::Justification::centred);
 
         const bool draggingPan = drag == Drag::pan && dragTrackId == row.trackId;
@@ -75,7 +78,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (draggingPan ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (pan);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (draggingPan ? gc::String (dragPreview) : gc::String (row.pan),
+        g.drawText (toolkitText (draggingPan ? gc::String (dragPreview) : gc::String (row.pan)),
                     pan, juce::Justification::centred);
 
         // Sends A–D (D2: the amount 0..127 is the only send control).
@@ -87,10 +90,10 @@ void Mixer::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::detailText));
             g.setFont (9.0f);
-            g.drawText (gc::String::charToString ((juce::char32_t) ('A' + b)), cell.removeFromTop (12), juce::Justification::centred);
+            g.drawText (toolkitText (gc::String::charToString ((char32_t) ('A' + b))), cell.removeFromTop (12), juce::Justification::centred);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (draggingHere ? gc::String (dragPreview) : gc::String (row.sends[b]),
+            g.drawText (toolkitText (draggingHere ? gc::String (dragPreview) : gc::String (row.sends[b])),
                         cell, juce::Justification::centred);
         }
 
@@ -102,7 +105,7 @@ void Mixer::paint (juce::Graphics& g)
             g.setColour (juce::Colour (row.inserts[slot].type != gc::core::kEffectNone ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
-            g.drawText (typeName (row.inserts[slot].type), cell, juce::Justification::centred);
+            g.drawText (toolkitText (typeName (row.inserts[slot].type)), cell, juce::Justification::centred);
         }
         if (! compact)
             for (int slot = 0; slot < gc::core::kMaxInsertsPerTrack; ++slot)
@@ -120,10 +123,10 @@ void Mixer::paint (juce::Graphics& g)
                         g.fillRect (cell);
                         g.setColour (juce::Colour (Pad::detailText));
                         g.setFont (9.0f);
-                        g.drawText (paramLabel (type, p), cell.removeFromTop (12), juce::Justification::centred);
+                        g.drawText (toolkitText (paramLabel (type, p)), cell.removeFromTop (12), juce::Justification::centred);
                         g.setColour (juce::Colour (Pad::text));
                         g.setFont (13.0f);
-                        g.drawText (gc::String (row.inserts[slot].params[p]), cell, juce::Justification::centred);
+                        g.drawText (toolkitText (gc::String (row.inserts[slot].params[p])), cell, juce::Justification::centred);
                     }
                 }
             }
@@ -138,7 +141,7 @@ void Mixer::paint (juce::Graphics& g)
             if (feed.digest[padId].layerCount > 0 && feed.digest[padId].outputTrackId == row.trackId)
                 ++routedCount;
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (gc::String (routedCount) + " pads", routing, juce::Justification::centred);
+        g.drawText (toolkitText (gc::String (routedCount) + " pads"), routing, juce::Justification::centred);
     }
 
     // ---- the master strip (D6: level + the two insert slots; no pan) ----
@@ -151,7 +154,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (draggingHere ? Pad::buttonActive : Pad::buttonIdle));
         g.fillRect (level);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText (draggingHere ? gc::String (dragPreview) : gc::String (feed.mixer.masterLevel),
+        g.drawText (toolkitText (draggingHere ? gc::String (dragPreview) : gc::String (feed.mixer.masterLevel)),
                     level, juce::Justification::centred);
         for (int slot = 0; slot < gc::core::kMaxMasterInserts; ++slot)
         {
@@ -159,7 +162,7 @@ void Mixer::paint (juce::Graphics& g)
             g.setColour (juce::Colour (feed.mixer.masterInserts[slot].type != gc::core::kEffectNone ? Pad::buttonActive : Pad::buttonIdle));
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
-            g.drawText (typeName (feed.mixer.masterInserts[slot].type), cell, juce::Justification::centred);
+            g.drawText (toolkitText (typeName (feed.mixer.masterInserts[slot].type)), cell, juce::Justification::centred);
         }
     }
 
@@ -169,7 +172,7 @@ void Mixer::paint (juce::Graphics& g)
         g.setColour (juce::Colour (Pad::rowStripe));
         g.fillRect (card);
         g.setColour (juce::Colour (Pad::detailText));
-        g.drawText ("Sends: A reverb | B delay | C filter | D saturation (post-fader, unity return)",
+        g.drawText (toolkitText ("Sends: A reverb | B delay | C filter | D saturation (post-fader, unity return)"),
                     card.reduced (8, 0), juce::Justification::centredLeft);
     }
 
@@ -201,7 +204,7 @@ void Mixer::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (text, cell, juce::Justification::centred);
+            g.drawText (toolkitText (text), cell, juce::Justification::centred);
         };
         paintCell (geometry.insertTrackPrev(), "< TRK", false);
         paintCell (geometry.insertTrackNext(), "TRK >", false);
@@ -224,7 +227,7 @@ void Mixer::paint (juce::Graphics& g)
             {
                 g.setColour (juce::Colour (Pad::detailText));
                 g.setFont (9.0f);
-                g.drawText (paramLabel (type, p), cell.removeFromTop (12), juce::Justification::centred);
+                g.drawText (toolkitText (paramLabel (type, p)), cell.removeFromTop (12), juce::Justification::centred);
                 g.setColour (juce::Colour (Pad::text));
                 g.setFont (13.0f);
                 const int value = master ? feed.mixer.masterInserts[insertSelSlot].params[p]
@@ -234,14 +237,14 @@ void Mixer::paint (juce::Graphics& g)
                                                        return feed.mixer.tracks[i].inserts[insertSelSlot].params[p];
                                                return 0;
                                            }();
-                g.drawText (draggingHere ? gc::String (dragPreview) : gc::String (value),
+                g.drawText (toolkitText (draggingHere ? gc::String (dragPreview) : gc::String (value)),
                             cell, juce::Justification::centred);
             }
             else
             {
                 g.setColour (juce::Colour (Pad::detailText));
                 g.setFont (12.0f);
-                g.drawText ("-", cell, juce::Justification::centred);
+                g.drawText (toolkitText ("-"), cell, juce::Justification::centred);
             }
         }
     }

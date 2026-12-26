@@ -1,6 +1,10 @@
 #include "ui/LibraryPane.h"
 
 #include <algorithm>
+#include "base/String.h"
+#include "base/StringArray.h"
+#include "base/Math.h"
+#include "ToolkitTextBridge.h"
 
 namespace gc::ui
 {
@@ -205,7 +209,7 @@ void LibraryPane::rebuildDistinctTags()
     juce::Font chipFont (juce::FontOptions (12.0f));
     for (const auto& tag : distinctTags_)
         chipWidths.push_back (gc::clamp (56, 140,
-                                            juce::GlyphArrangement::getStringWidthInt (chipFont, tag) + 22));
+                                            juce::GlyphArrangement::getStringWidthInt (chipFont, toolkitText (tag)) + 22));
 
     // A filter naming a tag that no longer exists (a tag removal through the
     // editor) drops the filter — the list never lies empty on a stale chip.
@@ -250,8 +254,8 @@ void LibraryPane::tapOverlayTagAdd()
 {
     if (overlay_ != Overlay::tagEditor)
         return;
-    const auto tag = tagAddField.getText().trim();
-    tagAddField.setText (gc::String(), false);
+    const auto tag = fromToolkitText (tagAddField.getText()).trim();
+    tagAddField.setText (toolkitText (gc::String()), false);
     if (tag.isEmpty() || overlayTags_.contains (tag, true))
         return;   // an empty or duplicate draft tag adds nothing (stated no-op)
     overlayTags_.add (tag);
@@ -266,7 +270,7 @@ void LibraryPane::tapOverlayDone()
     overlay_ = Overlay::none;
     overlayHash_ = gc::String();
     tagAddField.setVisible (false);
-    tagAddField.setText (gc::String(), false);
+    tagAddField.setText (toolkitText (gc::String()), false);
     listener.libraryTagsSet (hash, overlayTags_);
     overlayTags_.clear();
     repaint();
@@ -283,7 +287,7 @@ void LibraryPane::tapOverlayRemoveEntry()
     overlayHash_ = gc::String();
     overlayTags_.clear();
     tagAddField.setVisible (false);
-    tagAddField.setText (gc::String(), false);
+    tagAddField.setText (toolkitText (gc::String()), false);
     listener.libraryRemoveRequested (hash);
     repaint();
 }
@@ -338,7 +342,7 @@ void LibraryPane::tapOverlayCancel()
         overlayHash_ = gc::String();
         overlayTags_.clear();
         tagAddField.setVisible (false);
-        tagAddField.setText (gc::String(), false);
+        tagAddField.setText (toolkitText (gc::String()), false);
     }
     else if (overlay_ == Overlay::resetConfirm)
     {
@@ -574,7 +578,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText ("IMPORT", cell, juce::Justification::centred);
+        g.drawText (toolkitText ("IMPORT"), cell, juce::Justification::centred);
     }
 
     // ---- story 23: the user manual's entry cell (idle token only - the cell
@@ -585,7 +589,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (juce::Font (juce::FontOptions (18.0f, juce::Font::bold)));
-        g.drawText (manualCellText(), cell, juce::Justification::centred);
+        g.drawText (toolkitText (manualCellText()), cell, juce::Justification::centred);
     }
 
     // ---- story 22: the RESET PROJECT control (danger token: destructive —
@@ -596,7 +600,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawFittedText ("PROJECTS", cell.reduced (2, 0), juce::Justification::centred, 1, 0.7f);
+        g.drawFittedText (toolkitText ("PROJECTS"), cell.reduced (2, 0), juce::Justification::centred, 1, 0.7f);
     }
 
     // ---- the tag-chip filter row (D7): the index's distinct tags; the active
@@ -613,7 +617,7 @@ void LibraryPane::paint (juce::Graphics& g)
             g.fillRect (cell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText (distinctTags_[(std::size_t) i], cell.reduced (6, 0), juce::Justification::centred);
+            g.drawText (toolkitText (distinctTags_[(std::size_t) i]), cell.reduced (6, 0), juce::Justification::centred);
         }
     }
 
@@ -642,7 +646,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (cell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (recordLabel, cell, juce::Justification::centred);
+        g.drawText (toolkitText (recordLabel), cell, juce::Justification::centred);
 
         // The readouts (mono — §2's mono-data rule; the dropped counter and
         // the cap are the numbers the I/O matrix states, never silent).
@@ -661,7 +665,7 @@ void LibraryPane::paint (juce::Graphics& g)
         else
             stateLine = gc::String ("MIC READY - record a take (cap ") + gc::String (capture_.capSeconds) + "s)";
         g.setColour (juce::Colour (capture_.phase == CaptureFeed::Phase::disabled ? Pad::dangerRefusal : Pad::text));
-        g.drawText (stateLine, line1, juce::Justification::centredLeft);
+        g.drawText (toolkitText (stateLine), line1, juce::Justification::centredLeft);
 
         gc::String dataLine;
         if (capture_.phase == CaptureFeed::Phase::capturing || capture_.capturedFrames > 0)
@@ -671,7 +675,7 @@ void LibraryPane::paint (juce::Graphics& g)
         else
             dataLine = capture_.modeReason;
         g.setColour (juce::Colour (capture_.droppedFrames > 0 ? Pad::dangerRefusal : Pad::detailText));
-        g.drawText (dataLine, line2, juce::Justification::centredLeft);
+        g.drawText (toolkitText (dataLine), line2, juce::Justification::centredLeft);
     }
 
     const auto rows = rowsArea();
@@ -683,8 +687,8 @@ void LibraryPane::paint (juce::Graphics& g)
         // visible above (the IMPORT control is always in the top band).
         g.setColour (juce::Colour (Pad::detailText));
         g.setFont (15.0f);
-        g.drawText (rows_.empty() ? "the library is empty - tap IMPORT to add samples"
-                                  : "no entries match the search or tag filter",
+        g.drawText (toolkitText (rows_.empty() ? "the library is empty - tap IMPORT to add samples"
+                                  : "no entries match the search or tag filter"),
                     rows.reduced (8), juce::Justification::centred);
     }
 
@@ -704,12 +708,12 @@ void LibraryPane::paint (juce::Graphics& g)
             g.drawRect (card);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (import_.busyWhat.isNotEmpty() ? import_.busyWhat : "importing", card.removeFromTop (28).reduced (8, 0),
+            g.drawText (toolkitText (import_.busyWhat.isNotEmpty() ? import_.busyWhat : "importing"), card.removeFromTop (28).reduced (8, 0),
                         juce::Justification::centredLeft);
             if (import_.filesTotal > 0)
             {
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 14.0f, juce::Font::plain)));
-                g.drawText (gc::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal),
+                g.drawText (toolkitText (gc::String::formatted ("%d / %d files", import_.filesProcessed, import_.filesTotal)),
                             card.removeFromTop (24).reduced (8, 0), juce::Justification::centredLeft);
             }
             for (const auto& line : import_.summaryLines)
@@ -719,7 +723,7 @@ void LibraryPane::paint (juce::Graphics& g)
                     break;
                 g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
                 g.setColour (juce::Colour (Pad::detailText));
-                g.drawText (line, lineRect, juce::Justification::centredLeft);
+                g.drawText (toolkitText (line), lineRect, juce::Justification::centredLeft);
             }
         }
         else if (import_.phase == ImportFeed::Phase::done || import_.phase == ImportFeed::Phase::error)
@@ -737,12 +741,12 @@ void LibraryPane::paint (juce::Graphics& g)
             g.fillRect (closeCell);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (12.0f);
-            g.drawText ("CLOSE", closeCell, juce::Justification::centred);
+            g.drawText (toolkitText ("CLOSE"), closeCell, juce::Justification::centred);
 
             auto text = card.withTrimmedBottom (closeCell.getHeight() + 4).reduced (8, 2);
             g.setFont (13.0f);
-            g.drawText (import_.title.isNotEmpty() ? import_.title
-                                                   : (import_.phase == ImportFeed::Phase::error ? "IMPORT REFUSED:" : "IMPORT SUMMARY:"),
+            g.drawText (toolkitText (import_.title.isNotEmpty() ? import_.title
+                                                   : (import_.phase == ImportFeed::Phase::error ? "IMPORT REFUSED:" : "IMPORT SUMMARY:")),
                         text.removeFromTop (24).reduced (0, 0), juce::Justification::centredLeft);
             const auto& lines = import_.phase == ImportFeed::Phase::error ? import_.refusalLines : import_.summaryLines;
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
@@ -752,7 +756,7 @@ void LibraryPane::paint (juce::Graphics& g)
                 if (lineRect.isEmpty())
                     break;
                 g.setColour (juce::Colour (Pad::text));
-                g.drawText (line, lineRect, juce::Justification::centredLeft);
+                g.drawText (toolkitText (line), lineRect, juce::Justification::centredLeft);
             }
         }
     };
@@ -778,7 +782,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (audition);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (12.0f);
-        g.drawText (auditioning ? "STOP" : "TRIG", audition, juce::Justification::centred);
+        g.drawText (toolkitText (auditioning ? "STOP" : "TRIG"), audition, juce::Justification::centred);
 
         // The TAGS cell (D7): the entry's tag editor's tap — the count badge
         // (an entry with no tags shows "TAG" anyway).
@@ -787,7 +791,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (tagCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (11.0f);
-        g.drawText (entry.tags.isEmpty() ? "TAG" : gc::String ("T") + gc::String (entry.tags.size()),
+        g.drawText (toolkitText (entry.tags.isEmpty() ? "TAG" : gc::String ("T") + gc::String (entry.tags.size())),
                     tagCell, juce::Justification::centred);
 
         // The name + the mono meta line (rate/duration), then the tags.
@@ -795,7 +799,7 @@ void LibraryPane::paint (juce::Graphics& g)
                             .withTrimmedRight (rowTagCell (row).getWidth() + rowOriginChip (row).getWidth());
         g.setColour (juce::Colour (Pad::text));
         g.setFont (15.0f);
-        g.drawText (entry.name, textArea.removeFromTop (textArea.getHeight() / 2).reduced (8, 0),
+        g.drawText (toolkitText (entry.name), textArea.removeFromTop (textArea.getHeight() / 2).reduced (8, 0),
                     juce::Justification::centredLeft);
 
         gc::String tags = entry.tags.joinIntoString (", ");
@@ -804,8 +808,8 @@ void LibraryPane::paint (juce::Graphics& g)
         g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
         g.setColour (juce::Colour (Pad::detailText));
         const double seconds = entry.sampleRate > 0 ? (double) entry.lengthSamples / (double) entry.sampleRate : 0.0;
-        g.drawText (gc::String::formatted ("%.1fkHz %ds", (double) entry.sampleRate / 1000.0,
-                                             (int) (seconds + 0.5)) + tags,
+        g.drawText (toolkitText (gc::String::formatted ("%.1fkHz %ds", (double) entry.sampleRate / 1000.0,
+                                             (int) (seconds + 0.5)) + tags),
                     textArea.reduced (8, 0),
                     juce::Justification::centredLeft);
 
@@ -817,7 +821,7 @@ void LibraryPane::paint (juce::Graphics& g)
             g.setColour (juce::Colour (Pad::tierActive));
             g.drawRect (chip);
             g.setFont (11.0f);
-            g.drawText ("MIC", chip, juce::Justification::centred);
+            g.drawText (toolkitText ("MIC"), chip, juce::Justification::centred);
         }
     }
     g.restoreState();
@@ -837,7 +841,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.drawRect (area);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (14.0f);
-        g.drawText ("TAGS: " + (rows_.empty() ? gc::String() : [&] { for (const auto& r : rows_) if (r.hashHex == overlayHash_) return r.name; return gc::String(); }()),
+        g.drawText (toolkitText ("TAGS: " + (rows_.empty() ? gc::String() : [&] { for (const auto& r : rows_) if (r.hashHex == overlayHash_) return r.name; return gc::String(); }())),
                     area.removeFromTop (44).reduced (8, 0), juce::Justification::centredLeft);
 
         for (int i = 0; i < overlayTagCount(); ++i)
@@ -849,12 +853,12 @@ void LibraryPane::paint (juce::Graphics& g)
             g.fillRect (row);
             g.setColour (juce::Colour (Pad::text));
             g.setFont (13.0f);
-            g.drawText (overlayTags_[(std::size_t) i], row.reduced (8, 0), juce::Justification::centredLeft);
+            g.drawText (toolkitText (overlayTags_[(std::size_t) i]), row.reduced (8, 0), juce::Justification::centredLeft);
             const auto x = overlayTagRemoveCell (i);
             g.setColour (juce::Colour (Pad::dangerRefusal));
             g.fillRect (x);
             g.setColour (juce::Colour (Pad::text));
-            g.drawText ("x", x, juce::Justification::centred);
+            g.drawText (toolkitText ("x"), x, juce::Justification::centred);
         }
 
         const auto addCell = overlayAddCell();
@@ -862,7 +866,7 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (addCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText ("ADD", addCell, juce::Justification::centred);
+        g.drawText (toolkitText ("ADD"), addCell, juce::Justification::centred);
         // (The add-field paints itself — the token-styled TextEditor child.)
 
         const auto removeCell = overlayRemoveEntryCell();
@@ -870,13 +874,13 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (removeCell);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText ("REMOVE ENTRY", removeCell, juce::Justification::centred);
+        g.drawText (toolkitText ("REMOVE ENTRY"), removeCell, juce::Justification::centred);
 
         const auto doneCell = overlayDoneCell();
         g.setColour (juce::Colour (Pad::tierActive));
         g.fillRect (doneCell);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText ("DONE", doneCell, juce::Justification::centred);
+        g.drawText (toolkitText ("DONE"), doneCell, juce::Justification::centred);
     }
     else if (overlay_ == Overlay::removeConfirm || overlay_ == Overlay::importConfirm
              || overlay_ == Overlay::resetConfirm)
@@ -889,15 +893,15 @@ void LibraryPane::paint (juce::Graphics& g)
         g.drawRect (area);
         g.setColour (juce::Colour (Pad::text));
         g.setFont (13.0f);
-        g.drawText (isReset ? resetTitleText()
-                            : (overlay_ == Overlay::removeConfirm ? "REMOVE — the cascade:" : "IMPORT — overwrite?"),
+        g.drawText (toolkitText (isReset ? resetTitleText()
+                            : (overlay_ == Overlay::removeConfirm ? "REMOVE — the cascade:" : "IMPORT — overwrite?")),
                     overlayConfirmTextCell().removeFromTop (28).reduced (8, 0), juce::Justification::centredLeft);
         if (isReset)
         {
             // Story 22: the reset names what it clears and what it keeps; the
             // body wraps to the overlay's width at any cover width.
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
-            g.drawFittedText (resetBodyText(), overlayConfirmTextCell().withTrimmedTop (32).reduced (8, 0),
+            g.drawFittedText (toolkitText (resetBodyText()), overlayConfirmTextCell().withTrimmedTop (32).reduced (8, 0),
                               juce::Justification::topLeft, 8, 1.0f);
         }
         else
@@ -910,7 +914,7 @@ void LibraryPane::paint (juce::Graphics& g)
                 auto lineRect = text.removeFromTop (18);
                 if (lineRect.isEmpty())
                     break;
-                g.drawText (line.trimEnd(), lineRect, juce::Justification::centredLeft);
+                g.drawText (toolkitText (line.trimEnd()), lineRect, juce::Justification::centredLeft);
             }
         }
 
@@ -919,14 +923,14 @@ void LibraryPane::paint (juce::Graphics& g)
         g.fillRect (confirm);
         g.setColour (juce::Colour (isReset ? Pad::background : Pad::text));
         g.setFont (13.0f);
-        g.drawText (isReset ? "RESET" : (overlay_ == Overlay::removeConfirm ? "REMOVE" : "PROCEED"),
+        g.drawText (toolkitText (isReset ? "RESET" : (overlay_ == Overlay::removeConfirm ? "REMOVE" : "PROCEED")),
                     confirm, juce::Justification::centred);
 
         const auto cancel = overlayCancelCell();
         g.setColour (juce::Colour (Pad::buttonIdle));
         g.fillRect (cancel);
         g.setColour (juce::Colour (Pad::text));
-        g.drawText ("CANCEL", cancel, juce::Justification::centred);
+        g.drawText (toolkitText ("CANCEL"), cancel, juce::Justification::centred);
     }
 }
 } // namespace gc::ui

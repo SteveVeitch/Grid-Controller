@@ -4,6 +4,8 @@
 
 #include "Constants.h"
 #include "engine/Telemetry.h"
+#include "base/String.h"
+#include "base/Math.h"
 
 namespace gc::ui
 {

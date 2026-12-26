@@ -1,6 +1,8 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "base/String.h"
+#include "base/StringArray.h"
 
 namespace gc::ui
 {
