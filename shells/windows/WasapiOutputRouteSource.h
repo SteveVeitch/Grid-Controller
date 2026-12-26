@@ -1,10 +1,17 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
+#ifndef NOMINMAX
+    #define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <objbase.h>
 
-// JUCE includes windows.h first with the right settings; the WASAPI SDK headers
-// follow (the same include discipline as WasapiAudioPort.h — no WASAPI header
-// outside shells/). mmdeviceapi must precede the PKEY definitions.
+// The WASAPI SDK headers follow (the same include discipline as
+// WasapiAudioPort.h — no WASAPI header outside shells/). mmdeviceapi must
+// precede the PKEY definitions.
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <wrl/client.h>

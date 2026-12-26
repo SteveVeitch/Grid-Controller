@@ -1,10 +1,15 @@
 #pragma once
 
-#include <juce_audio_basics/juce_audio_basics.h>
-#include <juce_core/juce_core.h>
+#ifndef NOMINMAX
+    #define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <objbase.h>
 
-// JUCE includes windows.h first with the right settings; the WASAPI SDK headers
-// follow. These are the only WASAPI headers in the shell, and they live here —
+// These are the only WASAPI headers in the shell, and they live here —
 // never inside core/ (AD-1).
 #include <audioclient.h>
 #include <mmdeviceapi.h>

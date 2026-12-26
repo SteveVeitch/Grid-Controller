@@ -1,28 +1,22 @@
-// Story 41 (Epic 3 P1): a Win32 top-level window presenting the throwaway
-// host-spike card through ui/fw/Root. Built only with GC_HOST_SPIKE=ON; never
-// linked by the default gate (production MainView stays on the old toolkit).
+// Story 48 (Epic 3 P4, D48-a): the production Win32 host (see header).
+// Converted in place from the story-41 spike card host: the same DIB
+// presentation, pointer/keyboard plumbing and GDI font loading, now generic
+// over the gc::Component root, owning the message loop and the window
+// lifecycle, and driven through gc::Root's Backend interface.
 
 #include "Win32Host.h"
 
-#ifndef NOMINMAX
-    #define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-    #define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
+#include "Win32Keyboard.h"
+
 #include <windowsx.h>
 
-#include "ui/fw/SpikeRoot.h"
-#include "ui/fw/SpikeCard.h"
+#include "base/Math.h"
+#include "base/String.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdarg>
-#include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -33,7 +27,10 @@ namespace
 {
 constexpr UINT kMsgFrame = WM_APP + 41;
 constexpr UINT kMsgPoll = WM_APP + 42;
-constexpr int kCompactThreshold = 1160;
+constexpr UINT_PTR kTimerPoll = 1;
+constexpr UINT kPollTimerMs = 8;
+constexpr wchar_t kWindowClass[] = L"GridControllerWindow";
+constexpr wchar_t kWindowTitle[] = L"Grid Controller";
 
 std::int64_t wallMsNow()
 {
@@ -96,113 +93,95 @@ std::string resolveFontFile (const wchar_t* faceName)
     full += file;
     return wideToUtf8 (full);
 }
+} // namespace
 
-class Win32Host final : public gc::SpikeRoot::Backend
+Win32Host::Win32Host (std::unique_ptr<gc::Component> rootComponent, Options options)
+    : componentOwner (std::move (rootComponent)),
+      logSink (std::move (options.logSink))
 {
-public:
-    Win32Host()
-        : card (makeLogSink (this)),
-          root (*this, card, makeLogSink (this))
+    SetProcessDpiAwarenessContext (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    const UINT initialDpi = std::max<UINT> (96u, GetDpiForSystem());
+    scale = static_cast<float> (initialDpi) / 96.0f;
+
+    gc::Root::Options rootOptions;
+    rootOptions.initialScale = scale;
+    rootOptions.logSink = logSink;
+    rootPtr = std::make_unique<gc::Root> (static_cast<gc::Root::Backend&> (*this), *componentOwner, rootOptions);
+
+    WNDCLASSEXW windowClass {};
+    windowClass.cbSize = sizeof (WNDCLASSEXW);
+    windowClass.style = CS_HREDRAW | CS_VREDRAW;
+    windowClass.lpfnWndProc = &Win32Host::wndProc;
+    windowClass.hInstance = GetModuleHandleW (nullptr);
+    windowClass.lpszClassName = kWindowClass;
+    windowClass.hCursor = LoadCursorW (nullptr, MAKEINTRESOURCEW (32512));
+
+    if (RegisterClassExW (&windowClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return;
+
+    const int physicalW = static_cast<int> (std::lround (static_cast<double> (options.logicalWidth) * scale));
+    const int physicalH = static_cast<int> (std::lround (static_cast<double> (options.logicalHeight) * scale));
+
+    RECT windowRect { 0, 0, physicalW, physicalH };
+    AdjustWindowRectExForDpi (&windowRect, WS_OVERLAPPEDWINDOW, FALSE, 0, initialDpi);
+    const int windowW = windowRect.right - windowRect.left;
+    const int windowH = windowRect.bottom - windowRect.top;
+
+    RECT workArea {};
+    SystemParametersInfoW (SPI_GETWORKAREA, 0, &workArea, 0);
+    const int x = workArea.left + ((workArea.right - workArea.left) - windowW) / 2;
+    const int y = workArea.top + ((workArea.bottom - workArea.top) - windowH) / 2;
+
+    const DWORD style = WS_OVERLAPPEDWINDOW | (options.showWindow ? WS_VISIBLE : 0);
+    hwnd = CreateWindowExW (0, kWindowClass, kWindowTitle, style, x, y, windowW, windowH,
+                            nullptr, nullptr, windowClass.hInstance, this);
+    if (hwnd == nullptr)
+        return;
+
+    SetTimer (hwnd, kTimerPoll, kPollTimerMs, nullptr);
+
+    RECT client {};
+    if (GetClientRect (hwnd, &client))
+        applyResize (client.right - client.left, client.bottom - client.top, "create");
+    if (options.showWindow)
     {
-        card.attachRoot (root);
+        ShowWindow (hwnd, SW_SHOW);
+        UpdateWindow (hwnd);
     }
+}
 
-    ~Win32Host() override
+Win32Host::~Win32Host()
+{
+    if (hwnd != nullptr)
     {
-        cleanupPresentation();
+        KillTimer (hwnd, kTimerPoll);
+        DestroyWindow (hwnd);
+        hwnd = nullptr;
+        // The destroy posted WM_QUIT (the loop's exit signal); drop it so the
+        // next host on this thread is not immediately told to quit.
+        MSG message {};
+        while (PeekMessageW (&message, nullptr, WM_QUIT, WM_QUIT, PM_REMOVE) > 0)
+        {
+        }
     }
-
-    int run (bool selftestMode, const std::string& benchMode, int benchFrames,
-             int desiredLogicalW, int desiredLogicalH);
-
-    // gc::SpikeRoot::Backend
-    void present (const gc::PixelBuffer& buffer) override;
-    void requestFrame() override;
-    void post (std::function<void()> fn) override;
-    void startTextInput() override;
-    void stopTextInput() override;
-    bool systemFont (bool monospace, bool bold,
-                     std::vector<std::uint8_t>& bytes,
-                     std::string& descriptor, int& faceIndex) override;
-
-private:
-    static std::function<void (const char*)> makeLogSink (Win32Host* self)
-    {
-        return [self] (const char* line) { self->log (line); };
-    }
-
-    static LRESULT CALLBACK wndProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
-
-    LRESULT handleMessage (UINT msg, WPARAM wParam, LPARAM lParam);
-    void log (const char* line) const;
-    void logf (const char* fmt, ...) const;
-    void applyResize (int physicalW, int physicalH, const char* reason);
-    void cleanupPresentation();
-    bool ensurePresentation (int width, int height);
-    void handleMouseDown (LPARAM lParam);
-    void handleMouseMove (LPARAM lParam);
-    void handleMouseUp (LPARAM lParam);
-    void handleWheel (WPARAM wParam, LPARAM lParam);
-    void handleChar (WPARAM wParam);
-    void handleKeyDown (WPARAM wParam);
-    void handlePointer (UINT msg, WPARAM wParam);
-    bool runSelftest();
-    void pumpMessages();
-    void resizeClientLogical (int logicalW, int logicalH);
-    POINT logicalToClient (float logicalX, float logicalY) const;
-    float clientToLogicalX (int physicalX) const;
-    float clientToLogicalY (int physicalY) const;
-    void sendClick (float logicalX, float logicalY);
-
-    HWND hwnd = nullptr;
-    HDC memDC = nullptr;
-    HDC presentDc = nullptr;
-    HBITMAP dib = nullptr;
-    HBITMAP oldDib = nullptr;
-    std::uint32_t* dibPixels = nullptr;
-    int dibW = 0;
-    int dibH = 0;
-
-    SpikeCard card;
-    gc::SpikeRoot root;
-
-    float scale = 1.0f;
-    int clientPhysW = 0;
-    int clientPhysH = 0;
-    bool compactEquivalent = false;
-    const char* pendingResizeReason = "wm_size";
-
-    bool mouseDown = false;
-    float lastMouseLogicalX = 0.0f;
-    float lastMouseLogicalY = 0.0f;
-
-    wchar_t highSurrogate = 0;
-};
+    cleanupPresentation();
+    rootPtr.reset();
+    componentOwner.reset();
+}
 
 void Win32Host::log (const char* line) const
 {
     if (line == nullptr)
         return;
-
+    if (logSink)
+    {
+        logSink (line);
+        return;
+    }
     std::fputs (line, stdout);
     std::fputc ('\n', stdout);
     std::fflush (stdout);
-}
-
-void Win32Host::logf (const char* fmt, ...) const
-{
-    if (fmt == nullptr)
-        return;
-
-    char buffer[1024];
-    std::va_list args;
-    va_start (args, fmt);
-    const int written = std::vsnprintf (buffer, sizeof (buffer), fmt, args);
-    va_end (args);
-    if (written <= 0)
-        return;
-    buffer[sizeof (buffer) - 1] = '\0';
-    log (buffer);
 }
 
 void Win32Host::cleanupPresentation()
@@ -261,6 +240,38 @@ bool Win32Host::ensurePresentation (int width, int height)
     return true;
 }
 
+float Win32Host::clientToLogicalX (int physicalX) const
+{
+    return static_cast<float> (physicalX) / scale;
+}
+
+float Win32Host::clientToLogicalY (int physicalY) const
+{
+    return static_cast<float> (physicalY) / scale;
+}
+
+void Win32Host::applyResize (int physicalW, int physicalH, const char* reason)
+{
+    if (physicalW <= 0 || physicalH <= 0)
+        return;
+
+    const UINT dpi = hwnd != nullptr ? GetDpiForWindow (hwnd) : 96u;
+    if (dpi > 0)
+        scale = static_cast<float> (dpi) / 96.0f;
+
+    clientPhysW = physicalW;
+    clientPhysH = physicalH;
+
+    rootPtr->onScaleFactorChanged (scale);
+    rootPtr->onResize (physicalW, physicalH);
+    pendingResizeReason = "wm_size";
+    gc::ignoreUnused (reason);
+}
+
+//==============================================================================
+// gc::Root::Backend
+//==============================================================================
+
 void Win32Host::present (const gc::PixelBuffer& buffer)
 {
     if (buffer.pixels == nullptr || buffer.width <= 0 || buffer.height <= 0
@@ -306,25 +317,29 @@ void Win32Host::requestFrame()
 
 void Win32Host::post (std::function<void()> fn)
 {
-    (void) fn;
+    (void) fn;   // Root::post already queued the work; this only wakes the loop
     if (hwnd != nullptr)
         PostMessageW (hwnd, kMsgPoll, 0, 0);
 }
 
 void Win32Host::startTextInput()
 {
-    logf ("host-spike: ime show keyboard=windows");
+    // Text entry is focus-based (Root's focused TextEditor); the OS IME is
+    // left to DefWindowProc.
 }
 
 void Win32Host::stopTextInput()
 {
-    logf ("host-spike: ime hide keyboard=windows");
 }
 
 bool Win32Host::systemFont (bool monospace, bool bold,
                             std::vector<std::uint8_t>& bytes,
                             std::string& descriptor, int& faceIndex)
 {
+    bytes.clear();
+    descriptor.clear();
+    faceIndex = 0;
+
     const wchar_t* faceName = monospace ? L"Lucida Console" : L"Verdana";
     const wchar_t* registryFace = monospace ? L"Lucida Console" : (bold ? L"Verdana Bold" : L"Verdana");
     const int weight = bold ? FW_BOLD : FW_NORMAL;
@@ -366,51 +381,12 @@ bool Win32Host::systemFont (bool monospace, bool bold,
     if (descriptor.empty())
         descriptor = std::string ("gdi:") + wideToUtf8 (faceName);
     faceIndex = 0;
-
-    const char* label = monospace ? "mono" : (bold ? "sans-bold" : "sans");
-    logf ("host-spike: font face=%s source=%s bytes=%d faceIndex=%d",
-          label, descriptor.c_str(), static_cast<int> (bytes.size()), faceIndex);
     return true;
 }
 
-POINT Win32Host::logicalToClient (float logicalX, float logicalY) const
-{
-    POINT point {};
-    point.x = static_cast<LONG> (std::lround (static_cast<double> (logicalX) * scale));
-    point.y = static_cast<LONG> (std::lround (static_cast<double> (logicalY) * scale));
-    return point;
-}
-
-float Win32Host::clientToLogicalX (int physicalX) const
-{
-    return static_cast<float> (physicalX) / scale;
-}
-
-float Win32Host::clientToLogicalY (int physicalY) const
-{
-    return static_cast<float> (physicalY) / scale;
-}
-
-void Win32Host::applyResize (int physicalW, int physicalH, const char* reason)
-{
-    if (physicalW <= 0 || physicalH <= 0)
-        return;
-
-    const UINT dpi = hwnd != nullptr ? GetDpiForWindow (hwnd) : 96u;
-    if (dpi > 0)
-        scale = static_cast<float> (dpi) / 96.0f;
-
-    clientPhysW = physicalW;
-    clientPhysH = physicalH;
-
-    root.onScaleFactorChanged (scale);
-    root.onResize (physicalW, physicalH);
-    compactEquivalent = root.logicalWidth() < kCompactThreshold;
-
-    logf ("host-spike: resize w=%d h=%d scale=%.3f dpi=%u reason=%s compactEquivalent=%d threshold=%d",
-          root.logicalWidth(), root.logicalHeight(), scale, dpi, reason,
-          compactEquivalent ? 1 : 0, kCompactThreshold);
-}
+//==============================================================================
+// Input
+//==============================================================================
 
 void Win32Host::handleMouseDown (LPARAM lParam)
 {
@@ -420,8 +396,7 @@ void Win32Host::handleMouseDown (LPARAM lParam)
     const float y = clientToLogicalY (GET_Y_LPARAM (lParam));
     lastMouseLogicalX = x;
     lastMouseLogicalY = y;
-    logf ("host-spike: dispatch op=down pointer=0 dispatchLagMs=0");
-    root.onPointerDown (0, x, y, wallMsNow());
+    rootPtr->onPointerDown (0, x, y, wallMsNow());
 }
 
 void Win32Host::handleMouseMove (LPARAM lParam)
@@ -431,7 +406,7 @@ void Win32Host::handleMouseMove (LPARAM lParam)
     lastMouseLogicalX = x;
     lastMouseLogicalY = y;
     if (mouseDown)
-        root.onPointerMove (0, x, y, wallMsNow());
+        rootPtr->onPointerMove (0, x, y, wallMsNow());
 }
 
 void Win32Host::handleMouseUp (LPARAM lParam)
@@ -444,8 +419,7 @@ void Win32Host::handleMouseUp (LPARAM lParam)
         return;
 
     mouseDown = false;
-    logf ("host-spike: dispatch op=up pointer=0 dispatchLagMs=0");
-    root.onPointerUp (0, x, y, wallMsNow());
+    rootPtr->onPointerUp (0, x, y, wallMsNow());
     if (GetCapture() == hwnd)
         ReleaseCapture();
 }
@@ -457,89 +431,23 @@ void Win32Host::handleWheel (WPARAM wParam, LPARAM lParam)
     const short delta = GET_WHEEL_DELTA_WPARAM (wParam);
     const float x = clientToLogicalX (point.x);
     const float y = clientToLogicalY (point.y);
-    root.onWheel (x, y, 0.0f, -static_cast<float> (delta) / 120.0f);
+    // The toolkit convention: a positive wheel delta scrolls up (away from the
+    // user), which is a positive deltaY for Root.
+    rootPtr->onWheel (x, y, 0.0f, static_cast<float> (delta) / 120.0f);
 }
 
 void Win32Host::handleChar (WPARAM wParam)
 {
-    const std::uint32_t unit = static_cast<std::uint32_t> (wParam);
-    if (unit < 0x20u || unit == 0x7Fu)
-        return;
-
-    std::uint32_t codepoint = 0;
-    if (unit >= 0xD800u && unit <= 0xDBFFu)
-    {
-        highSurrogate = static_cast<wchar_t> (unit);
-        return;
-    }
-
-    if (unit >= 0xDC00u && unit <= 0xDFFFu)
-    {
-        if (highSurrogate == 0)
-            return;
-        const std::uint32_t high = static_cast<std::uint32_t> (highSurrogate);
-        highSurrogate = 0;
-        codepoint = 0x10000u + ((high - 0xD800u) << 10) + (unit - 0xDC00u);
-    }
-    else
-    {
-        highSurrogate = 0;
-        codepoint = unit;
-    }
-
-    char utf8[5] = {};
-    int length = 0;
-    if (codepoint < 0x80u)
-    {
-        utf8[0] = static_cast<char> (codepoint);
-        length = 1;
-    }
-    else if (codepoint < 0x800u)
-    {
-        utf8[0] = static_cast<char> (0xC0u | (codepoint >> 6));
-        utf8[1] = static_cast<char> (0x80u | (codepoint & 0x3Fu));
-        length = 2;
-    }
-    else if (codepoint < 0x10000u)
-    {
-        utf8[0] = static_cast<char> (0xE0u | (codepoint >> 12));
-        utf8[1] = static_cast<char> (0x80u | ((codepoint >> 6) & 0x3Fu));
-        utf8[2] = static_cast<char> (0x80u | (codepoint & 0x3Fu));
-        length = 3;
-    }
-    else
-    {
-        utf8[0] = static_cast<char> (0xF0u | (codepoint >> 18));
-        utf8[1] = static_cast<char> (0x80u | ((codepoint >> 12) & 0x3Fu));
-        utf8[2] = static_cast<char> (0x80u | ((codepoint >> 6) & 0x3Fu));
-        utf8[3] = static_cast<char> (0x80u | (codepoint & 0x3Fu));
-        length = 4;
-    }
-
-    utf8[length] = '\0';
-    root.onTextInput (utf8);
+    const gc::String text = utf16UnitToText (static_cast<std::uint32_t> (wParam), highSurrogate);
+    if (text.isNotEmpty())
+        rootPtr->onTextInput (text.toRawUTF8());
 }
 
 void Win32Host::handleKeyDown (WPARAM wParam)
 {
     gc::Key key = gc::Key::tab;
-    bool handled = true;
-    switch (wParam)
-    {
-        case VK_BACK: key = gc::Key::backspace; break;
-        case VK_DELETE: key = gc::Key::del; break;
-        case VK_LEFT: key = gc::Key::left; break;
-        case VK_RIGHT: key = gc::Key::right; break;
-        case VK_HOME: key = gc::Key::home; break;
-        case VK_END: key = gc::Key::end; break;
-        case VK_RETURN: key = gc::Key::enter; break;
-        case VK_ESCAPE: key = gc::Key::escape; break;
-        case VK_TAB: key = gc::Key::tab; break;
-        default: handled = false; break;
-    }
-
-    if (handled)
-        root.onKey (key);
+    if (navigationKeyFor (static_cast<std::uint32_t> (wParam), key))
+        rootPtr->onKey (key);
 }
 
 void Win32Host::handlePointer (UINT msg, WPARAM wParam)
@@ -556,20 +464,16 @@ void Win32Host::handlePointer (UINT msg, WPARAM wParam)
     const float y = clientToLogicalY (point.y);
 
     if (msg == WM_POINTERDOWN)
-    {
-        logf ("host-spike: dispatch op=down pointer=%d dispatchLagMs=0", id);
-        root.onPointerDown (id, x, y, wallMsNow());
-    }
+        rootPtr->onPointerDown (id, x, y, wallMsNow());
     else if (msg == WM_POINTERUPDATE)
-    {
-        root.onPointerMove (id, x, y, wallMsNow());
-    }
+        rootPtr->onPointerMove (id, x, y, wallMsNow());
     else if (msg == WM_POINTERUP || msg == WM_POINTERCAPTURECHANGED)
-    {
-        logf ("host-spike: dispatch op=up pointer=%d dispatchLagMs=0", id);
-        root.onPointerUp (id, x, y, wallMsNow());
-    }
+        rootPtr->onPointerUp (id, x, y, wallMsNow());
 }
+
+//==============================================================================
+// Window procedure
+//==============================================================================
 
 LRESULT CALLBACK Win32Host::wndProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -602,21 +506,37 @@ LRESULT Win32Host::handleMessage (UINT msg, WPARAM wParam, LPARAM lParam)
         case WM_PAINT:
         {
             PAINTSTRUCT ps {};
-            HDC paintDc = BeginPaint (hwnd, &ps);
+            const HDC paintDc = BeginPaint (hwnd, &ps);
             presentDc = paintDc;
-            root.onFrame();
+            rootPtr->onFrame();
+            // Restore whatever Root did not repaint (uncovered regions).
+            if (memDC != nullptr && dibPixels != nullptr)
+            {
+                RECT client {};
+                if (GetClientRect (hwnd, &client))
+                    BitBlt (paintDc, 0, 0, client.right - client.left, client.bottom - client.top,
+                            memDC, 0, 0, SRCCOPY);
+            }
             presentDc = nullptr;
             EndPaint (hwnd, &ps);
             return 0;
         }
 
         case kMsgFrame:
-            root.onFrame();
+            rootPtr->onFrame();
             return 0;
 
         case kMsgPoll:
-            root.onPoll();
+            rootPtr->onPoll();
             return 0;
+
+        case WM_TIMER:
+            if (wParam == kTimerPoll)
+            {
+                rootPtr->onPoll();
+                return 0;
+            }
+            break;
 
         case WM_SIZE:
         {
@@ -625,17 +545,14 @@ LRESULT Win32Host::handleMessage (UINT msg, WPARAM wParam, LPARAM lParam)
             const int width = LOWORD (lParam);
             const int height = HIWORD (lParam);
             applyResize (width, height, pendingResizeReason);
-            pendingResizeReason = "wm_size";
             InvalidateRect (hwnd, nullptr, FALSE);
             return 0;
         }
 
         case WM_DPICHANGED:
         {
-            const float newScale = static_cast<float> (HIWORD (wParam)) / 96.0f;
-            root.onScaleFactorChanged (newScale);
-            pendingResizeReason = "dpi";
             const auto* suggested = reinterpret_cast<const RECT*> (lParam);
+            pendingResizeReason = "dpi";
             SetWindowPos (hwnd, nullptr, suggested->left, suggested->top,
                           suggested->right - suggested->left, suggested->bottom - suggested->top,
                           SWP_NOZORDER | SWP_NOACTIVATE);
@@ -658,7 +575,7 @@ LRESULT Win32Host::handleMessage (UINT msg, WPARAM wParam, LPARAM lParam)
             if (mouseDown)
             {
                 mouseDown = false;
-                root.onPointerUp (0, lastMouseLogicalX, lastMouseLogicalY, wallMsNow());
+                rootPtr->onPointerUp (0, lastMouseLogicalX, lastMouseLogicalY, wallMsNow());
             }
             return 0;
 
@@ -671,12 +588,15 @@ LRESULT Win32Host::handleMessage (UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
 
         case WM_KEYDOWN:
-            handleKeyDown (wParam);
-            if (wParam == VK_BACK || wParam == VK_DELETE || wParam == VK_LEFT || wParam == VK_RIGHT
-                || wParam == VK_HOME || wParam == VK_END || wParam == VK_RETURN || wParam == VK_ESCAPE
-                || wParam == VK_TAB)
+        {
+            gc::Key key = gc::Key::tab;
+            if (navigationKeyFor (static_cast<std::uint32_t> (wParam), key))
+            {
+                rootPtr->onKey (key);
                 return 0;
+            }
             break;
+        }
 
         case WM_POINTERDOWN:
         case WM_POINTERUPDATE:
@@ -690,8 +610,14 @@ LRESULT Win32Host::handleMessage (UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
 
         case WM_DESTROY:
+            KillTimer (hwnd, kTimerPoll);
             PostQuitMessage (0);
             return 0;
+
+        case WM_NCDESTROY:
+            SetWindowLongPtrW (hwnd, GWLP_USERDATA, 0);
+            hwnd = nullptr;
+            break;
 
         default:
             break;
@@ -700,238 +626,40 @@ LRESULT Win32Host::handleMessage (UINT msg, WPARAM wParam, LPARAM lParam)
     return DefWindowProcW (hwnd, msg, wParam, lParam);
 }
 
-void Win32Host::pumpMessages()
+int Win32Host::run()
 {
-    MSG msg {};
-    while (PeekMessageW (&msg, nullptr, 0, 0, PM_REMOVE) > 0)
+    MSG message {};
+    while (GetMessageW (&message, nullptr, 0, 0) > 0)
     {
-        TranslateMessage (&msg);
-        DispatchMessageW (&msg);
+        TranslateMessage (&message);
+        DispatchMessageW (&message);
     }
-}
-
-void Win32Host::sendClick (float logicalX, float logicalY)
-{
-    const POINT point = logicalToClient (logicalX, logicalY);
-    const LPARAM lParam = MAKELPARAM (point.x, point.y);
-    SendMessageW (hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lParam);
-    SendMessageW (hwnd, WM_LBUTTONUP, 0, lParam);
-    pumpMessages();
-}
-
-void Win32Host::resizeClientLogical (int logicalW, int logicalH)
-{
-    const int physicalW = static_cast<int> (std::lround (static_cast<double> (logicalW) * scale));
-    const int physicalH = static_cast<int> (std::lround (static_cast<double> (logicalH) * scale));
-
-    RECT windowRect {};
-    RECT clientRect {};
-    GetWindowRect (hwnd, &windowRect);
-    GetClientRect (hwnd, &clientRect);
-    const int frameW = (windowRect.right - windowRect.left) - clientRect.right;
-    const int frameH = (windowRect.bottom - windowRect.top) - clientRect.bottom;
-
-    SetWindowPos (hwnd, nullptr, 0, 0, physicalW + frameW, physicalH + frameH,
-                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    pumpMessages();
-}
-
-bool Win32Host::runSelftest()
-{
-    int passed = 0;
-    int failed = 0;
-    auto report = [this, &passed, &failed] (const char* name, bool ok)
-    {
-        logf ("host-spike: selftest %s %s", name, ok ? "pass" : "fail");
-        if (ok)
-            ++passed;
-        else
-            ++failed;
-    };
-
-    pumpMessages();
-    const gc::SpikeLayout layout = gc::SpikeCard::computeLayout (root.logicalWidth(), root.logicalHeight());
-
-    // Tap cell.
-    sendClick (layout.tap.x + layout.tap.w * 0.5f, layout.tap.y + layout.tap.h * 0.5f);
-    sendClick (layout.tap.x + layout.tap.w * 0.5f, layout.tap.y + layout.tap.h * 0.5f);
-    report ("tap-cell", card.tapCount() == 2);
-
-    // Drag out of its box and release outside.
-    {
-        const POINT start = logicalToClient (layout.drag.x + layout.drag.w * 0.5f,
-                                             layout.drag.y + layout.drag.h * 0.5f);
-        const POINT finish = logicalToClient (layout.drag.x + layout.drag.w + 60.0f,
-                                              layout.drag.y + layout.drag.h * 0.5f);
-        SendMessageW (hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM (start.x, start.y));
-        SendMessageW (hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM (finish.x, finish.y));
-        SendMessageW (hwnd, WM_LBUTTONUP, 0, MAKELPARAM (finish.x, finish.y));
-        pumpMessages();
-        report ("drag-outside", card.dragContinuedOutside() && card.releasedOutside());
-    }
-
-    // Keyboard text entry and backspace.
-    {
-        sendClick (layout.field.x + layout.field.w * 0.5f, layout.field.y + layout.field.h * 0.5f);
-        SendMessageW (hwnd, WM_CHAR, static_cast<WPARAM> ('G'), 0);
-        SendMessageW (hwnd, WM_CHAR, static_cast<WPARAM> ('r'), 0);
-        SendMessageW (hwnd, WM_CHAR, static_cast<WPARAM> ('i'), 0);
-        SendMessageW (hwnd, WM_CHAR, static_cast<WPARAM> ('d'), 0);
-        SendMessageW (hwnd, WM_KEYDOWN, VK_BACK, 0);
-        pumpMessages();
-        report ("keyboard", card.isFieldFocused() && card.fieldContents() == "Gri");
-    }
-
-    // Vertical scrollbar drag.
-    {
-        const float before = card.scrollPosition();
-        const POINT start = logicalToClient (layout.scrollTrack.x + layout.scrollTrack.w * 0.5f,
-                                             layout.scrollPanel.y + 30.0f);
-        const POINT finish = logicalToClient (layout.scrollTrack.x + layout.scrollTrack.w * 0.5f,
-                                              layout.scrollPanel.y + 90.0f);
-        SendMessageW (hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM (start.x, start.y));
-        SendMessageW (hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM (finish.x, finish.y));
-        SendMessageW (hwnd, WM_LBUTTONUP, 0, MAKELPARAM (finish.x, finish.y));
-        pumpMessages();
-        report ("scrollbar", card.scrollPosition() > before);
-    }
-
-    // Wheel over the scroll panel.
-    {
-        const float before = card.scrollPosition();
-        const POINT clientPoint = logicalToClient (layout.scrollPanel.x + 20.0f, layout.scrollPanel.y + 20.0f);
-        POINT screenPoint = clientPoint;
-        ClientToScreen (hwnd, &screenPoint);
-        SendMessageW (hwnd, WM_MOUSEWHEEL, MAKEWPARAM (0, -WHEEL_DELTA),
-                      MAKELPARAM (screenPoint.x, screenPoint.y));
-        pumpMessages();
-        report ("wheel", card.scrollPosition() > before);
-    }
-
-    // Resize below and above the compact threshold.
-    {
-        resizeClientLogical (1000, 700);
-        const bool compact = root.logicalWidth() == 1000 && root.logicalHeight() == 700 && compactEquivalent;
-        resizeClientLogical (1180, 900);
-        const bool expanded = root.logicalWidth() == 1180 && root.logicalHeight() == 900 && ! compactEquivalent;
-        report ("resize-compact", compact && expanded);
-    }
-
-    logf ("host-spike: selftest summary pass=%d fail=%d", passed, failed);
-    return failed == 0;
-}
-
-int Win32Host::run (bool selftestMode, const std::string& benchMode, int benchFrames,
-                    int desiredLogicalW, int desiredLogicalH)
-{
-    SetProcessDpiAwarenessContext (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-
-    WNDCLASSEXW windowClass {};
-    windowClass.cbSize = sizeof (WNDCLASSEXW);
-    windowClass.style = CS_HREDRAW | CS_VREDRAW;
-    windowClass.lpfnWndProc = &Win32Host::wndProc;
-    windowClass.hInstance = GetModuleHandleW (nullptr);
-    windowClass.lpszClassName = L"GridControllerHostSpike";
-    windowClass.hCursor = LoadCursorW (nullptr, MAKEINTRESOURCEW (32512));
-
-    if (RegisterClassExW (&windowClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-        return 1;
-
-    const UINT initialDpi = std::max<UINT> (96u, GetDpiForSystem());
-    if (initialDpi > 0)
-        scale = static_cast<float> (initialDpi) / 96.0f;
-    const int initialW = static_cast<int> (std::lround (static_cast<double> (desiredLogicalW) * scale));
-    const int initialH = static_cast<int> (std::lround (static_cast<double> (desiredLogicalH) * scale));
-
-    RECT windowRect { 0, 0, initialW, initialH };
-    AdjustWindowRectExForDpi (&windowRect, WS_OVERLAPPEDWINDOW, FALSE, 0, initialDpi);
-
-    hwnd = CreateWindowExW (0, windowClass.lpszClassName, L"Grid Controller - host spike",
-                            WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
-                            windowRect.right - windowRect.left, windowRect.bottom - windowRect.top,
-                            nullptr, nullptr, windowClass.hInstance, this);
-    if (hwnd == nullptr)
-        return 1;
-
-    ShowWindow (hwnd, SW_SHOW);
-    UpdateWindow (hwnd);
-    pumpMessages();
-
-    logf ("host-spike: build=%s platform=win32 root=%dx%d scale=%.3f",
-          #ifdef NDEBUG
-          "release",
-          #else
-          "debug",
-          #endif
-          clientPhysW, clientPhysH, scale);
-
-    if (selftestMode)
-    {
-        const bool ok = runSelftest();
-        DestroyWindow (hwnd);
-        hwnd = nullptr;
-        return ok ? 0 : 1;
-    }
-
-    if (! benchMode.empty())
-    {
-        root.runBench (benchMode, benchFrames, [this]
-        {
-            PostQuitMessage (0);
-        });
-    }
-
-    MSG msg {};
-    while (GetMessageW (&msg, nullptr, 0, 0) > 0)
-    {
-        TranslateMessage (&msg);
-        DispatchMessageW (&msg);
-    }
-
-    hwnd = nullptr;
     return 0;
 }
-} // namespace
 
-int runHostSpike (int argc, char** argv)
+void Win32Host::requestClose()
 {
-    bool selftest = false;
-    std::string benchMode;
-    int benchFrames = 240;
-    int logicalW = 1180;
-    int logicalH = 900;
+    if (hwnd != nullptr)
+        PostMessageW (hwnd, WM_CLOSE, 0, 0);
+}
 
-    for (int i = 1; i < argc; ++i)
+void Win32Host::pumpForTests()
+{
+    MSG message {};
+    while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE) > 0)
     {
-        const std::string arg = argv[i] != nullptr ? argv[i] : "";
-        if (arg == "--selftest")
-        {
-            selftest = true;
-        }
-        else if (arg == "--bench" && i + 1 < argc)
-        {
-            benchMode = argv[++i] != nullptr ? argv[i] : "";
-        }
-        else if (arg == "--frames" && i + 1 < argc)
-        {
-            benchFrames = std::max (1, std::atoi (argv[++i]));
-        }
-        else if (arg == "--size" && i + 1 < argc)
-        {
-            const char* value = argv[++i] != nullptr ? argv[i] : "";
-            char* end = nullptr;
-            const long w = std::strtol (value, &end, 10);
-            const long h = (end != nullptr && (*end == 'x' || *end == 'X'))
-                               ? std::strtol (end + 1, nullptr, 10) : 0;
-            if (w > 0 && h > 0)
-            {
-                logicalW = static_cast<int> (w);
-                logicalH = static_cast<int> (h);
-            }
-        }
+        TranslateMessage (&message);
+        DispatchMessageW (&message);
     }
+    if (rootPtr != nullptr)
+        rootPtr->onPoll();
+}
 
-    Win32Host host;
-    return host.run (selftest, benchMode, benchFrames, logicalW, logicalH);
+std::uint32_t Win32Host::pixelForTests (int physicalX, int physicalY) const
+{
+    if (dibPixels == nullptr || physicalX < 0 || physicalY < 0 || physicalX >= dibW || physicalY >= dibH)
+        return 0;
+    return dibPixels[static_cast<std::size_t> (physicalY) * static_cast<std::size_t> (dibW)
+                     + static_cast<std::size_t> (physicalX)];
 }
 } // namespace gc::shell::windows

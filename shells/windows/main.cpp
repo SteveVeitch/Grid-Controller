@@ -1,9 +1,13 @@
-// min/max macros from windows.h would break JUCE headers included later in this
-// TU (e.g. FloatVectorOperationsBase::min/max) — keep them out from the start.
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
+// min/max macros from windows.h would break core headers that use std::min /
+// std::max — keep them out from the start.
+#ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+    #define NOMINMAX
+#endif
 
-// Story 1 Windows test bed: a JUCE console exe (the UI thread) that opens the
+// Story 1 Windows test bed: a console exe (the UI thread) that opens the
 // default output device through the core's audio I/O port, plays the core's
 // deterministic 440 Hz test tone for ten seconds, reports mode/rate/buffer,
 // polls for device changes, and exits 0. All platform code lives here and
@@ -20,8 +24,6 @@
 #include <exception>
 #include <fstream>
 #include <string>
-
-#include <juce_core/juce_core.h>
 
 #include <objbase.h>
 #include <timeapi.h>
@@ -54,10 +56,14 @@
 #include "project/Zip.h"
 #include "ui/MainView.h"
 #include "ui/PadGrid.h"
+#include "ui/PlatformPickers.h"
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
 #include "ui/ShellOrchestration.h"
-#include "shells/common/JuceWindowBridge.h"
+#include "shells/common/ShellFiles.h"
+#include "ShellDirs.h"
+#include "Win32Host.h"
+#include "Win32Pickers.h"
 #include "undo/DocCommands.h"
 #include "WasapiAudioPort.h"
 #include "WasapiCapturePort.h"
@@ -67,7 +73,6 @@
 #include "base/Json.h"
 #include "base/Time.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -88,8 +93,7 @@ public:
     {
         if (appDataOverride.isNotEmpty())
             return appDataOverride;
-        return gc::toolkitFullPath (juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                   .getChildFile ("GridController"));
+        return gc::shell::joinPath (gc::shell::windows::userApplicationDataDirectory(), "GridController");
     }
 
     // The console smokes must never write the owner's app-scoped data (the
@@ -165,22 +169,21 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     // real use — which for a console smoke is the private temp data directory
     // the caller installs (never the UI shell's real one; see the services'
     // override). Directory setup is shell-owned (the file port has no mkdir — AD-11).
-    if (! gc::toolkitFile (services.appDataDirectory()).createDirectory().wasOk()
-        || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    if (! gc::shell::createDirectories (services.appDataDirectory())
+        || ! gc::shell::createDirectories (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)))
     {
         services.log (LogSeverity::error, "smoke: could not create the app-scoped data directories");
         return false;
     }
 
-    const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                              .getChildFile ("GridControllerStory3Smoke");
-    smokeDir.deleteRecursively();
-    if (! smokeDir.createDirectory().wasOk())
+    const auto smokeDir = gc::shell::joinPath (gc::shell::windows::tempDirectory(), "GridControllerStory3Smoke");
+    gc::shell::removeTree (smokeDir);
+    if (! gc::shell::createDirectories (smokeDir))
     {
         services.log (LogSeverity::error, "smoke: could not create the smoke directory");
         return false;
     }
-    const gc::String projectPath = gc::toolkitFullPath (smokeDir.getChildFile ("grid-controller-smoke.gcp"));
+    const gc::String projectPath = gc::shell::joinPath (smokeDir, "grid-controller-smoke.gcp");
 
     //==========================================================================
     // Story 4: import -> search -> asset command -> save/reopen -> audition.
@@ -189,10 +192,10 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     // Two different logical paths carrying the same bytes: the second import
     // must land on the same blob and the same entry (idempotent, AD-9).
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
-    const auto sampleA = smokeDir.getChildFile ("sample-a.wav");
-    const auto sampleB = smokeDir.getChildFile ("renamed-copy.wav");
-    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleA), wavBytes.data(), wavBytes.size()).ok
-        || ! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleB), wavBytes.data(), wavBytes.size()).ok)
+    const auto sampleA = gc::shell::joinPath (smokeDir, "sample-a.wav");
+    const auto sampleB = gc::shell::joinPath (smokeDir, "renamed-copy.wav");
+    if (! gc::core::project::writeAtomically (fs, sampleA, wavBytes.data(), wavBytes.size()).ok
+        || ! gc::core::project::writeAtomically (fs, sampleB, wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (LogSeverity::error, "smoke: could not write the synthesized sample sources");
         return false;
@@ -201,18 +204,18 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     gc::core::project::LibraryIndex index;
     gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
     gc::core::project::Importer::Result imported;
-    if (! importer.import (gc::toolkitFullPath (sampleA), "smoke kick one-shot", index, imported).ok)
+    if (! importer.import (sampleA, "smoke kick one-shot", index, imported).ok)
     {
         services.log (LogSeverity::error, "smoke: the import was refused");
         return false;
     }
-    services.log (LogSeverity::info, "smoke: imported '" + gc::fromToolkitText (sampleA.getFileName()) + "' as " + imported.hashHex
+    services.log (LogSeverity::info, "smoke: imported '" + gc::Path (sampleA).getFileName() + "' as " + imported.hashHex
                                          + " (" + imported.meta.format + ", " + gc::String (imported.meta.sampleRate)
                                          + " Hz, " + gc::String (imported.meta.channels) + " ch, "
                                          + gc::String (imported.meta.lengthSamples) + " samples)");
 
     gc::core::project::Importer::Result reImported;
-    if (! importer.import (gc::toolkitFullPath (sampleB), "smoke kick renamed", index, reImported).ok
+    if (! importer.import (sampleB, "smoke kick renamed", index, reImported).ok
         || reImported.hashHex != imported.hashHex || ! reImported.alreadyInStore || ! reImported.alreadyInIndex)
     {
         services.log (LogSeverity::error, "smoke: the re-import through another path was not idempotent");
@@ -344,7 +347,7 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
 
     // 6. process-death restore: edit, autosave, then "die" before any explicit
     //    save; the relaunched controller restores the last autosave.
-    const gc::String restorePath = gc::toolkitFullPath (smokeDir.getChildFile ("grid-controller-smoke-restore.gcp"));
+    const gc::String restorePath = gc::shell::joinPath (smokeDir, "grid-controller-smoke-restore.gcp");
     {
         gc::core::project::ProjectController dying (fs, services);
         if (! dying.create (restorePath).ok)
@@ -376,7 +379,7 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
         services.log (LogSeverity::info, "smoke: autosave restored as a complete, undo-consistent state");
     }
 
-    smokeDir.deleteRecursively();
+    gc::shell::removeTree (smokeDir);
     return true;
 }
 // Story 16a: the kit-pack ingress smoke — a synthesized pack tree (the F9
@@ -400,24 +403,23 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     using namespace gc::core::undo;
     gc::shell::windows::PlainFsAdapter fs;
 
-    if (! gc::toolkitFile (ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    if (! gc::shell::createDirectories (ProjectController::libraryStoreDirectoryFor (services)))
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: could not create the store directory");
         return false;
     }
 
-    const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                              .getChildFile ("GridControllerStory16ExportSmoke");
-    smokeDir.deleteRecursively();
-    if (! smokeDir.createDirectory().wasOk())
+    const auto smokeDir = gc::shell::joinPath (gc::shell::windows::tempDirectory(), "GridControllerStory16ExportSmoke");
+    gc::shell::removeTree (smokeDir);
+    if (! gc::shell::createDirectories (smokeDir))
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: could not create the smoke directory");
         return false;
     }
 
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
-    const auto sampleFile = smokeDir.getChildFile ("export-source.wav");
-    if (! writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
+    const auto sampleFile = gc::shell::joinPath (smokeDir, "export-source.wav");
+    if (! writeAtomically (fs, sampleFile, wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: could not write the synthesized source");
         return false;
@@ -426,14 +428,14 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     LibraryIndex index;
     Importer importer (fs, fs, ProjectController::libraryStoreDirectoryFor (services));
     Importer::Result imported;
-    if (auto status = importer.import (gc::toolkitFullPath (sampleFile), "export smoke one-shot", index, imported); ! status.ok)
+    if (auto status = importer.import (sampleFile, "export smoke one-shot", index, imported); ! status.ok)
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: the import failed: " + status.reason);
         return false;
     }
 
     ProjectController controller (fs, services);
-    if (! controller.create (gc::toolkitFullPath (smokeDir.getChildFile ("export-project.gcp"))).ok)
+    if (! controller.create (gc::shell::joinPath (smokeDir, "export-project.gcp")).ok)
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: the project refused to create");
         return false;
@@ -493,7 +495,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     };
 
     // ---- the mix (24-bit, 48 kHz) ----
-    const auto mixPath = gc::toolkitFullPath (smokeDir.getChildFile ("mix.wav"));
+    const auto mixPath = gc::shell::joinPath (smokeDir, "mix.wav");
     gc::core::mixdown::ExportRequest mixRequest;
     {
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
@@ -503,7 +505,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
             return false;
         }
     }
-    const auto mixBytesSize = gc::toolkitFile (mixPath).getSize();
+    const auto mixBytesSize = gc::shell::fileSizeIfExists (mixPath);
     const int totalBars = 1 + (int) gc::core::kExportTailBars;
     const std::int64_t expectedFrames = (std::int64_t) totalBars
                                         * gc::core::engine::Transport::barLengthSamples ((int) gc::core::kDefaultSampleRateHz,
@@ -521,8 +523,8 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
                       + "-bar tail)");
 
     // ---- the stems (16-bit, 44.1 kHz) into the chosen folder ----
-    const auto stemsDir = smokeDir.getChildFile ("stems");
-    if (! stemsDir.createDirectory().wasOk())
+    const auto stemsDir = gc::shell::joinPath (smokeDir, "stems");
+    if (! gc::shell::createDirectories (stemsDir))
     {
         services.log (gc::core::io::LogSeverity::error, "export smoke: could not create the stems folder");
         return false;
@@ -533,7 +535,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     stemRequest.sampleRateHz = gc::core::kExportRate44100;
     {
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
-        if (! exporter.begin (stemRequest, {}, gc::toolkitFullPath (stemsDir)).ok || ! runToEnd (exporter))
+        if (! exporter.begin (stemRequest, {}, stemsDir).ok || ! runToEnd (exporter))
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: the stems export failed: " + exporter.result().reason);
             return false;
@@ -548,7 +550,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     services.log (gc::core::io::LogSeverity::info, "export smoke: the stems landed (one track, 16-bit/44.1 kHz)");
 
     // ---- cancel removes the partial file ----
-    const auto cancelPath = gc::toolkitFullPath (smokeDir.getChildFile ("cancel.wav"));
+    const auto cancelPath = gc::shell::joinPath (smokeDir, "cancel.wav");
     {
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
         if (! exporter.begin (mixRequest, cancelPath, {}).ok)
@@ -556,7 +558,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
         gc::core::mixdown::ExportProgress progress;
         gc::ignoreUnused (exporter.renderChunk (gc::core::kExportChunkFrames, progress));
         exporter.cancel();
-        if (gc::toolkitFile (cancelPath).existsAsFile())
+        if (gc::shell::fileExists (cancelPath))
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: cancel left the partial file behind");
             return false;
@@ -566,11 +568,11 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
 
     // ---- the named refusals ----
     ProjectController empty (fs, services);
-    if (! empty.create (gc::toolkitFullPath (smokeDir.getChildFile ("empty-project.gcp"))).ok)
+    if (! empty.create (gc::shell::joinPath (smokeDir, "empty-project.gcp")).ok)
         return false;
     {
         gc::core::mixdown::MixdownExporter exporter (empty, fs, services);
-        const auto status = exporter.begin (mixRequest, gc::toolkitFullPath (smokeDir.getChildFile ("nothing.wav")), {});
+        const auto status = exporter.begin (mixRequest, gc::shell::joinPath (smokeDir, "nothing.wav"), {});
         if (status.ok || ! status.reason.contains ("nothing arranged"))
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: the empty arrangement was not refused");
@@ -581,7 +583,7 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
         gc::core::mixdown::MixdownExporter exporter (controller, fs, services);
         gc::core::mixdown::ExportRequest bad;
         bad.bitDepth = 32;
-        const auto status = exporter.begin (bad, gc::toolkitFullPath (smokeDir.getChildFile ("bad.wav")), {});
+        const auto status = exporter.begin (bad, gc::shell::joinPath (smokeDir, "bad.wav"), {});
         if (status.ok || ! status.reason.contains ("16 or 24"))
         {
             services.log (gc::core::io::LogSeverity::error, "export smoke: the bad format was not refused");
@@ -594,42 +596,30 @@ bool runExportSmoke (gc::core::io::IPlatformServicesPort& services)
     return true;
 }
 
-bool readWholeFile (const juce::File& file, std::vector<char>& outBytes)
-{
-    juce::MemoryBlock block;
-    if (! file.loadFileAsData (block))
-        return false;
-    outBytes.resize (block.getSize());
-    if (block.getSize() > 0)
-        std::memcpy (outBytes.data(), block.getData(), block.getSize());
-    return true;
-}
-
 bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     using namespace gc::core;
     using namespace gc::core::project;
     using namespace gc::core::undo;
     gc::shell::windows::PlainFsAdapter fs;
 
-    if (! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk())
+    if (! gc::shell::createDirectories (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)))
     {
         services.log (LogSeverity::error, "pack smoke: could not create the store directory");
         return false;
     }
 
-    const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                              .getChildFile ("GridControllerStory16aPackSmoke");
-    smokeDir.deleteRecursively();
-    if (! smokeDir.createDirectory().wasOk())
+    const auto smokeDir = gc::shell::joinPath (gc::shell::windows::tempDirectory(), "GridControllerStory16aPackSmoke");
+    gc::shell::removeTree (smokeDir);
+    if (! gc::shell::createDirectories (smokeDir))
     {
         services.log (LogSeverity::error, "pack smoke: could not create the smoke directory");
         return false;
     }
 
     // ---- the synthesized pack tree ----
-    const auto packDir = smokeDir.getChildFile ("pack");
-    const auto previewsDir = packDir.getChildFile ("[Previews]");
-    if (! packDir.createDirectory().wasOk() || ! previewsDir.createDirectory().wasOk())
+    const auto packDir = gc::shell::joinPath (smokeDir, "pack");
+    const auto previewsDir = gc::shell::joinPath (packDir, "[Previews]");
+    if (! gc::shell::createDirectories (packDir) || ! gc::shell::createDirectories (previewsDir))
     {
         services.log (LogSeverity::error, "pack smoke: could not create the pack tree");
         return false;
@@ -643,25 +633,25 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     for (int length : { 4800, 5400, 6000, 6600, 7200 })
         wavBytes.push_back (makeWavBytes (1, (int) kDefaultSampleRateHz, (int) length));
     for (std::size_t w = 0; w < wavNames.size(); ++w)
-        if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile (gc::toolkitText (wavNames[(int) w]))), wavBytes[w].data(), (int) wavBytes[w].size()).ok)
+        if (! writeAtomically (fs, gc::shell::joinPath (packDir, wavNames[(int) w]), wavBytes[w].data(), (int) wavBytes[w].size()).ok)
         {
             services.log (LogSeverity::error, "pack smoke: could not write the pack's samples");
             return false;
         }
-    if (! writeAtomically (fs, gc::toolkitFullPath (previewsDir.getChildFile ("Preview One.WAV")),
+    if (! writeAtomically (fs, gc::shell::joinPath (previewsDir, "Preview One.WAV"),
                            wavBytes[0].data(), wavBytes[0].size()).ok)
     {
         services.log (LogSeverity::error, "pack smoke: could not write the preview");
         return false;
     }
-    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Alpha Kit.mpcpattern")),
+    if (! writeAtomically (fs, gc::shell::joinPath (packDir, "Alpha Kit.mpcpattern"),
                            "pattern").ok)
     {
         services.log (LogSeverity::error, "pack smoke: could not write the pattern file");
         return false;
     }
 
-    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Expansion.xml")),
+    if (! writeAtomically (fs, gc::shell::joinPath (packDir, "Expansion.xml"),
                            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                            "<expansion version=\"2.0.0.0\"><identifier>com.smoke.pack</identifier>"
                            "<title>Smoke Pack</title><type>drum</type></expansion>").ok)
@@ -669,7 +659,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         services.log (LogSeverity::error, "pack smoke: could not write Expansion.xml");
         return false;
     }
-    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Cache.json")),
+    if (! writeAtomically (fs, gc::shell::joinPath (packDir, "Cache.json"),
                            "{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\", \"Beta Kit.xpm\" ], "
                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\", \"Hat One.WAV\", "
                            "\"Clap One.WAV\", \"Tom One.WAV\" ] } }").ok)
@@ -677,7 +667,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         services.log (LogSeverity::error, "pack smoke: could not write Cache.json");
         return false;
     }
-    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("TagsCache.json")),
+    if (! writeAtomically (fs, gc::shell::joinPath (packDir, "TagsCache.json"),
                            "{ \"value0\": { \"items\": ["
                            "{ \"type\": 0, \"name\": \"Kick One\", \"fileName\": \"Kick One.WAV\","
                            "  \"tags\": { \"value0\": [], \"value1\": [], \"value2\": [],"
@@ -693,7 +683,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     // Kit Alpha: instruments 1..3 on bank 0 (pads 0..2, two layers on pad 0),
     // TuneFine + SimultTarget + an out-of-range MuteGroup — the stated counts.
-    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Alpha Kit.xpm")),
+    if (! writeAtomically (fs, gc::shell::joinPath (packDir, "Alpha Kit.xpm"),
                            "<?xml version=\"1.0\"?>\n"
                            "<MPCVObject>\n  <Program type=\"Drum\">\n    <ProgramName>Alpha Kit</ProgramName>\n"
                            "    <Instrument number=\"1\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
@@ -731,7 +721,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     // Kit Beta: a >32-char ProgramName (the truncation is stated) and its ONLY
     // populated instrument on slot 17 — the >16 spill onto a consecutive bank.
-    if (! writeAtomically (fs, gc::toolkitFullPath (packDir.getChildFile ("Beta Kit.xpm")),
+    if (! writeAtomically (fs, gc::shell::joinPath (packDir, "Beta Kit.xpm"),
                            "<?xml version=\"1.0\"?>\n"
                            "<MPCVObject>\n  <Program type=\"Drum\">\n"
                            "    <ProgramName>Beta Kit With A Deliberately Overlong Program Name</ProgramName>\n"
@@ -755,7 +745,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    if (! pack.analyze (gc::toolkitFullPath (packDir), analysis, reason).ok)
+    if (! pack.analyze (packDir, analysis, reason).ok)
     {
         services.log (LogSeverity::error, "pack smoke: the loose analysis was refused: " + reason);
         return false;
@@ -941,14 +931,14 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     // ---- the .xpa zip leg (the same pack, the port-backed zip path) ----
     {
-        const auto xpaFile = smokeDir.getChildFile ("Smoke Pack.xpa");
+        const auto xpaFile = gc::shell::joinPath (smokeDir, "Smoke Pack.xpa");
         {
             gc::ZipWriter writer;
             bool writeOk = true;
-            const auto addPackFile = [&] (const juce::File& file, const gc::String& name)
+            const auto addPackFile = [&] (const gc::String& file, const gc::String& name)
             {
                 std::vector<char> bytes;
-                if (! readWholeFile (file, bytes))
+                if (! gc::shell::readFileBytes (file, bytes))
                 {
                     writeOk = false;
                     return;
@@ -956,35 +946,29 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
                 if (! writer.addEntry (name, bytes.data(), bytes.size(), 0))
                     writeOk = false;
             };
-            addPackFile (packDir.getChildFile ("Expansion.xml"), "Expansion.xml");
-            addPackFile (packDir.getChildFile ("Cache.json"), "Cache.json");
-            addPackFile (packDir.getChildFile ("TagsCache.json"), "TagsCache.json");
-            addPackFile (packDir.getChildFile ("Alpha Kit.xpm"), "Alpha Kit.xpm");
-            addPackFile (packDir.getChildFile ("Beta Kit.xpm"), "Beta Kit.xpm");
-            addPackFile (packDir.getChildFile ("Alpha Kit.mpcpattern"), "Alpha Kit.mpcpattern");
+            addPackFile (gc::shell::joinPath (packDir, "Expansion.xml"), "Expansion.xml");
+            addPackFile (gc::shell::joinPath (packDir, "Cache.json"), "Cache.json");
+            addPackFile (gc::shell::joinPath (packDir, "TagsCache.json"), "TagsCache.json");
+            addPackFile (gc::shell::joinPath (packDir, "Alpha Kit.xpm"), "Alpha Kit.xpm");
+            addPackFile (gc::shell::joinPath (packDir, "Beta Kit.xpm"), "Beta Kit.xpm");
+            addPackFile (gc::shell::joinPath (packDir, "Alpha Kit.mpcpattern"), "Alpha Kit.mpcpattern");
             for (const auto& name : wavNames)
-                addPackFile (packDir.getChildFile (gc::toolkitText (name)), name);
+                addPackFile (gc::shell::joinPath (packDir, name), name);
             std::vector<char> archiveBytes;
             if (! writeOk || ! writer.finish (archiveBytes))
             {
                 services.log (LogSeverity::error, "pack smoke: the .xpa could not be written");
                 return false;
             }
-            juce::FileOutputStream out (xpaFile);
-            if (! out.openedOk())
+            if (! writeAtomically (fs, xpaFile, archiveBytes.data(), archiveBytes.size()).ok)
             {
                 services.log (LogSeverity::error, "pack smoke: could not open the .xpa for writing");
                 return false;
             }
-            out.setPosition (0);
-            out.truncate();
-            if (archiveBytes.size() > 0)
-                out.write (archiveBytes.data(), archiveBytes.size());
-            out.flush();
         }
 
         PackImporter::Analysis xpaAnalysis;
-        if (! pack.analyze (gc::toolkitFullPath (xpaFile), xpaAnalysis, reason).ok)
+        if (! pack.analyze (xpaFile, xpaAnalysis, reason).ok)
         {
             services.log (LogSeverity::error, "pack smoke: the .xpa analysis was refused: " + reason);
             return false;
@@ -1009,24 +993,25 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
     // ---- the mid-pack abort (a malformed sample refuses, the command never
     // lands, the earlier entries stay) ----
     {
-        const auto brokenPack = smokeDir.getChildFile ("broken-pack");
-        brokenPack.deleteRecursively();
-        if (! brokenPack.createDirectory().wasOk())
+        const auto brokenPack = gc::shell::joinPath (smokeDir, "broken-pack");
+        gc::shell::removeTree (brokenPack);
+        if (! gc::shell::createDirectories (brokenPack))
         {
             services.log (LogSeverity::error, "pack smoke: could not create the broken pack tree");
             return false;
         }
         const char* files[] = { "Expansion.xml", "Cache.json", "Alpha Kit.xpm" };
         for (const auto* name : files)
-            packDir.getChildFile (name).copyFileTo (brokenPack.getChildFile (name));
+            gc::ignoreUnused (gc::shell::copyFile (gc::shell::joinPath (packDir, name),
+                                                   gc::shell::joinPath (brokenPack, name)));
         // The broken pack's own cache lists ONLY the Alpha program (the copy
         // exercise never depends on the inventory).
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (brokenPack.getChildFile ("Cache.json")),
+        gc::ignoreUnused (writeAtomically (fs, gc::shell::joinPath (brokenPack, "Cache.json"),
                                              gc::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\" ], "
                                                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\" ] } }")));
-        if (! writeAtomically (fs, gc::toolkitFullPath (brokenPack.getChildFile ("Kick One.WAV")),
+        if (! writeAtomically (fs, gc::shell::joinPath (brokenPack, "Kick One.WAV"),
                                wavBytes[0].data(), wavBytes[0].size()).ok
-            || ! writeAtomically (fs, gc::toolkitFullPath (brokenPack.getChildFile ("Snare One.WAV")),
+            || ! writeAtomically (fs, gc::shell::joinPath (brokenPack, "Snare One.WAV"),
                                   "not a wav", 9).ok)
         {
             services.log (LogSeverity::error, "pack smoke: could not write the broken pack's samples");
@@ -1034,7 +1019,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         }
         LibraryIndex brokenIndex;
         PackImporter::Analysis brokenAnalysis;
-        if (! pack.analyze (gc::toolkitFullPath (brokenPack), brokenAnalysis, reason).ok)
+        if (! pack.analyze (brokenPack, brokenAnalysis, reason).ok)
         {
             services.log (LogSeverity::error, "pack smoke: the broken-pack analysis was refused: " + reason);
             return false;
@@ -1067,7 +1052,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
 
     // ---- the container's v11 codec + the v10 migration ----
     {
-        const auto v11Path = gc::toolkitFullPath (smokeDir.getChildFile ("bank-names.gcp"));
+        const auto v11Path = gc::shell::joinPath (smokeDir, "bank-names.gcp");
         if (! Container::save (fs, v11Path, doc, nullptr).ok)
         {
             services.log (LogSeverity::error, "pack smoke: the v11 save was refused");
@@ -1146,7 +1131,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         services.log (LogSeverity::info, "pack smoke: a v10 file migrates to empty bank names (content identical); the next save stamps 11");
     }
 
-    smokeDir.deleteRecursively();
+    gc::shell::removeTree (smokeDir);
     return true;
 }
 
@@ -1178,16 +1163,14 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
 {
     gc::shell::windows::PlainFsAdapter fs;
 
-    const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                              .getChildFile ("GridControllerStory5EngineSmoke");
-    smokeDir.deleteRecursively();
-    if (! smokeDir.createDirectory().wasOk()
-        || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk()
+    const auto smokeDir = gc::shell::joinPath (gc::shell::windows::tempDirectory(), "GridControllerStory5EngineSmoke");
+    gc::shell::removeTree (smokeDir);
+    if (! gc::shell::createDirectories (smokeDir)
+        || ! gc::shell::createDirectories (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
         // Story 15: the stream cache directory — the shell owns directory
         // creation (the file port has no mkdir, the blob-store precedent).
-        || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
-                 .getChildFile (gc::core::project::Importer::kStreamCacheDirName)
-                 .createDirectory().wasOk())
+        || ! gc::shell::createDirectories (gc::shell::joinPath (gc::core::project::ProjectController::libraryStoreDirectoryFor (services),
+                                                                gc::core::project::Importer::kStreamCacheDirName)))
     {
         services.log (LogSeverity::error, "engine smoke: could not create the smoke directories");
         return false;
@@ -1196,8 +1179,8 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     // Import the same synthesized sample the substrate smoke uses (no audio files
     // are committed to the repo).
     const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000); // 0.5 s
-    const auto sampleFile = smokeDir.getChildFile ("engine-sample.wav");
-    if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
+    const auto sampleFile = gc::shell::joinPath (smokeDir, "engine-sample.wav");
+    if (! gc::core::project::writeAtomically (fs, sampleFile, wavBytes.data(), wavBytes.size()).ok)
     {
         services.log (LogSeverity::error, "engine smoke: could not write the synthesized sample source");
         return false;
@@ -1206,13 +1189,13 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
     gc::core::project::LibraryIndex index;
     gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
     gc::core::project::Importer::Result imported;
-    if (! importer.import (gc::toolkitFullPath (sampleFile), "engine smoke one-shot", index, imported).ok)
+    if (! importer.import (sampleFile, "engine smoke one-shot", index, imported).ok)
     {
         services.log (LogSeverity::error, "engine smoke: the import was refused");
         return false;
     }
 
-    const auto projectPath = gc::toolkitFullPath (smokeDir.getChildFile ("engine-smoke.gcp"));
+    const auto projectPath = gc::shell::joinPath (smokeDir, "engine-smoke.gcp");
     gc::core::project::ProjectController controller (fs, services);
     if (! controller.create (projectPath).ok)
         return false;
@@ -2552,7 +2535,7 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
 
         // The save/reload: the region's fields persist and the bar grid
         // re-derives the SAME start sample on the fresh doc.
-        const auto savedPath = gc::toolkitFullPath (smokeDir.getChildFile ("engine-smoke-story15.gcp"));
+        const auto savedPath = gc::shell::joinPath (smokeDir, "engine-smoke-story15.gcp");
         if (! gc::core::project::Container::save (fs, savedPath, controller.doc(), nullptr).ok)
             return fail15 ("the story-15 leg's save was refused");
         gc::core::project::ProjectDoc reloaded;
@@ -2578,13 +2561,13 @@ bool runEngineSmoke (gc::core::io::IPlatformServicesPort& services)
 
     audioPort.close();
     engine->stop();
-    smokeDir.deleteRecursively();
+    gc::shell::removeTree (smokeDir);
     services.log (LogSeverity::info, "engine smoke: complete - engine client, ingress trigger, metronome, budget refusal, tempo mid-play, stop/locate/play, pad ingress, the sequenced step, the count-in record/quantise/undo leg, note repeat, the story-11 synthetic capture/mints/gate/audition-stop legs, the story-12 melodic leg (two-zone instrument, the loop's sustain, the 33rd note's refusal, the digest re-seed), the story-14 clips leg (the capture snapshot, launch/stop at the bar boundary, the armed capture's one-command commit, the undo) and the story-15 audio-track leg (the cache mint, the assign, the bar-grid start, the trim/move/loop, the save/reload alignment) all exercised");
     return true;
 }
 //==============================================================================
 // Story 6: the --ui mode (additive — no args keeps the console smokes and the
-// exit-0 contract). One console-subsystem exe: --ui runs a JUCE message loop +
+// exit-0 contract). One console-subsystem exe: --ui runs the Win32 host message loop +
 // DocumentWindow hosting the shared PadGrid (AD-1), a Timer driving the UI
 // reads, ProjectController::tick() (the story-3 ledger settle) and the device
 // poll, plus the automated latency leg (auto-hits through the component's real
@@ -2635,9 +2618,9 @@ public:
     bool setup()
     {
         // Directory setup is shell-owned (the file port has no mkdir — AD-11).
-        if (! gc::toolkitFile (services.appDataDirectory()).createDirectory().wasOk()
-            || ! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services)).createDirectory().wasOk()
-            || ! gc::toolkitFile (gc::core::project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk())
+        if (! gc::shell::createDirectories (services.appDataDirectory())
+            || ! gc::shell::createDirectories (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
+            || ! gc::shell::createDirectories (gc::core::project::ProjectController::projectsDirectoryFor (services)))
         {
             services.log (LogSeverity::error, "ui: could not create the app-scoped data directories");
             return false;
@@ -2645,9 +2628,8 @@ public:
         // Story 15 (D3): the stream cache directory — the shell owns directory
         // creation (the blob-store precedent); a missing stream dir would
         // refuse every mint naming it.
-        if (! gc::toolkitFile (gc::core::project::ProjectController::libraryStoreDirectoryFor (services))
-                  .getChildFile (gc::core::project::Importer::kStreamCacheDirName)
-                  .createDirectory().wasOk())
+        if (! gc::shell::createDirectories (gc::shell::joinPath (gc::core::project::ProjectController::libraryStoreDirectoryFor (services),
+                                                                gc::core::project::Importer::kStreamCacheDirName)))
         {
             services.log (LogSeverity::error, "ui: could not create the stream cache directory");
             return false;
@@ -2682,26 +2664,25 @@ public:
         const bool indexWasEmpty = index.size() == 0;
         if (indexWasEmpty)
         {
-            const auto smokeDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                      .getChildFile ("GridControllerStory6Ui");
-            smokeDir.createDirectory();
+            const auto smokeDir = gc::shell::joinPath (gc::shell::windows::tempDirectory(), "GridControllerStory6Ui");
+            gc::ignoreUnused (gc::shell::createDirectories (smokeDir));
             const auto wavBytes = makeWavBytes (1, (int) gc::core::kDefaultSampleRateHz, 24000);
-            const auto sampleFile = smokeDir.getChildFile ("ui-default.wav");
-            if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (sampleFile), wavBytes.data(), wavBytes.size()).ok)
+            const auto sampleFile = gc::shell::joinPath (smokeDir, "ui-default.wav");
+            if (! gc::core::project::writeAtomically (fs, sampleFile, wavBytes.data(), wavBytes.size()).ok)
             {
                 services.log (LogSeverity::error, "ui: could not write the default sample source");
                 return false;
             }
             gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
             gc::core::project::Importer::Result imported;
-            if (! importer.import (gc::toolkitFullPath (sampleFile), "ui default one-shot", index, imported).ok
+            if (! importer.import (sampleFile, "ui default one-shot", index, imported).ok
                 || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
             {
                 services.log (LogSeverity::error, "ui: the default import was refused");
                 return false;
             }
             services.log (LogSeverity::info, "ui: imported 'ui default one-shot' as " + imported.hashHex);
-            smokeDir.deleteRecursively();
+            gc::shell::removeTree (smokeDir);
         }
 
         // Story 35 / 34 (D34-h, D34-f): the projects store. The shell creates
@@ -2710,7 +2691,7 @@ public:
         // once; launch opens the registry's active project or creates the
         // default on a first run.
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
-        const gc::String legacyPath = gc::toolkitFullPath (gc::toolkitFile (services.appDataDirectory()).getChildFile ("ui-grid.gcp"));
+        const gc::String legacyPath = gc::shell::joinPath (services.appDataDirectory(), "ui-grid.gcp");
         const auto launch = projectLaunchOpen (*controller, services, legacyPath);
         if (! launch.ok)
         {
@@ -2793,8 +2774,21 @@ public:
         pushProgramsToViews();
 
         // The window hosts the shared MainView shell (AD-1); the session
-        // implements every listener.
-        window = std::make_unique<MainWindow> (*this);
+        // implements every listener. Story 48: the Win32 host owns the window
+        // and the Root over the migrated component tree.
+        {
+            auto view = std::make_unique<gc::ui::MainView> (*this, *this, *this, *this, *this, *this, *this,
+                                                            /*compact*/ false);
+            mainView = view.get();
+            gc::shell::windows::Win32Host::Options options;
+            options.logSink = [this] (const char* line)
+            {
+                if (line != nullptr)
+                    services.log (LogSeverity::info, line);
+            };
+            window = std::make_unique<gc::shell::windows::Win32Host> (std::move (view), options);
+            pickers = std::make_unique<gc::shell::windows::Win32Pickers> (window->windowHandle());
+        }
         if (mainView == nullptr)
         {
             services.log (LogSeverity::error, "ui: the main view content was not created");
@@ -2850,7 +2844,8 @@ public:
 
     void runMessageLoop()
     {
-        juce::MessageManager::getInstance()->runDispatchLoop();
+        if (window != nullptr)
+            window->run();
     }
 
 private:
@@ -3661,38 +3656,27 @@ private:
 
     void sequencerPatternExportRequested (const gc::String& name) override
     {
-        const auto initial = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
-                                 .getChildFile (gc::toolkitText (name + gc::core::kPatternFileSuffix));
-        patternSaveChooser_ = std::make_unique<juce::FileChooser> ("Export pattern file", initial,
-                                                                   "*.gcpat", true);
-        const int flags = juce::FileBrowserComponent::saveMode
-                          | juce::FileBrowserComponent::canSelectFiles
-                          | juce::FileBrowserComponent::warnAboutOverwriting;
-        patternSaveChooser_->launchAsync (flags, [this, name] (const juce::FileChooser& chooser)
+        if (pickers == nullptr)
+            return;
+        pickers->pickPatternExportPath (name + gc::core::kPatternFileSuffix,
+                                        [this, name] (const gc::String& chosen)
         {
-            const auto chosen = chooser.getResult();
-            if (chosen == gc::toolkitFile ())
+            if (chosen.isEmpty())
                 return;
-            auto destination = chosen;
-            if (! destination.getFileName().endsWithIgnoreCase (gc::core::kPatternFileSuffix))
-                destination = destination.getSiblingFile (destination.getFileName() + gc::core::kPatternFileSuffix);
-            patternShellExportTo (mainView, fs, services, name, fs, gc::toolkitFullPath (destination), true);
+            const gc::String destination = gc::ui::withSuffixIfMissing (chosen, gc::core::kPatternFileSuffix);
+            patternShellExportTo (mainView, fs, services, name, fs, destination, true);
         });
     }
 
     void sequencerPatternImportRequested() override
     {
-        patternOpenChooser_ = std::make_unique<juce::FileChooser> (
-            "Import pattern file", juce::File::getSpecialLocation (juce::File::userHomeDirectory),
-            "*.gcpat;*.gcpat.json", true);
-        const int flags = juce::FileBrowserComponent::openMode
-                          | juce::FileBrowserComponent::canSelectFiles;
-        patternOpenChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
+        if (pickers == nullptr)
+            return;
+        pickers->pickPatternImportPath ([this] (const gc::String& chosen)
         {
-            const auto chosen = chooser.getResult();
-            if (chosen == gc::toolkitFile ())
+            if (chosen.isEmpty())
                 return;
-            patternShellImportFrom (mainView, fs, gc::toolkitFullPath (chosen), fs, services);
+            patternShellImportFrom (mainView, fs, chosen, fs, services);
         });
     }
 
@@ -4131,21 +4115,10 @@ private:
     //==========================================================================
     void libraryImportRequested() override
     {
-        if (importThreadAlive_.load() || engine == nullptr)
+        if (importThreadAlive_.load() || engine == nullptr || pickers == nullptr)
             return;
-        packChooser_ = std::make_unique<juce::FileChooser> ("Import samples or a kit pack",
-                                                            juce::File::getSpecialLocation (juce::File::userHomeDirectory),
-                                                            "*.wav;*.aif;*.aiff;*.mp3;*.xpa", true);
-        const int flags = juce::FileBrowserComponent::openMode
-                              | juce::FileBrowserComponent::canSelectFiles
-                              | juce::FileBrowserComponent::canSelectDirectories
-                              | juce::FileBrowserComponent::canSelectMultipleItems;
-        packChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
+        pickers->pickImportPaths ([this] (const gc::StringArray& picks)
         {
-            gc::StringArray picks;
-            for (const auto& url : chooser.getURLResults())
-                if (url.isLocalFile())
-                    picks.add (gc::toolkitFullPath (url.getLocalFile()));
             if (picks.isEmpty())
                 return;
             beginImport (picks);
@@ -4430,20 +4403,22 @@ private:
             // (the join + the state reset are its own — a worker-side return
             // used to leave the thread joinable, and the next import click
             // then destroyed it joinable: std::terminate).
-            juce::MessageManager::callAsync ([this, feed] ()
-            {
-                joinImportThread();
-                pushImportFeedToPane (mainView, importFeedGate, feed);
-                endImportFlow();
-            });
+            if (window != nullptr)
+                window->root().post ([this, feed] ()
+                {
+                    joinImportThread();
+                    pushImportFeedToPane (mainView, importFeedGate, feed);
+                    endImportFlow();
+                });
             return;
         }
         // The targeting (D5) is the message thread's (the doc is its own);
         // hand the analysis over and end this thread.
-        juce::MessageManager::callAsync ([this, analysis = analysis] ()
-        {
-            onPackAnalyzed (analysis);
-        });
+        if (window != nullptr)
+            window->root().post ([this, analysis = analysis] ()
+            {
+                onPackAnalyzed (analysis);
+            });
     }
 
     void onPackAnalyzed (const gc::core::project::PackImporter::Analysis& analysis)
@@ -4560,11 +4535,12 @@ private:
         const bool ok = pack.commit (analysis, targets, scratchIndex, commit, reason, progress).ok;
         // The result lands on the message thread (the doc + the real index
         // are its own); the busy feed is replaced there.
-        juce::MessageManager::callAsync ([this, ok, commit = std::move (commit), reason,
-                                          scratch = std::move (scratchIndex)] () mutable
-        {
-            onPackCommitted (ok, std::move (commit), reason, std::move (scratch));
-        });
+        if (window != nullptr)
+            window->root().post ([this, ok, commit = std::move (commit), reason,
+                                  scratch = std::move (scratchIndex)] () mutable
+            {
+                onPackCommitted (ok, std::move (commit), reason, std::move (scratch));
+            });
     }
 
     void onPackCommitted (bool ok, gc::core::project::PackImporter::Commit commit,
@@ -4735,7 +4711,7 @@ private:
             });
             if (importAbort_.load())
                 break;
-            const gc::String name = gc::fromToolkitText (gc::toolkitFile (picks[i]).getFileNameWithoutExtension());
+            const gc::String name = gc::Path (picks[i]).getFileNameWithoutExtension();
             gc::core::project::Importer::Result imported;
             const auto status = importer.import (picks[i], name, scratch, imported);
             if (status.ok)
@@ -4743,10 +4719,11 @@ private:
             else
                 results.emplace_back (gc::String(), name, imported.meta, picks[i], status.reason);
         }
-        juce::MessageManager::callAsync ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
-        {
-            onLooseImported (std::move (results), std::move (scratch));
-        });
+        if (window != nullptr)
+            window->root().post ([this, results = std::move (results), scratch = std::move (scratch)] () mutable
+            {
+                onLooseImported (std::move (results), std::move (scratch));
+            });
     }
 
     void onLooseImported (std::vector<std::tuple<gc::String, gc::String, gc::core::project::LibraryIndex::FormatMeta, gc::String, gc::String>> results,
@@ -5448,38 +5425,20 @@ private:
     void mixerRemoveTrack (std::int64_t trackId) override
     {
         // D7: removal always confirms first, naming every pad routed to the
-        // track (or saying none is); cancelling commits nothing.
-        gc::StringArray routed;
-        for (int padId = 0; padId < gc::core::kPadCount; ++padId)
-            if (mirrors.programs[(std::size_t) padId].outputTrackId == trackId
-                && ! mirrors.programs[(std::size_t) padId].layers.empty())
-                routed.add (gc::String ("bank ") + gc::String (padId / gc::core::kPadsPerBank)
-                                + " pad " + gc::String (padId % gc::core::kPadsPerBank));
-        gc::String text = "Remove track " + gc::String ((std::int64_t) trackId) + "? ";
-        text << (routed.isEmpty() ? gc::String ("No pads are routed to it.")
-                                  : gc::String ("Pads routed to it fall back to Master: ")
-                                        + routed.joinIntoString (", ") + ".");
-        // The async confirmation (D7: cancelled commits nothing; the commit
-        // runs in the dialog's callback — the session outlives its windows'
-        // teardown timers, and the shell's tick timer is stopped first).
-        auto options = juce::MessageBoxOptions()
-                           .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                           .withTitle ("Remove track")
-                           .withMessage (gc::toolkitText (text))
-                           .withButton ("Remove", 1)
-                           .withButton ("Cancel", 0);
-        juce::AlertWindow::showAsync (options, [this, trackId] (int result) {
-            if (result != 1 || engine == nullptr)
-                return;
-            gc::ignoreUnused (engine->executeDocCommand (
-                std::make_unique<gc::core::undo::RemoveTrackCommand> (
-                    [&] () -> gc::core::project::Track {
-                        for (const auto& track : mirrors.tracksMirror)
-                            if (track.id == trackId)
-                                return track;
-                        return gc::core::project::Track {};
-                    } ())));
-        });
+        // track (or saying none is); cancelling commits nothing. Story 48:
+        // the shared in-app ConfirmCard (the wording built in ShellOrchestration).
+        pendingRemoveTrackId_ = trackId;
+        if (mainView != nullptr)
+            requestRemoveTrackConfirm (*mainView, mirrors, trackId);
+    }
+
+    void mainViewConfirmChosen (const gc::String& key, bool confirmed) override
+    {
+        if (key != removeTrackConfirmKey())
+            return;
+        const std::int64_t trackId = pendingRemoveTrackId_;
+        pendingRemoveTrackId_ = 0;
+        resolveRemoveTrackConfirm (engine.get(), mirrors, trackId, confirmed);
     }
 
     //==========================================================================
@@ -5846,32 +5805,26 @@ private:
     //==========================================================================
     void arrangeExportRequested (bool stems, int bitDepth, int sampleRateHz) override
     {
-        if (engine == nullptr || controller == nullptr || ! controller->isOpen() || exportBusy_)
+        if (engine == nullptr || controller == nullptr || ! controller->isOpen() || exportBusy_ || pickers == nullptr)
             return;
         exportStems_ = stems;
         exportBitDepth_ = bitDepth;
         exportRate_ = sampleRateHz;
 
-        const auto initial = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
-                                 .getChildFile (stems ? "stems" : "mixdown.wav");
-        exportChooser_ = std::make_unique<juce::FileChooser> (stems ? "Choose the stems' folder" : "Export the mix",
-                                                             initial, stems ? "" : "*.wav", true);
-        const int flags = stems
-                              ? (juce::FileBrowserComponent::openMode
-                                 | juce::FileBrowserComponent::canSelectDirectories)
-                              : (juce::FileBrowserComponent::saveMode
-                                 | juce::FileBrowserComponent::canSelectFiles
-                                 | juce::FileBrowserComponent::warnAboutOverwriting);
-        exportChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
-        {
-            const auto chosen = chooser.getResult();
-            if (chosen == gc::toolkitFile ())
-                return;
-            if (exportStems_)
-                startExport (gc::toolkitFullPath (chosen), gc::toolkitFullPath (chosen));
-            else
-                startExport (gc::toolkitFullPath (chosen), {});
-        });
+        if (stems)
+            pickers->pickStemsFolder ([this] (const gc::String& chosen)
+            {
+                if (chosen.isEmpty())
+                    return;
+                startExport (chosen, chosen);
+            });
+        else
+            pickers->pickMixExportPath ([this] (const gc::String& chosen)
+            {
+                if (chosen.isEmpty())
+                    return;
+                startExport (chosen, {});
+            });
     }
 
     void arrangeExportCancelled() override
@@ -6172,40 +6125,12 @@ private:
         return false;
     }
 
-    class MainWindow final : public juce::DocumentWindow
-    {
-    public:
-        explicit MainWindow (UiSession& session)
-            : DocumentWindow ("Grid Controller",
-                              juce::Desktop::getInstance().getDefaultLookAndFeel()
-                                                          .findColour (backgroundColourId),
-                              allButtons)
-        {
-            setUsingNativeTitleBar (true);
-            auto* view = new gc::ui::MainView (session, session, session, session, session, session, session,
-                                               /*compact*/ false);
-            session.mainView = view;
-            setContentOwned (new gc::ui::shell::JuceWindowBridge (std::unique_ptr<gc::ui::MainView> (view)), true);
-            setResizable (true, true);
-            centreWithSize (1180, 900);
-            setVisible (true);
-        }
-
-        void closeButtonPressed() override
-        {
-            juce::MessageManager::getInstance()->stopDispatchLoop();
-        }
-
-    private:
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
-    };
-
-    class TickTimer final : private juce::Timer
+    class TickTimer final : private gc::Timer
     {
     public:
         explicit TickTimer (UiSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::startTimerHz;
-        using juce::Timer::stopTimer;
+        using gc::Timer::startTimerHz;
+        using gc::Timer::stopTimer;
 
     private:
         void timerCallback() override
@@ -6493,12 +6418,12 @@ private:
     // 60 Hz callback on the MESSAGE thread, so no UI command can interleave
     // with the exporter's doc reads (the story-16a bounded-chunk posture).
     //==========================================================================
-    class ExportTimer final : private juce::Timer
+    class ExportTimer final : private gc::Timer
     {
     public:
         explicit ExportTimer (UiSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::startTimerHz;
-        using juce::Timer::stopTimer;
+        using gc::Timer::startTimerHz;
+        using gc::Timer::stopTimer;
 
     private:
         void timerCallback() override { session.tickExport(); }
@@ -6517,11 +6442,11 @@ private:
     // deltas against the open buffer-grant decision (no ±5 ms enforcement
     // here — the 3840-frame grant's cost lives in the output chain and stays
     // on the owner's open decision; the AD-13 warnings carry the numbers).
-    class LatencyLegTimer final : private juce::Timer
+    class LatencyLegTimer final : private gc::Timer
     {
     public:
         explicit LatencyLegTimer (UiSession& sessionIn) : session (sessionIn) {}
-        using juce::Timer::stopTimer;
+        using gc::Timer::stopTimer;
 
         void start()
         {
@@ -6709,9 +6634,11 @@ private:
     std::unique_ptr<gc::core::project::Importer> captureImporter_;
     // Story 16a: the pack flow's homes - the guarded import feed (the
     // background thread's channel, the 10 Hz tick applies it), the phase-1
-    // analysis handover (D5's pending confirmation), the chooser and the
+    // analysis handover (D5's pending confirmation), the picker bridge (story
+    // 48: the shared ui/PlatformPickers over the COM dialogs) and the
     // bank-name mirror (PROJECT state fed by the accepted ImportPadKitCommand).
-    std::unique_ptr<juce::FileChooser> packChooser_;
+    std::unique_ptr<gc::shell::windows::Win32Pickers> pickers;
+    std::int64_t pendingRemoveTrackId_ = 0;   // story 48: the confirm card's track
     std::unique_ptr<std::thread> importThread_;
     std::atomic<bool> importThreadAlive_ { false };
     std::atomic<bool> importAbort_ { false };
@@ -6721,12 +6648,9 @@ private:
     gc::String packTitle_;
     std::map<gc::String, gc::StringArray> packSampleTags_;
     int ignoredLoosePicks_ = 0;   // a mixed pack+loose pick: the loose count (stated in the summary)
-    // Story 16 (CAP-13/AD-16): the export driver's homes — the destination
-    // chooser, the exporter (message-thread bounded chunks), and the
-    // busy/progress/result the Export card reads through the Arrange feed.
-    std::unique_ptr<juce::FileChooser> exportChooser_;
-    std::unique_ptr<juce::FileChooser> patternSaveChooser_;
-    std::unique_ptr<juce::FileChooser> patternOpenChooser_;
+    // Story 16 (CAP-13/AD-16): the export driver's homes — the exporter
+    // (message-thread bounded chunks), and the busy/progress/result the Export
+    // card reads through the Arrange feed.
     std::unique_ptr<gc::core::mixdown::MixdownExporter> exporter_;
     ExportTimer exportTimer_ { *this };
     gc::ui::ArrangeTimeline::Feed::ExportState exportFeedState_ {};
@@ -6794,13 +6718,13 @@ private:
     std::set<std::int64_t> regionCacheReady;
     std::int64_t selectedArrangeRegionId = 0;
 
-    gc::ui::MainView* mainView = nullptr;   // owned by the window's content
-    std::unique_ptr<MainWindow> window;
+    gc::ui::MainView* mainView = nullptr;   // owned by the window's host
+    std::unique_ptr<gc::shell::windows::Win32Host> window;
     bool latencyLegEnabled = false;         // --latency-leg (never a launch default)
     TickTimer tickTimer { *this };
     LatencyLegTimer latencyLegTimer { *this };
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (UiSession)
+    GC_DECLARE_NON_COPYABLE (UiSession)
 };
 } // namespace
 
@@ -6841,8 +6765,7 @@ int main (int argc, char* argv[])
         std::abort();
     });
 
-    CoInitializeEx (nullptr, COINIT_MULTITHREADED);
-    timeBeginPeriod (1); // stabilise the RT pump's wait granularity (winmm)
+    timeBeginPeriod (1); // stabilise the RT-pump wait granularity (winmm)
 
     int exitCode = 0;
     bool uiMode = false;
@@ -6856,12 +6779,15 @@ int main (int argc, char* argv[])
             latencyLeg = true;
     }
 
+    // Story 48: the common item dialogs need an STA thread; the console smokes
+    // keep the MTA initialisation.
+    CoInitializeEx (nullptr, uiMode ? COINIT_APARTMENTTHREADED : COINIT_MULTITHREADED);
+
     if (uiMode)
     {
-        // Story 6: --ui is additive. The message loop runs inside a scoped GUI
-        // initialiser; the window's close button stops the loop and the
-        // session tears down in order (timers → window → stream → engine).
-        juce::ScopedJuceInitialiser_GUI guiInitialiser;
+        // Story 6: --ui is additive. The window's close button stops the host's
+        // message loop and the session tears down in order (timers -> window ->
+        // stream -> engine). Story 48: the host is Win32Host over gc::Root.
         ConsolePlatformServices services;
         services.log (gc::core::io::LogSeverity::info,
                       "grid-controller windows test bed - story 14 (--ui: the seven-tab shell, the Session pane's clip "
@@ -6883,11 +6809,10 @@ int main (int argc, char* argv[])
         // override comment): index + blob store live under a temp directory,
         // deleted at the end, so a plain smoke launch never touches the UI
         // shell's real library index or sample store.
-        const auto smokeDataDir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                      .getChildFile ("GridControllerConsoleSmokeData");
-        smokeDataDir.deleteRecursively();
-        smokeDataDir.createDirectory();
-        services.setAppDataDirectoryOverride (gc::toolkitFullPath (smokeDataDir));
+        const auto smokeDataDir = gc::shell::joinPath (gc::shell::windows::tempDirectory(), "GridControllerConsoleSmokeData");
+        gc::shell::removeTree (smokeDataDir);
+        gc::ignoreUnused (gc::shell::createDirectories (smokeDataDir));
+        services.setAppDataDirectoryOverride (smokeDataDir);
 
         services.log (gc::core::io::LogSeverity::info,
                       "grid-controller windows test bed - story 14 (engine core, sequencer, pad ingress, drum programs, "
@@ -6971,7 +6896,7 @@ int main (int argc, char* argv[])
                               + " rendered samples, exiting 0");
         }
 
-        smokeDataDir.deleteRecursively();
+        gc::shell::removeTree (smokeDataDir);
     }
 
     timeEndPeriod (1);

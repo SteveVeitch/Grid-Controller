@@ -1,9 +1,7 @@
 #pragma once
 
-#include <juce_core/juce_core.h>
-
+#include <cstdint>
 #include <map>
-#include <memory>
 #include <vector>
 
 #include "io/IFileAccessPort.h"
@@ -17,6 +15,11 @@ namespace gc::shell::windows
 // come back as PortStatus with a visible reason. Not internally synchronised: the
 // core routes all storage work through the non-RT side (the file port gains its
 // concurrency contract with the engine story, not story 1).
+//
+// Story 48 (Epic 3 P4, D48-d): the toolkit File streams are gone; this adapter
+// is std::filesystem for the path checks and raw Win32 handles for the bytes.
+// The port contract (exclusive-create lock, rename atomicity, flush status,
+// remove) is unchanged.
 class PlainFsAdapter final : public gc::core::io::IFileAccessPort
 {
 public:
@@ -44,9 +47,11 @@ public:
 private:
     struct OpenFile
     {
-        std::unique_ptr<juce::FileInputStream> reader;
-        std::unique_ptr<juce::FileOutputStream> writer;
-        void* exclusiveOsHandle = nullptr;   // Win32 HANDLE for openExclusiveCreate handles; juce cannot express exclusive-create
+        void* osHandle = nullptr;       // Win32 HANDLE (INVALID_HANDLE_VALUE is never stored)
+        bool readable = false;
+        bool writable = false;
+        bool exclusiveLock = false;     // openExclusiveCreate: the AD-11 lock handle (no data I/O)
+        std::int64_t position = 0;
     };
 
     std::map<gc::core::io::FileHandle, OpenFile> files_;

@@ -64,8 +64,8 @@ ANDROID_CLASS = "PadSession"
 # and classified as platform glue or cosmetic (no A4-class silent drift).
 INTENTIONAL_DIFFERENCES = {
     # -- platform I/O glue: pickers, SAF, file adapters, export destinations --
-    "libraryImportRequested/0": "Windows FileChooser vs Android SAF picker",
-    "arrangeExportRequested/3": "Windows save/folder dialogs vs Android ACTION_CREATE_DOCUMENT / tree",
+    "libraryImportRequested/0": "Windows opens gc::ui::PlatformPickers over the COM item dialogs (story 48), Android SAF picker",
+    "arrangeExportRequested/3": "Windows gc::ui::PlatformPickers save/folder dialogs (story 48) vs Android ACTION_CREATE_DOCUMENT / tree",
     "packCommitThread/2": "thread-local fs adapters: Windows PlainFsAdapter vs Android AppFsAdapter + pendingSourceFs",
     "endImportFlow/0": "Android resets pendingSourceFs_ (the SAF source held between phases)",
     "libraryImportCancelled/0": "Android clears the SAF pack title/tags state",
@@ -84,8 +84,6 @@ INTENTIONAL_DIFFERENCES = {
     "sessionSlotTapped/2": "mainView is a unique_ptr on Windows, a value member on Android",
     # -- platform lifecycle / harness ---------------------------------------
     "setup/0": "bootstrap: Windows window/console setup vs Android Activity/services wiring",
-    "MainWindow::DocumentWindow/3": "thin DocumentWindow wrapper: platform window flags/constructor",
-    "MainWindow::closeButtonPressed/0": "thin DocumentWindow wrapper: platform quit path",
     "TickTimer::timerCallback/0": "Android adds updatePlaybackForegroundState (the AD-25 playback service); pointer vs value members",
     "LatencyLegTimer::timerCallback/0": "Android diagnostic leg also checks the +-5 ms envelope and quits; pointer vs value members",
     "padGridPlayHit/3": "input-latency anchor differs by input source (touch event stamp vs pointer)",
@@ -93,14 +91,17 @@ INTENTIONAL_DIFFERENCES = {
     # -- cosmetic differences (same behaviour) ------------------------------
     "onPackCommitted/4": "Windows declares namesBefore then assigns; Android assigns at declaration",
     "startMicCapture/0": "namespace qualification of AudioCaptureConfig differs (gc::core::io:: in Windows)",
-    "programEditorAddZoneChosen/1": "Windows wraps the log string in juce::String(...), Android passes the literal",
+    "programEditorAddZoneChosen/1": "Windows wraps the log string in gc::String(...), Android passes the literal",
     "onLooseImported/2": "platform wording: files/sample(s) vs documents/document(s) (SAF documents)",
     "programEditorParamCommit/3": "Windows also bounds-checks padId against programs.size() (equivalent: selectedPadId is clamped 0..kPadCount-1)",
     "arrangeRegionRemove/1": "Android pushes the arrange feed eagerly; Windows relies on the tick's feed refresh",
     # story 39.2 (Epic 2 W5): pattern-file export/import pickers (the store
     # bodies live in ui/ShellOrchestration; only the picker halves differ).
-    "sequencerPatternExportRequested/1": "platform picker",
-    "sequencerPatternImportRequested/0": "platform picker",
+    "sequencerPatternExportRequested/1": "Windows PlatformPickers save dialog (story 48) vs Android SAF picker",
+    "sequencerPatternImportRequested/0": "Windows PlatformPickers open dialog (story 48) vs Android SAF picker",
+    # story 48 (Epic 3 P4): the remove-track confirmation moved into the shared
+    # ui/ConfirmCard on Windows; Android keeps the toolkit alert until story 49.
+    "mixerRemoveTrack/1": "story 48: Windows opens the shared ConfirmCard via ShellOrchestration; Android keeps the toolkit alert until story 49",
 }
 
 # Maximum Windows-side line count of all identical method pairs. The ceiling
@@ -125,7 +126,10 @@ INTENTIONAL_DIFFERENCES = {
 # to shell::applyResetVerdict; the six project listener forwards and the
 # projectSwapJobs helper add fewer lines than the reset preamble and verdict
 # wrappers they replace).
-RATCHET_MAX_IDENTICAL_LINES = 1794
+# 1759 -> kept: story 48 (Epic 3 P4): mixerRemoveTrack drifts until story 49
+# (Windows opens the shared ConfirmCard; the pair's 35 identical lines leave).
+# The ceiling drops to the measured 1759.
+RATCHET_MAX_IDENTICAL_LINES = 1759
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
@@ -182,6 +186,11 @@ EXTRACTED_TO_UI = [
     "patternShellImportFrom",
     "noteMoved",
     "servicePresetResult",
+    # story 48 (Epic 3 P4): the shared remove-track confirmation body.
+    "removeTrackPromptText",
+    "removeTrackCommandFor",
+    "requestRemoveTrackConfirm",
+    "resolveRemoveTrackConfirm",
 ]
 
 # Sanity floor: below this many same-signature pairs the parse is treated as

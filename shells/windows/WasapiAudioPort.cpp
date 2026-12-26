@@ -339,7 +339,24 @@ StreamOpenResult WasapiAudioPort::open (const AudioStreamConfig& config, AudioCl
     Winner winner;
     gc::String exclusiveFailure;
 
-    if (juce::SystemStats::getEnvironmentVariable ("GC_FORCE_SHARED", "0").getIntValue() != 0)
+    const bool forceShared = [] () -> bool
+    {
+        // Story 48: the raw Win32 environment read replaces the toolkit helper.
+        wchar_t value[32] = {};
+        const DWORD length = GetEnvironmentVariableW (L"GC_FORCE_SHARED", value, 32);
+        if (length == 0 || length >= 32)
+            return false;
+        const bool negative = value[0] == L'-';
+        int number = 0;
+        for (DWORD index = negative ? 1 : 0; index < length; ++index)
+        {
+            if (value[index] < L'0' || value[index] > L'9')
+                break;
+            number = number * 10 + static_cast<int> (value[index] - L'0');
+        }
+        return number != 0;
+    }();
+    if (forceShared)
     {
         // Test-bed override: skip the exclusive ladder so the shared fallback and
         // its visible warning can be verified on demand.

@@ -1,14 +1,26 @@
-// min/max macros from windows.h would break JUCE headers included later in this
-// TU — keep them out from the start (the shells/windows/main.cpp pattern).
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
+// Story 48 (Epic 3 P4, D48-d): PlainFsAdapter without the toolkit. Path
+// checks go through std::filesystem (UTF-8 conversion in ShellFiles.h); the
+// byte streams use raw Win32 handles with the same sharing modes the toolkit
+// streams used. The port contract and every refusal string are unchanged.
+#ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+    #define NOMINMAX
+#endif
 
 #include "PlainFsAdapter.h"
+#include "shells/common/ShellFiles.h"
 
 #include <windows.h>
-#include "base/String.h"
-#include "ToolkitTextBridge.h"
+
 #include "base/Math.h"
+#include "base/String.h"
+#include "io/PortStatus.h"
+
+#include <filesystem>
+#include <limits>
+#include <system_error>
 
 namespace gc::shell::windows
 {
@@ -19,9 +31,20 @@ using gc::core::io::PortStatus;
 
 namespace
 {
-// Turns a GetLastError() code into a visible reason string: the numeric code plus
-// the system's message text (the spine's visible-reason convention).
-gc::String win32Error (const gc::String& what, const gc::String& path, DWORD error)
+gc::String wideToUtf8 (const wchar_t* wide, int length)
+{
+    if (wide == nullptr || length <= 0)
+        return {};
+    const int size = WideCharToMultiByte (CP_UTF8, 0, wide, length, nullptr, 0, nullptr, nullptr);
+    if (size <= 0)
+        return {};
+    std::string bytes (static_cast<std::size_t> (size), '\0');
+    WideCharToMultiByte (CP_UTF8, 0, wide, length, bytes.data(), size, nullptr, nullptr);
+    return gc::String (bytes);
+}
+
+// "Win32 error <n>[: system text]" (the visible reason's parenthesised part).
+gc::String win32ErrorText (DWORD error)
 {
     wchar_t systemText[256] = {};
     const DWORD written = FormatMessageW (FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -30,10 +53,48 @@ gc::String win32Error (const gc::String& what, const gc::String& path, DWORD err
                                           systemText, 255, nullptr);
     gc::String message;
     if (written > 0)
-        message = fromToolkitText (juce::String (juce::CharPointer_UTF32 ((const juce::CharPointer_UTF32::CharType*) systemText))).trim();
+        message = wideToUtf8 (systemText, static_cast<int> (written)).trim();
 
-    return what + " failed for '" + path + "' (Win32 error " + gc::String ((int) error)
-             + (message.isNotEmpty() ? ": " + message : "") + ")";
+    gc::String text = gc::String ("Win32 error ") + gc::String ((int) error);
+    if (message.isNotEmpty())
+        text << ": " << message;
+    return text;
+}
+
+// Turns a GetLastError() code into a visible reason string: the numeric code plus
+// the system's message text (the spine's visible-reason convention).
+gc::String win32Error (const gc::String& what, const gc::String& path, DWORD error)
+{
+    return what + " failed for '" + path + "' (" + win32ErrorText (error) + ")";
+}
+
+std::filesystem::path toFsPath (const gc::String& path)
+{
+    return gc::shell::toFsPath (path);
+}
+
+gc::String fromFsPath (const std::filesystem::path& path)
+{
+    return gc::shell::fromFsPath (path);
+}
+
+bool isExistingFile (const gc::String& path)
+{
+    std::error_code error;
+    const auto fsPath = toFsPath (path);
+    return std::filesystem::exists (fsPath, error) && ! std::filesystem::is_directory (fsPath, error);
+}
+
+bool isExistingDirectory (const gc::String& path)
+{
+    std::error_code error;
+    return std::filesystem::is_directory (toFsPath (path), error);
+}
+
+bool pathExists (const gc::String& path)
+{
+    std::error_code error;
+    return std::filesystem::exists (toFsPath (path), error);
 }
 } // namespace
 
@@ -45,10 +106,10 @@ PlainFsAdapter::~PlainFsAdapter()
     for (auto& [handle, entry] : files_)
     {
         gc::ignoreUnused (handle);
-        if (entry.exclusiveOsHandle != nullptr)
-            CloseHandle ((HANDLE) entry.exclusiveOsHandle);
+        if (entry.osHandle != nullptr)
+            CloseHandle (static_cast<HANDLE> (entry.osHandle));
     }
-    files_.clear(); // stream destructors flush and close
+    files_.clear();
 }
 
 PortStatus PlainFsAdapter::open (const gc::String& logicalPath, FileAccessMode mode, FileHandle& outHandle)
@@ -59,28 +120,42 @@ PortStatus PlainFsAdapter::open (const gc::String& logicalPath, FileAccessMode m
         if (logicalPath.isEmpty())
             return PortStatus::failure ("open failed: logical path is empty");
 
-        const juce::File file (toolkitText (logicalPath));
         OpenFile entry;
 
         if (mode == FileAccessMode::read)
         {
-            if (! file.existsAsFile())
+            if (! isExistingFile (logicalPath))
                 return PortStatus::failure ("open failed: '" + logicalPath + "' does not exist (read mode)");
-            entry.reader = file.createInputStream();
-            if (entry.reader == nullptr)
+            HANDLE handle = CreateFileW (logicalPath.toWideCharPointer(), GENERIC_READ,
+                                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
                 return PortStatus::failure ("open failed: could not open '" + logicalPath + "' for reading");
+            entry.osHandle = handle;
+            entry.readable = true;
         }
         else if (mode == FileAccessMode::write)
         {
             // Write means create-or-replace: a fresh file, never a surprise append.
-            if (! file.deleteFile())
+            const auto widePath = logicalPath.toWideCharPointer();
+            if (isExistingFile (logicalPath))
             {
-                if (file.existsAsFile())
+                if (! DeleteFileW (widePath))
                     return PortStatus::failure ("open failed: could not replace existing '" + logicalPath + "' (write mode)");
             }
-            entry.writer = file.createOutputStream();
-            if (entry.writer == nullptr)
+            HANDLE handle = CreateFileW (widePath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
                 return PortStatus::failure ("open failed: could not create '" + logicalPath + "' for writing (missing directory or no permission)");
+            LARGE_INTEGER end {};
+            if (! SetFilePointerEx (handle, end, &end, FILE_END))
+            {
+                CloseHandle (handle);
+                return PortStatus::failure ("open failed: could not create '" + logicalPath + "' for writing (missing directory or no permission)");
+            }
+            entry.osHandle = handle;
+            entry.writable = true;
+            entry.position = static_cast<std::int64_t> (end.QuadPart);
         }
         else
         {
@@ -115,15 +190,17 @@ PortStatus PlainFsAdapter::read (FileHandle handle, void* destinationBytes, std:
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("read failed: unknown or closed file handle");
-        if (it->second.reader == nullptr)
+        if (! it->second.readable)
             return PortStatus::failure ("read failed: handle is not open for reading");
         if (maxBytes == 0)
             return PortStatus::success();
 
-        const int got = it->second.reader->read (destinationBytes, (int) maxBytes);
-        if (got < 0)
-            return PortStatus::failure ("read failed: stream error after " + gc::String ((std::int64_t) it->second.reader->getPosition()) + " bytes");
-        outBytesRead = (std::size_t) got;
+        DWORD got = 0;
+        if (! ReadFile (static_cast<HANDLE> (it->second.osHandle), destinationBytes,
+                        static_cast<DWORD> (maxBytes), &got, nullptr))
+            return PortStatus::failure ("read failed: stream error after " + gc::String ((std::int64_t) it->second.position) + " bytes");
+        it->second.position += static_cast<std::int64_t> (got);
+        outBytesRead = static_cast<std::size_t> (got);
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -148,13 +225,24 @@ PortStatus PlainFsAdapter::write (FileHandle handle, const void* sourceBytes, st
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("write failed: unknown or closed file handle");
-        if (it->second.writer == nullptr)
+        if (! it->second.writable)
             return PortStatus::failure ("write failed: handle is not open for writing");
         if (numBytes == 0)
             return PortStatus::success();
 
-        if (! it->second.writer->write (sourceBytes, (int) numBytes))
-            return PortStatus::failure ("write failed: could not write " + gc::String ((int) numBytes) + " bytes");
+        const char* source = static_cast<const char*> (sourceBytes);
+        std::size_t remaining = numBytes;
+        while (remaining > 0)
+        {
+            DWORD written = 0;
+            if (! WriteFile (static_cast<HANDLE> (it->second.osHandle), source,
+                             static_cast<DWORD> (remaining), &written, nullptr)
+                || written == 0)
+                return PortStatus::failure ("write failed: could not write " + gc::String ((int) numBytes) + " bytes");
+            source += written;
+            remaining -= written;
+            it->second.position += static_cast<std::int64_t> (written);
+        }
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -178,17 +266,15 @@ PortStatus PlainFsAdapter::close (FileHandle handle)
         // Story 3: close must report a failed final flush (the story-1 ledger
         // item — destructor flushing is silent, FlushFileBuffers is the truth).
         PortStatus flushStatus = PortStatus::success();
-        if (it->second.writer != nullptr)
+        if (it->second.writable)
         {
-            it->second.writer->flush(); // flushes the stream buffer + FlushFileBuffers; sets status on failure
-            if (! it->second.writer->getStatus().wasOk())
+            if (! FlushFileBuffers (static_cast<HANDLE> (it->second.osHandle)))
                 flushStatus = PortStatus::failure ("close failed: final flush lost bytes: "
-                                                   + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
+                                                   + win32ErrorText (GetLastError()));
         }
 
-        if (it->second.exclusiveOsHandle != nullptr)
-            CloseHandle ((HANDLE) it->second.exclusiveOsHandle); // releases the AD-11 lock
-
+        if (it->second.osHandle != nullptr)
+            CloseHandle (static_cast<HANDLE> (it->second.osHandle)); // also releases the AD-11 lock
         files_.erase (it);
         return flushStatus;
     }
@@ -207,15 +293,21 @@ PortStatus PlainFsAdapter::enumerate (const gc::String& logicalDirectory, std::v
     outEntryNames.clear();
     try
     {
-        const juce::File dir (toolkitText (logicalDirectory));
-        if (! dir.isDirectory())
+        if (! isExistingDirectory (logicalDirectory))
             return PortStatus::failure ("enumerate failed: '" + logicalDirectory + "' is not a directory");
 
-        juce::Array<juce::File> entries;
-        dir.findChildFiles (entries, juce::File::findFilesAndDirectories | juce::File::ignoreHiddenFiles, false);
-        outEntryNames.reserve ((std::size_t) entries.size());
-        for (const auto& entry : entries)
-            outEntryNames.push_back (fromToolkitText (entry.getFileName()));
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator (toFsPath (logicalDirectory), error))
+        {
+            const auto& path = entry.path();
+            // The old toolkit enumerator ignored hidden entries (the
+            // FILE_ATTRIBUTE_HIDDEN bit; std::filesystem does not expose it).
+            if ((GetFileAttributesW (path.c_str()) & FILE_ATTRIBUTE_HIDDEN) != 0)
+                continue;
+            outEntryNames.push_back (fromFsPath (path.filename()));
+        }
+        if (error)
+            return PortStatus::failure (gc::String ("enumerate failed: exception: ") + win32ErrorText (static_cast<DWORD> (error.value())));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -239,12 +331,11 @@ PortStatus PlainFsAdapter::flush (FileHandle handle)
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("flush failed: unknown or closed file handle");
-        if (it->second.writer == nullptr)
+        if (! it->second.writable)
             return PortStatus::success(); // read handles and lock handles have nothing to flush
 
-        it->second.writer->flush(); // sets status on FlushFileBuffers failure (real status, not a silent success)
-        if (! it->second.writer->getStatus().wasOk())
-            return PortStatus::failure ("flush failed: " + fromToolkitText (it->second.writer->getStatus().getErrorMessage()));
+        if (! FlushFileBuffers (static_cast<HANDLE> (it->second.osHandle)))
+            return PortStatus::failure ("flush failed: " + win32ErrorText (GetLastError()));
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -264,7 +355,7 @@ PortStatus PlainFsAdapter::exists (const gc::String& logicalPath, bool& outExist
     {
         if (logicalPath.isEmpty())
             return PortStatus::failure ("exists failed: logical path is empty");
-        outExists = toolkitFile (logicalPath).exists(); // file or directory
+        outExists = pathExists (logicalPath); // file or directory
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -285,10 +376,9 @@ PortStatus PlainFsAdapter::entryType (const gc::String& logicalPath, gc::core::i
         if (logicalPath.isEmpty())
             return PortStatus::failure ("entryType failed: logical path is empty");
 
-        const juce::File file (toolkitText (logicalPath));
-        if (file.isDirectory())
+        if (isExistingDirectory (logicalPath))
             outType = gc::core::io::EntryType::directory;
-        else if (file.existsAsFile())
+        else if (isExistingFile (logicalPath))
             outType = gc::core::io::EntryType::file;
         return PortStatus::success();
     }
@@ -311,10 +401,8 @@ PortStatus PlainFsAdapter::rename (const gc::String& fromLogicalPath, const gc::
 
         // MoveFileExW with REPLACE_EXISTING is a single atomic replace for
         // same-volume paths — the old complete target survives any failure.
-        // (juce::File::moveFileTo is delete-then-move, which is NOT atomic, so
-        // the raw call is used here; this adapter is the platform boundary.)
-        if (! MoveFileExW ((LPCWSTR) fromLogicalPath.toWideCharPointer(),
-                           (LPCWSTR) toLogicalPath.toWideCharPointer(),
+        if (! MoveFileExW (fromLogicalPath.toWideCharPointer(),
+                           toLogicalPath.toWideCharPointer(),
                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             return PortStatus::failure (win32Error ("rename '" + fromLogicalPath + "' over '" + toLogicalPath + "'", toLogicalPath, GetLastError()));
 
@@ -337,10 +425,12 @@ PortStatus PlainFsAdapter::remove (const gc::String& logicalPath)
         if (logicalPath.isEmpty())
             return PortStatus::failure ("remove failed: logical path is empty");
 
-        const juce::File file (toolkitText (logicalPath));
-        if (! file.exists())
+        if (! pathExists (logicalPath))
             return PortStatus::failure ("remove failed: '" + logicalPath + "' does not exist");
-        if (! file.deleteFile())
+        const BOOL removed = isExistingDirectory (logicalPath)
+                                 ? RemoveDirectoryW (logicalPath.toWideCharPointer())
+                                 : DeleteFileW (logicalPath.toWideCharPointer());
+        if (removed == 0)
             return PortStatus::failure ("remove failed: could not remove '" + logicalPath + "' (locked or no permission)");
 
         return PortStatus::success();
@@ -369,11 +459,15 @@ PortStatus PlainFsAdapter::seek (FileHandle handle, std::int64_t offsetBytes)
         const auto it = files_.find (handle);
         if (it == files_.end())
             return PortStatus::failure ("seek failed: unknown or closed file handle");
-        if (it->second.reader == nullptr)
+        if (! it->second.readable)
             return PortStatus::failure ("seek failed: handle is not open for reading");
-        if (! it->second.reader->setPosition (offsetBytes))
+        LARGE_INTEGER target {};
+        target.QuadPart = offsetBytes;
+        LARGE_INTEGER result {};
+        if (! SetFilePointerEx (static_cast<HANDLE> (it->second.osHandle), target, &result, FILE_BEGIN))
             return PortStatus::failure (gc::String ("seek failed: could not reach byte ")
                                             + gc::String ((std::int64_t) offsetBytes));
+        it->second.position = static_cast<std::int64_t> (result.QuadPart);
         return PortStatus::success();
     }
     catch (const std::exception& e)
@@ -394,7 +488,7 @@ PortStatus PlainFsAdapter::openExclusiveCreate (const gc::String& logicalPath, F
         if (logicalPath.isEmpty())
             return PortStatus::failure ("openExclusiveCreate failed: logical path is empty");
 
-        const LPCWSTR widePath = (LPCWSTR) logicalPath.toWideCharPointer();
+        const LPCWSTR widePath = logicalPath.toWideCharPointer();
 
         // AD-11 lock protocol. The lock file is created exclusively (CREATE_NEW)
         // and held with FILE_SHARE_READ only: other instances may still read the
@@ -443,7 +537,8 @@ PortStatus PlainFsAdapter::openExclusiveCreate (const gc::String& logicalPath, F
         }
 
         OpenFile entry;
-        entry.exclusiveOsHandle = osHandle;
+        entry.osHandle = osHandle;
+        entry.exclusiveLock = true;
         const auto handle = nextHandle_++;
         files_.emplace (handle, std::move (entry));
         outHandle = handle;

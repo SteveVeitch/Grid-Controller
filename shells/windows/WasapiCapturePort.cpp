@@ -1,5 +1,6 @@
 #include "WasapiCapturePort.h"
 
+#include <algorithm>
 #include <functiondiscoverykeys_devpkey.h>
 #include "base/String.h"
 #include "base/Time.h"
@@ -578,7 +579,7 @@ void WasapiCapturePort::rtLoop (RtSession session)
                 if (flags & AUDCLNT_BUFFERFLAGS_SILENT)
                 {
                     for (int ch = 0; ch < session.channels; ++ch)
-                        juce::FloatVectorOperations::clear (planes[ch], (int) frames);
+                        std::fill_n (planes[ch], (int) frames, 0.0f);
                 }
                 else if (session.floatFormat)
                 {
