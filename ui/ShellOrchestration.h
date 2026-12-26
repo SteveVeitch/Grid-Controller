@@ -2,7 +2,7 @@
 
 // Story 27 (Epic 1 retro A10): the shared shell orchestration that used to be
 // duplicated between shells/windows/main.cpp (class UiSession) and
-// shells/android/SpikeUi.cpp (class PadSession). Every function here is the
+// shells/android/AndroidShell.cpp (class PadSession). Every function here is the
 // common body of an identical shell-twin pair; anything genuinely platform-
 // specific (pickers, JNI, the audio port, the adapter types) stays in the
 // shell as an argument or a callback. Behaviour-identical extraction: no

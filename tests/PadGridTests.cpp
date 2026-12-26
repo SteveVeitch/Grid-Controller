@@ -2545,6 +2545,49 @@ TEST_CASE ("the main view: the OS bottom inset moves every strip and tab above i
     CHECK (clamped.view.safeAreaBottomForTests() == 0);
 }
 
+TEST_CASE ("story 49: the main view: the OS top inset moves the pane area below it")
+{
+    constexpr int topInset = 34;
+    SafeAreaFixture f;
+
+    for (const auto size : { gc::Point<int> (355, 667), gc::Point<int> (401, 832),
+                             gc::Point<int> (748, 832), gc::Point<int> (1180, 832) })
+    {
+        f.resize (size.x, size.y);
+        f.view.setSafeAreaTop (topInset);
+        REQUIRE (f.view.safeAreaTopForTests() == topInset);
+
+        f.view.setTab (gc::ui::MainView::Tab::library);
+        const auto libraryPane = f.view.library().getBounds();
+        // The panes are laid out in the app area reduced by 4 (the shared rule).
+        CHECK (libraryPane.getY() == topInset + 4);
+        CHECK (libraryPane.getBottom() == size.y - 96 - 48 - 4);   // status + transport + tabs
+
+        // The bands stay anchored to the bottom: the top inset only trims above.
+        CHECK (f.tabBar (0).getBottom() == size.y);
+        CHECK (f.transportStrip (0).getBottom() == size.y - 48);
+
+        f.view.setTab (gc::ui::MainView::Tab::perform);
+        const auto gridBounds = f.view.performGrid().getBounds();
+        CHECK (gridBounds.getY() == topInset + 4);
+        CHECK (gridBounds.getHeight() > 0);
+
+        // Top and bottom insets compose.
+        f.view.setSafeAreaBottom (48);
+        f.view.setTab (gc::ui::MainView::Tab::library);
+        CHECK (f.view.library().getBounds().getY() == topInset + 4);
+        CHECK (f.view.library().getBounds().getBottom() == size.y - 48 - 96 - 48 - 4);
+        f.view.setSafeAreaBottom (0);
+    }
+
+    SafeAreaFixture clamped;
+    clamped.resize (401, 832);
+    clamped.view.setSafeAreaTop (-10);
+    CHECK (clamped.view.safeAreaTopForTests() == 0);
+    clamped.view.setTab (gc::ui::MainView::Tab::library);
+    CHECK (clamped.view.library().getBounds().getY() == 4);
+}
+
 TEST_CASE ("the main view: inset 0 keeps the pre-inset layout exact")
 {
     SafeAreaFixture f;

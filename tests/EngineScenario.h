@@ -34,7 +34,7 @@
 #include "base/AudioBuffer.h"
 #include "base/Hash.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
+#include "base/Path.h"
 
 namespace gc::testsupport
 {
@@ -286,7 +286,7 @@ inline ScenarioResult runDeterministicScenario (gc::core::io::IPlatformServicesP
     const auto wavBytes = makeScenarioWavBytes();
     const gc::String hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const gc::String storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, toolkitFullPath (toolkitFile (storeDirectory).getChildFile (gc::toolkitText (toolkitText (hashHex)))),
+    if (! gc::core::project::writeAtomically (fs, gc::Path (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                               wavBytes.data(), wavBytes.size()).ok)
         return result;   // empty output + hash 0: the caller's assertions fail visibly
 
@@ -455,7 +455,7 @@ inline ExportScenarioResult runExportScenario (gc::core::io::IPlatformServicesPo
     const auto wavBytes = makeScenarioWavBytes();
     const gc::String hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
     const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
-    if (! gc::core::project::writeAtomically (fs, toolkitFullPath (toolkitFile (storeDirectory).getChildFile (gc::toolkitText (toolkitText (hashHex)))),
+    if (! gc::core::project::writeAtomically (fs, gc::Path (storeDirectory).getChildFile (hashHex).getFullPathName(),
                                               wavBytes.data(), wavBytes.size()).ok)
         return result;
 

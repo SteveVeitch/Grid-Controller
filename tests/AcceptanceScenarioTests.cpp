@@ -2,7 +2,7 @@
 // Story 19 (A1-A7): headless verification of the acceptance scenario module —
 // the fixtures, the setup commands, the mix gestures, the pure feed assertions
 // and the continuity monitor. The live engine + AAudio drive is verified by the
-// on-device acceptance leg (SpikeUi.cpp); this proves the logic it depends on.
+// on-device acceptance leg (AndroidShell.cpp); this proves the logic it depends on.
 //==============================================================================
 
 #include <doctest/doctest.h>

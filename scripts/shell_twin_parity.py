@@ -2,7 +2,7 @@
 """Shell-twin parity check (Epic 1 retro A13, story 25).
 
 The two application shells - `shells/windows/main.cpp` (class `UiSession`) and
-`shells/android/SpikeUi.cpp` (class `PadSession`) - carry near-duplicate
+`shells/android/AndroidShell.cpp` (class `PadSession`) - carry near-duplicate
 orchestration code. An A4-class defect (the Android shell silently missing a
 line the Windows shell had: `bankNamesMirror` in the mirror re-sync) is
 invisible to the compiler and only shows up as a behaviour difference on the
@@ -36,7 +36,7 @@ baseline - 177 Windows / 209 Android unique keys).
 
 Usage:
   python scripts/shell_twin_parity.py --windows shells/windows/main.cpp \\
-      --android shells/android/SpikeUi.cpp [--verbose]
+      --android shells/android/AndroidShell.cpp [--verbose]
   python scripts/shell_twin_parity.py --self-test
 
 Run `--self-test` by hand whenever the parser is edited.
@@ -64,8 +64,7 @@ ANDROID_CLASS = "PadSession"
 # and classified as platform glue or cosmetic (no A4-class silent drift).
 INTENTIONAL_DIFFERENCES = {
     # -- platform I/O glue: pickers, SAF, file adapters, export destinations --
-    "libraryImportRequested/0": "Windows opens gc::ui::PlatformPickers over the COM item dialogs (story 48), Android SAF picker",
-    "arrangeExportRequested/3": "Windows gc::ui::PlatformPickers save/folder dialogs (story 48) vs Android ACTION_CREATE_DOCUMENT / tree",
+    "arrangeExportRequested/3": "both shells use gc::ui::PlatformPickers; the callback starts the platform export (Windows path vs Android SAF bind)",
     "packCommitThread/2": "thread-local fs adapters: Windows PlainFsAdapter vs Android AppFsAdapter + pendingSourceFs",
     "endImportFlow/0": "Android resets pendingSourceFs_ (the SAF source held between phases)",
     "libraryImportCancelled/0": "Android clears the SAF pack title/tags state",
@@ -97,11 +96,12 @@ INTENTIONAL_DIFFERENCES = {
     "arrangeRegionRemove/1": "Android pushes the arrange feed eagerly; Windows relies on the tick's feed refresh",
     # story 39.2 (Epic 2 W5): pattern-file export/import pickers (the store
     # bodies live in ui/ShellOrchestration; only the picker halves differ).
-    "sequencerPatternExportRequested/1": "Windows PlatformPickers save dialog (story 48) vs Android SAF picker",
-    "sequencerPatternImportRequested/0": "Windows PlatformPickers open dialog (story 48) vs Android SAF picker",
-    # story 48 (Epic 3 P4): the remove-track confirmation moved into the shared
-    # ui/ConfirmCard on Windows; Android keeps the toolkit alert until story 49.
-    "mixerRemoveTrack/1": "story 48: Windows opens the shared ConfirmCard via ShellOrchestration; Android keeps the toolkit alert until story 49",
+    "sequencerPatternExportRequested/1": "both shells use gc::ui::PlatformPickers; the callback binds a SafWriteAdapter on Android vs a filesystem path on Windows",
+    "sequencerPatternImportRequested/0": "both shells use gc::ui::PlatformPickers; the callback reads a SafReadAdapter on Android vs a filesystem path on Windows",
+    # story 49 (Epic 3 P4): the import thread's body is platform glue - the
+    # Windows twin reads PlainFsAdapter paths, the Android twin classifies SAF
+    # URIs and reads through the SAF adapters (AppFsAdapter for the store).
+    "importThreadRun/1": "thread-local fs adapters: Windows PlainFsAdapter paths vs Android SAF adapters (tree/document classification, SafBridge)",
 }
 
 # Maximum Windows-side line count of all identical method pairs. The ceiling
@@ -126,10 +126,13 @@ INTENTIONAL_DIFFERENCES = {
 # to shell::applyResetVerdict; the six project listener forwards and the
 # projectSwapJobs helper add fewer lines than the reset preamble and verdict
 # wrappers they replace).
-# 1759 -> kept: story 48 (Epic 3 P4): mixerRemoveTrack drifts until story 49
-# (Windows opens the shared ConfirmCard; the pair's 35 identical lines leave).
-# The ceiling drops to the measured 1759.
-RATCHET_MAX_IDENTICAL_LINES = 1759
+# story 48 (Epic 3 P4): the ceiling drops to the measured 1759.
+# 1759 -> 1798: story 49 (Epic 3 P4) moves the Android shell onto the shared
+# platform pickers and the shared ConfirmCard, so mixerRemoveTrack,
+# mainViewConfirmChosen, libraryImportRequested and beginImport become
+# identical twin pairs (+39 lines) and the platform-glue allow-list shrinks.
+# The transition raises the ceiling; the next extraction story can lower it.
+RATCHET_MAX_IDENTICAL_LINES = 1798
 
 # Methods that live in the shared ui/ tree (ui/ShellOrchestration) and must
 # not be re-defined in either shell.
@@ -654,7 +657,7 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description="Shell-twin parity check (Epic 1 retro A13)")
     parser.add_argument("--windows", default="shells/windows/main.cpp")
-    parser.add_argument("--android", default="shells/android/SpikeUi.cpp")
+    parser.add_argument("--android", default="shells/android/AndroidShell.cpp")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()

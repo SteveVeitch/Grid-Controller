@@ -2033,6 +2033,17 @@ TEST_CASE ("story 44: WAV reader handles 8-bit, extensible float, odd chunks and
         CHECK (reader->lengthInSamples == 4);
     }
     {
+        // Story 49: an under-reported RIFF size (metadata chunks appended after
+        // the size was patched - the F9 pack blobs): the data chunk is still
+        // found and the reader decodes the declared length.
+        auto bytes = makeWavBytes (1, 48000, 4);
+        const char meta[12] { 'm', 'e', 't', 'a', 4, 0, 0, 0, 1, 2, 3, 4 };
+        bytes.insert (bytes.begin() + 36, meta, meta + 12);   // RIFF length NOT updated
+        const auto reader = gc::makeWavReader (bytes.data(), bytes.size());
+        REQUIRE (reader != nullptr);
+        CHECK (reader->lengthInSamples == 4);
+    }
+    {
         auto bytes = makeWavBytes (1, 48000, 4);
         bytes.resize (bytes.size() - 2);   // data declares more bytes than present
         const auto reader = gc::makeWavReader (bytes.data(), bytes.size());

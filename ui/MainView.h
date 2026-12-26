@@ -425,6 +425,21 @@ public:
     }
     [[nodiscard]] int safeAreaBottomForTests() const noexcept { return safeAreaBottom; }
 
+    // Story 49: the top status-bar / cutout inset (logical px; Windows passes 0).
+    // The Android shell draws edge-to-edge behind a transparent status bar, so
+    // the pane area starts below the OS's reserved top area (the mirror of the
+    // bottom inset above).
+    void setSafeAreaTop (int inset)
+    {
+        inset = gc::maxOf (0, inset);
+        if (inset == safeAreaTop)
+            return;
+        safeAreaTop = inset;
+        layoutPanes();
+        repaint();
+    }
+    [[nodiscard]] int safeAreaTopForTests() const noexcept { return safeAreaTop; }
+
     //==========================================================================
     // LibraryPane::Listener — the pane's callbacks routed verbatim to the
     // shell's listener (the shapes are the pane's own surface; the shell
@@ -802,7 +817,7 @@ private:
     // this, so the 44 dp tab targets are never under the system overlay.
     [[nodiscard]] gc::Rect<int> appBounds() const
     {
-        return getLocalBounds().withTrimmedBottom (safeAreaBottom);
+        return getLocalBounds().withTrimmedTop (safeAreaTop).withTrimmedBottom (safeAreaBottom);
     }
 
     enum class TransportButton { play, stop, record, quantise, undo, metronome };
@@ -1124,6 +1139,7 @@ private:
     bool commandedRecordArm = false;    // story 10: the record button's commanded overlay (loopback-1)
     bool commandedNoteRepeat = false;   // story 10: the note-repeat toggle's commanded overlay (loopback-1)
     Drawer openDrawer = Drawer::none;    // UI-transient: which strip drawer is open
+    int safeAreaTop = 0;                 // the OS's reserved top area (Android status bar); 0 elsewhere
     int safeAreaBottom = 0;              // the OS's reserved bottom area (Android); 0 elsewhere
     DrawerDrag drawerDrag = DrawerDrag::none;
     gc::Point<float> drawerDragStart;

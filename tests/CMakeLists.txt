@@ -123,4 +123,4 @@ add_test (NAME manual_source_check
 add_test (NAME shell_twin_parity_check
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/shell_twin_parity.py"
             --windows "${PROJECT_SOURCE_DIR}/shells/windows/main.cpp"
-            --android "${PROJECT_SOURCE_DIR}/shells/android/SpikeUi.cpp")
+            --android "${PROJECT_SOURCE_DIR}/shells/android/AndroidShell.cpp")

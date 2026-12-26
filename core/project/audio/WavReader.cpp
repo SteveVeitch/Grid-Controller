@@ -148,10 +148,13 @@ std::unique_ptr<AudioReader> makeWavReader (const char* data, std::size_t size)
     if (riffLength < 4)
         return nullptr;
 
-    std::size_t end = size;
-    const std::uint64_t declaredEnd = 8ull + static_cast<std::uint64_t> (riffLength);
-    if (declaredEnd < static_cast<std::uint64_t> (end))
-        end = static_cast<std::size_t> (declaredEnd);
+    // Chunk bounds follow the real end of the bytes. Some writers patch the
+    // RIFF size before appending metadata chunks (the F9 pack blobs carry
+    // 'atem'/'smpl'/'meta' after an under-reported RIFF size); trusting the
+    // declared size there would stop the scan before the 'data' chunk. A
+    // genuinely short payload is still refused by GuardedDecode's truncation
+    // guard against the real byte count.
+    const std::size_t end = size;
 
     bool hasFormat = false;
     bool hasData = false;
