@@ -378,8 +378,23 @@ void Root::onPointerDown (int pointer, float x, float y, std::int64_t wallMs)
         capture->active = false;
         capture->target = nullptr;
         capture->clicks = 0;
+        capture->lastDownTarget = nullptr;
         return;
     }
+
+    // Story 47: a tap moves keyboard focus to the nearest focus-wanting
+    // component under the pointer, or clears it (the old toolkit did this, and
+    // the panes' onFocusLost handlers rely on it to commit an editor).
+    Component* focusTarget = nullptr;
+    for (Component* component = target; component != nullptr; component = component->getParentComponent())
+    {
+        if (component->wantsKeyboardFocus())
+        {
+            focusTarget = component;
+            break;
+        }
+    }
+    setFocusComponent (focusTarget);
 
     const bool isDouble = capture->lastDownTarget == target
         && wallMs >= capture->lastDownWallMs
@@ -557,6 +572,23 @@ void Root::setTextInputActive (bool active)
     else
     {
         backend.stopTextInput();
+    }
+}
+
+bool Root::focusedTextForInput (String& outText, int& outStart, int& outEnd) const
+{
+    if (focused == nullptr)
+    {
+        return false;
+    }
+    return focused->textForInput (outText, outStart, outEnd);
+}
+
+void Root::replaceFocusedTextForInput (int start, int end, const String& text)
+{
+    if (focused != nullptr)
+    {
+        focused->replaceTextForInput (start, end, text);
     }
 }
 

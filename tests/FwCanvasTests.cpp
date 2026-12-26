@@ -1139,4 +1139,22 @@ TEST_CASE ("text: unloaded fonts paint nothing and re-install restores them")
     CHECK (gc::Font::systemFontsLoaded());
     CHECK (gc::Font (40.0f).getStringWidthInt (gc::String ("H")) > 0);
 }
+
+TEST_CASE ("geometry: story 47 Rect::withTop, translate and Point conversions")
+{
+    const gc::Rect<int> r (10, 20, 100, 40); // bottom 60
+    const gc::Rect<int> top = r.withTop (30);
+    CHECK (top == gc::Rect<int> (10, 30, 100, 30));
+    CHECK (top.getBottom() == r.getBottom());
+
+    gc::Rect<int> moved (1, 2, 3, 4);
+    moved.translate (5, 6);
+    CHECK (moved == gc::Rect<int> (6, 8, 3, 4));
+
+    const gc::Point<int> ip (3, 4);
+    const gc::Point<float> fp = ip;
+    CHECK (fp == gc::Point<float> (3.0f, 4.0f));
+    const gc::Point<int> back = gc::Point<float> (5.9f, 6.1f);
+    CHECK (back == gc::Point<int> (5, 6));
+}
 }

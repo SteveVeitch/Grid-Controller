@@ -50,6 +50,7 @@ public:
     std::function<void()> onVisibleAreaChanged;
 
     void resized() override;
+    void childBoundsChanged (Component& child) override;
     void paintOverChildren (Graphics&) override;
     void mouseDown (const MouseEvent&) override;
     void mouseDrag (const MouseEvent&) override;
@@ -58,8 +59,10 @@ public:
 
 private:
     int thumbHeight() const noexcept;
+    bool scrollBarVisible() const noexcept;
     void layoutViewed();
     void updateFromThumbTop (int thumbTop);
+    void notifyVisibleAreaChanged();
 
     Component* viewed = nullptr;
     bool verticalShown = true;
@@ -68,5 +71,7 @@ private:
     int viewY = 0;
     bool draggingThumb = false;
     int dragGrabOffset = 0;
+    bool inLayout = false;
+    Rect<int> lastVisibleArea;
 };
 } // namespace gc

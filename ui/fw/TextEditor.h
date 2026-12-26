@@ -51,6 +51,9 @@ public:
     std::function<void()> onEscapeKey;
     std::function<void()> onFocusLost;
 
+    bool textForInput (String& outText, int& outStart, int& outEnd) const override;
+    void replaceTextForInput (int start, int end, const String& inserted) override;
+
     void paint (Graphics&) override;
     void mouseDown (const MouseEvent&) override;
     void mouseDrag (const MouseEvent&) override;

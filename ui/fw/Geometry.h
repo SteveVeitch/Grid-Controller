@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <type_traits>
 
 namespace gc
 {
@@ -13,6 +14,13 @@ struct Point
 {
     Point() = default;
     Point (T initialX, T initialY) noexcept : x (initialX), y (initialY) {}
+
+    // Story 47: conversion between Point<int> and Point<float> (the panes mix them).
+    template <typename U, std::enable_if_t<! std::is_same_v<U, T>, int> = 0>
+    Point (const Point<U>& other) noexcept
+        : x (static_cast<T> (other.x)), y (static_cast<T> (other.y))
+    {
+    }
 
     T getX() const noexcept { return x; }
     T getY() const noexcept { return y; }
@@ -161,6 +169,18 @@ struct Rect
     Rect translated (T dx, T dy) const noexcept
     {
         return Rect (static_cast<T> (x + dx), static_cast<T> (y + dy), w, h);
+    }
+
+    Rect& translate (T dx, T dy) noexcept
+    {
+        x = static_cast<T> (x + dx);
+        y = static_cast<T> (y + dy);
+        return *this;
+    }
+
+    Rect withTop (T newTop) const noexcept
+    {
+        return Rect (x, newTop, w, static_cast<T> (getBottom() - newTop));
     }
 
     Rect withX (T newX) const noexcept { return Rect (newX, y, w, h); }

@@ -55,6 +55,10 @@ void Component::setBounds (Rect<int> newBounds)
     }
 
     repaint();
+    if (parent != nullptr)
+    {
+        parent->childBoundsChanged (*this);
+    }
     (void) oldTopLeft;
 }
 

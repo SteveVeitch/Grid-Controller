@@ -93,6 +93,10 @@ public:
     int millisecondsUntilNextTimer() const;
     Component* getFocusedComponent() const noexcept { return focused; }
 
+    // Story 47: text input bridge for the shell's IME shadow buffer.
+    bool focusedTextForInput (String& outText, int& outStart, int& outEnd) const;
+    void replaceFocusedTextForInput (int start, int end, const String& text);
+
     // Marks a logical (root-space) rectangle dirty and asks for a frame.
     void repaint (Rect<int> logicalArea);
 

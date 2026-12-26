@@ -1618,4 +1618,129 @@ TEST_CASE ("viewport: click off the thumb centres it at the pointer")
     f.root.root->onPointerUp (0, 80.0f, 78.0f, 2030);
     CHECK (f.viewport.getViewPositionY() == 171);
 }
+
+// --- Story 47 additions -----------------------------------------------
+
+TEST_CASE ("story 47 viewport: content that fits shows no bar and gives full width")
+{
+    RootFixture f;
+    gc::Viewport viewport;
+    Probe content;
+    f.rootComponent.addAndMakeVisible (viewport);
+    viewport.setBounds (10, 10, 100, 100);
+    content.setBounds (0, 0, 50, 40); // shorter than the viewport
+    viewport.setViewedComponent (&content);
+    CHECK (viewport.getMaximumScrollY() == 0);
+    CHECK (viewport.getMaximumVisibleWidth() == 100);
+    CHECK (viewport.getThumbBounds().isEmpty());
+    CHECK_FALSE (viewport.canScrollVertically());
+
+    int notifications = 0;
+    viewport.onVisibleAreaChanged = [&notifications] { ++notifications; };
+    // Growing the content past the viewport raises the bar and narrows the view.
+    content.setBounds (0, 0, 50, 300);
+    CHECK (viewport.getMaximumVisibleWidth() == 56);
+    CHECK (notifications == 1);
+
+    // Resizing the viewport notifies when the visible area changes.
+    viewport.setBounds (10, 10, 120, 100);
+    CHECK (notifications == 2);
+    CHECK (viewport.getMaximumVisibleWidth() == 76);
+}
+
+TEST_CASE ("story 47 viewport: childBoundsChanged re-clamps viewY")
+{
+    RootFixture f;
+    gc::Viewport viewport;
+    Probe content;
+    f.rootComponent.addAndMakeVisible (viewport);
+    viewport.setBounds (10, 10, 100, 100);
+    content.setBounds (0, 0, 50, 300);
+    viewport.setViewedComponent (&content);
+    viewport.setViewPositionY (200);
+    CHECK (viewport.getViewPositionY() == 200);
+
+    content.setBounds (0, 0, 50, 150); // max scroll 50
+    CHECK (viewport.getViewPositionY() == 50);
+    CHECK (content.getY() == -50);
+}
+
+TEST_CASE ("story 47 focus: a pointer-down moves focus to the nearest focus-wanting component or clears it")
+{
+    RootFixture f;
+    Probe editor;
+    Probe other;
+    f.rootComponent.addAndMakeVisible (editor);
+    f.rootComponent.addAndMakeVisible (other);
+    editor.setBounds (0, 0, 20, 20);
+    other.setBounds (30, 0, 20, 20);
+    editor.setWantsKeyboardFocus (true);
+
+    editor.grabKeyboardFocus();
+    CHECK (editor.hasKeyboardFocus());
+
+    // A tap on a plain component clears focus (focusLost fires on the editor).
+    f.root->onPointerDown (0, 40.0f, 10.0f, 1000);
+    f.root->onPointerUp (0, 40.0f, 10.0f, 1010);
+    CHECK (f.root->getFocusedComponent() == nullptr);
+    CHECK (editor.focusLosses == 1);
+
+    // A tap on a child of the focus-wanting component focuses the ancestor.
+    f.root->onPointerDown (0, 10.0f, 10.0f, 2000);
+    f.root->onPointerUp (0, 10.0f, 10.0f, 2010);
+    CHECK (f.root->getFocusedComponent() == &editor);
+    CHECK (editor.hasKeyboardFocus());
+}
+
+TEST_CASE ("story 47 text editor: focused IME range read and replace")
+{
+    RootFixture f;
+    gc::TextEditor editor;
+    f.rootComponent.addAndMakeVisible (editor);
+    editor.setBounds (0, 0, 200, 30);
+    editor.setText ("Hello");
+    editor.selectAll();
+    editor.grabKeyboardFocus();
+
+    gc::String text;
+    int start = -1;
+    int end = -1;
+    CHECK (f.root->focusedTextForInput (text, start, end));
+    CHECK (text == "Hello");
+    CHECK (start == 0);
+    CHECK (end == 5);
+
+    f.root->replaceFocusedTextForInput (0, 5, "Hi");
+    CHECK (editor.getText() == "Hi");
+    CHECK (editor.getCaretPosition() == 2);
+    CHECK (f.root->focusedTextForInput (text, start, end));
+    CHECK (text == "Hi");
+
+    // No focus: the read refuses and the replace is inert.
+    f.root->onPointerDown (0, 50.0f, 100.0f, 1000);
+    f.root->onPointerUp (0, 50.0f, 100.0f, 1010);
+    CHECK_FALSE (f.root->focusedTextForInput (text, start, end));
+    f.root->replaceFocusedTextForInput (0, 2, "X");
+    CHECK (editor.getText() == "Hi");
+}
+
+TEST_CASE ("story 47 text editor: replaceTextForInput replaces a middle range and notifies once")
+{
+    RootFixture f;
+    gc::TextEditor editor;
+    f.rootComponent.addAndMakeVisible (editor);
+    editor.setBounds (0, 0, 200, 30);
+    editor.setText ("abcdef");
+    int changes = 0;
+    editor.onTextChange = [&changes] { ++changes; };
+    editor.replaceTextForInput (2, 4, "XY");
+    CHECK (editor.getText() == "abXYef");
+    CHECK (changes == 1);
+    CHECK (editor.getCaretPosition() == 4);
+    editor.replaceTextForInput (4, 4, "");
+    CHECK (changes == 1);
+    editor.replaceTextForInput (0, 0, "Z");
+    CHECK (editor.getText() == "ZabXYef");
+    CHECK (changes == 2);
+}
 } // TEST_SUITE

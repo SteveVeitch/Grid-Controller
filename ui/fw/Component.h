@@ -41,6 +41,14 @@ public:
     virtual bool keyPressed (Key) { return false; }
     virtual void textInput (const String&) {}
 
+    // Story 47: parent notification when a child's bounds change (Viewport re-clamps).
+    virtual void childBoundsChanged (Component& /*child*/) {}
+
+    // Story 47: text input bridge (the shell's IME reads and replaces a range
+    // through the focused component; only TextEditor answers).
+    virtual bool textForInput (String& /*outText*/, int& /*outStart*/, int& /*outEnd*/) const { return false; }
+    virtual void replaceTextForInput (int /*start*/, int /*end*/, const String& /*text*/) {}
+
     // --- geometry --------------------------------------------------------
     void setBounds (Rect<int> newBounds);
     void setBounds (int x, int y, int w, int h);

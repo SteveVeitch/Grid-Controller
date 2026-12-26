@@ -19,6 +19,7 @@ else()
 endif()
 
 add_library (gc_ui STATIC
+    fw/All.h
     fw/FwMacros.h
     fw/Colour.h
     fw/Geometry.h

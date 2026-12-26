@@ -37,6 +37,7 @@ void Viewport::setViewedComponent (Component* component, bool deleteComponentWhe
     viewY = std::clamp (viewY, 0, getMaximumScrollY());
     layoutViewed();
     repaint();
+    notifyVisibleAreaChanged();
 }
 
 void Viewport::setScrollBarsShown (bool showVerticalScrollbar, bool showHorizontalScrollbar,
@@ -54,6 +55,7 @@ void Viewport::setScrollBarsShown (bool showVerticalScrollbar, bool showHorizont
     verticalShown = showVerticalScrollbar;
     layoutViewed();
     repaint();
+    notifyVisibleAreaChanged();
 }
 
 void Viewport::setScrollBarThickness (int thickness)
@@ -66,6 +68,7 @@ void Viewport::setScrollBarThickness (int thickness)
     barThickness = clamped;
     layoutViewed();
     repaint();
+    notifyVisibleAreaChanged();
 }
 
 void Viewport::setSingleStepSizes (int horizontalStep, int verticalStep)
@@ -83,9 +86,14 @@ int Viewport::getMaximumScrollY() const noexcept
     return std::max (0, viewed->getHeight() - getHeight());
 }
 
+bool Viewport::scrollBarVisible() const noexcept
+{
+    return verticalShown && barThickness > 0 && getMaximumScrollY() > 0;
+}
+
 int Viewport::getMaximumVisibleWidth() const noexcept
 {
-    return std::max (0, getWidth() - (verticalShown ? barThickness : 0));
+    return std::max (0, getWidth() - (scrollBarVisible() ? barThickness : 0));
 }
 
 bool Viewport::canScrollVertically() const noexcept
@@ -140,7 +148,35 @@ void Viewport::layoutViewed()
         return;
     }
     const int width = std::max (viewed->getWidth(), getMaximumVisibleWidth());
+    inLayout = true;
     viewed->setBounds (Rect<int> (0, -viewY, width, viewed->getHeight()));
+    inLayout = false;
+}
+
+void Viewport::notifyVisibleAreaChanged()
+{
+    const Rect<int> area = getViewArea();
+    if (area == lastVisibleArea)
+    {
+        return;
+    }
+    lastVisibleArea = area;
+    if (onVisibleAreaChanged)
+    {
+        onVisibleAreaChanged();
+    }
+}
+
+void Viewport::childBoundsChanged (Component& child)
+{
+    if (&child != viewed || inLayout)
+    {
+        return;
+    }
+    viewY = std::clamp (viewY, 0, getMaximumScrollY());
+    layoutViewed();
+    repaint();
+    notifyVisibleAreaChanged();
 }
 
 void Viewport::setViewPosition (int x, int y)
@@ -164,22 +200,15 @@ void Viewport::setViewPositionY (int y)
     viewY = clamped;
     layoutViewed();
     repaint();
-    if (onVisibleAreaChanged)
-    {
-        onVisibleAreaChanged();
-    }
+    notifyVisibleAreaChanged();
 }
 
 void Viewport::resized()
 {
-    const int before = viewY;
     viewY = std::clamp (viewY, 0, getMaximumScrollY());
     layoutViewed();
     repaint();
-    if (viewY != before && onVisibleAreaChanged)
-    {
-        onVisibleAreaChanged();
-    }
+    notifyVisibleAreaChanged();
 }
 
 void Viewport::paintOverChildren (Graphics& graphics)

@@ -238,6 +238,28 @@ void TextEditor::textInput (const String& input)
     insertString (input);
 }
 
+bool TextEditor::textForInput (String& outText, int& outStart, int& outEnd) const
+{
+    outText = text;
+    outStart = std::min (selectionStart, selectionEnd);
+    outEnd = std::max (selectionStart, selectionEnd);
+    return true;
+}
+
+void TextEditor::replaceTextForInput (int start, int end, const String& inserted)
+{
+    const int length = text.length();
+    const int from = std::clamp (std::min (start, end), 0, length);
+    const int to = std::clamp (std::max (start, end), 0, length);
+    if (from == to && inserted.isEmpty())
+    {
+        return;
+    }
+    text = text.substring (0, from) + inserted + text.substring (to);
+    clearSelection (from + inserted.length());
+    notifyTextChanged();
+}
+
 bool TextEditor::keyPressed (Key key)
 {
     const int length = text.length();
