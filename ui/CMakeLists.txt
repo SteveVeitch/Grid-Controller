@@ -32,6 +32,17 @@ add_library (gc_ui STATIC
     fw/Font.cpp
     fw/Graphics.h
     fw/Graphics.cpp
+    fw/MouseEvent.h
+    fw/Component.h
+    fw/Component.cpp
+    fw/Timer.h
+    fw/Timer.cpp
+    fw/TextEditor.h
+    fw/TextEditor.cpp
+    fw/Viewport.h
+    fw/Viewport.cpp
+    fw/Root.h
+    fw/Root.cpp
     PadGrid.h
     PadGrid.cpp
     ProgramEditor.h
@@ -105,14 +116,16 @@ target_link_libraries (gc_ui
         gc_stb_truetype
         juce::juce_gui_basics)   # the only GUI module the shared tree needs
 
-# Story 41 (Epic 3 P1): the throwaway host-spike card through ui/fw/Root.
-# OFF by default: the default gate (ctest, the production exe and UI tests)
-# does not compile or link any of this.
+# Story 41 (Epic 3 P1): the throwaway host-spike card. Story 46 pinned its
+# Root as SpikeRoot (ui/fw/SpikeRoot.{h,cpp}) so the measurements stay
+# runnable beside the new component Root in gc_ui. OFF by default: the
+# default gate (ctest, the production exe and UI tests) does not compile or
+# link any of this.
 if (GC_HOST_SPIKE)
     add_library (gc_fw_spike STATIC
         fw/PixelBuffer.h
-        fw/Root.h
-        fw/Root.cpp
+        fw/SpikeRoot.h
+        fw/SpikeRoot.cpp
         fw/SpikeCanvas.h
         fw/SpikeCanvas.cpp
         fw/SpikeCard.h

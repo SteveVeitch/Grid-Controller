@@ -62,6 +62,7 @@ add_executable (gc_ui_tests
     ManualTests.cpp
     ShellOrchestrationTests.cpp
     FwCanvasTests.cpp
+    FwComponentTests.cpp
     FwTestFonts.cpp
     FwTestFonts.h
     "${PROJECT_SOURCE_DIR}/shells/windows/PlainFsAdapter.cpp"

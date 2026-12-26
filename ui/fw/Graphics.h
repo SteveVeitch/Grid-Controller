@@ -57,6 +57,7 @@ public:
     void drawVerticalLine (int x, float top, float bottom) noexcept;
 
     bool reduceClipRegion (Rect<int> rect) noexcept;
+    Rect<int> getClipBounds() const noexcept;
     void saveState() noexcept;
     void restoreState() noexcept;
 

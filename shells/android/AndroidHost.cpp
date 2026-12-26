@@ -12,7 +12,7 @@
 #include <android/rect.h>
 #include <jni.h>
 
-#include "ui/fw/Root.h"
+#include "ui/fw/SpikeRoot.h"
 #include "ui/fw/SpikeCard.h"
 
 #include <algorithm>
@@ -95,7 +95,7 @@ int g_pendingBenchFrames = 240;
 int g_pendingSafeBottomPx = 0;
 float g_pendingSafeDensity = 1.0f;
 
-class AndroidHost final : public gc::Root::Backend
+class AndroidHost final : public gc::SpikeRoot::Backend
 {
 public:
     AndroidHost (JNIEnv* env, jobject view)
@@ -136,7 +136,7 @@ public:
         viewRef = nullptr;
     }
 
-    // gc::Root::Backend
+    // gc::SpikeRoot::Backend
     void present (const gc::PixelBuffer& buffer) override
     {
         if (window == nullptr || buffer.pixels == nullptr || buffer.width <= 0 || buffer.height <= 0
@@ -524,7 +524,7 @@ private:
     jmethodID midSetKeyboard = nullptr;
 
     SpikeCard card;
-    gc::Root root;
+    gc::SpikeRoot root;
 
     ANativeWindow* window = nullptr;
     int surfaceW = 0;

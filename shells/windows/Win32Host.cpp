@@ -13,7 +13,7 @@
 #include <windows.h>
 #include <windowsx.h>
 
-#include "ui/fw/Root.h"
+#include "ui/fw/SpikeRoot.h"
 #include "ui/fw/SpikeCard.h"
 
 #include <algorithm>
@@ -97,7 +97,7 @@ std::string resolveFontFile (const wchar_t* faceName)
     return wideToUtf8 (full);
 }
 
-class Win32Host final : public gc::Root::Backend
+class Win32Host final : public gc::SpikeRoot::Backend
 {
 public:
     Win32Host()
@@ -115,7 +115,7 @@ public:
     int run (bool selftestMode, const std::string& benchMode, int benchFrames,
              int desiredLogicalW, int desiredLogicalH);
 
-    // gc::Root::Backend
+    // gc::SpikeRoot::Backend
     void present (const gc::PixelBuffer& buffer) override;
     void requestFrame() override;
     void post (std::function<void()> fn) override;
@@ -164,7 +164,7 @@ private:
     int dibH = 0;
 
     SpikeCard card;
-    gc::Root root;
+    gc::SpikeRoot root;
 
     float scale = 1.0f;
     int clientPhysW = 0;

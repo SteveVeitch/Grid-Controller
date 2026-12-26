@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "ui/fw/Root.h"
+#include "ui/fw/SpikeRoot.h"
 
 #include <cstdarg>
 #include <cstdint>
@@ -36,13 +36,13 @@ struct SpikeLayout
     static bool contains (const Area& area, float x, float y);
 };
 
-class SpikeCard final : public Root::Content
+class SpikeCard final : public SpikeRoot::Content
 {
 public:
     explicit SpikeCard (std::function<void (const char*)> logSink = {});
     ~SpikeCard() override = default;
 
-    void attachRoot (Root& rootIn);
+    void attachRoot (SpikeRoot& rootIn);
 
     static SpikeLayout computeLayout (int logicalW, int logicalH);
 
@@ -90,7 +90,7 @@ private:
     float thumbTop() const;
     float maxScroll() const;
 
-    Root* root = nullptr;
+    SpikeRoot* root = nullptr;
     std::function<void (const char*)> logSink;
 
     int logicalW = 400;

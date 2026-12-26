@@ -1,17 +1,19 @@
-// Story 41 (Epic 3 P1): the first version of the blueprint 1.3 shared root
-// and Root::Backend. Story 46 extends this with the Component tree and Timer
-// while keeping these entry points; the spike card is throwaway.
-
+// Story 46 (Epic 3 P3): Root and Root::Backend (D46-e, blueprint 1.3).
+// Root is platform-neutral and shared by both shells. It owns the root
+// component, the back buffer, the dirty rectangle, focus and pointer capture,
+// and turns normalised host input into Component callbacks.
 #pragma once
 
+#include "ui/fw/Canvas.h"
+#include "ui/fw/Component.h"
+#include "ui/fw/FwMacros.h"
+#include "ui/fw/MouseEvent.h"
 #include "ui/fw/PixelBuffer.h"
-#include "ui/fw/SpikeCanvas.h"
 
-#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <string>
+#include <mutex>
 #include <vector>
 
 namespace gc
@@ -29,6 +31,8 @@ enum class Key
     tab
 };
 
+class Graphics;
+
 class Root
 {
 public:
@@ -42,86 +46,99 @@ public:
         virtual void startTextInput() = 0;
         virtual void stopTextInput() = 0;
 
-        // Additive versus blueprint 1.3: the descriptor for the D41-c font log
-        // and the TTC collection index handed to stb_truetype.
+        // System font bytes (never shipped): descriptor for logs, TTC index.
         virtual bool systemFont (bool monospace, bool bold,
                                  std::vector<std::uint8_t>& bytes,
                                  std::string& descriptor, int& faceIndex) = 0;
     };
 
-    // Spike stand-in for story 46's Component root.
-    struct Content
+    struct Options
     {
-        virtual ~Content() = default;
+        std::function<void (const char*)> logSink;
+        std::function<std::int64_t()> clock; // wall-clock ms; defaults to gc::Time
+        float initialScale;
 
-        virtual void resized (int logicalW, int logicalH, float scale) = 0;
-        virtual void paint (SpikeCanvas& canvas) = 0;
-        virtual void pointerDown (int pointer, float x, float y, std::int64_t wallMs) = 0;
-        virtual void pointerMove (int pointer, float x, float y, std::int64_t wallMs) = 0;
-        virtual void pointerUp (int pointer, float x, float y, std::int64_t wallMs) = 0;
-        virtual void magnify (float x, float y, float factor, std::int64_t wallMs) = 0;
-        virtual void wheel (float x, float y, float dx, float dy) = 0;
-        virtual void textInput (const char* utf8) = 0;
-        virtual void key (Key key) = 0;
+        Options() noexcept : initialScale (1.0f) {}
     };
 
-    Root (Backend& backend, Content& content, std::function<void (const char*)> logSink = {});
+    Root (Backend& backend, Component& rootComponent, Options options = {});
     ~Root();
+    GC_DECLARE_NON_COPYABLE (Root)
 
-    Root (const Root&) = delete;
-    Root& operator= (const Root&) = delete;
-
-    // Blueprint 1.3 entry points. Coordinates are logical; wallMs is the
-    // wall-clock millisecond stamp taken when the host dispatched the event.
+    // Normalised host entry points (blueprint 1.3). Coordinates are logical;
+    // wallMs is the wall-clock millisecond stamp taken when the host delivered
+    // the event (finding F3).
     void onPointerDown (int pointer, float x, float y, std::int64_t wallMs);
     void onPointerMove (int pointer, float x, float y, std::int64_t wallMs);
     void onPointerUp (int pointer, float x, float y, std::int64_t wallMs);
     void onMagnify (float x, float y, float scaleFactor, std::int64_t wallMs);
     void onWheel (float x, float y, float deltaX, float deltaY);
     void onResize (int physicalWidth, int physicalHeight);
+    void onScaleFactorChanged (float newScale);
     void onTextInput (const char* utf8);
     void onKey (Key key);
     void onFrame();
-    void post (std::function<void()> fn);
-
-    // Additive for the spike.
-    void onScaleFactorChanged (float newScale);
     void onPoll();
-    void repaint();
-    void repaint (float x, float y, float w, float h);
-    void setSafeAreaBottom (float logicalBottom);
+    void post (std::function<void()> fn);
     void setTextInputActive (bool active);
-    void runBench (const std::string& mode, int frames, std::function<void()> done = {});
-    void setFrameLogging (bool enabled);
 
-    int logicalWidth() const { return logicalW; }
-    int logicalHeight() const { return logicalH; }
-    float scaleFactor() const { return scale; }
-    float safeAreaBottom() const { return safeBottom; }
-    bool wantsFrame() const { return frameRequested; }
+    int logicalWidth() const noexcept { return logicalW; }
+    int logicalHeight() const noexcept { return logicalH; }
+    float scaleFactor() const noexcept { return scale; }
+    bool wantsFrame() const noexcept { return frameRequested; }
+    Rect<int> dirtyRect() const noexcept
+    {
+        return dirty ? Rect<int> (dirtyX, dirtyY, dirtyW, dirtyH) : Rect<int>();
+    }
+    int millisecondsUntilNextTimer() const;
+    Component* getFocusedComponent() const noexcept { return focused; }
+
+    // Marks a logical (root-space) rectangle dirty and asks for a frame.
+    void repaint (Rect<int> logicalArea);
 
 private:
+    friend class Component;
+
+    struct Capture
+    {
+        int pointer = 0;
+        bool active = false;
+        Component* target = nullptr;
+        Point<float> downRoot;
+        std::int64_t downWallMs = 0;
+        Component* lastDownTarget = nullptr;
+        std::int64_t lastDownWallMs = 0;
+        Point<float> lastDownRoot;
+        int clicks = 0;
+    };
+
     void recomputeLogicalSize();
     void maybeRequestFrame();
     void markDirtyPhysical (int x, int y, int w, int h);
-    void logLine (const std::string& line) const;
-    void logf (const char* fmt, ...) const;
-    void finishBenchFrame (double paintMs, double presentMs, double intervalMs);
-    void logBenchSummary();
+    Component* findTarget (Component& component, Point<float> rootPosition) const;
+    Capture* captureFor (int pointer, bool create);
+    static Capture* findCapture (std::vector<Capture>& captures, int pointer) noexcept;
+    MouseEvent makeEvent (Component& target, Point<float> rootPosition, const Capture& capture,
+                          bool leftButtonDown, std::int64_t wallMs) const;
+    void paintInto (Graphics& graphics, Component& component, Rect<int> clipDevice);
+    bool ownPaintSuppressed (const Component& component, Rect<int> ownDeviceClip) const;
+    void setFocusComponent (Component* newFocus);
+    void componentDestroyed (Component& component);
+    void drainPosted();
+    void runTimers();
 
     Backend& backend;
-    Content& content;
+    Component& rootComponent;
     std::function<void (const char*)> logSink;
+    std::function<std::int64_t()> clock;
 
-    SpikeCanvas canvas;
+    Canvas canvas;
     std::vector<std::uint32_t> pixels;
-
     int physW = 0;
     int physH = 0;
     int logicalW = 0;
     int logicalH = 0;
     float scale = 1.0f;
-    float safeBottom = 0.0f;
 
     bool dirty = false;
     int dirtyX = 0;
@@ -131,20 +148,11 @@ private:
     bool frameRequested = false;
 
     bool inPoll = false;
+    bool textInputActive = false;
+    std::mutex postedMutex;
     std::deque<std::function<void()>> postedWork;
 
-    bool frameLogging = false;
-    int frameLogCounter = 0;
-    bool haveLastFrame = false;
-    std::chrono::steady_clock::time_point lastFrameEnd {};
-
-    bool benchActive = false;
-    std::string benchMode;
-    int benchTarget = 0;
-    int benchCount = 0;
-    std::vector<double> benchPaint;
-    std::vector<double> benchPresent;
-    std::vector<double> benchInterval;
-    std::function<void()> benchDone;
+    std::vector<Capture> captures;
+    Component* focused = nullptr;
 };
-}
+} // namespace gc

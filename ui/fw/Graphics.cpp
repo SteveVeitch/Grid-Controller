@@ -577,6 +577,24 @@ bool Graphics::reduceClipRegion (Rect<int> rect) noexcept
     return canvas->reduceClip (toDevice (rect));
 }
 
+Rect<int> Graphics::getClipBounds() const noexcept
+{
+    if (canvas == nullptr)
+    {
+        return Rect<int>();
+    }
+    const Rect<int> clip = canvas->currentClip();
+    if (clip.isEmpty())
+    {
+        return Rect<int>();
+    }
+    const int x0 = static_cast<int> (std::floor ((static_cast<float> (clip.x - originX)) / scale + 0.5f));
+    const int y0 = static_cast<int> (std::floor ((static_cast<float> (clip.y - originY)) / scale + 0.5f));
+    const int x1 = static_cast<int> (std::floor ((static_cast<float> (clip.getRight() - originX)) / scale + 0.5f));
+    const int y1 = static_cast<int> (std::floor ((static_cast<float> (clip.getBottom() - originY)) / scale + 0.5f));
+    return Rect<int> (x0, y0, x1 - x0, y1 - y0);
+}
+
 void Graphics::saveState() noexcept
 {
     states.push_back ({ colour, font });

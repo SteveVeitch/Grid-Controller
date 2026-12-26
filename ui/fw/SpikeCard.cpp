@@ -72,7 +72,7 @@ SpikeCard::SpikeCard (std::function<void (const char*)> logSinkIn)
 {
 }
 
-void SpikeCard::attachRoot (Root& rootIn)
+void SpikeCard::attachRoot (SpikeRoot& rootIn)
 {
     root = &rootIn;
 }
