@@ -155,7 +155,7 @@ public:
     // tracks (ids + names) beside the pad grid; a track tap is ONE assign
     // request (a region at the playhead's bar).
     //==========================================================================
-    void setChooserTracks (const std::vector<std::int64_t>& trackIdsIn, const juce::StringArray& trackNamesIn)
+    void setChooserTracks (const std::vector<std::int64_t>& trackIdsIn, const gc::StringArray& trackNamesIn)
     {
         chooserTrackIds = trackIdsIn;
         chooserTrackNames = trackNamesIn;
@@ -327,7 +327,7 @@ private:
 
     // Story 15 (D9): the chooser's track targets (the shells' feed).
     std::vector<std::int64_t> chooserTrackIds;
-    juce::StringArray chooserTrackNames;
+    gc::StringArray chooserTrackNames;
 
     std::int64_t inFrame = 0;      // UI-transient handles (AD-24)
     std::int64_t outFrame = 0;

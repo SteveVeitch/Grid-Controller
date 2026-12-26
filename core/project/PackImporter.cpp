@@ -79,7 +79,7 @@ bool isPreviewsSegment (const juce::String& segment)
 bool insidePreviews (const juce::String& name)
 {
     const auto normalised = name.replaceCharacter ('\\', '/');
-    const auto segments = juce::StringArray::fromTokens (normalised, "/", "");
+    const auto segments = gc::StringArray::fromTokens (normalised, "/", "");
     for (const auto& segment : segments)
         if (isPreviewsSegment (segment))
             return true;
@@ -108,9 +108,9 @@ juce::String bareNameOf (const juce::String& pathOrEntry)
 
 // The flat tag set of one TagsCache item: the value0..5 tag slots concatenated
 // (empty slots contribute nothing — the Implementation Notes' rule).
-juce::StringArray tagsOfItem (const juce::DynamicObject* tagsObject)
+gc::StringArray tagsOfItem (const juce::DynamicObject* tagsObject)
 {
-    juce::StringArray tags;
+    gc::StringArray tags;
     if (tagsObject == nullptr)
         return tags;
     for (const auto& property : tagsObject->getProperties())
@@ -409,7 +409,7 @@ io::PortStatus PackImporter::parseProgramBytes (const juce::String& programName,
     return io::PortStatus::success();
 }
 void PackImporter::parseTagsCacheBytes (const std::vector<char>& bytes,
-                                        std::map<juce::String, juce::StringArray>& outTags)
+                                        std::map<juce::String, gc::StringArray>& outTags)
 {
     const auto parsed = juce::JSON::parse (juce::String::fromUTF8 (bytes.data(), (int) bytes.size()));
     const auto* root = parsed.getDynamicObject();
@@ -537,7 +537,7 @@ io::PortStatus PackImporter::analyzeFolder (const juce::String& rootLogicalPath,
         return io::PortStatus::failure (outReason);
     }
 
-    juce::StringArray programs, samples, patterns;
+    gc::StringArray programs, samples, patterns;
     for (const auto& entry : rootEntries)
     {
         if (startsWithPreviews (entry))
@@ -695,7 +695,7 @@ io::PortStatus PackImporter::analyzeArchive (const juce::String& logicalPath, An
     }
 
     // The inventory: entry names only (bounded; [Previews] skipped).
-    juce::StringArray programs, samples, patterns;
+    gc::StringArray programs, samples, patterns;
     for (int i = 0; i < entryCount; ++i)
     {
         const auto* entry = zip.getEntry (i);
@@ -1005,7 +1005,7 @@ io::PortStatus PackImporter::commit (const Analysis& analysis, const std::vector
         // (a re-import preserves the user's tags; the idempotent contract).
         if (! imported.alreadyInIndex)
         {
-            juce::StringArray tags;
+            gc::StringArray tags;
             if (analysis.packTitle.isNotEmpty())
                 tags.add (analysis.packTitle);
             const auto cacheTags = sampleTagsOf (analysis, displayName.toUpperCase());

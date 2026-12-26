@@ -71,11 +71,11 @@ struct PaneListener : public gc::ui::LibraryPane::Listener
     // Story 16a (D1/D7/D9): the import control, the tag editor and the removal
     // gesture — recorded (the pane surface is the test's subject).
     int importRequests = 0;
-    std::vector<std::pair<juce::String, juce::StringArray>> tagSets;
+    std::vector<std::pair<juce::String, gc::StringArray>> tagSets;
     std::vector<juce::String> removeRequests;
     std::vector<juce::String> removeConfirms;
     void libraryImportRequested() override { ++importRequests; }
-    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override { tagSets.push_back ({ hashHex, tags }); }
+    void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) override { tagSets.push_back ({ hashHex, tags }); }
     void libraryRemoveRequested (const juce::String& hashHex) override { removeRequests.push_back (hashHex); }
     void libraryRemoveConfirmed (const juce::String& hashHex) override { removeConfirms.push_back (hashHex); }
 };
@@ -88,7 +88,7 @@ gc::ui::LibraryPane::Row makeRow (const juce::String& name, const juce::String& 
     row.recorded = recorded;
     row.sampleRate = rate;
     row.lengthSamples = frames;
-    row.tags = recorded ? juce::StringArray { "take" } : juce::StringArray { "imported" };
+    row.tags = recorded ? gc::StringArray { "take" } : gc::StringArray { "imported" };
     return row;
 }
 

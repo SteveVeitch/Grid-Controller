@@ -1364,7 +1364,7 @@ bool Sequencer::isValidPatternName (const juce::String& name, juce::String& outR
     return gc::core::project::PatternFile::isValidPatternFileName (name, outReason);
 }
 
-juce::String Sequencer::nextDefaultPatternName (const juce::StringArray& existing)
+juce::String Sequencer::nextDefaultPatternName (const gc::StringArray& existing)
 {
     for (int index = 1;; ++index)
     {

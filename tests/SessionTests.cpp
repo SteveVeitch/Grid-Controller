@@ -38,7 +38,7 @@ struct SessionListenerRecorder final : public gc::ui::SessionGrid::Listener
     std::vector<int> captures;
     std::vector<bool> captureArms;
     std::vector<std::int64_t> renames;
-    juce::StringArray renameNames;
+    gc::StringArray renameNames;
     std::vector<std::int64_t> lengths;
     std::vector<int> lengthValues;
     std::vector<std::int64_t> follows;
@@ -444,7 +444,7 @@ struct LibraryTrackAssignListener final : public gc::ui::LibraryPane::Listener
     }
     void libraryAuditionSet (const juce::String&, bool) override {}
     void libraryImportRequested() override {}
-    void libraryTagsSet (const juce::String&, const juce::StringArray&) override {}
+    void libraryTagsSet (const juce::String&, const gc::StringArray&) override {}
     void libraryRemoveRequested (const juce::String&) override {}
     void libraryRemoveConfirmed (const juce::String&) override {}
 

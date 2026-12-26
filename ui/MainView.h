@@ -115,7 +115,7 @@ public:
         virtual void libraryImportRequested() = 0;
         virtual void libraryImportConfirmed() {}
         virtual void libraryImportCancelled() {}
-        virtual void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) = 0;
+        virtual void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) = 0;
         virtual void libraryRemoveRequested (const juce::String& hashHex) = 0;
         virtual void libraryRemoveConfirmed (const juce::String& hashHex) = 0;
         virtual void libraryRemoveCancelled() {}
@@ -447,7 +447,7 @@ public:
     void libraryImportRequested() override { listener.libraryImportRequested(); }
     void libraryImportConfirmed() override { listener.libraryImportConfirmed(); }
     void libraryImportCancelled() override { listener.libraryImportCancelled(); }
-    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override
+    void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) override
     {
         listener.libraryTagsSet (hashHex, tags);
     }

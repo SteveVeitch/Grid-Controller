@@ -277,7 +277,7 @@ public:
     // '-' or '_') and the next default name Pattern-N (the first unused). Both
     // pure statics so the row refusal and the headless tests share one rule.
     [[nodiscard]] static bool isValidPatternName (const juce::String& name, juce::String& outReason);
-    [[nodiscard]] static juce::String nextDefaultPatternName (const juce::StringArray& existing);
+    [[nodiscard]] static juce::String nextDefaultPatternName (const gc::StringArray& existing);
 
     //==========================================================================
     // Layout geometry, computed once per resize — shared with the headless
@@ -655,7 +655,7 @@ public:
     // Story 39 (D39-b): the stored pattern files' names (the shell lists the
     // patterns folder and pushes the names; the LOAD FILE list and the default
     // save name read this one feed).
-    void setPatternFiles (const juce::StringArray& names)
+    void setPatternFiles (const gc::StringArray& names)
     {
         if (names == patternFileNames)
             return;
@@ -844,7 +844,7 @@ public:
 
     // Story 39: the pattern-file cards' observed state and cells (the
     // headless tests' pins; the shells need none of these).
-    [[nodiscard]] const juce::StringArray& patternFiles() const noexcept { return patternFileNames; }
+    [[nodiscard]] const gc::StringArray& patternFiles() const noexcept { return patternFileNames; }
     [[nodiscard]] juce::TextEditor& patternNameEditor() noexcept { return patternNameField; }
     [[nodiscard]] juce::String patternSaveRefusal() const { return patternSaveRefusal_; }
     [[nodiscard]] juce::String selectedPattern() const { return selectedPatternName; }
@@ -991,7 +991,7 @@ private:
     enum class ConfirmKind : int { preset = 0, patternSaveOverwrite, patternLoad };
     ConfirmKind confirmKind = ConfirmKind::preset;
     PresetCard confirmReturnCard = PresetCard::subgenres;
-    juce::StringArray patternFileNames;
+    gc::StringArray patternFileNames;
     juce::String selectedPatternName;
     juce::String pendingPatternName;
     int pendingPatternSteps = 0;

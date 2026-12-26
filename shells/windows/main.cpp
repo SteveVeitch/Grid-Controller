@@ -212,7 +212,7 @@ bool runProjectSubstrateSmoke (gc::core::io::IPlatformServicesPort& services)
     }
     services.log (LogSeverity::info, "smoke: re-import through another logical path reused the blob and entry (idempotent)");
 
-    if (! index.setTags (imported.hashHex, juce::StringArray { "smoke", "one-shot" }).ok
+    if (! index.setTags (imported.hashHex, gc::StringArray { "smoke", "one-shot" }).ok
         || index.search ("kick", "").size() != 1
         || index.search ("", "smoke").size() != 1
         || ! index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok)
@@ -616,7 +616,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         return false;
     }
 
-    const juce::StringArray wavNames { "Kick One.WAV", "Snare One.WAV", "Hat One.WAV",
+    const gc::StringArray wavNames { "Kick One.WAV", "Snare One.WAV", "Hat One.WAV",
                                        "Clap One.WAV", "Tom One.WAV" };
     // Five DISTINCT one-shots (a shared byte-image would hash to one blob and
     // the per-sample assertions would degenerate).
@@ -823,7 +823,7 @@ bool runPackSmoke (gc::core::io::IPlatformServicesPort& services){
         services.log (LogSeverity::error, "pack smoke: the sample display name did not come from the .xpm SampleName");
         return false;
     }
-    const auto kickEntryTags = [&] { for (const auto& e : index.entries()) if (e.hashHex == commit.programs[0].layers[0].hashHex) return e.tags; return juce::StringArray(); }();
+    const auto kickEntryTags = [&] { for (const auto& e : index.entries()) if (e.hashHex == commit.programs[0].layers[0].hashHex) return e.tags; return gc::StringArray(); }();
     if (! kickEntryTags.contains ("Smoke Pack") || ! kickEntryTags.contains ("Drum") || ! kickEntryTags.contains ("Smoke"))
     {
         services.log (LogSeverity::error, "pack smoke: the pack title + TagsCache tags did not land (D7)");
@@ -4110,7 +4110,7 @@ private:
                               | juce::FileBrowserComponent::canSelectMultipleItems;
         packChooser_->launchAsync (flags, [this] (const juce::FileChooser& chooser)
         {
-            juce::StringArray picks;
+            gc::StringArray picks;
             for (const auto& url : chooser.getURLResults())
                 if (url.isLocalFile())
                     picks.add (url.getLocalFile().getFullPathName());
@@ -4137,7 +4137,7 @@ private:
         pushImportFeedToPane (mainView, importFeedGate, gc::ui::LibraryPane::ImportFeed {});
     }
 
-    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override
+    void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) override
     {
         // D7: the ONE LibraryIndex::setTags; the shell persists the index.
         if (index.lookup (hashHex))
@@ -4154,7 +4154,7 @@ private:
         // D9: the removal gesture — the cascade's names travel with the
         // confirmation; an unreferenced entry removes directly (the
         // RemoveAssetCommand clears nothing else).
-        juce::StringArray cascade;
+        gc::StringArray cascade;
         const auto mirror = docProgramsForMirrors();
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
@@ -4337,7 +4337,7 @@ private:
     // Story 16a: the import thread's flow (phase 1 analyze → message-thread
     // targeting → phase 2 commit → message-thread command application).
     //==========================================================================
-    void beginImport (const juce::StringArray& picks)
+    void beginImport (const gc::StringArray& picks)
     {
         bool expected = false;
         if (! importThreadAlive_.compare_exchange_strong (expected, true))
@@ -4347,7 +4347,7 @@ private:
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::analyzing;
         feed.busyWhat = "analyzing pack";
         importFeedGate.queue (feed);
-        startImportThread ([this, picks = juce::StringArray (picks)]
+        startImportThread ([this, picks = gc::StringArray (picks)]
         {
             importThreadRun (picks);
         });
@@ -4356,14 +4356,14 @@ private:
     // The thread's entry: analysis (phase 1) or the loose import. The thread
     // owns its FS adapters (no shared port state, AD-11) and the scratch
     // index; the real index merges on the message thread.
-    void importThreadRun (const juce::StringArray& picks)
+    void importThreadRun (const gc::StringArray& picks)
     {
         auto threadFs = std::make_unique<gc::shell::windows::PlainFsAdapter>();
         auto threadStoreFs = std::make_unique<gc::shell::windows::PlainFsAdapter>();
         gc::core::project::Importer importer (*threadFs, *threadStoreFs,
                                               gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
 
-        juce::StringArray audioPicks;
+        gc::StringArray audioPicks;
         juce::String packPick;
         for (const auto& pick : picks)
         {
@@ -4475,7 +4475,7 @@ private:
             const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad);
             if (current == nullptr)
                 continue;   // only pads that currently carry a program are overwritten
-            juce::StringArray currentNames;
+            gc::StringArray currentNames;
             for (const auto& layer : current->layers)
                 currentNames.add (index.nameFor (layer.hashHex));
             const auto nowText = currentNames.isEmpty() ? juce::String ("a program")
@@ -4667,7 +4667,7 @@ private:
                 feed.refusalLines.add (entry.hashHex.substring (0, 12) + "... @ index merge: " + status.reason);
             if (isNewOnReal)
             {
-                juce::StringArray tags;
+                gc::StringArray tags;
                 if (packTitle_.isNotEmpty())
                     tags.add (packTitle_);
                 const auto cacheTags = sampleTagsFor (entry.name);
@@ -4686,7 +4686,7 @@ private:
     // carries the results).
     void runLooseImportThread (gc::core::io::IFileAccessPort& threadFs,
                                gc::core::project::Importer& importer,
-                               const juce::StringArray& picks)
+                               const gc::StringArray& picks)
     {
         gc::ignoreUnused (threadFs);   // the importer carries the source-side adapter
         gc::core::project::LibraryIndex scratch;
@@ -4873,10 +4873,10 @@ private:
         return juce::String();
     }
 
-    [[nodiscard]] juce::StringArray sampleTagsFor (const juce::String& sampleDisplayName) const
+    [[nodiscard]] gc::StringArray sampleTagsFor (const juce::String& sampleDisplayName) const
     {
         const auto it = packSampleTags_.find (sampleDisplayName.toUpperCase());
-        return it != packSampleTags_.end() ? it->second : juce::StringArray();
+        return it != packSampleTags_.end() ? it->second : gc::StringArray();
     }
 
     void removeAsset (const juce::String& hashHex)
@@ -5417,7 +5417,7 @@ private:
     {
         // D7: removal always confirms first, naming every pad routed to the
         // track (or saying none is); cancelling commits nothing.
-        juce::StringArray routed;
+        gc::StringArray routed;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
             if (mirrors.programs[(std::size_t) padId].outputTrackId == trackId
                 && ! mirrors.programs[(std::size_t) padId].layers.empty())
@@ -6687,7 +6687,7 @@ private:
     gc::core::project::PackImporter::Analysis pendingPackAnalysis_;
     std::vector<int> pendingPackTargets_;
     juce::String packTitle_;
-    std::map<juce::String, juce::StringArray> packSampleTags_;
+    std::map<juce::String, gc::StringArray> packSampleTags_;
     int ignoredLoosePicks_ = 0;   // a mixed pack+loose pick: the loose count (stated in the summary)
     // Story 16 (CAP-13/AD-16): the export driver's homes — the destination
     // chooser, the exporter (message-thread bounded chunks), and the

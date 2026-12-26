@@ -1,4 +1,4 @@
-// Story 42 (Epic 3): an array of strings, replacing juce::StringArray.
+// Story 42 (Epic 3): an array of strings, replacing gc::StringArray.
 #pragma once
 
 #include "base/String.h"

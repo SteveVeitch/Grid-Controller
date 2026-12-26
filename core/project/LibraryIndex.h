@@ -55,7 +55,7 @@ public:
     {
         juce::String hashHex;
         juce::String name;   // display name only, never a path
-        juce::StringArray tags;   // search metadata (AD-26); never in project files
+        gc::StringArray tags;   // search metadata (AD-26); never in project files
         FormatMeta meta;
         bool hasMeta = false;         // false for entries migrated from a v1 index
         juce::String origin = "import";   // v3 recorded-origin marking (import | capture)
@@ -97,7 +97,7 @@ public:
 
     // Replaces the tag set of an entry (trimmed, deduplicated, order kept).
     // Refused visibly for an unknown hash.
-    [[nodiscard]] io::PortStatus setTags (const juce::String& hashHex, const juce::StringArray& tags);
+    [[nodiscard]] io::PortStatus setTags (const juce::String& hashHex, const gc::StringArray& tags);
 
     // Removes one tag (case-insensitive). Refused visibly for an unknown hash;
     // removing a tag the entry does not carry is a visible no-op.

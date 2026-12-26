@@ -177,7 +177,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
     // The autosave name must match the controller's derivation exactly, so it is
     // asked of the controller (source-path hash mixed in).
     const juce::String autosavePath = gc::core::project::ProjectController::autosavePathFor (services, projectPath);
-    const juce::StringArray artifacts { projectPath, projectPath + ".lock", autosavePath, autosavePath + ".tmp",
+    const gc::StringArray artifacts { projectPath, projectPath + ".lock", autosavePath, autosavePath + ".tmp",
                                         projectPath + ".tmp", smokeIndexPath };
     for (const auto& artifact : artifacts)
     {
@@ -213,7 +213,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
         services.log (LogSeverity::error, "story4 smoke: the SAF import was refused: " + s.reason);
         return;
     }
-    if (! index.setTags (imported.hashHex, juce::StringArray { "smoke" }).ok
+    if (! index.setTags (imported.hashHex, gc::StringArray { "smoke" }).ok
         || index.search ("kick", "smoke").empty()
         || ! index.save (fs, smokeIndexPath).ok)
     {
@@ -1886,7 +1886,7 @@ private:
     {
         // D7: removal always confirms first (the Windows twin; on Android the
         // confirmation is the alert dialog — cancelled commits nothing).
-        juce::StringArray routed;
+        gc::StringArray routed;
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
             if (mirrors.programs[(std::size_t) padId].outputTrackId == trackId
                 && ! mirrors.programs[(std::size_t) padId].layers.empty())
@@ -3182,7 +3182,7 @@ private:
         pushImportFeedToPane (mainView, importFeedGate, gc::ui::LibraryPane::ImportFeed {});
     }
 
-    void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) override
+    void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) override
     {
         // D7: the ONE LibraryIndex::setTags; the shell persists the index.
         if (index.lookup (hashHex))
@@ -3198,7 +3198,7 @@ private:
     {
         // D9: the removal gesture — the cascade's names travel with the
         // confirmation; an unreferenced entry removes directly.
-        juce::StringArray cascade;
+        gc::StringArray cascade;
         const auto mirror = docProgramsForMirrors();
         for (int padId = 0; padId < gc::core::kPadCount; ++padId)
         {
@@ -3401,19 +3401,19 @@ private:
     // Called from the JNI bridge (the Activity's onActivityResult) — PUBLIC:
     // the bridge lives outside the class.
 public:
-    void onSafPicked (bool tree, const juce::StringArray& uriStrings)
+    void onSafPicked (bool tree, const gc::StringArray& uriStrings)
     {
         if (uriStrings.isEmpty())
             return;
         if (tree)
         {
-            beginImport ({}, juce::StringArray { uriStrings[0] }, true);
+            beginImport ({}, gc::StringArray { uriStrings[0] }, true);
         }
         else
             beginImport (uriStrings, {}, false);
     }
 
-    bool beginImport (const juce::StringArray& documentUris, const juce::StringArray& treeUri,
+    bool beginImport (const gc::StringArray& documentUris, const gc::StringArray& treeUri,
                       bool fromTree)
     {
         bool expected = false;
@@ -3424,8 +3424,8 @@ public:
         feed.phase = gc::ui::LibraryPane::ImportFeed::Phase::analyzing;
         feed.busyWhat = fromTree ? "analyzing pack tree" : "analyzing documents";
         importFeedGate.queue (feed);
-        startImportThread ([this, uris = juce::StringArray (documentUris),
-                            treeUri = juce::StringArray (treeUri), fromTree]
+        startImportThread ([this, uris = gc::StringArray (documentUris),
+                            treeUri = gc::StringArray (treeUri), fromTree]
         {
             importThreadRun (uris, treeUri, fromTree);
         });
@@ -3436,7 +3436,7 @@ public:
     // VIEW). The URIs flow through the SAME beginImport → SAF read path as the
     // picker (one importer, AD-9); a busy importer refuses visibly instead of
     // silently dropping the share.
-    void onSharedReceived (const juce::StringArray& uris, const juce::StringArray& displayNames)
+    void onSharedReceived (const gc::StringArray& uris, const gc::StringArray& displayNames)
     {
         gc::ignoreUnused (displayNames);
         if (uris.isEmpty())
@@ -3605,7 +3605,7 @@ public:
         }
     }
 
-    void importThreadRun (const juce::StringArray& uris, const juce::StringArray& treeUri, bool fromTree)
+    void importThreadRun (const gc::StringArray& uris, const gc::StringArray& treeUri, bool fromTree)
     {
         // The thread builds its OWN SAF adapters over the picked documents
         // (read-only, AD-11; the store side is the app-scoped AppFsAdapter —
@@ -3650,7 +3650,7 @@ public:
         // id (e.g. `.../document/msf%3A1234`) carries no file name, so the URI
         // alone misreads an .xpa as a loose document (and a zip through the
         // audio importer can stall the thread).
-        juce::StringArray looseUris;
+        gc::StringArray looseUris;
         juce::String archiveUri;
         for (const auto& uri : uris)
         {
@@ -3805,7 +3805,7 @@ public:
             const auto* current = findProgramInMirror (docProgramsForMirrors(), program.bank, program.pad);
             if (current == nullptr)
                 continue;   // only pads that currently carry a program are overwritten
-            juce::StringArray currentNames;
+            gc::StringArray currentNames;
             for (const auto& layer : current->layers)
                 currentNames.add (index.nameFor (layer.hashHex));
             const auto nowText = currentNames.isEmpty() ? juce::String ("a program")
@@ -3995,7 +3995,7 @@ public:
                 feed.refusalLines.add (entry.hashHex.substring (0, 12) + "... @ index merge: " + status.reason);
             if (isNewOnReal)
             {
-                juce::StringArray tags;
+                gc::StringArray tags;
                 if (packTitle_.isNotEmpty())
                     tags.add (packTitle_);
                 const auto cacheTags = sampleTagsFor (entry.name);
@@ -4172,10 +4172,10 @@ public:
         return juce::String();
     }
 
-    [[nodiscard]] juce::StringArray sampleTagsFor (const juce::String& sampleDisplayName) const
+    [[nodiscard]] gc::StringArray sampleTagsFor (const juce::String& sampleDisplayName) const
     {
         const auto it = packSampleTags_.find (sampleDisplayName.toUpperCase());
-        return it != packSampleTags_.end() ? it->second : juce::StringArray();
+        return it != packSampleTags_.end() ? it->second : gc::StringArray();
     }
 
     void removeAsset (const juce::String& hashHex)
@@ -6557,7 +6557,7 @@ private:
     gc::core::project::PackImporter::Analysis pendingPackAnalysis_;
     std::vector<int> pendingPackTargets_;
     juce::String packTitle_;
-    std::map<juce::String, juce::StringArray> packSampleTags_;
+    std::map<juce::String, gc::StringArray> packSampleTags_;
     int ignoredLoosePicks_ = 0;   // a mixed pack+loose pick: the loose count (stated in the summary)
     std::unique_ptr<gc::core::io::IFileAccessPort> pendingSourceFs_;
     // Story 16 (CAP-13/AD-16): the export driver's homes — the write-side
@@ -6593,8 +6593,8 @@ PadSession* livePadSession_ = nullptr;
 // (the Activity's onCreate runs before the application's initialise). The
 // bridge queues the URIs on the message thread and initialise() delivers them;
 // message-thread only, so no lock is needed.
-juce::StringArray pendingSharedUris_;
-juce::StringArray pendingSharedNames_;
+gc::StringArray pendingSharedUris_;
+gc::StringArray pendingSharedNames_;
 
 [[maybe_unused]] static void deliverPendingShared (PadSession& session)
 {
@@ -6764,7 +6764,7 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onSafPicked (JNIEnv* env, jclass
     if (uriArray == nullptr)
         return;
     const jsize count = env->GetArrayLength (uriArray);
-    juce::StringArray uris;
+    gc::StringArray uris;
     for (jsize i = 0; i < count; ++i)
     {
         auto* js = (jstring) env->GetObjectArrayElement (uriArray, (jsize) i);
@@ -6887,9 +6887,9 @@ Java_uk_steveveitch_gridcontroller_MainActivity_onPinchGesture (JNIEnv* /*env*/,
 // Story 17 (D3): the share-sheet bridge. Queued when the session does not
 // exist yet; otherwise delivered through the one import path.
 //==============================================================================
-static juce::StringArray readStringArray (JNIEnv* env, jobjectArray array)
+static gc::StringArray readStringArray (JNIEnv* env, jobjectArray array)
 {
-    juce::StringArray result;
+    gc::StringArray result;
     if (array == nullptr)
         return result;
     const jsize count = env->GetArrayLength (array);

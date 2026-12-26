@@ -12,9 +12,9 @@ namespace
 {
 // Keeps the first spelling of every tag, deduplicated case-insensitively,
 // dropping empties — the canonical stored form of a user's tag set.
-juce::StringArray canonicalTags (const juce::StringArray& tags)
+gc::StringArray canonicalTags (const gc::StringArray& tags)
 {
-    juce::StringArray canonical;
+    gc::StringArray canonical;
     for (const auto& rawTag : tags)
     {
         const juce::String tag = rawTag.trim();
@@ -35,9 +35,9 @@ juce::StringArray canonicalTags (const juce::StringArray& tags)
 
 // Parses the optional per-entry tag array; an absent/empty array (the v1
 // migration shape) yields no tags.
-juce::StringArray tagsFromVar (const juce::var& tagsVar)
+gc::StringArray tagsFromVar (const juce::var& tagsVar)
 {
-    juce::StringArray tags;
+    gc::StringArray tags;
     if (tagsVar.isArray())
         for (const auto& tagVar : *tagsVar.getArray())
             tags.add (tagVar.toString());
@@ -173,7 +173,7 @@ const LibraryIndex::Entry* LibraryIndex::find (const juce::String& hashHexIn) co
     return it != entries_.end() ? &it->second : nullptr;
 }
 
-io::PortStatus LibraryIndex::setTags (const juce::String& hashHex, const juce::StringArray& tags)
+io::PortStatus LibraryIndex::setTags (const juce::String& hashHex, const gc::StringArray& tags)
 {
     const auto it = entries_.find (canonicalHash (hashHex));
     if (it == entries_.end())
@@ -188,7 +188,7 @@ io::PortStatus LibraryIndex::removeTag (const juce::String& hashHex, const juce:
     if (it == entries_.end())
         return io::PortStatus::failure ("library index: cannot untag '" + hashHex + "': no entry with that hash");
 
-    juce::StringArray kept;
+    gc::StringArray kept;
     for (const auto& candidate : it->second.tags)
         if (! candidate.equalsIgnoreCase (tag.trim()))
             kept.add (candidate);

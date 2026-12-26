@@ -59,7 +59,7 @@ public:
         bool recorded = false;          // origin "capture" — the recorded-source chip
         int sampleRate = 0;
         std::int64_t lengthSamples = 0;  // per channel
-        juce::StringArray tags;
+        gc::StringArray tags;
 
         bool operator== (const Row&) const = default;
     };
@@ -92,8 +92,8 @@ public:
         Phase phase = Phase::idle;
         int filesProcessed = 0;         // the busy state's processed count (mono)
         int filesTotal = 0;             // the busy state's total (mono)
-        juce::StringArray summaryLines; // the pack summary (kits→banks, mapped/unsupported counts, refusals)
-        juce::StringArray refusalLines; // the error state's per-file list (path + stage)
+        gc::StringArray summaryLines; // the pack summary (kits→banks, mapped/unsupported counts, refusals)
+        gc::StringArray refusalLines; // the error state's per-file list (path + stage)
         juce::String busyWhat;          // what the busy state is doing ("importing samples" / "analyzing pack")
         juce::String title;             // the card's heading; empty = the import default (epic-1 retro A3: reset cards)
 
@@ -142,7 +142,7 @@ public:
         virtual void libraryImportCancelled() {}
         // The tag editor's DONE commit (D7): the shell applies the ONE
         // LibraryIndex::setTags and persists the index.
-        virtual void libraryTagsSet (const juce::String& hashHex, const juce::StringArray& tags) = 0;
+        virtual void libraryTagsSet (const juce::String& hashHex, const gc::StringArray& tags) = 0;
         // The removal gesture (D9): the shell computes the cascade and either
         // shows the confirmation back (setRemovalConfirmation) or — for an
         // un-referenced entry — applies the ONE RemoveAssetCommand directly.
@@ -189,7 +189,7 @@ public:
 
     // Story 15 (D9): the chooser's track targets (the shells' 8 doc tracks —
     // forwarded to the open editor's chooser).
-    void setChooserTracks (const std::vector<std::int64_t>& trackIds, const juce::StringArray& trackNames)
+    void setChooserTracks (const std::vector<std::int64_t>& trackIds, const gc::StringArray& trackNames)
     {
         editor.setChooserTracks (trackIds, trackNames);
     }
@@ -489,14 +489,14 @@ private:
     ImportFeed import_;
 
     // Story 16a (D7): the tag chips + the tag editor's state (UI-transient).
-    juce::StringArray distinctTags_;     // the filter chips' list (rebuilt from the rows)
+    gc::StringArray distinctTags_;     // the filter chips' list (rebuilt from the rows)
     juce::String tagFilter_;             // the active chip's tag (empty = no tag filter)
     std::vector<int> chipWidths;         // the chips' painted widths (label-fit)
     Overlay overlay_ = Overlay::none;
     juce::String overlayHash_;           // the tag editor's / removal's entry
     juce::String overlayCascadeText_;    // the removal confirmation's cascade text
     juce::String overlayImportText_;     // the import overwrite confirmation's text
-    juce::StringArray overlayTags_;      // the tag editor's working draft (committed on DONE)
+    gc::StringArray overlayTags_;      // the tag editor's working draft (committed on DONE)
     juce::TextEditor tagAddField;        // the tag editor's add-field (the soft keyboard's host)
 
     // The editor: the pane hosts the SampleEditor child and owns the mint

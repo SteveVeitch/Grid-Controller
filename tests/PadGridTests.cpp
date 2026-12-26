@@ -999,7 +999,7 @@ struct ShellListener final : public gc::ui::MainView::Listener
     void libraryAuditionSet (const juce::String&, bool) override {}
     void libraryAssignToTrackChosen (const juce::String&, std::int64_t) override {}
     void libraryImportRequested() override {}
-    void libraryTagsSet (const juce::String&, const juce::StringArray&) override {}
+    void libraryTagsSet (const juce::String&, const gc::StringArray&) override {}
     void libraryRemoveRequested (const juce::String&) override {}
     void libraryRemoveConfirmed (const juce::String&) override {}
     // Story 22: the reset confirmation routes through MainView to the shell.
@@ -1115,7 +1115,7 @@ TEST_CASE ("the main view: the seven tabs are fixed order and switching never de
     view.resized();
 
     // The tab order is the framework's fixed contract.
-    const juce::StringArray fixedTabNames ({ "Perform", "Steps", "Mix", "Program", "Session", "Arrange", "Library" });
+    const gc::StringArray fixedTabNames ({ "Perform", "Steps", "Mix", "Program", "Session", "Arrange", "Library" });
     for (int t = 0; t < gc::ui::MainView::tabCount; ++t)
     {
         const juce::String expected = fixedTabNames[(std::size_t) t];

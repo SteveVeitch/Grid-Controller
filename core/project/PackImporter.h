@@ -109,11 +109,11 @@ public:
         juce::String packTitle;          // Expansion.xml <title>
         juce::String packIdentifier;     // Expansion.xml <identifier>
         std::vector<Kit> kits;           // ≤ kMaxKitsPerPackImport
-        juce::StringArray wavFiles;      // the samples to import (excluding [Previews])
-        juce::StringArray recognizedPatterns;   // .mpcpattern/.sxq filenames (deferred, F4)
+        gc::StringArray wavFiles;      // the samples to import (excluding [Previews])
+        gc::StringArray recognizedPatterns;   // .mpcpattern/.sxq filenames (deferred, F4)
         // The TagsCache tags, keyed by the bare sample name's uppercase form
         // (the commit lands them on newly-created entries — D7).
-        std::map<juce::String, juce::StringArray> sampleTags;
+        std::map<juce::String, gc::StringArray> sampleTags;
         bool fromArchive = false;        // the .xpa zip path (the commit resolves bytes from it)
 
         // The analyzed source state the commit needs, CARRIED IN THE ANALYSIS
@@ -219,18 +219,18 @@ private:
     // The TagsCache parse (both layouts share it): the cache's bytes → the
     // fileName→flat-tags map (the value0..5 slots concatenated).
     static void parseTagsCacheBytes (const std::vector<char>& bytes,
-                                     std::map<juce::String, juce::StringArray>& outTags);
+                                     std::map<juce::String, gc::StringArray>& outTags);
 
     io::IFileAccessPort& sourceFs_;
     Importer& importer_;
 
     // The TagsCache tags for one sample (the commit's helper — the analysis
     // carries the map; empty when the cache has none).
-    [[nodiscard]] juce::StringArray sampleTagsOf (const Analysis& analysis,
+    [[nodiscard]] gc::StringArray sampleTagsOf (const Analysis& analysis,
                                                   const juce::String& upperSampleName) const
     {
         const auto it = analysis.sampleTags.find (upperSampleName);
-        return it != analysis.sampleTags.end() ? it->second : juce::StringArray();
+        return it != analysis.sampleTags.end() ? it->second : gc::StringArray();
     }
 };
 } // namespace gc::core::project

@@ -549,7 +549,7 @@ juce::String servicePaneRefusal (const Sequencer& stepsPane, int& refusalTicks, 
 // Story 39: creates the patterns directory (the projects store's precedent),
 // lists the stored .gcpat file names sorted and pushes them into the Steps
 // pane's chooser.
-[[nodiscard]] juce::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
+[[nodiscard]] gc::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
                                                     const gc::core::io::IPlatformServicesPort& services);
 
 void refreshPatternFiles (gc::core::io::IFileAccessPort& fs,

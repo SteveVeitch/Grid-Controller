@@ -310,7 +310,7 @@ TEST_CASE ("re-import through a different logical path is idempotent: one blob -
     gc::core::project::Importer importer (fs, fs, store.getFullPathName());
     gc::core::project::Importer::Result first;
     REQUIRE (importer.import (sourceA.getFullPathName(), "kick one-shot", index, first).ok);
-    REQUIRE (index.setTags (first.hashHex, juce::StringArray { "drums", "one-shot" }).ok);
+    REQUIRE (index.setTags (first.hashHex, gc::StringArray { "drums", "one-shot" }).ok);
 
     gc::core::project::Importer::Result second;
     REQUIRE (importer.import (sourceB.getFullPathName(), "kick renamed", index, second).ok);
@@ -586,7 +586,7 @@ TEST_CASE ("tags and search: set - remove - case-insensitive queries - visible r
     REQUIRE (index.registerHash (hashB, "snare one-shot").ok);
 
     // Tag identity is case-insensitive and trimmed; the first spelling wins.
-    REQUIRE (index.setTags (hashA, juce::StringArray { "Drums", " drums ", "Mono", "" }).ok);
+    REQUIRE (index.setTags (hashA, gc::StringArray { "Drums", " drums ", "Mono", "" }).ok);
     const auto tagged = index.entries();
     REQUIRE (tagged.size() == 2);
     CHECK (tagged[0].tags.size() == 2);
@@ -999,7 +999,7 @@ TEST_CASE ("import then asset command through the controller: the asset set and 
     gc::core::project::Importer importer (fs, fs, gc::core::project::ProjectController::libraryStoreDirectoryFor (services));
     gc::core::project::Importer::Result result;
     REQUIRE (importer.import (source.getFullPathName(), "kick one-shot", index, result).ok);
-    REQUIRE (index.setTags (result.hashHex, juce::StringArray { "smoke" }).ok);
+    REQUIRE (index.setTags (result.hashHex, gc::StringArray { "smoke" }).ok);
     REQUIRE (index.save (fs, gc::core::project::ProjectController::libraryIndexPathFor (services)).ok);
 
     const gc::core::project::ProjectDoc expectedDoc = [&]

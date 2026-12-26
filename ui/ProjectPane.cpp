@@ -38,7 +38,7 @@ ProjectPane::ProjectPane (Listener& listenerIn)
     addChildComponent (renameField);
 }
 
-void ProjectPane::setProjects (const juce::StringArray& names, const juce::String& active)
+void ProjectPane::setProjects (const gc::StringArray& names, const juce::String& active)
 {
     names_ = names;
     active_ = active;

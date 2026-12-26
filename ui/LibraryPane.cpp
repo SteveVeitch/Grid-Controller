@@ -904,7 +904,7 @@ void LibraryPane::paint (juce::Graphics& g)
         {
             g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.0f, juce::Font::plain)));
             auto text = overlayConfirmTextCell().withTrimmedTop (32);
-            for (const auto& line : juce::StringArray::fromLines (
+            for (const auto& line : gc::StringArray::fromLines (
                      overlay_ == Overlay::removeConfirm ? overlayCascadeText_ : overlayImportText_))
             {
                 auto lineRect = text.removeFromTop (18);

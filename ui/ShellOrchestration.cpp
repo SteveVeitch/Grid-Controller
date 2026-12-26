@@ -401,7 +401,7 @@ bool quiesceForProjectSwap (const ProjectSwapJobs& jobs, const juce::String& mic
 void refreshProjectList (const gc::core::project::ProjectController& controller, ProjectPane& pane)
 {
     std::vector<juce::String> listed;
-    juce::StringArray names;
+    gc::StringArray names;
     if (controller.listProjects (listed).ok)
         for (const auto& name : listed)
             names.add (name);
@@ -1075,7 +1075,7 @@ void pushLibraryFeeds (MainView* mainView,
     if (controller != nullptr && controller->isOpen())
     {
         std::vector<std::int64_t> trackIds;
-        juce::StringArray trackNames;
+        gc::StringArray trackNames;
         for (const auto& track : controller->doc().tracks)
         {
             trackIds.push_back (track.id);
@@ -1461,11 +1461,11 @@ juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& serv
         .getFullPathName();
 }
 
-juce::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
+gc::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
                                       const gc::core::io::IPlatformServicesPort& services)
 {
     const juce::String directory = patternsDirectoryFor (services);
-    juce::StringArray names;
+    gc::StringArray names;
     std::vector<juce::String> entries;
     if (fs.enumerate (directory, entries).ok)
     {

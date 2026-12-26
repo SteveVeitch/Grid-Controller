@@ -44,8 +44,8 @@ public:
     // Feeds (message thread). The active project is highlighted; selection
     // defaults to the active project and stays on a still-present name.
     //==========================================================================
-    void setProjects (const juce::StringArray& names, const juce::String& active);
-    [[nodiscard]] juce::StringArray projects() const { return names_; }
+    void setProjects (const gc::StringArray& names, const juce::String& active);
+    [[nodiscard]] gc::StringArray projects() const { return names_; }
     [[nodiscard]] const juce::String& activeProject() const { return active_; }
     [[nodiscard]] const juce::String& selectedProject() const { return selected_; }
     [[nodiscard]] bool isRenaming() const noexcept { return renaming_; }
@@ -130,7 +130,7 @@ private:
     [[nodiscard]] bool rowSelected (int index) const;
 
     Listener& listener;
-    juce::StringArray names_;
+    gc::StringArray names_;
     juce::String active_;
     juce::String selected_;
     bool renaming_ = false;

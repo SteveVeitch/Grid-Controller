@@ -81,7 +81,7 @@ std::vector<char> wavBytes (int numSamples)
 struct FixturePack
 {
     juce::File dir;
-    juce::StringArray wavNames { "Kick One.WAV", "Snare One.WAV", "Tom One.WAV" };
+    gc::StringArray wavNames { "Kick One.WAV", "Snare One.WAV", "Tom One.WAV" };
 
     FixturePack (const juce::File& root)
         : dir (root.getChildFile ("pack"))
@@ -630,7 +630,7 @@ TEST_CASE ("story 16a: a re-import preserves the user's tags")
     const auto entries = h.index.entries();
     REQUIRE_FALSE (entries.empty());
     const auto hash = entries.front().hashHex;
-    REQUIRE (h.index.setTags (hash, juce::StringArray { "user-tag" }).ok);
+    REQUIRE (h.index.setTags (hash, gc::StringArray { "user-tag" }).ok);
 
     // The re-import on a fresh instance (the shells' flow): the pack's tags
     // must not overwrite the user's tag.

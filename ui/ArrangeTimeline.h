@@ -97,11 +97,11 @@ public:
         gc::core::engine::ArrangeFeed arrange {};
         // The lanes' order (the tracks mirror — ids + names).
         std::vector<std::int64_t> trackIds;
-        juce::StringArray trackNames;
+        gc::StringArray trackNames;
         // The clip list (the selected clip's lengthBars and the span names;
         // clipTracks runs parallel — the clip's trackId is the lane, D6).
         std::vector<std::int64_t> clipIds;
-        juce::StringArray clipNames;
+        gc::StringArray clipNames;
         std::vector<int> clipLengths;
         std::vector<std::int64_t> clipTracks;
         std::int64_t selectedClipId = 0;   // the last-touched session slot (UI-transient, AD-24)
