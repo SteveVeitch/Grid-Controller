@@ -73,10 +73,10 @@ public:
     {
         setOpaque (true);
         setWantsKeyboardFocus (false);
-        nameEditor.setColour (juce::TextEditor::backgroundColourId, gc::Colour (PadUiColours::rowStripe));
-        nameEditor.setColour (juce::TextEditor::outlineColourId, gc::Colour (PadUiColours::rowStripe));
-        nameEditor.setColour (juce::TextEditor::textColourId, gc::Colour (PadUiColours::text));
-        nameEditor.setColour (juce::TextEditor::highlightColourId,
+        nameEditor.setColour (gc::TextEditor::backgroundColourId, gc::Colour (PadUiColours::rowStripe));
+        nameEditor.setColour (gc::TextEditor::outlineColourId, gc::Colour (PadUiColours::rowStripe));
+        nameEditor.setColour (gc::TextEditor::textColourId, gc::Colour (PadUiColours::text));
+        nameEditor.setColour (gc::TextEditor::highlightColourId,
                               gc::Colour (PadUiColours::tierActive).withAlpha ((std::uint8_t) 0x1f));
         nameEditor.setFont (gc::Font (gc::Font (14.0f)));
         nameEditor.setIndents (4, 2);
@@ -538,7 +538,7 @@ private:
     int holdTrackIndex = -1;
     int holdSlotIndex = -1;
     bool holdFired = false;
-    juce::TextEditor nameEditor;
+    gc::TextEditor nameEditor;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SessionGrid)
 };

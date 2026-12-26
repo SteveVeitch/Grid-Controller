@@ -588,7 +588,7 @@ public:
 
         CardListener& listener;
         Feed cardFeed {};
-        juce::TextEditor nameField;
+        gc::TextEditor nameField;
         Drag dragging = Drag::none;
         gc::core::project::AudioRegion dragBefore {};
         std::int64_t dragFrame = 0;

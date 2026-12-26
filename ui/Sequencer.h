@@ -848,7 +848,7 @@ public:
     // Story 39: the pattern-file cards' observed state and cells (the
     // headless tests' pins; the shells need none of these).
     [[nodiscard]] const gc::StringArray& patternFiles() const noexcept { return patternFileNames; }
-    [[nodiscard]] juce::TextEditor& patternNameEditor() noexcept { return patternNameField; }
+    [[nodiscard]] gc::TextEditor& patternNameEditor() noexcept { return patternNameField; }
     [[nodiscard]] gc::String patternSaveRefusal() const { return patternSaveRefusal_; }
     [[nodiscard]] gc::String selectedPattern() const { return selectedPatternName; }
     [[nodiscard]] gc::String patternConfirmSummaryText() const;
@@ -999,7 +999,7 @@ private:
     gc::String pendingPatternName;
     int pendingPatternSteps = 0;
     gc::String patternSaveRefusal_;
-    juce::TextEditor patternNameField;
+    gc::TextEditor patternNameField;
 
     // Story 9a: an EMPTY slot's tap commits on RELEASE, so a pinch whose first
     // finger lands on the grid never programs a step (the magnify cancels it).

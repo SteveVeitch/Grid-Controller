@@ -22,11 +22,11 @@ LibraryPane::LibraryPane (Listener& listenerIn)
     // The search field: a REAL TextEditor (the soft keyboard rises from it on
     // the touch-only target — a painted cell fed from keyPressed never could),
     // styled from the §2 tokens and wired to the same name filter.
-    searchField.setColour (juce::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
-    searchField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
-    searchField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
-    searchField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
-    searchField.setColour (juce::TextEditor::highlightColourId, gc::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x1f));   // the §2 amber's soft bg
+    searchField.setColour (gc::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
+    searchField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    searchField.setColour (gc::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
+    searchField.setColour (gc::TextEditor::textColourId, gc::Colour (Pad::text));
+    searchField.setColour (gc::TextEditor::highlightColourId, gc::Colour (Pad::tierActive).withAlpha ((std::uint8_t) 0x1f));   // the §2 amber's soft bg
     searchField.setFont (gc::Font (14.0f));
     searchField.setTextToShowWhenEmpty ("search the library", gc::Colour (Pad::detailText));
     searchField.onTextChange = [this] { searchTextChanged(); };
@@ -34,10 +34,10 @@ LibraryPane::LibraryPane (Listener& listenerIn)
 
     // Story 16a (D7): the tag editor's add-field — a real TextEditor child,
     // token-styled, visible only while the tag editor overlay is open.
-    tagAddField.setColour (juce::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
-    tagAddField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
-    tagAddField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
-    tagAddField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
+    tagAddField.setColour (gc::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
+    tagAddField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    tagAddField.setColour (gc::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
+    tagAddField.setColour (gc::TextEditor::textColourId, gc::Colour (Pad::text));
     tagAddField.setFont (gc::Font (14.0f));
     tagAddField.setTextToShowWhenEmpty ("new tag", gc::Colour (Pad::detailText));
     addAndMakeVisible (tagAddField);

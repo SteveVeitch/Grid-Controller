@@ -23,10 +23,10 @@ ProjectPane::ProjectPane (Listener& listenerIn)
     listViewport.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::never);
     addAndMakeVisible (listViewport);
 
-    renameField.setColour (juce::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
-    renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
-    renameField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
-    renameField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
+    renameField.setColour (gc::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
+    renameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    renameField.setColour (gc::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
+    renameField.setColour (gc::TextEditor::textColourId, gc::Colour (Pad::text));
     renameField.setFont (gc::Font (14.0f));
     renameField.setTextToShowWhenEmpty ("new project name", gc::Colour (Pad::detailText));
     renameField.onTextChange = [this]
@@ -34,7 +34,7 @@ ProjectPane::ProjectPane (Listener& listenerIn)
         if (renameRefusal_.isNotEmpty())
         {
             renameRefusal_.clear();
-            renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+            renameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
         }
         repaint();
     };
@@ -248,7 +248,7 @@ void ProjectPane::commitRename()
     if (trimmed.isEmpty())
     {
         renameRefusal_ = "enter a project name";
-        renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::dangerRefusal));
+        renameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::dangerRefusal));
         repaint();
         return;
     }
@@ -266,7 +266,7 @@ void ProjectPane::cancelRename()
     renameRefusal_.clear();
     renameField.setVisible (false);
     renameField.setText (toolkitText (gc::String()), false);
-    renameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    renameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     layoutList();
     repaint();
 }

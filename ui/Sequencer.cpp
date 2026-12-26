@@ -60,10 +60,10 @@ void Sequencer::resized()
 
 void Sequencer::setupPatternNameField()
 {
-    patternNameField.setColour (juce::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
-    patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
-    patternNameField.setColour (juce::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
-    patternNameField.setColour (juce::TextEditor::textColourId, gc::Colour (Pad::text));
+    patternNameField.setColour (gc::TextEditor::backgroundColourId, gc::Colour (Pad::paneBackground));
+    patternNameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    patternNameField.setColour (gc::TextEditor::focusedOutlineColourId, gc::Colour (Pad::tierActive));
+    patternNameField.setColour (gc::TextEditor::textColourId, gc::Colour (Pad::text));
     patternNameField.setFont (gc::Font (14.0f));
     patternNameField.setTextToShowWhenEmpty ("pattern name", gc::Colour (Pad::detailText));
     patternNameField.onTextChange = [this]
@@ -71,7 +71,7 @@ void Sequencer::setupPatternNameField()
         if (patternSaveRefusal_.isNotEmpty())
         {
             patternSaveRefusal_.clear();
-            patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+            patternNameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
             repaint();
         }
     };
@@ -1541,7 +1541,7 @@ void Sequencer::openPatternSave()
     selectedPatternName.clear();
     pendingPatternName.clear();
     patternSaveRefusal_.clear();
-    patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    patternNameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     patternNameField.setText (toolkitText (nextDefaultPatternName (patternFileNames)), false);
     setPresetCardStage (PresetCard::patternSave);
     patternNameField.setBounds (patternNameFieldCell());
@@ -1556,12 +1556,12 @@ void Sequencer::commitPatternSave()
     if (! isValidPatternName (name, reason))
     {
         patternSaveRefusal_ = reason;
-        patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::dangerRefusal));
+        patternNameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::dangerRefusal));
         repaint();
         return;
     }
     patternSaveRefusal_.clear();
-    patternNameField.setColour (juce::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
+    patternNameField.setColour (gc::TextEditor::outlineColourId, gc::Colour (Pad::rowStripe));
     // Story 34/39: names are unique ignoring case - compare case-insensitively
     // and reuse the canonical stored name so the overwrite lands on that one
     // file (never a second case-variant file on Android).

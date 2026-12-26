@@ -219,7 +219,7 @@ public:
     [[nodiscard]] SampleEditor& sampleEditor() noexcept { return editor; }
     // The search field (the tests drive its real text-change path; the soft
     // keyboard rises from it on the touch-only target).
-    [[nodiscard]] juce::TextEditor& searchEditor() noexcept { return searchField; }
+    [[nodiscard]] gc::TextEditor& searchEditor() noexcept { return searchField; }
     // The search field's text-change entry: the field's onTextChange routes
     // here (that callback rides a command message a peer dispatches), and the
     // headless tests drive it directly after programming the field.
@@ -262,7 +262,7 @@ public:
     }
     [[nodiscard]] int numTagChips() const { return (int) distinctTags_.size(); }
     // The tag editor's add-field (the tests drive its real text-change path).
-    [[nodiscard]] juce::TextEditor& tagAddEditor() noexcept { return tagAddField; }
+    [[nodiscard]] gc::TextEditor& tagAddEditor() noexcept { return tagAddField; }
     // The overlay's gesture entries (the headless tests drive the same tap
     // paths the touch surface does).
     void tapOverlayTagRemove (int index);
@@ -486,7 +486,7 @@ private:
     std::vector<Row> rows_;
     std::vector<Row> visibleRows_;
     gc::String searchQuery_;           // the filter's mirror (kept in step with searchField)
-    juce::TextEditor searchField;        // the token-styled search input (the soft keyboard's host)
+    gc::TextEditor searchField;        // the token-styled search input (the soft keyboard's host)
     int scrollOffset_ = 0;
 
     CaptureFeed capture_;
@@ -501,7 +501,7 @@ private:
     gc::String overlayCascadeText_;    // the removal confirmation's cascade text
     gc::String overlayImportText_;     // the import overwrite confirmation's text
     gc::StringArray overlayTags_;      // the tag editor's working draft (committed on DONE)
-    juce::TextEditor tagAddField;        // the tag editor's add-field (the soft keyboard's host)
+    gc::TextEditor tagAddField;        // the tag editor's add-field (the soft keyboard's host)
 
     // The editor: the pane hosts the SampleEditor child and owns the mint
     // chain's BACK stack (UI-transient, this session only — AD-24).

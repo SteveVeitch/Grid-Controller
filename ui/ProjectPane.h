@@ -105,7 +105,7 @@ public:
     [[nodiscard]] gc::Rect<int> deleteCardBounds() const;
     [[nodiscard]] gc::Rect<int> deleteConfirmCell() const;
     [[nodiscard]] gc::Rect<int> deleteCancelCell() const;
-    [[nodiscard]] juce::TextEditor& renameEditor() noexcept { return renameField; }
+    [[nodiscard]] gc::TextEditor& renameEditor() noexcept { return renameField; }
 
     void paint (gc::Graphics& g) override;
     void resized() override;
@@ -139,7 +139,7 @@ private:
     gc::String renameDraft_;
     gc::String renameRefusal_;
     gc::String pendingDelete_;
-    juce::TextEditor renameField;
+    gc::TextEditor renameField;
     ListContent listContent { *this };
     juce::Viewport listViewport;
 
