@@ -110,13 +110,14 @@ public:
         }
     }
 
-    // Story 47 test seams: the painted row body (events target it directly) and
-    // a row's bounds in that body's local coordinates.
+    // Story 47 test seams: the painted row body (events target it directly), a
+    // row's bounds in that body's local coordinates, and the list scroll offset.
     [[nodiscard]] gc::Component& listBody() noexcept { return body; }
     [[nodiscard]] gc::Rect<int> entryRowBounds (int row) const noexcept
     {
         return gc::Rect<int> (0, row * rowHeight, body.getWidth(), rowHeight);
     }
+    [[nodiscard]] int listScrollY() const noexcept { return list.getViewPositionY(); }
 
     void paint (gc::Graphics& g) override
     {
@@ -197,18 +198,38 @@ private:
         void mouseDown (const gc::MouseEvent& event) override
         {
             pressedRow = rowAt (event.position.y);
+            dragStartScreenY = event.getScreenPosition().y;
+            viewStartY = owner.list.getViewPositionY();
+            moved = false;
+        }
+
+        void mouseDrag (const gc::MouseEvent& event) override
+        {
+            // Story 47 QA: the toolkit list flick-scrolled on a vertical drag;
+            // keep that gesture here (gc::Viewport itself has no drag-to-scroll).
+            // Measured in root/screen coordinates: the body's local origin moves
+            // with viewY while it scrolls, so local y would feed back into itself.
+            const float dy = dragStartScreenY - event.getScreenPosition().y;
+            if (! moved && std::abs (dy) > (float) tapSlopPx)
+                moved = true;
+            if (moved)
+                owner.list.setViewPositionY (viewStartY + static_cast<int> (std::lround (dy)));
         }
 
         void mouseUp (const gc::MouseEvent& event) override
         {
             const int row = rowAt (event.position.y);
             const int pressed = pressedRow;
+            const bool wasMoved = moved;
             pressedRow = -1;
-            if (row == pressed && row >= 0 && row < (int) owner.entries.size())
+            moved = false;
+            if (! wasMoved && row == pressed && row >= 0 && row < (int) owner.entries.size())
                 owner.listener.assignPaneChosen (owner.entries[(std::size_t) row].hashHex);
         }
 
     private:
+        static constexpr int tapSlopPx = 8;
+
         [[nodiscard]] int rowAt (float y) const noexcept
         {
             if (y < 0.0f)
@@ -218,6 +239,9 @@ private:
 
         AssignPane& owner;
         int pressedRow = -1;
+        float dragStartScreenY = 0.0f;
+        int viewStartY = 0;
+        bool moved = false;
     };
 
     [[nodiscard]] gc::Rect<int> getCaptionBounds() const noexcept

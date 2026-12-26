@@ -533,6 +533,54 @@ TEST_CASE ("the pad grid: the assign pane's choice hands the selected pad and th
     CHECK_FALSE (pane->isVisible());                 // the pane closes once the choice is handed over
 }
 
+TEST_CASE ("story 47 QA: the assign chooser list flick-scrolls by drag and a drag never chooses")
+{
+    GridFixture f;
+    std::vector<gc::ui::AssignPane::Entry> entries;
+    for (int i = 0; i < 40; ++i)
+        entries.push_back ({ gc::String ("sample ") + gc::String (i), gc::String::repeatedString ("a", 64) });
+    f.grid.setLibraryEntries (entries);
+
+    f.mouseDownAt (f.geometry.modeCellCentre (1));   // the Assign cell
+    f.grid.touchDown (2, 9, 7000);                   // select bank 2 / pad 9; the pane opens
+    auto* pane = dynamic_cast<gc::ui::AssignPane*> (f.grid.getChildComponent (0));
+    REQUIRE (pane != nullptr);
+    CHECK (pane->listScrollY() == 0);
+
+    gc::Component& body = pane->listBody();
+    const gc::Point<float> start = pane->entryRowBounds (0).getCentre().toFloat();
+    const gc::Point<float> dragged (start.x, start.y - 100.0f);
+    body.mouseDown (makeMouseEvent (body, start, 7100));
+    body.mouseDrag (makeMouseEvent (body, dragged, 7110));
+    body.mouseUp (makeMouseEvent (body, dragged, 7120));
+    CHECK (pane->listScrollY() == 100);
+    CHECK (f.listener.choices.empty());              // a flick never chooses a row
+    CHECK (pane->isVisible());
+
+    // A tap (within the slop) after the flick still chooses the row it lands on.
+    const gc::Point<float> row3 = pane->entryRowBounds (3).getCentre().toFloat();
+    body.mouseDown (makeMouseEvent (body, row3, 7200));
+    body.mouseUp (makeMouseEvent (body, row3, 7210));
+    REQUIRE (f.listener.choices.size() == 1);
+    CHECK (f.listener.choices[0].hashHex == entries[3].hashHex);
+    CHECK_FALSE (pane->isVisible());
+
+    // A drag within the slop is still a tap (the list keeps its scroll position).
+    f.mouseDownAt (f.geometry.modeCellCentre (1));
+    f.grid.touchDown (0, 0, 7300);
+    auto* again = dynamic_cast<gc::ui::AssignPane*> (f.grid.getChildComponent (0));
+    REQUIRE (again != nullptr);
+    gc::Component& body2 = again->listBody();
+    const gc::Point<float> p4 = again->entryRowBounds (4).getCentre().toFloat();
+    const int scrollBefore = again->listScrollY();
+    body2.mouseDown (makeMouseEvent (body2, p4, 7400));
+    body2.mouseDrag (makeMouseEvent (body2, gc::Point<float> (p4.x, p4.y - 4.0f), 7410));
+    body2.mouseUp (makeMouseEvent (body2, gc::Point<float> (p4.x, p4.y - 4.0f), 7420));
+    CHECK (again->listScrollY() == scrollBefore);
+    REQUIRE (f.listener.choices.size() == 2);
+    CHECK (f.listener.choices[1].hashHex == entries[4].hashHex);
+}
+
 //==============================================================================
 // A bank switch orphans the open assign pane (it targets a pad of the
 // previously displayed bank): the tap closes it, so the owner can never
