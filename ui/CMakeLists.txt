@@ -100,13 +100,8 @@ target_sources (gc_ui PRIVATE "${gc_manual_cpp}")
 # include root (gc_core publishes the same root).
 target_include_directories (gc_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
-# Story 44 (Epic 3): gc_core links no toolkit module; the transitional
-# ToolkitTextBridge.h now lives at the repository root and the shells/ and
-# test trees keep including it by name until stories 48-49 delete the last
-# toolkit-typed consumer. Story 47: gc_ui itself no longer needs it.
-add_library (gc_toolkit_bridge INTERFACE)
-target_include_directories (gc_toolkit_bridge INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/..")
-
+# Story 44 (Epic 3): gc_core links no third-party UI toolkit; the transitional
+# bridge header was deleted in story 50.
 if (MSVC)
     target_compile_options (gc_ui PRIVATE "/external:I${gc_repo_root}/third_party/stb")
 else()
@@ -114,7 +109,7 @@ else()
 endif()
 
 # Story 47 (Epic 3 P3): the panes are drawn and driven by ui/fw only; gc_ui
-# links no toolkit module (the shells keep the old window until stories 48-49).
+# links no toolkit module.
 target_link_libraries (gc_ui
     PUBLIC
         gc_core

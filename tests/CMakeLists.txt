@@ -5,9 +5,9 @@
 # testable without platform dependencies.
 #
 # The FS round trip and the story-3 save tests exercise the real PlainFsAdapter.
-# That TU is juce_core-only (no WASAPI, no juce_audio_devices), so the test may
-# compile the same adapter source the shell uses — the port contract is tested
-# against a true implementation.
+# That TU is toolkit-free (std::filesystem + Win32), so the test may compile the
+# same adapter source the shell uses - the port contract is tested against a
+# true implementation.
 
 add_executable (gc_core_tests
     CoreTests.cpp
@@ -38,8 +38,6 @@ target_compile_definitions (gc_core_tests PRIVATE
 target_link_libraries (gc_core_tests
     PRIVATE
         gc_core
-        gc_toolkit_bridge
-        juce::juce_core
         doctest::doctest)
 
 add_test (NAME gc_core_tests COMMAND gc_core_tests)
@@ -53,8 +51,8 @@ add_test (NAME gc_core_tests COMMAND gc_core_tests)
 # card's record tap and disabled refusal, the editor's commit-once-on-TRIM and
 # unchanged-commits-nothing, the assign gesture, the audition toggle, and the
 # 44 dp floor). The doctest main lives in PadGridTests.cpp; the other files are
-# case files. Links gc_ui for the components + gc_toolkit_bridge/juce_core for
-# the still-toolkit-typed fixtures (ShellOrchestrationTests, PlainFsAdapter).
+# case files. Links gc_ui for the components; test-only file helpers live in
+# tests/TestSupport.h.
 add_executable (gc_ui_tests
     PadGridTests.cpp
     SequencerTests.cpp
@@ -78,8 +76,6 @@ target_include_directories (gc_ui_tests PRIVATE
 target_link_libraries (gc_ui_tests
     PRIVATE
         gc_ui
-        gc_toolkit_bridge
-        juce::juce_core
         doctest::doctest)
 
 if (WIN32)
@@ -96,20 +92,7 @@ add_test (NAME gc_ui_tests COMMAND gc_ui_tests)
 
 # Story 23: the compiled manual is GENERATED from the master Markdown at build
 # time. This check fails if the committed master (or the generator) drifts from
-# the generated TU in the build tree — the same source the UI tests link.
-# Story 40 (Epic 3): the pre-cutover behaviour fixtures. An opt-in capture tool,
-# NOT a ctest: it regenerates tests/fixtures/epic3/ while the toolkit is still
-# linked. The committed fixtures are the record; the gate stays 4/4.
-add_executable (gc_capture_epic3 tools/CaptureTool.cpp)
-target_link_libraries (gc_capture_epic3
-    PRIVATE
-        gc_core
-        gc_toolkit_bridge
-        juce::juce_core
-        juce::juce_audio_basics
-        juce::juce_audio_formats
-        juce::juce_cryptography)
-
+# the generated TU in the build tree - the same source the UI tests link.
 add_test (NAME manual_source_check
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/scripts/generate_manual.py"
             --source "${PROJECT_SOURCE_DIR}/docs/manual/GridController-User-Manual.md"

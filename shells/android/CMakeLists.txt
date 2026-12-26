@@ -6,7 +6,7 @@
 # Story 49 (Epic 3 P4, D49-b): the shell is a plain shared library of our own
 # sources (libgridcontroller.so) with a JNI_OnLoad that caches the JavaVM; no
 # toolkit modules are fetched or linked here.
-cmake_minimum_required (VERSION 3.26)
+cmake_minimum_required (VERSION 3.28)
 
 project (GridControllerAndroid VERSION 1.0.1 LANGUAGES C CXX)
 
