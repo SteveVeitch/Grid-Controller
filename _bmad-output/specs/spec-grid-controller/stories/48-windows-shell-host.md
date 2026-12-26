@@ -227,6 +227,56 @@ the dialog's wording; the manual's line 254 is owner call Q-h).
   workflow changed; the confirm card reuses the dialog wording; the manual
   master has no diff; line 254 remains owner call Q-h (story 51).
 
+- QA record (2026-12-26, `67b9ae1`; independent re-verification by the QA
+  session): AC1 PASS (`rg -i juce shells/windows` is 0 files / 0 lines; the
+  `grid-controller-windows` link line in `build/build.ninja` names
+  `gc_core`, `gc_ui`, `gc_stb_truetype`, `ole32`, `comdlg32`, `shell32`,
+  `uuid`, `gdi32`, `user32`, `advapi32`, `winmm` and the OS defaults only -
+  no toolkit module; the Win32Host/Win32Pickers/Win32Keyboard/PlainFsAdapter/
+  main.cpp claims were inspected line by line against the diff: production
+  host message loop + close/destructor/WM_QUIT order, capture release incl.
+  `WM_CAPTURECHANGED`, WM_PAINT DIB blit, posted work queued in Root so it
+  dies with the host, refusal strings byte-compared), AC2 PASS (all five
+  pickers compared against the `61f5d88` call sites: titles, filters and the
+  user-home initial directory identical; pack import keeps multi-select
+  files and gains the ledgered "Select folder" button; stems
+  `FOS_PICKFOLDERS`; both saves set `FOS_OVERWRITEPROMPT`; pattern export
+  suggests `<name>.gcpat` and `withSuffixIfMissing` re-applies the suffix
+  after the dialog; cancel returns empty in every path), AC3 PASS (the
+  prompt construction is byte-identical to the `61f5d88` AlertWindow block,
+  title `Remove track`, labels `Remove`/`Cancel`; Cancel, Escape and a
+  release over the other cell issue nothing; Remove pushes exactly one
+  undoable `RemoveTrackCommand`; the card covers pane/strip/tabs and stops
+  above the warning band - all covered by the 6 passing
+  `story 48 confirm card` cases), AC4 PASS (QA re-ran the gate at
+  `67b9ae1`: ctest **4/4**; `gc_core_tests` **507 / 569,430**;
+  `gc_ui_tests` **389 / 43,775**; `manual_source_check` +
+  `shell_twin_parity_check` green; parity re-run prints 162 pairs /
+  131 identical / 1,759 lines / 31 differences; goldens asserted in the
+  passing suite; the no-argument console smoke re-run exits 0;
+  `build-fold7.bat assembleDebug` BUILD SUCCESSFUL is recorded by dev and
+  not re-run by QA). Manual currency: `git diff --stat 61f5d88..67b9ae1 --
+  docs/manual` is empty and every commit carries `[no-manual]`; the confirm
+  card reuses the dialog wording, so no manual claim moved; the manual's
+  line 380 claim ("You can import audio files, a kit pack folder, or a kit
+  pack archive") stays true with the new picker, whose "Select folder"
+  button is the ledgered OS-dialog chrome (owner visibility at W153 /
+  candidate for story 51) - QA judges the ledger adequate, no same-commit
+  manual change required. QA observations (non-blocking): (a) this story's
+  census line counts (shells/common 75, shells/android 228, tests 107) do
+  not reproduce under a standard `rg -i juce` matched-line count
+  (109 / 281 / 154; case-sensitive 54 / 167 / 101) - the file counts
+  2 / 26 / 15 are right; recompute or drop the line counts; (b)
+  `PlainFsAdapter::remove` now deletes an EMPTY directory (`RemoveDirectoryW`)
+  where the toolkit adapter refused every directory - the new port-parity
+  test pins the new behaviour; a benign relaxation worth a ledger line;
+  (c) the stems folder dialog no longer pre-fills the suggested "stems"
+  name (`PlatformPickers::stemsFolderName` is unused by `Win32Pickers`) -
+  W153 surface; (d) the dialogs' type combo shows the raw wildcard spec as
+  the filter display name - cosmetic. No blocking defect found. The
+  three-lens review gate is still owed (Review Triage Log "(none yet)") -
+  no `done` stamp; owner legs **W153** (and F168 from story 41) stay OPEN.
+
 ## Risks
 
 - Blueprint R7 (Windows coordinates), R11 (port behaviour). A failed port
