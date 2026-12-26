@@ -248,7 +248,7 @@ io::PortStatus MixdownExporter::begin (const ExportRequest& request, const juce:
         for (int i = 0; i < writerCount; ++i)
         {
             const auto& track = doc.tracks[(std::size_t) i];
-            const auto path = juce::File (stemDirectory)
+            const auto path = gc::Path (stemDirectory)
                                   .getChildFile (stemFileNameFor (i, track.name))
                                   .getFullPathName();
             if (auto status = openWriter (writers_[(std::size_t) i], path); ! status.ok)

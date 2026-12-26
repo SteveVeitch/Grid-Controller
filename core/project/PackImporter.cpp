@@ -130,7 +130,7 @@ gc::StringArray tagsOfItem (const juce::DynamicObject* tagsObject)
 
 juce::String joinedEntryPath (const juce::String& root, const juce::String& name)
 {
-    return juce::File (root).getChildFile (name).getFullPathName();
+    return gc::Path (root).getChildFile (name).getFullPathName();
 }
 } // namespace
 

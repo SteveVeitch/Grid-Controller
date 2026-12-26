@@ -1,5 +1,5 @@
 // Story 42 (Epic 3): lexical path text, replacing the path-only uses of
-// juce::File in core and ui. Pure string joining - no file I/O (AD-11).
+// gc::Path in core and ui. Pure string joining - no file I/O (AD-11).
 // Windows rules are pinned by tests/fixtures/epic3/text/paths.tsv; POSIX rules
 // by the unit tests.
 #pragma once

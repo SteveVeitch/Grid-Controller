@@ -29,8 +29,8 @@ juce::String ProjectController::autosavePathFor (io::IPlatformServicesPort& serv
     // The source path's hash stays in the name: two same-named projects in
     // different directories must never share (and never restore) one autosave slot.
     gc::ignoreUnused (services);
-    const juce::String fileName = juce::File (projectLogicalPath).getFileName();
-    return juce::File (projectLogicalPath)
+    const juce::String fileName = gc::Path (projectLogicalPath).getFileName();
+    return gc::Path (projectLogicalPath)
         .getSiblingFile (fileName + "-" + juce::String ((std::int64_t) projectLogicalPath.hashCode64()) + kAutosaveFileSuffix)
         .getFullPathName();
 }
@@ -44,15 +44,15 @@ juce::String ProjectController::legacyAutosavePathFor (io::IPlatformServicesPort
 {
     // The pre-story-34 autosave location (app-data root, same name rule) — used
     // only by the one-time migration (D34-h).
-    const juce::String fileName = juce::File (projectLogicalPath).getFileName();
-    return juce::File (services.appDataDirectory())
+    const juce::String fileName = gc::Path (projectLogicalPath).getFileName();
+    return gc::Path (services.appDataDirectory())
         .getChildFile (fileName + "-" + juce::String ((std::int64_t) projectLogicalPath.hashCode64()) + kAutosaveFileSuffix)
         .getFullPathName();
 }
 
 juce::String ProjectController::stemForProjectPath (const juce::String& projectLogicalPath)
 {
-    const juce::File file (projectLogicalPath);
+    const gc::Path file (projectLogicalPath);
     const juce::String name = file.getFileName();
     if (name.endsWithIgnoreCase (kProjectFileSuffix))
         return name.dropLastCharacters ((int) juce::String (kProjectFileSuffix).length());
@@ -61,17 +61,17 @@ juce::String ProjectController::stemForProjectPath (const juce::String& projectL
 
 juce::String ProjectController::projectsDirectoryFor (io::IPlatformServicesPort& services)
 {
-    return juce::File (services.appDataDirectory()).getChildFile ("projects").getFullPathName();
+    return gc::Path (services.appDataDirectory()).getChildFile ("projects").getFullPathName();
 }
 
 juce::String ProjectController::registryPathFor (io::IPlatformServicesPort& services)
 {
-    return juce::File (services.appDataDirectory()).getChildFile ("projects.json").getFullPathName();
+    return gc::Path (services.appDataDirectory()).getChildFile ("projects.json").getFullPathName();
 }
 
 juce::String ProjectController::projectPathFor (io::IPlatformServicesPort& services, const juce::String& name)
 {
-    return juce::File (projectsDirectoryFor (services)).getChildFile (name + kProjectFileSuffix).getFullPathName();
+    return gc::Path (projectsDirectoryFor (services)).getChildFile (name + kProjectFileSuffix).getFullPathName();
 }
 
 bool ProjectController::isValidProjectName (const juce::String& name, juce::String& outReason)
@@ -140,7 +140,7 @@ io::PortStatus ProjectController::listProjects (std::vector<juce::String>& outNa
         if (! entry.endsWithIgnoreCase (suffix))
             continue;
         io::EntryType entryType = io::EntryType::none;
-        if (auto s = fs_.entryType (juce::File (directory).getChildFile (entry).getFullPathName(), entryType); ! s.ok)
+        if (auto s = fs_.entryType (gc::Path (directory).getChildFile (entry).getFullPathName(), entryType); ! s.ok)
             continue;
         if (entryType != io::EntryType::file)
             continue;
@@ -317,7 +317,7 @@ io::PortStatus ProjectController::migrateLegacyProject (const juce::String& lega
 
 juce::String ProjectController::libraryIndexPathFor (io::IPlatformServicesPort& services)
 {
-    return juce::File (services.appDataDirectory()).getChildFile ("library-index.json").getFullPathName();
+    return gc::Path (services.appDataDirectory()).getChildFile ("library-index.json").getFullPathName();
 }
 
 juce::String ProjectController::libraryIndexPath() const
@@ -327,7 +327,7 @@ juce::String ProjectController::libraryIndexPath() const
 
 juce::String ProjectController::libraryStoreDirectoryFor (io::IPlatformServicesPort& services)
 {
-    return juce::File (services.appDataDirectory()).getChildFile ("library").getFullPathName();
+    return gc::Path (services.appDataDirectory()).getChildFile ("library").getFullPathName();
 }
 
 juce::String ProjectController::libraryStoreDirectory() const
@@ -1019,8 +1019,8 @@ io::PortStatus ProjectController::switchToPathLocked (const juce::String& logica
 
     // The registry follows the switch when the target is a stored project.
     const juce::String projectsDir = projectsDirectoryFor (services_);
-    const juce::String fileDir = juce::File (logicalPath).getParentDirectory().getFullPathName();
-    const juce::String fileName = juce::File (logicalPath).getFileName();
+    const juce::String fileDir = gc::Path (logicalPath).getParentDirectory().getFullPathName();
+    const juce::String fileName = gc::Path (logicalPath).getFileName();
     if (fileDir.equalsIgnoreCase (projectsDir) && fileName.endsWithIgnoreCase (kProjectFileSuffix))
         noteProjectUsed (stemForProjectPath (logicalPath));
 

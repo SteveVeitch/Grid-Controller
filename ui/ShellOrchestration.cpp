@@ -1451,12 +1451,12 @@ bool planPatternFile (const ShellMirrors& mirrors, int bank, const gc::core::pro
 
 juce::String patternsDirectoryFor (const gc::core::io::IPlatformServicesPort& services)
 {
-    return juce::File (services.appDataDirectory()).getChildFile ("patterns").getFullPathName();
+    return gc::Path (services.appDataDirectory()).getChildFile ("patterns").getFullPathName();
 }
 
 juce::String patternFilePathFor (const gc::core::io::IPlatformServicesPort& services, const juce::String& name)
 {
-    return juce::File (patternsDirectoryFor (services))
+    return gc::Path (patternsDirectoryFor (services))
         .getChildFile (name + gc::core::kPatternFileSuffix)
         .getFullPathName();
 }
@@ -1475,7 +1475,7 @@ gc::StringArray storedPatternNames (gc::core::io::IFileAccessPort& fs,
             if (! entry.endsWithIgnoreCase (suffix))
                 continue;
             gc::core::io::EntryType type = gc::core::io::EntryType::none;
-            const juce::String path = juce::File (directory).getChildFile (entry).getFullPathName();
+            const juce::String path = gc::Path (directory).getChildFile (entry).getFullPathName();
             if (! fs.entryType (path, type).ok || type != gc::core::io::EntryType::file)
                 continue;
             const juce::String stem = entry.dropLastCharacters (suffix.length());
@@ -1682,7 +1682,7 @@ void patternShellExportTo (MainView* mainView, gc::core::io::IFileAccessPort& st
         return;
     }
     auto result = makePatternResult (Sequencer::PresetResult::Outcome::exported, name, bank,
-                                     "copied to " + juce::File (destLogicalPath).getFileName(), false);
+                                     "copied to " + gc::Path (destLogicalPath).getFileName(), false);
     pushPatternResult (mainView, result);
     services.log (gc::core::io::LogSeverity::info,
                   "pattern exported: '" + name + "' -> '" + destLogicalPath + "'");
@@ -1694,7 +1694,7 @@ void patternShellImportFrom (MainView* mainView, gc::core::io::IFileAccessPort& 
                              gc::core::io::IPlatformServicesPort& services)
 {
     const int bank = mainView != nullptr ? mainView->stepsPane().getBank() : 0;
-    const juce::String sourceName = juce::File (sourceLogicalPath).getFileNameWithoutExtension();
+    const juce::String sourceName = gc::Path (sourceLogicalPath).getFileNameWithoutExtension();
     auto fail = [&] (const juce::String& name, const juce::String& reason)
     {
         const juce::String text = "pattern not loaded: " + reason;

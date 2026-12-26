@@ -70,7 +70,7 @@ Importer::Importer (io::IFileAccessPort& sourceFs, io::IFileAccessPort& storeFs,
 
 juce::String Importer::blobPathFor (const juce::String& hashHex) const
 {
-    return juce::File (storeDirectory_).getChildFile (hashHex).getFullPathName();
+    return gc::Path (storeDirectory_).getChildFile (hashHex).getFullPathName();
 }
 
 io::PortStatus Importer::decodeBounded (const std::vector<char>& bytes, Meta& outMeta) const
@@ -529,7 +529,7 @@ io::PortStatus Importer::normaliseMint (const juce::String& sourceHashHex, const
 juce::String Importer::streamCachePathFor (const juce::String& storeDirectory,
                                            const juce::String& hashHex, int rateHz)
 {
-    return juce::File (storeDirectory).getChildFile (kStreamCacheDirName)
+    return gc::Path (storeDirectory).getChildFile (kStreamCacheDirName)
                .getChildFile (hashHex + "-" + juce::String (rateHz) + ".pcm")
                .getFullPathName();
 }
@@ -644,7 +644,7 @@ io::PortStatus Importer::mintStreamCache (const juce::String& hashHexIn, int pro
     // The stream directory is the shell-owned directory creation (the file
     // port has no mkdir — the blob-store precedent); a missing directory is a
     // visible refusal naming the path.
-    const juce::String streamDir = juce::File (storeDirectory_).getChildFile (kStreamCacheDirName).getFullPathName();
+    const juce::String streamDir = gc::Path (storeDirectory_).getChildFile (kStreamCacheDirName).getFullPathName();
     io::EntryType dirType = io::EntryType::none;
     if (auto s = storeFs_.entryType (streamDir, dirType); ! s.ok)
     {

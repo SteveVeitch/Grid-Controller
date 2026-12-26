@@ -164,7 +164,7 @@ io::PortStatus SamplePool::hydrate (io::IFileAccessPort& storeFs, const juce::St
 
     // Bounded blob read through the port (the blob was written by the importer
     // from validated source bytes; the budget guard is defence in depth).
-    const juce::String blobPath = juce::File (storeDirectory).getChildFile (hashHex).getFullPathName();
+    const juce::String blobPath = gc::Path (storeDirectory).getChildFile (hashHex).getFullPathName();
     std::vector<char> bytes;
     {
         io::FileHandle handle = io::kInvalidFileHandle;
