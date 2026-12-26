@@ -5,7 +5,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 #include <cstddef>
 #include <functional>
@@ -20,13 +19,12 @@
 #include "undo/UndoStack.h"
 #include "base/String.h"
 #include "base/Json.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
 namespace project = gc::core::project;
 
-juce::File scratchDir (const char* name)
+gc::testsupport::TestFile scratchDir (const char* name)
 {
     return gc::testsupport::scratchDirUnder ("gc-story38-", name);
 }
@@ -79,12 +77,12 @@ TEST_CASE ("story 38: a serialised file parses back to the same data")
     // The file write/read round trip is atomic and returns the same data.
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("round-trip");
-    const auto file = dir.getChildFile (gc::toolkitText ("Pattern-1.gcpat"));
-    REQUIRE (project::PatternFile::writePatternFile (fs, gc::toolkitFullPath (file), data).ok);
-    CHECK_FALSE (gc::toolkitFile (gc::toolkitFullPath (file) + ".tmp").exists());
+    const auto file = dir.getChildFile ("Pattern-1.gcpat");
+    REQUIRE (project::PatternFile::writePatternFile (fs, (file).getFullPathName(), data).ok);
+    CHECK_FALSE (gc::testsupport::TestFile ((file).getFullPathName() + ".tmp").exists());
 
     project::PatternFileData readBack;
-    REQUIRE (project::PatternFile::readPatternFile (fs, gc::toolkitFullPath (file), readBack, reason).ok);
+    REQUIRE (project::PatternFile::readPatternFile (fs, (file).getFullPathName(), readBack, reason).ok);
     CHECK (readBack == data);
 
     dir.deleteRecursively();
@@ -243,16 +241,16 @@ TEST_CASE ("story 38: a file above the size cap refuses before it is read")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("cap");
-    const auto file = dir.getChildFile (gc::toolkitText ("huge.gcpat"));
+    const auto file = dir.getChildFile ("huge.gcpat");
 
     // A file one byte past the cap, containing no JSON at all: the refusal is
     // the cap guard, not a parse error.
     const std::string bytes (gc::core::kMaxPatternFileBytes + 1, 'x');
-    REQUIRE (gc::testsupport::writeFileBytes (fs, gc::toolkitFullPath (file), bytes.data(), bytes.size()));
+    REQUIRE (gc::testsupport::writeFileBytes (fs, (file).getFullPathName(), bytes.data(), bytes.size()));
 
     project::PatternFileData parsed;
     gc::String reason;
-    const auto status = project::PatternFile::readPatternFile (fs, gc::toolkitFullPath (file), parsed, reason);
+    const auto status = project::PatternFile::readPatternFile (fs, (file).getFullPathName(), parsed, reason);
     CHECK_FALSE (status.ok);
     CHECK (reason.contains ("load guard"));
 
@@ -325,7 +323,7 @@ TEST_CASE ("story 38 QA: the writer refuses data the parser would refuse (one st
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("writer-validation");
-    const auto file = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("out.gcpat")));
+    const auto file = (dir.getChildFile ("out.gcpat")).getFullPathName();
 
     auto refused = [&] (const project::PatternFileData& bad, const char* expected)
     {
@@ -333,7 +331,7 @@ TEST_CASE ("story 38 QA: the writer refuses data the parser would refuse (one st
         INFO (expected);
         CHECK_FALSE (status.ok);
         CHECK (status.reason.contains (expected));
-        CHECK_FALSE (gc::toolkitFile (file).existsAsFile());
+        CHECK_FALSE (gc::testsupport::TestFile (file).existsAsFile());
     };
 
     auto badName = makeData();

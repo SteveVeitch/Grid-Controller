@@ -127,7 +127,7 @@ struct GridGeometry
 };
 
 // A synthetic left-button mouse event at a component-local position, carrying
-// the given event time — the same shape JUCE delivers for a real touch (the
+// the given event time - the same shape the old toolkit delivered for a real touch (the
 // primary button's modifier flag set, one event per touch source).
 [[nodiscard]] gc::MouseEvent makeMouseEvent (gc::Component& component, gc::Point<float> position, std::int64_t eventMs,
                                              gc::ModifierKeys mods = gc::ModifierKeys { true, false })
@@ -2191,7 +2191,7 @@ TEST_CASE ("story 12: the melodic card's geometry clears 44 dp on its interactiv
 
 TEST_CASE ("story 19: the melodic card follows the actual zone count so the source card stays inside the Fold7 pane")
 {
-    // The Fold7 unfolded editor pane is ~624 dp tall (800 dp JUCE content
+    // The Fold7 unfolded editor pane is ~624 dp tall (800 dp content
     // minus the safe area, transport strip and tab bar). The layout used to
     // reserve all 8 zone rows, putting the source card below the pane even
     // with one zone (the story-19 hands-check's unreachable loop handles).

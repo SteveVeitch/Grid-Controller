@@ -8,8 +8,8 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -33,7 +33,7 @@
 #include "base/StringArray.h"
 #include "base/Math.h"
 #include "base/Json.h"
-#include "ToolkitTextBridge.h"
+#include "TestSupport.h"
 
 namespace
 {
@@ -42,10 +42,12 @@ using namespace gc::core::project;
 using namespace gc::core::undo;
 using gc::shell::windows::PlainFsAdapter;
 
-juce::File scratchPackDir (const char* name)
+gc::testsupport::TestFile scratchPackDir (const char* name)
 {
-    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                   .getChildFile (gc::toolkitText (gc::String ("gc-story16a-") + name + "-" + gc::String (juce::Random::getSystemRandom().nextInt())));
+    static std::atomic<int> counter { 0 };
+    const gc::String suffix (counter.fetch_add (1) + 1);
+    auto dir = gc::testsupport::TestFile::getTempDirectory()
+                   .getChildFile (gc::String ("gc-story16a-") + name + "-" + suffix);
     dir.deleteRecursively();
     dir.createDirectory();
     return dir;
@@ -84,16 +86,15 @@ std::vector<char> wavBytes (int numSamples)
 }
 
 // Story 43: the .xpa fixtures are built with the core's own gc::ZipWriter.
-std::vector<char> readFileBytes (const juce::File& file)
+std::vector<char> readFileBytes (const gc::testsupport::TestFile& file)
 {
-    juce::MemoryBlock block;
-    if (! file.loadFileAsData (block))
+    std::vector<char> bytes;
+    if (! file.loadFileAsData (bytes))
         return {};
-    const auto* data = static_cast<const char*> (block.getData());
-    return std::vector<char> (data, data + block.getSize());
+    return bytes;
 }
 
-bool writeZip (const juce::File& target, const std::vector<std::pair<juce::File, gc::String>>& entries,
+bool writeZip (const gc::testsupport::TestFile& target, const std::vector<std::pair<gc::testsupport::TestFile, gc::String>>& entries,
                int compressionLevel = 0)
 {
     gc::ZipWriter writer;
@@ -106,15 +107,7 @@ bool writeZip (const juce::File& target, const std::vector<std::pair<juce::File,
     std::vector<char> archive;
     if (! writer.finish (archive))
         return false;
-    juce::FileOutputStream out (target);
-    if (! out.openedOk())
-        return false;
-    out.setPosition (0);
-    out.truncate();
-    if (! archive.empty())
-        out.write (archive.data(), archive.size());
-    out.flush();
-    return out.getStatus().wasOk();
+    return target.overwriteWithBytes (archive.data(), archive.size());
 }
 
 // A two-kit synthesized pack (the F9 layout): Expansion.xml + Cache.json +
@@ -125,13 +118,13 @@ bool writeZip (const juce::File& target, const std::vector<std::pair<juce::File,
 // >16 spill).
 struct FixturePack
 {
-    juce::File dir;
+    gc::testsupport::TestFile dir;
     gc::StringArray wavNames { "Kick One.WAV", "Snare One.WAV", "Tom One.WAV" };
 
-    FixturePack (const juce::File& root)
-        : dir (root.getChildFile (gc::toolkitText ("pack")))
+    FixturePack (const gc::testsupport::TestFile& root)
+        : dir (root.getChildFile ("pack"))
     {
-        const auto previews = dir.getChildFile (gc::toolkitText ("[Previews]"));
+        const auto previews = dir.getChildFile ("[Previews]");
         dir.createDirectory();
         previews.createDirectory();
         auto fs = PlainFsAdapter();
@@ -139,26 +132,26 @@ struct FixturePack
         for (int length : { 4800, 5400, 6000 })
             bytes.push_back (wavBytes (length));
         for (std::size_t w = 0; w < wavNames.size(); ++w)
-            gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText (wavNames[(int) w]))),
+            gc::ignoreUnused (writeAtomically (fs, (dir.getChildFile (wavNames[(int) w])).getFullPathName(),
                                                  bytes[w].data(), bytes[w].size()));
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (previews.getChildFile (gc::toolkitText ("Preview One.WAV"))),
+        gc::ignoreUnused (writeAtomically (fs, (previews.getChildFile ("Preview One.WAV")).getFullPathName(),
                                              bytes[0].data(), bytes[0].size()));
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("Alpha Kit.mpcpattern"))),
+        gc::ignoreUnused (writeAtomically (fs, (dir.getChildFile ("Alpha Kit.mpcpattern")).getFullPathName(),
                                              gc::String ("pattern")));
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("Expansion.xml"))),
+        gc::ignoreUnused (writeAtomically (fs, (dir.getChildFile ("Expansion.xml")).getFullPathName(),
                                              gc::String ("<?xml version=\"1.0\"?>\n"
                                                            "<expansion version=\"2.0.0.0\"><identifier>com.test.pack</identifier>"
                                                            "<title>Test Pack</title><type>drum</type></expansion>")));
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("Cache.json"))),
+        gc::ignoreUnused (writeAtomically (fs, (dir.getChildFile ("Cache.json")).getFullPathName(),
                                              gc::String ("{ \"value0\": { \"version\": 2, \"programs\": [ \"Alpha Kit.xpm\", \"Beta Kit.xpm\" ], "
                                                            "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\", \"Tom One.WAV\" ] } }")));
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("TagsCache.json"))),
+        gc::ignoreUnused (writeAtomically (fs, (dir.getChildFile ("TagsCache.json")).getFullPathName(),
                                              gc::String ("{ \"value0\": { \"items\": ["
                                                            "{ \"type\": 0, \"name\": \"Kick One\", \"fileName\": \"Kick One.WAV\","
                                                            "  \"tags\": { \"value0\": [], \"value1\": [], \"value2\": [],"
                                                            "             \"value3\": [\"Drum\"], \"value4\": [\"Test\"], \"value5\": [] } }"
                                                            "] } }")));
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("Alpha Kit.xpm"))),
+        gc::ignoreUnused (writeAtomically (fs, (dir.getChildFile ("Alpha Kit.xpm")).getFullPathName(),
                                              gc::String ("<?xml version=\"1.0\"?>\n"
                                                            "<MPCVObject>\n  <Program type=\"Drum\">\n    <ProgramName>Alpha Kit</ProgramName>\n"
                                                            "    <Instrument number=\"1\">\n      <MuteGroup>0</MuteGroup><Polyphony>1</Polyphony>\n"
@@ -187,7 +180,7 @@ struct FixturePack
                                                            "      </Layers>\n"
                                                            "    </Instrument>\n"
                                                            "  </Program>\n</MPCVObject>")));
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("Beta Kit.xpm"))),
+        gc::ignoreUnused (writeAtomically (fs, (dir.getChildFile ("Beta Kit.xpm")).getFullPathName(),
                                              gc::String ("<?xml version=\"1.0\"?>\n"
                                                            "<MPCVObject>\n  <Program type=\"Drum\">\n"
                                                            "    <ProgramName>Beta Kit With A Deliberately Overlong Program Name</ProgramName>\n"
@@ -209,8 +202,8 @@ struct SmokeHarness
         void log (gc::core::io::LogSeverity, const gc::String&) override {}
         [[nodiscard]] gc::String appDataDirectory() const override
         {
-            return gc::toolkitFullPath (juce::File::getSpecialLocation (juce::File::tempDirectory)
-                       .getChildFile (gc::toolkitText ("gc-story16a-appdata")));
+            return (gc::testsupport::TestFile::getTempDirectory()
+                       .getChildFile ("gc-story16a-appdata")).getFullPathName();
         }
     };
 
@@ -229,10 +222,10 @@ struct SmokeHarness
           importer (fs, fs, ProjectController::libraryStoreDirectoryFor (harnessServices)),
           pack (fs, importer)
     {
-        gc::toolkitFile (ProjectController::libraryStoreDirectoryFor (harnessServices)).createDirectory();
+        gc::testsupport::TestFile (ProjectController::libraryStoreDirectoryFor (harnessServices)).createDirectory();
     }
 
-    juce::File dir;
+    gc::testsupport::TestFile dir;
     FixturePack fixture;
 };
 } // namespace
@@ -243,7 +236,7 @@ TEST_CASE ("story 16a: the manifest parse - all five formats, [Previews] skipped
     SmokeHarness h ("manifest");
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (h.fixture.dir), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((h.fixture.dir).getFullPathName(), analysis, reason).ok, reason);
 
     CHECK (analysis.packTitle == "Test Pack");
     CHECK (analysis.packIdentifier == "com.test.pack");
@@ -284,12 +277,12 @@ TEST_CASE ("story 16a: the manifest parse - all five formats, [Previews] skipped
 TEST_CASE ("story 16a: the .xpa zip-over-port path lands the same kits; a corrupt archive refuses naming the stage")
 {
     SmokeHarness h ("xpa");
-    const auto xpaFile = h.dir.getChildFile (gc::toolkitText ("Test Pack.xpa"));
+    const auto xpaFile = h.dir.getChildFile ("Test Pack.xpa");
     {
-        std::vector<std::pair<juce::File, gc::String>> entries;
+        std::vector<std::pair<gc::testsupport::TestFile, gc::String>> entries;
         const auto addEntry = [&entries, &h] (const char* name)
         {
-            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), gc::String (name));
+            entries.emplace_back (h.fixture.dir.getChildFile (name), gc::String (name));
         };
         addEntry ("Expansion.xml");
         addEntry ("Cache.json");
@@ -298,13 +291,13 @@ TEST_CASE ("story 16a: the .xpa zip-over-port path lands the same kits; a corrup
         addEntry ("Beta Kit.xpm");
         addEntry ("Alpha Kit.mpcpattern");
         for (const auto& name : h.fixture.wavNames)
-            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), name);
+            entries.emplace_back (h.fixture.dir.getChildFile (name), name);
         REQUIRE (writeZip (xpaFile, entries));
     }
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (xpaFile), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((xpaFile).getFullPathName(), analysis, reason).ok, reason);
     CHECK (analysis.fromArchive);
     CHECK (analysis.packTitle == "Test Pack");
     CHECK (analysis.kits.size() == 2);
@@ -321,11 +314,11 @@ TEST_CASE ("story 16a: the .xpa zip-over-port path lands the same kits; a corrup
     CHECK (h.index.size() == 3);
 
     // A corrupt/foreign archive refuses at the archive stage.
-    const auto corrupt = h.dir.getChildFile (gc::toolkitText ("corrupt.xpa"));
-    gc::ignoreUnused (gc::core::project::writeAtomically (h.fs, gc::toolkitFullPath (corrupt), "not a zip", 9));
+    const auto corrupt = h.dir.getChildFile ("corrupt.xpa");
+    gc::ignoreUnused (gc::core::project::writeAtomically (h.fs, (corrupt).getFullPathName(), "not a zip", 9));
     PackImporter::Analysis refused;
     gc::String refusedReason;
-    CHECK_FALSE (h.pack.analyze (gc::toolkitFullPath (corrupt), refused, refusedReason).ok);
+    CHECK_FALSE (h.pack.analyze ((corrupt).getFullPathName(), refused, refusedReason).ok);
     CHECK (refusedReason.contains ("archive"));
 
     h.dir.deleteRecursively();
@@ -336,7 +329,7 @@ TEST_CASE ("story 16a: the composite command - one undoable import, undo/redo ex
     SmokeHarness h ("command");
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (h.fixture.dir), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((h.fixture.dir).getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit commit;
     REQUIRE (h.pack.commit (analysis, { 0, 1 }, h.index, commit, reason).ok);
 
@@ -402,12 +395,12 @@ TEST_CASE ("story 16a: the mid-pack abort - no partial project state, the earlie
 {
     SmokeHarness h ("abort");
     // A one-program pack with one good and one malformed sample.
-    const auto broken = h.dir.getChildFile (gc::toolkitText ("broken"));
+    const auto broken = h.dir.getChildFile ("broken");
     broken.createDirectory();
     auto fs = PlainFsAdapter();
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (broken.getChildFile (gc::toolkitText ("Expansion.xml"))),
+    gc::ignoreUnused (writeAtomically (fs, (broken.getChildFile ("Expansion.xml")).getFullPathName(),
                                          gc::String ("<expansion><identifier>x</identifier><title>Broken</title></expansion>")));
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (broken.getChildFile (gc::toolkitText ("Alpha Kit.xpm"))),
+    gc::ignoreUnused (writeAtomically (fs, (broken.getChildFile ("Alpha Kit.xpm")).getFullPathName(),
                                          gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Alpha Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -417,15 +410,15 @@ TEST_CASE ("story 16a: the mid-pack abort - no partial project state, the earlie
                                                        "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
                                                        "<SampleName>Snare One</SampleName></Layer>"
                                                        "</Layers></Instrument></Program></MPCVObject>")));
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (broken.getChildFile (gc::toolkitText ("Cache.json"))),
+    gc::ignoreUnused (writeAtomically (fs, (broken.getChildFile ("Cache.json")).getFullPathName(),
                                          gc::String ("{ \"value0\": { \"programs\": [ \"Alpha Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\", \"Snare One.WAV\" ] } }")));
     const auto kick = wavBytes (4800);
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (broken.getChildFile (gc::toolkitText ("Kick One.WAV"))), kick.data(), kick.size()));
+    gc::ignoreUnused (writeAtomically (fs, (broken.getChildFile ("Kick One.WAV")).getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (broken), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((broken).getFullPathName(), analysis, reason).ok, reason);
     REQUIRE (analysis.kits.size() == 1);
 
     ProjectDoc doc;
@@ -448,7 +441,7 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
     // 9 .xpm programs refuse (the 8-kit budget).
     auto fs = PlainFsAdapter();
     for (int i = 0; i < 9; ++i)
-        gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (h.fixture.dir.getChildFile (gc::toolkitText (gc::String ("Kit") + gc::String (i) + ".xpm"))),
+        gc::ignoreUnused (writeAtomically (fs, (h.fixture.dir.getChildFile (gc::String ("Kit") + gc::String (i) + ".xpm")).getFullPathName(),
                                              gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>K" + gc::String (i)
                                                               + "</ProgramName><Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                               "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -457,13 +450,13 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
                                                               "</Program></MPCVObject>")));
     gc::String reason;
     PackImporter::Analysis refused;
-    CHECK_FALSE (h.pack.analyze (gc::toolkitFullPath (h.fixture.dir), refused, reason).ok);
+    CHECK_FALSE (h.pack.analyze ((h.fixture.dir).getFullPathName(), refused, reason).ok);
     CHECK (reason.contains ("-kit import budget"));
 
     // A 129th instrument refuses (the MPC pad count).
-    const auto big = h.dir.getChildFile (gc::toolkitText ("big"));
+    const auto big = h.dir.getChildFile ("big");
     big.createDirectory();
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (big.getChildFile (gc::toolkitText ("Expansion.xml"))),
+    gc::ignoreUnused (writeAtomically (fs, (big.getChildFile ("Expansion.xml")).getFullPathName(),
                                          gc::String ("<expansion><identifier>x</identifier><title>Big</title></expansion>")));
     gc::String xpm = "<MPCVObject><Program type=\"Drum\"><ProgramName>Big</ProgramName>";
     for (int n = 1; n <= 129; ++n)
@@ -472,13 +465,13 @@ TEST_CASE ("story 16a: the D10 caps - the kit cap, the instrument cap, the name 
             << "<TuneCoarse>0</TuneCoarse><VelStart>0</VelStart><VelEnd>127</VelEnd>"
             << "<SampleName>Kick One</SampleName></Layer></Layers></Instrument>";
     xpm << "</Program></MPCVObject>";
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (big.getChildFile (gc::toolkitText ("Big Kit.xpm"))), xpm));
+    gc::ignoreUnused (writeAtomically (fs, (big.getChildFile ("Big Kit.xpm")).getFullPathName(), xpm));
     const auto bigKick = wavBytes (4800);
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (big.getChildFile (gc::toolkitText ("Kick One.WAV"))),
+    gc::ignoreUnused (writeAtomically (fs, (big.getChildFile ("Kick One.WAV")).getFullPathName(),
                                          bigKick.data(), bigKick.size()));
     PackImporter::Analysis bigAnalysis;
     gc::String bigReason;
-    const auto refusedOk = h.pack.analyze (gc::toolkitFullPath (big), bigAnalysis, bigReason);
+    const auto refusedOk = h.pack.analyze ((big).getFullPathName(), bigAnalysis, bigReason);
     CHECK_FALSE (refusedOk.ok);
     CHECK (bigReason.contains ("the MPC pad count"));
 
@@ -498,7 +491,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
     SmokeHarness h ("v11");
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (h.fixture.dir), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((h.fixture.dir).getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit commit;
     REQUIRE (h.pack.commit (analysis, { 0, 1 }, h.index, commit, reason).ok);
 
@@ -521,7 +514,7 @@ TEST_CASE ("story 16a: the v11 container round-trips the bank names; a v10 file 
     REQUIRE (stack.push (std::make_unique<ImportPadKitCommand> (commit.assets, slots, namesBefore, namesAfter)).ok);
 
     // The v11 container round-trips (the names included).
-    const auto path = gc::toolkitFullPath (h.dir.getChildFile (gc::toolkitText ("proj.gcp")));
+    const auto path = (h.dir.getChildFile ("proj.gcp")).getFullPathName();
     REQUIRE (Container::save (h.fs, path, doc, &stack).ok);
     ProjectDoc reloaded;
     REQUIRE (Container::load (h.fs, path, reloaded, nullptr, reason).ok);
@@ -617,7 +610,7 @@ TEST_CASE ("story 16a: analyze and commit on different instances (the shells' tw
     SmokeHarness h ("twophase");
     gc::String reason;
     PackImporter::Analysis analysis;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (h.fixture.dir), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((h.fixture.dir).getFullPathName(), analysis, reason).ok, reason);
 
     PackImporter fresh (h.fs, h.importer);   // a DIFFERENT object, same source port
     PackImporter::Commit commit;
@@ -627,12 +620,12 @@ TEST_CASE ("story 16a: analyze and commit on different instances (the shells' tw
     CHECK (h.index.size() == 3);
 
     // The archive variant: the port-read .xpa bytes travel in the Analysis too.
-    const auto xpaFile = h.dir.getChildFile (gc::toolkitText ("Two Phase.xpa"));
+    const auto xpaFile = h.dir.getChildFile ("Two Phase.xpa");
     {
-        std::vector<std::pair<juce::File, gc::String>> entries;
+        std::vector<std::pair<gc::testsupport::TestFile, gc::String>> entries;
         const auto addEntry = [&entries, &h] (const char* name)
         {
-            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), gc::String (name));
+            entries.emplace_back (h.fixture.dir.getChildFile (name), gc::String (name));
         };
         addEntry ("Expansion.xml");
         addEntry ("Cache.json");
@@ -640,13 +633,13 @@ TEST_CASE ("story 16a: analyze and commit on different instances (the shells' tw
         addEntry ("Alpha Kit.xpm");
         addEntry ("Beta Kit.xpm");
         for (const auto& name : h.fixture.wavNames)
-            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), name);
+            entries.emplace_back (h.fixture.dir.getChildFile (name), name);
         REQUIRE (writeZip (xpaFile, entries));
     }
 
     PackImporter::Analysis archiveAnalysis;
     gc::String archiveReason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (xpaFile), archiveAnalysis, archiveReason).ok, archiveReason);
+    REQUIRE_MESSAGE (h.pack.analyze ((xpaFile).getFullPathName(), archiveAnalysis, archiveReason).ok, archiveReason);
     PackImporter freshArchive (h.fs, h.importer);
     PackImporter::Commit archiveCommit;
     REQUIRE_MESSAGE (freshArchive.commit (archiveAnalysis, { 0, 1 }, h.index, archiveCommit, archiveReason).ok,
@@ -667,7 +660,7 @@ TEST_CASE ("story 16a: a re-import preserves the user's tags")
     SmokeHarness h ("tags");
     gc::String reason;
     PackImporter::Analysis analysis;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (h.fixture.dir), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((h.fixture.dir).getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit first;
     REQUIRE_MESSAGE (h.pack.commit (analysis, { 0, 1 }, h.index, first, reason).ok, reason);
     REQUIRE (h.index.size() == 3);
@@ -702,15 +695,15 @@ TEST_CASE ("story 16a: a re-import preserves the user's tags")
 TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
 {
     SmokeHarness h ("dup");
-    const auto dup = h.dir.getChildFile (gc::toolkitText ("dup"));
+    const auto dup = h.dir.getChildFile ("dup");
     dup.createDirectory();
     auto fs = PlainFsAdapter();
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dup.getChildFile (gc::toolkitText ("Expansion.xml"))),
+    gc::ignoreUnused (writeAtomically (fs, (dup.getChildFile ("Expansion.xml")).getFullPathName(),
                                          gc::String ("<expansion><identifier>x</identifier><title>Dup</title></expansion>")));
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dup.getChildFile (gc::toolkitText ("Cache.json"))),
+    gc::ignoreUnused (writeAtomically (fs, (dup.getChildFile ("Cache.json")).getFullPathName(),
                                          gc::String ("{ \"value0\": { \"programs\": [ \"Dup Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\" ] } }")));
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dup.getChildFile (gc::toolkitText ("Dup Kit.xpm"))),
+    gc::ignoreUnused (writeAtomically (fs, (dup.getChildFile ("Dup Kit.xpm")).getFullPathName(),
                                          gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Dup Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -722,11 +715,11 @@ TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
                                                        "<SampleName>Kick One</SampleName></Layer></Layers></Instrument>"
                                                        "</Program></MPCVObject>")));
     const auto kick = wavBytes (4800);
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (dup.getChildFile (gc::toolkitText ("Kick One.WAV"))), kick.data(), kick.size()));
+    gc::ignoreUnused (writeAtomically (fs, (dup.getChildFile ("Kick One.WAV")).getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    CHECK_FALSE (h.pack.analyze (gc::toolkitFullPath (dup), analysis, reason).ok);
+    CHECK_FALSE (h.pack.analyze ((dup).getFullPathName(), analysis, reason).ok);
     CHECK (reason.contains ("duplicate instrument number"));
 
     h.dir.deleteRecursively();
@@ -739,15 +732,15 @@ TEST_CASE ("story 16a: a duplicate instrument number refuses at analysis")
 TEST_CASE ("story 16a: a SampleName carrying the file extension resolves by its bare name (counted)")
 {
     SmokeHarness h ("extension");
-    const auto ext = h.dir.getChildFile (gc::toolkitText ("ext"));
+    const auto ext = h.dir.getChildFile ("ext");
     ext.createDirectory();
     auto fs = PlainFsAdapter();
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (ext.getChildFile (gc::toolkitText ("Expansion.xml"))),
+    gc::ignoreUnused (writeAtomically (fs, (ext.getChildFile ("Expansion.xml")).getFullPathName(),
                                          gc::String ("<expansion><identifier>x</identifier><title>Ext</title></expansion>")));
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (ext.getChildFile (gc::toolkitText ("Cache.json"))),
+    gc::ignoreUnused (writeAtomically (fs, (ext.getChildFile ("Cache.json")).getFullPathName(),
                                          gc::String ("{ \"value0\": { \"programs\": [ \"Ext Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick One.WAV\" ] } }")));
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (ext.getChildFile (gc::toolkitText ("Ext Kit.xpm"))),
+    gc::ignoreUnused (writeAtomically (fs, (ext.getChildFile ("Ext Kit.xpm")).getFullPathName(),
                                          gc::String ("<MPCVObject><Program type=\"Drum\"><ProgramName>Ext Kit</ProgramName>"
                                                        "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers>"
                                                        "<Layer number=\"1\"><Active>True</Active><Volume>1</Volume><Pan>0.5</Pan>"
@@ -755,11 +748,11 @@ TEST_CASE ("story 16a: a SampleName carrying the file extension resolves by its 
                                                        "<SampleName>Kick One.WAV</SampleName></Layer></Layers></Instrument>"
                                                        "</Program></MPCVObject>")));
     const auto kick = wavBytes (4800);
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (ext.getChildFile (gc::toolkitText ("Kick One.WAV"))), kick.data(), kick.size()));
+    gc::ignoreUnused (writeAtomically (fs, (ext.getChildFile ("Kick One.WAV")).getFullPathName(), kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (ext), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((ext).getFullPathName(), analysis, reason).ok, reason);
     PackImporter::Commit commit;
     REQUIRE_MESSAGE (h.pack.commit (analysis, { 0 }, h.index, commit, reason).ok, reason);
     CHECK (h.index.size() == 1);
@@ -831,17 +824,17 @@ TEST_CASE ("story 16a: the composite command refuses malformed slots")
 TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing-space sample-name mapping")
 {
     SmokeHarness h ("nested-trailing");
-    const auto nested = h.dir.getChildFile (gc::toolkitText ("nested"));
+    const auto nested = h.dir.getChildFile ("nested");
     nested.createDirectory();
     auto fs = PlainFsAdapter();
 
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (nested.getChildFile (gc::toolkitText ("Expansion.xml"))),
+    gc::ignoreUnused (writeAtomically (fs, (nested.getChildFile ("Expansion.xml")).getFullPathName(),
                                          gc::String ("<expansion><identifier>x</identifier><title>Nested Pack</title></expansion>")));
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (nested.getChildFile (gc::toolkitText ("Cache.json"))),
+    gc::ignoreUnused (writeAtomically (fs, (nested.getChildFile ("Cache.json")).getFullPathName(),
                                          gc::String ("{ \"value0\": { \"programs\": [ \"Nested Kit.xpm\" ], "
                                                        "\"samples\": [ \"Kick .WAV\" ] } }")));
     // MPC 2.x shape: <Instruments><Instrument number="1"><Layers><Layer ...
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (nested.getChildFile (gc::toolkitText ("Nested Kit.xpm"))),
+    gc::ignoreUnused (writeAtomically (fs, (nested.getChildFile ("Nested Kit.xpm")).getFullPathName(),
                                          gc::String ("<?xml version=\"1.0\"?>\n"
                                                        "<MPCVObject><Program type=\"Drum\">"
                                                        "<ProgramName>Nested Kit</ProgramName>"
@@ -856,12 +849,12 @@ TEST_CASE ("story 16a regression: MPC 2.x nested Instruments layout and trailing
                                                        "</Program></MPCVObject>")));
     // The file's bare name has a trailing space before the extension: "Kick .WAV".
     const auto kick = wavBytes (4800);
-    gc::ignoreUnused (writeAtomically (fs, gc::toolkitFullPath (nested.getChildFile (gc::toolkitText ("Kick .WAV"))),
+    gc::ignoreUnused (writeAtomically (fs, (nested.getChildFile ("Kick .WAV")).getFullPathName(),
                                          kick.data(), kick.size()));
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (nested), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((nested).getFullPathName(), analysis, reason).ok, reason);
 
     // The nested layout must produce the same kit as the flat fixture: 1 kit,
     // 1 pad, 1 layer mapping SampleName "Kick".
@@ -1048,12 +1041,12 @@ TEST_CASE ("story 43: ZipWriter and ZipReader round trip stored and deflated ent
 TEST_CASE ("story 43: a .xpa built with deflated entries analyses and commits identically")
 {
     SmokeHarness h ("xpa-deflated");
-    const auto xpaFile = h.dir.getChildFile (gc::toolkitText ("Deflated Pack.xpa"));
+    const auto xpaFile = h.dir.getChildFile ("Deflated Pack.xpa");
     {
-        std::vector<std::pair<juce::File, gc::String>> entries;
+        std::vector<std::pair<gc::testsupport::TestFile, gc::String>> entries;
         const auto addEntry = [&entries, &h] (const char* name)
         {
-            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), gc::String (name));
+            entries.emplace_back (h.fixture.dir.getChildFile (name), gc::String (name));
         };
         addEntry ("Expansion.xml");
         addEntry ("Cache.json");
@@ -1062,13 +1055,13 @@ TEST_CASE ("story 43: a .xpa built with deflated entries analyses and commits id
         addEntry ("Beta Kit.xpm");
         addEntry ("Alpha Kit.mpcpattern");
         for (const auto& name : h.fixture.wavNames)
-            entries.emplace_back (h.fixture.dir.getChildFile (gc::toolkitText (name)), name);
+            entries.emplace_back (h.fixture.dir.getChildFile (name), name);
         REQUIRE (writeZip (xpaFile, entries, 6));
     }
 
     PackImporter::Analysis analysis;
     gc::String reason;
-    REQUIRE_MESSAGE (h.pack.analyze (gc::toolkitFullPath (xpaFile), analysis, reason).ok, reason);
+    REQUIRE_MESSAGE (h.pack.analyze ((xpaFile).getFullPathName(), analysis, reason).ok, reason);
     CHECK (analysis.fromArchive);
     CHECK (analysis.packTitle == "Test Pack");
     CHECK (analysis.kits.size() == 2);

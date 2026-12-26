@@ -7,7 +7,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 #include <cstdint>
 #include <memory>
@@ -20,7 +19,6 @@
 #include "undo/UndoStack.h"
 #include "base/String.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 using gc::core::project::ProjectDoc;
 using gc::core::undo::UndoStack;
@@ -29,7 +27,7 @@ using namespace gc::acceptance;
 
 namespace
 {
-juce::File scratchDir (const char* name)
+gc::testsupport::TestFile scratchDir (const char* name)
 {
     return gc::testsupport::scratchDirUnder ("gc-acceptance-", name);
 }
@@ -244,11 +242,11 @@ TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
     const auto hashes = fixtureHashes();
     const auto dir = scratchDir ("reopen");
     LogRecorder services;
-    services.appData = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("appdata")));
-    gc::toolkitFile (services.appData).createDirectory();
+    services.appData = (dir.getChildFile ("appdata")).getFullPathName();
+    gc::testsupport::TestFile (services.appData).createDirectory();
 
     gc::shell::windows::PlainFsAdapter fs;
-    const auto project = dir.getChildFile (gc::toolkitText ("acceptance.gcp"));
+    const auto project = dir.getChildFile ("acceptance.gcp");
 
     ProjectDoc expected;
     gc::String reason;
@@ -256,7 +254,7 @@ TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
 
     {
         gc::core::project::ProjectController controller (fs, services);
-        REQUIRE (controller.create (gc::toolkitFullPath (project)).ok);
+        REQUIRE (controller.create ((project).getFullPathName()).ok);
         for (auto& command : makeSetupCommands (hashes))
             REQUIRE (controller.undo().push (std::move (command)).ok);
         for (const auto& gesture : mixGestures())
@@ -265,6 +263,6 @@ TEST_CASE ("acceptance doc saves and reopens equal to the expected doc")
     }
 
     gc::core::project::ProjectController reopened (fs, services);
-    REQUIRE (reopened.openOrRestore (gc::toolkitFullPath (project)).ok);
+    REQUIRE (reopened.openOrRestore ((project).getFullPathName()).ok);
     CHECK (reopened.doc() == expected);
 }

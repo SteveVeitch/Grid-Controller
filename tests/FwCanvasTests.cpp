@@ -1,8 +1,7 @@
 // Story 45 (Epic 3 P3): pixel-accurate tests for the own ui/fw canvas and text
 // stack (Colour, Geometry, Justification, Image, Canvas, Graphics, Font,
 // TextCache). The doctest main lives in PadGridTests.cpp; this is a case-only
-// TU. All fw types are explicitly qualified with gc:: because the test binary
-// also links the old toolkit (which has Colour/Font/Image/Justification).
+// TU. All fw types are explicitly qualified with gc::.
 
 #include <doctest/doctest.h>
 

@@ -8,12 +8,14 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
-
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -22,9 +24,9 @@
 #include "io/IPlatformServicesPort.h"
 #include "io/PortStatus.h"
 #include "project/ProjectDoc.h"
+#include "base/Path.h"
 #include "base/String.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace gc::testsupport
 {
@@ -33,11 +35,145 @@ using gc::core::io::FileHandle;
 using gc::core::io::kInvalidFileHandle;
 using gc::core::io::PortStatus;
 
-// A unique scratch directory per test under a per-TU prefix.
-inline juce::File scratchDirUnder (const char* prefix, const char* name)
+// Story 50: test-only path value with the few file verbs the fixtures need
+// (std::filesystem). Lexical joining is gc::Path; AD-11 does not bind tests.
+class TestFile final
 {
-    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getChildFile (gc::toolkitText (gc::String (prefix) + name));
+public:
+    struct Result
+    {
+        bool ok = false;
+        [[nodiscard]] bool wasOk() const { return ok; }
+    };
+
+    TestFile() = default;
+    TestFile (const char* path) : path_ (path) {}
+    TestFile (const gc::String& path) : path_ (path) {}
+
+    [[nodiscard]] static TestFile getTempDirectory()
+    {
+        std::error_code ec;
+        const auto temp = std::filesystem::temp_directory_path (ec);
+        return TestFile (gc::String (toUtf8 (temp)));
+    }
+
+    [[nodiscard]] TestFile getChildFile (const gc::String& relativeOrAbsolute) const
+    {
+        return TestFile (gc::Path (path_).getChildFile (relativeOrAbsolute).getFullPathName());
+    }
+
+    [[nodiscard]] TestFile getParentDirectory() const
+    {
+        return TestFile (gc::Path (path_).getParentDirectory().getFullPathName());
+    }
+
+    [[nodiscard]] gc::String getFullPathName() const { return gc::Path (path_).getFullPathName(); }
+    [[nodiscard]] gc::String getFileName() const { return gc::Path (path_).getFileName(); }
+
+    [[nodiscard]] bool exists() const
+    {
+        std::error_code ec;
+        return std::filesystem::exists (toFsPath(), ec);
+    }
+
+    [[nodiscard]] bool existsAsFile() const
+    {
+        std::error_code ec;
+        return std::filesystem::is_regular_file (toFsPath(), ec);
+    }
+
+    [[nodiscard]] bool isDirectory() const
+    {
+        std::error_code ec;
+        return std::filesystem::is_directory (toFsPath(), ec);
+    }
+
+    Result createDirectory() const
+    {
+        std::error_code ec;
+        std::filesystem::create_directories (toFsPath(), ec);
+        std::error_code checkEc;
+        const bool ok = std::filesystem::is_directory (toFsPath(), checkEc);
+        return Result { ok };
+    }
+
+    bool deleteFile() const
+    {
+        std::error_code ec;
+        if (! exists())
+            return true;
+        return std::filesystem::remove (toFsPath(), ec) && ! ec;
+    }
+
+    bool deleteRecursively() const
+    {
+        std::error_code ec;
+        std::filesystem::remove_all (toFsPath(), ec);
+        return ! ec && ! exists();
+    }
+
+    bool replaceWithText (const gc::String& contents) const
+    {
+        std::ofstream out (toFsPath(), std::ios::binary | std::ios::trunc);
+        if (! out)
+            return false;
+        if (contents.isNotEmpty())
+            out.write (contents.toRawUTF8(), static_cast<std::streamsize> (contents.getNumBytesAsUTF8()));
+        return out.good();
+    }
+
+    [[nodiscard]] gc::String loadFileAsString() const
+    {
+        std::vector<char> bytes;
+        if (! loadFileAsData (bytes))
+            return {};
+        return gc::String (std::string (bytes.data(), bytes.size()));
+    }
+
+    bool loadFileAsData (std::vector<char>& dest) const
+    {
+        std::ifstream in (toFsPath(), std::ios::binary);
+        if (! in)
+            return false;
+        dest.assign (std::istreambuf_iterator<char> (in), std::istreambuf_iterator<char>());
+        return in.good() || in.eof();
+    }
+
+    bool overwriteWithBytes (const void* data, std::size_t size) const
+    {
+        std::ofstream out (toFsPath(), std::ios::binary | std::ios::trunc);
+        if (! out)
+            return false;
+        if (size > 0)
+            out.write (static_cast<const char*> (data), static_cast<std::streamsize> (size));
+        return out.good();
+    }
+
+    bool operator== (const TestFile& other) const { return path_ == other.path_; }
+    bool operator!= (const TestFile& other) const { return ! (*this == other); }
+
+private:
+    [[nodiscard]] std::filesystem::path toFsPath() const
+    {
+        const gc::String full = gc::Path (path_).getFullPathName();
+        const char* raw = full.toRawUTF8();
+        return std::filesystem::path (std::u8string_view (reinterpret_cast<const char8_t*> (raw),
+                                                          static_cast<std::size_t> (full.getNumBytesAsUTF8())));
+    }
+
+    [[nodiscard]] static std::string toUtf8 (const std::filesystem::path& path)
+    {
+        const auto u8 = path.u8string();
+        return std::string (reinterpret_cast<const char*> (u8.data()), u8.size());
+    }
+
+    gc::String path_;
+};
+
+// A unique scratch directory per test under a per-TU prefix.
+inline TestFile scratchDirUnder (const char* prefix, const char* name)
+{
+    const auto dir = TestFile::getTempDirectory().getChildFile (gc::String (prefix) + name);
     dir.deleteRecursively();
     dir.createDirectory();
     return dir;

@@ -1,8 +1,7 @@
 // Story 46 (Epic 3 P3): tests for the own component tree, input delivery,
 // timers, posted work and the TextEditor / Viewport widgets. The doctest main
 // lives in PadGridTests.cpp; this is a case-only TU. All fw types are
-// explicitly qualified with gc:: because the test binary also links the old
-// toolkit.
+// explicitly qualified with gc::.
 
 #include <doctest/doctest.h>
 

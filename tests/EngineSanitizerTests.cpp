@@ -5,7 +5,6 @@
 #include <doctest/doctest.h>
 
 #include "engine/Engine.h"
-#include "ToolkitTextBridge.h"
 
 TEST_CASE ("hands-check S4: the pure take sanitizer drops past-end launches, clamps overruns, leaves malformed spans alone")
 {

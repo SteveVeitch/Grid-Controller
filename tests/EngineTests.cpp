@@ -7,15 +7,14 @@
 // render test, and the cross-platform determinism golden (the on-device
 // engine_tests executable runs the same scenario — AD-7).
 //
-// The Windows API's min/max macros must stay out from the start — the JUCE
-// headers included later in this TU (e.g. FloatVectorOperationsBase) break
+// The Windows API's min/max macros must stay out from the start - the
+// third-party headers included later in this TU (e.g. FloatVectorOperationsBase) break
 // under them (the shells' precedent).
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <atomic>
@@ -54,7 +53,6 @@
 #include "base/AudioBuffer.h"
 #include "base/Hash.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 //==============================================================================
 // The allocation sentinel (the story's zero-allocation render proof): a
@@ -155,7 +153,7 @@ struct EngineHarness
 
     explicit EngineHarness (const char* projectName = "engine-harness.gcp")
     {
-        services.appData = gc::toolkitFullPath (gc::toolkitFile ("appdata"));
+        services.appData = (gc::testsupport::TestFile ("appdata")).getFullPathName();
         controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
         engine = std::make_unique<Engine> (*controller, fs, services);
         gc::ignoreUnused (controller->create (projectName));
@@ -165,7 +163,7 @@ struct EngineHarness
     {
         const gc::String hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
         const gc::String storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (services);
-        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
+        REQUIRE (gc::core::project::writeAtomically (fs, (gc::testsupport::TestFile (storeDirectory).getChildFile (hashHex)).getFullPathName(),
                                                      wavBytes.data(), wavBytes.size()).ok);
         return hashHex;
     }
@@ -203,7 +201,7 @@ struct EngineHarness
 gc::core::io::IPlatformServicesPort& harnessServicesForScenario()
 {
     static LogRecorder scenarioServices;
-    scenarioServices.appData = gc::toolkitFullPath (gc::toolkitFile ("appdata"));
+    scenarioServices.appData = (gc::testsupport::TestFile ("appdata")).getFullPathName();
     return scenarioServices;
 }
 
@@ -1165,7 +1163,7 @@ TEST_CASE ("sample pool resamples off-rate sources to the project rate once")
     std::memcpy (halfRateBytes.data() + 24, &halfRate, sizeof (halfRate));
     const auto hashHex = gc::SHA256 (halfRateBytes.data(), halfRateBytes.size()).toHexString();
     REQUIRE (gc::core::project::writeAtomically (harness.fs,
-                                                 gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
+                                                 (gc::testsupport::TestFile (storeDirectory).getChildFile (hashHex)).getFullPathName(),
                                                  halfRateBytes.data(), halfRateBytes.size()).ok);
 
     gc::core::engine::SamplePool pool (gc::core::kSamplePoolBytes);
@@ -1234,7 +1232,7 @@ TEST_CASE ("sample pool: 44.1 kHz resample fills the whole buffer (chunk-offset 
     const auto wav = makeStereo44100RampWav (sourceFrames);
     const auto hashHex = gc::SHA256 (wav.data(), wav.size()).toHexString();
     REQUIRE (gc::core::project::writeAtomically (harness.fs,
-                                                 gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
+                                                 (gc::testsupport::TestFile (storeDirectory).getChildFile (hashHex)).getFullPathName(),
                                                  wav.data(), wav.size()).ok);
 
     gc::core::engine::SamplePool pool (gc::core::kSamplePoolBytes);
@@ -3456,7 +3454,7 @@ TEST_CASE ("story 9: the step gate survives the hydration pend - the voice start
     // voice starts at the NEXT boundary (24256 — late, after hydration).
     const auto storeDirectory = gc::core::project::ProjectController::libraryStoreDirectoryFor (harness.services);
     REQUIRE (gc::core::project::writeAtomically (harness.fs,
-                                                 gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
+                                                 (gc::testsupport::TestFile (storeDirectory).getChildFile (hashHex)).getFullPathName(),
                                                  wavBytes.data(), wavBytes.size()).ok);
     harness.runEngine();
     gc::ignoreUnused (harness.pull (24256));
@@ -7362,7 +7360,7 @@ TEST_CASE ("story 15: an injected seek/read failure counts ONE underrun per cont
     MemoryFs fs;
     gc::testsupport::InjectingFs store (fs);
     gc::testsupport::LogRecorder services;
-    services.appData = gc::toolkitFullPath (gc::toolkitFile ("appdata"));
+    services.appData = (gc::testsupport::TestFile ("appdata")).getFullPathName();
     gc::core::project::ProjectController controller (store, services);
     auto engine = std::make_unique<Engine> (controller, store, services);
     gc::ignoreUnused (controller.create ("engine-injection.gcp"));
@@ -8837,7 +8835,7 @@ TEST_CASE ("story 22/A2: a refused project reset leaves the pending take, the ar
     // engine-only performance flags.
     gc::testsupport::MemoryFs fs;
     LogRecorder services;
-    services.appData = gc::toolkitFullPath (gc::toolkitFile ("appdata"));
+    services.appData = (gc::testsupport::TestFile ("appdata")).getFullPathName();
     gc::testsupport::InjectingFs failing (fs);
     auto controller = std::make_unique<gc::core::project::ProjectController> (failing, services);
     auto engine = std::make_unique<Engine> (*controller, failing, services);
@@ -9293,7 +9291,7 @@ TEST_CASE ("story 34: a refused switch leaves a pending take and the armed captu
 {
     gc::testsupport::MemoryFs fs;
     LogRecorder services;
-    services.appData = gc::toolkitFullPath (gc::toolkitFile ("appdata"));
+    services.appData = (gc::testsupport::TestFile ("appdata")).getFullPathName();
     auto controller = std::make_unique<gc::core::project::ProjectController> (fs, services);
     auto engine = std::make_unique<Engine> (*controller, fs, services);
     REQUIRE (controller->create ("engine-refused-switch.gcp").ok);

@@ -6,7 +6,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 
 #include "Constants.h"
@@ -23,7 +22,6 @@
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 #include "FwTestFonts.h"
 #include "MainViewHarness.h"
 
@@ -34,7 +32,7 @@ namespace shell = gc::ui::shell;
 namespace project = gc::core::project;
 namespace undo = gc::core::undo;
 
-juce::File scratchDir (const char* name)
+gc::testsupport::TestFile scratchDir (const char* name)
 {
     return gc::testsupport::scratchDirUnder ("gc-story27-", name);
 }
@@ -46,11 +44,11 @@ struct ControllerFixture
         : dir (scratchDir (name)),
           controller (fs, services)
     {
-        services.appData = gc::toolkitFullPath (dir);
-        REQUIRE (controller.create (gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("project.gcp")))).ok);
+        services.appData = (dir).getFullPathName();
+        REQUIRE (controller.create ((dir.getChildFile ("project.gcp")).getFullPathName()).ok);
     }
 
-    juce::File dir;
+    gc::testsupport::TestFile dir;
     gc::shell::windows::PlainFsAdapter fs;
     gc::testsupport::LogRecorder services;
     project::ProjectController controller;
@@ -693,8 +691,8 @@ TEST_CASE ("refreshProjectList pushes names and the active project")
     const auto dir = scratchDir ("story35-refresh");
     gc::shell::windows::PlainFsAdapter fs;
     gc::testsupport::LogRecorder services;
-    services.appData = gc::toolkitFullPath (dir);
-    REQUIRE (gc::toolkitFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+    services.appData = (dir).getFullPathName();
+    REQUIRE (gc::testsupport::TestFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
 
     project::ProjectController controller (fs, services);
     REQUIRE (controller.createNamed ("Song-One").ok);
@@ -1032,26 +1030,26 @@ TEST_CASE ("planPatternFile is identity when the bank already equals the file")
 TEST_CASE ("patternsDirectoryFor is the patterns folder inside the app data directory")
 {
     gc::testsupport::LogRecorder services;
-    services.appData = gc::toolkitFullPath (scratchDir ("story39-patterns"));
+    services.appData = (scratchDir ("story39-patterns")).getFullPathName();
     const auto dir = shell::patternsDirectoryFor (services);
-    CHECK (dir == gc::toolkitFullPath (gc::toolkitFile (services.appData).getChildFile (gc::toolkitText ("patterns"))));
+    CHECK (dir == (gc::testsupport::TestFile (services.appData).getChildFile ("patterns")).getFullPathName());
     CHECK (shell::patternFilePathFor (services, "Pattern-1")
-           == gc::toolkitFullPath (gc::toolkitFile (dir).getChildFile (gc::toolkitText ("Pattern-1.gcpat"))));
+           == (gc::testsupport::TestFile (dir).getChildFile ("Pattern-1.gcpat")).getFullPathName());
 
     // The refresh creates a missing directory; the listing is sorted and
     // ignores anything that is not a valid .gcpat file.
     gc::shell::windows::PlainFsAdapter fs;
-    const auto freshDir = gc::toolkitFullPath (scratchDir ("story39-refresh-fresh").getChildFile (gc::toolkitText ("patterns")));
+    const auto freshDir = (scratchDir ("story39-refresh-fresh").getChildFile ("patterns")).getFullPathName();
     gc::testsupport::LogRecorder freshServices;
-    freshServices.appData = gc::toolkitFullPath (gc::toolkitFile (freshDir).getParentDirectory());
+    freshServices.appData = (gc::testsupport::TestFile (freshDir).getParentDirectory()).getFullPathName();
     shell::refreshPatternFiles (fs, freshServices, nullptr);
-    CHECK (gc::toolkitFile (freshDir).exists());
+    CHECK (gc::testsupport::TestFile (freshDir).exists());
 
-    REQUIRE (gc::toolkitFile (dir).createDirectory().wasOk());
-    REQUIRE (gc::toolkitFile (dir).getChildFile (gc::toolkitText ("b-file.gcpat")).replaceWithText ("{}"));
-    REQUIRE (gc::toolkitFile (dir).getChildFile (gc::toolkitText ("A-file.gcpat")).replaceWithText ("{}"));
-    REQUIRE (gc::toolkitFile (dir).getChildFile (gc::toolkitText ("notes.txt")).replaceWithText ("x"));
-    REQUIRE (gc::toolkitFile (dir).getChildFile (gc::toolkitText ("bad name.gcpat")).replaceWithText ("{}"));
+    REQUIRE (gc::testsupport::TestFile (dir).createDirectory().wasOk());
+    REQUIRE (gc::testsupport::TestFile (dir).getChildFile ("b-file.gcpat").replaceWithText ("{}"));
+    REQUIRE (gc::testsupport::TestFile (dir).getChildFile ("A-file.gcpat").replaceWithText ("{}"));
+    REQUIRE (gc::testsupport::TestFile (dir).getChildFile ("notes.txt").replaceWithText ("x"));
+    REQUIRE (gc::testsupport::TestFile (dir).getChildFile ("bad name.gcpat").replaceWithText ("{}"));
     const auto listed = shell::storedPatternNames (fs, services);
     REQUIRE (listed.size() == 2);
     CHECK (listed[0] == "A-file");
@@ -1063,8 +1061,8 @@ TEST_CASE ("story 39: pattern files export from and import into the patterns sto
     const auto dir = scratchDir ("story39-export-import");
     gc::shell::windows::PlainFsAdapter fs;
     gc::testsupport::LogRecorder services;
-    services.appData = gc::toolkitFullPath (dir);
-    REQUIRE (gc::toolkitFile (shell::patternsDirectoryFor (services)).createDirectory().wasOk());
+    services.appData = (dir).getFullPathName();
+    REQUIRE (gc::testsupport::TestFile (shell::patternsDirectoryFor (services)).createDirectory().wasOk());
 
     project::PatternFileData data;
     data.name = "Pattern-1";
@@ -1078,50 +1076,50 @@ TEST_CASE ("story 39: pattern files export from and import into the patterns sto
     data.steps.push_back (step);
     REQUIRE (project::PatternFile::writePatternFile (fs, shell::patternFilePathFor (services, "Pattern-1"), data).ok);
 
-    const auto exported = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("exported.gcpat")));
+    const auto exported = (dir.getChildFile ("exported.gcpat")).getFullPathName();
     shell::patternShellExportTo (nullptr, fs, services, "Pattern-1", fs, exported);
-    REQUIRE (gc::toolkitFile (exported).existsAsFile());
+    REQUIRE (gc::testsupport::TestFile (exported).existsAsFile());
     project::PatternFileData roundTrip;
     gc::String reason;
     REQUIRE (project::PatternFile::readPatternFile (fs, exported, roundTrip, reason).ok);
     CHECK (roundTrip == data);
 
     // Export of a missing stored file refuses (nothing written).
-    const auto missing = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("missing.gcpat")));
+    const auto missing = (dir.getChildFile ("missing.gcpat")).getFullPathName();
     shell::patternShellExportTo (nullptr, fs, services, "Nope", fs, missing);
-    CHECK_FALSE (gc::toolkitFile (missing).existsAsFile());
+    CHECK_FALSE (gc::testsupport::TestFile (missing).existsAsFile());
 
     // Import stores the picked file under its own name, ready to list and load.
     project::PatternFileData other;
     other.name = "Imported-1";
     other.steps = data.steps;
-    const auto source = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("picked.gcpat")));
+    const auto source = (dir.getChildFile ("picked.gcpat")).getFullPathName();
     REQUIRE (project::PatternFile::writePatternFile (fs, source, other).ok);
     shell::patternShellImportFrom (nullptr, fs, source, fs, services);
     const auto stored = shell::patternFilePathFor (services, "Imported-1");
-    REQUIRE (gc::toolkitFile (stored).existsAsFile());
+    REQUIRE (gc::testsupport::TestFile (stored).existsAsFile());
     project::PatternFileData loaded;
     REQUIRE (project::PatternFile::readPatternFile (fs, stored, loaded, reason).ok);
     CHECK (loaded == other);
 
     // QA: re-importing a file whose embedded name already exists is refused
     // visibly and leaves the stored pattern untouched (never a silent overwrite).
-    const auto beforeBytes = gc::toolkitFile (stored).loadFileAsString();
+    const auto beforeBytes = gc::testsupport::TestFile (stored).loadFileAsString();
     shell::patternShellImportFrom (nullptr, fs, source, fs, services);
-    CHECK (gc::toolkitFile (stored).loadFileAsString() == beforeBytes);
+    CHECK (gc::testsupport::TestFile (stored).loadFileAsString() == beforeBytes);
     CHECK (services.hasLine ("already exists"));
 
     // QA: a corrupt stored file yields the -1 sentinel (no bogus "0 step(s)").
-    REQUIRE (gc::toolkitFile (shell::patternFilePathFor (services, "Broken")).replaceWithText ("not json"));
+    REQUIRE (gc::testsupport::TestFile (shell::patternFilePathFor (services, "Broken")).replaceWithText ("not json"));
     CHECK (shell::patternShellStepCount (fs, services, "Broken") == -1);
     CHECK (shell::patternShellStepCount (fs, services, "Missing") == -1);
 
     // QA: the Windows/local export path is an atomic write (no temp left
     // behind, the file parses back).
-    const auto atomicDest = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("atomic.gcpat")));
+    const auto atomicDest = (dir.getChildFile ("atomic.gcpat")).getFullPathName();
     shell::patternShellExportTo (nullptr, fs, services, "Pattern-1", fs, atomicDest, true);
-    REQUIRE (gc::toolkitFile (atomicDest).existsAsFile());
-    CHECK_FALSE (gc::toolkitFile (atomicDest + ".tmp").exists());
+    REQUIRE (gc::testsupport::TestFile (atomicDest).existsAsFile());
+    CHECK_FALSE (gc::testsupport::TestFile (atomicDest + ".tmp").exists());
     project::PatternFileData atomicRound;
     REQUIRE (project::PatternFile::readPatternFile (fs, atomicDest, atomicRound, reason).ok);
     CHECK (atomicRound == data);
@@ -1134,17 +1132,17 @@ TEST_CASE ("story 34/35 QA: projectLaunchOpen composes migration, registry and f
         const auto dir = scratchDir ("story35-launch-first");
         gc::shell::windows::PlainFsAdapter fs;
         gc::testsupport::LogRecorder services;
-        services.appData = gc::toolkitFullPath (dir);
-        REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
-        REQUIRE (gc::toolkitFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+        services.appData = (dir).getFullPathName();
+        REQUIRE (gc::testsupport::TestFile (services.appData).createDirectory().wasOk());
+        REQUIRE (gc::testsupport::TestFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
         project::ProjectController controller (fs, services);
         const auto launch = shell::projectLaunchOpen (controller, services,
-                                                      gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("ui-grid.gcp"))));
+                                                      (dir.getChildFile ("ui-grid.gcp")).getFullPathName());
         REQUIRE (launch.ok);
         CHECK (launch.createdNewProject);
         CHECK (controller.isOpen());
         CHECK (controller.projectName() == "Project-1");
-        CHECK (gc::toolkitFile (launch.projectLogicalPath).existsAsFile());
+        CHECK (gc::testsupport::TestFile (launch.projectLogicalPath).existsAsFile());
     }
 
     // A damaged/missing active entry never creates a new project over a
@@ -1153,26 +1151,26 @@ TEST_CASE ("story 34/35 QA: projectLaunchOpen composes migration, registry and f
         const auto dir = scratchDir ("story35-launch-fallback");
         gc::shell::windows::PlainFsAdapter fs;
         gc::testsupport::LogRecorder services;
-        services.appData = gc::toolkitFullPath (dir);
-        REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
-        REQUIRE (gc::toolkitFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+        services.appData = (dir).getFullPathName();
+        REQUIRE (gc::testsupport::TestFile (services.appData).createDirectory().wasOk());
+        REQUIRE (gc::testsupport::TestFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
         {
             project::ProjectController seed (fs, services);
             REQUIRE (seed.createNamed ("Song-One").ok);
             REQUIRE (seed.close().ok);
         }
-        REQUIRE (gc::toolkitFile (services.appData).getChildFile (gc::toolkitText ("projects.json"))
+        REQUIRE (gc::testsupport::TestFile (services.appData).getChildFile ("projects.json")
                      .replaceWithText ("{\"format\":1,\"active\":\"Ghost\",\"recent\":[]}"));
         project::ProjectController controller (fs, services);
         const auto launch = shell::projectLaunchOpen (controller, services,
-                                                      gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("ui-grid.gcp"))));
+                                                      (dir.getChildFile ("ui-grid.gcp")).getFullPathName());
         REQUIRE (launch.ok);
         CHECK_FALSE (launch.createdNewProject);
         CHECK (controller.projectName() == "Song-One");
         CHECK (controller.activeProjectName() == "Song-One");
 
         // An active name with path characters is ignored by the registry load.
-        REQUIRE (gc::toolkitFile (services.appData).getChildFile (gc::toolkitText ("projects.json"))
+        REQUIRE (gc::testsupport::TestFile (services.appData).getChildFile ("projects.json")
                      .replaceWithText ("{\"format\":1,\"active\":\"../evil\",\"recent\":[]}"));
         project::ProjectController reader (fs, services);
         CHECK (reader.activeProjectName().isEmpty());
@@ -1183,10 +1181,10 @@ TEST_CASE ("story 34/35 QA: projectLaunchOpen composes migration, registry and f
         const auto dir = scratchDir ("story35-launch-legacy");
         gc::shell::windows::PlainFsAdapter realFs;
         gc::testsupport::LogRecorder services;
-        services.appData = gc::toolkitFullPath (dir);
-        REQUIRE (gc::toolkitFile (services.appData).createDirectory().wasOk());
-        REQUIRE (gc::toolkitFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
-        const auto legacyPath = gc::toolkitFullPath (dir.getChildFile (gc::toolkitText ("ui-grid.gcp")));
+        services.appData = (dir).getFullPathName();
+        REQUIRE (gc::testsupport::TestFile (services.appData).createDirectory().wasOk());
+        REQUIRE (gc::testsupport::TestFile (project::ProjectController::projectsDirectoryFor (services)).createDirectory().wasOk());
+        const auto legacyPath = (dir.getChildFile ("ui-grid.gcp")).getFullPathName();
         {
             project::ProjectController legacy (realFs, services);
             REQUIRE (legacy.create (legacyPath).ok);
@@ -1195,7 +1193,7 @@ TEST_CASE ("story 34/35 QA: projectLaunchOpen composes migration, registry and f
         }
         // A conflicting target blocks the migration (it fails soft); the launch
         // continues on the legacy path rather than stranding the old project.
-        REQUIRE (gc::toolkitFile (project::ProjectController::projectPathFor (services, "Project-1"))
+        REQUIRE (gc::testsupport::TestFile (project::ProjectController::projectPathFor (services, "Project-1"))
                      .createDirectory().wasOk());
         project::ProjectController controller (realFs, services);
         const auto launch = shell::projectLaunchOpen (controller, services, legacyPath);
@@ -1203,7 +1201,7 @@ TEST_CASE ("story 34/35 QA: projectLaunchOpen composes migration, registry and f
         CHECK_FALSE (launch.createdNewProject);
         CHECK (launch.projectLogicalPath == legacyPath);
         CHECK (controller.projectName() == "ui-grid");
-        CHECK (gc::toolkitFile (legacyPath).existsAsFile());
+        CHECK (gc::testsupport::TestFile (legacyPath).existsAsFile());
     }
 }
 

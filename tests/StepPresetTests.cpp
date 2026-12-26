@@ -7,7 +7,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <array>
@@ -26,7 +25,6 @@
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -39,7 +37,7 @@ using project::ProjectDoc;
 using seq::StepPresetRole;
 
 // A unique scratch directory per test (the ProjectTests precedent).
-juce::File scratchDir (const char* name)
+gc::testsupport::TestFile scratchDir (const char* name)
 {
     return gc::testsupport::scratchDirUnder ("gc-story20-", name);
 }
@@ -728,7 +726,7 @@ TEST_CASE ("story 20: the preset apply survives save/reload with no version bump
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("preset-save-reload");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
 
     ProjectDoc doc;
     undo::UndoStack stack (doc);
@@ -750,12 +748,12 @@ TEST_CASE ("story 20: the preset apply survives save/reload with no version bump
     const ProjectDoc preApply = doc;
 
     REQUIRE (stack.push (std::make_unique<undo::ApplyStepPresetCommand> (1, before, after)).ok);
-    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, (file).getFullPathName(), doc, &stack).ok);
 
     ProjectDoc loaded;
     gc::var history;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), loaded, &history, reason).ok);
     CHECK (loaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (loaded == doc);
 
@@ -893,7 +891,7 @@ TEST_CASE ("A6/F5: dormant records round-trip through the applyStepPreset factor
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("preset-dormant-history");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
     ProjectDoc doc;
     undo::UndoStack stack (doc);
     buildDormantFixture (doc, stack);
@@ -922,10 +920,10 @@ TEST_CASE ("A6/F5: dormant records round-trip through the applyStepPreset factor
     // (b) Save/reload history: the inverse restores the dormant records.
     REQUIRE (stack.push (std::make_unique<undo::ApplyStepPresetCommand> (1, before, after)).ok);
     const ProjectDoc applied = doc;
-    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, (file).getFullPathName(), doc, &stack).ok);
     ProjectDoc loaded;
     gc::var history;
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), loaded, &history, reason).ok);
     undo::UndoStack restored (loaded);
     REQUIRE (restored.restoreHistory (history, reason).ok);
     CHECK (restored.depth() == stack.depth());

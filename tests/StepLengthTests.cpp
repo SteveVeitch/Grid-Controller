@@ -9,7 +9,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -24,14 +23,13 @@
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
 using gc::core::project::ProjectDoc;
 using gc::testsupport::scratchDirUnder;
 
-juce::File scratchDir (const char* name)
+gc::testsupport::TestFile scratchDir (const char* name)
 {
     return scratchDirUnder ("gc-story21-", name);
 }
@@ -80,11 +78,11 @@ juce::File scratchDir (const char* name)
     return step;
 }
 
-[[nodiscard]] bool saveAndLoad (gc::shell::windows::PlainFsAdapter& fs, const juce::File& file,
+[[nodiscard]] bool saveAndLoad (gc::shell::windows::PlainFsAdapter& fs, const gc::testsupport::TestFile& file,
                                 const ProjectDoc& doc, ProjectDoc& out, gc::String& reason)
 {
-    return gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok
-        && gc::core::project::Container::load (fs, gc::toolkitFullPath (file), out, nullptr, reason).ok;
+    return gc::core::project::Container::save (fs, (file).getFullPathName(), doc, nullptr).ok
+        && gc::core::project::Container::load (fs, (file).getFullPathName(), out, nullptr, reason).ok;
 }
 
 // An AUTHENTIC v11 clip fixture: the clip's step carries a legacy gate key,
@@ -102,18 +100,18 @@ TEST_CASE ("story 21: the v11 to v12 migration maps gate 100 to natural and gate
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v11-step-migration");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
 
     // Four steps at four legacy gate values in ONE v11 file.
     const auto v11 = docJson (11,
         stepJson (R"("gate": 100)", 0, 0) + ", " + stepJson (R"("gate": 1)", 0, 1)
         + ", " + stepJson (R"("gate": 50)", 0, 2) + ", " + stepJson (R"("gate": 99)", 0, 3));
-    REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), v11).ok);
+    REQUIRE (gc::core::project::writeAtomically (fs, (file).getFullPathName(), v11).ok);
 
     ProjectDoc doc;
     gc::String reason;
     INFO (reason);
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), doc, nullptr, reason).ok);
     REQUIRE (doc.pattern.steps.size() == 4);
     CHECK (doc.formatVersion == 11);
     CHECK (doc.pattern.steps[0].length == gc::core::kStepLengthNatural);
@@ -123,13 +121,13 @@ TEST_CASE ("story 21: the v11 to v12 migration maps gate 100 to natural and gate
 
     // The next save stamps 12, writes "length" and never "gate"; reloading is
     // an exact doc equality (the migrated lengths are the persisted truth).
-    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
-    const auto savedBytes = gc::testsupport::readFileBytes (fs, gc::toolkitFullPath (file));
+    REQUIRE (gc::core::project::Container::save (fs, (file).getFullPathName(), doc, nullptr).ok);
+    const auto savedBytes = gc::testsupport::readFileBytes (fs, (file).getFullPathName());
     const gc::String saved = gc::String::fromUTF8 (savedBytes.data(), (int) savedBytes.size());
     CHECK (saved.contains ("\"length\""));
     CHECK_FALSE (saved.contains ("\"gate\""));
     ProjectDoc reloaded;
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), reloaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), reloaded, nullptr, reason).ok);
     CHECK (reloaded.formatVersion == gc::core::project::kCurrentFormatVersion);
     CHECK (reloaded == doc);
     dir.deleteRecursively();
@@ -139,18 +137,18 @@ TEST_CASE ("story 21: a v12 container round-trips step lengths exactly - zero is
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v12-step-roundtrip");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
 
     ProjectDoc doc;
     int stepIndex = 0;
     for (int length : { 0, 1, 100, 250, gc::core::kMaxStepLengthPercent })
         doc.pattern.steps.push_back (makeStep (length, stepIndex++));
-    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, nullptr).ok);
+    REQUIRE (gc::core::project::Container::save (fs, (file).getFullPathName(), doc, nullptr).ok);
 
     ProjectDoc loaded;
     gc::String reason;
     INFO (reason);
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), loaded, nullptr, reason).ok);
     REQUIRE (loaded.pattern.steps.size() == doc.pattern.steps.size());
     for (std::size_t i = 0; i < loaded.pattern.steps.size(); ++i)
         CHECK (loaded.pattern.steps[i].length == doc.pattern.steps[i].length);
@@ -166,12 +164,12 @@ TEST_CASE ("story 21: the strict v12 step record requires an integer length; the
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("v12-strict-step");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
     const auto tryLoad = [&] (const gc::String& json, gc::String& reason)
     {
-        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), json).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, (file).getFullPathName(), json).ok);
         ProjectDoc doc;
-        return gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok;
+        return gc::core::project::Container::load (fs, (file).getFullPathName(), doc, nullptr, reason).ok;
     };
     gc::String reason;
 
@@ -198,7 +196,7 @@ TEST_CASE ("story 21: the strict v12 step record requires an integer length; the
     // 4. A v12 step carrying BOTH keys reads length and ignores an integer gate.
     ProjectDoc both;
     REQUIRE (tryLoad (docJson (12, stepJson (R"("length": 70, "gate": 100)")), reason));
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), both, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), both, nullptr, reason).ok);
     REQUIRE (both.pattern.steps.size() == 1);
     CHECK (both.pattern.steps[0].length == 70);
 
@@ -209,7 +207,7 @@ TEST_CASE ("story 21: the strict v12 step record requires an integer length; the
     // 6. A v11 step with a gate migrates via D2.
     ProjectDoc legacy;
     REQUIRE (tryLoad (docJson (11, stepJson (R"("gate": 100)")), reason));
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), legacy, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), legacy, nullptr, reason).ok);
     REQUIRE (legacy.pattern.steps.size() == 1);
     CHECK (legacy.pattern.steps[0].length == gc::core::kStepLengthNatural);
 
@@ -220,14 +218,14 @@ TEST_CASE ("story 21: a legacy gate outside 1..100 still refuses naming the fiel
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("legacy-gate-range");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
     for (int bad : { 0, 101, 500 })
     {
         const auto json = docJson (11, stepJson (R"("gate": )" + gc::String (bad)));
-        REQUIRE (gc::core::project::writeAtomically (fs, gc::toolkitFullPath (file), json).ok);
+        REQUIRE (gc::core::project::writeAtomically (fs, (file).getFullPathName(), json).ok);
         ProjectDoc doc;
         gc::String reason;
-        CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), doc, nullptr, reason).ok);
+        CHECK_FALSE (gc::core::project::Container::load (fs, (file).getFullPathName(), doc, nullptr, reason).ok);
         CHECK (reason.contains ("pattern step gate " + gc::String (bad)));
         CHECK (reason.contains ("is outside 1..100"));
     }
@@ -238,14 +236,14 @@ TEST_CASE ("story 21: clip steps thread the container version - a v11 clip with 
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("clip-step-version");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
 
     // A v11 clip with the retired gate key still loads (R2's regression pin).
     REQUIRE (gc::core::project::writeAtomically (
-                 fs, gc::toolkitFullPath (file), docJson (11, stepJson (R"("gate": 100)"), clipJson())).ok);
+                 fs, (file).getFullPathName(), docJson (11, stepJson (R"("gate": 100)"), clipJson())).ok);
     ProjectDoc loaded;
     gc::String reason;
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, nullptr, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), loaded, nullptr, reason).ok);
     REQUIRE (loaded.clips.size() == 1);
     REQUIRE (loaded.clips[0].steps.size() == 1);
     CHECK (loaded.clips[0].steps[0].length == gc::core::kStepLengthNatural);
@@ -253,9 +251,9 @@ TEST_CASE ("story 21: clip steps thread the container version - a v11 clip with 
     // A v12 clip step missing length refuses with the compound prefix.
     const auto v12Clip = clipJson().replace (R"("gate": 100)", R"("marker": 100)");
     REQUIRE (gc::core::project::writeAtomically (
-                 fs, gc::toolkitFullPath (file), docJson (12, stepJson (R"("length": 0)"), v12Clip)).ok);
+                 fs, (file).getFullPathName(), docJson (12, stepJson (R"("length": 0)"), v12Clip)).ok);
     ProjectDoc refused;
-    CHECK_FALSE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), refused, nullptr, reason).ok);
+    CHECK_FALSE (gc::core::project::Container::load (fs, (file).getFullPathName(), refused, nullptr, reason).ok);
     CHECK (reason.contains ("bad clip entry: bad clip step entry"));
     CHECK (reason.contains ("'length'"));
 
@@ -266,7 +264,7 @@ TEST_CASE ("story 21: the persisted history reads pre-v12 step records through t
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = scratchDir ("step-length-history");
-    const auto file = dir.getChildFile (gc::toolkitText ("proj.gcp"));
+    const auto file = dir.getChildFile ("proj.gcp");
 
     ProjectDoc doc;
     gc::core::undo::UndoStack stack (doc);
@@ -274,13 +272,13 @@ TEST_CASE ("story 21: the persisted history reads pre-v12 step records through t
     REQUIRE (stack.push (std::make_unique<gc::core::undo::SetStepCommand> (
                  0, 0, 0, gc::core::undo::SetStepCommand::Slot {},
                  gc::core::undo::SetStepCommand::Slot { true, authored })).ok);
-    REQUIRE (gc::core::project::Container::save (fs, gc::toolkitFullPath (file), doc, &stack).ok);
+    REQUIRE (gc::core::project::Container::save (fs, (file).getFullPathName(), doc, &stack).ok);
 
     // The saved record uses the new key and rebuilds exactly.
     gc::var history;
     gc::String reason;
     ProjectDoc loaded;
-    REQUIRE (gc::core::project::Container::load (fs, gc::toolkitFullPath (file), loaded, &history, reason).ok);
+    REQUIRE (gc::core::project::Container::load (fs, (file).getFullPathName(), loaded, &history, reason).ok);
     gc::core::undo::UndoStack restored (loaded);
     REQUIRE (restored.restoreHistory (history, reason).ok);
     CHECK (restored.depth() == 1);

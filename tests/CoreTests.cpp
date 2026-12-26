@@ -1,11 +1,10 @@
 // Story 1 core tests: tone bit-determinism, FS-port round trip and visible
 // failure reasons. Runs with no audio device and no platform code inside the
-// core — only gc_core, the juce_core-only PlainFsAdapter, and doctest.
+// core - only gc_core, the toolkit-free PlainFsAdapter, and doctest.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <numbers>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -40,7 +40,7 @@
 #include "base/AudioBuffer.h"
 #include "base/Hash.h"
 #include "base/Utf8.h"
-#include "ToolkitTextBridge.h"
+#include "TestSupport.h"
 
 namespace
 {
@@ -170,22 +170,23 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
 {
     gc::shell::windows::PlainFsAdapter fs;
 
-    const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                         .getChildFile (gc::toolkitText ("gc-story1-fs-tests"));
-    const auto file = dir.getChildFile (gc::toolkitText ("roundtrip.bin"));
+    const auto dir = gc::testsupport::TestFile::getTempDirectory()
+                         .getChildFile ("gc-story1-fs-tests");
+    const auto file = dir.getChildFile ("roundtrip.bin");
     dir.deleteRecursively();
     CHECK (dir.createDirectory().wasOk());
 
-    juce::Random rng (0x5eed1234);
+    std::mt19937 rng (0x5eed1234u);
+    std::uniform_int_distribution<unsigned int> nextByte (0u, 255u);
     std::vector<std::uint8_t> source (4096);
     for (auto& byte : source)
-        byte = (std::uint8_t) rng.nextInt (256);
+        byte = static_cast<std::uint8_t> (nextByte (rng));
 
     gc::core::io::PortStatus status;
     gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
 
     // Write.
-    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (file), gc::core::io::FileAccessMode::write, handle));
+    CHECK_NOTHROW (status = fs.open ((file).getFullPathName(), gc::core::io::FileAccessMode::write, handle));
     CHECK (status.ok);
     REQUIRE (handle != gc::core::io::kInvalidFileHandle);
 
@@ -196,7 +197,7 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
     CHECK (status.ok);
 
     // Read back.
-    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (file), gc::core::io::FileAccessMode::read, handle));
+    CHECK_NOTHROW (status = fs.open ((file).getFullPathName(), gc::core::io::FileAccessMode::read, handle));
     CHECK (status.ok);
     REQUIRE (handle != gc::core::io::kInvalidFileHandle);
 
@@ -217,7 +218,7 @@ TEST_CASE ("FS port round trip: write - close - read - enumerate")
 
     // Enumeration sees the file by name.
     std::vector<gc::String> names;
-    CHECK_NOTHROW (status = fs.enumerate (gc::toolkitFullPath (dir), names));
+    CHECK_NOTHROW (status = fs.enumerate ((dir).getFullPathName(), names));
     CHECK (status.ok);
     CHECK (std::find (names.begin(), names.end(), gc::String ("roundtrip.bin")) != names.end());
 
@@ -234,11 +235,11 @@ TEST_CASE ("FS port failures surface a visible reason and no exception")
     std::vector<gc::String> names;
     std::uint8_t scratch = 0;
 
-    const auto missing = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                             .getChildFile (gc::toolkitText ("gc-story1-definitely-missing"))
-                             .getChildFile (gc::toolkitText ("no-such-file.bin"));
+    const auto missing = gc::testsupport::TestFile::getTempDirectory()
+                             .getChildFile ("gc-story1-definitely-missing")
+                             .getChildFile ("no-such-file.bin");
 
-    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (missing), gc::core::io::FileAccessMode::read, handle));
+    CHECK_NOTHROW (status = fs.open ((missing).getFullPathName(), gc::core::io::FileAccessMode::read, handle));
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
     CHECK (status.reason.contains ("no-such-file.bin")); // the reason names the path
@@ -256,7 +257,7 @@ TEST_CASE ("FS port failures surface a visible reason and no exception")
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
 
-    CHECK_NOTHROW (status = fs.enumerate (gc::toolkitFullPath (missing), names));
+    CHECK_NOTHROW (status = fs.enumerate ((missing).getFullPathName(), names));
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
     CHECK (names.empty());
@@ -269,10 +270,10 @@ TEST_CASE ("FS port refuses readWrite with a visible reason and no exception")
     gc::core::io::PortStatus status;
     gc::core::io::FileHandle handle = gc::core::io::kInvalidFileHandle;
 
-    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                          .getChildFile (gc::toolkitText ("gc-story1-readwrite-refusal.bin"));
+    const auto file = gc::testsupport::TestFile::getTempDirectory()
+                          .getChildFile ("gc-story1-readwrite-refusal.bin");
 
-    CHECK_NOTHROW (status = fs.open (gc::toolkitFullPath (file), gc::core::io::FileAccessMode::readWrite, handle));
+    CHECK_NOTHROW (status = fs.open ((file).getFullPathName(), gc::core::io::FileAccessMode::readWrite, handle));
     CHECK_FALSE (status.ok);
     CHECK (status.reason.isNotEmpty());
     CHECK (handle == gc::core::io::kInvalidFileHandle);
@@ -678,10 +679,10 @@ TEST_SUITE ("story 48 port parity")
 {
 namespace
 {
-juce::File story48Dir (const char* name)
+gc::testsupport::TestFile story48Dir (const char* name)
 {
-    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                   .getChildFile (gc::toolkitText (gc::String ("gc-story48-") + name));
+    auto dir = gc::testsupport::TestFile::getTempDirectory()
+                   .getChildFile (gc::String ("gc-story48-") + name);
     dir.deleteRecursively();
     REQUIRE (dir.createDirectory().wasOk());
     return dir;
@@ -719,8 +720,8 @@ TEST_CASE ("PlainFsAdapter: enumerate skips FILE_ATTRIBUTE_HIDDEN entries")
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = story48Dir ("hidden");
-    const gc::String visible = gc::toolkitFullPath (dir.getChildFile ("visible.bin"));
-    const gc::String hidden = gc::toolkitFullPath (dir.getChildFile ("hidden.bin"));
+    const gc::String visible = (dir.getChildFile ("visible.bin")).getFullPathName();
+    const gc::String hidden = (dir.getChildFile ("hidden.bin")).getFullPathName();
     writeText (fs, visible, "v");
     writeText (fs, hidden, "h");
 
@@ -729,7 +730,7 @@ TEST_CASE ("PlainFsAdapter: enumerate skips FILE_ATTRIBUTE_HIDDEN entries")
 #endif
 
     std::vector<gc::String> names;
-    REQUIRE (fs.enumerate (gc::toolkitFullPath (dir), names).ok);
+    REQUIRE (fs.enumerate ((dir).getFullPathName(), names).ok);
     CHECK (std::find (names.begin(), names.end(), gc::String ("visible.bin")) != names.end());
     CHECK (std::find (names.begin(), names.end(), gc::String ("hidden.bin")) == names.end());
 
@@ -743,10 +744,10 @@ TEST_CASE ("PlainFsAdapter: remove deletes an empty directory and refuses a non-
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = story48Dir ("remove");
-    const gc::String empty = gc::toolkitFullPath (dir.getChildFile ("empty"));
-    const gc::String nonempty = gc::toolkitFullPath (dir.getChildFile ("nonempty"));
-    REQUIRE (juce::File (gc::toolkitText (empty)).createDirectory().wasOk());
-    REQUIRE (juce::File (gc::toolkitText (nonempty)).createDirectory().wasOk());
+    const gc::String empty = (dir.getChildFile ("empty")).getFullPathName();
+    const gc::String nonempty = (dir.getChildFile ("nonempty")).getFullPathName();
+    REQUIRE (gc::testsupport::TestFile (empty).createDirectory().wasOk());
+    REQUIRE (gc::testsupport::TestFile (nonempty).createDirectory().wasOk());
     writeText (fs, nonempty + "/child.bin", "x");
 
     REQUIRE (fs.remove (empty).ok);
@@ -765,9 +766,9 @@ TEST_CASE ("PlainFsAdapter: rename replaces the target; a failed rename leaves t
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = story48Dir ("rename");
-    const gc::String source = gc::toolkitFullPath (dir.getChildFile ("source.bin"));
-    const gc::String target = gc::toolkitFullPath (dir.getChildFile ("target.bin"));
-    const gc::String missing = gc::toolkitFullPath (dir.getChildFile ("missing.bin"));
+    const gc::String source = (dir.getChildFile ("source.bin")).getFullPathName();
+    const gc::String target = (dir.getChildFile ("target.bin")).getFullPathName();
+    const gc::String missing = (dir.getChildFile ("missing.bin")).getFullPathName();
     writeText (fs, target, "OLD");
     writeText (fs, source, "NEW");
 
@@ -789,7 +790,7 @@ TEST_CASE ("PlainFsAdapter: open in write mode replaces existing contents withou
 {
     gc::shell::windows::PlainFsAdapter fs;
     const auto dir = story48Dir ("write-replace");
-    const gc::String path = gc::toolkitFullPath (dir.getChildFile ("contents.bin"));
+    const gc::String path = (dir.getChildFile ("contents.bin")).getFullPathName();
     writeText (fs, path, "A MUCH LONGER ORIGINAL CONTENT");
     writeText (fs, path, "AB");
     CHECK (readText (fs, path) == "AB");

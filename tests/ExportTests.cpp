@@ -12,7 +12,6 @@
 
 #include <doctest/doctest.h>
 
-#include <juce_core/juce_core.h>
 
 #include <algorithm>
 #include <cmath>
@@ -32,7 +31,6 @@
 #include "base/AudioBuffer.h"
 #include "base/Hash.h"
 #include "base/Math.h"
-#include "ToolkitTextBridge.h"
 
 namespace
 {
@@ -79,7 +77,7 @@ struct ExportFixture
         const auto wavBytes = gc::testsupport::makeScenarioWavBytes();
         hashHex = gc::SHA256 (wavBytes.data(), wavBytes.size()).toHexString();
         const auto storeDirectory = ProjectController::libraryStoreDirectoryFor (services);
-        if (! gc::core::project::writeAtomically (fs, gc::toolkitFullPath (gc::toolkitFile (storeDirectory).getChildFile (gc::toolkitText (hashHex))),
+        if (! gc::core::project::writeAtomically (fs, (gc::testsupport::TestFile (storeDirectory).getChildFile (hashHex)).getFullPathName(),
                                                   wavBytes.data(), wavBytes.size()).ok)
             return false;
         if (! controller.create ("export-test.gcp").ok)
