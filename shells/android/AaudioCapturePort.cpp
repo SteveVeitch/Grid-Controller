@@ -157,7 +157,7 @@ void AaudioCapturePort::attachClient (bool exclusiveAttempt)
 CaptureStreamOpenResult AaudioCapturePort::open (const AudioCaptureConfig& config,
                                                  AudioCaptureClientCallback& client)
 {
-    lastOpenAttemptMilliseconds_ = juce::Time::getMillisecondCounterHiRes();
+    lastOpenAttemptMilliseconds_ = gc::Time::getMillisecondCounterHiRes();
 
     teardownStream();
 
@@ -332,7 +332,7 @@ PortStatus AaudioCapturePort::pollDeviceChange()
 
     // Retry cadence: retry the reopen at most once a second so failures stay
     // visible without flooding the log.
-    const double now = juce::Time::getMillisecondCounterHiRes();
+    const double now = gc::Time::getMillisecondCounterHiRes();
     if ((now - lastOpenAttemptMilliseconds_) < 1000.0)
         return PortStatus { true, flagReason + "; reopen retry deferred to the next 1-second window" };
 

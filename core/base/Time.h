@@ -1,5 +1,5 @@
 // Story 42 (Epic 3): wall-clock and monotonic time helpers, replacing
-// juce::Time. Standard C++ chrono only (AD-11: no platform path APIs in core).
+// gc::Time. Standard C++ chrono only (AD-11: no platform path APIs in core).
 #pragma once
 
 #include <cstdint>

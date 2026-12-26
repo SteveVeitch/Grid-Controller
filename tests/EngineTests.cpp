@@ -2693,13 +2693,13 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
     // stamped the event with (wall or monotonic — differing by decades). The
     // result differs from "now" by exactly the age.
     {
-        const double monoBefore = juce::Time::getMillisecondCounterHiRes();
-        const double wallBefore = (double) juce::Time::currentTimeMillis();
+        const double monoBefore = gc::Time::getMillisecondCounterHiRes();
+        const double wallBefore = (double) gc::Time::currentTimeMillis();
         // A wall-base stamp 250 ms old.
         const double convertedWall = eventMsToMonotonic ((std::int64_t) wallBefore - 250);
         // A monotonic-base stamp 250 ms old (the Fold7's shape).
         const double convertedMono = eventMsToMonotonic ((std::int64_t) monoBefore - 250);
-        const double monoAfter = juce::Time::getMillisecondCounterHiRes();
+        const double monoAfter = gc::Time::getMillisecondCounterHiRes();
         for (const double converted : { convertedWall, convertedMono })
         {
             CHECK (converted >= monoBefore - 250 - 1.0);
@@ -2710,8 +2710,8 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
     // Differences cancel the base: two stamps 1000 ms apart convert to values
     // 1000 ms apart, in either base.
     {
-        const double wallNow = (double) juce::Time::currentTimeMillis();
-        const double monoNow = juce::Time::getMillisecondCounterHiRes();
+        const double wallNow = (double) gc::Time::currentTimeMillis();
+        const double monoNow = gc::Time::getMillisecondCounterHiRes();
         CHECK (eventMsToMonotonic ((std::int64_t) wallNow - 1000) - eventMsToMonotonic ((std::int64_t) wallNow)
                >= -1001.0);
         CHECK (eventMsToMonotonic ((std::int64_t) wallNow - 1000) - eventMsToMonotonic ((std::int64_t) wallNow)
@@ -2727,9 +2727,9 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
     // a -1.79e12 ms age and a published delta of +1,796,648,868,111 ms.
     for (const std::int64_t missing : { (std::int64_t) 0, (std::int64_t) -1, (std::int64_t) 12345 })
     {
-        const InputLatencyAnchor live { 48000, juce::Time::getMillisecondCounterHiRes() };
+        const InputLatencyAnchor live { 48000, gc::Time::getMillisecondCounterHiRes() };
         const double guarded = eventMsToMonotonic (missing);
-        const double now = juce::Time::getMillisecondCounterHiRes();
+        const double now = gc::Time::getMillisecondCounterHiRes();
         CHECK (guarded >= live.anchorMs - 1.0);
         CHECK (guarded <= now + 1.0);
         // The capture it produces is the anchor instant (delta 0): never a
@@ -2740,7 +2740,7 @@ TEST_CASE ("the input-latency model: captureStreamPosition and eventMsToMonotoni
 
     // Differences cancel the base: two stamps 1000 ms apart convert to values
     // 1000 ms apart (within the read skew).
-    const double wallA = (double) juce::Time::currentTimeMillis();
+    const double wallA = (double) gc::Time::currentTimeMillis();
     const double later = eventMsToMonotonic ((std::int64_t) wallA - 1000);
     const double earlierNow = eventMsToMonotonic ((std::int64_t) wallA);
     CHECK (earlierNow - later >= 999.0);

@@ -29,7 +29,7 @@ namespace
     auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, mods, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, juce::Time (eventMs), position, juce::Time (eventMs), 1, false);
+                             &component, &component, gc::Time (eventMs), position, gc::Time (eventMs), 1, false);
 }
 
 // Records what the pane hands its shell — never calls the engine.

@@ -506,8 +506,8 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             return;
         }
 
-        const auto deadline = juce::Time::currentTimeMillis() + 10000;
-        while (! audition.isFinished() && juce::Time::currentTimeMillis() < deadline)
+        const auto deadline = gc::Time::currentTimeMillis() + 10000;
+        while (! audition.isFinished() && gc::Time::currentTimeMillis() < deadline)
             juce::Thread::sleep (20);
         auditionPort.close();
 
@@ -872,7 +872,7 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             {
                 gc::core::io::InputLatencyAnchor anchor;
                 anchor.streamPosition = audioPort.renderedSamplePosition();
-                anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+                anchor.anchorMs = gc::Time::getMillisecondCounterHiRes();
                 const auto streamInfo = audioPort.currentInfo();
                 const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate
                                                                : (int) gc::core::kDefaultSampleRateHz;
@@ -1229,12 +1229,12 @@ std::vector<char> makeWavBytes (int channels, int sampleRate, int numSamples)
             };
             const auto waitUntil14 = [&] (auto&& predicate, int timeoutMs = 4500)
             {
-                const auto deadline = juce::Time::currentTimeMillis() + (std::int64_t) timeoutMs;
+                const auto deadline = gc::Time::currentTimeMillis() + (std::int64_t) timeoutMs;
                 for (;;)
                 {
                     if (predicate())
                         return true;
-                    if (juce::Time::currentTimeMillis() > deadline)
+                    if (gc::Time::currentTimeMillis() > deadline)
                         return false;
                     juce::Thread::sleep (100);
                 }
@@ -1991,7 +1991,7 @@ private:
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
         gc::core::io::InputLatencyAnchor anchor;
         anchor.streamPosition = audioPort.renderedSamplePosition();
-        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        anchor.anchorMs = gc::Time::getMillisecondCounterHiRes();
         const auto streamInfo = audioPort.currentInfo();
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
@@ -2090,7 +2090,7 @@ private:
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
         gc::core::io::InputLatencyAnchor anchor;
         anchor.streamPosition = audioPort.renderedSamplePosition();
-        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        anchor.anchorMs = gc::Time::getMillisecondCounterHiRes();
         return gc::core::io::captureStreamPosition (anchor, touchMs, currentRateHz());
     }
 
@@ -2125,7 +2125,7 @@ private:
         const double touchMs = gc::core::io::eventMsToMonotonic (eventWallMs);
         gc::core::io::InputLatencyAnchor anchor;
         anchor.streamPosition = audioPort.renderedSamplePosition();
-        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        anchor.anchorMs = gc::Time::getMillisecondCounterHiRes();
         const auto streamInfo = audioPort.currentInfo();
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, touchMs, rateHz);
@@ -2234,7 +2234,7 @@ private:
         // no doc mutation.
         gc::core::io::InputLatencyAnchor anchor;
         anchor.streamPosition = audioPort.renderedSamplePosition();
-        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        anchor.anchorMs = gc::Time::getMillisecondCounterHiRes();
         const auto streamInfo = audioPort.currentInfo();
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
@@ -2385,7 +2385,7 @@ private:
             return;
         gc::core::io::InputLatencyAnchor anchor;
         anchor.streamPosition = audioPort.renderedSamplePosition();
-        anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+        anchor.anchorMs = gc::Time::getMillisecondCounterHiRes();
         const auto streamInfo = audioPort.currentInfo();
         const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
         const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
@@ -4206,7 +4206,7 @@ public:
             // the performance-hit convention, not an audition gain).
             gc::core::io::InputLatencyAnchor anchor;
             anchor.streamPosition = audioPort.renderedSamplePosition();
-            anchor.anchorMs = juce::Time::getMillisecondCounterHiRes();
+            anchor.anchorMs = gc::Time::getMillisecondCounterHiRes();
             const auto streamInfo = audioPort.currentInfo();
             const int rateHz = streamInfo.sampleRate > 0.0 ? (int) streamInfo.sampleRate : (int) gc::core::kDefaultSampleRateHz;
             const auto capture = gc::core::io::captureStreamPosition (anchor, anchor.anchorMs, rateHz);
@@ -4817,7 +4817,7 @@ private:
             // The autosave interval finally runs in real time (story-3 ledger
             // settle); the gate defers serialization mid-command (AD-17).
             if (session.controller != nullptr)
-                gc::ignoreUnused (session.controller->tick (juce::Time::currentTimeMillis() / 1000));
+                gc::ignoreUnused (session.controller->tick (gc::Time::currentTimeMillis() / 1000));
 
             // Shell-owned device-change detection (AD-12); pollDeviceChange()
             // is safe with no stream ("nothing to poll").
@@ -4905,7 +4905,7 @@ private:
                 return;
             }
 
-            const auto nowMs = juce::Time::currentTimeMillis();
+            const auto nowMs = gc::Time::currentTimeMillis();
 
             // Observe the pending hit's delta exactly once: the frame must be
             // a NEW publication (sequence not yet consumed) naming the leg's
@@ -5128,7 +5128,7 @@ private:
     void acceptanceTick()
     {
         using namespace gc::acceptance;
-        const std::int64_t now = juce::Time::currentTimeMillis();
+        const std::int64_t now = gc::Time::currentTimeMillis();
 
         if (acceptancePhase_ == 0)
         {

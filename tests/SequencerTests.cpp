@@ -132,7 +132,7 @@ struct PaneGeometry
     auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, mods, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, juce::Time (1000), position, juce::Time (1000), 1, false);
+                             &component, &component, gc::Time (1000), position, gc::Time (1000), 1, false);
 }
 
 struct SequencerFixture

@@ -26,7 +26,7 @@ juce::MouseEvent makeMouseEvent (juce::Component& component, juce::Point<float> 
     const juce::ModifierKeys mods (juce::ModifierKeys::leftButtonModifier);
     return juce::MouseEvent (source, position, mods, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, juce::Time (eventMs), position, juce::Time (eventMs), 1, false);
+                             &component, &component, gc::Time (eventMs), position, gc::Time (eventMs), 1, false);
 }
 
 struct ManualListener final : public gc::ui::ManualPane::Listener

@@ -59,7 +59,7 @@ namespace gc::ui
 // Touches: mouseDown routes through touchDown() — THE one touch entry point.
 // The shells' automated latency legs drive exactly this method (never a bypass
 // of the component), and every pad hit leaves through the listener's
-// padGridPlayHit carrying the event's own juce::Time stamp (the OS event
+// padGridPlayHit carrying the event's own gc::Time stamp (the OS event
 // timestamp JUCE hands over) for the shell to convert with the one
 // input-latency model (AD-4). The UI never synthesises musical time.
 //
@@ -94,7 +94,7 @@ public:
         virtual ~Listener() = default;
 
         // Play mode: a touch-down on a pad. `eventWallMs` is the event's own
-        // juce::Time stamp in wall ms — the shell converts it into the
+        // gc::Time stamp in wall ms — the shell converts it into the
         // monotonic anchor timebase and through the model (AD-4).
         virtual void padGridPlayHit (int bank, int pad, std::int64_t eventWallMs) = 0;
         // Mute mode: the explicit target end-state (AD-22, never a bare

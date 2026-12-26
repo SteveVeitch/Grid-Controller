@@ -134,7 +134,7 @@ WasapiCapturePort::~WasapiCapturePort()
 CaptureStreamOpenResult WasapiCapturePort::open (const AudioCaptureConfig& config,
                                                  AudioCaptureClientCallback& client)
 {
-    lastOpenAttemptMilliseconds_ = juce::Time::getMillisecondCounterHiRes();
+    lastOpenAttemptMilliseconds_ = gc::Time::getMillisecondCounterHiRes();
 
     stopRtThread();
     teardownStream();
@@ -657,7 +657,7 @@ PortStatus WasapiCapturePort::pollDeviceChange()
 
     // Retry cadence: when no stream is running, retry the open at most once a
     // second so failures stay visible without flooding the log.
-    const double now = juce::Time::getMillisecondCounterHiRes();
+    const double now = gc::Time::getMillisecondCounterHiRes();
     if (! streaming_.load() && (now - lastOpenAttemptMilliseconds_) < 1000.0)
         return PortStatus { true, "no capture stream running: reopen retry deferred to the next 1-second window" };
 

@@ -15,13 +15,13 @@ namespace gc::core::io
 //   capture = anchorPos + (touchMs − anchorMs) × rate / 1000
 //
 // Clock contract (both stamps live in the SAME timebase — the JUCE monotonic ms
-// counter, juce::Time::getMillisecondCounterHiRes()):
+// counter, gc::Time::getMillisecondCounterHiRes()):
 //
 //  * anchorMs is read back-to-back with the adapter's continuous sample
 //    position (IAudioIoPort::renderedSamplePosition — the same counter the RT
 //    callback hands its client), so the pair is one instant.
 //  * touchMs is the OS event timestamp expressed in that monotonic timebase.
-//    JUCE hands mouse/touch events a juce::Time (wall ms), so the shells
+//    JUCE hands mouse/touch events a gc::Time (wall ms), so the shells
 //    convert with eventMsToMonotonic below: the event's age is applied to the
 //    monotonic counter read at the handler. The model only ever consumes
 //    DIFFERENCES (touchMs − anchorMs), so any constant offset between the two
@@ -67,12 +67,12 @@ inline constexpr double kMaxEventAgeMs = 60000.0;   // a UI event older than thi
 
 inline double eventMsToMonotonic (std::int64_t eventStampMs) noexcept
 {
-    const double monotonicNow = juce::Time::getMillisecondCounterHiRes();
+    const double monotonicNow = gc::Time::getMillisecondCounterHiRes();
     if (eventStampMs <= 0)
         return monotonicNow;   // no stamp: no age
 
     const double stamp = (double) eventStampMs;
-    const double ageWall = (double) juce::Time::currentTimeMillis() - stamp;
+    const double ageWall = (double) gc::Time::currentTimeMillis() - stamp;
     const double ageMonotonic = monotonicNow - stamp;
     const double age = std::abs (ageWall) <= std::abs (ageMonotonic) ? ageWall : ageMonotonic;
 

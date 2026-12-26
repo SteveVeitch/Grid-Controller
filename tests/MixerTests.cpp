@@ -20,7 +20,7 @@ juce::MouseEvent makeMixerMouseEvent (juce::Component& component, juce::Point<fl
     const auto source = juce::Desktop::getInstance().getMainMouseSource();
     return juce::MouseEvent (source, position, juce::ModifierKeys::leftButtonModifier, 1.0f,
                              0.0f, 0.0f, 0.0f, 0.0f,
-                             &component, &component, juce::Time (3000), position, juce::Time (3000), 1, false);
+                             &component, &component, gc::Time (3000), position, gc::Time (3000), 1, false);
 }
 
 // The recorder: every gesture's listener call, recorded (never applied).

@@ -598,7 +598,7 @@ std::vector<std::uint8_t> makeArchive()
         deflated += "row " + std::to_string (i) + ": " + std::string ((std::size_t) (i % 17 + 1), 'a')
                     + " and a repeated tail that deflate will compress well\n";
 
-    const auto fixedTime = juce::Time (315532800000LL);   // 1980-01-01T00:00:00Z, DOS-epoch safe
+    const auto fixedTime = gc::Time (315532800000LL);   // 1980-01-01T00:00:00Z, DOS-epoch safe
 
     juce::ZipFile::Builder builder;
     builder.addEntry (std::make_unique<juce::MemoryInputStream> (stored.data(), stored.size(), false),
