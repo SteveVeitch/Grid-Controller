@@ -11,14 +11,20 @@ add_executable (grid-controller-windows
     WasapiOutputRouteSource.h
     WasapiOutputRouteSource.cpp
     PlainFsAdapter.h
-    PlainFsAdapter.cpp)
+    PlainFsAdapter.cpp
+    ../common/JuceWindowBridge.h
+    ../common/JuceWindowBridge.cpp)
 
 target_link_libraries (grid-controller-windows
     PRIVATE
         gc_core
-        gc_ui    # the shared pad grid + assignment pane (story 6, --ui mode)
+        gc_ui    # the shared ui/fw component tree (story 47 migration)
+        juce::juce_gui_basics  # the shell window until story 48 (plus the bridge)
         juce::juce_audio_basics   # the WASAPI port headers (story 44: no longer transitive from gc_core)
         ole32    # COM: CoInitializeEx, CoCreateInstance, PropVariantClear
+        gdi32    # the bridge's system-font load (story 47)
+        user32
+        advapi32 # the bridge's font-registry lookup
         winmm)   # timeBeginPeriod for stable RT-pump wait granularity
 
 # Story 41 (Epic 3 P1): the host spike test card behind GC_HOST_SPIKE (OFF by

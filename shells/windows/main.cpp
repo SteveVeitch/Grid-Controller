@@ -57,6 +57,7 @@
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
 #include "ui/ShellOrchestration.h"
+#include "shells/common/JuceWindowBridge.h"
 #include "undo/DocCommands.h"
 #include "WasapiAudioPort.h"
 #include "WasapiCapturePort.h"
@@ -6184,7 +6185,7 @@ private:
             auto* view = new gc::ui::MainView (session, session, session, session, session, session, session,
                                                /*compact*/ false);
             session.mainView = view;
-            setContentOwned (view, true);   // the window owns the view (destroyed with it)
+            setContentOwned (new gc::ui::shell::JuceWindowBridge (std::unique_ptr<gc::ui::MainView> (view)), true);
             setResizable (true, true);
             centreWithSize (1180, 900);
             setVisible (true);

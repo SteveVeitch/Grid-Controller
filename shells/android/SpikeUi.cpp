@@ -81,6 +81,7 @@
 #include "ui/ProgramEditor.h"
 #include "ui/Sequencer.h"
 #include "ui/ShellOrchestration.h"
+#include "shells/common/JuceWindowBridge.h"
 #include "undo/DocCommands.h"
 #include "undo/UndoStack.h"
 #include "base/String.h"
@@ -1957,7 +1958,7 @@ private:
                               allButtons)
         {
             setUsingNativeTitleBar (false);
-            setContentOwned (view, true);
+            setContentOwned (new gc::ui::shell::JuceWindowBridge (std::unique_ptr<gc::ui::MainView> (view)), true);
 
            #if JUCE_IOS || JUCE_ANDROID
             setFullScreen (true);
@@ -3509,7 +3510,10 @@ public:
         const auto logical = juce::detail::ScalingHelpers::convertPhysicalScreenPointToLogical (
             juce::Point<float> (focusXPhysical, focusYPhysical));
         const auto local = peer->globalToLocal (logical);
-        peer->handleMagnifyGesture (juce::MouseInputSource::InputSourceType::touch, local, timeMs, scaleFactor);
+        auto* bridge = dynamic_cast<gc::ui::shell::JuceWindowBridge*> (mainWindow->getContentComponent());
+        if (bridge == nullptr)
+            return;
+        bridge->forwardPinch (local.x, local.y, timeMs, scaleFactor);
     }
 
     // The OS's reserved bottom area (2026-12-05): the One UI navigation bar /
@@ -3569,6 +3573,8 @@ public:
                           + " after=" + gc::fromToolkitText (mainWindow->getBounds().toString()) + ")");
         if (mainView != nullptr)
             mainView->resized();
+        if (auto* bridge = dynamic_cast<gc::ui::shell::JuceWindowBridge*> (mainWindow->getContentComponent()))
+            bridge->syncFrame();
     }
 
     // Story 17 (AD-25): a focus loss pauses playback (position preserved);

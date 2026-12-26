@@ -82,7 +82,9 @@ target_sources (grid_controller_android PRIVATE
     SafTreeAdapter.cpp
     AcceptanceScenario.h
     AcceptanceScenario.cpp
-    SpikeUi.cpp)
+    SpikeUi.cpp
+    ../common/JuceWindowBridge.h
+    ../common/JuceWindowBridge.cpp)
 
 # Story 41 (Epic 3 P1): the host-spike card (OFF in the default build).
 if (GC_HOST_SPIKE)
@@ -90,9 +92,20 @@ if (GC_HOST_SPIKE)
         AndroidHost.cpp
         AndroidHost.h)
     target_compile_definitions (grid_controller_android PRIVATE GC_HOST_SPIKE=1)
+    target_link_libraries (grid_controller_android PRIVATE
+        gc_fw_spike         # story 41: the throwaway host-spike card + Root
+        android             # ANativeWindow, AFontMatcher
+        log                 # __android_log_print
+        m)
 else()
     target_compile_definitions (grid_controller_android PRIVATE GC_HOST_SPIKE=0)
 endif()
+
+# Story 47: the bridge loads the system fonts through AFontMatcher (libandroid)
+# in the default build too.
+target_link_libraries (grid_controller_android PRIVATE
+    android
+    log)
 
 # Story-3 ledger settle (b): the AppFsAdapter's rename atomicity, exclusive-
 # create lock + stale takeover, flush status and remove — proven on the device,
@@ -148,8 +161,8 @@ endforeach()
 
 target_link_libraries (grid_controller_android PRIVATE
     gc_core
-    gc_ui                   # the shared pad grid (story 6) — replaces the spike content
-    juce::juce_gui_basics   # the UI tree's module
+    gc_ui                   # the shared ui/fw component tree (story 47 migration)
+    juce::juce_gui_basics   # the shell window until story 49 (plus the bridge)
     juce::juce_audio_basics # the audio port headers (story 44: no longer transitive from gc_core)
     aaudio)                 # the hand-written audio adapter (no juce_audio_devices)
 
