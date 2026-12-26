@@ -47,7 +47,7 @@ namespace gc::ui
 // line. The card commits nothing; the shell opens the platform's destination
 // picker and drives the exporter (the choice is UI-transient, the pane's).
 //==============================================================================
-class ArrangeTimeline final : public juce::Component
+class ArrangeTimeline final : public gc::Component
 {
 public:
     class Listener
@@ -149,7 +149,7 @@ public:
     // toggle and remove. Each gesture is ONE command (the pane forwards to
     // its shell listener); an unchanged gesture commits nothing.
     //==========================================================================
-    class RegionCard final : public juce::Component
+    class RegionCard final : public gc::Component
     {
     public:
         struct Feed
@@ -304,7 +304,7 @@ public:
         std::function<void()> onClose;
 
         //======================================================================
-        // juce::Component
+        // gc::Component
         //======================================================================
         void paint (gc::Graphics& g) override
         {
@@ -610,7 +610,7 @@ public:
     // the SAME ONE SetSpanCommand per gesture. The pane owns the selection
     // (UI-transient) and shows/hides the card.
     //==========================================================================
-    class SpanCard final : public juce::Component
+    class SpanCard final : public gc::Component
     {
     public:
         struct Feed
@@ -730,7 +730,7 @@ public:
     // horizontally. The pane owns the choice + the open state (UI-transient);
     // the shell owns the render and the feed.
     //==========================================================================
-    class ExportCard final : public juce::Component
+    class ExportCard final : public gc::Component
     {
     public:
         struct State
@@ -1354,7 +1354,7 @@ public:
     [[nodiscard]] bool exportOpen() const noexcept { return exportOpen_; }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override

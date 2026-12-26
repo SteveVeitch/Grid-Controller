@@ -45,7 +45,7 @@ namespace gc::ui
 // choreography; no shell fork). The view owns its PadGrid, ProgramEditor and
 // Sequencer children; the shells wire their listeners through the constructor.
 //==============================================================================
-class MainView final : public juce::Component
+class MainView final : public gc::Component
                       , private LibraryPane::Listener
                       , private ManualPane::Listener
                       , private ProjectPane::Listener
@@ -516,7 +516,7 @@ public:
     [[nodiscard]] ProjectPane& projects() noexcept { return projectPane; }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override;

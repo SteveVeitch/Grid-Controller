@@ -26,7 +26,7 @@ namespace gc::ui
 // ever extends horizontally. Tokens only (ui-framework section 2): background,
 // paneBackground, rowStripe, text, detailText, buttonIdle, buttonActive.
 //==============================================================================
-class ManualPane final : public juce::Component
+class ManualPane final : public gc::Component
 {
 public:
     class Listener

@@ -50,7 +50,7 @@ namespace gc::ui
 // progress counts) render in the mono face. Rows and controls clear the 44 dp
 // target; vertical list scroll only — no horizontal scroll anywhere.
 //==============================================================================
-class LibraryPane final : public juce::Component
+class LibraryPane final : public gc::Component
                         , private SampleEditor::Listener
 {
 public:
@@ -414,7 +414,7 @@ public:
     }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override

@@ -46,7 +46,7 @@ namespace gc::ui
 // rate, duration) render in the mono face. Every interactive control clears
 // the 44 dp touch target; nothing scrolls horizontally.
 //==============================================================================
-class SampleEditor final : public juce::Component
+class SampleEditor final : public gc::Component
 {
 public:
     // One waveform peak bucket (the shell's readPeaks feed shape).
@@ -282,7 +282,7 @@ public:
     }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override;

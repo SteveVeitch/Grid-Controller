@@ -42,7 +42,7 @@ namespace gc::ui
 // Selection (which pad) is UI-transient: the shells feed the selected pad's
 // program copy; the editor never touches the doc.
 //==============================================================================
-class ProgramEditor final : public juce::Component
+class ProgramEditor final : public gc::Component
                             , private AssignPane::Listener
 {
 public:
@@ -703,7 +703,7 @@ public:
     [[nodiscard]] bool isMelodic() const noexcept { return program.kind == gc::core::kPadProgramKindMelodic; }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override;

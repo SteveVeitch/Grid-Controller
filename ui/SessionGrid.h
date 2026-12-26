@@ -31,7 +31,7 @@ namespace gc::ui
 // numbers; no horizontal scroll (the row fits 8 × (name + 6 slots) by
 // shrinking the name cell first).
 //==============================================================================
-class SessionGrid final : public juce::Component
+class SessionGrid final : public gc::Component
                         , private juce::Timer
 {
 public:
@@ -224,7 +224,7 @@ public:
     [[nodiscard]] gc::Rect<int> editorNameCellForTests() const { return editorNameCell(); }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override { layoutRows(); }

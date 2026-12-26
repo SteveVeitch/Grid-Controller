@@ -28,7 +28,7 @@ namespace gc::ui
 // unfolded/Windows form — the same cells at strip height with the insert
 // parameter editors). Tokens only; mono numbers; no horizontal scroll.
 //==============================================================================
-class Mixer final : public juce::Component
+class Mixer final : public gc::Component
 {
 public:
     class Listener
@@ -328,7 +328,7 @@ public:
     [[nodiscard]] int selectedInsertSlot() const noexcept { return insertSelSlot; }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override { layoutStrips(); }

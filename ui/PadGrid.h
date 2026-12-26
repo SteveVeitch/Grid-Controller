@@ -73,7 +73,7 @@ namespace gc::ui
 // handling needs none. (The story's Implementation Notes once claimed
 // event.source.getIndex(); that was wrong — this comment is the correction of
 // record, matching the engine-ordered ring behind the shells' listener.)
-class PadGrid final : public juce::Component
+class PadGrid final : public gc::Component
                        , private AssignPane::Listener
 {
 public:
@@ -417,7 +417,7 @@ public:
     }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override;

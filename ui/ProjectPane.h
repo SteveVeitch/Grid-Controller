@@ -22,7 +22,7 @@ namespace gc::ui
 //   rename row  in place of the action row: text field, DONE, CANCEL
 //   delete card title DELETE PROJECT?, body, cells DELETE, CANCEL (danger)
 //==============================================================================
-class ProjectPane final : public juce::Component
+class ProjectPane final : public gc::Component
 {
 public:
     class Listener
@@ -113,7 +113,7 @@ public:
     void visibilityChanged() override;
 
 private:
-    struct ListContent final : public juce::Component
+    struct ListContent final : public gc::Component
     {
         explicit ListContent (ProjectPane& ownerIn) : owner (ownerIn) {}
         void paint (gc::Graphics& g) override { owner.paintList (g); }

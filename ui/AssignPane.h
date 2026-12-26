@@ -51,7 +51,7 @@ struct PadUiColours
 // (its one home, AD-24). The pane is the grid's child, shown only in assign
 // mode with a pad selected; the story-7 program editor embeds the SAME class
 // as its layer picker — no second picker anywhere.
-class AssignPane final : public juce::Component
+class AssignPane final : public gc::Component
                        , private juce::ListBoxModel
 {
 public:

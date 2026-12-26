@@ -66,7 +66,7 @@ namespace gc::ui
 // own bounds once the owner opts in. The playhead's follow-scroll derives from
 // the RT telemetry feed only (AD-4), never from a UI clock.
 //==============================================================================
-class Sequencer final : public juce::Component
+class Sequencer final : public gc::Component
 {
 public:
     enum StepField : int { velocity = 0, probability, ratchet, length, on };
@@ -796,7 +796,7 @@ public:
     }
 
     //==========================================================================
-    // juce::Component
+    // gc::Component
     //==========================================================================
     void paint (gc::Graphics& g) override;
     void resized() override;
