@@ -1,7 +1,7 @@
 // Story 41 (Epic 3 P1): the pixel buffer a Root::Backend presents.
 // Physical pixels, 0xAARRGGBB (memory B,G,R,A on little-endian, matching the
 // Win32 top-down DIB and the Android RGBA_8888 surface after an R/B swizzle).
-// Story 45's Canvas wraps this shape; stories 48 and 49 replace it.
+// Story 45's Canvas (ui/fw/Canvas.h) wraps this shape; stories 48 and 49 replace it.
 
 #pragma once
 

@@ -1,8 +1,9 @@
 // Story 41 (Epic 3 P1): the throwaway test-card canvas.
 // Logical coordinates with a physical backing scaled by the display density
 // (Android dp) or DPI scale (Windows logical px); text is rasterised through
-// the vendored stb_truetype into an 8-bit glyph cache. Story 45 replaces this
-// with Font / Graphics / TextCache / Canvas.
+// the vendored stb_truetype into an 8-bit glyph cache. The real canvas is
+// ui/fw/Canvas.h + Font / Graphics / TextCache (story 45); this spike file
+// stays with the spike card until stories 48/49.
 
 #pragma once
 

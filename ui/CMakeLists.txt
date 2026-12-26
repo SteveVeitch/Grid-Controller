@@ -6,7 +6,32 @@
 
 option (GC_HOST_SPIKE "Build the story-41 host spike card (off by default)" OFF)
 
+get_filename_component (gc_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+
+# Story 45 (Epic 3 P3): the vendored stb_truetype implementation compiled once
+# and shared by gc_ui and the story-41 spike card (one set of symbols).
+add_library (gc_stb_truetype STATIC fw/StbTruetype.cpp)
+target_include_directories (gc_stb_truetype PUBLIC "${gc_repo_root}")
+if (MSVC)
+    target_compile_options (gc_stb_truetype PRIVATE "/external:I${gc_repo_root}/third_party/stb")
+else()
+    target_compile_options (gc_stb_truetype PRIVATE "-isystem${gc_repo_root}/third_party/stb")
+endif()
+
 add_library (gc_ui STATIC
+    fw/FwMacros.h
+    fw/Colour.h
+    fw/Geometry.h
+    fw/Justification.h
+    fw/Canvas.h
+    fw/Canvas.cpp
+    fw/Image.h
+    fw/TextCache.h
+    fw/TextCache.cpp
+    fw/Font.h
+    fw/Font.cpp
+    fw/Graphics.h
+    fw/Graphics.cpp
     PadGrid.h
     PadGrid.cpp
     ProgramEditor.h
@@ -67,17 +92,23 @@ target_include_directories (gc_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 add_library (gc_toolkit_bridge INTERFACE)
 target_include_directories (gc_toolkit_bridge INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+if (MSVC)
+    target_compile_options (gc_ui PRIVATE "/external:I${gc_repo_root}/third_party/stb")
+else()
+    target_compile_options (gc_ui PRIVATE "-isystem${gc_repo_root}/third_party/stb")
+endif()
+
 target_link_libraries (gc_ui
     PUBLIC
         gc_core
         gc_toolkit_bridge
+        gc_stb_truetype
         juce::juce_gui_basics)   # the only GUI module the shared tree needs
 
 # Story 41 (Epic 3 P1): the throwaway host-spike card through ui/fw/Root.
 # OFF by default: the default gate (ctest, the production exe and UI tests)
 # does not compile or link any of this.
 if (GC_HOST_SPIKE)
-    get_filename_component (gc_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
     add_library (gc_fw_spike STATIC
         fw/PixelBuffer.h
         fw/Root.h
@@ -87,6 +118,7 @@ if (GC_HOST_SPIKE)
         fw/SpikeCard.h
         fw/SpikeCard.cpp)
     target_include_directories (gc_fw_spike PUBLIC "${gc_repo_root}")
+    target_link_libraries (gc_fw_spike PUBLIC gc_stb_truetype)
     if (MSVC)
         target_compile_options (gc_fw_spike PRIVATE "/external:I${gc_repo_root}/third_party/stb")
     else()

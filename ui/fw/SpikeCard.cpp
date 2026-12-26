@@ -1,7 +1,6 @@
 // Story 41 (Epic 3 P1): throwaway host-spike test card.
-
-#define STB_TRUETYPE_IMPLEMENTATION
-#include <stb_truetype.h>
+// Story 45: the stb_truetype implementation moved to ui/fw/StbTruetype.cpp
+// (gc_stb_truetype) so gc_ui and the spike share one set of symbols.
 
 #include "ui/fw/SpikeCard.h"
 
