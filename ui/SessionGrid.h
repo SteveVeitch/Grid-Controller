@@ -32,7 +32,7 @@ namespace gc::ui
 // shrinking the name cell first).
 //==============================================================================
 class SessionGrid final : public gc::Component
-                        , private juce::Timer
+                        , private gc::Timer
 {
 public:
     class Listener

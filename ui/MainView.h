@@ -49,7 +49,7 @@ class MainView final : public gc::Component
                       , private LibraryPane::Listener
                       , private ManualPane::Listener
                       , private ProjectPane::Listener
-                      , private juce::Timer
+                      , private gc::Timer
 {
 public:
     enum class Tab : int { perform = 0, steps, mix, program, session, arrange, library };
